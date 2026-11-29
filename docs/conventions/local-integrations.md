@@ -1432,15 +1432,16 @@ retry. A hold on the total names the **finished** sessions — an idle tab
 (no busy glyph in its name) whose issue is In Review or Done — since a
 finished session keeps its tab, and its slot, until the tab closes.
 
-A daily role's **cycle relaunch** re-reads the same way, before it
-relaunches in the tab's old shell: `plan_cycle.py knobs` prints the four
-`DS_FLEET_*` knobs, `DS_CARGO_LANES`, `CARGO_BUILD_JOBS` and the pool's
-`DS_CARGO_POOL` switch as the profile sets them now, the loop exports
-them, and then runs the launch gate (`_ds_fleet_knobs`). A knob raised
-since the tab opened reaches the cycled session, and a knob still
-missing refuses the relaunch by name. It is a re-read, not a `source`
-of the profile, so a knob set by a non-literal value, inside a
-conditional or in a file the profile sources keeps the shell's value.
+A daily role's **cycle relaunch** re-reads the profile as the dispatcher
+does, before it relaunches in the tab's old shell: `plan_cycle.py knobs`
+prints the four `DS_FLEET_*` knobs, `DS_CARGO_LANES`, `CARGO_BUILD_JOBS`
+and the pool's `DS_CARGO_POOL` switch as the profile sets them now, the
+loop exports them, and then runs the launch gate (`_ds_fleet_knobs`). A
+knob raised since the tab opened reaches the cycled session, and a knob
+still missing refuses the relaunch by name. It is a re-read, not a
+`source` of the profile, so a knob set by a non-literal value, inside a
+conditional or in a file the profile sources, or one the profile no
+longer sets at all, keeps the shell's value.
 
 | Knob                    | Default      | Bounds                                                               |
 | ----------------------- | ------------ | -------------------------------------------------------------------- |
