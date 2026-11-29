@@ -396,12 +396,27 @@ pub fn host_of(rpc_url: &str) -> Option<String> {
 /// [`Cluster::rpc_url`]; a localnet URL carries nothing to strip.
 static SESSION_RPC_URL: OnceLock<String> = OnceLock::new();
 
-/// Register `rpc_url` as the endpoint [`redact`] strips. The first call wins:
-/// a session has one endpoint.
+/// Register `rpc_url` as the endpoint [`redact`] strips. A session has one
+/// endpoint, so a repeat of the same URL is a no-op.
+///
+/// A **different** second URL fails closed: [`redact`] strips only the
+/// registered one, so ignoring a second endpoint would let it render in full
+/// with no signal. Today [`Cluster::rpc_url`] is the only caller and `main`
+/// calls it once, so this cannot fire; the check keeps it that way by
+/// construction. The panic message names no URL.
 fn register_rpc_url(rpc_url: &str) {
-    // A second set is ignored on purpose: the first registration is the
-    // session's endpoint.
-    let _ = SESSION_RPC_URL.set(rpc_url.to_string());
+    if let Err(second) = SESSION_RPC_URL.set(rpc_url.to_string()) {
+        check_same_endpoint(SESSION_RPC_URL.get().map(String::as_str), &second);
+    }
+}
+
+/// Refuse a second registration that differs from the `registered` one.
+fn check_same_endpoint(registered: Option<&str>, second: &str) {
+    assert!(
+        registered == Some(second),
+        "a second, different RPC endpoint was registered — a session has one endpoint, and \
+         redaction covers only the first (neither URL is printed)"
+    );
 }
 
 /// `text` with the session's endpoint reduced to its host — the one
@@ -856,6 +871,28 @@ mod tests {
         assert_eq!(
             redact_with(&format!("({short})"), short),
             "(https://rpc.example.com/…)"
+        );
+    }
+
+    #[test]
+    fn a_repeated_endpoint_is_accepted_and_a_different_one_fails_closed() {
+        let keyed = format!("https://rpc.example.com/?api-key={KEY}");
+        check_same_endpoint(Some(&keyed), &keyed);
+        let other = "https://other.example.com/?api-key=SUPERSECRET9876";
+        let panic = std::panic::catch_unwind(|| check_same_endpoint(Some(&keyed), other))
+            .expect_err("a different second endpoint must not pass silently");
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        assert!(
+            message.contains("second, different RPC endpoint"),
+            "{message}"
+        );
+        assert!(
+            !message.contains(KEY) && !message.contains("SUPERSECRET9876"),
+            "{message}"
         );
     }
 
