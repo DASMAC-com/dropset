@@ -327,5 +327,90 @@ class MainTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
 
 
+class GateTest(unittest.TestCase):
+    """``gate``: re-sign, then trigger, then wait, folded into one line."""
+
+    def gate(self, resign, probe=lambda: SIGNED, verdict=None, fake=None):
+        import resign_branch
+
+        self.waited = []
+
+        def wait(repo, pr, base, snapshot, out):
+            self.waited.append((repo, pr, base, snapshot, out))
+            if isinstance(verdict, Exception):
+                raise verdict
+            return verdict
+
+        def resigner(base, push):
+            if isinstance(resign, Exception):
+                raise resign
+            return resign
+
+        self.fake = fake or FakeRunner(trigger_rules())
+        self.resign_prefix = resign_branch.PREFIX
+        return ci_runs.gate(
+            self.fake, REPO, 7, "main", "s.diff", "ci.json", probe, resigner, wait
+        )
+
+    def test_a_green_verdict_exits_0_on_one_line(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        code, line = self.gate(
+            (0, "resign-branch | nothing to sign | origin/eng-1 already matches"),
+            verdict=verdict,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(line.splitlines()), 1)
+        self.assertTrue(line.startswith("gate | nothing to sign |"), line)
+        self.assertNotIn(self.resign_prefix, line)
+        self.assertIn(f"triggered {HEAD[:12]}", line)
+        self.assertIn("checks pass -> green: print | verdict: ci.json", line)
+        self.assertEqual(self.waited, [(REPO, 7, "main", "s.diff", "ci.json")])
+
+    def test_a_failing_verdict_exits_1_and_names_the_file(self):
+        verdict = {"conclusion": "fail", "hint": {"gate": "blocking", "do": "fix"}}
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertEqual(code, 1)
+        self.assertIn("checks fail -> blocking: fix | verdict: ci.json", line)
+
+    def test_a_locked_resign_holds_before_any_trigger(self):
+        code, line = self.gate((1, "resign-branch | 2 unsigned, nothing moved"))
+        self.assertEqual(code, 3)
+        self.assertIn("held, signer locked", line)
+        self.assertTrue(no_commit_or_push(self.fake))
+        self.assertEqual(self.waited, [])
+
+    def test_a_locked_trigger_probe_holds_with_no_wait(self):
+        code, line = self.gate(
+            (0, "resign-branch | nothing to sign"), probe=lambda: LOCKED
+        )
+        self.assertEqual(code, 3)
+        self.assertIn("held, signer locked", line)
+        self.assertTrue(no_commit_or_push(self.fake))
+        self.assertEqual(self.waited, [])
+
+    def test_a_resign_refusal_is_a_blocker(self):
+        import resign_branch
+
+        code, line = self.gate(resign_branch.Refused("a merge commit"))
+        self.assertEqual(code, 2)
+        self.assertIn("re-sign refused | a merge commit", line)
+        self.assertEqual(self.waited, [])
+
+    def test_a_trigger_refusal_that_is_not_the_signer_is_a_blocker(self):
+        code, line = self.gate(
+            (0, "resign-branch | x"), fake=FakeRunner(trigger_rules(staged=1))
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("trigger refused", line)
+        self.assertEqual(self.waited, [])
+
+    def test_a_wait_with_no_verdict_is_not_green(self):
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=ci_runs.Refused("no verdict (boom)")
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("no verdict (boom)", line)
+
+
 if __name__ == "__main__":
     unittest.main()

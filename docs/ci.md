@@ -457,7 +457,11 @@ branch's `pull_request` runs, then reads the PR's head, and cancels
 every unfinished run on any other SHA. The head is read after the runs,
 so a run on the current head is never cancelled; after a push the
 pushed SHA is kept too, since the PR's head can trail it for a moment.
-`resign_branch.py resign` calls it after its force-push.
+`resign_branch.py resign` calls it after its force-push. `gate --pr N`
+is `review-pr`'s merge gate in one call: the re-sign, then `trigger`,
+then `wait_for_checks.py --pr`, reported on one line. It exits 0 on a
+green verdict, 1 on any other verdict, 2 on a re-sign or trigger
+refusal, and 3 when the signer is locked, which holds the trigger.
 
 ## 8. Local-first remote runs
 

@@ -328,6 +328,13 @@ The reminders neither states:
   `patch`, where the abort is worth the echo — checklist ticks
   excepted, via `linear_issue.py tick`.
 
+- **A commit checkpoint is one call**, `commit-changes`'s
+  `python3 .claude/tools/commit_push.py --message <file> <path> ...`:
+  it shapes the skip trailer, commits signed or unsigned, pushes and
+  counts. Never run the `commit_message.py` → `git commit` →
+  `git push` chain by hand; those are three turns, and each one
+  replays the prefix.
+
 - **A false compile error on code you just wrote is the cargo pool
   first.** When `RUSTC_WORKSPACE_WRAPPER` does not name this
   worktree's own wrapper, rebuild under the right key, never a clean:

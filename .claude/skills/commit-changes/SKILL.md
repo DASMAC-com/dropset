@@ -176,119 +176,64 @@ changes here belong to this session.
      — a blocked commit here means the trailer
      got written, not that the guard is wrong.
 
-   - **Every commit carries `skip-checks: true`**
-     as its last line, so its push starts no
-     remote run (`docs/ci.md` → "8. Local-first
-     remote runs"); only `review-pr`'s gate
-     triggers CI. GitHub reads it only after
-     **two** empty lines, which a second `-m` cannot keep
-     (one blank line ran all five workflows on
-     PR 771). So write the message to a
-     scratchpad file and let the tool shape it:
+   Write the message to a scratchpad file — the
+   tool below shapes it.
 
-     ```sh
-     python3 .claude/tools/commit_message.py <file>
-     ```
-
-1. Commit, **signed** when the signer answers,
-   from the file and with verbatim cleanup, or
-   git collapses the two empty lines again:
+1. **Commit and push in one call** — stage the
+   paths, shape the message, commit, push, cancel
+   the superseded runs and count the unsigned
+   commits, stopping loudly at the first step that
+   fails:
 
    ```sh
-   git commit -S --cleanup=verbatim -F <file>
+   python3 .claude/tools/commit_push.py --message <file> <path1> <path2> ...
    ```
 
-   Try `-S` first. Branch protection requires a
-   verified signature on every commit **on main**
-   only — the ruleset targets the default branch,
-   so a feature branch accepts unsigned pushes.
+   Pass the paths to stage (never `-A`); omit them
+   when they are already staged. It prints one
+   `commit-push |` line: the sha and subject, how it
+   was signed, the push, the cancel-stale tail and
+   the unsigned count. Relay that line; it is the
+   checkpoint's report. What it does, so nothing
+   needs re-checking by hand:
 
-   **On a signing failure, commit unsigned and keep
-   going — never stop, never wait for an unlock**
-   (`docs/conventions/commits-and-prs.md` →
-   "Signing defers to the merge gate").
-   `failed to fill whole buffer` is the 1Password
-   app locked on its own timer, mid-session, after earlier
-   commits signed fine; nothing an agent does
-   fixes it, and stopping for it is how a finished
-   PR sat overnight as a local commit. Re-run the
-   same commit with the global `commit.gpgsign`
-   overridden:
+   - **The skip trailer.** Every commit ends with
+     `skip-checks: true` after **two** empty lines
+     and is committed `--cleanup=verbatim -F`, so
+     its push starts no remote run (`docs/ci.md` →
+     "8. Local-first remote runs"); a second `-m`
+     collapses the blank line and ran all five
+     workflows on PR 771.
+   - **The attribution scan.** The guard hook sees
+     only Bash commands, never the commit this tool
+     makes, so the tool runs the guard's own
+     patterns on the message and refuses one
+     carrying attribution (exit 2, nothing
+     committed).
+   - **Signing.** It tries `-S` and, when that
+     fails, commits `--no-gpg-sign` — **never stop,
+     never wait for an unlock**
+     (`docs/conventions/commits-and-prs.md` →
+     "Signing defers to the merge gate").
+     `failed to fill whole buffer` is the 1Password
+     app locked on its own timer; stopping for it
+     is how a finished PR sat overnight as a local
+     commit, and `review-pr` signs the whole branch
+     at the gate. Pass `--no-sign` once the line has
+     shown the signer locked, to skip the doomed
+     attempt.
+   - **The push** runs only after the commit
+     succeeded (so a failed commit can never push
+     the tree without its change), with
+     `-u origin <branch>` when no upstream is set.
 
-   ```sh
-   git commit --no-gpg-sign --cleanup=verbatim -F <file>
-   ```
-
-   Then push as below. A blocked commit was always
-   the real hazard — verified work uncommitted is
-   exactly the window in which a worktree has twice
-   been removed under a session — so the unsigned
-   commit-and-push **is** the mitigation, and the
-   checkpoint cadence stays as frequent as ever.
-   `review-pr` signs the whole branch at the merge
-   gate in one pass.
-
-   **State the unsigned count** after the push, in
-   one line from the committed counter, so the
-   exposure is always visible:
-
-   ```sh
-   python3 .claude/tools/resign_branch.py count
-   ```
-
-   **And the message file is session-scoped.** The
-   scratchpad does not survive a restart, so a
-   message staged behind a *blocked* commit is the
-   thing that gets lost — one run restarted twice
-   and had to re-author the same message verbatim
-   both times. Before retrying a failed `-F`
-   commit, check the file still exists and re-write
-   it (and re-run `commit_message.py`, which is
-   idempotent) if not. A commit that *succeeded*
-   has its message in git and needs nothing.
-
-1. Push to the branch's upstream — a separate,
-   later call, made only once the commit has
-   returned success. **Never issue it in the same
-   parallel batch as the commit**: a batched push
-   still runs when the commit fails (a locked
-   signer), and lands the tree without the change.
-
-   ```sh
-   git push
-   ```
-
-   If that fails because the branch has no
-   upstream yet, get the branch name on its own
-   and pass it to `git push -u` literally (no
-   command substitution, no redirect, no `||`
-   compound — each call reduces to a stable
-   allow-rule):
-
-   ```sh
-   git branch --show-current
-   ```
-
-   ```sh
-   git push -u origin <branch>
-   ```
-
-   **Once the push succeeds and the branch has a
-   PR, cancel the runs it superseded** — a run
-   still going on an older head holds a runner for
-   a result nobody reads. The tool never cancels a
-   run on the current head:
-
-   ```sh
-   python3 .claude/tools/ci_runs.py cancel-stale --pr <number>
-   ```
-
-   If a push of **unsigned** commits is ever
-   refused (a ruleset that has grown to cover
-   feature branches), keep committing locally and
-   raise the unpushed state as the alarm it is:
-   say plainly what is unpushed, and that the
-   worktree must not be pruned until it is.
-
-1. Print the commit hash, short summary, and push
-   result.
+   **Exit 1 is an unpushed-state alarm**: the commit
+   landed, the push did not, and the sha is on the
+   line. Say plainly what is unpushed and that the
+   worktree must not be pruned until it is, then
+   `git push`. Exit 2 committed nothing: fix what
+   the line names and re-run the same call — the
+   message shaping is idempotent. **The message
+   file is session-scoped**, so before a retry
+   after a restart, check it still exists and
+   re-write it if not.

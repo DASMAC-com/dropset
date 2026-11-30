@@ -32,9 +32,21 @@ head can trail it: the head is re-read until it matches (bounded), and a run
 on that SHA is kept either way. ``resign_branch.py resign`` calls it after
 its force-push.
 
-Each prints one verdict line starting ``ci-runs |`` and exits 0 on success,
-1 on a refusal (a locked signer, another branch, a failed read or push), 2
-on a usage error.
+``gate`` is ``review-pr``'s merge gate in one call: ``resign_branch.py
+resign``, then ``trigger``, then ``wait_for_checks.py --pr`` with its
+``--snapshot`` and ``--verdict-out``, folded into one line::
+
+    python3 .claude/tools/ci_runs.py gate --pr 771 --base main \\
+      --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
+
+It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
+verdict (the ``--verdict-out`` file holds it), 2 when the re-sign or the
+trigger refuses (nothing waited on), and 3 when the signer is locked — held,
+with no trigger made.
+
+``trigger`` and ``cancel-stale`` print one verdict line starting ``ci-runs |``
+and exit 0 on success, 1 on a refusal (a locked signer, another branch, a
+failed read or push), 2 on a usage error.
 
 Standard library only; not a Cargo workspace member (``CLAUDE.md`` → "Skill
 tooling"). Tests: ``tests/test_ci_runs.py``, via ``make tools-tests``.
@@ -47,10 +59,14 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Callable
 
 PREFIX = "ci-runs |"
 DEFAULT_REPO = "DASMAC-com/dropset"
+
+#: The checks wait ``gate`` blocks on.
+WAIT_TOOL = Path(__file__).resolve().parent / "wait_for_checks.py"
 
 #: The trigger commit's subject. It carries no ``skip-checks`` trailer.
 TRIGGER_SUBJECT = "ci: Run the remote checks"
@@ -217,6 +233,100 @@ def trigger(
     return f"triggered {sha[:12]} on origin/{branch} | {cancelled}"
 
 
+def wait_checks(
+    repo: str, pr: int, base: str, snapshot: Path, verdict_out: Path
+) -> dict:
+    """Run ``wait_for_checks.py --pr`` to its verdict and return it parsed.
+
+    A subprocess, not an import: the wait's own ``run`` also records the
+    verdict for ``ci_verdicts.py``, and its stdout is the verdict JSON.
+    """
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(WAIT_TOOL),
+            "--pr",
+            str(pr),
+            "--repo",
+            repo,
+            "--snapshot",
+            str(snapshot),
+            "--base",
+            base,
+            "--verdict-out",
+            str(verdict_out),
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    try:
+        verdict = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        verdict = None
+    if not isinstance(verdict, dict):
+        lines = (proc.stderr or proc.stdout).strip().splitlines()
+        raise Refused(f"the wait returned no verdict ({lines[-1] if lines else ''})")
+    return verdict
+
+
+def gate(
+    runner: Runner,
+    repo: str,
+    pr: int,
+    base: str,
+    snapshot: Path,
+    verdict_out: Path,
+    probe: Callable[[], tuple[int, str]],
+    resign: Callable[[str, bool], tuple[int, str]] | None = None,
+    wait: Callable[..., dict] = wait_checks,
+) -> tuple[int, str]:
+    """Re-sign, trigger, wait: ``review-pr``'s merge gate as one call.
+
+    Returns ``(exit, line)``: 0 when the verdict's ``hint.gate`` is
+    ``green``, 1 for any other verdict (``verdict_out`` holds it), 2 on a
+    re-sign or trigger refusal (nothing waited on), 3 when the signer is
+    locked (held: no trigger, so CI never verifies a head a later re-sign
+    would rewrite).
+    """
+    import resign_branch
+
+    resign = resign or resign_branch.resign
+    try:
+        code, signed = resign(base, True)
+    except resign_branch.Refused as exc:
+        return 2, f"gate | re-sign refused | {exc}"
+    signed = signed.removeprefix(resign_branch.PREFIX).strip()
+    if code == 1:
+        return 3, f"gate | held, signer locked | {signed}"
+    locked: list[str] = []
+
+    def probing() -> tuple[int, str]:
+        code, line = probe()
+        if code == 1:
+            locked.append(line)
+        return code, line
+
+    try:
+        triggered = trigger(runner, repo, pr, probing)
+    except Refused as exc:
+        if locked:
+            return 3, f"gate | {signed} | held, signer locked | {exc}"
+        return 2, f"gate | {signed} | trigger refused | {exc}"
+    try:
+        verdict = wait(repo, pr, base, snapshot, verdict_out)
+    except Refused as exc:
+        return 1, f"gate | {signed} | {triggered} | {exc}"
+    hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}
+    tone = hint.get("gate", "unverified")
+    line = (
+        f"gate | {signed} | {triggered} | checks {verdict.get('conclusion')} "
+        f"-> {tone}: {hint.get('do', '')} | verdict: {verdict_out}"
+    )
+    return (0 if tone == "green" else 1), line
+
+
 def _probe() -> tuple[int, str]:
     from signing_probe import probe
 
@@ -228,13 +338,27 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
         prog="ci_runs.py", description=__doc__.splitlines()[0]
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("trigger", "cancel-stale"):
+    for name in ("trigger", "cancel-stale", "gate"):
         p = sub.add_parser(name)
         p.add_argument("--pr", type=int, required=True, help="the PR number")
         p.add_argument("--repo", default=DEFAULT_REPO)
+        if name == "gate":
+            p.add_argument("--base", default="main", help="the PR's base branch")
+            p.add_argument("--snapshot", type=Path, required=True)
+            p.add_argument("--verdict-out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.cmd == "trigger":
+        if args.cmd == "gate":
+            code, line = gate(
+                runner,
+                args.repo,
+                args.pr,
+                args.base,
+                args.snapshot,
+                args.verdict_out,
+                probe,
+            )
+        elif args.cmd == "trigger":
             code, line = 0, trigger(runner, args.repo, args.pr, probe)
         else:
             code, line = 0, cancel_stale(runner, args.repo, args.pr)
