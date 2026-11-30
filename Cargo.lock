@@ -1678,6 +1678,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "bs58",
+ "crc32fast",
+ "futures-util",
  "http 1.4.2",
  "orca_whirlpools_client",
  "orca_whirlpools_core",
@@ -1693,6 +1695,7 @@ dependencies = [
  "solana-transaction-status",
  "sqlx",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
 ]
 
