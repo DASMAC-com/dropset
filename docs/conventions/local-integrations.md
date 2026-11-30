@@ -455,11 +455,12 @@ tiers**:
   `python -c` / `node -e` program using `os.environ` / `process.env`
   whole, a loop of variable-key reads included. A literal named read
   (`os.environ["X"]`, `process.env.X`), `.keys()`, a bare
-  `for k in os.environ`, `Object.keys(process.env)` and an `env=`
-  hand-off to a child process pass; other names-only spellings
-  (`sorted(os.environ)`) are denied. A script file, a heredoc-fed
-  interpreter, a runtime-native object (`Deno.env`) and a `MAKEFLAGS=p`
-  spelling are not inspected.
+  `for k in os.environ`, `Object.keys(process.env)` and an `env=` /
+  `env:` hand-off to a child process pass; other names-only spellings
+  (`sorted(os.environ)`) and the copy-then-modify idiom
+  (`env = os.environ.copy(); …`) are denied. A script file, a
+  heredoc-fed interpreter, one behind `uv run`, a runtime-native object
+  (`Deno.env`) and a `MAKEFLAGS=p` spelling are not inspected.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare

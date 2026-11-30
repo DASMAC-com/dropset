@@ -54,10 +54,12 @@ and a `python -c` / `node -e` program using `os.environ` / `process.env`
 whole — a loop of variable-key reads over every name included. A literal
 named read (`os.environ["X"]`, `.get("X")`, `process.env.X`), the listed
 names-only spellings (`.keys()`, a bare `for k in os.environ`,
-`Object.keys(process.env)`) and an `env=` hand-off to a child process pass;
-other names-only spellings (`sorted(os.environ)`) are denied. Still
-best-effort: a script file, a heredoc-fed interpreter, a runtime-native
-object (`Deno.env`, `Bun.env`) or a `MAKEFLAGS=p` spelling gets through.
+`Object.keys(process.env)`) and an `env=` / `env:` hand-off to a child
+process pass; other names-only spellings (`sorted(os.environ)`) and the
+copy-then-modify idiom (`env = os.environ.copy(); …`) are denied. Still
+best-effort: a script file, a heredoc-fed interpreter, an interpreter
+behind `uv run`, a runtime-native object (`Deno.env`, `Bun.env`) or a
+`MAKEFLAGS=p` spelling gets through.
 
 **This is a best-effort advisory stop, not a policy boundary.** It reads one
 command string and matches patterns; a determined or unusual spelling gets
@@ -1334,6 +1336,8 @@ _MAKE_PRINT_DB_RE = re.compile(r"^--print-da(t(a(-(b(a(s(e)?)?)?)?)?)?)?$")
 # `ps` short flags taking a value, attached (`-ocomm`) or as the next word
 # (`-eo user`, `-C node`), so the value is never read as BSD `e` or `-E`.
 _PS_VALUE_SHORTS = frozenset("o O p U u G g t k C q s".split())
+# The BSD-style letters (no dash) taking a value: `ps axo user`, `ps U x`.
+_PS_BSD_VALUE_SHORTS = frozenset("o O p t U k".split())
 _PS_VALUE_LONGS = frozenset(
     {"--format", "--sort", "--pid", "--ppid", "--sid", "--user", "--group"}
     | {"--tty", "--quick-pid", "--cols", "--rows"}
@@ -1364,9 +1368,15 @@ _PY_ENVIRON_AS_RE = re.compile(r"\s+as\s")
 _PY_ENV_KWARG = re.compile(r"[(,]\s*env\s*=\s*(\{\s*\*\*|dict\s*\(\s*)?(os\s*\.\s*)?\Z")
 _PY_ENV_KWARG_AFTER = re.compile(r"\s*(\.\s*copy\s*\(\s*\))?\s*[,)}]")
 _PY_VALUE_FLAGS = frozenset({"-W", "-X", "-Q"})
-_JS_VALUE_FLAGS = frozenset({"-r", "--require", "--import", "--loader"})
+_JS_VALUE_FLAGS = frozenset(
+    {"-r", "--require", "--import", "--loader", "--env-file", "--input-type"}
+)
 _JS_ENV_RE = re.compile(r"\bprocess\s*\.\s*env\b")
-_JS_ENV_OK_AFTER = re.compile(r"\s*(\[\s*['\"`]|\??\.\s*[A-Za-z_$])")
+# `process.env.X` is a named read; `process.env.valueOf()` is a method call
+# returning the whole object.
+_JS_ENV_OK_AFTER = re.compile(
+    r"\s*(\[\s*['\"`]|\??\.\s*[A-Za-z_$][\w$]*(?![\w$]|\s*\())"
+)
 _JS_ENV_OK_BARE = re.compile(r"(Object\s*\.\s*keys\s*\(\s*|\bin\s+)\Z")
 _JS_ENV_KWARG = re.compile(r"[{,]\s*env\s*:\s*(\{\s*\.\.\.\s*)?\Z")
 _JS_ENV_KWARG_AFTER = re.compile(r"\s*[,}]")
@@ -1410,18 +1420,25 @@ def _ps_shows_environment(args):
         if tok.startswith("--"):
             j += 2 if tok in _PS_VALUE_LONGS else 1
             continue
-        if tok.startswith("-") and len(tok) > 1:
-            # A cluster: `E` adds environments; a value letter ends the
-            # scan, its value attached or, when last, the next word.
-            for k, ch in enumerate(tok[1:], start=1):
-                if ch == "E":
+        dashed = tok.startswith("-") and len(tok) > 1
+        if dashed or tok.isalpha():
+            # A cluster: `E` (dashed) or `e` (BSD-style, no dash) adds
+            # environments; a value letter ends the scan, its value
+            # attached or, when last, the next word unless that is a flag
+            # (macOS `-C` takes none).
+            letters, shows, values = (
+                (tok[1:], "E", _PS_VALUE_SHORTS)
+                if dashed
+                else (tok, "e", _PS_BSD_VALUE_SHORTS)
+            )
+            nxt = args[j + 1] if j + 1 < len(args) else ""
+            for k, ch in enumerate(letters, start=1):
+                if ch == shows:
                     return True
-                if ch in _PS_VALUE_SHORTS:
-                    if k == len(tok) - 1:
+                if ch in values:
+                    if k == len(letters) and not nxt.startswith("-"):
                         j += 1
                     break
-        elif tok.isalpha() and "e" in tok:
-            return True
         j += 1
     return False
 
@@ -2462,6 +2479,15 @@ def _self_test():
         ("cat <> /proc/self/environ", True),
         ("cat /proc/thread-self/environ", True),
         ("cat /proc/1/task/2/environ", True),
+        # Cross-check round: BSD value letters, method calls, node options.
+        ("ps axo user", False),
+        ("ps axo etime", False),
+        ("ps U steve", False),
+        ("ps ae o pid", True),
+        ("ps -C -E", True),
+        ("node -e 'console.log(process.env.valueOf())'", True),
+        ("node --env-file .env -e 'console.log(process.env)'", True),
+        ("python3 -c 'import os; print(os.environ.pop(\"X\", None))'", False),
     ]
     for command, blocked in env_cases:
         code, message = evaluate(
