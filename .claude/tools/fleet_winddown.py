@@ -20,9 +20,10 @@ here can tell whether its client has exited. The park signal is each session's
 stand-down message, which the scheduler counts; the listing is re-run when one
 arrives, and nothing polls.
 
-The rule and the stand-down act live in ``docs/conventions/fleet-winddown.md``;
-the message texts below carry them whole, since an explore session's skill
-has no room for a pointer.
+The rule and the stand-down act live in ``docs/conventions/fleet-winddown.md``,
+whose stand-down section each recipient reads itself: the message texts below
+are one line each, the verdict plus that pointer, so no skill needs prose for
+them.
 
 Usage:
 
@@ -49,38 +50,21 @@ FINISH, PAUSE = "finish", "pause"
 DOOMED_MERGEABLE = {"CONFLICTING"}
 DOOMED_MERGE_STATE = {"DIRTY"}
 
-STAND_DOWN = (
-    "Stand down: append a **Resume brief** on the issue, one paragraph, naming "
-    "your next step (and the PR, when one is open) with linear_issue.py "
-    "append; confirm the "
-    "tree is clean and pushed (an unsigned checkpoint is fine); print "
-    '"Standing down; ready to resume tomorrow." as your last line and send '
-    "the scheduler that same line; then run "
-    "`close_session.py --park --session-id <id>` as your last tool call. It "
-    "keeps your state, worktree and branch, marks your tab green, moves it "
-    "leftmost and ends your client; `fleet go` resumes you tomorrow. A chore "
-    "runs in the base checkout, which park refuses: its last call is "
-    "`python3 .claude/tools/iterm_api.py --signal-parked` instead."
-)
+# The canonical stand-down every recipient reads itself: `SendMessage` has no
+# broadcast, so a text carrying the rule was paid once per recipient.
+WINDDOWN_DOC = "docs/conventions/fleet-winddown.md"
+STAND_DOWN_SECTION = "The stand-down (read this when messaged)"
 
-FINISH_MESSAGE = (
-    "Fleet wind-down: the fleet is closing out for the day, and you are In "
-    "Review, so finish only while your path to merge stays linear: CI green "
-    "or running, enqueue, queue run, merged, with no local work in between. "
-    "The first event needing local work or a retry is grounds to stand down "
-    "at once: a rebase (base moved, mergeable CONFLICTING or DIRTY), CI red "
-    "on the PR's own checks, a dequeue of any kind or any re-enqueue, a lens "
-    "finding that reopens the review. That rebase and second review are "
-    "tomorrow's, in one pass. Once merged, run `post-merge` up to its "
-    "Done question, leave the issue In Review, and stand down. " + STAND_DOWN
-)
 
-PAUSE_MESSAGE = (
-    "Fleet wind-down: the fleet is closing out for the day. Start nothing "
-    "new; reach your first safe point (let a running build finish, so its "
-    "lane lock frees), push a checkpoint, and write your next step as the "
-    "resume brief. " + STAND_DOWN
-)
+def _message(verdict: str) -> str:
+    return (
+        f"Fleet wind-down, verdict {verdict}: read {WINDDOWN_DOC}, section "
+        f'"{STAND_DOWN_SECTION}", and follow its {verdict} steps.'
+    )
+
+
+FINISH_MESSAGE = _message(FINISH)
+PAUSE_MESSAGE = _message(PAUSE)
 
 
 def split(state: str | None) -> str:

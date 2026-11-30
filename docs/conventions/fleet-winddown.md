@@ -37,8 +37,31 @@ the doomed flags. Nothing polls.
 
 The scheduler sends one `SendMessage` per live session, the finish
 text to a finisher and the pause text to a pauser, verbatim from the
-listing. The texts carry the whole rule and the stand-down act, so a
-session needs no skill prose to follow them.
+listing. Each is **one line**: the recipient's verdict and a pointer
+to the next section, which every session reads itself. `SendMessage`
+has no broadcast, so a long text was paid once per recipient — about
+180 words into thirteen messages at one close-out, 900 characters
+into ten at another.
+
+## The stand-down (read this when messaged)
+
+A wind-down message names your verdict, **finish** or **pause**, and
+points here. Do this, in order, and start nothing new:
+
+1. **Finish** (you are In Review): proceed only while your path to
+   merge stays linear (the next section); the first event needing
+   local work or a retry stands you down at once. Once merged, run
+   `post-merge` up to its Done question, leave the issue In Review,
+   and stand down.
+1. **Pause** (everything else): reach your first safe point, push a
+   checkpoint and write your next step as the resume brief
+   ([Pausers](#pausers)).
+1. **Stand down** by [the stand-down act](#the-stand-down-act): the
+   resume brief, a clean pushed tree, the line
+   `Standing down; ready to resume tomorrow.` printed and sent to the
+   scheduler, then `close_session.py --park` as your last tool call.
+   A chore, in the base checkout park refuses, ends with
+   `python3 .claude/tools/iterm_api.py --signal-parked` instead.
 
 ## The linear-path rule (finishers)
 
@@ -79,8 +102,8 @@ the same way:
 1. Confirm the tree is clean and pushed.
 1. Print `Standing down; ready to resume tomorrow.` as the last line,
    and send the scheduler that same line.
-1. Run `close_session.py --park --session-id <id>` as the last tool
-   call.
+1. Run `close_session.py --park` as the last tool call (the session
+   id defaults to `CLAUDE_SESSION_ID`).
 
 Park writes no state, keeps the worktree and branch, appends the cost line, then
 marks the open PR's notification threads done with the subscription kept

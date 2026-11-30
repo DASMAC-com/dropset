@@ -203,8 +203,13 @@ Otherwise, the full bootstrap:
    audit table with the heartbeat's decision, the upkeep report
    verbatim through its `End of upkeep report.` line, and every
    foreign or unconsolidated note swept into its section. **Compose
-   it in a file, and verify the write against that file**, never
-   by re-reading the document:
+   it in a file — preamble first, then every section — and write it
+   in one call**:
+   `planning_doc.py replace-sections --file <path>` (text before the
+   first heading replaces the stored preamble, so no separate header
+   `patch`; a stored section the new shape retires is a `--drop`).
+   **Verify the write against that file**, never by re-reading the
+   document:
    `planning_doc.py patch --verify-file <path>` prints `VERIFIED`
    or the first differing line, never the body (a write against a
    stale snapshot saves the stale base, which shows as a
@@ -320,8 +325,10 @@ come out in **ascending title order** whatever order you pass
 alike), matching the operator's Linear view of the batch, which
 sorts by title, never by number. `--notes` maps each of those ids
 to its line of commentary (an id with no note falls back to its
-title; a note for an id not in `--ids` is refused). Pass each
-`calls[]` entry's `questions` to `AskUserQuestion` unchanged. The
+title; a note for an id not in `--ids` is refused). The build call
+itself prints each call's questions as one compact
+`CALL <n> questions: [...]` line: pass that array to
+`AskUserQuestion` unchanged, and **never read `ask.json` back**. The
 ask text is the operator's, verbatim:
 
 > Have you looked at these? Check each one once you have. Leave a

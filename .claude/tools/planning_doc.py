@@ -44,7 +44,9 @@ Three write modes. The scheduler's close-out::
 
 Each top-depth section in the file replaces the stored section with the same
 heading text and depth (exactly one match, else nothing is written); every
-other section is carried byte for byte, and the result is read back.
+other section is carried byte for byte, and the result is read back. Text
+before the file's first heading replaces the stored preamble, so a file
+holding the preamble and every section is the wholesale rewrite in one call.
 
 And an in-session anchored edit, in place of the MCP ``save_document``
 ``patch``::
@@ -138,19 +140,20 @@ def _file_blocks(text: str) -> list[tuple[int, str, str]]:
 
     The top depth is the first heading's; a deeper heading stays inside its
     block, a shallower one is refused (it would own sections the caller did
-    not name). Text before the first heading is refused too: it belongs to
-    no section, so where it should land is a guess.
+    not name). Text before the first heading is the document's **preamble**:
+    it comes back first as a depth-0 block with an empty heading and replaces
+    the stored preamble, so a wholesale rewrite is one call — measured on two
+    curator bootstraps, each of which needed a separate header ``patch`` (and
+    one a scratch splice script) because this mode refused it.
     """
     plain = text.splitlines()
     kept = text.splitlines(keepends=True)
     heads = list(read_result.iter_headings(plain))
     if not heads:
         raise PlanningDocError("the sections file holds no heading")
+    preamble = []
     if any(line.strip() for line in plain[: heads[0][0]]):
-        raise PlanningDocError(
-            "the sections file has text before its first heading — every line "
-            "must belong to a section"
-        )
+        preamble = [(0, "", "".join(kept[: heads[0][0]]).lstrip("\n"))]
     top = heads[0][1]
     starts = []
     for index, depth, heading in heads:
@@ -169,7 +172,7 @@ def _file_blocks(text: str) -> list[tuple[int, str, str]]:
     dupes = sorted({h for h in names if names.count(h) > 1})
     if dupes:
         raise PlanningDocError(f"the sections file repeats heading(s): {dupes}")
-    return blocks
+    return preamble + blocks
 
 
 def _stored_range(plain: list[str], depth: int, heading: str) -> tuple[int, int]:
@@ -227,6 +230,14 @@ def replace_sections(
     carried = [_stored_range(plain, *_heading_arg("--keep", h)) for h in keeps]
     edits = []
     for depth, heading, text in blocks:
+        if depth == 0:
+            # The preamble: everything before the first stored heading. It
+            # owns no subsection, so there is nothing to carry or refuse.
+            end = heads[0][0] if heads else len(kept)
+            if end < len(kept):
+                text = text.rstrip("\n") + "\n\n"
+            edits.append((0, end, text))
+            continue
         start, end = _stored_range(plain, depth, heading)
         supplied = {(d, t) for _, d, t in read_result.iter_headings(text.splitlines())}
         mine = sorted(r for r in carried if start < r[0] < end)
@@ -294,7 +305,12 @@ def run_replace(argv: list[str]) -> int:
         prog="planning_doc.py replace-sections",
         description="Replace named sections of the Planning document in one write.",
     )
-    parser.add_argument("--file", required=True, help="the changed sections")
+    parser.add_argument(
+        "--file",
+        required=True,
+        help="the changed sections; text before the first heading replaces "
+        "the stored preamble",
+    )
     parser.add_argument(
         "--drop",
         action="append",

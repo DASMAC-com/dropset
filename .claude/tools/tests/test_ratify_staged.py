@@ -1181,6 +1181,25 @@ class OperatorRunTests(unittest.TestCase):
         self.assertTrue(box["description"].startswith("Rotate it in the dashboard"))
         self.assertIn("deferred 1 time since 2026-10-01", box["description"])
 
+    def test_ask_out_prints_the_questions_so_the_file_is_never_read_back(self):
+        fake = FakeLinear([_inbox(1), _inbox(2)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ask.json")
+            code, out = self._run(
+                fake, ["ask", "--pool", "inbox", "--ids", "ENG-1,ENG-2", "--out", path]
+            )
+            with open(path, encoding="utf-8") as handle:
+                stored = json.load(handle)
+        self.assertEqual(code, 0)
+        summary, *calls = out.splitlines()
+        self.assertTrue(summary.startswith(f"WROTE {path} | 2 task(s)"))
+        self.assertEqual(len(calls), len(stored["calls"]))
+        prefix = "CALL 1 questions: "
+        self.assertTrue(calls[0].startswith(prefix))
+        printed = json.loads(calls[0][len(prefix) :])
+        self.assertEqual(printed, stored["calls"][0]["questions"])
+        self.assertIn("·", calls[0])  # compact and unescaped
+
     def test_the_operator_items_only_ask(self):
         fake = FakeLinear([_operator(9)])
         code, out = self._run(fake, ["ask", "--pool", "inbox", "--operator", "ENG-9"])

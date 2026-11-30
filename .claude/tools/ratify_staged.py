@@ -20,8 +20,11 @@ sub-issues of its governing issue (``--parent``, see "The parent switch"):
   questions per call (so sixteen tasks fit one ask; more spill into further
   calls). Each description leads with the task's current priority — for a
   freshly staged task, the filer's proposal — so the operator reviews it in
-  the same tick. Printed as JSON,
-  ``{"calls": [{"questions": [...]}, ...]}``.
+  the same tick. Printed as compact JSON,
+  ``{"calls": [{"questions": [...]}, ...]}``; with ``--out`` the file takes
+  that JSON and stdout prints a ``WROTE`` summary, then each call's
+  questions as one ``CALL <n> questions: [...]`` line, ready to pass to
+  ``AskUserQuestion`` unchanged — so the file is never read back.
 * ``review --ids …`` — for the tasks the operator ticked: each one is
   ``APPROVED`` (no open comment thread — the tick is the approval) or
   ``HELD`` (an open thread, printed with its id and body so the session can
@@ -1105,7 +1108,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     ask.add_argument("--notes", help="JSON id -> note, inline or a file path")
     ask.add_argument("--proposals", help="JSON list of edges / kills / merges")
-    ask.add_argument("--out", help="write the JSON here instead of stdout")
+    ask.add_argument(
+        "--out",
+        help="write the JSON here; stdout then prints a summary and each "
+        "call's questions as one compact line",
+    )
     review = sub.add_parser("review", help="approved or held, per ticked task")
     approve = sub.add_parser("approve", help="the one batch write at the end")
     approve.add_argument("--cancel", nargs="+", default=[])
@@ -1310,15 +1317,20 @@ def run(argv: list[str]) -> int:
             write_ask_record(parent, [i["identifier"] for i in staged])
         if skipped:
             payload["skipped"] = skipped
-        text = json.dumps(payload, indent=2)
         if args.out:
             with open(args.out, "w", encoding="utf-8") as handle:
-                handle.write(text + "\n")
+                handle.write(json.dumps(payload, indent=2) + "\n")
             print(f"WROTE {args.out} | {len(staged)} task(s)", end="")
             print(f", operator {operator['label']}" if operator else "", end="")
             print(f", skipped {', '.join(skipped)}" if skipped else "")
+            # The questions, ready to pass to AskUserQuestion unchanged, one
+            # compact line per call: measured, both curator sessions read the
+            # file back after every build only to copy these out of it.
+            for n, call in enumerate(payload["calls"], 1):
+                compact = json.dumps(call["questions"], ensure_ascii=False)
+                print(f"CALL {n} questions: {compact}")
         else:
-            print(text)
+            print(json.dumps(payload, ensure_ascii=False))
         return 0
 
     if args.cmd == "review":

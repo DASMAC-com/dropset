@@ -19,7 +19,7 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --state 'In Review' --keep-worktree
     python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
         --dry-run
-    python3 .claude/tools/close_session.py --park --session-id <uuid>
+    python3 .claude/tools/close_session.py --park
 
 ``--state`` is required (unless ``--park``) and never guessed: an
 implementation session closes to Done, an ``architect`` / ``explore`` session hands off at In Review. The issue

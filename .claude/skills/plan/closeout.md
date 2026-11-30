@@ -19,9 +19,12 @@ curator gets one `SendMessage`, "closing for the day", and its
 answer. None live: report `curator: not live`.
 
 **Then wind the fleet down** (`docs/conventions/fleet-winddown.md`):
-run `fleet down`, send each open-tab session its message, and count
-the stand-down replies (re-running the listing on each) until every
-session messaged has stood down or gone unreachable; dismiss every
+run `fleet down`, send each open-tab session its one-line message
+verbatim from the listing (its finish-or-pause verdict and a pointer
+to the doc's stand-down section, which it reads itself; never paste
+the rule), and count the stand-down replies (re-running the listing
+on each) until every session messaged has stood down or gone
+unreachable; dismiss every
 PR's notifications (below), then print the day report and
 append it under `Session-metrics state`; then the close-out proper.
 
