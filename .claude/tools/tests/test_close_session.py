@@ -1022,9 +1022,14 @@ class AdvisorSpecTests(unittest.TestCase):
         self.assertFalse([c for c in runner.calls if c[0] == "rm"])
 
     def test_a_failed_delete_is_a_note_and_the_removal_refuses(self):
-        rc, result, _, _ = self._close(ns(), rm_rc=1, remove_rc=1)
+        rc, result, runner, _ = self._close(ns(), rm_rc=1, remove_rc=1)
         self.assertEqual(rc, 2, result)
         self.assertFalse(result["removed"])
+        # The refused removal restores the session's lock.
+        self.assertIn(
+            ["git", "-C", BASE, "worktree", "lock", "--reason", LOCK, TREE],
+            runner.calls,
+        )
         self.assertTrue(
             any("admitted file removal failed" in n for n in result["notes"])
         )
