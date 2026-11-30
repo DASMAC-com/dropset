@@ -163,8 +163,8 @@ Two numbers and a list, not a narrative. Then the close-out proper.
   anyway. No stand-down reply by the next listing re-run counts as
   parked, and the day report says `N listed as live, unreachable`.
 - A pause message to a session mid-build leaves its lane lock held
-  until the build ends, which is why the message asks for the first
-  safe point.
+  until the build ends, which is why the stand-down's pause step asks
+  for the first safe point.
 
 ## Rejected
 

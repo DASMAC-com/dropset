@@ -289,6 +289,13 @@ class ReplaceSections(unittest.TestCase):
         self.assertTrue(got.startswith("New header\n\n# Board schema\n\nx\n\n"))
         self.assertIn("# Audit state", got)
 
+    def test_a_preamble_replaces_a_stored_doc_with_no_heading(self):
+        # Nothing after it to keep a blank line for: the whole body goes.
+        got, count = pd.replace_sections(
+            "old free text\n", [(0, "", "new header\n")], []
+        )
+        self.assertEqual((got, count), ("new header\n", 1))
+
     def test_a_file_with_every_section_is_the_wholesale_rewrite(self):
         whole = "Header\n\n" + DOC.replace("read this first", "read me") + "\n"
         got, _ = pd.replace_sections(DOC + "\n", pd._file_blocks(whole), [])

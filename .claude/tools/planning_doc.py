@@ -273,7 +273,7 @@ def replace_sections(
             raise PlanningDocError("two named sections overlap — name each once")
     out, cursor = [], 0
     for start, end, text in edits:
-        if text and end < len(kept):
+        if text and 0 < end < len(kept):
             # Keep the stored spacing before the next heading: a range ending in
             # a blank separator gets one back, else the next heading would butt
             # against this block (or glue onto its last line, with no newline).

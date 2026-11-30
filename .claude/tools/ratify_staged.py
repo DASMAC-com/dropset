@@ -22,7 +22,7 @@ sub-issues of its governing issue (``--parent``, see "The parent switch"):
   freshly staged task, the filer's proposal — so the operator reviews it in
   the same tick. Printed as compact JSON,
   ``{"calls": [{"questions": [...]}, ...]}``; with ``--out`` the file takes
-  that JSON and stdout prints a ``WROTE`` summary, then each call's
+  the same payload, indented, and stdout prints a ``WROTE`` summary, then each call's
   questions as one ``CALL <n> questions: [...]`` line, ready to pass to
   ``AskUserQuestion`` unchanged — so the file is never read back.
 * ``review --ids …`` — for the tasks the operator ticked: each one is
