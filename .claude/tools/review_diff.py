@@ -37,13 +37,16 @@ a hand-kept list cannot learn what changed under it:
 
 Usage::
 
-    python3 .claude/tools/review_diff.py --base main --out /tmp/review-diff.txt
-    python3 .claude/tools/review_diff.py --base main --out /tmp/review-diff.txt \
-        --spawn-check --brief /tmp/brief-correctness.md --facts /tmp/facts.md
+    python3 .claude/tools/review_diff.py --base main \
+        --out /tmp/eng-123/review-diff.txt
+    python3 .claude/tools/review_diff.py --base main \
+        --out /tmp/eng-123/review-diff.txt --spawn-check \
+        --brief /tmp/eng-123/brief-correctness.md --facts /tmp/eng-123/facts.md
     python3 .claude/tools/review_diff.py --print-grep-excludes
 
 Options: ``--base`` (default ``main``), ``--out`` (where the diff is written —
-required except with ``--gate-only`` or ``--print-grep-excludes``),
+required except with ``--gate-only`` or ``--print-grep-excludes``, and refused
+directly under a shared temp root; see ``scratch_path.py``),
 ``--no-fetch`` (skip the network fetch and read the local ref), ``--gate-only``
 (emit just the verdict fields and write no diff — for a mid-review re-check),
 ``--paths-only`` (print just ``diff_path``, ``diff_lines``, ``fingerprint``,
