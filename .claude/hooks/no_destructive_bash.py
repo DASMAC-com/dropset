@@ -2,7 +2,9 @@
 # cspell:word pgdata
 # cspell:word procps
 # cspell:word auxe
-# cspell:word MAKEFLAGS
+# cspell:word gnumake
+# cspell:word ocomm
+# cspell:word environb
 # cspell:word fgrep
 # cspell:word spoofable
 # cspell:word ionice
@@ -44,13 +46,18 @@ only this check.
 Keying on the dumping builtins' names left every other printer open: a
 2026-11-24 session ran `make -p -n` to read one Makefile variable, and make's
 variable database carries the whole environment. So the deny also covers the
-printers with no legitimate agent use: `make -p` / `--print-data-base` (any
-short-flag cluster holding `p`), `ps` showing environments (BSD `e`, macOS
-`-E`), any read of a `/proc/<pid>/environ` file, and a `python -c` /
-`node -e` program using `os.environ` / `process.env` whole. A named read
-(`os.environ["X"]`, `.get(`, `process.env.X`) and a names-only listing
-(`.keys()`, `Object.keys(process.env)`) pass. Still best-effort: a script
-file, a heredoc-fed interpreter or a `MAKEFLAGS=p` spelling gets through.
+printers with no legitimate agent use: `make -p` / `--print-data-base` (a
+`p` in any short-flag cluster ahead of a value-taking flag, so `-Cp` is
+`-C p`), `ps` showing environments (BSD `e`, macOS `-E`), any command
+naming a `/proc/<pid>/environ` file as a whole argument or input redirect,
+and a `python -c` / `node -e` program using `os.environ` / `process.env`
+whole — a loop of variable-key reads over every name included. A literal
+named read (`os.environ["X"]`, `.get("X")`, `process.env.X`), the listed
+names-only spellings (`.keys()`, a bare `for k in os.environ`,
+`Object.keys(process.env)`) and an `env=` hand-off to a child process pass;
+other names-only spellings (`sorted(os.environ)`) are denied. Still
+best-effort: a script file, a heredoc-fed interpreter, a runtime-native
+object (`Deno.env`, `Bun.env`) or a `MAKEFLAGS=p` spelling gets through.
 
 **This is a best-effort advisory stop, not a policy boundary.** It reads one
 command string and matches patterns; a determined or unusual spelling gets
@@ -1319,15 +1326,17 @@ _ENV_DUMP_MAX_DEPTH = 4
 # variable included — the 2026-11-24 instance, run to read ONE Makefile
 # variable. The short flags whose value may follow in the same word end a
 # cluster scan, so `-Cp` is `-C p`, not `-p`.
-_MAKES = frozenset({"make", "gmake"})
+_MAKES = frozenset({"make", "gmake", "gnumake"})
 _MAKE_VALUE_SHORTS = frozenset("C f I j l o O W".split())
 # Every unambiguous GNU abbreviation of `--print-data-base` (`--print-d`
 # also prefixes `--print-directory`).
 _MAKE_PRINT_DB_RE = re.compile(r"^--print-da(t(a(-(b(a(s(e)?)?)?)?)?)?)?$")
-# `ps` flags whose value is the next word, so `ps -o etime` is not `e`.
-_PS_VALUE_FLAGS = frozenset(
-    {"-o", "-O", "-p", "-U", "-u", "-G", "-g", "-t", "-M", "-N", "-k"}
-    | {"--format", "--sort", "--pid", "--user", "--group", "--tty"}
+# `ps` short flags taking a value, attached (`-ocomm`) or as the next word
+# (`-eo user`, `-C node`), so the value is never read as BSD `e` or `-E`.
+_PS_VALUE_SHORTS = frozenset("o O p U u G g t k C q s".split())
+_PS_VALUE_LONGS = frozenset(
+    {"--format", "--sort", "--pid", "--ppid", "--sid", "--user", "--group"}
+    | {"--tty", "--quick-pid", "--cols", "--rows"}
 )
 # A process's environment file: `/proc/self/environ`, `/proc/1234/environ`,
 # `/proc/$$/environ`, `/proc/*/environ`. Matched as the WHOLE word, so a
@@ -1339,21 +1348,28 @@ _PYTHON_RE = re.compile(r"^python(\d+(\.\d+)?)?\Z")
 _JS_RUNTIMES = frozenset({"node", "nodejs", "bun", "deno"})
 _JS_EVAL_FLAGS = frozenset({"-e", "--eval", "-p", "--print"})
 # A whole-mapping use of the environment in an inline script. Each hit is
-# then cleared if it is a NAMED read (`os.environ["X"]`, `.get(`), a
-# names-only listing (`.keys()`, `Object.keys(process.env)`, a `for k in`),
-# a membership test or the import itself.
+# then cleared if it is a NAMED read — a literal key (`os.environ["X"]`,
+# `.get("X")`, `process.env.X`), never a variable one, since
+# `{k: os.environ[k] for k in os.environ}` is the dump spelled as a loop —
+# a names-only listing (`.keys()`, `Object.keys(process.env)`, a bare
+# `for k in` / `in` test), the import itself, or the mapping handed whole
+# to a child process as an `env=` keyword (`env={**os.environ, …}`).
 _PY_ENVIRON_RE = re.compile(r"(?<!\w)environ(b)?(?!\w)")
 _PY_ENVIRON_OK_AFTER = re.compile(
-    r"\s*(\[|\.(get|keys|setdefault|pop|__contains__)\s*\()"
+    r"\s*(\[\s*['\"]|\.(get|setdefault|pop)\s*\(\s*['\"]"
+    r"|\.keys\s*\(\s*\)|\.(update|__contains__)\s*\()"
 )
-_PY_ENVIRON_OK_BEFORE = re.compile(
-    r"(\bimport\s+([\w.]+\s*,\s*)*|\bin\s+(os\.)?|(?<!\w)env\s*=\s*(os\.)?)\Z"
-)
+_PY_ENVIRON_OK_BARE = re.compile(r"(\bimport\s+([\w.]+\s*,\s*)*|\bin\s+(os\.)?)\Z")
+_PY_ENVIRON_AS_RE = re.compile(r"\s+as\s")
+_PY_ENV_KWARG = re.compile(r"[(,]\s*env\s*=\s*(\{\s*\*\*|dict\s*\(\s*)?(os\s*\.\s*)?\Z")
+_PY_ENV_KWARG_AFTER = re.compile(r"\s*(\.\s*copy\s*\(\s*\))?\s*[,)}]")
 _PY_VALUE_FLAGS = frozenset({"-W", "-X", "-Q"})
 _JS_VALUE_FLAGS = frozenset({"-r", "--require", "--import", "--loader"})
 _JS_ENV_RE = re.compile(r"\bprocess\s*\.\s*env\b")
-_JS_ENV_OK_AFTER = re.compile(r"\s*(\[|\??\.\s*[A-Za-z_$])")
-_JS_ENV_OK_BEFORE = re.compile(r"(Object\s*\.\s*keys\s*\(\s*|\bin\s+)\Z")
+_JS_ENV_OK_AFTER = re.compile(r"\s*(\[\s*['\"`]|\??\.\s*[A-Za-z_$])")
+_JS_ENV_OK_BARE = re.compile(r"(Object\s*\.\s*keys\s*\(\s*|\bin\s+)\Z")
+_JS_ENV_KWARG = re.compile(r"[{,]\s*env\s*:\s*(\{\s*\.\.\.\s*)?\Z")
+_JS_ENV_KWARG_AFTER = re.compile(r"\s*[,}]")
 
 
 def _make_prints_database(args):
@@ -1391,24 +1407,33 @@ def _ps_shows_environment(args):
     j = 0
     while j < len(args):
         tok = args[j]
-        if tok in _PS_VALUE_FLAGS:
-            j += 2
+        if tok.startswith("--"):
+            j += 2 if tok in _PS_VALUE_LONGS else 1
             continue
-        if tok.startswith("-"):
-            if not tok.startswith("--") and "E" in tok[1:]:
-                return True
+        if tok.startswith("-") and len(tok) > 1:
+            # A cluster: `E` adds environments; a value letter ends the
+            # scan, its value attached or, when last, the next word.
+            for k, ch in enumerate(tok[1:], start=1):
+                if ch == "E":
+                    return True
+                if ch in _PS_VALUE_SHORTS:
+                    if k == len(tok) - 1:
+                        j += 1
+                    break
         elif tok.isalpha() and "e" in tok:
             return True
         j += 1
     return False
 
 
-def _inline_script(args, flags, value_flags):
+def _inline_script(args, flags, cluster_ends, value_flags):
     """The inline program text an interpreter's ``args`` carry, or None.
 
     Scans the interpreter's own options only: the first operand (a script
     path, `-m`'s module) ends them, and a ``value_flags`` member skips its
-    value (`python3 -W ignore -c …`, `node -r mod -e …`).
+    value (`python3 -W ignore -c …`, `node -r mod -e …`). A letters-only
+    short cluster ending in one of ``cluster_ends`` takes the program as
+    the next word (`python3 -Ic …`, `node -pe …`).
     """
     j = 0
     while j < len(args):
@@ -1420,28 +1445,33 @@ def _inline_script(args, flags, value_flags):
         if tok in value_flags:
             j += 2
             continue
+        short = not tok.startswith("--") and len(tok) > 2
+        if short and tok[1:].isalpha() and tok[-1] in cluster_ends:
+            return args[j + 1] if j + 1 < len(args) else None
         for flag in flags:
-            if len(flag) == 2 and tok.startswith(flag):
+            if len(flag) == 2 and short and tok.startswith(flag):
                 return tok[2:]
             if flag.startswith("--") and tok.startswith(flag + "="):
                 return tok.split("=", 1)[1]
-        # A python short-flag cluster ending in `c` (`-Ic`, `-uc`).
-        if "-c" in flags and not tok.startswith("--") and tok.endswith("c"):
-            return args[j + 1] if j + 1 < len(args) else None
         j += 1
     return None
 
 
-def _dumps_mapping(code, hit_re, ok_after, ok_before):
+def _dumps_mapping(code, hit_re, ok_after, ok_bare, kwarg, kwarg_after):
     """True when ``code`` uses the environment mapping whole somewhere."""
     for match in hit_re.finditer(code):
-        if ok_after.match(code, match.end()):
+        before, after = code[: match.start()], code[match.end() :]
+        if ok_after.match(after):
+            continue
+        # Handed whole to a child process (`env={**os.environ}`,
+        # `env=os.environ.copy()`): passed on, not printed.
+        if kwarg.search(before) and kwarg_after.match(after):
             continue
         # The context before clears only a bare use: `for k in os.environ`
-        # lists names, `for kv in os.environ.items()` dumps values.
-        if not code[match.end() :].lstrip().startswith(".") and ok_before.search(
-            code[: match.start()]
-        ):
+        # lists names, `for kv in os.environ.items()` dumps values, and
+        # `from os import environ as e` aliases it for a later dump.
+        bare = not after.lstrip().startswith(".") and not _PY_ENVIRON_AS_RE.match(after)
+        if bare and ok_bare.search(before):
             continue
         return True
     return False
@@ -1450,9 +1480,14 @@ def _dumps_mapping(code, hit_re, ok_after, ok_before):
 def _interpreter_dump(name, args):
     """Why an inline python / JS program prints the environment, or None."""
     if _PYTHON_RE.match(name):
-        code = _inline_script(args, ("-c",), _PY_VALUE_FLAGS)
+        code = _inline_script(args, ("-c",), "c", _PY_VALUE_FLAGS)
         if code and _dumps_mapping(
-            code, _PY_ENVIRON_RE, _PY_ENVIRON_OK_AFTER, _PY_ENVIRON_OK_BEFORE
+            code,
+            _PY_ENVIRON_RE,
+            _PY_ENVIRON_OK_AFTER,
+            _PY_ENVIRON_OK_BARE,
+            _PY_ENV_KWARG,
+            _PY_ENV_KWARG_AFTER,
         ):
             return "an inline `%s` program printing `os.environ` whole" % name
     elif name in _JS_RUNTIMES:
@@ -1460,10 +1495,15 @@ def _interpreter_dump(name, args):
         code = (
             " ".join(script_args)
             if script_args
-            else _inline_script(args, _JS_EVAL_FLAGS, _JS_VALUE_FLAGS)
+            else _inline_script(args, _JS_EVAL_FLAGS, "ep", _JS_VALUE_FLAGS)
         )
         if code and _dumps_mapping(
-            code, _JS_ENV_RE, _JS_ENV_OK_AFTER, _JS_ENV_OK_BEFORE
+            code,
+            _JS_ENV_RE,
+            _JS_ENV_OK_AFTER,
+            _JS_ENV_OK_BARE,
+            _JS_ENV_KWARG,
+            _JS_ENV_KWARG_AFTER,
         ):
             return "an inline `%s` program printing `process.env` whole" % name
     return None
@@ -1471,8 +1511,14 @@ def _interpreter_dump(name, args):
 
 def _run_quiet_command(args):
     """The command `python3 …/run_quiet.py -- <cmd>` runs, or None."""
-    for j, tok in enumerate(args):
+    j = 0
+    while j < len(args):
+        tok = args[j]
+        if tok in _PY_VALUE_FLAGS:
+            j += 2
+            continue
         if tok.startswith("-"):
+            j += 1
             continue
         if os.path.basename(tok) != "run_quiet.py" or "--" not in args[j:]:
             return None
@@ -1522,15 +1568,15 @@ def _dump_reason(seg, _depth=0):
         # a word, it read as the command `env` runs or the variable `printenv`
         # names, and `env 2>&1 | grep KEY` — the commonest suffix there is —
         # classified clean.
-        if seg[i].isdigit() and i + 1 < len(seg) and seg[i + 1] in redirects:
-            i += 3
-            continue
-        if seg[i] in redirects:
-            # `cat < /proc/self/environ` reads it through the redirect.
-            if seg[i] == "<" and i + 1 < len(seg):
-                if _PROC_ENVIRON_RE.match(seg[i + 1]):
-                    return "a read of `%s`" % seg[i + 1]
-            i += 2
+        fd_prefixed = seg[i].isdigit() and i + 1 < len(seg) and seg[i + 1] in redirects
+        if fd_prefixed or seg[i] in redirects:
+            # `cat < /proc/self/environ` (or `0<`, `<>`) reads it through
+            # the redirect.
+            op = i + 1 if fd_prefixed else i
+            if seg[op] in ("<", "<>") and op + 1 < len(seg):
+                if _PROC_ENVIRON_RE.match(seg[op + 1]):
+                    return "a read of `%s`" % seg[op + 1]
+            i = op + 2
             continue
         words.append(seg[i])
         i += 1
@@ -2371,6 +2417,51 @@ def _self_test():
         ("node -e 'console.log(Object.keys(process.env))'", False),
         ("node -e 'console.log(process.env[\"HOME\"])'", False),
         ("node script.js -e process.env", False),
+        # Review-round cases: value flags, key loops, clusters, redirects.
+        ("ps -C node -o pid=", False),
+        ("ps -eo user", False),
+        ("ps -eo pid,etime", False),
+        ("ps -fu alex", False),
+        ("ps -axo user", False),
+        ("ps -ocomm,ETIME", False),
+        ("ps -wwE", True),
+        ("ps aux e", True),
+        ("gnumake -p", True),
+        ("xargs make -p", True),
+        ("python3 -W ignore .claude/tools/run_quiet.py -- make -p", True),
+        ("node -pe process.env", True),
+        ("node -pe 'JSON.stringify(process.env)'", True),
+        ("bun -e 'console.log(process.env)'", True),
+        ("nodejs -p process.env", True),
+        ("node -pe process.env.HOME", False),
+        ("python3 -c 'import os; print({k: os.environ[k] for k in os.environ})'", True),
+        ("node -e 'for (k in process.env) console.log(k, process.env[k])'", True),
+        (
+            "node -e 'Object.keys(process.env).map(k => console.log(process.env[k]))'",
+            True,
+        ),
+        ("node -e 'for (k in process.env) console.log(k)'", False),
+        ("python3 -c 'import os; env = os.environ; print(env)'", True),
+        ("python3 -c 'from os import environ as e; print(e)'", True),
+        ("python3 -c 'import os; print(os.environb)'", True),
+        (
+            "python3 -c 'import os, subprocess; "
+            'subprocess.run(["true"], env={**os.environ, "X": "1"})\'',
+            False,
+        ),
+        (
+            "python3 -c 'import os, subprocess; "
+            'subprocess.run(["true"], env=os.environ.copy())\'',
+            False,
+        ),
+        ("python3 -c 'import os; os.environ.update(X=\"1\")'", False),
+        ('python3 -c \'import os; os.environ.setdefault("X", "1")\'', False),
+        ("python3 -X dev -c 'import os; print(os.environ)'", True),
+        ("node -e 'spawn(\"true\", [], {env: {...process.env, X: 1}})'", False),
+        ("cat 0< /proc/self/environ", True),
+        ("cat <> /proc/self/environ", True),
+        ("cat /proc/thread-self/environ", True),
+        ("cat /proc/1/task/2/environ", True),
     ]
     for command, blocked in env_cases:
         code, message = evaluate(

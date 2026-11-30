@@ -448,13 +448,18 @@ tiers**:
   (a commit message line reading `env`) pass. The same deny covers the
   printers not named for it, since a guard keyed on the builtins alone
   let a `make -p -n` through to dump a session's secrets: `make -p` /
-  `--print-data-base` (any short-flag cluster holding `p`, behind a
-  wrapper or `run_quiet.py --`), `ps` showing environments (BSD `e`,
-  macOS `-E`), any read of a `/proc/<pid>/environ` file, and a
+  `--print-data-base` (a `p` in a short-flag cluster ahead of any
+  value-taking flag, behind a wrapper or `run_quiet.py --`), `ps`
+  showing environments (BSD `e`, macOS `-E`), any command naming a
+  `/proc/<pid>/environ` file as an argument or input redirect, and a
   `python -c` / `node -e` program using `os.environ` / `process.env`
-  whole. A named read (`os.environ["X"]`, `process.env.X`) and a
-  names-only listing (`.keys()`, `Object.keys(process.env)`) pass; a
-  script file or a heredoc-fed interpreter is not inspected.
+  whole, a loop of variable-key reads included. A literal named read
+  (`os.environ["X"]`, `process.env.X`), `.keys()`, a bare
+  `for k in os.environ`, `Object.keys(process.env)` and an `env=`
+  hand-off to a child process pass; other names-only spellings
+  (`sorted(os.environ)`) are denied. A script file, a heredoc-fed
+  interpreter, a runtime-native object (`Deno.env`) and a `MAKEFLAGS=p`
+  spelling are not inspected.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare
