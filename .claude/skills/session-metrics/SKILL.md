@@ -1,6 +1,6 @@
 ---
 name: session-metrics
-description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, plan's close-out, and the architect, explore (audit-scope) and chore handoffs. Derives the session id, prints the `session_metrics.py --brief` cost estimate verbatim, and writes the session's own `Session account` block (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold analyst, files across every session.
+description: The shared closing tail every session runs immediately before its close question or final state write — post-merge, plan's close-out, and the architect, explore (audit-scope) and chore handoffs. Prints the `session_metrics.py --brief` cost estimate verbatim, and writes the session's own `Session account` block (three to six lines on what was waste and what it kept having to do). Judges no lever, files nothing, asks nothing; the daily digest lifts the block and `trim-context`, the fold analyst, files across every session.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -15,12 +15,22 @@ cost line on the issue is the close tool's write, not this skill's.
 
 ## Steps
 
-**1. Derive the session id**, first path that answers, never
-listing the projects directory:
+**1. Run the brief and print its paragraph verbatim** — never
+restated, rounded or summarized — under one line naming the path
+that resolved the id. One bare call, no `printenv` first:
 
-1. **`env`** — `CLAUDE_SESSION_ID`, non-empty. Every launch verb
-   exports the id it seeded or resumed (`printenv CLAUDE_SESSION_ID`);
-   a `--continue` or picker resume names no id, so it is empty there.
+```sh
+python3 .claude/tools/session_metrics.py --brief
+```
+
+The id defaults to `CLAUDE_SESSION_ID`, which every launch verb
+exports, and the tool names it on stderr as
+`session id: <uuid> (via env)` — that is the line to print.
+
+**2. Only on its `no session id` refusal** (a `--continue` or picker
+resume names no id, so the variable is empty there), derive the id by
+the first path that answers, never listing the projects directory,
+and re-run with `--session-id <uuid>`, naming the path:
 
 1. **`scratchpad`** — the directory name immediately above
    `scratchpad` in your scratchpad path, a bare UUID.
@@ -32,14 +42,6 @@ listing the projects directory:
    ```sh
    python3 .claude/tools/resolve_session.py --daily-id plan
    ```
-
-**2. Run the brief and print its paragraph verbatim** — never
-restated, rounded or summarized — under one line naming the path
-that resolved the id, `session id: <uuid> (via env)`:
-
-```sh
-python3 .claude/tools/session_metrics.py --brief --session-id <uuid>
-```
 
 When no path answers, print `session id: unresolved` in its place
 and still write the account — never nothing.
@@ -71,13 +73,13 @@ That is the whole skill.
 
 ## Where the cost line goes
 
-- **A close through the tool** passes the same id, and the line lands
-  after the state write, zero-echo:
-  `python3 .claude/tools/close_session.py --state <state> --session-id <uuid>`.
+- **A close through the tool** resolves the same id from the same
+  variable, and the line lands after the state write, zero-echo:
+  `python3 .claude/tools/close_session.py --state <state>`. Pass
+  `--session-id <uuid>` only when step 2 had to derive it.
 - **A chore** has no close tool: print
-  `session_metrics.py --cost-line --session-id <uuid>`, `Write` the
-  line into the handoff note, and append that with
-  `linear_issue.py append`.
+  `session_metrics.py --cost-line`, `Write` the line into the handoff
+  note, and append that with `linear_issue.py append`.
 - **A scheduler session** has no issue: its close-out rewrite carries
   the line under `Session-metrics state`.
 

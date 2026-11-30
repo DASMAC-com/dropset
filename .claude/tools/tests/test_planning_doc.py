@@ -266,12 +266,40 @@ class ReplaceSections(unittest.TestCase):
     def test_the_file_is_validated(self):
         for bad in (
             "no heading",
-            "stray\n# Audit state\n",
             "## A\n# B\n",
             "# A\n# A\n",
         ):
             with self.subTest(bad=bad), self.assertRaises(pd.PlanningDocError):
                 pd._file_blocks(bad)
+
+    def test_a_leading_preamble_replaces_the_stored_one(self):
+        stored = "Header v1, 11-25\n\n" + DOC + "\n"
+        new = "Header v2, 11-28\n\n" + AUDIT_NEW
+        got, count = pd.replace_sections(stored, pd._file_blocks(new), [])
+        start = DOC.index("# Audit state")
+        end = DOC.index("# Standing decisions")
+        wholesale = "Header v2, 11-28\n\n" + DOC[:start] + AUDIT_NEW + DOC[end:] + "\n"
+        self.assertEqual(got, wholesale)
+        self.assertEqual(count, 2)
+
+    def test_a_preamble_is_inserted_when_none_is_stored(self):
+        got, _ = pd.replace_sections(
+            DOC, pd._file_blocks("New header\n# Board schema\n\nx\n"), []
+        )
+        self.assertTrue(got.startswith("New header\n\n# Board schema\n\nx\n\n"))
+        self.assertIn("# Audit state", got)
+
+    def test_a_preamble_replaces_a_stored_doc_with_no_heading(self):
+        # Nothing after it to keep a blank line for: the whole body goes.
+        got, count = pd.replace_sections(
+            "old free text\n", [(0, "", "new header\n")], []
+        )
+        self.assertEqual((got, count), ("new header\n", 1))
+
+    def test_a_file_with_every_section_is_the_wholesale_rewrite(self):
+        whole = "Header\n\n" + DOC.replace("read this first", "read me") + "\n"
+        got, _ = pd.replace_sections(DOC + "\n", pd._file_blocks(whole), [])
+        self.assertEqual(got, whole)
 
     def test_a_malformed_drop_is_refused(self):
         with self.assertRaises(pd.PlanningDocError):

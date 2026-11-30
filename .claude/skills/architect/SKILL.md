@@ -461,8 +461,11 @@ branch is not `eng-###`, so name the issue):
 
 ```sh
 python3 .claude/tools/close_session.py --state Done --issue ENG-### \
-  --session-id <uuid> --leftovers-file <scratchpad>/leftovers.json
+  --leftovers-file <scratchpad>/leftovers.json
 ```
+
+The session id defaults to `CLAUDE_SESSION_ID`, with no `printenv`
+turn.
 
 The ledger names every open thread the session did not land as a
 task, each filed, handed or dropped first (`linear-automation.md` →

@@ -94,12 +94,36 @@ class Summary(unittest.TestCase):
         self.assertIn(fw.FINISH_MESSAGE, text)
         self.assertIn(fw.PAUSE_MESSAGE, text)
 
-    def test_the_messages_carry_the_rule_and_the_park(self):
-        for message in (fw.FINISH_MESSAGE, fw.PAUSE_MESSAGE):
-            self.assertIn("close_session.py --park", message)
-            self.assertIn("Standing down; ready to resume tomorrow.", message)
-        self.assertIn("linear", fw.FINISH_MESSAGE)
-        self.assertIn("first safe point", fw.PAUSE_MESSAGE)
+    def test_each_message_is_one_line_naming_its_verdict_and_the_doc(self):
+        for verdict, message in (
+            (fw.FINISH, fw.FINISH_MESSAGE),
+            (fw.PAUSE, fw.PAUSE_MESSAGE),
+        ):
+            self.assertNotIn("\n", message)
+            self.assertLess(len(message), 200)  # paid once per recipient
+            self.assertIn(f"verdict {verdict}", message)
+            self.assertIn(fw.WINDDOWN_DOC, message)
+            self.assertIn(fw.STAND_DOWN_SECTION, message)
+
+    def test_the_named_section_exists_and_carries_the_act(self):
+        # The pointer is only as good as its target: the section must exist
+        # under that exact heading and carry the rule and the park.
+        root = os.path.join(os.path.dirname(fw.__file__), "..", "..")
+        with open(os.path.join(root, fw.WINDDOWN_DOC), encoding="utf-8") as fh:
+            doc = fh.read()
+        heading = f"\n## {fw.STAND_DOWN_SECTION}\n"
+        self.assertIn(heading, doc)
+        section = doc.split(heading, 1)[1].split("\n## ", 1)[0]
+        for needle in (
+            "**Finish**",
+            "**Pause**",
+            "linear",
+            "first safe point",
+            "Standing down; ready to resume tomorrow.",
+            "close_session.py --park",
+            "--signal-parked",
+        ):
+            self.assertIn(needle, section)
 
 
 class Cli(unittest.TestCase):

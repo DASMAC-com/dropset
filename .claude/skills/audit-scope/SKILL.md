@@ -111,8 +111,9 @@ Four duties this skill owns directly:
   the no-PR shape the issue state is the only signal that
   the work is live. Run `/session-metrics`, the shared tail, just before the
   final state write; at ratification plus fold, close with
-  `close_session.py --state Done --issue ENG-### --session-id <uuid>`
-  and `--leftovers-file <path>` (it appends the cost line), per
+  `close_session.py --state Done --issue ENG-###` and
+  `--leftovers-file <path>` (it appends the cost line, the session id
+  defaulting to `CLAUDE_SESSION_ID`), per
   the close bullets in `linear-automation.md`.
 - **Read-only toward source.** No source edit, no commit, no
   push, no local state — Linear is the record, so a wiped

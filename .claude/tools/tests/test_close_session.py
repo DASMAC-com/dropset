@@ -505,6 +505,14 @@ class LeftoverTests(unittest.TestCase):
         )
         self.assertEqual(args.leftovers_file, "l.json")
 
+    def test_parse_args_defaults_the_session_id_to_the_env(self):
+        argv = ["close_session.py", "--state", "Done"]
+        env = {"CLAUDE_SESSION_ID": "sid-env"}
+        self.assertEqual(close_session.parse_args(argv, env).session_id, "sid-env")
+        flagged = [*argv, "--session-id", "sid-flag"]
+        self.assertEqual(close_session.parse_args(flagged, env).session_id, "sid-flag")
+        self.assertIsNone(close_session.parse_args(argv, {}).session_id)
+
 
 class CostLineTests(unittest.TestCase):
     LINE = "**Cost actual**: $72 estimate, 140 turns, peak prefix 310k, 2026-10-27\n"
@@ -562,6 +570,7 @@ class CostLineTests(unittest.TestCase):
         self.assertEqual(rc, 0, result)
         self.assertNotIn("append", order)
         self.assertIsNone(result["cost_line"])
+        self.assertTrue(any("no session id" in n for n in result["notes"]))
 
     def test_unresolvable_session_skips_the_line_and_says_so(self):
         def missing(_sid, *_):

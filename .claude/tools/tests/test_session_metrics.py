@@ -1823,6 +1823,45 @@ class UnresolvableSession(unittest.TestCase):
             sm.main(["--brief", "--cost-line", "--session-id", "sid"])
 
 
+class SessionIdDefault(unittest.TestCase):
+    """`--session-id` defaults to `$CLAUDE_SESSION_ID`, so the closing tail
+    is one call; with neither, the tool refuses rather than guessing."""
+
+    def test_resolution_order(self):
+        env = {"CLAUDE_SESSION_ID": "sid-env"}
+        self.assertEqual(sm.resolve_session_id("sid-flag", env), ("sid-flag", "flag"))
+        self.assertEqual(sm.resolve_session_id(None, env), ("sid-env", "env"))
+        blank = {"CLAUDE_SESSION_ID": "  "}
+        self.assertEqual(sm.resolve_session_id(None, blank), (None, None))
+        self.assertEqual(sm.resolve_session_id(None, {}), (None, None))
+
+    def test_env_id_is_used_and_named_on_stderr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "projects").mkdir()
+            stderr = io.StringIO()
+            env = {"CLAUDE_CONFIG_DIR": tmp, "CLAUDE_SESSION_ID": "sid-env"}
+            with (
+                mock.patch.dict(os.environ, env),
+                contextlib.redirect_stderr(stderr),
+            ):
+                rc = sm.main(["--cost-line"])
+        # Resolved from the env, then priced (here: no transcript on disk).
+        self.assertEqual(rc, 1)
+        self.assertIn("session id: sid-env (via env)", stderr.getvalue())
+        self.assertIn("sid-env", stderr.getvalue().splitlines()[-1])
+
+    def test_neither_flag_nor_env_refuses(self):
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": ""}),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            sm.main(["--brief"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("no session id", stderr.getvalue())
+
+
 class ExitBriefSidecarFailure(unittest.TestCase):
     """A sidecar that cannot be written keeps the brief and exits 0, so the
     launcher does not print "no session estimate" under a printed figure."""

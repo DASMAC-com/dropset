@@ -152,8 +152,10 @@ the **first** ask with `--parent <ENG-###>` in place of `--ids`, so
 the record a later `approve --parent` checks exists; an `--ids` ask
 records nothing.
 
-Pass each `calls[]` entry's `questions` to `AskUserQuestion`
-unchanged: one checkbox per task, **never grouped**, up to sixteen
+With `--out`, the build call prints each call's questions as one
+compact `CALL <n> questions: [...]` line, so the file is never read
+back. Pass that array to `AskUserQuestion` unchanged: one checkbox
+per task, **never grouped**, up to sixteen
 per call, each leading with its filed priority. The checkboxes run
 in **ascending title order**, as Linear sorts a list, across the
 whole set, whatever order the ids were passed in — the tool sorts,
