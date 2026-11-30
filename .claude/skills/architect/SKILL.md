@@ -323,11 +323,25 @@ Both stages are **mandatory**, file or no file.
    A task that adds or changes a model rate carries its verified list
    prices and their source (`docs/conventions/linear-automation.md` →
    "A rate-change task carries its verified prices").
+
 1. **The operator edits it directly**, in a real editor or as
    comments on the issue, between turns.
+
 1. **Read it back exactly once** per round and fold their edits
    and comments in place; repeat until the operator says the
-   spec is agreed.
+   spec is agreed. A spec **file** is read back as a **diff** (a
+   design in the issue body is read with the issue, as before).
+   Snapshot after every write of your own, so the diff is only
+   their edits:
+
+   ```sh
+   python3 .claude/tools/spec_markers.py snapshot <spec> --store <scratchpad>
+   python3 .claude/tools/spec_markers.py diff <spec> --store <scratchpad>
+   ```
+
+   The diff never advances the snapshot; fold, then snapshot again.
+   A whole read-back measured about 15k a round on a 1,000-line spec,
+   two of five only to learn which version was on disk.
 
 **Stage 2, the tasks: run `ratify-staged`** — the filing ask with
 the proposed edges, the filing into `Session pending`, the
@@ -376,7 +390,14 @@ Searching for `NEEDS-` then walks every one of them in order.
 An entry's `§N` or `#anchor` must name the section the
 marker's **own line** sits in (or one enclosing it): a real
 reference binds, so one naming a sibling fails the check
-even when the entry's text matches.
+even when the entry's text matches. An index names sections,
+one entry per marker, never a bare item number:
+
+```markdown
+- §3 Rollout order — NEEDS-CONFIRM AUD first
+- §5 Pricing — NEEDS-FEEDBACK which basis source?
+```
+
 On 2026-10-26 a second draft put its markers in the index only,
 and the operator, jumping marker to marker in an editor, could
 not find where input was wanted.

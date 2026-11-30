@@ -323,10 +323,127 @@ class RunTests(unittest.TestCase):
     def test_failure_exits_one_naming_each(self):
         code, out = self.invoke("--quiet", self.spec(INDEX_ONLY))
         self.assertEqual(code, 1)
-        self.assertEqual(len(out.splitlines()), 2)
+        lines = out.splitlines()
+        # Two failures, then the one example line of the expected entry.
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[-1], f"spec-markers | {sm.INDEX_EXAMPLE}")
+
+    def test_example_entry_is_itself_a_valid_index_entry(self):
+        entry = sm.INDEX_EXAMPLE.split("'")[1]
+        text = (
+            f"# Spec\n\n## Open items\n\n{entry}\n\n## 3. Rollout order\n\n"
+            "AUD first. NEEDS-CONFIRM\n"
+        )
+        self.assertEqual(sm.check(text), (1, []))
+
+    def test_no_index_prints_the_example(self):
+        code, out = self.invoke(self.spec("# T\n\n## 1. A\n\nNEEDS-CONFIRM x\n"))
+        self.assertEqual(code, 1)
+        self.assertIn(sm.INDEX_EXAMPLE, out)
+
+    def test_inline_marker_missing_from_the_index_prints_the_example(self):
+        text = "# T\n\n## Open items\n\n- None\n\n## 1. A\n\nNEEDS-CONFIRM x\n"
+        _, failures = sm.check(text)
+        self.assertTrue(any("has no index entry" in f for f in failures))
+        code, out = self.invoke(self.spec(text))
+        self.assertEqual(code, 1)
+        self.assertIn(sm.INDEX_EXAMPLE, out)
+
+    def test_fence_failure_alone_prints_no_example(self):
+        code, out = self.invoke(self.spec("# T\n\n```\nNEEDS-CONFIRM x\n"))
+        self.assertEqual(code, 1)
+        self.assertNotIn(sm.INDEX_EXAMPLE, out)
 
     def test_unreadable_exits_two(self):
         code, _ = self.invoke(os.path.join(self.tmp.name, "missing.md"))
+        self.assertEqual(code, 2)
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "2494-spec.md")
+        self.store = os.path.join(self.tmp.name, "scratch", "snapshots")
+        self.write("# Spec\n\nline one\nline two\n")
+
+    def write(self, text: str) -> None:
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def invoke(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sm.run(["spec_markers.py", *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_snapshot_creates_the_store_and_copies(self):
+        code, out, _ = self.invoke("snapshot", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        target = os.path.join(self.store, "2494-spec.md.snapshot")
+        self.assertEqual(out, f"spec-markers | snapshot {target}\n")
+        with open(target, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "# Spec\n\nline one\nline two\n")
+
+    def test_diff_unchanged_is_one_line(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        code, out, _ = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out, f"spec-markers | {self.path}: unchanged since the snapshot\n"
+        )
+
+    def test_diff_prints_only_the_operator_edit(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nline one\nline 2, edited\n")
+        code, out, _ = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        changed = [
+            line
+            for line in out.splitlines()
+            if line[:1] in "+-" and not line.startswith(("+++", "---"))
+        ]
+        self.assertEqual(changed, ["-line two", "+line 2, edited"])
+
+    def test_diff_never_advances_the_snapshot(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nchanged\n")
+        self.invoke("diff", self.path, "--store", self.store)
+        _, out, _ = self.invoke("diff", self.path, "--store", self.store)
+        self.assertIn("+changed", out)
+
+    def test_diff_without_a_snapshot_exits_two_naming_the_fix(self):
+        code, out, err = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("spec_markers.py snapshot", err)
+
+    def test_missing_final_newline_keeps_lines_apart(self):
+        patch = sm.diff_text("a\nb", "a\nc\n", "f")
+        lines = patch.splitlines()
+        self.assertIn("-b", lines)
+        self.assertIn("+c", lines)
+        self.assertIn("\\ No newline at end of file", lines)
+        self.assertTrue(patch.endswith("\n"))
+
+    def test_diff_of_an_unreadable_spec_exits_two(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        os.remove(self.path)
+        code, out, err = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertNotIn("no snapshot", err)
+
+    def test_non_utf8_spec_exits_two(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        with open(self.path, "wb") as handle:
+            handle.write(b"\xff\xfe bad bytes\n")
+        code, _, _ = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+
+    def test_snapshot_of_a_missing_spec_exits_two(self):
+        missing = os.path.join(self.tmp.name, "missing.md")
+        code, _, _ = self.invoke("snapshot", missing, "--store", self.store)
         self.assertEqual(code, 2)
 
 
