@@ -93,10 +93,14 @@ jobs:
           - '!.claude/**'
           - '!.github/workflows/explorer-image.yml'
           - '!.github/workflows/frontend.yml'
+          - '!.github/workflows/gitsync-branch-move.yml'
           - '!.github/workflows/lint.yml'
           - '!.github/workflows/sdk.yml'
           - '!.github/workflows/semantic-pr.yml'
           - '!.github/workflows/token-icon-audit.yml'
+          # The workflow scripts are pure-Python and tested by the lint
+          # workflow's `make tools-tests`, like .claude/** above.
+          - '!.github/scripts/**'
           - '!pnpm-lock.yaml'
           - '!pnpm-workspace.yaml'
           - '!cfg/**'

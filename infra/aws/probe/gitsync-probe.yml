@@ -1,0 +1,65 @@
+---
+# A throwaway probe for CloudFormation Git sync, removed when the probe is
+# done. It creates at most two buckets and nothing else: no IAM, no
+# exports. The second bucket exists only while the
+# `SecondBucketMarker` parameter is non-empty, so a one-line change to the
+# watched deployment file (gitsync-probe.deploy.yml) either adds or removes
+# a resource. That makes each branch move visible in the stack's events.
+AWSTemplateFormatVersion: '2010-09-09'
+Conditions:
+  HasSecondBucket: !Not
+  - !Equals
+    - !Ref 'SecondBucketMarker'
+    - ''
+Description: >-
+  Throwaway CloudFormation Git sync probe: one S3 bucket, and a second one
+  that exists only while the SecondBucketMarker parameter is non-empty.
+Outputs:
+  FirstBucketName:
+    Description: 'Name of the always-present probe bucket.'
+    Value: !Ref 'FirstBucket'
+  SecondBucketName:
+    Condition: 'HasSecondBucket'
+    Description: 'Name of the conditional probe bucket.'
+    Value: !Ref 'SecondBucket'
+Parameters:
+  SecondBucketMarker:
+    Default: ''
+    Description: >-
+      Non-empty creates the second bucket, and the value is written to its
+      probe-marker tag. Empty, the value on main, deletes it.
+    Type: 'String'
+Resources:
+  FirstBucket:
+    DeletionPolicy: 'Delete'
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+        - ServerSideEncryptionByDefault:
+            SSEAlgorithm: 'AES256'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+    Type: 'AWS::S3::Bucket'
+    UpdateReplacePolicy: 'Delete'
+  SecondBucket:
+    Condition: 'HasSecondBucket'
+    DeletionPolicy: 'Delete'
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+        - ServerSideEncryptionByDefault:
+            SSEAlgorithm: 'AES256'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+      - Key: 'probe-marker'
+        Value: !Ref 'SecondBucketMarker'
+    Type: 'AWS::S3::Bucket'
+    UpdateReplacePolicy: 'Delete'
+...

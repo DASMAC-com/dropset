@@ -1522,8 +1522,9 @@ deps-audit:
 # Run every Python skill-tool's unit tests (stdlib `unittest`; PyYAML for one
 # cross-check, above). Covers the `.claude/tools/` skill helpers (tests under
 # `.claude/tools/tests/`), the Python under `.claude/scripts/` (the iTerm
-# tab-ordering logic), the `keys/` vanity-key grinder and the
-# `programs/dropset/release/` artifact recorder. The tools tests import their
+# tab-ordering logic), the `keys/` vanity-key grinder, the
+# `programs/dropset/release/` artifact recorder and the workflow scripts under
+# `.github/scripts/` (the Git sync branch move). The tools tests import their
 # modules bare (`import firm_core`), so discovery runs with the tests dir as
 # start and the tool home as top-level (`-t`) to keep those imports
 # resolving. Run in CI's lint job.
@@ -1556,7 +1557,7 @@ TOOLS_QUIET = $(if $(VERBOSE)$(CI),,@python3 .claude/tools/run_quiet.py \
 tools-tests:
 	$(if $(VERBOSE)$(CI),,@)$(MAKE) --no-print-directory -j1 -k \
 		tools-tests-tools tools-tests-scripts \
-		tools-tests-keys tools-tests-release
+		tools-tests-keys tools-tests-release tools-tests-github
 
 .PHONY: tools-tests-tools
 tools-tests-tools:
@@ -1577,6 +1578,11 @@ tools-tests-release:
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
 		-s programs/dropset/release -p 'test_*.py'
 
+.PHONY: tools-tests-github
+tools-tests-github:
+	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
+		-s .github/scripts -p 'test_*.py'
+
 # Run ONE test module from any of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the
 # module (`T=test_session_metrics`, `.py` optional); a directory prefix
@@ -1587,7 +1593,7 @@ tools-tests-release:
 # `python3 -m unittest <path>` gets wrong ("Empty module name", "No module
 # named tests").
 TOOLS_TEST_DIRS := .claude/tools/tests .claude/scripts keys \
-	programs/dropset/release
+	programs/dropset/release .github/scripts
 TOOLS_TEST_NAME = $(basename $(notdir $(T))).py
 TOOLS_TEST_PIN = $(patsubst %/,%,$(filter-out ./,$(dir $(patsubst ./%,%,$(T)))))
 TOOLS_TEST_FILE = $(firstword $(wildcard $(addsuffix /$(TOOLS_TEST_NAME), \
