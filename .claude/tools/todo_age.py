@@ -189,7 +189,9 @@ def clock_start(issue: dict) -> tuple[datetime | None, str]:
         if is_todo_entry(node, todo_id):
             entered = max(entered, when) if entered else when
         frm, to = node.get("fromPriority"), node.get("toPriority")
-        if to is not None and to != frm and (changed is None or when >= changed):
+        # `>`, not `>=`: history arrives newest-first, so on an exact tie the
+        # first entry seen is the newest and keeps the lowered/changed label.
+        if to is not None and to != frm and (changed is None or when > changed):
             changed, lowered = when, is_lowering(frm, to)
     if entered is None:
         entered = parse_time(issue.get("createdAt"))

@@ -221,6 +221,14 @@ class ClockTests(unittest.TestCase):
             todo_age.clock_start(issue(1, history=history))[1], "priority changed"
         )
 
+    def test_on_a_timestamp_tie_the_first_entry_seen_decides(self):
+        """History arrives newest-first, so on an exact tie the first entry
+        seen is the newest."""
+        history = [priority_moved(15, 3, 4), priority_moved(15, 4, 3), entered_todo(40)]
+        self.assertEqual(
+            todo_age.clock_start(issue(1, history=history))[1], "priority lowered"
+        )
+
     def test_a_truncated_history_is_age_unknown(self):
         node = issue(1, history=[entered_todo(40)], truncated=True)
         self.assertEqual(todo_age.clock_start(node), (None, "history truncated"))

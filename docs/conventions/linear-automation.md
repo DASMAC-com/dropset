@@ -866,8 +866,9 @@ Urgent work is never reached, so the curator's bootstrap runs
   never bumped.
 - **A lowered item is not exempt**: the decrease restarts the clock,
   and once the threshold passes again it is raised like any other —
-  it is canceled or it comes back up. Its bump line reads
-  `priority lowered`, the curator's prompt to cancel it instead.
+  it is canceled or it comes back up. When the lowering is what
+  started its clock, its bump line reads `priority lowered`, the
+  curator's prompt to cancel it instead.
 
 The write is an ordinary priority write under the rule above: the
 curator messages the live scheduler the set in one line, reason

@@ -538,9 +538,9 @@ def fetch_issues_by_number(
     return nodes
 
 
-# The `aged` read: the listing node plus each issue's history, in ONE query, so
-# the bump set costs one call however many Todo items there are. History nests
-# under every issue, which multiplies Linear's complexity score the way the
+# The `aged` read: the listing node plus each issue's history in ONE query, so
+# history costs no call per issue — one call per page of `AGED_PAGE_SIZE`. History
+# nests under every issue, which multiplies Linear's complexity score the way the
 # custom-view read does, so the page stays small.
 _AGED_QUERY = (
     """
