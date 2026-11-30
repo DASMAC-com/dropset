@@ -216,7 +216,7 @@ fn eurc_usdc_quotes_equal_the_programs_simulated_swaps() {
 
 #[test]
 fn tgbp_usdc_quotes_equal_the_programs_simulated_swaps() {
-    // Selling tGBP, the largest holder's 42,171 tGBP ran out before the tick
+    // Selling tGBP, the largest non-vault holder's 42,171 tGBP ran out before the tick
     // arrays did, so no a-to-b refusal was captured to compare.
     let [_, b_to_a] = check("tgbp_usdc");
     assert!(b_to_a.refused > 0, "no refusal captured to compare");

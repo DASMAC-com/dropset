@@ -178,7 +178,9 @@ struct Holder {
 /// most of `mint` afterwards, the pool itself aside, paired with that
 /// transaction's fee payer. The owner need not be a wallet: with signatures
 /// unverified any owner can authorize a simulated transfer.
-async fn find_holder(rpc: &Rpc, pool: &Pubkey, mint: &Pubkey) -> Result<Holder> {
+/// `None` when no such owner appears in the history; an RPC failure is an
+/// error, never a `None`.
+async fn find_holder(rpc: &Rpc, pool: &Pubkey, mint: &Pubkey) -> Result<Option<Holder>> {
     let sigs = rpc
         .call(
             RpcRequest::GetSignaturesForAddress,
@@ -252,9 +254,7 @@ async fn find_holder(rpc: &Rpc, pool: &Pubkey, mint: &Pubkey) -> Result<Holder> 
             }
         }
     }
-    best.map(|(_, holder)| holder).with_context(|| {
-        format!("no owner of {mint} in {pool}'s recent history; pass --holder {mint}=<owner>")
-    })
+    Ok(best.map(|(_, holder)| holder))
 }
 
 /// The largest account for `mint` of an owner named on the command line, the
@@ -577,9 +577,9 @@ async fn simulate(
 }
 
 /// The slot the Whirlpool program was last deployed at, from its program data
-/// account's header.
-async fn program_deploy_slot(rpc: &Rpc) -> Result<u64> {
-    let (_, reads) = rpc.accounts(&[WHIRLPOOL_ID], 0).await?;
+/// account's header, read at a slot no older than `min_slot`.
+async fn program_deploy_slot(rpc: &Rpc, min_slot: u64) -> Result<u64> {
+    let (_, reads) = rpc.accounts(&[WHIRLPOOL_ID], min_slot).await?;
     let (owner, data) = reads[0].clone().context("Whirlpool program absent")?;
     ensure!(
         owner == LOADER_V3,
@@ -591,6 +591,8 @@ async fn program_deploy_slot(rpc: &Rpc) -> Result<u64> {
             RpcRequest::GetAccountInfo,
             json!([programdata.to_string(), {
                 "encoding": "base64",
+                "commitment": "confirmed",
+                "minContextSlot": min_slot,
                 "dataSlice": {"offset": 0, "length": 12},
             }]),
         )
@@ -634,21 +636,19 @@ async fn capture(
 
     let mut holders = Vec::new();
     for mint in [&state.token_mint_a, &state.token_mint_b] {
-        let found = find_holder(rpc, &pool, mint).await;
+        let found = find_holder(rpc, &pool, mint).await?;
         holders.push(match (named.get(&mint.to_string()), found) {
             // The named owner's account, the fee paid by a wallet the history
             // search proved holds SOL when it found one, else by the owner.
-            (Some(owner), found) => {
-                let named = named_holder(rpc, *owner, mint).await?;
-                match found {
-                    Ok(found) => Holder {
-                        payer: found.payer,
-                        ..named
-                    },
-                    Err(_) => named,
-                }
+            (Some(owner), Some(found)) => Holder {
+                payer: found.payer,
+                ..named_holder(rpc, *owner, mint).await?
+            },
+            (Some(owner), None) => named_holder(rpc, *owner, mint).await?,
+            (None, Some(found)) => found,
+            (None, None) => {
+                bail!("no owner of {mint} in {pool}'s recent history; pass --holder {mint}=<owner>")
             }
-            (None, found) => found?,
         });
     }
     let holders: [Holder; 2] = holders.try_into().ok().unwrap();
@@ -665,7 +665,7 @@ async fn capture(
         holders,
         output_atas,
     };
-    let deploy_slot = program_deploy_slot(rpc).await?;
+    let deploy_slot = program_deploy_slot(rpc, 0).await?;
 
     let keys = layout.read_set();
     let (slot, reads) = rpc.accounts(&keys, 0).await?;
@@ -678,6 +678,7 @@ async fn capture(
     let decimals = |mint: &Pubkey| pre[mint].as_ref().map_or(0, |(_, d)| d[MINT_DECIMALS]);
 
     let mut swaps = Vec::new();
+    let mut filled = [0usize; 2];
     let mut max_slot = slot;
     for a_to_b in [true, false] {
         let side = usize::from(!a_to_b);
@@ -699,9 +700,16 @@ async fn capture(
                 continue;
             }
             println!("{name} {record}");
+            filled[side] += usize::from(record["error"].is_null());
             swaps.push(record);
         }
     }
+    // A side whose every swap was dropped (an owner with no SOL for the fee,
+    // say) would write a manifest with nothing to compare.
+    ensure!(
+        filled.iter().all(|&n| n > 0),
+        "{name}: a direction kept no filled swap ({filled:?} for a-to-b, b-to-a); see the dropped lines"
+    );
 
     let (slot_after, after) = rpc.accounts(&layout.pinned(), max_slot).await?;
     for (key, read) in layout.pinned().iter().zip(&after) {
@@ -712,7 +720,7 @@ async fn capture(
     }
     // The program itself must not have been upgraded mid-capture either.
     ensure!(
-        program_deploy_slot(rpc).await? == deploy_slot,
+        program_deploy_slot(rpc, slot_after).await? == deploy_slot,
         "{name}: the Whirlpool program was redeployed during the capture; re-run"
     );
 

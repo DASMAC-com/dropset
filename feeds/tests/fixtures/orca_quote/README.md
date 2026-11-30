@@ -51,9 +51,10 @@ holding enough of the input mint. The capture drew it from the pool's recent
 transaction history, except for tGBP into `tgbp_usdc`. Recent history held
 too little tGBP to reach the next initialized tick, so the second-largest tGBP
 account's owner was named with `--holder`; the largest account is the pool's
-own vault. The fee is paid by a separate signer, the `fee_payer`
-`capture.json` records: the fee payer of the recent transaction the holder
-search drew on, a wallet known to hold SOL.
+own vault. The fee is paid by the `fee_payer` `capture.json` records: the fee
+payer of the recent transaction the holder search drew on, a wallet known to
+hold SOL. It is the owner itself in `eurc_usdc`, and a separate signer in
+`tgbp_usdc`.
 
 The state slot is that of the read the files were written from, taken after
 setup and before the first simulation. The pool, tick arrays and oracle
