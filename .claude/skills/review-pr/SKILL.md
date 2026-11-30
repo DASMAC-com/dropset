@@ -469,9 +469,9 @@ migrations or generation inputs, and whether it spans crates.
    the mirror of `test.yml`'s `code` filter, the generation inputs, and
    (in `review_tier.py`) the security, freshness, meta and infra
    surfaces. Change them there, never in prose. `--out` is required
-   (except with `--gate-only`) and not validated against the scratchpad
-   root, so substitute the real path; every run but `--gate-only` and
-   `--spawn-check` rewrites it, owner-only.
+   (except with `--gate-only`) and refused only when it sits directly
+   in a shared temp root, so substitute the real private path; every
+   run but `--gate-only` and `--spawn-check` rewrites it, owner-only.
 
    **Echo the tier, or override it with a stated reason.** The tier is
    a proposal from paths and shapes: `trivial`, `reduced-infra`,
