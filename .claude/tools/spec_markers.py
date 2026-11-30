@@ -34,7 +34,22 @@ often written that way: to mention the marker literally, write the bare
 ``NEEDS-`` prefix or use a fence. A file with no markers at all is clear.
 
 Exit 0 prints one line, the open-item count; ``--quiet`` suppresses it. Exit 2
-is an unreadable file.
+is an unreadable file. A failure of the index (an unpaired entry or marker, or
+no index at all) also prints the expected entry shape, one example line, so the
+pairing rule need not be learned from this docstring.
+
+**Read-back by diff.** After the operator edits a spec, a whole re-read buys
+the file again each round; two subcommands keep an earlier copy to diff
+against instead::
+
+    python3 .claude/tools/spec_markers.py snapshot <spec> --store <scratchpad>
+    python3 .claude/tools/spec_markers.py diff <spec> --store <scratchpad>
+
+``snapshot`` copies the spec to ``<store>/<basename>.snapshot`` — run it after
+every agent write. ``diff`` prints a unified diff of the spec against that
+copy, which is the operator's edits since, or one ``unchanged`` line. It never
+advances the snapshot: fold the edits, then ``snapshot`` again. Exit 2 is an
+unreadable spec or a missing snapshot.
 
 Stdlib only, and deliberately **not** a Cargo workspace member — see
 ``docs/conventions/skill-tooling.md``. Tests live in
@@ -44,7 +59,10 @@ Stdlib only, and deliberately **not** a Cargo workspace member — see
 from __future__ import annotations
 
 import argparse
+import difflib
+import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 
@@ -61,6 +79,17 @@ NONE_ENTRY = re.compile(r"^\W*none\W*$", re.IGNORECASE)
 
 # Below this, a text containment match is too likely to be accidental.
 MIN_TEXT_MATCH = 12
+
+# The failures a wrong index shape produces, and the shape it wants: one entry
+# per inline marker, naming the section that marker's own line sits in.
+INDEX_FAILURE = re.compile(r"index entry|no open-items index")
+INDEX_EXAMPLE = (
+    "expected index entry: '- §3 Rollout order — NEEDS-CONFIRM AUD first', "
+    "one per inline marker, citing the section (§N, #anchor or its title) "
+    "that marker sits in — not a bare item number"
+)
+
+SUBCOMMANDS = ("snapshot", "diff")
 
 
 @dataclass
@@ -351,7 +380,11 @@ def check(text: str) -> tuple[int, list[str]]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spec_markers.py",
-        description="Check a spec's open-items index against its inline markers.",
+        description=(
+            "Check a spec's open-items index against its inline markers. "
+            "The `snapshot` and `diff` subcommands read an edited spec back "
+            "as a diff."
+        ),
     )
     parser.add_argument("file", help="the spec or findings file")
     parser.add_argument(
@@ -360,17 +393,90 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run(argv: list[str]) -> int:
-    args = build_parser().parse_args(argv[1:])
+def build_snapshot_parser(command: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=f"spec_markers.py {command}",
+        description=(
+            "Copy a spec to the store after an agent write."
+            if command == "snapshot"
+            else "Print the operator's edits since the last snapshot."
+        ),
+    )
+    parser.add_argument("file", help="the spec or findings file")
+    parser.add_argument(
+        "--store", required=True, help="the directory holding the snapshot"
+    )
+    return parser
+
+
+def snapshot_path(spec: str, store: str) -> str:
+    return os.path.join(store, os.path.basename(spec) + ".snapshot")
+
+
+def read(path: str) -> str | None:
     try:
-        with open(args.file, encoding="utf-8") as handle:
-            text = handle.read()
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
     except OSError as exc:
-        print(f"error: cannot read {args.file}: {exc}", file=sys.stderr)
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return None
+
+
+def diff_text(old: str, new: str, name: str) -> str:
+    """A unified diff from the snapshot to the spec, or ``""`` when equal."""
+    return "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            # The from / to labels, positionally.
+            f"{name} (snapshot)",
+            name,
+        )
+    )
+
+
+def run_snapshot(command: str, argv: list[str]) -> int:
+    args = build_snapshot_parser(command).parse_args(argv)
+    target = snapshot_path(args.file, args.store)
+    if command == "snapshot":
+        try:
+            os.makedirs(args.store, exist_ok=True)
+            shutil.copyfile(args.file, target)
+        except OSError as exc:
+            print(f"error: cannot snapshot {args.file}: {exc}", file=sys.stderr)
+            return 2
+        print(f"spec-markers | snapshot {target}")
+        return 0
+    if not os.path.exists(target):
+        print(
+            f"error: no snapshot at {target} — run `spec_markers.py snapshot "
+            f"{args.file} --store {args.store}` after the agent's write",
+            file=sys.stderr,
+        )
+        return 2
+    new, old = read(args.file), read(target)
+    if new is None or old is None:
+        return 2
+    patch = diff_text(old, new, args.file)
+    if not patch:
+        print(f"spec-markers | {args.file}: unchanged since the snapshot")
+        return 0
+    sys.stdout.write(patch if patch.endswith("\n") else patch + "\n")
+    return 0
+
+
+def run(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] in SUBCOMMANDS:
+        return run_snapshot(argv[1], argv[2:])
+    args = build_parser().parse_args(argv[1:])
+    text = read(args.file)
+    if text is None:
         return 2
     count, failures = check(text)
     for failure in failures:
         print(f"spec-markers | {args.file}: {failure}")
+    if any(INDEX_FAILURE.search(failure) for failure in failures):
+        print(f"spec-markers | {INDEX_EXAMPLE}")
     if failures:
         return 1
     if not args.quiet:
