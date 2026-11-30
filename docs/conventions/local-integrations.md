@@ -445,7 +445,16 @@ tiers**:
   (`env | grep X`), with an fd redirect (`2>&1`), in a `-c` or `env -S`
   payload, a shell-fed heredoc or a command substitution is still one;
   `env FOO=1 <cmd>`, a named `printenv NAME` and a prose heredoc body
-  (a commit message line reading `env`) pass.
+  (a commit message line reading `env`) pass. The same deny covers the
+  printers not named for it, since a guard keyed on the builtins alone
+  let a `make -p -n` through to dump a session's secrets: `make -p` /
+  `--print-data-base` (any short-flag cluster holding `p`, behind a
+  wrapper or `run_quiet.py --`), `ps` showing environments (BSD `e`,
+  macOS `-E`), any read of a `/proc/<pid>/environ` file, and a
+  `python -c` / `node -e` program using `os.environ` / `process.env`
+  whole. A named read (`os.environ["X"]`, `process.env.X`) and a
+  names-only listing (`.keys()`, `Object.keys(process.env)`) pass; a
+  script file or a heredoc-fed interpreter is not inspected.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare
