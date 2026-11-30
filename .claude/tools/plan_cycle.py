@@ -14,6 +14,7 @@ Usage::
     python3 .claude/tools/plan_cycle.py snooze
     python3 .claude/tools/plan_cycle.py cycle
     python3 .claude/tools/plan_cycle.py live-name schedule-8
+    python3 .claude/tools/plan_cycle.py knobs
     python3 .claude/tools/plan_cycle.py --kind curate check
 
 The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
@@ -39,6 +40,12 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.
+* ``knobs`` is the launcher's re-read before a relaunch: one ``NAME=value``
+  line per fleet or cargo knob (``RELAUNCH_KNOBS``) the runtime config sets
+  now, and a stderr note per knob that differs from this shell's, so a value
+  raised since the tab opened reaches the cycled session, and per knob line
+  the re-read skips (indented, or not a plain literal). The launcher
+  exports them, then runs the launch gate on the result.
 
 The session's own id is computed exactly as the launcher computes it
 (``resolve_session.daily_session_id`` plus the LAUNCH day's cycle counter, the
@@ -54,6 +61,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import sys
 from pathlib import Path
@@ -61,6 +69,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import resolve_session as rs  # noqa: E402
+import session_dispatch as sd  # noqa: E402
 import session_metrics as sm  # noqa: E402
 
 #: Ratified starting values (the cycle design, 2026-10-05). Now only the
@@ -324,6 +333,107 @@ def cycle(repo: Path, date: str, kind: str = "plan") -> str:
     )
 
 
+#: The knobs a cycle relaunch re-reads: the machine-load probe's four, the
+#: cargo pool's two and the pool's off switch, which decides whether the
+#: launch gate (`_ds_fleet_knobs`) requires the pair at all.
+RELAUNCH_KNOBS = (
+    *sd.FLEET_KNOBS,
+    "DS_CARGO_LANES",
+    "CARGO_BUILD_JOBS",
+    "DS_CARGO_POOL",
+)
+
+#: Every assignment of a relaunch knob, anywhere on a line: after a declarer,
+#: after `&&` or `then`, or the second of several.
+_KNOB_ASSIGN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(RELAUNCH_KNOBS) + r")=")
+#: A value that opens a substitution, which the lexer would split at its first
+#: space and so make look like a per-command prefix.
+_SUBSTITUTION = ("`", "$(", '"$(', '"`')
+
+
+def skipped_knob_lines(text: str) -> list[tuple[int, str, str]]:
+    """``(line, name, why)`` for each knob assignment the re-read cannot take.
+
+    `read_runtime_config` takes literal column-zero assignments from a line's
+    first command only (`session_dispatch.line_assignments`), so an indented
+    one (a function or conditional body), one after `&&` or a one-line `if`,
+    or a non-literal value (a substitution, an arithmetic expansion, another
+    variable) is left out, and its knob silently keeps the shell's value.
+    Naming each one turns that documented gap into a visible one. Every knob
+    assignment on every line is held against what the reader took from that
+    line. A `NAME=v cmd` per-command prefix sets nothing in the profile, so it
+    is not one, indented or not; a comment line is not either.
+    """
+    found = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        taken = sd.line_assignments(line)
+        for match in _KNOB_ASSIGN.finditer(line):
+            name = match[1]
+            if name in taken:
+                continue
+            rest = line[match.end() :]
+            words = sd._first_command(line[match.start() :])
+            substituted = rest.startswith(_SUBSTITUTION)
+            if not substituted and words and not all("=" in w for w in words):
+                continue  # a per-command prefix
+            value = words[0].partition("=")[2] if words else ""
+            if line[:1].isspace():
+                why = "indented"
+            elif substituted or not sd._LITERAL.fullmatch(value):
+                why = "not a plain literal"
+            else:
+                why = "not the line's first command"
+            found.append((n, name, why))
+    return found
+
+
+def relaunch_knobs(env, path: Path) -> tuple[dict[str, str], list[str]]:
+    """The relaunch knobs the runtime config sets now, and a note per change.
+
+    A daily-role tab's shell holds the knobs it was opened with, so a value the
+    operator raised since then would never reach a cycled session. The config
+    is read the way the dispatcher reads it (`session_dispatch.
+    read_runtime_config`: literal column-zero assignments only); a knob it does
+    not set, or an unreadable config, leaves the shell's value standing. Each
+    knob line it skips gets a note (`skipped_knob_lines`), so a stale value is
+    never silent.
+    """
+    config = sd.read_runtime_config(path)
+    if config is None:
+        return {}, [
+            f"runtime config {path} unreadable; relaunching on this shell's knobs"
+        ]
+    values: dict[str, str] = {}
+    notes = []
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        text = ""  # gone since the read above: nothing left to name
+    for n, name, why in skipped_knob_lines(text):
+        notes.append(
+            f"{name}: line {n} of {path} is {why}, which the relaunch re-read "
+            "skips; "
+            + (
+                f"relaunching on the literal {name}={config[name]} it also sets"
+                if name in config
+                else "relaunching on this shell's value"
+            )
+        )
+    for name in RELAUNCH_KNOBS:
+        if name not in config:
+            continue
+        held = env.get(name)
+        if held != config[name]:
+            notes.append(
+                f"{name}: this shell holds {held or 'nothing'}, the runtime "
+                f"config {config[name]}; relaunching on {config[name]}"
+            )
+        values[name] = config[name]
+    return values, notes
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="plan_cycle.py", description="The planning hub's cycle mechanics."
@@ -351,8 +461,16 @@ def run(argv: list[str]) -> int:
     sub.add_parser("cycle", help="write the marker and end this client")
     live = sub.add_parser("live-name", help="exit 0 iff a live session holds NAME")
     live.add_argument("name")
+    sub.add_parser("knobs", help="print the relaunch knobs the runtime config sets now")
     args = parser.parse_args(argv[1:])
 
+    if args.command == "knobs":
+        values, notes = relaunch_knobs(os.environ, sd.runtime_config_path())
+        for note in notes:
+            print(f"cycle: {note}", file=sys.stderr)
+        for name, value in values.items():
+            print(f"{name}={value}")
+        return 0
     repo = Path(os.path.abspath(args.repo)) if args.repo else default_repo()
     date = args.date or rs.launch_date()
     if args.command == "live-name":
