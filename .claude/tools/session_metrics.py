@@ -4,8 +4,8 @@ a Claude Code session spent its tokens. The ``session-metrics`` skill, every
 session's closing tail, prints only ``--brief``; the full report is for mining
 a session by hand, and the daily digest carries it to the fold analyst.
 
-Given a ``--session-id``, the tool resolves the session's on-disk transcript
-itself, reads it (and its sub-agent transcripts) in its **own** process — so the
+Given a ``--session-id`` (default ``$CLAUDE_SESSION_ID``, refused when both are
+absent), the tool resolves the session's on-disk transcript itself, reads it (and its sub-agent transcripts) in its **own** process — so the
 multi-megabyte file never enters the model's context — and prints a compact,
 ranked summary: what the session cost, session-wide token totals, how far its
 replayed prefix grew, how much of that prefix was resident instruction prose (see
@@ -2504,6 +2504,27 @@ def aggregate(
     return agg.finish(substrate, session_id)
 
 
+SESSION_ID_ENV = "CLAUDE_SESSION_ID"
+
+
+def resolve_session_id(
+    explicit: str | None, environ: dict[str, str] | None = None
+) -> tuple[str | None, str | None]:
+    """The session id and the path that answered: ``(id, "flag")`` for an
+    explicit ``--session-id``, ``(id, "env")`` for a non-empty
+    ``$CLAUDE_SESSION_ID`` (every launch verb exports it), else
+    ``(None, None)`` — a ``--continue`` or picker resume names no id, so the
+    variable is empty there. Shared with ``close_session.py``, so the close
+    tail needs no ``printenv`` turn.
+    """
+    if explicit:
+        return explicit, "flag"
+    env = (os.environ if environ is None else environ).get(SESSION_ID_ENV, "")
+    if env.strip():
+        return env.strip(), "env"
+    return None, None
+
+
 def short_id(session_id: str) -> str:
     """The first segment of a UUID — enough to identify the session without
     printing the whole id.
@@ -2665,7 +2686,11 @@ def main(argv: list[str] | None = None) -> int:
             "Reads the transcript in this process; only the summary is printed."
         ),
     )
-    parser.add_argument("--session-id", required=True, help="the session UUID")
+    parser.add_argument(
+        "--session-id",
+        default=None,
+        help=f"the session UUID; defaults to ${SESSION_ID_ENV}",
+    )
     parser.add_argument(
         "--json",
         action="store_true",
@@ -2731,7 +2756,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.brief and args.cost_line:
         parser.error("--brief and --cost-line each print one form; pass one")
 
-    session_id = args.session_id
+    session_id, source = resolve_session_id(args.session_id)
+    if session_id is None:
+        parser.error(
+            f"no session id: pass --session-id or export {SESSION_ID_ENV} "
+            "(empty after a --continue or picker resume)"
+        )
+    if source == "env":
+        # stderr, so a --json or --cost-line consumer reads stdout unchanged.
+        print(f"session id: {session_id} (via env)", file=sys.stderr)
     # The id is interpolated into a filename, so reject anything that could
     # escape the projects directory (a session id is always a bare UUID).
     if not session_id or "/" in session_id or "\\" in session_id or ".." in session_id:

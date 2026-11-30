@@ -1419,7 +1419,7 @@ migrations or generation inputs, and whether it spans crates.
    session's last:
 
    ```sh
-   python3 .claude/tools/close_session.py --park --session-id <uuid>
+   python3 .claude/tools/close_session.py --park
    ```
 
    It writes no state, keeps the worktree and branch, appends the cost

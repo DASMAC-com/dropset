@@ -110,7 +110,9 @@ with. The gate is mechanical so the close question can run it first, as a
 ``--dry-run``, and ask only once it passes. An In Review handoff carries its
 leftovers on the live issue and needs no ledger.
 
-``--session-id <uuid>`` adds the session's one-line cost estimate
+``--session-id <uuid>`` (default ``$CLAUDE_SESSION_ID``, which every launch verb
+exports, so the close needs no ``printenv`` turn; with neither, the line is
+skipped and ``notes`` says so) adds the session's one-line cost estimate
 (``session_metrics.cost_line``) to the issue body, appended zero-echo once the
 state write is confirmed and before the removal. It is priced before the write,
 so a session that cannot be priced is known before anything changes. A session id that
@@ -587,6 +589,10 @@ def price_session(session_id: str | None, notes: list[str]) -> str | None:
     skipped. Priced before any write, so the close never waits on a
     transcript read between the state landing and the removal."""
     if not session_id:
+        notes.append(
+            "cost line skipped, no session id (pass --session-id or export "
+            f"{session_metrics.SESSION_ID_ENV})"
+        )
         return None
     try:
         return session_metrics.session_cost_line(session_id)
@@ -818,7 +824,9 @@ def close(
     return 0, result
 
 
-def parse_args(argv: list[str]) -> argparse.Namespace:
+def parse_args(
+    argv: list[str], environ: dict[str, str] | None = None
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="close_session.py")
     parser.add_argument(
         "--state", default=None, help="closing state name, e.g. Done or 'In Review'"
@@ -850,9 +858,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--session-id",
         default=None,
-        help="the session UUID: append its cost line to the issue after the state",
+        help=(
+            "the session UUID: append its cost line to the issue after the "
+            f"state; defaults to ${session_metrics.SESSION_ID_ENV}"
+        ),
     )
-    return parser.parse_args(argv[1:])
+    args = parser.parse_args(argv[1:])
+    args.session_id, _ = session_metrics.resolve_session_id(args.session_id, environ)
+    return args
 
 
 def main() -> int:

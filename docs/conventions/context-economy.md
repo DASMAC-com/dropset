@@ -256,7 +256,8 @@ profile instead, because the subscription's internal pricing is opaque
 and a subscription dollar figure would be invented.
 A default `plan` runs on Bedrock and is priced like a worker.
 
-**At close** the close tool (`close_session.py --session-id <uuid>`)
+**At close** the close tool (`close_session.py`, its session id
+defaulting to `CLAUDE_SESSION_ID`, as `session_metrics.py`'s does)
 appends one line, marked estimate, in the same zero-echo pass as the
 state write; a chore appends `session_metrics.py --cost-line` output
 itself, and a scheduler session, with no issue, carries it under the

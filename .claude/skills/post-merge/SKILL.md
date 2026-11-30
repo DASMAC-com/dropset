@@ -121,9 +121,12 @@ a dropped step.
 
    ```sh
    python3 .claude/tools/close_session.py --state Done \
-     --session-id <uuid> --leftovers-file <scratchpad>/leftovers.json \
-     --dry-run
+     --leftovers-file <scratchpad>/leftovers.json --dry-run
    ```
+
+   The session id defaults to `CLAUDE_SESSION_ID`, so there is no
+   `printenv` turn; pass `--session-id <uuid>` only when
+   `session-metrics` had to derive it.
 
    A `refused` line is an item: fix it, then re-run. Once it passes,
    ask via `AskUserQuestion` — *"N leftovers disposed, metrics captured —
