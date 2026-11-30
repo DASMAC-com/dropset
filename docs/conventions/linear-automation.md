@@ -1085,18 +1085,17 @@ no web search; web fetch works there) or subscription budget — so the
 substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
-**Who writes it.** `linear-task` asks for the verb and substrate and
-omits the token for a default task; `plan` writes `[Architect/Bedrock]`
-on an audit issue (`[Architect/Anthropic]` when the audit needs web
-search), `[Chore/Bedrock]` on operator-attended agent work, and
-`[Operator]` on an item the operator executes; `architect` writes it on
-each task it files. Audit findings, trim batches and merge outputs are
-default tasks and carry no token. **The dispatch gate reads it**:
-planning types the line the token says, and refuses `task <n>` on an
-issue whose token names another verb or `[Operator]`, and **the
-launcher reads it too**: its title guard (`verb_check.py`) refuses a
-new session whose launch line the token contradicts. A token-less
-legacy issue is judged by its body until the one-time title sweep.
+**Who writes it.** `linear-task` asks for the verb and substrate and omits the
+token for a default task; `plan` and the curator write `[Architect/Bedrock]` on
+an audit issue (`[Architect/Anthropic]` when the audit needs web search),
+`[Chore/Bedrock]` on operator-attended agent work, and `[Operator]` on an item
+the operator executes; `architect` writes it on each task it files. Audit
+findings, trim batches and merge outputs are default tasks and carry no token.
+**The dispatch gate reads it**: planning types the line the token says, and
+refuses `task <n>` on an issue whose token names another verb or `[Operator]`,
+and **the launcher reads it too**: its title guard (`verb_check.py`) refuses a
+new session whose launch line the token contradicts. A token-less legacy issue
+is judged by its body until the one-time title sweep.
 
 ## Keep Linear tags out of PR bodies and comments
 

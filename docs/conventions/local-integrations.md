@@ -2198,14 +2198,15 @@ knowing before relying on the inheritance:**
 - **An architect session writes its marker only on a worktree it creates** (or
   one whose `.tier` already says advisor) and leaves any other tree's marker
   untouched. Its substrate is its own: a typed word, else on a reopen the
-  advisor substrate it recorded, else its title token's — never a `task`
-  marker's. The marker keys on the **worktree tag alone**, which `task <n>` also
-  writes — so an unconditional write would let `architect anthropic 1196` flip a
-  `bedrock` marker and make the next `task resume 1196` resume the
-  *implementation* session on the subscription, silently. Writing one at all
-  (its substrate, advisor `.tier`) is what lets a reopen keep its provider, the
-  pruner lift the executor gate, and the fleet cost tool meter the session
-  rather than leave it unattributed.
+  advisor substrate it recorded, else its title token's on a fresh session (a
+  reopen with nothing recorded takes the configured advisor default) — never a
+  `task` marker's. The marker keys on the **worktree tag alone**, which
+  `task <n>` also writes — so an unconditional write would let
+  `architect anthropic 1196` flip a `bedrock` marker and make the next
+  `task resume 1196` resume the *implementation* session on the subscription,
+  silently. Writing one at all (its substrate, advisor `.tier`) is what lets a
+  reopen keep its provider, the pruner lift the executor gate, and the fleet
+  cost tool meter the session rather than leave it unattributed.
 
 Both are the same root: `<n>` is not a single-owner namespace. It
 names a worktree several session kinds can claim, with different
