@@ -56,7 +56,8 @@ here. The durable record of everything decided is **Linear**.
 
 The failure this guards against is a spec file being the **only
 copy of live work** (a base-repo spec once sat with its issue
-already Done). An open PR protecting the file was tried and
+already Done while its read-back loop was open, and nothing
+recognized it as live work). An open PR protecting the file was tried and
 superseded on 2026-09-14: **durable state in Linear** makes the
 worktree expendable. So if you reach for `git commit` or
 `gh pr create`, the answer is a Linear task instead.
@@ -322,7 +323,8 @@ an artifact:
 
 ### The loop: two stages, spec then tasks
 
-Both stages are **mandatory**, file or no file.
+Both stages are **mandatory** for a design, file or no file (a
+survey's empty list skips stage 2; an audit follows `audit-scope`).
 
 **Stage 1, the spec:**
 

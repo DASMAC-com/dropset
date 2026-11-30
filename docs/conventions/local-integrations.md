@@ -2195,16 +2195,17 @@ knowing before relying on the inheritance:**
   and keeps its recorded substrate; a `helper` `.tier` hands the
   resume to `chore <n>`, since a chore has no worktree to resolve.
   (This closed the first part of ENG-1402.)
-- **An architect session writes its marker only on a worktree it
-  creates**, and launches into any other tree on the substrate that
-  tree's marker records. The marker keys on the **worktree tag
-  alone**, which `task <n>` also writes — so an unconditional write
-  would let `architect anthropic 1196` flip a `bedrock` marker and
-  make the next `task resume 1196` resume the *implementation*
-  session on the subscription, silently. Writing one at all (its
-  substrate, advisor `.tier`) is what lets a reopen keep its
-  provider, the pruner lift the executor gate, and the fleet cost
-  tool meter the session rather than leave it unattributed.
+- **An architect session writes its marker only on a worktree it creates** (or
+  one whose `.tier` already says advisor) and leaves any other tree's marker
+  untouched. Its substrate is its own: a typed word, else on a reopen the
+  advisor substrate it recorded, else its title token's — never a `task`
+  marker's. The marker keys on the **worktree tag alone**, which `task <n>` also
+  writes — so an unconditional write would let `architect anthropic 1196` flip a
+  `bedrock` marker and make the next `task resume 1196` resume the
+  *implementation* session on the subscription, silently. Writing one at all
+  (its substrate, advisor `.tier`) is what lets a reopen keep its provider, the
+  pruner lift the executor gate, and the fleet cost tool meter the session
+  rather than leave it unattributed.
 
 Both are the same root: `<n>` is not a single-owner namespace. It
 names a worktree several session kinds can claim, with different
@@ -3246,7 +3247,7 @@ a terminal closed outright, is covered by the next morning's digest.
   push** it, which is why the pruner gates them by tier rather than by
   pushed state.
 
-  All three standing verbs share one core, `_ds_session`, which takes
+  These verbs share one core, `_ds_session`, which takes
   an already-computed id — `plan` hands it a daily id,
   `architect` a computed one keyed on its argument, the
   issue number. That split is
