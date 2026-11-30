@@ -130,10 +130,11 @@ migrations or generation inputs, and whether it spans crates.
    git rebase --no-gpg-sign origin/<base>
    ```
 
-   Every "commit signed" below means the same: `-S` while the signer
-   answers, `--no-gpg-sign` once it does not, and always the skip
-   trailer, `commit_message.py` then `--cleanup=verbatim -F`
-   (`commit-changes`).
+   Every "commit signed" below means the same one call,
+   `commit_push.py --message <file> <path> ...` (`commit-changes`): the
+   skip trailer always, `-S` while the signer answers and
+   `--no-gpg-sign` once it does not, then the push. A rebase signs the
+   same way, by its own flag.
    **State the unsigned count at every gate** — this step, the step-12
    push, the CI wait, the handoff — in one line, so the exposure stays
    visible:
@@ -1084,8 +1085,8 @@ migrations or generation inputs, and whether it spans crates.
 
    **Push only once every fix commit succeeded — never in the same
    parallel batch as a `git commit`.** A batched push still runs when
-   its commit fails (a locked signer), landing the tree without the
-   fix (`commit-changes` → "Push").
+   its commit fails, landing the tree without the fix. `commit_push.py`
+   orders the two itself; this rule binds a hand-run push.
 
    **If the branch carries unsigned commits and the signer answers
    now, sign here instead** — the tool pushes with its own pinned
@@ -1183,7 +1184,9 @@ migrations or generation inputs, and whether it spans crates.
    **Then sign, trigger CI and wait, in one call.** Signing comes
    first so the commit CI verifies is the commit that merges
    (`docs/ci.md` → "8. Local-first remote runs"). The call blocks
-   through step 18's wait, so say once that CI is in flight:
+   through step 18's wait (up to an hour, past the foreground cap), so
+   launch it with `run_in_background: true` and say once that CI is in
+   flight; its exit is the wake-up:
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> \
@@ -1200,7 +1203,9 @@ migrations or generation inputs, and whether it spans crates.
 
    - **0**: `hint.gate` is `green`. Print the summary.
    - **1**: any other verdict. Read `<scratchpad>/ci.json` and act on
-     it as step 18 says.
+     it as step 18 says. The tool clears that file before the wait, so a
+     line reading `no verdict written` has no file to read: the trigger
+     landed, and step 18's standalone wait resumes it.
    - **2**: a re-sign or trigger refusal (a dirty tree, a merge commit,
      a remote commit this branch never held). It is a blocker. Report
      it; nothing was waited on.

@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
 
 import ci_runs
 
@@ -349,8 +352,22 @@ class GateTest(unittest.TestCase):
         self.fake = fake or FakeRunner(trigger_rules())
         self.resign_prefix = resign_branch.PREFIX
         return ci_runs.gate(
-            self.fake, REPO, 7, "main", "s.diff", "ci.json", probe, resigner, wait
+            self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait
         )
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "ci.json"
+
+    def test_a_stale_verdict_file_is_cleared_before_the_wait(self):
+        self.out.write_text('{"conclusion": "pass"}\n')
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=ci_runs.Refused("no verdict (boom)")
+        )
+        self.assertEqual(code, 1)
+        self.assertFalse(self.out.exists())
+        self.assertIn("no verdict written", line)
 
     def test_a_green_verdict_exits_0_on_one_line(self):
         verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
@@ -363,14 +380,14 @@ class GateTest(unittest.TestCase):
         self.assertTrue(line.startswith("gate | nothing to sign |"), line)
         self.assertNotIn(self.resign_prefix, line)
         self.assertIn(f"triggered {HEAD[:12]}", line)
-        self.assertIn("checks pass -> green: print | verdict: ci.json", line)
-        self.assertEqual(self.waited, [(REPO, 7, "main", "s.diff", "ci.json")])
+        self.assertIn(f"checks pass -> green: print | verdict: {self.out}", line)
+        self.assertEqual(self.waited, [(REPO, 7, "main", "s.diff", self.out)])
 
     def test_a_failing_verdict_exits_1_and_names_the_file(self):
         verdict = {"conclusion": "fail", "hint": {"gate": "blocking", "do": "fix"}}
         code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
         self.assertEqual(code, 1)
-        self.assertIn("checks fail -> blocking: fix | verdict: ci.json", line)
+        self.assertIn(f"checks fail -> blocking: fix | verdict: {self.out}", line)
 
     def test_a_locked_resign_holds_before_any_trigger(self):
         code, line = self.gate((1, "resign-branch | 2 unsigned, nothing moved"))
@@ -410,6 +427,37 @@ class GateTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("no verdict (boom)", line)
+
+
+class WaitChecksTest(unittest.TestCase):
+    """``wait_checks`` runs the real wait as a subprocess; a stub stands in."""
+
+    def stub(self, body):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tool = Path(tmp.name) / "wait.py"
+        tool.write_text("import json, sys\n" + body)
+        patch = mock.patch.object(ci_runs, "WAIT_TOOL", tool)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return Path(tmp.name)
+
+    def test_the_argv_reaches_the_wait_and_its_json_is_returned(self):
+        root = self.stub('print(json.dumps({"argv": sys.argv[1:]}))\n')
+        got = ci_runs.wait_checks(REPO, 7, "main", root / "s.diff", root / "v.json")
+        self.assertEqual(
+            got["argv"],
+            ["--pr", "7", "--repo", REPO, "--snapshot", str(root / "s.diff"),
+             "--base", "main", "--verdict-out", str(root / "v.json")],
+        )  # fmt: skip
+
+    def test_an_error_with_no_json_is_refused_naming_it(self):
+        root = self.stub('sys.stderr.write("error: boom\\n")\nsys.exit(2)\n')
+        with self.assertRaises(ci_runs.Refused) as caught:
+            ci_runs.wait_checks(REPO, 7, "main", root / "s", root / "v")
+        self.assertIn(
+            "the wait returned no verdict (error: boom)", str(caught.exception)
+        )
 
 
 if __name__ == "__main__":

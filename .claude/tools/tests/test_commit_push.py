@@ -111,6 +111,30 @@ class CheckpointTests(unittest.TestCase):
         self.assertIn("UNPUSHED", str(caught.exception))
         head = self.git("rev-parse", "HEAD").strip()
         self.assertIn(head[:12], str(caught.exception))
+        # Nothing landed, so nothing it superseded is cancelled.
+        self.assertEqual(self.cancels, [])
+
+    def test_a_detached_head_is_refused_before_any_commit(self):
+        self.run_checkpoint("a.txt")
+        self.git("checkout", "-q", "--detach")
+        (self.repo / "a.txt").write_text("b\n", encoding="utf-8")
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint("a.txt", text="fix: B\n")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("detached", str(caught.exception))
+        self.assertEqual(len(self.git("rev-list", "HEAD").split()), 1)
+
+    def test_an_upstream_that_is_not_the_namesake_gets_its_own_branch(self):
+        # A worktree branch cut from origin/main with auto-tracking.
+        self.git("checkout", "-q", "-b", "main")
+        self.run_checkpoint("a.txt")
+        self.git("checkout", "-q", "-b", "eng-2", "--track", "origin/main")
+        (self.repo / "a.txt").write_text("c\n", encoding="utf-8")
+        line = self.run_checkpoint("a.txt", text="fix: C\n", sign=False)
+        self.assertIn("pushed origin/eng-2 (upstream set)", line)
+        self.assertNotEqual(
+            self.git("rev-parse", "origin/main"), self.git("rev-parse", "origin/eng-2")
+        )
 
     def test_main_exits_2_on_a_missing_message(self):
         err = io.StringIO()

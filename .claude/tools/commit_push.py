@@ -20,8 +20,8 @@ first step that fails::
    to the merge gate (``docs/conventions/commits-and-prs.md`` → "Signing
    defers to the merge gate"), never stops the checkpoint. ``--no-sign`` skips
    the signed attempt when the session already knows the signer is locked.
-4. **Push** — ``git push`` with an upstream, else ``git push -u origin
-   <branch>``. Only after the commit returned success, so a failed commit can
+4. **Push** — ``git push`` to an ``origin/<branch>`` upstream, else
+   ``git push -u origin <branch>``. Only after the commit returned success, so a failed commit can
    never push the tree without the change.
 5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
    which finds the branch's open PR itself) and **count** the unsigned commits
@@ -31,7 +31,11 @@ Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
 the line and a re-run of ``git push`` lands it; 2 when nothing was committed
 (a missing or subject-less message, an attribution, a failed ``git add``,
-nothing staged, or a commit that failed even unsigned).
+nothing staged, a detached HEAD, or a commit that failed even unsigned). A
+git call that times out counts as failed, so a signer hung on its prompt
+falls through to the unsigned commit. The bare ``git push`` runs only when
+the upstream is ``origin/<branch>``; any other upstream (a branch cut from
+``origin/main`` with auto-tracking) gets ``-u origin <branch>``.
 
 Standard library only; not a Cargo workspace member (``CLAUDE.md`` → "Skill
 tooling"). Tests: ``tests/test_commit_push.py``, via ``make tools-tests``.
@@ -62,14 +66,24 @@ class Stop(Exception):
 
 
 def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
-        timeout=timeout,
-    )
+    """Run git; a timeout is a failed call (exit 124), never a traceback.
+
+    A signed commit blocked on a locked signer's prompt must fall through to
+    the unsigned retry, not escape with an exit code that reads "pushed".
+    """
+    try:
+        return subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            ["git", *args], 124, "", f"timed out after {timeout}s"
+        )
 
 
 def _tail(proc: subprocess.CompletedProcess, width: int = 160) -> str:
@@ -116,9 +130,11 @@ def commit(path: Path, sign: bool) -> str:
 
 def push(branch: str) -> str:
     upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-    if upstream.returncode == 0:
+    where = upstream.stdout.strip() if upstream.returncode == 0 else ""
+    # A bare push only to the branch's own namesake: a worktree branch cut
+    # from `origin/main` with auto-tracking would otherwise push to main.
+    if where == f"origin/{branch}":
         done = _git("push", "-q")
-        where = upstream.stdout.strip()
     else:
         done = _git("push", "-q", "-u", "origin", branch)
         where = f"origin/{branch} (upstream set)"
@@ -148,6 +164,8 @@ def checkpoint(
     if _git("diff", "--cached", "--quiet").returncode == 0:
         raise Stop(2, "nothing staged; name the paths to commit")
     branch = _git("symbolic-ref", "--short", "HEAD").stdout.strip()
+    if not branch:
+        raise Stop(2, "HEAD is detached; check out the branch, nothing committed")
     signed = commit(message, sign)
     head = _git("rev-parse", "HEAD").stdout.strip()
     done = f"{head[:12]} {subject} | {signed}"

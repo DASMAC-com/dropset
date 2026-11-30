@@ -40,7 +40,9 @@ resign``, then ``trigger``, then ``wait_for_checks.py --pr`` with its
       --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
 
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
-verdict (the ``--verdict-out`` file holds it), 2 when the re-sign or the
+verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
+stale one is never read; a wait that wrote none says ``no verdict
+written``), 2 when the re-sign or the
 trigger refuses (nothing waited on), and 3 when the signer is locked — held,
 with no trigger made.
 
@@ -314,10 +316,16 @@ def gate(
         if locked:
             return 3, f"gate | {signed} | held, signer locked | {exc}"
         return 2, f"gate | {signed} | trigger refused | {exc}"
+    # An earlier gate run's verdict at the same path must never be read as
+    # this run's: with it gone, a missing file means the wait gave none.
+    try:
+        Path(verdict_out).unlink(missing_ok=True)
+    except OSError as exc:
+        return 1, f"gate | {signed} | {triggered} | cannot clear {verdict_out}: {exc}"
     try:
         verdict = wait(repo, pr, base, snapshot, verdict_out)
     except Refused as exc:
-        return 1, f"gate | {signed} | {triggered} | {exc}"
+        return 1, f"gate | {signed} | {triggered} | no verdict written | {exc}"
     hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}
     tone = hint.get("gate", "unverified")
     line = (
