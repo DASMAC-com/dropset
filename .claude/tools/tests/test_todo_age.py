@@ -81,6 +81,7 @@ def issue(
         "title": title,
         "priority": priority,
         "createdAt": _at(created, now),
+        "state": {"id": TODO_ID, "name": "Todo", "type": "unstarted"},
         "team": {"id": "team"},
         "history": {
             "pageInfo": {"hasNextPage": truncated},
@@ -103,7 +104,9 @@ def judge(node: dict, days: int = 14, blocked: bool = False) -> todo_age.Aged:
 
 class ThresholdTests(unittest.TestCase):
     def _manifest(self, default) -> Path:
-        path = Path(tempfile.mkdtemp()) / "manifest.json"
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "manifest.json"
         rows = [{"name": todo_age.THRESHOLD_VAR, "default": default}]
         path.write_text(json.dumps({"variables": rows}), encoding="utf-8")
         return path
@@ -156,7 +159,7 @@ class ClockTests(unittest.TestCase):
         node = issue(1, history=[priority_moved(3, 3, 4), entered_todo(20)])
         start, why = todo_age.clock_start(node)
         self.assertEqual((NOW - start).days, 3)
-        self.assertEqual(why, "priority changed")
+        self.assertEqual(why, "priority lowered")
 
     def test_an_earlier_priority_change_does_not(self):
         node = issue(1, history=[entered_todo(20), priority_moved(30, 3, 4)])
@@ -183,6 +186,40 @@ class ClockTests(unittest.TestCase):
     def test_a_non_priority_entry_is_not_a_priority_change(self):
         node = issue(1, history=[priority_moved(2, None, None), entered_todo(20)])
         self.assertEqual((NOW - todo_age.clock_start(node)[0]).days, 20)
+
+    def test_a_team_move_between_todo_states_is_not_an_entry(self):
+        """Another team's Todo to this one: the item never left Todo."""
+        move = entered_todo(3)
+        move.update(fromStateId="other-team-todo", fromState={"name": "Todo"})
+        start, _ = todo_age.clock_start(issue(1, history=[move, entered_todo(20)]))
+        self.assertEqual((NOW - start).days, 20)
+
+    def test_an_entry_whose_state_no_longer_resolves_counts_by_id(self):
+        """``toState`` null, ``toStateId`` the issue's current state: still an
+        entry, so the clock never falls back to creation and counts Backlog."""
+        entry = entered_todo(20)
+        entry["toState"] = None
+        start, why = todo_age.clock_start(issue(1, history=[entry], created=60))
+        self.assertEqual(((NOW - start).days, why), (20, "entered Todo"))
+
+    def test_a_lowering_is_named_and_a_raise_is_not(self):
+        cases = (
+            (priority_moved(15, 3, 4), "priority lowered"),
+            (priority_moved(15, 2, 0), "priority lowered"),
+            (priority_moved(15, 4, 3), "priority changed"),
+            (priority_moved(15, 0, 4), "priority changed"),
+        )
+        for change, want in cases:
+            with self.subTest(change=change):
+                node = issue(1, history=[change, entered_todo(40)])
+                self.assertEqual(todo_age.clock_start(node)[1], want)
+
+    def test_only_the_newest_change_decides_lowered(self):
+        """A lowering followed by a raise is a raise."""
+        history = [priority_moved(15, 4, 3), priority_moved(20, 3, 4), entered_todo(40)]
+        self.assertEqual(
+            todo_age.clock_start(issue(1, history=history))[1], "priority changed"
+        )
 
     def test_a_truncated_history_is_age_unknown(self):
         node = issue(1, history=[entered_todo(40)], truncated=True)
@@ -258,12 +295,25 @@ class AgedCliTests(unittest.TestCase):
         os.environ.pop(todo_age.THRESHOLD_VAR, None)
         self.now = datetime.now(timezone.utc)
 
-    def _run(self, board, *argv, writes=None, reads=None):
+    def _run(self, board, *argv, writes=None, reads=None, pages=None):
+        """``pages``, when given, is a list of node lists served one per read
+        with a cursor between them; otherwise ``board`` is one unpaged read."""
+        served = iter(pages or [])
+
         def fake_post(api_key, query, variables):
             if "history(" in query:
                 if reads is not None:
                     reads.append(variables)
-                return {"issues": {"nodes": board}}
+                if pages is None:
+                    return {"issues": {"nodes": board}}
+                nodes = next(served)
+                more = len(reads or []) < len(pages)
+                return {
+                    "issues": {
+                        "nodes": nodes,
+                        "pageInfo": {"hasNextPage": more, "endCursor": "c1"},
+                    }
+                }
             if writes is not None:
                 writes.append(variables)
             return {"issueUpdate": {"success": True}}
@@ -337,6 +387,43 @@ class AgedCliTests(unittest.TestCase):
         _, out, err = self._run(bumped, "--write", writes=writes)
         self.assertEqual((out, writes), ([], []))
         self.assertIn("0 bump(s)", err[0])
+
+    def test_an_open_blocker_on_the_read_skips_the_item(self):
+        """The query's relations reach ``blockers_of``; a closed blocker does
+        not block, so that item is still raised."""
+        n = self.now
+
+        def blocked_by(state_type):
+            edge = {"type": "blocks", "issue": {"identifier": "ENG-9"}}
+            edge["issue"]["state"] = {"type": state_type}
+            return {"inverseRelations": {"nodes": [edge]}}
+
+        board = [
+            issue(20, 4, [entered_todo(30, n)], now=n, **blocked_by("started")),
+            issue(21, 4, [entered_todo(30, n)], now=n, **blocked_by("completed")),
+        ]
+        _, out, err = self._run(board)
+        self.assertEqual(out, ["BUMP ENG-21 | 30d | low -> medium (entered Todo)"])
+        self.assertIn("1 skipped", err[0])
+
+    def test_a_two_page_read_is_judged_whole(self):
+        n = self.now
+        reads = []
+        pages = [
+            [issue(30, 4, [entered_todo(20, n)], now=n)],
+            [issue(31, 3, [entered_todo(20, n)], now=n)],
+        ]
+        _, out, err = self._run(None, reads=reads, pages=pages)
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(reads[1]["after"], "c1")
+        self.assertEqual(reads[1]["historyFirst"], todo_age.HISTORY_FIRST)
+        self.assertEqual(
+            out,
+            [
+                "BUMP ENG-30 | 20d | low -> medium (entered Todo)",
+                "BUMP ENG-31 | 20d | medium -> high (entered Todo)",
+            ],
+        )
 
     def test_a_bad_threshold_bumps_nothing_and_reads_nothing(self):
         reads = []

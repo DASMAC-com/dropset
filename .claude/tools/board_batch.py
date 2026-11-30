@@ -37,8 +37,9 @@ ids, never a committed token):
 * ``edges --pairs FILE [--remove]`` — add or remove **operator-directed**
   blocking edges.
 * ``aged [--write]`` — the curator's Todo age bump: reads un-parked Todo with
-  each issue's history in one query, prints the bump set one line per issue
-  (age, current and proposed level), and with ``--write`` applies it in one
+  each issue's history in one query, prints the bump set one ``BUMP`` line per
+  issue (age, current and proposed level) and one ``UNKNOWN`` line per issue
+  whose age could not be read, and with ``--write`` applies the bumps in one
   batch through the ``fields`` path. The rule is :mod:`todo_age`'s.
 
 Each of ``fields``, ``priorities`` and ``edges`` also takes **one** write as

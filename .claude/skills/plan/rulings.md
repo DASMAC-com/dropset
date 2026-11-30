@@ -79,8 +79,8 @@ the document's state sections.
    rule, and with neither live the proposal stands and is named in
    the handoff. `[Operator]` items stay fixed at Urgent. **Stale
    Todo rises by age** (2026-11-24): the curator's bootstrap runs
-   `board_batch.py aged --write` once, raising each unblocked,
-   non-operator item below High one level once its clock — the later
+   `board_batch.py aged --write` once, raising each un-parked,
+   unblocked, non-operator item below High one level once its clock — the later
    of its last Todo entry and its last priority change — reaches
    `DS_TODO_AGE_BUMP_DAYS`; never to Urgent, a lowered item not
    exempt, the set one batch messaged as reason aged

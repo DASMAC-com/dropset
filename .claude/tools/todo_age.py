@@ -23,7 +23,8 @@ authority, the agreement rule"):
 * **Skipped**: a blocked item (its clock is not reset), an item carrying the
   ``[Operator]`` title token, an item already High or Urgent.
 * **A lowered item is not exempt**: the decrease restarts the clock, and once
-  the threshold passes again it is raised like any other.
+  the threshold passes again it is raised like any other — its bump line says
+  ``priority lowered``, the curator's prompt to cancel it instead.
 * A history that failed to read or came back truncated is **age unknown** and
   never bumped: an under-read history could hide the event that restarted
   the clock.
@@ -64,9 +65,13 @@ NEXT_LEVEL = {0: 4, 4: 3, 3: 2}
 
 #: The selection the clock reads, spliced into the board tool's Todo query.
 #: ``pageInfo`` is load-bearing: it is how a truncated history is told apart
-#: from a complete one.
+#: from a complete one. ``state { id }`` is the issue's CURRENT state — Todo,
+#: since only Todo is read — so an entry is recognized by id even when its
+#: ``toState`` no longer resolves; ``fromState { name }`` is what tells a move
+#: between two teams' Todo states from a real entry.
 HISTORY_SELECTION = """
       createdAt
+      state { id }
       history(first: $historyFirst) {
         pageInfo { hasNextPage }
         nodes {
@@ -75,6 +80,7 @@ HISTORY_SELECTION = """
           toPriority
           fromStateId
           toStateId
+          fromState { name }
           toState { name }
         }
       }
@@ -131,26 +137,60 @@ def parse_time(raw) -> datetime | None:
         return None
 
 
+def is_todo_entry(node: dict, todo_id: str | None) -> bool:
+    """Whether one history entry moved the issue INTO Todo from outside it.
+
+    The target is matched by the current state's id as well as by name, so an
+    entry whose ``toState`` no longer resolves still counts. A move whose
+    source is already a Todo state — the same state, or another team's Todo
+    on a team move — is not an entry: the item never left Todo.
+    """
+    to_id, from_id = node.get("toStateId"), node.get("fromStateId")
+    into = (todo_id is not None and to_id == todo_id) or (
+        (node.get("toState") or {}).get("name") == TODO_STATE
+    )
+    from_todo = (
+        from_id == to_id
+        or (todo_id is not None and from_id == todo_id)
+        or (node.get("fromState") or {}).get("name") == TODO_STATE
+    )
+    return into and not from_todo
+
+
+def is_lowering(frm, to) -> bool:
+    """Whether a priority change LOWERED the item: a larger number on
+    Linear's 1-4 scale, or a set priority cleared to none (0)."""
+    if not frm:
+        return False
+    return to == 0 or to > frm
+
+
 def clock_start(issue: dict) -> tuple[datetime | None, str]:
     """When the issue's clock started, and which event started it — or
-    ``None`` and why the age is unknown."""
+    ``None`` and why the age is unknown.
+
+    A clock started by a priority change that LOWERED the item says so
+    ("priority lowered"): that bump raises work the direction lowered, and
+    the line is the curator's prompt to cancel it instead.
+    """
     history = issue.get("history")
     if not isinstance(history, dict) or not isinstance(history.get("nodes"), list):
         return None, "history unread"
     if (history.get("pageInfo") or {}).get("hasNextPage"):
         return None, "history truncated"
+    todo_id = (issue.get("state") or {}).get("id")
     entered: datetime | None = None
     changed: datetime | None = None
+    lowered = False
     for node in history["nodes"]:
         when = parse_time((node or {}).get("createdAt"))
         if when is None:
             return None, "history entry undated"
-        to_state = (node.get("toState") or {}).get("name")
-        if to_state == TODO_STATE and node.get("fromStateId") != node.get("toStateId"):
+        if is_todo_entry(node, todo_id):
             entered = max(entered, when) if entered else when
-        to_priority = node.get("toPriority")
-        if to_priority is not None and to_priority != node.get("fromPriority"):
-            changed = max(changed, when) if changed else when
+        frm, to = node.get("fromPriority"), node.get("toPriority")
+        if to is not None and to != frm and (changed is None or when >= changed):
+            changed, lowered = when, is_lowering(frm, to)
     if entered is None:
         entered = parse_time(issue.get("createdAt"))
         if entered is None:
@@ -159,7 +199,7 @@ def clock_start(issue: dict) -> tuple[datetime | None, str]:
     else:
         entered_why = "entered Todo"
     if changed is not None and changed >= entered:
-        return changed, "priority changed"
+        return changed, "priority lowered" if lowered else "priority changed"
     return entered, entered_why
 
 
