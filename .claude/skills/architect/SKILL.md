@@ -467,6 +467,11 @@ python3 .claude/tools/close_session.py --state Done --issue ENG-### \
 The session id defaults to `CLAUDE_SESSION_ID`, with no `printenv`
 turn.
 
+A spec file left at the worktree root does not block this close, the
+In Review handoff or a park: the tool admits untracked root files on
+the advisor tier once the issue says where the spec lives in Linear
+(`docs/conventions/fleet-winddown.md` → "The stand-down act").
+
 The ledger names every open thread the session did not land as a
 task, each filed, handed or dropped first (`linear-automation.md` →
 "Every leftover has a disposition before the close"); `[]` when the

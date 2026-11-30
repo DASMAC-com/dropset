@@ -76,7 +76,17 @@ Every gate runs **before** any write, and each fails closed:
   :func:`prune_worktrees.unsafe_reason`, except that a branch with no upstream
   passes when it carries nothing beyond ``origin/main`` (an architect worktree
   never pushes) or when HEAD is the recorded head of its merged PR (a
-  squash-merged branch whose remote was deleted on merge and pruned);
+  squash-merged branch whose remote was deleted on merge and pruned). One
+  more carve-out, in every mode: an **advisor-tier** worktree (its recorded
+  ``.tier`` marker, ``prune_worktrees.tier_of``) whose only uncommitted
+  changes are untracked files at its root — the spec file a read-only
+  ``architect`` / ``explore`` session never commits — is admitted, the files
+  named in ``admitted``, provided the issue says where the spec lives in
+  Linear: the resume brief on a park, any body paragraph on any other
+  state. A removing (Done / Canceled) close then deletes those files by
+  name, after the unlock and before the ``--force``-free removal. A
+  tracked change, a subdirectory path, a quoted (unusual) name or an
+  unpushed commit still refuses, and a ``task`` tree never gets it;
 * no PR on the branch is open (``gh pr list``; an unreadable list refuses);
 * the worktree's lock, when removing, is **this** session's: the harness locks
   a live session's worktree as ``claude session <name> (pid N …)``, and the
@@ -124,9 +134,9 @@ hand instead.
 
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
-reclaimed, removed, cost_line, client_pid, notes}`` (``client_pid`` the client
-a park ends, or
-on a dry run would; ``state`` is ``None`` and ``keep_worktree`` true on a park;
+reclaimed, removed, cost_line, client_pid, admitted, notes}`` (``client_pid``
+the client a park ends, or on a dry run would; ``admitted`` the untracked
+root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
 was read; ``notifications`` the dismissal's one-line summary, ``None`` when no
 PR, no write, or a park with no PR open). Exit 0 on a complete
@@ -154,7 +164,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 import board_batch
 import iterm_api
@@ -174,6 +184,11 @@ ISSUE_BRANCH_RE = re.compile(
 ISSUE_RE = re.compile(r"^ENG-\d+$")
 LOCK_PID_RE = re.compile(r"\(pid (\d+)\b")
 BRIEF_RE = re.compile(r"resume brief", re.IGNORECASE)
+# Where an admitted spec file's durable copy lives: the text must mention the
+# spec and one of these Linear homes (a mention rewritten to a linear.app link
+# still reads as `linear`).
+SPEC_RE = re.compile(r"\bspecs?\b", re.IGNORECASE)
+SPEC_HOME_RE = re.compile(r"\b(?:linear|comment|document|issue body)\b", re.IGNORECASE)
 # The park's bounded wait for its client to exit after SIGTERM, in seconds.
 EXIT_WAIT = 10.0
 EXIT_POLL = 0.25
@@ -357,7 +372,7 @@ def park_pr(prs: list[dict]) -> dict | None:
     return open_prs[0] if open_prs else None
 
 
-def brief_verdict(body: str, number: int | None) -> None:
+def brief_verdict(body: str, number: int | None, admitted: Sequence[str] = ()) -> None:
     """Raises unless ``body`` carries a resume brief, and — when a PR is held
     — the paragraph holding the last ``resume brief`` mention names PR
     ``number`` after it, as ``#N``, ``PR N`` or a ``/pull/N`` link, so a
@@ -365,7 +380,10 @@ def brief_verdict(body: str, number: int | None) -> None:
     checklist naming the PR cannot vouch for a stale brief. With no PR there
     is no number to bind the brief to, so it must be the body's **last**
     paragraph — the one just appended — or an earlier park's brief (followed
-    by its cost line) or spec prose mentioning a resume brief would pass."""
+    by its cost line) or spec prose mentioning a resume brief would pass.
+
+    With ``admitted`` spec files (:func:`admitted_untracked`) the brief must
+    also say where the spec lives in Linear (:func:`names_spec_home`)."""
     marks = list(BRIEF_RE.finditer(body))
     if not marks:
         raise Refusal(
@@ -375,16 +393,16 @@ def brief_verdict(body: str, number: int | None) -> None:
         )
     start = marks[-1].start()
     end = body.find("\n\n", start)
-    if number is None:
-        if end != -1 and body[end:].strip():
-            raise Refusal(
-                "with no open PR, the resume brief must be the issue body's "
-                "last paragraph — append a fresh one naming the next step"
-            )
-        return
+    if number is None and end != -1 and body[end:].strip():
+        raise Refusal(
+            "with no open PR, the resume brief must be the issue body's "
+            "last paragraph — append a fresh one naming the next step"
+        )
     brief = body[start : end if end != -1 else len(body)]
-    if not re.search(rf"(?:#|\bPR |/pull/){number}\b", brief):
+    if number is not None and not re.search(rf"(?:#|\bPR |/pull/){number}\b", brief):
         raise Refusal(f"the issue's resume brief does not name PR #{number}")
+    if admitted and not names_spec_home(brief):
+        raise spec_home_refusal("the resume brief", list(admitted))
 
 
 # --- probes ----------------------------------------------------------------
@@ -404,15 +422,76 @@ def ancestor_pids(run: Runner, start: int) -> set[int]:
     return seen
 
 
-def git_safety(run: Runner, path: str, branch: str, prs: list[dict]) -> None:
+def admitted_untracked(run: Runner, tier: str | None, path: str) -> list[str]:
+    """The untracked root files an advisor-tier worktree may close or park
+    with — its spec file, which a read-only session never commits — or ``[]``
+    when the carve-out does not apply. It applies only when the recorded tier
+    is ``advisor`` and **every** uncommitted change (bytecode caches aside) is
+    an untracked file at the worktree root: one tracked modification, a path
+    in a subdirectory, an untracked directory or a quoted (unusual) name, and
+    the whole tree gets the ordinary dirty gate. Fails closed on an unread
+    status."""
+    if tier != prune_worktrees.ADVISOR:
+        return []
+    rc, out, _ = run(["git", "-C", path, "status", "--porcelain"], None)
+    if rc != 0:
+        return []
+    names: list[str] = []
+    # Split on "\n" alone: porcelain ends records there, while splitlines()
+    # would also break an unquoted name at U+2028 and its kin.
+    for line in out.split("\n"):
+        if not line.strip() or prune_worktrees.is_bytecode_cache(line):
+            continue
+        entry = line[3:]
+        if not line.startswith("?? ") or not entry or '"' in entry or "/" in entry:
+            return []
+        names.append(entry)
+    return names
+
+
+def names_spec_home(text: str) -> bool:
+    """Whether ``text`` says where the spec lives in Linear: a mention of the
+    spec beside ``Linear``, a comment, a document or the issue body. An
+    admitted spec file is about to be left behind or removed with the tree,
+    so the file must never be the only copy."""
+    return bool(SPEC_RE.search(text) and SPEC_HOME_RE.search(text))
+
+
+def spec_home_refusal(where: str, names: list[str]) -> Refusal:
+    return Refusal(
+        f"the worktree holds untracked {', '.join(names)}, so {where} must say "
+        "where the spec lives in Linear (e.g. '**Spec**: a comment on this "
+        "issue') — the file is never the only copy"
+    )
+
+
+def body_spec_home(body: str, names: list[str]) -> None:
+    """The In Review / Done gate: some paragraph of the issue body names the
+    spec's Linear home. Raises otherwise."""
+    if not any(names_spec_home(p) for p in body.split("\n\n")):
+        raise spec_home_refusal("the issue body", names)
+
+
+def git_safety(
+    run: Runner,
+    path: str,
+    branch: str,
+    prs: list[dict],
+    admitted: Sequence[str] = (),
+) -> None:
     """The pruner's uncommitted/unpushed gate, plus the two no-upstream
     carve-outs: nothing to push, or HEAD already recorded as a merged PR's
-    head (its remote branch deleted on merge, then pruned by a fetch)."""
+    head (its remote branch deleted on merge, then pruned by a fetch). With
+    ``admitted`` files (:func:`admitted_untracked`) the dirty half is already
+    proven to be only those, so only the unpushed half runs."""
 
     def git(args: list[str]) -> tuple[int, str, str]:
         return run(["git", *args], None)
 
-    reason = prune_worktrees.unsafe_reason(path, branch, git)
+    if admitted:
+        reason = prune_worktrees.unpushed_reason(branch, git, ["-C", path])
+    else:
+        reason = prune_worktrees.unsafe_reason(path, branch, git)
     if reason is not None and reason.startswith(NO_UPSTREAM_PREFIX):
         rc, head, _ = git(["-C", path, "rev-parse", "HEAD"])
         merged_heads = {p.get("headRefOid") for p in prs if p.get("state") == "MERGED"}
@@ -541,10 +620,18 @@ def remove(
     branch: str,
     lock: str | None,
     notes: list[str],
+    admitted: Sequence[str] = (),
 ):
-    """Unlock (when ours), remove without ``--force``, delete the branch.
-    Returns ``None`` once the tree is gone, else the reason it is still there;
-    a failed branch delete or prune after that is appended to ``notes``."""
+    """Unlock (when ours), delete the ``admitted`` untracked files by name,
+    remove without ``--force``, delete the branch. Returns ``None`` once the
+    tree is gone, else the reason it is still there; a failed file delete,
+    branch delete or prune is appended to ``notes``.
+
+    ``git worktree remove`` without ``--force`` refuses an untracked file, so
+    the admitted ones go by name, after the unlock (a failed unlock keeps
+    them) — never a ``--force``, which would also discard anything that
+    changed since the gate. A failed delete leaves the file, so the removal
+    below refuses and re-locks."""
 
     def git(*args: str) -> tuple[int, str, str]:
         return run(["git", "-C", base, *args], None)
@@ -553,6 +640,12 @@ def remove(
         rc, _, err = git("worktree", "unlock", worktree)
         if rc != 0:
             return f"unlock failed: {first_line(err)}"
+    if admitted:
+        rc, _, err = run(
+            ["rm", "--", *(str(Path(worktree) / n) for n in admitted)], None
+        )
+        if rc != 0:
+            notes.append(f"admitted file removal failed: {first_line(err)}")
     rc, _, err = git("worktree", "remove", worktree)
     if rc != 0:
         why = f"worktree remove refused: {first_line(err)}"
@@ -717,6 +810,7 @@ def close(
     coster: Callable[[str | None, list[str]], str | None] = price_session,
     appender: Callable[[str, str], None] = append_line,
     body_reader: Callable[[str], str] = read_body,
+    tier_reader: Callable[[str, str], str | None] = prune_worktrees.tier_of,
 ) -> tuple[int, dict]:
     park = getattr(args, "park", False)
     result: dict = {
@@ -736,6 +830,7 @@ def close(
         "removed": False,
         "cost_line": None,
         "client_pid": None,
+        "admitted": [],
         "notes": [],
     }
     try:
@@ -747,16 +842,30 @@ def close(
                 raise Refusal("--park writes no state; drop --state")
         elif getattr(args, "no_exit", False):
             raise Refusal("--no-exit applies only to --park")
-        if park:
-            prs = read_prs(run, branch)
-            git_safety(run, worktree, branch, prs)
-            result["pr"] = park_pr(prs)
+        try:
+            tier = tier_reader(base, worktree)
+        except (OSError, ValueError):  # an unreadable marker is no advisor
+            tier = None
+        admitted = admitted_untracked(run, tier, worktree)
+        result["admitted"] = admitted
+        if admitted:
+            result["notes"].append(
+                "advisor tier: admitted untracked root file(s) "
+                f"{', '.join(admitted)} (the spec's Linear home is checked)"
+            )
+
+        def issue_body() -> str:
             try:
-                body = body_reader(result["issue"])
+                return body_reader(result["issue"])
             except Exception as e:  # noqa: BLE001 — an unread brief is no brief
                 raise Refusal(f"could not read the issue body: {e}") from e
+
+        if park:
+            prs = read_prs(run, branch)
+            git_safety(run, worktree, branch, prs, admitted)
+            result["pr"] = park_pr(prs)
             held = result["pr"]
-            brief_verdict(body, int(held["number"]) if held else None)
+            brief_verdict(issue_body(), int(held["number"]) if held else None, admitted)
             if not getattr(args, "no_exit", False):
                 result["client_pid"] = client_pid(
                     lock_reasons(porcelain).get(worktree),
@@ -777,8 +886,10 @@ def close(
             )
         result["leftovers"] = read_leftovers(args.leftovers_file, args.state)
         prs = read_prs(run, branch)
-        git_safety(run, worktree, branch, prs)
+        git_safety(run, worktree, branch, prs, admitted)
         result["pr"] = pr_verdict(prs)
+        if admitted:
+            body_spec_home(issue_body(), admitted)
         lock = None
         if not args.keep_worktree:
             reason = lock_reasons(porcelain).get(worktree)
@@ -812,7 +923,7 @@ def close(
         result["notes"].append("worktree kept; the operator removes it")
         return 0, result
     reclaim(run, worktree, result)
-    why = remove(run, base, worktree, branch, lock, result["notes"])
+    why = remove(run, base, worktree, branch, lock, result["notes"], admitted)
     if why is not None:
         result["notes"].append(
             f"{why}; upkeep's next pass collects it once this session exits "

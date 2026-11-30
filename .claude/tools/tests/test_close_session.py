@@ -75,6 +75,7 @@ class FakeRun:
         self.lock_rc = 0
         self.branch_rc = 0
         self.make_rc = 0
+        self.rm_rc = 0
         self.__dict__.update(overrides)
         self.calls: list[list[str]] = []
 
@@ -82,6 +83,8 @@ class FakeRun:
         self.calls.append(cmd)
         if cmd[0] == "make":
             return self.make_rc, "", "make: *** [clean] Error 1"
+        if cmd[0] == "rm":
+            return self.rm_rc, "", "rm: cannot remove"
         if cmd[:3] == ["ps", "-o", "comm="]:
             name = self.comms.get(int(cmd[-1]))
             return (0, f"{name}\n", "") if name else (1, "", "")
@@ -888,6 +891,167 @@ class BriefVerdictTests(unittest.TestCase):
                 with self.assertRaisesRegex(Refusal, "last paragraph"):
                     close_session.brief_verdict(body, None)
         close_session.brief_verdict("spec\n\n**Resume brief**: next step\n\n", None)
+
+    def test_an_admitted_spec_needs_its_linear_home_in_the_brief(self):
+        home = "**Resume brief**: next, ratify; the spec is a comment on this issue\n"
+        close_session.brief_verdict(home, None, ["spec.md"])
+        # The home named outside the brief paragraph does not vouch.
+        body = "The spec lives in a Linear comment.\n\n**Resume brief**: next step\n"
+        with self.assertRaisesRegex(Refusal, "untracked spec.md.*resume brief"):
+            close_session.brief_verdict(body, None, ["spec.md"])
+
+
+ADVISOR_STATUS = "?? spec.md\n?? .claude/tools/__pycache__/\n"
+SPEC_HOME = "**Spec**: posted as a comment on this issue\n"
+
+
+class AdvisorSpecTests(unittest.TestCase):
+    """The advisor-tier carve-out: an untracked root spec file never blocks a
+    park, an In Review handoff or a Done close, and nothing else is let
+    through."""
+
+    def _close(self, args, tier="advisor", body=SPEC_HOME, **fake):
+        fake.setdefault("status", ADVISOR_STATUS)
+        runner = FakeRun(**fake)
+        writer = Writer()
+        rc, result = close(
+            args,
+            run=runner,
+            writer=writer,
+            pid=1000,
+            alive=lambda _pid: True,
+            coster=lambda _sid, _notes: None,
+            appender=lambda _issue, _line: None,
+            body_reader=lambda _issue: body,
+            tier_reader=lambda _base, _tree: tier,
+        )
+        return rc, result, runner, writer
+
+    def _park(self, body=f"{SPEC_HOME}\n**Resume brief**: spec in Linear\n", **kw):
+        kw.setdefault("prs", [])
+        return self._close(ns(state=None, park=True, no_exit=True), body=body, **kw)
+
+    def test_admitted_untracked_reads_only_root_files_on_the_advisor_tier(self):
+        admit = close_session.admitted_untracked
+        runner = FakeRun(status=ADVISOR_STATUS)
+        self.assertEqual(admit(runner, "advisor", TREE), ["spec.md"])
+        for tier in ("executor", "helper", None):
+            with self.subTest(tier=tier):
+                self.assertEqual(admit(runner, tier, TREE), [])
+        for status in (
+            " M a.py\n?? spec.md\n",
+            "?? docs/spec.md\n",
+            "?? notes/\n",
+            '?? "sp ec.md"\n',
+            "",
+        ):
+            with self.subTest(status=status):
+                self.assertEqual(admit(FakeRun(status=status), "advisor", TREE), [])
+
+    def test_park_admits_the_spec_and_names_it(self):
+        rc, result, _, writer = self._park()
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["admitted"], ["spec.md"])
+        self.assertTrue(any("spec.md" in n for n in result["notes"]))
+        self.assertEqual(writer.calls, [])
+
+    def test_park_refuses_a_brief_without_the_spec_home(self):
+        rc, result, *_ = self._park(body="**Resume brief**: next step\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("where the spec lives in Linear", result["refused"])
+
+    def test_every_other_dirty_tree_still_refuses(self):
+        cases = {
+            "advisor, tracked change": (
+                {"status": " M a.py\n?? spec.md\n"},
+                "uncommitted",
+            ),
+            "advisor, nested file": ({"status": "?? docs/spec.md\n"}, "uncommitted"),
+            "advisor, unpushed commit": ({"unpushed": "2"}, "2 unpushed commit(s)"),
+            "task, untracked file": ({"tier": "executor"}, "uncommitted"),
+            "no marker, untracked file": ({"tier": None}, "uncommitted"),
+        }
+        modes = {
+            "park": self._park,
+            "in review": lambda **kw: self._close(
+                ns(state="In Review", keep_worktree=True), **kw
+            ),
+            "done": lambda **kw: self._close(ns(), **kw),
+        }
+        for mode, call in modes.items():
+            for name, (fake, why) in cases.items():
+                with self.subTest(mode=mode, case=name):
+                    rc, result, runner, writer = call(**fake)
+                    self.assertEqual(rc, 1, result)
+                    self.assertIn(why, result["refused"])
+                    self.assertEqual(writer.calls, [])
+                    self.assertFalse([c for c in runner.calls if c[0] == "rm"])
+
+    def test_in_review_handoff_admits_the_spec_and_keeps_it(self):
+        rc, result, runner, writer = self._close(
+            ns(state="In Review", keep_worktree=True)
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["admitted"], ["spec.md"])
+        self.assertTrue(any("spec.md" in n for n in result["notes"]))
+        self.assertEqual(writer.calls, [("ENG-1669", "In Review", False)])
+        self.assertFalse([c for c in runner.calls if c[0] == "rm"])
+
+    def test_done_close_deletes_the_spec_by_name_then_removes_without_force(self):
+        rc, result, runner, writer = self._close(ns())
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["removed"])
+        self.assertEqual(writer.calls, [("ENG-1669", "Done", False)])
+        rm = [i for i, c in enumerate(runner.calls) if c[0] == "rm"]
+        self.assertEqual(runner.calls[rm[0]], ["rm", "--", f"{TREE}/spec.md"])
+        removal = next(
+            i for i, c in enumerate(runner.calls) if c[3:5] == ["worktree", "remove"]
+        )
+        self.assertLess(rm[0], removal)
+        self.assertNotIn("--force", runner.calls[removal])
+        unlock = next(
+            i for i, c in enumerate(runner.calls) if c[3:5] == ["worktree", "unlock"]
+        )
+        self.assertLess(unlock, rm[0])
+        self.assertEqual(result["admitted"], ["spec.md"])
+        self.assertTrue(any("spec.md" in n for n in result["notes"]))
+
+    def test_a_failed_unlock_keeps_the_spec(self):
+        rc, result, runner, _ = self._close(ns(), unlock_rc=1)
+        self.assertEqual(rc, 2, result)
+        self.assertFalse([c for c in runner.calls if c[0] == "rm"])
+
+    def test_a_failed_delete_is_a_note_and_the_removal_refuses(self):
+        rc, result, runner, _ = self._close(ns(), rm_rc=1, remove_rc=1)
+        self.assertEqual(rc, 2, result)
+        self.assertFalse(result["removed"])
+        # The refused removal restores the session's lock.
+        self.assertIn(
+            ["git", "-C", BASE, "worktree", "lock", "--reason", LOCK, TREE],
+            runner.calls,
+        )
+        self.assertTrue(
+            any("admitted file removal failed" in n for n in result["notes"])
+        )
+
+    def test_an_unreadable_tier_marker_admits_nothing(self):
+        def broken(_base, _tree):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+        runner = FakeRun(status=ADVISOR_STATUS)
+        rc, result = close(
+            ns(), run=runner, writer=Writer(), pid=1000, tier_reader=broken
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("uncommitted", result["refused"])
+
+    def test_handoff_and_done_refuse_a_body_without_the_spec_home(self):
+        for args in (ns(state="In Review", keep_worktree=True), ns()):
+            with self.subTest(state=args.state):
+                rc, result, _, writer = self._close(args, body="spec draft\n")
+                self.assertEqual(rc, 1)
+                self.assertIn("the issue body must say", result["refused"])
+                self.assertEqual(writer.calls, [])
 
 
 class SignalTabTests(unittest.TestCase):
