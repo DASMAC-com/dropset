@@ -164,7 +164,8 @@ def unsafe_reason(path: str, branch: str, git=_real_git) -> str | None:
 
 def is_bytecode_cache(status_line: str) -> bool:
     """Whether a ``git status --porcelain`` line is an untracked Python bytecode
-    cache (``?? …/__pycache__/``, or a ``.pyc`` inside one).
+    cache: an untracked entry with a ``__pycache__`` path segment, whether the
+    directory itself (``?? …/__pycache__/``) or any file inside one.
 
     The root ``.gitignore`` hides these already, but the gate must not depend
     on it: the close tool's own imports write the tools directory's cache

@@ -62,6 +62,16 @@ class AnalyzeTests(unittest.TestCase):
         self.assertTrue(result["runs_artifact_gates"])
         self.assertTrue(result["runs_rust_suites"])
 
+    def test_a_program_test_only_base_delta_leaves_the_artifact_gate_off(self):
+        # The IDL build never reads programs/*/tests/**; the Rust suites still
+        # run, since the test itself changed.
+        result = self._analyze(
+            base_files=["programs/dropset/tests/withdraw.rs"],
+            branch_files=["frontend/app/page.tsx"],
+        )
+        self.assertFalse(result["runs_artifact_gates"])
+        self.assertTrue(result["runs_rust_suites"])
+
     def test_the_predicates_read_the_base_delta_not_the_branch(self):
         """A branch full of program changes must not arm a gate when the *base*
         moved only under the CI code filter — that inversion is the whole bug."""
