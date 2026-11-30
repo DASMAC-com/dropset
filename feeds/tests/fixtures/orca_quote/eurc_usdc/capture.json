@@ -1,0 +1,286 @@
+{
+  "holders": [
+    {
+      "account": "8VYWdU14V78rcDepwmNt54bb1aam5qVUMUpEtW8oCn1E",
+      "fee_payer": "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa",
+      "owner": "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa"
+    },
+    {
+      "account": "3Sc28UR6AQAWtH4CPuwHqgnkH43dzswffYCvPR9HLRSR",
+      "fee_payer": "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa",
+      "owner": "MfDuWeqSHEqTFVYZ7LoexgAK9dxk7cy4DFJWjWMGVWa"
+    }
+  ],
+  "mint_a": {
+    "account": {
+      "file": "mint_a.bin",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  },
+  "mint_b": {
+    "account": {
+      "file": "mint_b.bin",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    "address": "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr"
+  },
+  "oracle": {
+    "account": null,
+    "address": "9BjNZYSCZ3ac3XUYVKte4YYtmBGd7ATKfRshTGN99NxQ"
+  },
+  "pool": "ArisQNcbjXPJD7RgPRvysatX3xcfHPTbcTkfD8kDoZ9i",
+  "slot": 475586388,
+  "slot_reread": 475586405,
+  "swaps": [
+    {
+      "a_to_b": true,
+      "amount": 1000000,
+      "amount_in": 1000000,
+      "amount_out": 916561,
+      "clock_slot": 475586389,
+      "clock_unix_timestamp": 1796004126,
+      "post_sqrt_price": "17661278567795332362",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586389
+    },
+    {
+      "a_to_b": true,
+      "amount": 10000000,
+      "amount_in": 10000000,
+      "amount_out": 9165606,
+      "clock_slot": 475586391,
+      "clock_unix_timestamp": 1796004127,
+      "post_sqrt_price": "17661269808651673889",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586391
+    },
+    {
+      "a_to_b": true,
+      "amount": 100000000,
+      "amount_in": 100000000,
+      "amount_out": 91655611,
+      "clock_slot": 475586392,
+      "clock_unix_timestamp": 1796004127,
+      "post_sqrt_price": "17661182217692939271",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586392
+    },
+    {
+      "a_to_b": true,
+      "amount": 1000000000,
+      "amount_in": 1000000000,
+      "amount_out": 916510666,
+      "clock_slot": 475586393,
+      "clock_unix_timestamp": 1796004127,
+      "post_sqrt_price": "17660306720339620868",
+      "post_tick_current_index": -872,
+      "simulation_slot": 475586393
+    },
+    {
+      "a_to_b": true,
+      "amount": 10000000000,
+      "amount_in": 10000000000,
+      "amount_out": 9161126809,
+      "clock_slot": 475586395,
+      "clock_unix_timestamp": 1796004128,
+      "post_sqrt_price": "17652891413962521743",
+      "post_tick_current_index": -880,
+      "simulation_slot": 475586395
+    },
+    {
+      "a_to_b": true,
+      "amount": 100000000000,
+      "amount_in": 100000000000,
+      "amount_out": 91115488383,
+      "clock_slot": 475586395,
+      "clock_unix_timestamp": 1796004128,
+      "post_sqrt_price": "17506691870957322305",
+      "post_tick_current_index": -1047,
+      "simulation_slot": 475586395
+    },
+    {
+      "a_to_b": true,
+      "amount": 1000000000000,
+      "error": {
+        "err": {
+          "InstructionError": [
+            1,
+            {
+              "Custom": 6038
+            }
+          ]
+        },
+        "log_tail": [
+          "Program log: AnchorError occurred. Error Code: TickArraySequenceInvalidIndex. Error Number: 6038. Error Message: Invalid index for tick array sequence.",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc consumed 378417 of 388162 compute units",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc failed: custom program error: 0x1796"
+        ]
+      },
+      "simulation_slot": 475586397
+    },
+    {
+      "a_to_b": true,
+      "amount": 9849844676116,
+      "error": {
+        "err": {
+          "InstructionError": [
+            1,
+            {
+              "Custom": 6038
+            }
+          ]
+        },
+        "log_tail": [
+          "Program log: AnchorError occurred. Error Code: TickArraySequenceInvalidIndex. Error Number: 6038. Error Message: Invalid index for tick array sequence.",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc consumed 378417 of 388162 compute units",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc failed: custom program error: 0x1796"
+        ]
+      },
+      "simulation_slot": 475586398
+    },
+    {
+      "a_to_b": false,
+      "amount": 1000000,
+      "amount_in": 1000000,
+      "amount_out": 1090816,
+      "clock_slot": 475586400,
+      "clock_unix_timestamp": 1796004129,
+      "post_sqrt_price": "17661280602765104387",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586400
+    },
+    {
+      "a_to_b": false,
+      "amount": 10000000,
+      "amount_in": 10000000,
+      "amount_out": 10908158,
+      "clock_slot": 475586400,
+      "clock_unix_timestamp": 1796004129,
+      "post_sqrt_price": "17661290158344567349",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586400
+    },
+    {
+      "a_to_b": false,
+      "amount": 100000000,
+      "amount_in": 100000000,
+      "amount_out": 109080990,
+      "clock_slot": 475586401,
+      "clock_unix_timestamp": 1796004129,
+      "post_sqrt_price": "17661385714139196967",
+      "post_tick_current_index": -871,
+      "simulation_slot": 475586401
+    },
+    {
+      "a_to_b": false,
+      "amount": 1000000000,
+      "amount_in": 1000000000,
+      "amount_out": 1090750444,
+      "clock_slot": 475586402,
+      "clock_unix_timestamp": 1796004129,
+      "post_sqrt_price": "17662350946099311604",
+      "post_tick_current_index": -870,
+      "simulation_slot": 475586402
+    },
+    {
+      "a_to_b": false,
+      "amount": 10000000000,
+      "amount_in": 10000000000,
+      "amount_out": 10900171695,
+      "clock_slot": 475586403,
+      "clock_unix_timestamp": 1796004129,
+      "post_sqrt_price": "17678152100929993271",
+      "post_tick_current_index": -852,
+      "simulation_slot": 475586403
+    },
+    {
+      "a_to_b": false,
+      "amount": 100000000000,
+      "error": {
+        "err": {
+          "InstructionError": [
+            1,
+            {
+              "Custom": 6038
+            }
+          ]
+        },
+        "log_tail": [
+          "Program log: AnchorError occurred. Error Code: TickArraySequenceInvalidIndex. Error Number: 6038. Error Message: Invalid index for tick array sequence.",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc consumed 242015 of 395662 compute units",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc failed: custom program error: 0x1796"
+        ]
+      },
+      "simulation_slot": 475586403
+    },
+    {
+      "a_to_b": false,
+      "amount": 229240318448,
+      "error": {
+        "err": {
+          "InstructionError": [
+            1,
+            {
+              "Custom": 6038
+            }
+          ]
+        },
+        "log_tail": [
+          "Program log: AnchorError occurred. Error Code: TickArraySequenceInvalidIndex. Error Number: 6038. Error Message: Invalid index for tick array sequence.",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc consumed 242015 of 395662 compute units",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc failed: custom program error: 0x1796"
+        ]
+      },
+      "simulation_slot": 475586405
+    }
+  ],
+  "tick_arrays": [
+    {
+      "account": {
+        "file": "tick_array_-1056.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "8xGwE7aWgjYw278VEuGKL4j4SFWDkUXFF8fHX9vZudgK",
+      "start_tick_index": -1056
+    },
+    {
+      "account": {
+        "file": "tick_array_-968.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "D7mjk9sdJi66TP52HEwBiQK6Zs9mcPdb4iUo4XmwPGTc",
+      "start_tick_index": -968
+    },
+    {
+      "account": {
+        "file": "tick_array_-880.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "34uJkiVMReet5A5FqphAUaSfHcMj1EsHKsX8v5EsX1Gy",
+      "start_tick_index": -880
+    },
+    {
+      "account": {
+        "file": "tick_array_-792.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "Dd3Q38Nm2mmPTVboTQ5XjtKYPBGcrFmSuiKk6Wkd1dak",
+      "start_tick_index": -792
+    },
+    {
+      "account": {
+        "file": "tick_array_-704.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "FLWdUFWAS57KBRAVhFhqv2PY7jEm4auUEjmo25zC25Lb",
+      "start_tick_index": -704
+    }
+  ],
+  "unix_timestamp": 1796004126,
+  "whirlpool": {
+    "file": "whirlpool.bin",
+    "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+  },
+  "whirlpool_program_deploy_slot": 457152296
+}

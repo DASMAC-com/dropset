@@ -58,6 +58,11 @@ sqlx = { version = "0.8", default-features = false, features = [
 ], optional = true }
 
 [dev-dependencies]
+# The Orca swap capture example (examples/capture_orca_swaps.rs): base64 for
+# the JSON-RPC account and transaction payloads, and the 3.x instruction types
+# the Whirlpool client's `SwapV2` builder returns. Both already in the lock.
+base64 = "0.22"
+solana-instruction = "3"
 # The book-feed capture example (examples/capture_ws_books.rs) and the Kraken
 # checksum replay test over its fixtures (tests/kraken_book_checksum.rs).
 # `crc32fast`, `futures-util` and `tokio-tungstenite` were already in the lock
@@ -99,6 +104,10 @@ tokio = { version = "1", features = [
   "test-util",
 ] }
 
+[[example]]
+name = "capture_orca_swaps"
+required-features = ["orca"]
+
 [features]
 default = []
 # The durable warehouse path: Postgres store sink + framework-owned cursor
@@ -121,9 +130,14 @@ rpc = [
 # accounts over JSON-RPC, so it carries the Solana client and Orca's SDK rather
 # than riding `http`. Kept apart from `rpc`, which is the indexer's signature
 # walk and needs none of the SDK.
+#
+# The client's `core-types` feature is its account-to-facade conversions
+# (`Whirlpool` into `WhirlpoolFacade` and the like), which
+# tests/orca_quote_exactness.rs hands to the core quote functions.
 orca = [
   "dep:orca_whirlpools_client",
   "dep:orca_whirlpools_core",
+  "orca_whirlpools_client/core-types",
   "dep:solana-client",
   "dep:solana-commitment-config",
   "dep:solana-pubkey",
