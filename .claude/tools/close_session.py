@@ -82,9 +82,10 @@ Every gate runs **before** any write, and each fails closed:
   changes are untracked files at its root — the spec file a read-only
   ``architect`` / ``explore`` session never commits — is admitted, the files
   named in ``admitted``, provided the issue says where the spec lives in
-  Linear: the resume brief on a park, any body paragraph on In Review or
-  Done. A Done close then deletes those files by name before the
-  ``--force``-free removal. A tracked change, a subdirectory path or an
+  Linear: the resume brief on a park, any body paragraph on any other
+  state. A removing (Done / Canceled) close then deletes those files by
+  name, after the unlock and before the ``--force``-free removal. A
+  tracked change, a subdirectory path, a quoted (unusual) name or an
   unpushed commit still refuses, and a ``task`` tree never gets it;
 * no PR on the branch is open (``gh pr list``; an unreadable list refuses);
 * the worktree's lock, when removing, is **this** session's: the harness locks
@@ -163,7 +164,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 import board_batch
 import iterm_api
@@ -371,7 +372,7 @@ def park_pr(prs: list[dict]) -> dict | None:
     return open_prs[0] if open_prs else None
 
 
-def brief_verdict(body: str, number: int | None, admitted: list[str] = ()) -> None:
+def brief_verdict(body: str, number: int | None, admitted: Sequence[str] = ()) -> None:
     """Raises unless ``body`` carries a resume brief, and — when a PR is held
     — the paragraph holding the last ``resume brief`` mention names PR
     ``number`` after it, as ``#N``, ``PR N`` or a ``/pull/N`` link, so a
@@ -436,7 +437,9 @@ def admitted_untracked(run: Runner, tier: str | None, path: str) -> list[str]:
     if rc != 0:
         return []
     names: list[str] = []
-    for line in out.splitlines():
+    # Split on "\n" alone: porcelain ends records there, while splitlines()
+    # would also break an unquoted name at U+2028 and its kin.
+    for line in out.split("\n"):
         if not line.strip() or prune_worktrees.is_bytecode_cache(line):
             continue
         entry = line[3:]
@@ -474,7 +477,7 @@ def git_safety(
     path: str,
     branch: str,
     prs: list[dict],
-    admitted: list[str] = (),
+    admitted: Sequence[str] = (),
 ) -> None:
     """The pruner's uncommitted/unpushed gate, plus the two no-upstream
     carve-outs: nothing to push, or HEAD already recorded as a merged PR's
@@ -617,10 +620,18 @@ def remove(
     branch: str,
     lock: str | None,
     notes: list[str],
+    admitted: Sequence[str] = (),
 ):
-    """Unlock (when ours), remove without ``--force``, delete the branch.
-    Returns ``None`` once the tree is gone, else the reason it is still there;
-    a failed branch delete or prune after that is appended to ``notes``."""
+    """Unlock (when ours), delete the ``admitted`` untracked files by name,
+    remove without ``--force``, delete the branch. Returns ``None`` once the
+    tree is gone, else the reason it is still there; a failed file delete,
+    branch delete or prune is appended to ``notes``.
+
+    ``git worktree remove`` without ``--force`` refuses an untracked file, so
+    the admitted ones go by name, after the unlock (a failed unlock keeps
+    them) — never a ``--force``, which would also discard anything that
+    changed since the gate. A failed delete leaves the file, so the removal
+    below refuses and re-locks."""
 
     def git(*args: str) -> tuple[int, str, str]:
         return run(["git", "-C", base, *args], None)
@@ -629,6 +640,12 @@ def remove(
         rc, _, err = git("worktree", "unlock", worktree)
         if rc != 0:
             return f"unlock failed: {first_line(err)}"
+    if admitted:
+        rc, _, err = run(
+            ["rm", "--", *(str(Path(worktree) / n) for n in admitted)], None
+        )
+        if rc != 0:
+            notes.append(f"admitted file removal failed: {first_line(err)}")
     rc, _, err = git("worktree", "remove", worktree)
     if rc != 0:
         why = f"worktree remove refused: {first_line(err)}"
@@ -825,7 +842,11 @@ def close(
                 raise Refusal("--park writes no state; drop --state")
         elif getattr(args, "no_exit", False):
             raise Refusal("--no-exit applies only to --park")
-        admitted = admitted_untracked(run, tier_reader(base, worktree), worktree)
+        try:
+            tier = tier_reader(base, worktree)
+        except (OSError, ValueError):  # an unreadable marker is no advisor
+            tier = None
+        admitted = admitted_untracked(run, tier, worktree)
         result["admitted"] = admitted
         if admitted:
             result["notes"].append(
@@ -902,16 +923,7 @@ def close(
         result["notes"].append("worktree kept; the operator removes it")
         return 0, result
     reclaim(run, worktree, result)
-    if admitted:
-        # `git worktree remove` without --force refuses an untracked file, so
-        # the admitted ones go by name — never a --force, which would also
-        # discard anything that changed since the gate.
-        rc, _, err = run(
-            ["rm", "--", *(str(Path(worktree) / n) for n in admitted)], None
-        )
-        if rc != 0:
-            result["notes"].append(f"admitted file removal failed: {first_line(err)}")
-    why = remove(run, base, worktree, branch, lock, result["notes"])
+    why = remove(run, base, worktree, branch, lock, result["notes"], admitted)
     if why is not None:
         result["notes"].append(
             f"{why}; upkeep's next pass collects it once this session exits "

@@ -993,6 +993,7 @@ class AdvisorSpecTests(unittest.TestCase):
         )
         self.assertEqual(rc, 0, result)
         self.assertEqual(result["admitted"], ["spec.md"])
+        self.assertTrue(any("spec.md" in n for n in result["notes"]))
         self.assertEqual(writer.calls, [("ENG-1669", "In Review", False)])
         self.assertFalse([c for c in runner.calls if c[0] == "rm"])
 
@@ -1008,6 +1009,36 @@ class AdvisorSpecTests(unittest.TestCase):
         )
         self.assertLess(rm[0], removal)
         self.assertNotIn("--force", runner.calls[removal])
+        unlock = next(
+            i for i, c in enumerate(runner.calls) if c[3:5] == ["worktree", "unlock"]
+        )
+        self.assertLess(unlock, rm[0])
+        self.assertEqual(result["admitted"], ["spec.md"])
+        self.assertTrue(any("spec.md" in n for n in result["notes"]))
+
+    def test_a_failed_unlock_keeps_the_spec(self):
+        rc, result, runner, _ = self._close(ns(), unlock_rc=1)
+        self.assertEqual(rc, 2, result)
+        self.assertFalse([c for c in runner.calls if c[0] == "rm"])
+
+    def test_a_failed_delete_is_a_note_and_the_removal_refuses(self):
+        rc, result, _, _ = self._close(ns(), rm_rc=1, remove_rc=1)
+        self.assertEqual(rc, 2, result)
+        self.assertFalse(result["removed"])
+        self.assertTrue(
+            any("admitted file removal failed" in n for n in result["notes"])
+        )
+
+    def test_an_unreadable_tier_marker_admits_nothing(self):
+        def broken(_base, _tree):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+        runner = FakeRun(status=ADVISOR_STATUS)
+        rc, result = close(
+            ns(), run=runner, writer=Writer(), pid=1000, tier_reader=broken
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("uncommitted", result["refused"])
 
     def test_handoff_and_done_refuse_a_body_without_the_spec_home(self):
         for args in (ns(state="In Review", keep_worktree=True), ns()):

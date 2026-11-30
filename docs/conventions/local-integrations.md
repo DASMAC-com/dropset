@@ -2237,16 +2237,15 @@ guarantee, a `task` session's marker is left alone, exactly as
 `architect` leaves it. It is idempotent like
 `explore`, so it takes no `resume` word.
 
-There is **no PR to open** — the worktree arrives on its `eng-<n>`
-branch (see the table above), as any git worktree must carry one;
-these sessions simply never commit to or push it. A spec file,
-when one is warranted at all, sits **untracked** in the worktree
-at the **worktree root**, never under a repo-shaped path (ruling
-12), as `<issue-number>-<topic>.md` — a bare number; the literal
-token `ENG-` is not part of the filename. `close_session.py` admits
-it in every mode (park, In Review, Done) once the issue says where
-the spec lives in Linear: `docs/conventions/fleet-winddown.md` →
-"The stand-down act".
+There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
+the table above), as any git worktree must carry one; these sessions simply
+never commit to or push it. A spec file, when one is warranted at all, sits
+**untracked** in the worktree at the **worktree root**, never under a
+repo-shaped path (ruling 12), as `<issue-number>-<topic>.md` — a bare number;
+the literal token `ENG-` is not part of the filename. `close_session.py` admits
+it in every mode (park, In Review, Done / Canceled) once the issue says where
+the spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The stand-down
+act".
 
 **Why a worktree at all, if nothing is committed from it.** So
 the operator can iterate a spec or plan file **in a real editor**

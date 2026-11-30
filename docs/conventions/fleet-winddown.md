@@ -100,7 +100,7 @@ the same way:
 1. Append a **Resume brief** on the issue, one paragraph, naming the next step,
    and the PR when one is open (`linear_issue.py append`). An `explore` or
    `architect` session holding a spec file also says in it where the spec
-   lives in Linear (a comment, the body, a document).
+   lives in Linear (a Linear comment, the issue body, a document).
 1. Confirm the tree is clean and pushed — apart from an advisor session's
    untracked spec file, below.
 1. Print `Standing down; ready to resume tomorrow.` as the last line,
@@ -124,10 +124,11 @@ recorded tier is advisor (`explore`, `architect`) and its only uncommitted
 changes are untracked files at the worktree root, the park admits them and
 names them in its output, provided the resume brief says where the spec lives in
 Linear, so the file is never the only copy. A tracked change, a file below the
-root or an unpushed commit still refuses, as does any untracked file in a `task`
-worktree. The same carve-out admits the In Review handoff and the Done close
-(the body must then name the spec's Linear home in some paragraph); the Done
-close deletes the named files before its `--force`-free removal.
+root, a quoted (unusual) file name or an unpushed commit still refuses, as does
+any untracked file in a `task` worktree. The same carve-out admits the In Review
+handoff and the Done or Canceled close (the body must then name the spec's
+Linear home in some paragraph); a Done or Canceled close deletes the named files
+after its unlock and before its `--force`-free removal.
 
 The base-checkout sessions the wind-down reaches cannot park
 (`close_session.py` refuses the base checkout):
