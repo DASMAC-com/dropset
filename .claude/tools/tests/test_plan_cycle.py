@@ -516,6 +516,35 @@ class RelaunchKnobTests(unittest.TestCase):
         self.assertEqual(values, {"DS_CARGO_LANES": "2"})
         self.assertIn("holds nothing", notes[0])
 
+    def test_a_skipped_knob_line_is_named_never_silent(self):
+        self.profile.write_text(
+            "DS_FLEET_TOTAL=$(( 2 * 9 ))\n"
+            "if true; then\n  export CARGO_BUILD_JOBS=6\nfi\n"
+            "DS_FLEET_CPU_LOAD_MAX=16\n"
+            "  DS_FLEET_CPU_LOAD_MAX=20\n"
+            "DS_CARGO_LANES=2 make program\n"
+            "# DS_FLEET_RESERVE_GB=$(nope)\n"
+        )
+        values, notes = pc.relaunch_knobs({}, self.profile)
+        self.assertEqual(values, {"DS_FLEET_CPU_LOAD_MAX": "16"})
+        skipped = [n for n in notes if "re-read skips" in n]
+        self.assertEqual(len(skipped), 3, notes)
+        self.assertIn("DS_FLEET_TOTAL: line 1", skipped[0])
+        self.assertIn("not a plain literal", skipped[0])
+        self.assertIn("relaunching on this shell's value", skipped[0])
+        self.assertIn("CARGO_BUILD_JOBS: line 3", skipped[1])
+        self.assertIn("indented", skipped[1])
+        # A literal elsewhere is what the relaunch uses, and the note says so.
+        self.assertIn("DS_FLEET_CPU_LOAD_MAX: line 6", skipped[2])
+        self.assertIn("DS_FLEET_CPU_LOAD_MAX=16 it also sets", skipped[2])
+
+    def test_a_plain_profile_names_no_skipped_line(self):
+        self.profile.write_text(
+            "export DS_FLEET_TOTAL=18\nCARGO_BUILD_JOBS=6\nDS_CARGO_LANES=2 cmd\n"
+        )
+        _, notes = pc.relaunch_knobs({}, self.profile)
+        self.assertFalse([n for n in notes if "re-read skips" in n], notes)
+
     def test_an_unreadable_config_leaves_the_shell_standing(self):
         values, notes = pc.relaunch_knobs({"DS_FLEET_TOTAL": "16"}, self.profile)
         self.assertEqual(values, {})

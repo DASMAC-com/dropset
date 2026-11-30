@@ -2737,11 +2737,13 @@ _ds_daily_role() {
 # reach the cycled session. `plan_cycle.py knobs` reads the profile as the
 # dispatcher does — literal column-zero assignments only — and prints each
 # knob it sets as `NAME=value`; each is exported here, a knob the profile does
-# not set keeps the shell's value. Then the fresh launch's own gate runs
-# (`_ds_fleet_knobs`), so a knob still missing refuses the relaunch by name
-# rather than starting a session that cannot dispatch. A full `source` of the
-# profile was the road not taken: it would re-run everything else in it
-# (prompt, completion, this file) inside the running loop.
+# not set keeps the shell's value. A knob line it skips (indented, or not a
+# plain literal) is named on stderr, so a stale value is never silent. Then
+# the fresh launch's own gate runs (`_ds_fleet_knobs`), so a knob still
+# missing refuses the relaunch by name rather than starting a session that
+# cannot dispatch. A full `source` of the profile was the road not taken
+# (operator, 11-29): it would re-run everything else in it (prompt,
+# completion, this file) inside the running loop.
 _ds_relaunch_knobs() {
   setopt localoptions extendedglob
   local line

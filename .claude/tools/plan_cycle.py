@@ -43,7 +43,8 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 * ``knobs`` is the launcher's re-read before a relaunch: one ``NAME=value``
   line per fleet or cargo knob (``RELAUNCH_KNOBS``) the runtime config sets
   now, and a stderr note per knob that differs from this shell's, so a value
-  raised since the tab opened reaches the cycled session. The launcher
+  raised since the tab opened reaches the cycled session, and per knob line
+  the re-read skips (indented, or not a plain literal). The launcher
   exports them, then runs the launch gate on the result.
 
 The session's own id is computed exactly as the launcher computes it
@@ -60,6 +61,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import sys
 from pathlib import Path
@@ -341,6 +343,45 @@ RELAUNCH_KNOBS = (
     "DS_CARGO_POOL",
 )
 
+#: A profile line assigning a relaunch knob at any indent, bare or after a
+#: declarer: the shape the re-read must either take or say it skipped.
+_KNOB_LINE = re.compile(
+    r"^(\s*)(?:(?:" + "|".join(sd._DECLARERS) + r")\s+(?:-\S+\s+)*)?"
+    r"(" + "|".join(RELAUNCH_KNOBS) + r")="
+)
+
+
+def skipped_knob_lines(text: str) -> list[tuple[int, str, str]]:
+    """``(line, name, why)`` for each knob assignment the re-read cannot take.
+
+    `read_runtime_config` reads literal column-zero assignments only, so an
+    indented one (a function or conditional body) or a non-literal value (a
+    substitution, an arithmetic expansion, another variable) is left out, and
+    its knob silently keeps the shell's value. Naming each one turns that
+    documented gap into a visible one. A `NAME=v cmd` per-command prefix sets
+    nothing in the profile, so it is not one.
+    """
+    found = []
+    for n, line in enumerate(text.splitlines(), 1):
+        match = _KNOB_LINE.match(line)
+        if not match:
+            continue
+        name = match[2]
+        if match[1]:
+            found.append((n, name, "indented"))
+            continue
+        words = sd._first_command(line)
+        value = next(
+            (w.partition("=")[2] for w in words if w.startswith(f"{name}=")), None
+        )
+        if value is None:
+            continue  # the lexer refused the line; nothing was set from it
+        if words[0] not in sd._DECLARERS and not all("=" in w for w in words):
+            continue  # a per-command prefix
+        if not sd._LITERAL.fullmatch(value):
+            found.append((n, name, "not a plain literal"))
+    return found
+
 
 def relaunch_knobs(env, path: Path) -> tuple[dict[str, str], list[str]]:
     """The relaunch knobs the runtime config sets now, and a note per change.
@@ -349,7 +390,9 @@ def relaunch_knobs(env, path: Path) -> tuple[dict[str, str], list[str]]:
     operator raised since then would never reach a cycled session. The config
     is read the way the dispatcher reads it (`session_dispatch.
     read_runtime_config`: literal column-zero assignments only); a knob it does
-    not set, or an unreadable config, leaves the shell's value standing.
+    not set, or an unreadable config, leaves the shell's value standing. Each
+    knob line it skips gets a note (`skipped_knob_lines`), so a stale value is
+    never silent.
     """
     config = sd.read_runtime_config(path)
     if config is None:
@@ -358,6 +401,16 @@ def relaunch_knobs(env, path: Path) -> tuple[dict[str, str], list[str]]:
         ]
     values: dict[str, str] = {}
     notes = []
+    for n, name, why in skipped_knob_lines(path.read_text(errors="replace")):
+        notes.append(
+            f"{name}: line {n} of {path} is {why}, which the relaunch re-read "
+            "skips; "
+            + (
+                f"relaunching on the literal {name}={config[name]} it also sets"
+                if name in config
+                else "relaunching on this shell's value"
+            )
+        )
     for name in RELAUNCH_KNOBS:
         if name not in config:
             continue

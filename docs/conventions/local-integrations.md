@@ -1441,7 +1441,9 @@ knob raised since the tab opened reaches the cycled session, and a knob
 still missing refuses the relaunch by name. It is a re-read, not a
 `source` of the profile, so a knob set by a non-literal value, inside a
 conditional or in a file the profile sources, or one the profile no
-longer sets at all, keeps the shell's value.
+longer sets at all, keeps the shell's value. The first two are named:
+each skipped knob line prints a note giving its line number, so the
+stale value is visible.
 
 | Knob                    | Default      | Bounds                                                               |
 | ----------------------- | ------------ | -------------------------------------------------------------------- |
