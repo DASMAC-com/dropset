@@ -2,10 +2,10 @@
 """Move a branch that CloudFormation Git sync watches to a named commit.
 
 This is the core of the hand-run `Git sync branch move` workflow
-(`.github/workflows/gitsync-branch-move.yml`). The later prod and staging
-pointer workflows are built on it, so the move lives here, tested, and not in
-inline shell. It needs nothing beyond stdlib and `git`. The ordinary workflow
-token, persisted by `actions/checkout`, authenticates the push.
+(`.github/workflows/gitsync-branch-move.yml`), kept as a tested script rather
+than inline shell so other workflows can reuse it. It needs nothing beyond
+stdlib and `git`. The ordinary workflow token, persisted by
+`actions/checkout`, authenticates the push.
 
     move_branch.py --branch gitsync-probe --commit <rev> \
         --allowed gitsync-probe [--force true] [--summary <path>]
@@ -16,8 +16,9 @@ The rules:
   allow-list is held in the workflow, never taken from an input.
 - `--commit` takes any revision and is resolved to a full commit id before
   anything else happens.
-- The remote tip is read once, at the start. A branch that does not exist yet
-  is created, under a lease that the branch is still absent.
+- The remote tip is read once, at the start, and every push carries a lease
+  against it. A branch that does not exist yet is created under a lease that
+  it is still absent.
 - A plain move is a fast-forward push. A move that is not a fast-forward is
   refused without `--force true`.
 - A forced move is pushed with `--force-with-lease` against the tip read at
@@ -35,14 +36,18 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 PROTECTED = frozenset({"main"})
 
+#: What `move` calls to run git: `Git` in the workflow, a wrapper in tests.
+GitRunner = Callable[..., subprocess.CompletedProcess]
+
 
 class Refused(Exception):
-    """A move the rules forbid, or a push the remote rejected.
+    """Any reason no move was made: a rule, an unreadable remote, a rejection.
 
     `state` holds the tips read before the refusal, for the report.
     """
@@ -62,7 +67,7 @@ class Result:
 
 
 class Git:
-    """Runs `git` in one checkout. Tests wrap it to interpose on a call."""
+    """Runs `git` in one checkout."""
 
     def __init__(self, cwd: Path | str | None = None):
         self.cwd = cwd
@@ -79,13 +84,13 @@ class Git:
 
 def check_branch(branch: str, allowed: set[str]) -> None:
     if branch in PROTECTED:
-        raise Refused(f"refusing to move `{branch}`: it is never moved here")
+        raise Refused(f"`{branch}` is never moved here")
     if branch not in allowed:
         names = ", ".join(f"`{name}`" for name in sorted(allowed)) or "none"
-        raise Refused(f"refusing to move `{branch}`: not on the allow-list ({names})")
+        raise Refused(f"`{branch}` is not on the allow-list ({names})")
 
 
-def resolve(git: Git, commit: str) -> str:
+def resolve(git: GitRunner, commit: str) -> str:
     proc = git(
         "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit}^{{commit}}"
     )
@@ -94,7 +99,7 @@ def resolve(git: Git, commit: str) -> str:
     return proc.stdout.strip()
 
 
-def remote_tip(git: Git, remote: str, branch: str) -> str | None:
+def remote_tip(git: GitRunner, remote: str, branch: str) -> str | None:
     proc = git("ls-remote", "--heads", remote, f"refs/heads/{branch}")
     if proc.returncode != 0:
         raise Refused(f"cannot read `{branch}` on {remote}: {proc.stderr.strip()}")
@@ -105,9 +110,10 @@ def remote_tip(git: Git, remote: str, branch: str) -> str | None:
     return None
 
 
-def is_ancestor(git: Git, remote: str, branch: str, old: str, new: str) -> bool:
-    # The old tip may be absent locally (moved by an earlier forced run), so
-    # fetch it before asking.
+def is_ancestor(git: GitRunner, remote: str, branch: str, old: str, new: str) -> bool:
+    # The old tip is absent locally when the branch moved after the checkout
+    # fetched, so fetch it before asking. A failed fetch leaves it absent, and
+    # merge-base then exits 128, which refuses below.
     if git("cat-file", "-e", f"{old}^{{commit}}").returncode != 0:
         git("fetch", "--no-tags", "--quiet", remote, f"refs/heads/{branch}")
     proc = git("merge-base", "--is-ancestor", old, new)
@@ -116,18 +122,25 @@ def is_ancestor(git: Git, remote: str, branch: str, old: str, new: str) -> bool:
     return proc.returncode == 0
 
 
-def push(git: Git, remote: str, branch: str, new: str, lease: str | None) -> None:
-    args = ["push", "--porcelain"]
-    if lease is not None:
-        args.append(f"--force-with-lease=refs/heads/{branch}:{lease}")
-    proc = git(*args, remote, f"{new}:refs/heads/{branch}")
+def push(git: GitRunner, remote: str, branch: str, new: str, lease: str) -> None:
+    """Push `new` to the branch, only while the remote holds `lease`.
+
+    An empty `lease` means the branch must not exist.
+    """
+    proc = git(
+        "push",
+        "--porcelain",
+        f"--force-with-lease=refs/heads/{branch}:{lease}",
+        remote,
+        f"{new}:refs/heads/{branch}",
+    )
     if proc.returncode != 0:
         detail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
         raise Refused(f"the push to `{branch}` was rejected: {' / '.join(detail[-3:])}")
 
 
 def move(
-    git: Git,
+    git: GitRunner,
     branch: str,
     commit: str,
     *,
@@ -137,46 +150,40 @@ def move(
 ) -> Result:
     state: dict[str, str | None] = {}
     try:
-        return _move(git, branch, commit, allowed, force, remote, state)
+        check_branch(branch, allowed)
+        new = state["new"] = resolve(git, commit)
+        old = state["old"] = remote_tip(git, remote, branch)
+        if old is None:
+            push(git, remote, branch, new, lease="")
+            return Result(branch, None, new, False, "created")
+        if old == new:
+            return Result(branch, old, new, False, "already at the commit")
+        if is_ancestor(git, remote, branch, old, new):
+            # The ancestry check makes this a fast-forward; the lease keeps
+            # the reported old tip exact if the branch moved meanwhile.
+            push(git, remote, branch, new, lease=old)
+            return Result(branch, old, new, False, "fast-forwarded")
+        if not force:
+            raise Refused(
+                f"`{branch}` at {old} is not an ancestor of {new}; "
+                "a non-fast-forward move needs the force input"
+            )
+        push(git, remote, branch, new, lease=old)
+        return Result(branch, old, new, True, "force-moved")
     except Refused as err:
         err.state = state
         raise
 
 
-def _move(git, branch, commit, allowed, force, remote, state) -> Result:
-    check_branch(branch, allowed)
-    new = state["new"] = resolve(git, commit)
-    old = state["old"] = remote_tip(git, remote, branch)
-    if old is None:
-        # An empty lease means the branch must still not exist.
-        push(git, remote, branch, new, lease="")
-        return Result(branch, None, new, False, "created")
-    if old == new:
-        return Result(branch, old, new, False, "already at the commit")
-    if is_ancestor(git, remote, branch, old, new):
-        push(git, remote, branch, new, lease=None)
-        return Result(branch, old, new, False, "fast-forwarded")
-    if not force:
-        raise Refused(
-            f"`{branch}` at {old} is not an ancestor of {new}; "
-            "a non-fast-forward move needs the force input"
-        )
-    push(git, remote, branch, new, lease=old)
-    return Result(branch, old, new, True, "force-moved")
-
-
-def report(branch: str, state: dict, forced: bool, outcome: str, moved: bool) -> str:
+def report(branch: str, state: dict, forced: str, outcome: str, moved: bool) -> str:
     """The run summary. `state` maps `old` / `new` to a tip, absent if unread."""
     if "old" not in state:
         old = "(not read)"
+    elif state["old"]:
+        old = f"`{state['old']}`"
     else:
-        old = (
-            f"`{state['old']}`" if state["old"] else "(none: the branch did not exist)"
-        )
-    if moved:
-        new = f"`{state['new']}`"
-    else:
-        new = "(unchanged)"
+        old = "(none: the branch did not exist)"
+    new = f"`{state['new']}`" if moved else "(unchanged)"
     return "\n".join(
         [
             f"## Git sync branch move: `{branch}`",
@@ -185,7 +192,7 @@ def report(branch: str, state: dict, forced: bool, outcome: str, moved: bool) ->
             "| --- | --- |",
             f"| Old tip | {old} |",
             f"| New tip | {new} |",
-            f"| Forced | {'yes' if forced else 'no'} |",
+            f"| Forced | {forced} |",
             f"| Outcome | {outcome} |",
             "",
         ]
@@ -196,7 +203,7 @@ def parse_allowed(raw: str) -> set[str]:
     return {name for name in raw.replace(",", " ").split() if name}
 
 
-def main(argv: list[str] | None = None, git: Git | None = None) -> int:
+def main(argv: list[str] | None = None, git: GitRunner | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--branch", required=True)
     parser.add_argument("--commit", required=True)
@@ -210,22 +217,24 @@ def main(argv: list[str] | None = None, git: Git | None = None) -> int:
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
     git = git or Git()
-    forced = args.force == "true"
+    force = args.force == "true"
     try:
         result = move(
             git,
             args.branch,
             args.commit,
             allowed=parse_allowed(args.allowed),
-            force=forced,
+            force=force,
             remote=args.remote,
         )
         state = {"old": result.old, "new": result.new}
         moved = result.old != result.new
-        text = report(result.branch, state, result.forced, result.outcome, moved)
+        forced = "yes" if result.forced else "no"
+        text = report(result.branch, state, forced, result.outcome, moved)
         status = 0
     except Refused as err:
-        text = report(args.branch, err.state, False, f"refused: {err}", moved=False)
+        forced = "requested; no move was made" if force else "no"
+        text = report(args.branch, err.state, forced, f"refused: {err}", moved=False)
         status = 1
     print(text)
     if args.summary is not None:

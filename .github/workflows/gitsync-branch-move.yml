@@ -1,15 +1,17 @@
 ---
 # Move a branch that CloudFormation Git sync watches to a named commit. It is
-# hand-run only (`workflow_dispatch`) and is the core the later prod and
-# staging pointer workflows are built on. Today it moves only the throwaway
-# `gitsync-probe` branch behind infra/aws/probe/, which is removed once the
-# deploy path's detail design has used it.
+# hand-run only (`workflow_dispatch`). Today it moves only the throwaway
+# `gitsync-probe` branch behind infra/aws/probe/, removed when the probe is
+# done.
 #
 # The move itself is .github/scripts/move_branch.py (tested by `make
 # tools-tests`): a plain move is a fast-forward push, and a forced one is a
 # force-with-lease against the tip the run read at its start. It refuses
 # `main` and every branch not on ALLOWED_BRANCHES below. The allow-list is
-# held here, so a dispatch input can never widen it.
+# held here, so a dispatch input can never widen it. It is a guard against a
+# bad input, not a security boundary: the dispatcher picks the ref the
+# workflow runs from, so a writer can dispatch an edited copy. What protects a
+# branch from a writer is its ruleset.
 #
 # Not a required check. It has no `pull_request` or `merge_group` trigger, so
 # it never runs on a PR or in the queue, and needs no concurrency backstop

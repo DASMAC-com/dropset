@@ -20,7 +20,7 @@ infra/aws/
   params/             per-stack example parameter files (<stack>.<env>.json)
   probe/              throwaway CloudFormation Git sync probe: a two-bucket
                       template and its deployment file (*.deploy.yml),
-                      removed once the deploy path's design has used them
+                      removed when the probe is done
 ```
 
 ## Conventions

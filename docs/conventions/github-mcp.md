@@ -618,9 +618,10 @@ a branch that CloudFormation Git sync watches to a named commit, through
 force-with-lease when its force input is set. It refuses `main` and any
 branch off the allow-list held in the workflow, which today holds only
 the throwaway `gitsync-probe` branch. It never runs on a PR or in the
-queue, so it has no concurrency block and `test_ci_concurrency.py` does
-not render it. Keep it out of the ruleset: a required context that only
-a hand dispatch emits would leave every PR pending.
+queue, so it has no concurrency block, and `test_ci_concurrency.py`
+requires one only of a `pull_request` workflow. Keep it out of the
+ruleset: a required context that only a hand dispatch emits would leave
+every PR pending.
 
 ### Token permissions
 

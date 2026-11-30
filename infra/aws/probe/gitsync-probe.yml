@@ -1,7 +1,7 @@
 ---
-# A throwaway probe for CloudFormation Git sync, removed once the deploy
-# path's detail design has used it. It creates two buckets and nothing
-# else: no IAM, no exports. The second bucket exists only while the
+# A throwaway probe for CloudFormation Git sync, removed when the probe is
+# done. It creates at most two buckets and nothing else: no IAM, no
+# exports. The second bucket exists only while the
 # `SecondBucketMarker` parameter is non-empty, so a one-line change to the
 # watched deployment file (gitsync-probe.deploy.yml) either adds or removes
 # a resource. That makes each branch move visible in the stack's events.

@@ -1,10 +1,10 @@
 ---
 # The CloudFormation Git sync deployment file for the throwaway probe stack
-# (gitsync-probe.yml beside it). Git sync watches this file on the branch
-# the hand-run `Git sync branch move` workflow moves. The marker stays empty
-# on main, so main describes the one-bucket stack. A probe commit on a side
-# branch sets it to add the second bucket. No tags, by design. This is not a
-# template, so the cfn-lint hook skips `*.deploy.yml`.
+# (gitsync-probe.yml beside it): the file a Git sync connection reads from the
+# branch the hand-run `Git sync branch move` workflow moves. The marker stays
+# empty on main, so main describes the one-bucket stack. A probe commit on a
+# side branch sets it to add the second bucket. No stack-level tags, by
+# design. This is not a template, so the cfn-lint hook skips `*.deploy.yml`.
 parameters:
   SecondBucketMarker: ''
 template-file-path: 'infra/aws/probe/gitsync-probe.yml'

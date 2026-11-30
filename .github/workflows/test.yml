@@ -99,7 +99,7 @@ jobs:
           - '!.github/workflows/semantic-pr.yml'
           - '!.github/workflows/token-icon-audit.yml'
           # The workflow scripts are pure-Python and tested by the lint
-          # workflow's `make tools-tests`, like .claude/** below.
+          # workflow's `make tools-tests`, like .claude/** above.
           - '!.github/scripts/**'
           - '!pnpm-lock.yaml'
           - '!pnpm-workspace.yaml'

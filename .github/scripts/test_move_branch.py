@@ -168,6 +168,34 @@ class MoveTests(unittest.TestCase):
             move(racing_git, BRANCH, child, allowed=ALLOWED)
         self.assertEqual(self.repo.tip(BRANCH), self.base)
 
+    def test_the_summary_of_a_creation_names_no_old_tip(self):
+        argv = ["--branch", BRANCH, "--commit", self.base, "--allowed", BRANCH]
+        status, text = run_main(argv, git=self.repo.git)
+        self.assertEqual(status, 0)
+        self.assertIn("| Old tip | (none: the branch did not exist) |", text)
+        self.assertIn(f"| New tip | `{self.base}` |", text)
+        self.assertIn("| Outcome | created |", text)
+
+    def test_the_summary_of_a_refused_forced_move_shows_the_request(self):
+        side = self.repo.commit("side", parent=self.base)
+        self.repo.push(side, BRANCH)
+        other = self.repo.commit("other", parent=self.base)
+        interloper = self.repo.commit("interloper", parent=self.base)
+        real = self.repo.git
+
+        def racing_git(*args):
+            if args[0] == "push":
+                self.repo.push(interloper, BRANCH)
+            return real(*args)
+
+        argv = ["--branch", BRANCH, "--commit", other, "--allowed", BRANCH]
+        status, text = run_main([*argv, "--force", "true"], git=racing_git)
+        self.assertEqual(status, 1)
+        self.assertIn(f"| Old tip | `{side}` |", text)
+        self.assertIn("| New tip | (unchanged) |", text)
+        self.assertIn("| Forced | requested; no move was made |", text)
+        self.assertIn("was rejected", text)
+
     def test_an_unknown_commit_is_refused(self):
         with self.assertRaisesRegex(Refused, "does not name a commit"):
             move(self.repo.git, BRANCH, "no-such-rev", allowed=ALLOWED)
@@ -190,13 +218,17 @@ class BranchNameTests(unittest.TestCase):
         self.assertEqual(move_branch.parse_allowed(" a, b  c,"), {"a", "b", "c"})
 
 
+def run_main(argv, git):
+    """Run `main` with a summary file; return the exit status and the summary."""
+    with tempfile.TemporaryDirectory() as tmp:
+        summary = Path(tmp) / "summary.md"
+        with mock.patch("builtins.print"):
+            status = move_branch.main([*argv, "--summary", str(summary)], git=git)
+        return status, summary.read_text()
+
+
 class MainTests(unittest.TestCase):
-    def run_main(self, argv, git):
-        with tempfile.TemporaryDirectory() as tmp:
-            summary = Path(tmp) / "summary.md"
-            with mock.patch("builtins.print"):
-                status = move_branch.main([*argv, "--summary", str(summary)], git=git)
-            return status, summary.read_text()
+    run_main = staticmethod(run_main)
 
     def test_a_refusal_exits_1_and_reports_why(self):
         status, text = self.run_main(
@@ -204,7 +236,7 @@ class MainTests(unittest.TestCase):
             git=lambda *a: self.fail("git ran"),
         )
         self.assertEqual(status, 1)
-        self.assertIn("refused: refusing to move `main`", text)
+        self.assertIn("| Outcome | refused: `main` is never moved here |", text)
         self.assertIn("| Old tip | (not read) |", text)
 
     def test_a_move_reports_both_tips_and_the_force_flag(self):
