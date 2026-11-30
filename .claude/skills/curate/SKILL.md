@@ -173,12 +173,11 @@ Otherwise, the full bootstrap:
    criterion fired, with evidence) and its **sequencing** as prose.
    It competes in the queue like any capacity spend — an audit that
    cannot win that argument should not run this week. Title it
-   `[Explore/Bedrock]` (`[Explore/Anthropic]` when it needs web
-   search): it runs as `explore`, never `task` (operator rule,
-   2026-09-11) — a
-   temporary worktree, no PR
-   (`docs/conventions/local-integrations.md` → "Architect and
-   explore sessions: temporary worktree, no PR"). The pulling
+   `[Architect/Bedrock]` (`[Architect/Anthropic]` when it needs
+   web search): it runs as `architect`, never `task` (operator
+   rule, 2026-09-11) — a temporary worktree, no PR
+   (`docs/conventions/local-integrations.md` → "Architect
+   sessions: temporary worktree, no PR"). The pulling
    session runs one scoped `audit-scope`, fan-out included, and
    sits In Progress until its findings are ratified, so an old In
    Progress audit is live, not stalled. It reaches this pool like

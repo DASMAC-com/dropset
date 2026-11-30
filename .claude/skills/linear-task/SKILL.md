@@ -94,8 +94,8 @@ what to file.
      `AskUserQuestion` selector, the default — Task on
      Bedrock — first. A default task carries **no**
      token; anything else gets a leading
-     `[<Verb>/<Substrate>]` (Verb `Task`, `Chore`,
-     `Explore` or `Architect`; Substrate `Bedrock` or
+     `[<Verb>/<Substrate>]` (Verb `Task`, `Chore` or
+     `Architect`; Substrate `Bedrock` or
      `Anthropic`), written whole even when it names the
      verb's own default substrate, and **before**
      `Claude:` (e.g. `[Chore/Anthropic] Claude: …`).

@@ -92,7 +92,10 @@ message. Detail: the `architect` skill.
 **Its worktree is TEMPORARY and the session is READ-ONLY toward the
 repo: no commits, no PR.** Durable state goes to **Linear**; anything
 repo-bound — a ratified spec included — lands via a **follow-up worker
-task**. **`explore` shares all of this**, audits included.
+task**. It is the **one read-only advisor verb** (`explore` is retired
+into it): the issue body sets its shape — **design**, **survey** (a
+findings record, posted to the issue) or **audit** (`audit-scope`
+governs).
 
 **A spec FILE is optional; ratification is not — nothing filed before
 the operator's yes.** The spec loop is write → edits **in place** →
@@ -107,7 +110,7 @@ State is **In Progress** while running, **In Review** at handoff,
 durable state in Linear *before* the handoff, the worktree is
 **expendable**: a spec file must never be the only copy of live work.
 Mechanism and naming rule: `docs/conventions/local-integrations.md` →
-"Architect and explore sessions: temporary worktree, no PR".
+"Architect sessions: temporary worktree, no PR".
 
 ### Three more verbs
 
@@ -164,13 +167,12 @@ It is a **Linear-title signal only — never a PR title** (PR titles keep
 
 ### The verb/substrate title token
 
-A Linear title's leading **`[<Verb>/<Substrate>]`** (`Task` /
-`Chore` / `Explore` / `Architect`, `Bedrock` / `Anthropic`) is the
-issue's **launch line**, read by the launcher: `[Chore/Anthropic]` on
-1234 is `chore 1234`, a typed word the override. No token is Task on
-Bedrock, the only elision (a bare chore, explore or architect refuses
-it); it precedes `Claude:`, `[Operator]` marks hand-executed items,
-and the token never reaches a PR title. Detail: same doc.
+A Linear title's leading **`[<Verb>/<Substrate>]`** (`Task` / `Chore` /
+`Architect`, `Bedrock` / `Anthropic`) is the issue's **launch line**, read by
+the launcher: `[Chore/Anthropic]` on 1234 is `chore 1234`, a typed word the
+override. No token is Task on Bedrock, the only elision (a bare chore or
+architect refuses it); it precedes `Claude:`, `[Operator]` marks hand-executed
+items, and the token never reaches a PR title. Detail: same doc.
 
 ### Keep Linear tags out of PR bodies and comments
 
@@ -436,10 +438,11 @@ shape the committed
 ### Session substrate: capability, not attendance
 
 A session runs on **Bedrock** unless it needs something Bedrock lacks —
-web search or deep research (web fetch works there) — or it is a
-**subscription session by role** (`architect`); sub-agents are not a
-differentiator. Every other verb defaults to Bedrock, with `anthropic`
-the escape (`plan anthropic` puts planning back on the subscription).
+web search or deep research (web fetch works there); sub-agents are not
+a differentiator. An `architect` takes **the token's substrate**
+(`[Architect/Anthropic]` for that need). Every other verb defaults to
+Bedrock, with `anthropic` the escape (`plan anthropic` puts planning
+back on the subscription).
 Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb

@@ -12,8 +12,8 @@ on the issue itself. The `chore <n>` verb launches the helper tier
 with `/chore <n>` as its only prompt; the Linear issue is the whole
 brief, and this skill only kicks it off. The verb's shape — substrate,
 marker, the model probe — is the `chore <n>` paragraph of
-`docs/conventions/local-integrations.md` → "Architect and explore
-sessions: temporary worktree, no PR".
+`docs/conventions/local-integrations.md` → "Architect sessions:
+temporary worktree, no PR".
 
 ## The posture
 

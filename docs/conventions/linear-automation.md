@@ -622,7 +622,7 @@ the operator's **inbox** until it has been reviewed.
 (operator ruling, 2026-10-23: nothing sits in a giant backlog). Who
 resolves a filing splits by the filer's tier:
 
-- **An advisor-tier session** (architect, explore, audit) resolves its
+- **An advisor-tier session** (architect, audits included) resolves its
   own proposals before it closes: they
   stage under `Session pending` and are ratified in that session's tab,
   its close gate leaving none behind.
@@ -642,8 +642,8 @@ set once empty.
 
 **`Session pending` is never promoted by the scheduler or the
 curator.** It is the unified
-staging lane for every advisor session's filed tasks — architect,
-explore and audit findings — so the
+staging lane for every advisor session's filed tasks — an architect
+design's or survey's, and audit findings — so the
 operator reviews them in one place, in the
 filing session's own tab, through the shared `ratify-staged` skill:
 one checkbox per task, and once every task is ticked and uncommented
@@ -1004,13 +1004,13 @@ product code on the board.
 
 **A Linear title says which verb and substrate the issue runs on**, as
 a bracket token at its head: `[<Verb>/<Substrate>] <title>`. Verb is
-`Task`, `Chore`, `Explore` or `Architect`; Substrate is `Bedrock` or
+`Task`, `Chore` or `Architect`; Substrate is `Bedrock` or
 `Anthropic`. **The token is the issue's launch line**, and the
 launcher reads it: `[Chore/Anthropic]` on 1234 is `chore 1234`, which
 launches on the subscription; an architect thread titled
 `[Architect/Bedrock] Linear orchestration flow` on its governing issue
 launches as `architect <n>`, on Bedrock. The token stays required — a
-bare `chore`, `explore` or `architect` refuses a title without one —
+bare `chore` or `architect` refuses a title without one —
 and a typed substrate word (`chore anthropic 1234`) remains the
 override where the title names no substrate, and the path when Linear
 is unreachable; one that contradicts the token refuses. The verb table it
@@ -1018,7 +1018,7 @@ reads against is in `local-integrations.md` → "The verb table".
 
 - **One elision.** A title with no token is `Task` on `Bedrock`. Every
   other combination is written whole — a verb's own default included
-  (`[Explore/Bedrock]`) — because defaults move, and a half-token
+  (`[Architect/Bedrock]`) — because defaults move, and a half-token
   would silently change meaning when one does.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
@@ -1086,8 +1086,8 @@ substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
 **Who writes it.** `linear-task` asks for the verb and substrate and
-omits the token for a default task; `plan` writes `[Explore/Bedrock]`
-on an audit issue (`[Explore/Anthropic]` when the audit needs web
+omits the token for a default task; `plan` writes `[Architect/Bedrock]`
+on an audit issue (`[Architect/Anthropic]` when the audit needs web
 search), `[Chore/Bedrock]` on operator-attended agent work, and
 `[Operator]` on an item the operator executes; `architect` writes it on
 each task it files. Audit findings, trim batches and merge outputs are

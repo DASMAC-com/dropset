@@ -1742,8 +1742,8 @@ re-evaluates for the tab's own directory once the session exits, however
 it exits. A fresh `task` once bypassed it and launched on the base keys.
 A worded tag's worktree would be created by the CLI itself, after that
 point, and its session would keep the base keys — one reason `task` and
-`explore` refuse a word at launch (see "Architect and explore
-sessions: temporary worktree, no PR").
+`architect` refuse a word at launch (see "Architect sessions:
+temporary worktree, no PR").
 
 #### Lanes
 
@@ -1998,12 +1998,11 @@ names alive was the outcome to avoid.
 | `task <n>`        | worktree session on Linear task n          | the token's, Bedrock  | executor  | the session's       | none (the one elision)    |
 | `task [s] <n>`    | same, the substrate typed (must agree)     | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
 | `task resume [n]` | resume by number (bare = the picker)       | as recorded           | re-pinned | as recorded         | —                         |
-| `explore <n>`     | research / audit, read-only, temp worktree | the token's, or `[s]` | advisor   | executor if Bedrock | `[Explore/<Substrate>]`   |
 | `chore <n>`       | minor non-repo job, base checkout, no PR   | the token's, or `[s]` | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
 | `plan [a]`        | fresh day: pass + role tabs; else schedule | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`      | the curator: Backlog→Todo review, no PR    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `analyze [a]`     | the morning analyst, base checkout, no PR  | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
-| `architect <n>`   | design thread, read-only, temp worktree    | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
+| `architect <n>`   | design, survey or audit; read-only, temp   | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
 | `fleet [go]`      | batch resume                               | per-window            | re-pinned | per-window          | —                         |
 | `models [check]`  | print the tier table; `check` it for free  | —                     | —         | —                   | —                         |
 | `cdds [n]`        | not a session verb — navigation            | —                     | —         | —                   | —                         |
@@ -2015,10 +2014,10 @@ launcher reads the substrate from the title token, so `[Chore/Anthropic]`
 on 1234 launches as `chore 1234` (the grammar is in
 `linear-automation.md` → "The verb/substrate title token"). The token
 stays required: with none, `task <n>` launches on Bedrock (the one
-elision) and the other three refuse, naming the token to add or the
+elision) and the other two refuse, naming the token to add or the
 word to type. A typed word must agree with a token the title carries;
 it stands in where the title has none, over a stale marker, and as
-the only path for those three when Linear is unreachable; a bare
+the only path for those two when Linear is unreachable; a bare
 `task` then falls back to its configured substrate. The old
 `architect <n> bedrock` order is
 refused as a plain usage error.
@@ -2042,11 +2041,11 @@ The table names verbs and tiers only, never a model class or id.
 `task local <n>` still works for now, printing a line naming its
 replacement. **The tier table itself is in "Model tiers" below.**
 
-**`explore resume` is gone**, and `explore` now requires an issue
-number. Both follow from the worktree home below: `explore <n>` is
-idempotent, so the `resume` twin would be a pure synonym, and a
-worktree is named for its issue. `plan` remains a **base-repo** verb
-— it touches the board, not a branch.
+**`explore` is retired into `architect`**, the one read-only advisor
+verb: the issue body sets its shape (design, survey or audit; the
+`architect` skill → "Work shapes"), and the token's substrate covers
+the web-research need. `plan` remains a **base-repo** verb — it
+touches the board, not a branch.
 
 **`housekeeping` is retired — deleted, not aliased.** Its upkeep is
 `upkeep.py`, which the `plan` pre-launch runs before the session starts,
@@ -2056,10 +2055,10 @@ script. The 30-minute `/loop` cadence went with it and has no
 replacement; the daily pass and `upkeep.py prune --apply` by hand
 cover upkeep, and audits are planning-filed board work.
 
-#### Architect and explore sessions: temporary worktree, no PR
+#### Architect sessions: temporary worktree, no PR
 
-**`architect <n>` and every `explore <n>` task — audits
-included — run in their own worktree, but that worktree is
+**Every `architect <n>` session — surveys and audits
+included — runs in its own worktree, but that worktree is
 TEMPORARY WORKING STATE and the session is READ-ONLY toward the
 repo: no commits, no PR.** Durable state is captured in
 **Linear**; a spec file is **optional** but the operator's
@@ -2089,21 +2088,20 @@ design thread with no issue files or names one first.
 **One scheme for every session kind** (operator ruling,
 2026-10-20): every session is linked to a Linear issue, so its
 worktree, branch and purge read the same whatever the verb. This
-table is the canonical statement; the `architect` and `explore`
-sections point here.
+table is the canonical statement; the `architect` section points
+here.
 
 | Launch           | Worktree    | Branch     | Tier     | Pruned when, and how                                   |
 | ---------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
 | `task 1196`      | `1196`      | `eng-1196` | executor | issue Done/canceled, no open PR; clean and pushed only |
-| `explore 1196`   | `1196`      | `eng-1196` | advisor  | issue Done/canceled; spec file discarded               |
 | `architect 1572` | `1572`      | `eng-1572` | advisor  | issue Done/canceled; spec file discarded               |
 | `chore 1843`     | none (base) | none       | helper   | nothing to prune                                       |
 
 **A worktree is named for its issue, never a word** (operator
-ruling, 2026-10-30): `task` and `explore` refuse a worded tag at
-launch, as `architect` refuses a topic, and the dispatcher's grammar
-refuses one too. The retired free-form `explore <name>` made an
-`exp-<name>` worktree; nothing needed it, and a worded worktree only
+ruling, 2026-10-30): `task` refuses a worded tag at launch, as
+`architect` refuses a topic, and the dispatcher's grammar refuses one
+too. A retired free-form launch once made an `exp-<name>` worktree;
+nothing needed it, and a worded worktree only
 came into existence inside the CLI, after `_ds_claude_pooled` had
 keyed the cargo pool, so its session built on the base checkout's
 slots.
@@ -2170,16 +2168,16 @@ substrate marker (`tier_of`), never from the branch name. An
 **executor** worktree — or one with no marker — keeps the full
 refusal: uncommitted changes, unpushed commits, or no upstream with
 a commit beyond `origin/main` all hold it. An **advisor** worktree
-(`architect`, `explore`) is removed with one `--force`, discarding
+(`architect`) is removed with one `--force`, discarding
 its untracked spec file, which the read-only rule makes expendable
 once the issue is Done. A live lock holds it (a stale one is
 lifted as above), and so does a commit of its own beyond
 `origin/main`, since a read-only session never makes one. The table's
 tier column is each verb's own; the gate follows the marker
-actually on disk, so a pre-marker explore worktree, a number whose
-marker a `task <n>` wrote first, a tree some
-other launch made before `explore` or `architect` reached it
-(neither records its tier on a tree it did not create), and a
+actually on disk, so a pre-marker worktree of the retired explore
+verb, a number whose marker a `task <n>` wrote first, a tree some
+other launch made before `architect` reached it (it records no tier
+on a tree it did not create), and a
 pre-rename-named directory all get the executor gate under
 `--merged`. A worded worktree left from before the refusal
 (`ceo-<topic>`, `exp-<name>`) matches no issue: it is reported as
@@ -2192,23 +2190,18 @@ knowing before relying on the inheritance:**
 
 - **`fleet` reaches such a session through `task resume <n>`**,
   which re-pins the tier as well as the substrate: an untagged
-  worktree — no marker — resumes on the **advisor** tier, so an
-  issue-keyed explore session comes back on the right model — and,
-  when its session exists and no architect thread shares the number,
-  is handed to `explore <n>` itself, the one path that pins its
-  sub-agent tiers. An
-  architect session gets there through its `<n>.tier` file instead,
+  worktree — no marker — resumes on the **advisor** tier. An
+  architect session gets there through its `<n>.tier` file,
   and keeps its recorded substrate; a `helper` `.tier` hands the
   resume to `chore <n>`, since a chore has no worktree to resolve.
   (This closed the first part of ENG-1402.)
-- **An explore session writes its marker only on a worktree it
+- **An architect session writes its marker only on a worktree it
   creates**, and launches into any other tree on the substrate that
   tree's marker records. The marker keys on the **worktree tag
   alone**, which `task <n>` also writes — so an unconditional write
-  would let `explore anthropic 1196` flip a `bedrock` marker and
+  would let `architect anthropic 1196` flip a `bedrock` marker and
   make the next `task resume 1196` resume the *implementation*
-  session on the subscription, silently; an architect thread's marker is
-  left alone likewise. Writing one at all (its
+  session on the subscription, silently. Writing one at all (its
   substrate, advisor `.tier`) is what lets a reopen keep its
   provider, the pruner lift the executor gate, and the fleet cost
   tool meter the session rather than leave it unattributed.
@@ -2250,7 +2243,7 @@ separate Linear issues (operator ruling, 2026-10-14), so they should
 never share a number; since that is discipline rather than a
 guarantee, a `task` session's marker is left alone, exactly as
 `architect` leaves it. It is idempotent like
-`explore`, so it takes no `resume` word.
+`architect`, so it takes no `resume` word.
 
 There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
 the table above), as any git worktree must carry one; these sessions simply
@@ -2328,13 +2321,13 @@ irreplaceable at any point.
 the issue body) ending in its task list, names where it is in
 plain text, lets the operator edit it in place and reads it back
 **once** per round; stage 2 is `ratify-staged`, whose filed tasks
-sit under `Session pending` — every explore session's, audit
+sit under `Session pending` — every architect session's, audit
 findings included — until the operator's review clears them —
 plus the `NEEDS-CONFIRM` /
 `NEEDS-FEEDBACK` markers and the top-of-file index of open items,
 is specified in
-the `architect` skill and applies to explore-style spec tasks
-unchanged — `python3 .claude/tools/spec_markers.py` included, run on the
+the `architect` skill and applies to the survey shape's findings
+record unchanged — `python3 .claude/tools/spec_markers.py` included, run on the
 spec or findings file before any draft is announced, and, for a
 spec file, its `snapshot` / `diff` pair for each round's
 read-back. Naming the
@@ -2342,13 +2335,13 @@ path out loud is a **hard requirement**:
 the operator works the file through an editor, and cannot edit a
 path they were never told.
 
-Two explore-specific rules, both stated in the `explore` bootstrap
-prompt since no explore skill exists:
+Two survey-shape rules, both stated in the `architect` skill →
+"Work shapes":
 
 - **The spec file is the medium from the first draft.** A survey of
   more than a few findings drafts straight into
   `<worktree>/<n>-<slug>.md` with the markers and index, never the
-  scratchpad first. Three explore sessions on 2026-11-25 drafted in
+  scratchpad first. Three survey sessions on 2026-11-25 drafted in
   the scratchpad and then rewrote the whole draft as a spec file when
   the operator asked for one.
 - **A survey fan-out returns bounded summaries.** Each sub-agent puts its full
@@ -2524,13 +2517,14 @@ than being turned into a constant.
 
 **The rule is capability, not attendance.** A session runs on Bedrock
 unless it needs something Bedrock lacks — web search or deep research
-(web fetch works there; see below) — or it is a **subscription session by
-role** (`architect`).
+(web fetch works there; see below). An `architect` takes **its title
+token's substrate**: `[Architect/Anthropic]` for that need,
+`[Architect/Bedrock]` otherwise.
 Sub-agents are *not* a differentiator:
 Opus-spawning-Opus sub-agents are verified working on Bedrock.
-`explore` left the subscription once an audit's sub-agent fan-out (ten at
-1.0M–2.3M input each) spent the session window and most of the
-weekly one; `explore anthropic` is its web-research escape. `plan`
+Survey and audit work left the subscription once an audit's sub-agent
+fan-out (ten at 1.0M–2.3M input each) spent the session window and
+most of the weekly one. `plan`
 left it so a scheduler session is priced: on the subscription it has no dollar
 figure. `plan anthropic` is its way back.
 
@@ -2600,7 +2594,7 @@ non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
 | Tier         | Verbs                                                | Default substrate                   | Unset                |
 | ------------ | ---------------------------------------------------- | ----------------------------------- | -------------------- |
-| `ADVISOR`    | `plan` `architect` `explore`                         | anthropic; `plan` `explore` bedrock | refuses to launch    |
+| `ADVISOR`    | `plan` `architect`                                   | `plan` bedrock; `architect` token's | refuses to launch    |
 | `EXECUTOR`   | `task`, Bedrock sub-agents, the Bedrock `opus` alias | bedrock                             | refuses to launch    |
 | `HELPER`     | `chore`, the Bedrock `sonnet` alias                  | bedrock                             | refuses to launch    |
 | `BACKGROUND` | Claude Code's small slot                             | follows the session                 | warns (Bedrock only) |
@@ -2647,7 +2641,7 @@ are decisions rather than omissions:
   must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
-  (`task`, `chore`, `explore`, `architect`, `plan` alike), scoped to
+  (`task`, `chore`, `architect`, `plan` alike), scoped to
   the one `claude` command as `ANTHROPIC_MODEL` is:
 
   | Agent `model:` | Slot                             | Tier       |
@@ -2718,9 +2712,8 @@ that as standing for `plan`. An executor
 onto anthropic is rare and exists for one capability reason — web
 search is unavailable on Bedrock (see "What Bedrock actually lacks") —
 so reach for it when a task needs live web research, not by habit.
-`explore anthropic` is the same escape for an explore session;
-`explore` reads no substrate variable and takes no `bedrock` word,
-since Bedrock is already its default. The old `task local` spelling — it
+An `[Architect/Anthropic]` token is the same escape for an architect
+session. The old `task local` spelling — it
 never meant local inference, only the subscription — is a deprecated
 alias that prints its replacement.
 
@@ -2739,12 +2732,12 @@ window, and a subscription session resumed onto Bedrock quietly spends credits
 on attended work. Neither errors. **An absent marker reads as
 `anthropic`**, the conservative default, which is also correct for
 every session predating markers (the retired `seat` value reads the
-same). `task`, `architect`, `explore` and `chore` write a marker, and
+same). `task`, `architect` and `chore` write a marker, and
 a marker's **presence** is the tier record unless a `<key>.tier` file
-sits beside it (`advisor` from `architect` and `explore`, `helper`
-from `chore`): present resumes the executor tier, absent the advisor
-tier — which is what lets `task resume <n>` bring a pre-marker explore
-session back on the right model. Those three write that `.tier` file,
+sits beside it (`advisor` from `architect`, `helper` from `chore`):
+present resumes the executor tier, absent the advisor tier — which is
+what lets `task resume <n>` bring a pre-marker advisor session back on
+the right model. Those two write that `.tier` file,
 and a `task` launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word.
 The bare `task resume` picker cannot know
@@ -2752,7 +2745,7 @@ which session will be chosen, so it resumes unpinned.
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`plan`, `curate`, `architect`,
-`explore`, `chore`) and `task`'s own launch, which now passes a fresh
+`chore`) and `task`'s own launch, which now passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
 is written on create and never on a resume; a create overwrites, since
@@ -2786,7 +2779,7 @@ drives the real zsh functions.
 
 **Before editing a verb, map its states once.** A change to one verb's
 launch is half the change: list every verb that writes a marker keyed
-the same way, by tag (`task`, `architect`, `explore` and `chore`), and
+the same way, by tag (`task`, `architect` and `chore`), and
 every path that re-enters its sessions without running the launch —
 `task resume`, `fleet`, and `session_dispatch.py`'s grammar. Each
 needs the new export or pin too. Search for the verb's tests in
@@ -2800,7 +2793,7 @@ marker sharers and the re-entry paths.
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
-`_ds_session` (`plan`, `curate`, `architect`, `explore`, `chore`),
+`_ds_session` (`plan`, `curate`, `architect`, `chore`),
 `task`'s own
 launch and every `task resume <n>` form. The epilogue, `_ds_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
@@ -2911,7 +2904,7 @@ a terminal closed outright, is covered by the next morning's digest.
   composes; a deliberate non-`eng` name passes through untouched.
 
   **`-w <tag>` on a worktree that already exists reuses it** — routine
-  now that `explore` and `task` can target the same tag. Measured
+  now that `architect` and `task` can target the same tag. Measured
   2026-10-15 with three `-p` launches on one scratch tag: every one
   opened the same `.claude/worktrees/<tag>` on the same
   `worktree-<tag>` branch, an untracked file written by the second
@@ -2956,7 +2949,7 @@ a terminal closed outright, is covered by the next morning's digest.
   such a session has every relative path in its history, and the
   worktree edit-path guard, pointed at the wrong tree. So both resume
   paths (`task resume` through `resolve_session.py --adopt`, and the
-  `architect` / `explore` reopen through `--adopt-session`) first
+  `architect` reopen through `--adopt-session`) first
   **hard-link** the transcript under the worktree's slug (its `<id>/`
   sub-agent sidecar symlinked beside it, so cost readers see every
   sub-agent), then resume it by id from inside the worktree. The daily
@@ -2966,75 +2959,25 @@ a terminal closed outright, is covered by the next morning's digest.
   is read live. A link that fails **refuses** and prints the instruction
   that works: resume from the base checkout, then ask the session to
   call `EnterWorktree` with the worktree's path. Only a **pruned**
-  worktree (with its warning on the `architect` / `explore` path) or a
+  worktree (with its warning on the `architect` path) or a
   tag nothing resolves (the picker) still opens in the base.
 
-- **`explore <n>`** — start **or resume** an explore session:
-  research, audits, and anything else whose output is Linear tasks and
-  findings rather than a code change. **It runs in its own temporary
-  worktree, read-only toward the repo**, and an issue number is
-  **required** — see "Architect and explore sessions: temporary
-  worktree, no PR" above for the naming rule and the lifecycle. A
-  word is refused: the free-form `explore <name>` is retired.
-
-  **The number keys it to a Linear issue**, and both spellings agree:
-  `explore 1196` and `explore eng-1196` normalize to the same worktree
-  and session name (both `1196`) and the same session id, as do
-  `explore 0123` and `explore 123`.
-
-  **Idempotent**, like `plan` and `architect`: it creates the session if
-  absent and resumes it if present. Keying on a computed id is what
-  makes that possible, which also retires the old `explore resume`
-  twin — see below.
-
-  **It carries a bootstrap prompt**, and it has to. A
-  session launched with no initial prompt **sits idle until a human
-  types something**, which is silent — it looks started. Measured on the
-  1196 audit: dispatched into its own tab, the verb typed correctly, and
-  still idle five minutes later beside five sessions that were working,
-  because typing the verb is not the same as giving the session its
-  task. `task <n>` never had this exposure (it passes `/init-pr`), so
-  the gap was explore-shaped from the start. There is no `explore`
-  skill, so the prompt is written out in the helper; it names the issue
-  and states the research-only posture.
-
-  **The advisor tier, on Bedrock.** Explore work is thinking-heavy,
-  so it runs the top tier like `plan` and `architect` — but its audits
-  fan out sub-agents, so it is titled `[Explore/Bedrock]` by default,
-  ignoring `DS_MODEL_ADVISOR_SUBSTRATE`, with sub-agents on the
-  executor tier (see "Model tiers"). A bare `explore <n>` launches on
-  the title token's substrate and refuses a title with none;
-  `[Explore/Anthropic]`, or a typed `explore anthropic <n>`, launches
-  on the subscription, in `task`'s position. **A launch into an existing
-  session or worktree takes the substrate the marker records** —
-  anthropic where there is none, so an unmarked or `seat`-marked tree
-  stays on the subscription, and a tree `task` marked `bedrock` stays there;
-  only a launch that creates its worktree chooses, and writes the
-  marker with an advisor `.tier`. So a session's reopen always reads
-  back the substrate it started on. A word that disagrees with the
-  record refuses rather than switching provider mid-conversation; a
-  switch means a fresh worktree. It was once pinned to anthropic
-  because a pre-marker worktree always resumed there.
-
-- **`explore resume` is RETIRED** — the verb now prints a
-  one-line pointer to the plain form rather than launching. Two reasons,
-  and the second is the substantive one. It became a pure synonym once
-  `explore` gained idempotency; and it could never resume
-  deterministically anyway, because **a bare name pre-filters the
-  interactive picker** — `-r/--resume` matches on session *ID*, and a
-  name is not one, so it meant "pick from a list". That is the same
-  underlying fact that made the old planning verb wrong, and it is why
-  `plan` / `architect` compute an id of their own.
-  `explore` now computes one too, from its issue number, so the wart is
-  gone rather than documented.
+- **`explore` is RETIRED into `architect <n>`** — its research and
+  audit work are the `architect` skill's survey and audit shapes,
+  chosen by the issue body, and its web-research escape is the
+  `[Architect/Anthropic]` token (see "Architect sessions: temporary
+  worktree, no PR" above). A session launched with no initial prompt
+  **sits idle until a human types something**, silently (measured on
+  the 1196 audit), which is why every issue verb passes its skill as
+  the prompt.
 
 - **`chore [anthropic|bedrock] <n>`** — start **or resume** a chore
   session on issue `n`, on the **helper** tier: the base checkout and
-  no worktree, a computed id like `explore`'s, `/chore <n>` in place of
-  `/init-pr`, a model probe before a Bedrock launch, and a `helper`
+  no worktree, a computed id like `architect`'s, `/chore <n>` in place
+  of `/init-pr`, a model probe before a Bedrock launch, and a `helper`
   substrate marker so a resume keeps both model and provider. A reopen
-  with no word keeps the recorded substrate. See "Architect and
-  explore sessions: temporary worktree, no PR" above for the shape.
+  with no word keeps the recorded substrate. See "Architect sessions:
+  temporary worktree, no PR" above for the shape.
 
 - **`plan [anthropic|bedrock]`** — start **or resume** the
   **scheduler**'s session. It derives the session name
@@ -3178,9 +3121,8 @@ a terminal closed outright, is covered by the next morning's digest.
 
   This **supersedes** hand-naming a base-repo session `planning-<day>`
   and resuming it by that name. `plan`, `curate` and `analyze` are the
-  daily **base-repo** session verbs — `explore` moved to its own worktree,
-  so it is no longer the general-purpose base-repo entry point it once
-  was.
+  daily **base-repo** session verbs; the read-only advisor verb,
+  `architect`, runs in its own worktree.
 
   `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
   `schedule-05`.
@@ -3285,8 +3227,7 @@ a terminal closed outright, is covered by the next morning's digest.
   re-prioritizes nothing, closes nothing beyond its own rejects and
   edits no other issue — and
   **where it runs**, its own temporary worktree `<n>` rather than the
-  base repo (see "Architect and explore sessions: temporary worktree,
-  no PR").
+  base repo (see "Architect sessions: temporary worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `plan`: a design thread outlives a day, so
@@ -3300,14 +3241,14 @@ a terminal closed outright, is covered by the next morning's digest.
   The session, tab and worktree are all the bare number, like every
   issue-keyed session; a topic is refused with a pointer to file or
   name the issue first. The branch exists because a git worktree always
-  carries one — `eng-<n>`, per the naming table under "Architect and
-  explore sessions"; what these sessions never do is **commit to or
+  carries one — `eng-<n>`, per the naming table under "Architect
+  sessions"; what these sessions never do is **commit to or
   push** it, which is why the pruner gates them by tier rather than by
   pushed state.
 
   All three standing verbs share one core, `_ds_session`, which takes
   an already-computed id — `plan` hands it a daily id,
-  `architect` and `explore` a computed one keyed on their argument, the
+  `architect` a computed one keyed on its argument, the
   issue number. That split is
   deliberate: the operator's stated abstraction is that these launchers
   differ **only in the briefing**.
@@ -3416,7 +3357,7 @@ a terminal closed outright, is covered by the next morning's digest.
   window-per-session rule bought.
 
   **The machine gate replaces the session count.** Before any tab opens
-  the dispatcher classes each verb — `architect`, `plan`, `explore` and
+  the dispatcher classes each verb — `architect`, `plan` and
   `fleet` **free**, `task` **building**, a `chore` building only when its
   issue body names a build or deploy command in code (`make`, `cargo`,
   `anchor`, `docker`, or a localnet), unreadable reading as building,
@@ -3523,9 +3464,9 @@ The split is deliberate and matches the session kinds: **implementation**
 sessions (`task` / `task resume`) run one deterministic spec to completion and
 are addressed by their Linear number; the **daily standing** session (`plan`)
 runs in the base repo, recurs daily, and is addressed by the day
-they started. `architect` and `explore` are a third kind and fit neither row —
-they take a worktree and are addressed by their Linear number like the first,
-and are idempotent like the second.
+they started. `architect` is a third kind and fits neither row — it takes a
+worktree and is addressed by its Linear number like the first, and is
+idempotent like the second.
 
 ### Driving a headless browser — the two paths that are not guessable
 

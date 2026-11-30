@@ -250,8 +250,8 @@ the last row.
 **The rate basis is Opus 5.5 on Bedrock**, and the bands re-seed at
 the next rate swap. A band, never a point: the measured spread inside
 one line band ran $39 to $140. Bands bind **Bedrock workers only**. An
-issue bound to the Claude subscription (`architect`,
-`explore anthropic`, `plan anthropic`) states its substrate and token
+issue bound to the Claude subscription (`[Architect/Anthropic]`,
+`plan anthropic`) states its substrate and token
 profile instead, because the subscription's internal pricing is opaque
 and a subscription dollar figure would be invented.
 A default `plan` runs on Bedrock and is priced like a worker.
@@ -343,8 +343,8 @@ all measured 2026-10-14/15 over the Opus 5.5 fleet days 10-08 to 10-13
 - **Substrate comes from the launch marker** — the session's own
   record (`sessions/<id>`, written at create) first, then its
   worktree's tag marker. A worktree session with neither is reported as
-  `unattributed` and kept out of the total; an older explore worktree
-  lands there, since explore once wrote none. A session launched
+  `unattributed` and kept out of the total; an older worktree of the
+  retired explore verb lands there, since it once wrote none. A session launched
   before the record still classifies the old way. An issue-less `plan`
   session in the base checkout is keyed `plan`, so each Bedrock
   planning cycle is a priced line of the per-issue table.

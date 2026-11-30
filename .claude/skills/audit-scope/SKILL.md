@@ -1,6 +1,6 @@
 ---
 name: audit-scope
-description: Use to audit a defined scope — one file, a PR's files, a subsystem, or the whole codebase — and when pulling a planning-filed audit issue, which names its target and runs as an `explore` task in its own worktree with the issue held In Progress until its findings are ratified in the tab. Audits across the dimensions the scope's platform kind calls for (security, comment accuracy, DRY, modularity, naming, doc-freshness) with an adversarial sub-agent cross-check this invocation authorizes. Files confirmed findings as the fewest coherent Linear issues, each sized to a short session, STAGED (Backlog plus the `Session pending` milestone) with no relations or edges, then ratified in this session's tab through `ratify-staged` before it closes. With `--rotation N`, runs N bounded RANDOM seven-unit rotations instead (four random files plus a subsystem, an interface and a repo-layout pass) — an ad-hoc breadth sweep, never a default.
+description: Use to audit a defined scope — one file, a PR's files, a subsystem, or the whole codebase — and when pulling a planning-filed audit issue, which names its target and runs as an `architect` session in its own worktree with the issue held In Progress until its findings are ratified in the tab. Audits across the dimensions the scope's platform kind calls for (security, comment accuracy, DRY, modularity, naming, doc-freshness) with an adversarial sub-agent cross-check this invocation authorizes. Files confirmed findings as the fewest coherent Linear issues, each sized to a short session, STAGED (Backlog plus the `Session pending` milestone) with no relations or edges, then ratified in this session's tab through `ratify-staged` before it closes. With `--rotation N`, runs N bounded RANDOM seven-unit rotations instead (four random files plus a subsystem, an interface and a repo-layout pass) — an ad-hoc breadth sweep, never a default.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -76,22 +76,21 @@ adversarial cross-check are identical either way.
 
 ## Where it runs
 
-**A session pulling an audit issue runs as an `explore`
-task, in its own worktree** — operator rule, 2026-09-11,
-covering every audit however it was targeted. Launch it
-with the plain verb naming the issue's tag (`explore 1196`);
-the worktree is implicit in the verb, and it takes the
-issue's own tag for both worktree and branch. A fresh
-worktree runs on Bedrock with sub-agents defaulting to the
-executor tier (an existing one keeps the substrate its
-marker records); `explore anthropic <tag>` is for an audit
-that needs web research. The mechanism, its reasoning, and what the worktree's
+**A session pulling an audit issue runs as an `architect`
+session, in its own worktree** — the audit shape of the
+`architect` skill, which defers to this skill wholesale;
+operator rule, 2026-09-11, covering every audit however it was
+targeted. Launch it with the plain verb naming the issue's tag
+(`architect 1196`); the worktree is implicit in the verb, and it
+takes the issue's own tag for both worktree and branch. The
+title token sets the substrate: `[Architect/Bedrock]` by
+default, `[Architect/Anthropic]` for an audit that needs web
+research. The mechanism, its reasoning, and what the worktree's
 protection does and does not cover are owned by
-`docs/conventions/local-integrations.md` → "Architect and
-explore sessions: temporary worktree, no PR". Don't restate
-them here. Every explore session's filed tasks, audit findings
-included, stage under `Session pending` and run `ratify-staged`,
-as an architect's do.
+`docs/conventions/local-integrations.md` → "Architect sessions:
+temporary worktree, no PR". Don't restate them here. Audit
+findings stage under `Session pending` and run `ratify-staged`,
+as every architect session's tasks do.
 
 Four duties this skill owns directly:
 
