@@ -1,0 +1,69 @@
+---
+# Move a branch that CloudFormation Git sync watches to a named commit. It is
+# hand-run only (`workflow_dispatch`) and is the core the later prod and
+# staging pointer workflows are built on. Today it moves only the throwaway
+# `gitsync-probe` branch behind infra/aws/probe/, which is removed once the
+# deploy path's detail design has used it.
+#
+# The move itself is .github/scripts/move_branch.py (tested by `make
+# tools-tests`): a plain move is a fast-forward push, and a forced one is a
+# force-with-lease against the tip the run read at its start. It refuses
+# `main` and every branch not on ALLOWED_BRANCHES below. The allow-list is
+# held here, so a dispatch input can never widen it.
+#
+# Not a required check. It has no `pull_request` or `merge_group` trigger, so
+# it never runs on a PR or in the queue, and needs no concurrency backstop
+# (docs/conventions/github-mcp.md → "Required status checks"). Its job holds
+# the one `contents: write` grant, the narrowest grant a branch push needs,
+# using the ordinary workflow token and no secret.
+#
+# Unproven, and for the probe to settle: GitHub rejects a workflow-token push
+# that adds commits changing .github/workflows/, a grant `permissions:` cannot
+# give. The script reports such a rejection as a refused push.
+jobs:
+  move:
+    name: 'Git sync branch move'
+    permissions:
+      contents: 'write'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # Full history, so the fast-forward check can see both tips.
+    - uses: 'actions/checkout@v6'
+      with:
+        fetch-depth: 0
+    # The inputs reach the script through env, never interpolated into the
+    # shell line, so a crafted branch or commit cannot inject a command.
+    - env:
+        ALLOWED_BRANCHES: 'gitsync-probe'
+        BRANCH: '${{ inputs.branch }}'
+        COMMIT: '${{ inputs.commit }}'
+        FORCE: '${{ inputs.force }}'
+      name: 'Move the branch'
+      run: >-
+        python3 .github/scripts/move_branch.py
+        --branch "$BRANCH"
+        --commit "$COMMIT"
+        --allowed "$ALLOWED_BRANCHES"
+        --force "$FORCE"
+        --summary "$GITHUB_STEP_SUMMARY"
+name: 'Git sync branch move'
+'on':
+  workflow_dispatch:
+    inputs:
+      branch:
+        default: 'gitsync-probe'
+        description: 'The branch to move (must be on the allow-list).'
+        required: true
+        type: 'string'
+      commit:
+        description: 'The commit to move it to (a SHA or any revision).'
+        required: true
+        type: 'string'
+      force:
+        default: false
+        description: >-
+          Allow a non-fast-forward move. It is still refused if the branch
+          moved after the run read it.
+        required: false
+        type: 'boolean'
+...

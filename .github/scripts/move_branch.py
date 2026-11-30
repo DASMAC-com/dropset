@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Move a branch that CloudFormation Git sync watches to a named commit.
+
+This is the core of the hand-run `Git sync branch move` workflow
+(`.github/workflows/gitsync-branch-move.yml`). The later prod and staging
+pointer workflows are built on it, so the move lives here, tested, and not in
+inline shell. It needs nothing beyond stdlib and `git`. The ordinary workflow
+token, persisted by `actions/checkout`, authenticates the push.
+
+    move_branch.py --branch gitsync-probe --commit <rev> \
+        --allowed gitsync-probe [--force true] [--summary <path>]
+
+The rules:
+
+- `main` is always refused, and so is any branch not on `--allowed`. The
+  allow-list is held in the workflow, never taken from an input.
+- `--commit` takes any revision and is resolved to a full commit id before
+  anything else happens.
+- The remote tip is read once, at the start. A branch that does not exist yet
+  is created, under a lease that the branch is still absent.
+- A plain move is a fast-forward push. A move that is not a fast-forward is
+  refused without `--force true`.
+- A forced move is pushed with `--force-with-lease` against the tip read at
+  the start. If anything moved the branch since then, the push is refused and
+  the run fails cleanly.
+
+A Markdown report (old tip, new tip, whether the move was forced, the
+outcome) goes to `--summary`, which the workflow points at
+`$GITHUB_STEP_SUMMARY`, and to stdout. The exit code is 0 on a move or a
+no-op and 1 on any refusal.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+PROTECTED = frozenset({"main"})
+
+
+class Refused(Exception):
+    """A move the rules forbid, or a push the remote rejected.
+
+    `state` holds the tips read before the refusal, for the report.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.state: dict[str, str | None] = {}
+
+
+@dataclass
+class Result:
+    branch: str
+    old: str | None
+    new: str
+    forced: bool
+    outcome: str
+
+
+class Git:
+    """Runs `git` in one checkout. Tests wrap it to interpose on a call."""
+
+    def __init__(self, cwd: Path | str | None = None):
+        self.cwd = cwd
+
+    def __call__(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", *args],
+            cwd=self.cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+
+def check_branch(branch: str, allowed: set[str]) -> None:
+    if branch in PROTECTED:
+        raise Refused(f"refusing to move `{branch}`: it is never moved here")
+    if branch not in allowed:
+        names = ", ".join(f"`{name}`" for name in sorted(allowed)) or "none"
+        raise Refused(f"refusing to move `{branch}`: not on the allow-list ({names})")
+
+
+def resolve(git: Git, commit: str) -> str:
+    proc = git(
+        "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit}^{{commit}}"
+    )
+    if proc.returncode != 0:
+        raise Refused(f"`{commit}` does not name a commit in this checkout")
+    return proc.stdout.strip()
+
+
+def remote_tip(git: Git, remote: str, branch: str) -> str | None:
+    proc = git("ls-remote", "--heads", remote, f"refs/heads/{branch}")
+    if proc.returncode != 0:
+        raise Refused(f"cannot read `{branch}` on {remote}: {proc.stderr.strip()}")
+    for line in proc.stdout.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref == f"refs/heads/{branch}":
+            return sha
+    return None
+
+
+def is_ancestor(git: Git, remote: str, branch: str, old: str, new: str) -> bool:
+    # The old tip may be absent locally (moved by an earlier forced run), so
+    # fetch it before asking.
+    if git("cat-file", "-e", f"{old}^{{commit}}").returncode != 0:
+        git("fetch", "--no-tags", "--quiet", remote, f"refs/heads/{branch}")
+    proc = git("merge-base", "--is-ancestor", old, new)
+    if proc.returncode not in (0, 1):
+        raise Refused(f"cannot compare {old} with {new}: {proc.stderr.strip()}")
+    return proc.returncode == 0
+
+
+def push(git: Git, remote: str, branch: str, new: str, lease: str | None) -> None:
+    args = ["push", "--porcelain"]
+    if lease is not None:
+        args.append(f"--force-with-lease=refs/heads/{branch}:{lease}")
+    proc = git(*args, remote, f"{new}:refs/heads/{branch}")
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
+        raise Refused(f"the push to `{branch}` was rejected: {' / '.join(detail[-3:])}")
+
+
+def move(
+    git: Git,
+    branch: str,
+    commit: str,
+    *,
+    allowed: set[str],
+    force: bool = False,
+    remote: str = "origin",
+) -> Result:
+    state: dict[str, str | None] = {}
+    try:
+        return _move(git, branch, commit, allowed, force, remote, state)
+    except Refused as err:
+        err.state = state
+        raise
+
+
+def _move(git, branch, commit, allowed, force, remote, state) -> Result:
+    check_branch(branch, allowed)
+    new = state["new"] = resolve(git, commit)
+    old = state["old"] = remote_tip(git, remote, branch)
+    if old is None:
+        # An empty lease means the branch must still not exist.
+        push(git, remote, branch, new, lease="")
+        return Result(branch, None, new, False, "created")
+    if old == new:
+        return Result(branch, old, new, False, "already at the commit")
+    if is_ancestor(git, remote, branch, old, new):
+        push(git, remote, branch, new, lease=None)
+        return Result(branch, old, new, False, "fast-forwarded")
+    if not force:
+        raise Refused(
+            f"`{branch}` at {old} is not an ancestor of {new}; "
+            "a non-fast-forward move needs the force input"
+        )
+    push(git, remote, branch, new, lease=old)
+    return Result(branch, old, new, True, "force-moved")
+
+
+def report(branch: str, state: dict, forced: bool, outcome: str, moved: bool) -> str:
+    """The run summary. `state` maps `old` / `new` to a tip, absent if unread."""
+    if "old" not in state:
+        old = "(not read)"
+    else:
+        old = (
+            f"`{state['old']}`" if state["old"] else "(none: the branch did not exist)"
+        )
+    if moved:
+        new = f"`{state['new']}`"
+    else:
+        new = "(unchanged)"
+    return "\n".join(
+        [
+            f"## Git sync branch move: `{branch}`",
+            "",
+            "| | |",
+            "| --- | --- |",
+            f"| Old tip | {old} |",
+            f"| New tip | {new} |",
+            f"| Forced | {'yes' if forced else 'no'} |",
+            f"| Outcome | {outcome} |",
+            "",
+        ]
+    )
+
+
+def parse_allowed(raw: str) -> set[str]:
+    return {name for name in raw.replace(",", " ").split() if name}
+
+
+def main(argv: list[str] | None = None, git: Git | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--branch", required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument(
+        "--allowed",
+        required=True,
+        help="space- or comma-separated branch names that may be moved",
+    )
+    parser.add_argument("--force", choices=("true", "false"), default="false")
+    parser.add_argument("--remote", default="origin")
+    parser.add_argument("--summary", type=Path)
+    args = parser.parse_args(argv)
+    git = git or Git()
+    forced = args.force == "true"
+    try:
+        result = move(
+            git,
+            args.branch,
+            args.commit,
+            allowed=parse_allowed(args.allowed),
+            force=forced,
+            remote=args.remote,
+        )
+        state = {"old": result.old, "new": result.new}
+        moved = result.old != result.new
+        text = report(result.branch, state, result.forced, result.outcome, moved)
+        status = 0
+    except Refused as err:
+        text = report(args.branch, err.state, False, f"refused: {err}", moved=False)
+        status = 1
+    print(text)
+    if args.summary is not None:
+        with args.summary.open("a", encoding="utf-8") as fh:
+            fh.write(text + "\n")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

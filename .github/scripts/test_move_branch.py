@@ -1,0 +1,244 @@
+# cspell:word mktree
+# cspell:word NOSYSTEM
+"""Stdlib `unittest` tests for `move_branch.py`, against real git repos.
+
+Each test builds a bare `origin` and a working clone in a temp dir, so the
+pushes, the fast-forward check and the force-with-lease are git's own and not
+a stub's. The user's and the system's git config are masked, so a signing or
+hook setting on the host cannot leak in. Run via `make tools-tests`.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import move_branch
+from move_branch import Git, Refused, move
+
+BRANCH = "gitsync-probe"
+ALLOWED = {BRANCH}
+
+
+class Repo:
+    """A bare origin plus a clone of it, with helpers to commit and read."""
+
+    def __init__(self, root: Path):
+        self.origin = root / "origin.git"
+        self.work = root / "work"
+        subprocess.run(
+            ["git", "init", "--quiet", "--bare", "-b", "main", str(self.origin)],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "clone", "--quiet", str(self.origin), str(self.work)],
+            check=True,
+            capture_output=True,
+        )
+        self.git = Git(self.work)
+
+    def run(self, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=self.work,
+            input="",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def commit(self, message: str, parent: str | None = None) -> str:
+        """A commit on `parent` (a root commit if none), moving no branch.
+
+        Every commit shares the empty tree; the messages keep them distinct.
+        """
+        tree = self.run("mktree")
+        args = ["commit-tree", tree, "-m", message]
+        if parent is not None:
+            args += ["-p", parent]
+        return self.run(*args)
+
+    def push(self, sha: str, branch: str) -> None:
+        self.run("push", "--quiet", "--force", "origin", f"{sha}:refs/heads/{branch}")
+
+    def tip(self, branch: str) -> str | None:
+        out = self.run("ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        return out.split("\t")[0] if out else None
+
+
+class MoveTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        empty = root / "empty.gitconfig"
+        empty.write_text("")
+        env = mock.patch.dict(
+            os.environ,
+            {
+                "GIT_CONFIG_GLOBAL": str(empty),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "probe",
+                "GIT_AUTHOR_EMAIL": "probe@example.invalid",
+                "GIT_COMMITTER_NAME": "probe",
+                "GIT_COMMITTER_EMAIL": "probe@example.invalid",
+            },
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        self.repo = Repo(root)
+        self.base = self.repo.commit("base")
+        self.repo.push(self.base, "main")
+        self.repo.run("fetch", "--quiet", "origin")
+
+    def test_a_missing_branch_is_created(self):
+        result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
+        self.assertEqual(result.outcome, "created")
+        self.assertIsNone(result.old)
+        self.assertEqual(self.repo.tip(BRANCH), self.base)
+
+    def test_a_fast_forward_move(self):
+        self.repo.push(self.base, BRANCH)
+        child = self.repo.commit("child", parent=self.base)
+        result = move(self.repo.git, BRANCH, child, allowed=ALLOWED)
+        self.assertEqual((result.old, result.new), (self.base, child))
+        self.assertFalse(result.forced)
+        self.assertEqual(result.outcome, "fast-forwarded")
+        self.assertEqual(self.repo.tip(BRANCH), child)
+
+    def test_a_revision_name_resolves_to_its_commit(self):
+        result = move(self.repo.git, BRANCH, "origin/main", allowed=ALLOWED)
+        self.assertEqual(result.new, self.base)
+
+    def test_a_move_to_the_current_tip_is_a_no_op(self):
+        self.repo.push(self.base, BRANCH)
+        result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
+        self.assertEqual(result.outcome, "already at the commit")
+
+    def test_a_non_fast_forward_without_force_is_refused(self):
+        side = self.repo.commit("side", parent=self.base)
+        self.repo.push(side, BRANCH)
+        other = self.repo.commit("other", parent=self.base)
+        with self.assertRaisesRegex(Refused, "needs the force input") as ctx:
+            move(self.repo.git, BRANCH, other, allowed=ALLOWED)
+        self.assertEqual(ctx.exception.state, {"new": other, "old": side})
+        self.assertEqual(self.repo.tip(BRANCH), side)
+
+    def test_a_forced_move(self):
+        side = self.repo.commit("side", parent=self.base)
+        self.repo.push(side, BRANCH)
+        other = self.repo.commit("other", parent=self.base)
+        result = move(self.repo.git, BRANCH, other, allowed=ALLOWED, force=True)
+        self.assertTrue(result.forced)
+        self.assertEqual((result.old, result.outcome), (side, "force-moved"))
+        self.assertEqual(self.repo.tip(BRANCH), other)
+
+    def test_a_forced_move_is_refused_when_the_branch_moved(self):
+        side = self.repo.commit("side", parent=self.base)
+        self.repo.push(side, BRANCH)
+        other = self.repo.commit("other", parent=self.base)
+        interloper = self.repo.commit("interloper", parent=self.base)
+        real = self.repo.git
+
+        def racing_git(*args):
+            # Another writer moves the branch between the read and the push.
+            if args[0] == "push":
+                self.repo.push(interloper, BRANCH)
+            return real(*args)
+
+        with self.assertRaisesRegex(Refused, "push .* was rejected"):
+            move(racing_git, BRANCH, other, allowed=ALLOWED, force=True)
+        self.assertEqual(self.repo.tip(BRANCH), interloper)
+
+    def test_creating_is_refused_when_the_branch_appeared(self):
+        real = self.repo.git
+
+        def racing_git(*args):
+            if args[0] == "push":
+                self.repo.push(self.base, BRANCH)
+            return real(*args)
+
+        child = self.repo.commit("child", parent=self.base)
+        with self.assertRaises(Refused):
+            move(racing_git, BRANCH, child, allowed=ALLOWED)
+        self.assertEqual(self.repo.tip(BRANCH), self.base)
+
+    def test_an_unknown_commit_is_refused(self):
+        with self.assertRaisesRegex(Refused, "does not name a commit"):
+            move(self.repo.git, BRANCH, "no-such-rev", allowed=ALLOWED)
+        self.assertIsNone(self.repo.tip(BRANCH))
+
+
+class BranchNameTests(unittest.TestCase):
+    def no_git(self, *args):
+        self.fail(f"git ran for a refused branch: {args}")
+
+    def test_main_is_refused_even_when_listed(self):
+        with self.assertRaisesRegex(Refused, "never moved"):
+            move(self.no_git, "main", "HEAD", allowed={"main", BRANCH})
+
+    def test_a_branch_off_the_allow_list_is_refused(self):
+        with self.assertRaisesRegex(Refused, "not on the allow-list"):
+            move(self.no_git, "staging", "HEAD", allowed=ALLOWED)
+
+    def test_the_allow_list_parses_spaces_and_commas(self):
+        self.assertEqual(move_branch.parse_allowed(" a, b  c,"), {"a", "b", "c"})
+
+
+class MainTests(unittest.TestCase):
+    def run_main(self, argv, git):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            with mock.patch("builtins.print"):
+                status = move_branch.main([*argv, "--summary", str(summary)], git=git)
+            return status, summary.read_text()
+
+    def test_a_refusal_exits_1_and_reports_why(self):
+        status, text = self.run_main(
+            ["--branch", "main", "--commit", "HEAD", "--allowed", BRANCH],
+            git=lambda *a: self.fail("git ran"),
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("refused: refusing to move `main`", text)
+        self.assertIn("| Old tip | (not read) |", text)
+
+    def test_a_move_reports_both_tips_and_the_force_flag(self):
+        replies = {
+            "rev-parse": (0, "b" * 40),
+            "ls-remote": (0, f"{'a' * 40}\trefs/heads/{BRANCH}"),
+            "cat-file": (0, ""),
+            "merge-base": (1, ""),
+            "push": (0, ""),
+        }
+
+        def git(*args):
+            code, out = replies[args[0]]
+            return subprocess.CompletedProcess(args, code, out, "")
+
+        status, text = self.run_main(
+            [
+                "--branch",
+                BRANCH,
+                "--commit",
+                "x",
+                "--allowed",
+                BRANCH,
+                "--force",
+                "true",
+            ],
+            git=git,
+        )
+        self.assertEqual(status, 0)
+        self.assertIn(f"| Old tip | `{'a' * 40}` |", text)
+        self.assertIn(f"| New tip | `{'b' * 40}` |", text)
+        self.assertIn("| Forced | yes |", text)
+        self.assertIn("| Outcome | force-moved |", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

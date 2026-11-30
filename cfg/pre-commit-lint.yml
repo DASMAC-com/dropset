@@ -16,6 +16,8 @@ repos:
 # cfn-lint validates the CloudFormation templates under infra/aws/. It is
 # scoped by `files` so it only parses those templates (not every repo YAML),
 # and runs in addition to yamllint, which still enforces house style on them.
+# It excludes `*.deploy.yml`, the CloudFormation Git sync deployment files,
+# which sit beside their templates but are not templates themselves.
 #
 # `language_version` pins the hook's interpreter to the Python CI's Lint job
 # runs (`PYTHON_VERSION` in `.github/workflows/lint.yml`). Without it,
@@ -27,7 +29,8 @@ repos:
 # CI cannot move past the cap until a cfn-lint release lifts it, and then the
 # pin can be dropped.
 - hooks:
-  - files: '^infra/aws/.*\.yml$'
+  - exclude: '\.deploy\.yml$'
+    files: '^infra/aws/.*\.yml$'
     id: 'cfn-lint'
     language_version: 'python3.14'
   repo: 'https://github.com/aws-cloudformation/cfn-lint'

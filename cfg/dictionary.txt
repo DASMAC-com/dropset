@@ -118,6 +118,7 @@ frontmatter
 getpid
 ghsa
 gifs
+gitsync
 globbable
 gpgsig
 gpgsign
