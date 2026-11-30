@@ -341,6 +341,14 @@ class RunTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(sm.INDEX_EXAMPLE, out)
 
+    def test_inline_marker_missing_from_the_index_prints_the_example(self):
+        text = "# T\n\n## Open items\n\n- None\n\n## 1. A\n\nNEEDS-CONFIRM x\n"
+        _, failures = sm.check(text)
+        self.assertTrue(any("has no index entry" in f for f in failures))
+        code, out = self.invoke(self.spec(text))
+        self.assertEqual(code, 1)
+        self.assertIn(sm.INDEX_EXAMPLE, out)
+
     def test_fence_failure_alone_prints_no_example(self):
         code, out = self.invoke(self.spec("# T\n\n```\nNEEDS-CONFIRM x\n"))
         self.assertEqual(code, 1)
@@ -409,6 +417,29 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
         self.assertIn("spec_markers.py snapshot", err)
+
+    def test_missing_final_newline_keeps_lines_apart(self):
+        patch = sm.diff_text("a\nb", "a\nc\n", "f")
+        lines = patch.splitlines()
+        self.assertIn("-b", lines)
+        self.assertIn("+c", lines)
+        self.assertIn("\\ No newline at end of file", lines)
+        self.assertTrue(patch.endswith("\n"))
+
+    def test_diff_of_an_unreadable_spec_exits_two(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        os.remove(self.path)
+        code, out, err = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertNotIn("no snapshot", err)
+
+    def test_non_utf8_spec_exits_two(self):
+        self.invoke("snapshot", self.path, "--store", self.store)
+        with open(self.path, "wb") as handle:
+            handle.write(b"\xff\xfe bad bytes\n")
+        code, _, _ = self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(code, 2)
 
     def test_snapshot_of_a_missing_spec_exits_two(self):
         missing = os.path.join(self.tmp.name, "missing.md")

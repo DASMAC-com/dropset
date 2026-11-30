@@ -327,10 +327,12 @@ Both stages are **mandatory**, file or no file.
 1. **The operator edits it directly**, in a real editor or as
    comments on the issue, between turns.
 
-1. **Read it back exactly once** per round, as a **diff**, and
-   fold their edits and comments in place; repeat until the
-   operator says the spec is agreed. Snapshot after every write
-   of your own, so the diff is only their edits:
+1. **Read it back exactly once** per round and fold their edits
+   and comments in place; repeat until the operator says the
+   spec is agreed. A spec **file** is read back as a **diff** (a
+   design in the issue body is read with the issue, as before).
+   Snapshot after every write of your own, so the diff is only
+   their edits:
 
    ```sh
    python3 .claude/tools/spec_markers.py snapshot <spec> --store <scratchpad>

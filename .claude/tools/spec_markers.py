@@ -417,22 +417,28 @@ def read(path: str) -> str | None:
     try:
         with open(path, encoding="utf-8") as handle:
             return handle.read()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"error: cannot read {path}: {exc}", file=sys.stderr)
         return None
 
 
 def diff_text(old: str, new: str, name: str) -> str:
-    """A unified diff from the snapshot to the spec, or ``""`` when equal."""
-    return "".join(
-        difflib.unified_diff(
-            old.splitlines(keepends=True),
-            new.splitlines(keepends=True),
-            # The from / to labels, positionally.
-            f"{name} (snapshot)",
-            name,
-        )
-    )
+    """A unified diff from the snapshot to the spec, or ``""`` when equal.
+
+    A last line with no newline would otherwise run into the next diff line,
+    so it gets the standard ``\\ No newline at end of file`` marker."""
+    out = []
+    for line in difflib.unified_diff(
+        old.splitlines(keepends=True),
+        new.splitlines(keepends=True),
+        # The from / to labels, positionally.
+        f"{name} (snapshot)",
+        name,
+    ):
+        out.append(line)
+        if not line.endswith("\n"):
+            out.append("\n\\ No newline at end of file\n")
+    return "".join(out)
 
 
 def run_snapshot(command: str, argv: list[str]) -> int:
@@ -447,6 +453,9 @@ def run_snapshot(command: str, argv: list[str]) -> int:
             return 2
         print(f"spec-markers | snapshot {target}")
         return 0
+    new = read(args.file)
+    if new is None:
+        return 2
     if not os.path.exists(target):
         print(
             f"error: no snapshot at {target} — run `spec_markers.py snapshot "
@@ -454,14 +463,14 @@ def run_snapshot(command: str, argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
-    new, old = read(args.file), read(target)
-    if new is None or old is None:
+    old = read(target)
+    if old is None:
         return 2
     patch = diff_text(old, new, args.file)
     if not patch:
         print(f"spec-markers | {args.file}: unchanged since the snapshot")
         return 0
-    sys.stdout.write(patch if patch.endswith("\n") else patch + "\n")
+    sys.stdout.write(patch)
     return 0
 
 

@@ -2318,8 +2318,9 @@ plus the `NEEDS-CONFIRM` /
 is specified in
 the `architect` skill and applies to explore-style spec tasks
 unchanged — `python3 .claude/tools/spec_markers.py` included, run on the
-spec or findings file before any draft is announced, and its
-`snapshot` / `diff` pair for each round's read-back. Naming the
+spec or findings file before any draft is announced, and, for a
+spec file, its `snapshot` / `diff` pair for each round's
+read-back. Naming the
 path out loud is a **hard requirement**:
 the operator works the file through an editor, and cannot edit a
 path they were never told.
@@ -2333,12 +2334,14 @@ prompt since no explore skill exists:
   scratchpad first. Three explore sessions on 2026-11-25 drafted in
   the scratchpad and then rewrote the whole draft as a spec file when
   the operator asked for one.
-- **A survey fan-out returns bounded summaries.** Each sub-agent puts
-  its full findings in an appendix file and ends on a summary of at
-  most ~300 words, deduped against the sibling lenses its brief names;
-  the main loop builds from the summaries and slices an appendix only
-  by section. Whole appendix reads cost those same sessions 30–90k
-  each, replayed for the rest of the session.
+- **A survey fan-out returns bounded summaries.** Each sub-agent puts its full
+  findings in an appendix file and ends on a summary of at most ~300 words,
+  deduped against the sibling lenses its brief names. The summary has a fixed
+  shape: one line per finding giving a slug, its severity, a one-line claim and
+  the appendix section heading that holds the detail. The main loop builds from
+  the summaries and slices an appendix only by that section. Whole appendix
+  reads cost those same sessions 30–90k each, replayed for the rest of the
+  session.
 
 **What did not change:** `plan` is still a base-repo verb — the
 worktree home moved where these sessions run, not which provider
