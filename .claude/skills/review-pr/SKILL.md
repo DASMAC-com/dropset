@@ -489,7 +489,10 @@ migrations or generation inputs, and whether it spans crates.
    still reviewed under correctness / completeness; the security gate
    adds security back for a `.claude/hooks/**` guard, and the session
    adds it (an upward override) for a helper that reads untrusted
-   input. **A reduced tier
+   input. `reduced-rewiring` is judged on the change's shape, not its
+   crate count: one value mirrored across crates and languages still
+   takes it, and the verdict's `mirrored_literal` says when every copy
+   swaps the same single value. **A reduced tier
    is sufficient BECAUSE of the excerpt rule, not instead of it**
    (`history.md` → "Reduced tiers that held").
 
