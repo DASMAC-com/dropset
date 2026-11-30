@@ -489,22 +489,34 @@ def read_runtime_config(path: Path) -> dict[str, str] | None:
         if not line[:1].isalpha():
             continue
         words = _first_command(line)
-        if not words:
-            continue
-        if words[0] == "unset":
+        if words[:1] == ["unset"]:
             for name in words[1:]:
                 values.pop(name, None)
             continue
-        if words[0] in _DECLARERS:
-            assigns = [w for w in words[1:] if not w.startswith("-")]
-        elif all("=" in w for w in words):
-            assigns = words
-        else:
-            continue  # a command, or a `NAME=v cmd` prefix
-        for word in assigns:
-            name, eq, value = word.partition("=")
-            if eq and _DS_NAME.fullmatch(name) and _LITERAL.fullmatch(value):
-                values[name] = value
+        values.update(line_assignments(line))
+    return values
+
+
+def line_assignments(line: str) -> dict[str, str]:
+    """The literal values one profile line sets, as `read_runtime_config`
+    takes them: column zero, the first command only, `NAME=v` words or a
+    declarer's, and nothing from a `NAME=v cmd` prefix or an `unset`."""
+    if not line[:1].isalpha():
+        return {}
+    words = _first_command(line)
+    if not words:
+        return {}
+    if words[0] in _DECLARERS:
+        assigns = [w for w in words[1:] if not w.startswith("-")]
+    elif all("=" in w for w in words):
+        assigns = words
+    else:
+        return {}  # a command, an `unset`, or a `NAME=v cmd` prefix
+    values: dict[str, str] = {}
+    for word in assigns:
+        name, eq, value = word.partition("=")
+        if eq and _DS_NAME.fullmatch(name) and _LITERAL.fullmatch(value):
+            values[name] = value
     return values
 
 

@@ -343,43 +343,49 @@ RELAUNCH_KNOBS = (
     "DS_CARGO_POOL",
 )
 
-#: A profile line assigning a relaunch knob at any indent, bare or after a
-#: declarer: the shape the re-read must either take or say it skipped.
-_KNOB_LINE = re.compile(
-    r"^(\s*)(?:(?:" + "|".join(sd._DECLARERS) + r")\s+(?:-\S+\s+)*)?"
-    r"(" + "|".join(RELAUNCH_KNOBS) + r")="
-)
+#: Every assignment of a relaunch knob, anywhere on a line: after a declarer,
+#: after `&&` or `then`, or the second of several.
+_KNOB_ASSIGN = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(RELAUNCH_KNOBS) + r")=")
+#: A value that opens a substitution, which the lexer would split at its first
+#: space and so make look like a per-command prefix.
+_SUBSTITUTION = ("`", "$(", '"$(', '"`')
 
 
 def skipped_knob_lines(text: str) -> list[tuple[int, str, str]]:
     """``(line, name, why)`` for each knob assignment the re-read cannot take.
 
-    `read_runtime_config` reads literal column-zero assignments only, so an
-    indented one (a function or conditional body) or a non-literal value (a
-    substitution, an arithmetic expansion, another variable) is left out, and
-    its knob silently keeps the shell's value. Naming each one turns that
-    documented gap into a visible one. A `NAME=v cmd` per-command prefix sets
-    nothing in the profile, so it is not one.
+    `read_runtime_config` takes literal column-zero assignments from a line's
+    first command only (`session_dispatch.line_assignments`), so an indented
+    one (a function or conditional body), one after `&&` or a one-line `if`,
+    or a non-literal value (a substitution, an arithmetic expansion, another
+    variable) is left out, and its knob silently keeps the shell's value.
+    Naming each one turns that documented gap into a visible one. Every knob
+    assignment on every line is held against what the reader took from that
+    line. A `NAME=v cmd` per-command prefix sets nothing in the profile, so it
+    is not one, indented or not; a comment line is not either.
     """
     found = []
     for n, line in enumerate(text.splitlines(), 1):
-        match = _KNOB_LINE.match(line)
-        if not match:
+        if line.lstrip().startswith("#"):
             continue
-        name = match[2]
-        if match[1]:
-            found.append((n, name, "indented"))
-            continue
-        words = sd._first_command(line)
-        value = next(
-            (w.partition("=")[2] for w in words if w.startswith(f"{name}=")), None
-        )
-        if value is None:
-            continue  # the lexer refused the line; nothing was set from it
-        if words[0] not in sd._DECLARERS and not all("=" in w for w in words):
-            continue  # a per-command prefix
-        if not sd._LITERAL.fullmatch(value):
-            found.append((n, name, "not a plain literal"))
+        taken = sd.line_assignments(line)
+        for match in _KNOB_ASSIGN.finditer(line):
+            name = match[1]
+            if name in taken:
+                continue
+            rest = line[match.end() :]
+            words = sd._first_command(line[match.start() :])
+            substituted = rest.startswith(_SUBSTITUTION)
+            if not substituted and words and not all("=" in w for w in words):
+                continue  # a per-command prefix
+            value = words[0].partition("=")[2] if words else ""
+            if line[:1].isspace():
+                why = "indented"
+            elif substituted or not sd._LITERAL.fullmatch(value):
+                why = "not a plain literal"
+            else:
+                why = "not the line's first command"
+            found.append((n, name, why))
     return found
 
 
@@ -401,7 +407,11 @@ def relaunch_knobs(env, path: Path) -> tuple[dict[str, str], list[str]]:
         ]
     values: dict[str, str] = {}
     notes = []
-    for n, name, why in skipped_knob_lines(path.read_text(errors="replace")):
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        text = ""  # gone since the read above: nothing left to name
+    for n, name, why in skipped_knob_lines(text):
         notes.append(
             f"{name}: line {n} of {path} is {why}, which the relaunch re-read "
             "skips; "

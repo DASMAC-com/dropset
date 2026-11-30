@@ -538,9 +538,30 @@ class RelaunchKnobTests(unittest.TestCase):
         self.assertIn("DS_FLEET_CPU_LOAD_MAX: line 6", skipped[2])
         self.assertIn("DS_FLEET_CPU_LOAD_MAX=16 it also sets", skipped[2])
 
+    def test_the_shapes_a_first_cut_missed_are_named(self):
+        # A backtick with spaces, the second knob on a line, and a knob after
+        # `&&`: each is skipped by the reader, so each must be named.
+        self.profile.write_text(
+            "CARGO_BUILD_JOBS=`nproc --all`\n"
+            "export DS_CARGO_LANES=2 DS_FLEET_TOTAL=$(nproc)\n"
+            "[[ -n $X ]] && export DS_FLEET_RESERVE_GB=8\n"
+        )
+        values, notes = pc.relaunch_knobs({}, self.profile)
+        self.assertEqual(values, {"DS_CARGO_LANES": "2"})
+        skipped = [n for n in notes if "re-read skips" in n]
+        self.assertEqual(len(skipped), 3, notes)
+        self.assertIn("CARGO_BUILD_JOBS: line 1", skipped[0])
+        self.assertIn("not a plain literal", skipped[0])
+        self.assertIn("DS_FLEET_TOTAL: line 2", skipped[1])
+        self.assertIn("not a plain literal", skipped[1])
+        self.assertIn("DS_FLEET_RESERVE_GB: line 3", skipped[2])
+        self.assertIn("not the line's first command", skipped[2])
+
     def test_a_plain_profile_names_no_skipped_line(self):
+        # An indented per-command prefix sets nothing, as a column-zero one.
         self.profile.write_text(
             "export DS_FLEET_TOTAL=18\nCARGO_BUILD_JOBS=6\nDS_CARGO_LANES=2 cmd\n"
+            "_build() {\n  CARGO_BUILD_JOBS=4 cargo build\n}\n"
         )
         _, notes = pc.relaunch_knobs({}, self.profile)
         self.assertFalse([n for n in notes if "re-read skips" in n], notes)
