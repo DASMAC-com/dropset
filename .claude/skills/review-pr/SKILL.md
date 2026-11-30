@@ -405,9 +405,15 @@ migrations or generation inputs, and whether it spans crates.
    session scratchpad** and hand every agent that path, never inlined
    copies (`CLAUDE.md` → "Context economy"); `/tmp` is shared across
    sessions, so a sibling's stale `review-diff.txt` can sit at the same
-   path (`history.md` → "Diff hygiene"). One `review_diff.py` call does
-   the fetch, range checks and excluded diff, and returns one verdict
-   that also **proposes the tier, its lenses and the lens gates**:
+   path (`history.md` → "Diff hygiene"). **When the environment lists
+   no scratchpad**, only the shared temp root, the private directory is
+   `/tmp/eng-<n>/`, keyed by this issue, and every review artifact
+   (diff, facts, briefs, lens material) goes there, never the bare
+   root. `review_diff.py` and `lens_preamble.py` refuse an `--out`
+   directly under a shared root (`scratch_path.py`). One
+   `review_diff.py` call does the fetch, range checks and excluded
+   diff, and returns one verdict that also **proposes the tier, its
+   lenses and the lens gates**:
 
    - **Ref `origin/<base>...HEAD`, from the merge base** — the tool
      fetches the base itself; three dots keep a base that moves later
@@ -463,9 +469,9 @@ migrations or generation inputs, and whether it spans crates.
    the mirror of `test.yml`'s `code` filter, the generation inputs, and
    (in `review_tier.py`) the security, freshness, meta and infra
    surfaces. Change them there, never in prose. `--out` is required
-   (except with `--gate-only`) and not validated against the scratchpad
-   root, so substitute the real path; every run but `--gate-only` and
-   `--spawn-check` rewrites it, owner-only.
+   (except with `--gate-only`) and refused only when it sits directly
+   in a shared temp root, so substitute the real private path; every
+   run but `--gate-only` and `--spawn-check` rewrites it, owner-only.
 
    **Echo the tier, or override it with a stated reason.** The tier is
    a proposal from paths and shapes: `trivial`, `reduced-infra`,
@@ -483,7 +489,10 @@ migrations or generation inputs, and whether it spans crates.
    still reviewed under correctness / completeness; the security gate
    adds security back for a `.claude/hooks/**` guard, and the session
    adds it (an upward override) for a helper that reads untrusted
-   input. **A reduced tier
+   input. `reduced-rewiring` is judged on the change's shape, not its
+   crate count: one value mirrored across crates and languages still
+   takes it, and the verdict's `mirrored_literal` says when every copy
+   swaps the same single value. **A reduced tier
    is sufficient BECAUSE of the excerpt rule, not instead of it**
    (`history.md` → "Reduced tiers that held").
 
