@@ -20,7 +20,8 @@ CI: merge queue    ``wait_for_checks.py --queue``
 verify race        ``verify_head.py``, with the side (``ci`` / ``local``)
                    that settled each check, read from its verdict line
 operator           an ``AskUserQuestion`` / ``ExitPlanMode`` to its answer,
-                   and a call the operator refused at its permission prompt;
+                   and a call the operator refused at its permission prompt
+                   (a dismissed ask stays under its own header);
                    by skill point (the skill last invoked, the ask's header)
 idle               the session's last output to the operator's next message,
                    while nothing above was pending
@@ -419,7 +420,10 @@ class WaitLedger:
         if self._last_output is not None:
             self._last_output = stamp
         text = _text(item.get("content"))
-        if any(m in text for m in REFUSAL_MARKERS):
+        # A dismissed ask (the operator answered outside the dialog) carries
+        # the same reply as a refused permission prompt, but it was never a
+        # prompt: it stays an operator wait under its own skill point.
+        if opened.dimension != OPERATOR and any(m in text for m in REFUSAL_MARKERS):
             self._close(
                 _Open(OPERATOR, slug(f"{self._skill}-permission"), opened.at), stamp
             )

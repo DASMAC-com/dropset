@@ -247,6 +247,29 @@ class Ledger(unittest.TestCase):
             op.causes, {"review-pr-enqueue": 1200, "review-pr-permission": 180}
         )
 
+    def test_a_dismissed_ask_is_its_skill_point_never_a_permission(self):
+        # The digest's 5.13h `review-pr-permission` was this shape: an
+        # integrity-check ask dismissed hours later, no permission prompt.
+        lines = ledger(
+            [
+                typed(stamp(0), "<command-name>/review-pr</command-name>"),
+                assistant(
+                    stamp(1),
+                    use(
+                        "a",
+                        "AskUserQuestion",
+                        questions=[{"header": "Integrity", "question": "?"}],
+                    ),
+                ),
+                result(
+                    stamp(1, hour=12),
+                    "a",
+                    "The user doesn't want to proceed with this tool use.",
+                ),
+            ]
+        )
+        self.assertEqual(lines[wl.OPERATOR].causes, {"review-pr-integrity": 7200})
+
     def test_idle_only_while_nothing_is_pending(self):
         lines = ledger(
             [
