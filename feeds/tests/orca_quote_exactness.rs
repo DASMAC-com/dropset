@@ -23,18 +23,23 @@ use std::path::PathBuf;
 use orca_whirlpools_client::{TickArray, Whirlpool};
 use orca_whirlpools_core::{
     swap_quote_by_input_token, TickArrayFacade, TickArrays, TickFacade, WhirlpoolFacade,
-    TICK_ARRAY_SIZE,
+    INVALID_TICK_ARRAY_SEQUENCE, TICK_ARRAY_SIZE,
 };
 use serde_json::Value;
 
 /// The classic SPL Token program: both mints of both pools are its.
 const TOKEN_PROGRAM: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+/// A classic SPL mint's size. A Token-2022 mint carrying any extension (a
+/// transfer fee among them) is longer.
+const MINT_LEN: usize = 82;
 
 /// One pool's captured state and simulated swaps.
 struct Capture {
     manifest: Value,
     whirlpool: WhirlpoolFacade,
     tick_arrays: [TickArrayFacade; 5],
+    /// Mint A's and mint B's account data.
+    mints: [Vec<u8>; 2],
 }
 
 impl Capture {
@@ -63,10 +68,12 @@ impl Capture {
                 },
             })
             .collect();
+        let mints = [read("mint_a.bin"), read("mint_b.bin")];
         Capture {
             manifest,
             whirlpool: whirlpool.into(),
             tick_arrays: arrays.try_into().expect("five tick arrays"),
+            mints,
         }
     }
 
@@ -105,11 +112,12 @@ fn check(name: &'static str) -> [Tally; 2] {
         manifest["oracle"]["account"].is_null(),
         "{name}: has an oracle, so an adaptive fee"
     );
-    for mint in ["mint_a", "mint_b"] {
+    for (mint, data) in ["mint_a", "mint_b"].iter().zip(&capture.mints) {
         assert_eq!(
             manifest[mint]["account"]["owner"], TOKEN_PROGRAM,
             "{name}: {mint} is not a classic SPL mint"
         );
+        assert_eq!(data.len(), MINT_LEN, "{name}: {mint} carries extensions");
     }
 
     let initialized = capture.initialized_ticks();
@@ -135,9 +143,11 @@ fn check(name: &'static str) -> [Tally; 2] {
         );
 
         if !swap["error"].is_null() {
-            assert!(
-                quote.is_err(),
-                "{name}: the program ran out of tick arrays for {amount} (a_to_b {a_to_b}) but the crate quoted {quote:?}"
+            // The crate's own name for running past the supplied arrays.
+            assert_eq!(
+                quote.as_ref().err().copied(),
+                Some(INVALID_TICK_ARRAY_SEQUENCE),
+                "{name}: the program ran out of tick arrays for {amount} (a_to_b {a_to_b}) but the crate gave {quote:?}"
             );
             tally.refused += 1;
             continue;
@@ -206,6 +216,8 @@ fn eurc_usdc_quotes_equal_the_programs_simulated_swaps() {
 
 #[test]
 fn tgbp_usdc_quotes_equal_the_programs_simulated_swaps() {
+    // Selling tGBP, the largest holder's 42,171 tGBP ran out before the tick
+    // arrays did, so no a-to-b refusal was captured to compare.
     let [_, b_to_a] = check("tgbp_usdc");
     assert!(b_to_a.refused > 0, "no refusal captured to compare");
 }

@@ -15,7 +15,7 @@
 //!
 //! 1. One `getMultipleAccounts` reads the pool, the five tick arrays the SDK
 //!    quotes over (the current one and two either side), the `Oracle` PDA,
-//!    both mints, the Clock sysvar and the swapping wallets' token accounts.
+//!    both mints, the Clock sysvar and the swapping owners' token accounts.
 //! 2. Each swap is one `simulateTransaction` with `sigVerify: false`: an
 //!    idempotent associated-token-account create for the output mint, then a
 //!    `swap_v2`, exact in, no price limit, authorized (unverified) by an owner
@@ -27,7 +27,8 @@
 //!    if the pool, tick arrays and oracle are byte-identical in both reads, so
 //!    every simulation ran against the state the files hold: a pool's fee
 //!    growth only ever increases, so identical bytes at both ends mean no swap
-//!    landed between them.
+//!    landed between them. The Whirlpool program's deploy slot is read again
+//!    too, so an upgrade mid-capture also refuses it.
 //!
 //! The input owner is found in the pool's own recent history: the owner with
 //! the largest post-balance of the input mint in a recent successful
@@ -35,10 +36,14 @@
 //! paying the simulated fee. Signatures are unverified, so the owner need not
 //! be a wallet. `--holder` names the owner for one mint instead (repeatable),
 //! for when recent history holds too little to cross a tick; the fee is still
-//! paid by the wallet the search found. `--pool` captures one pool only. Swap
-//! sizes are powers of ten of the token's whole unit up to that balance, plus
-//! the balance itself; a size past the three tick arrays a `swap_v2` takes is
-//! kept, recorded with the program's error.
+//! paid by the wallet the search found, or by the named owner when the search
+//! found none. `--pool` captures one pool only. Swap sizes are powers of ten
+//! of the token's whole unit up to that balance, plus the balance itself; a
+//! size past the three tick arrays a `swap_v2` takes is kept, recorded with
+//! the program's error.
+//!
+//! A `--rpc` URL carrying a key in its query can appear in a transport
+//! error's message on stderr; it is never written to the fixtures.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -74,6 +79,10 @@ const LOADER_V3: Pubkey = Pubkey::from_str_const("BPFLoaderUpgradeab1e1111111111
 const TOKEN_AMOUNT: usize = 64;
 /// Offset of `decimals` in an SPL mint.
 const MINT_DECIMALS: usize = 44;
+/// The Clock sysvar's `slot` field, and its `unix_timestamp`, which follows
+/// `slot`, `epoch_start_timestamp`, `epoch` and `leader_schedule_epoch`.
+const CLOCK_SLOT: std::ops::Range<usize> = 0..8;
+const CLOCK_UNIX_TIMESTAMP: std::ops::Range<usize> = 32..40;
 /// The Whirlpool program's `TickArraySequenceInvalidIndex`: the swap ran past
 /// the tick arrays it was given.
 const EXHAUSTED: u32 = 6038;
@@ -155,8 +164,10 @@ fn ata(owner: &Pubkey, mint: &Pubkey, token_program: &Pubkey) -> Pubkey {
     .0
 }
 
-/// The owner of a token account holding `mint`, that account, and a wallet
-/// with SOL to pay the simulated fee (the owner itself when it is one).
+/// The owner of a token account holding `mint`, that account, and the wallet
+/// that pays the simulated fee: a recent fee payer of the pool, or, for an
+/// owner named with `--holder` when the pool's history offers none, the owner
+/// itself.
 struct Holder {
     owner: Pubkey,
     account: Pubkey,
@@ -241,12 +252,13 @@ async fn find_holder(rpc: &Rpc, pool: &Pubkey, mint: &Pubkey) -> Result<Holder> 
             }
         }
     }
-    best.map(|(_, holder)| holder)
-        .with_context(|| format!("no recent fee payer of {pool} holds {mint}; pass --holder"))
+    best.map(|(_, holder)| holder).with_context(|| {
+        format!("no owner of {mint} in {pool}'s recent history; pass --holder {mint}=<owner>")
+    })
 }
 
-/// The holder's largest account for `mint`, for a wallet named on the command
-/// line.
+/// The largest account for `mint` of an owner named on the command line, the
+/// owner paying its own fee until the caller finds a recent fee payer.
 async fn named_holder(rpc: &Rpc, owner: Pubkey, mint: &Pubkey) -> Result<Holder> {
     let reply = rpc
         .call(
@@ -556,8 +568,9 @@ async fn simulate(
     let clock = &post[1].as_ref().context("clock absent")?.1;
     record["amount_in"] = json!(amount_in);
     record["amount_out"] = json!(amount_out);
-    record["clock_slot"] = json!(u64::from_le_bytes(clock[0..8].try_into()?));
-    record["clock_unix_timestamp"] = json!(i64::from_le_bytes(clock[32..40].try_into()?));
+    record["clock_slot"] = json!(u64::from_le_bytes(clock[CLOCK_SLOT].try_into()?));
+    record["clock_unix_timestamp"] =
+        json!(i64::from_le_bytes(clock[CLOCK_UNIX_TIMESTAMP].try_into()?));
     record["post_tick_current_index"] = json!(pool_after.tick_current_index);
     record["post_sqrt_price"] = json!(pool_after.sqrt_price.to_string());
     Ok(record)
@@ -621,15 +634,21 @@ async fn capture(
 
     let mut holders = Vec::new();
     for mint in [&state.token_mint_a, &state.token_mint_b] {
-        let found = find_holder(rpc, &pool, mint).await?;
-        holders.push(match named.get(&mint.to_string()) {
-            // The named owner's account, the fee still paid by a wallet the
-            // history search proved holds SOL.
-            Some(owner) => Holder {
-                payer: found.payer,
-                ..named_holder(rpc, *owner, mint).await?
-            },
-            None => found,
+        let found = find_holder(rpc, &pool, mint).await;
+        holders.push(match (named.get(&mint.to_string()), found) {
+            // The named owner's account, the fee paid by a wallet the history
+            // search proved holds SOL when it found one, else by the owner.
+            (Some(owner), found) => {
+                let named = named_holder(rpc, *owner, mint).await?;
+                match found {
+                    Ok(found) => Holder {
+                        payer: found.payer,
+                        ..named
+                    },
+                    Err(_) => named,
+                }
+            }
+            (None, found) => found?,
         });
     }
     let holders: [Holder; 2] = holders.try_into().ok().unwrap();
@@ -691,6 +710,11 @@ async fn capture(
             "{name}: {key} changed during the capture; re-run"
         );
     }
+    // The program itself must not have been upgraded mid-capture either.
+    ensure!(
+        program_deploy_slot(rpc).await? == deploy_slot,
+        "{name}: the Whirlpool program was redeployed during the capture; re-run"
+    );
 
     let dir = out.join(name);
     std::fs::create_dir_all(&dir)?;
@@ -718,7 +742,7 @@ async fn capture(
         "pool": pool.to_string(),
         "slot": slot,
         "slot_reread": slot_after,
-        "unix_timestamp": i64::from_le_bytes(clock[32..40].try_into()?),
+        "unix_timestamp": i64::from_le_bytes(clock[CLOCK_UNIX_TIMESTAMP].try_into()?),
         "whirlpool_program_deploy_slot": deploy_slot,
         "whirlpool": whirlpool,
         "mint_a": {"address": layout.state.token_mint_a.to_string(), "account": mint_a},
