@@ -520,8 +520,10 @@ def is_rewiring(diffs, kinds) -> bool:
 
 
 def _literal_value(token: str) -> str:
-    """A literal with its quotes dropped, so ``"x"`` in Rust and ``'x'`` in TS
-    read as the same mirrored value."""
+    """A literal with its quotes dropped, so a Rust char ``'x'`` and a string
+    ``"x"`` read as the same value. A multi-character single-quoted string
+    (common in TS) is not a literal to ``_LITERAL_RE`` at all, so such a diff
+    fails ``is_rewiring`` before it reaches here."""
     if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
         return token[1:-1]
     return token
