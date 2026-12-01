@@ -349,9 +349,8 @@ The commentary line, by case:
 **Retitle on the tick.** A title that is shorthand or no longer
 matches its body (a fold grew it, a held task returned with a
 part) ends its line `title → <proposed title>`. It **never
-changes** the leading `[<Verb>/<Substrate>]` token, `[Operator]` or
-`Claude:` (`approve --title` refuses one, no override); a body contradicting the
-token is raised as a comment, never retitled around.
+changes** the leading token run (`approve --title` refuses one); a
+token the body contradicts is a retoken proposal (question 2).
 
 **Question 2**, only when there is something to propose, passed as
 `--proposals`: **edges**, one checkbox per proposal with its
@@ -362,12 +361,13 @@ checkbox per candidate with its evidence as the reason —
 `{"kill": <id>}` and `{"merge": [<ids> …]}`. A re-rank the curator
 wants the operator's word on rides here too, as
 `{"priority": {"id": <id>, "to": <name>}}`; one it is sure of it
-simply writes (below). A ticked
+simply writes (below). A **token change** rides here only, as
+`{"retoken": {"ids": [...], <change>}}`, a sweep one proposal
+(`docs/conventions/linear-automation.md` → "Retoken on the tick").
+A ticked
 proposal is executed after the ticks (below). An unticked one is
 **not executed and not re-asked** unless its evidence changes.
-A tick on an edge is the operator placing it through an explicit
-in-tab instruction — ruling 2's human-placed form
-(`docs/conventions/linear-automation.md` → "Blocking relations").
+A ticked edge is ruling 2's human-placed form.
 
 ## The fifth box: one operator item
 
@@ -453,6 +453,10 @@ follow. Then, per ticked task:
 - **A comment saying the design is open**: the architecture
   spin-off, below.
 
+- **An `[Operator]` item whose only comment is `attended chore`**:
+  reply and resolve, then `approve --chore <id>` — a Bedrock chore,
+  in Todo, this round.
+
 An unticked task approves nothing, and stays in the ranking.
 
 **Then the fifth box**, ticked or not — a comment is the operator's
@@ -465,11 +469,9 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 - **Ticked, no thread** (`APPROVED`): write its Done now —
   `approve --pool operator --ids <id>`.
 
-- **`attended chore`**: reply and resolve the thread as above, then
-  retoken it with `approve --chore <id>` — the one token change the
-  curator writes, licensed by that comment. It becomes
-  `[Chore/Bedrock]`, body kept, in Todo for the scheduler to
-  dispatch when the fleet admits it.
+- **`attended chore`**: reply and resolve, then
+  `approve --chore <id>`: `[Chore/Bedrock]`, body kept, left in
+  Todo for the scheduler to dispatch.
 
 - **`drop`**: the same one call as an inbox drop, with
   `--pool operator`.
@@ -489,6 +491,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 - **An edge**: `edges --pairs` (above), `--dry-run` first.
 - **A priority**: `board_batch.py priorities --updates <file>`,
   `--dry-run` first, under the agreement rule.
+- **A retoken**: `ratify_staged.py retoken`, `--dry-run` first.
 - **The kills and merges**: every kill cancelled in one guarded
   `approve --cancel` call, then every reason in one `fields` call
   built only from the ids it cancelled; a merge only when every id
@@ -500,7 +503,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 **Then one message to the scheduler for the batch** (`ListAgents`,
 then `SendMessage`), sent in the turn the writes land: every Todo
 move, every operator Done, every item handed over as a chore (now
-the scheduler's to dispatch), every cancel, every merge, every
+the scheduler's to dispatch), every cancel, merge and retoken, every
 edge placed, every priority written with its reason, and any kill
 or merge handed over. No live scheduler: the moves are on the
 board — except a change to an edge **the scheduler placed**, or a
@@ -540,9 +543,7 @@ document's header line says so.
 - a priority without the same-turn message to the scheduler;
 - an edge, kill or merge the operator did not tick;
 - a milestone, except its own `Curator pending` mark;
-- a title's leading token: a retitle keeps it, and the one
-  exception is `approve --chore` on the operator's
-  `attended chore` comment;
+- a token change the operator did not tick;
 - any other issue's state or body beyond the fold, a ticked kill
   or merge, the ticked task's Todo move or cancel, and the fifth
   box's Done, cancel or deferral reply;
@@ -550,10 +551,10 @@ document's header line says so.
   scheduler's;
 - the Planning document, outside the bootstrap rewrite.
 
-Its filings are the bootstrap's audit issue and the architect task
-below, drafted with the operator in the tab; each one's Backlog
-state is fixed by this method, and its priority is a proposal like
-any filer's.
+**It files only what it is handed** (ruling 38's three sources),
+plus the bootstrap's audit issue and the architect task below:
+no yes first, Backlog, no edge, the sender acknowledged with the
+number (the convention's "Who files what" and its steps).
 
 ## Rebase adjudication
 

@@ -756,7 +756,12 @@ recommends cancel under the necessity gate, executed only by the
 operator's `drop`. A comment `attended chore` swaps its token
 for `[Chore/Bedrock]` and leaves it in Todo for the scheduler to dispatch
 under the fleet gate — the curator dispatches no chore, and a
-chore-token item never takes the fifth box. With the inbox empty the
+chore-token item never takes the fifth box. An **inbox** `[Operator]`
+item ticked with `attended chore` as its only comment takes the same
+swap in its review round: the curator replies into and resolves the
+thread, then `ratify_staged.py approve --chore <id>` retokens it and moves
+it to Todo in one write (refused while the thread is open), so it skips
+the second round. With the inbox empty the
 curator asks one operator item per ask until none is left or the
 operator says "stop for today".
 The curator's own `Curator pending` mark keeps a task in the pool (see
@@ -787,9 +792,40 @@ returns. A retitle **never changes** the leading
 `[<Verb>/<Substrate>]` token, `[Operator]` or `Claude:`.
 `board_batch.py`'s title write refuses a title whose token run differs
 from the current one unless `--retoken` is passed. The curator's path,
-`ratify_staged.py approve --title`, has no `--retoken` at all. If the
-body contradicts the token, the curator raises it with the operator as
-a comment.
+`ratify_staged.py approve --title`, has no `--retoken` at all. A token
+the body contradicts is a **retoken proposal** instead (below): the two
+writes stay separate.
+
+**Retoken on the tick.** The curator writes a leading-token change only on the
+operator's tick of a `retoken` proposal in its batch ask — never unprompted, a
+mechanical sweep included: a sweep is **one** proposal naming every member, one
+tick. The proposal is `{"retoken": {"ids": [...], <change>}, "reason": …}` in
+`--proposals`, the change naming any of `verb`, `substrate`, `operator` (true /
+false, the `[Operator]` mark) and `claude` (the `Claude:` prefix); a part not
+named is kept. The ask reads each member's title and renders one checkbox
+listing each as number, old token, new token. On the tick,
+`ratify_staged.py retoken --ids …` with the same parts as flags (`--verb`,
+`--substrate`, `--operator on|off`, `--claude on|off`; `--dry-run` first) writes
+the token run and nothing else, after checking every member: one In Progress, In
+Review or closed, or whose result `verb_check.py`'s title check would refuse,
+refuses the whole sweep, and one already at the result is reported `ALREADY` and
+skipped, so a partly failed sweep re-runs cleanly. A retoken leaves a Todo item
+in Todo, and the curator messages the scheduler each one in the same turn — a
+launch line has moved under it.
+
+**Who files what.** The curator files a task only when **handed** one,
+from three sources (ruling 38): a session's message handing over a
+leftover or follow-up because it is closing, has merged, or the item is
+outside its ratified body; a mid-flight change, from the worker or
+relayed by the scheduler; the operator's word in the curator's tab. Never
+on its own judgment; the bootstrap's audit issue and the architect brief
+are unchanged. A live session with the context to write a full body may
+still file its own, and the curator does not send a hand-over back. A
+hand-over with no acknowledgement is **not handed**: the sender files it
+itself before its close. The scheduler keeps exactly three filings —
+ruling 7's splits, the rulings task, and a chore or defect it meets while
+running the day; a mid-flight scope change goes to the curator. The
+filing steps are under "The curator's branch procedures".
 
 **The curator marks its batch.** Before each ask the curator stamps
 the batch `Curator pending` in one write
@@ -804,10 +840,10 @@ never promotes it.
 The curator writes nothing else on its own: no priority outside the
 agreement rule below, no edge, kill or merge the operator did not tick
 (see "Blocking relations"), no other milestone beyond its own mark, no
-title token, no other issue's state or body beyond the fold. It
-messages the scheduler every Todo move, cancel, merge, priority and
-edge it writes, and hands it any kill or merge that reaches outside the
-pool.
+token change the operator did not tick, no task it was not handed, no
+other issue's state or body beyond the fold. It messages the scheduler
+every Todo move, cancel, merge, retoken, priority and edge it writes,
+and hands it any kill or merge that reaches outside the pool.
 
 **The close.** On the operator's close-out yes the scheduler lists live
 sessions and messages a live curator "closing for the day", without
@@ -842,6 +878,20 @@ listing — a merge never closes a Todo or dispatched issue from the
 curator's tab. Run `merge-tasks` over its ids; the label names the
 survivor. A merge reaching outside the pool is handed to the scheduler like
 a refused kill.
+
+**Filing a handed task.** No operator yes comes before the filing; the
+operator reviews it in the pool like any spec. For each hand-over:
+
+1. Check the fingerprints and the Backlog titles first; a near-match is
+   folded into that issue as a new part rather than filed beside it.
+1. File it with a `**Fingerprint**:`, the source and the handed text
+   verbatim in the body's first lines, and its launch line (its title
+   token), in Backlog with no milestone and **no edge**.
+1. Acknowledge the sender with the new number, in the same turn.
+1. Message the scheduler its priority as a proposal, under the agreement
+   rule.
+1. In the batch that carries it, open its commentary line
+   `curator-filed, from <source>`.
 
 **Rebase adjudication.** An executor rebasing onto main can meet two
 intents that cannot both stand — its issue's and a landed sibling's — where
