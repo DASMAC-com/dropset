@@ -1419,14 +1419,16 @@ migrations or generation inputs, and whether it spans crates.
    session's last:
 
    ```sh
-   python3 .claude/tools/close_session.py --park
+   python3 .claude/tools/close_session.py --park [--no-exit]
    ```
 
    It writes no state, keeps the worktree and branch, appends the cost
    line, then **ends this client** (SIGTERM, last of all, after the
    result prints) so the fleet slot frees; `--no-exit` keeps the tab
-   for a human-driven park. It refuses — naming what is missing — on a
-   dirty or unpushed tree, no brief naming the open PR, or a
+   for a human-driven park, and is the re-run a missing session lock
+   asks for. A stale lock (its pid not running) is released, said,
+   and ends no client. It refuses — naming what is missing — on a
+   dirty or unpushed tree, no brief naming the open PR, or a live
    worktree lock that does not name this session's `claude` client; a
    failed cost-line append exits 1 and leaves the client running, since
    a killed client never reads the result. Its tab is marked green and

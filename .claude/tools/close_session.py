@@ -68,7 +68,11 @@ kill any earlier could cut the session off before its durable record is
 written; the printed result is best-effort, since the killed client seldom
 reads it, so a failed cost-line append exits 1 and keeps the client alive to
 see why. A resume works from the transcript and the brief, so the kill is
-reversible. ``--no-exit`` is the human-driven park that keeps the tab.
+reversible. ``--no-exit`` is the human-driven park that keeps the tab, and
+the refusal for a missing lock names it in the full call shape. A **stale**
+lock — its pid not an ancestor and not running, left behind by an exited
+client — is no refusal: the park releases it after the cost line, says so, and ends
+no client (the lock's is gone), as ``--no-exit`` does.
 
 Every gate runs **before** any write, and each fails closed:
 
@@ -91,7 +95,8 @@ Every gate runs **before** any write, and each fails closed:
 * the worktree's lock, when removing, is **this** session's: the harness locks
   a live session's worktree as ``claude session <name> (pid N …)``, and the
   pid must be an ancestor of this process. Another live session's lock is never
-  lifted.
+  lifted; a stale one (its pid not running) is released by the removal's own
+  unlock, and the result's ``stale_lock`` and a note say so.
 
 Then the state is written through ``board_batch`` (zero-echo GraphQL); only on
 a confirmed write are the branch's PR notification threads dismissed
@@ -274,6 +279,26 @@ def pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def stale_pid(
+    reason: str | None, ancestors: set[int], alive: Callable[[int], bool] = pid_alive
+) -> int | None:
+    """The pid of a session lock whose owner is gone — not this process's
+    ancestor and not running — or ``None``. Such a lock outlived its client
+    (the CLI can leave one behind when its session exits;
+    :func:`prune_worktrees.stale_lock`), so no session owns the tree and the
+    close releases it rather than refusing."""
+    m = LOCK_PID_RE.search(reason or "")
+    if not m:
+        return None
+    pid = int(m.group(1))
+    return None if pid in ancestors or alive(pid) else pid
+
+
+def stale_note(pid: int, dry_run: bool) -> str:
+    verb = "would be released" if dry_run else "released"
+    return f"stale session lock from pid {pid}, which is not running: {verb}"
 
 
 def lock_verdict(
@@ -700,13 +725,17 @@ def parked(
     coster: Callable[[str | None, list[str]], str | None],
     appender: Callable[[str, str], None],
     run: Runner = real_run,
+    base: str = "",
 ) -> tuple[int, dict]:
     """The park's act, once its gates passed: the cost line, then the held
-    PR's threads marked done with the subscription kept (best-effort) — no
-    state, no removal."""
+    PR's threads marked done with the subscription kept (best-effort), then a
+    stale lock released (best-effort) — no state, no removal."""
     line = coster(args.session_id, result["notes"])
+    stale = result.get("stale_lock")
     if args.dry_run:
         result["cost_line"] = line
+        if stale is not None:
+            result["notes"].append(stale_note(stale, True))
         result["notes"].append("dry run: park gates passed")
         return 0, result
     if line is not None:
@@ -727,6 +756,18 @@ def parked(
         # The stand-down's own-PR dismissal: the PR is open, so the
         # subscription stays and new activity re-creates the thread.
         dismiss_threads(run, [held], result)
+    if stale is not None:
+        rc, _, err = run(
+            ["git", "-C", base, "worktree", "unlock", result["worktree"]], None
+        )
+        result["notes"].append(
+            stale_note(stale, False)
+            if rc == 0
+            else f"stale session lock from pid {stale} not released: {first_line(err)}"
+        )
+        result["notes"].append(
+            "the lock's client is gone, so none is ended — close the tab by hand"
+        )
     what = f"PR #{held.get('number')} open" if held else "no PR open"
     result["notes"].append(
         f"parked: {what}, state unchanged, worktree and branch kept for the resume"
@@ -758,7 +799,8 @@ def client_pid(
     if reason is None:
         raise Refusal(
             "worktree carries no session lock, so the client to end is "
-            "unknown — pass --no-exit and close the tab by hand"
+            "unknown — re-run `close_session.py --park --no-exit` and close "
+            "the tab by hand"
         )
     lock_verdict(reason, ancestors, alive)
     m = LOCK_PID_RE.search(reason)
@@ -830,6 +872,7 @@ def close(
         "removed": False,
         "cost_line": None,
         "client_pid": None,
+        "stale_lock": None,
         "admitted": [],
         "notes": [],
     }
@@ -866,14 +909,14 @@ def close(
             result["pr"] = park_pr(prs)
             held = result["pr"]
             brief_verdict(issue_body(), int(held["number"]) if held else None, admitted)
-            if not getattr(args, "no_exit", False):
-                result["client_pid"] = client_pid(
-                    lock_reasons(porcelain).get(worktree),
-                    ancestor_pids(run, os.getpid() if pid is None else pid),
-                    alive,
-                    run,
-                )
-            return parked(args, result, coster, appender, run)
+            reason = lock_reasons(porcelain).get(worktree)
+            ancestors = ancestor_pids(run, os.getpid() if pid is None else pid)
+            result["stale_lock"] = stale_pid(reason, ancestors, alive)
+            # A stale lock's client is gone, so there is none to end: the park
+            # releases the lock and leaves the tab, as --no-exit does.
+            if result["stale_lock"] is None and not getattr(args, "no_exit", False):
+                result["client_pid"] = client_pid(reason, ancestors, alive, run)
+            return parked(args, result, coster, appender, run, base)
         if args.state is None:
             raise Refusal("--state is required unless --park")
         if (
@@ -894,7 +937,13 @@ def close(
         if not args.keep_worktree:
             reason = lock_reasons(porcelain).get(worktree)
             ancestors = ancestor_pids(run, os.getpid() if pid is None else pid)
-            if lock_verdict(reason, ancestors, alive):
+            stale = stale_pid(reason, ancestors, alive)
+            if stale is not None:
+                # Released by the removal's own unlock, after the state write.
+                result["stale_lock"] = stale
+                result["notes"].append(stale_note(stale, args.dry_run))
+                lock = reason
+            elif lock_verdict(reason, ancestors, alive):
                 lock = reason
     except Refusal as e:
         result["refused"] = str(e)

@@ -417,6 +417,33 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
         self.assertIn("spec_markers.py snapshot", err)
+        self.assertIn(f"--store {self.store}", err)
+
+    def test_the_default_store_is_the_specs_own_directory(self):
+        # Beside the spec, so it survives a park that clears the scratchpad.
+        code, out, _ = self.invoke("snapshot", self.path)
+        self.assertEqual(code, 0)
+        target = os.path.join(self.tmp.name, "2494-spec.md.snapshot")
+        self.assertEqual(out, f"spec-markers | snapshot {target}\n")
+        self.write("# Spec\n\nline one\nline 2, edited\n")
+        code, out, _ = self.invoke("diff", self.path)
+        self.assertEqual(code, 0)
+        self.assertIn("+line 2, edited", out)
+
+    def test_a_relative_spec_defaults_beside_itself(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.tmp.name)
+        code, _, _ = self.invoke("snapshot", "2494-spec.md")
+        self.assertEqual(code, 0)
+        self.assertTrue(
+            os.path.exists(os.path.join(self.tmp.name, "2494-spec.md.snapshot"))
+        )
+
+    def test_a_missing_default_snapshot_names_no_store(self):
+        code, _, err = self.invoke("diff", self.path)
+        self.assertEqual(code, 2)
+        self.assertIn(f"snapshot {self.path}` after", err)
 
     def test_missing_final_newline_keeps_lines_apart(self):
         patch = sm.diff_text("a\nb", "a\nc\n", "f")

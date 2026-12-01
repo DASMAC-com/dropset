@@ -249,6 +249,35 @@ class CloseTests(unittest.TestCase):
         self.assertNotIn("--force", remove)
         self.assertNotIn("-f", remove)
 
+    def test_a_stale_lock_is_released_by_the_removal_and_said(self):
+        rc, result, runner, writer = run_close(
+            alive=lambda _pid: False, parents={1000: 999, 999: 1}
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["removed"])
+        self.assertEqual(result["stale_lock"], SESSION_PID)
+        self.assertIn(
+            f"stale session lock from pid {SESSION_PID}, which is not running: "
+            "released",
+            result["notes"],
+        )
+        cmds = [c[3:5] for c in runner.calls if c[1:3] == ["-C", BASE]]
+        self.assertEqual(cmds[:2], [["worktree", "unlock"], ["worktree", "remove"]])
+
+    def test_a_stale_lock_on_a_dry_run_is_only_reported(self):
+        rc, result, runner, _ = run_close(
+            ns(dry_run=True), alive=lambda _pid: False, parents={1000: 999, 999: 1}
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertIn("would be released", " ".join(result["notes"]))
+        self.assertFalse([c for c in runner.calls if c[3:5] == ["worktree", "unlock"]])
+
+    def test_another_live_sessions_lock_still_refuses_a_removal(self):
+        rc, result, _, writer = run_close(parents={1000: 999, 999: 1})
+        self.assertEqual(rc, 1)
+        self.assertIn("another live process", result["refused"])
+        self.assertEqual(writer.calls, [])
+
     def test_state_is_written_before_any_removal(self):
         order = []
         runner = FakeRun()
@@ -623,7 +652,15 @@ class ParkTests(unittest.TestCase):
         "spec…\n\n**Resume brief**: PR #715 green, held behind #717; owed: enqueue\n"
     )
 
-    def _park(self, body=BRIEF, session_id=None, dry_run=False, no_exit=False, **fake):
+    def _park(
+        self,
+        body=BRIEF,
+        session_id=None,
+        dry_run=False,
+        no_exit=False,
+        alive=lambda _pid: True,
+        **fake,
+    ):
         fake.setdefault("prs", self.OPEN)
         runner = NotifyingRun(**fake)
         writer = Writer()
@@ -639,7 +676,7 @@ class ParkTests(unittest.TestCase):
             run=runner,
             writer=writer,
             pid=1000,
-            alive=lambda _pid: True,
+            alive=alive,
             coster=lambda sid, _notes: f"cost {sid}\n" if sid else None,
             appender=lambda issue, line: appended.append((issue, line)),
             body_reader=lambda _issue: body,
@@ -808,8 +845,42 @@ class ParkTests(unittest.TestCase):
         unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
         rc, result, _, writer, appended = self._park(session_id="s", porcelain=unlocked)
         self.assertEqual(rc, 1)
-        self.assertIn("pass --no-exit", result["refused"])
+        # The refusal names the whole call shape, not just the flag.
+        self.assertIn("close_session.py --park --no-exit", result["refused"])
         self.assertEqual((writer.calls, appended), ([], []))
+
+    # The lock's pid is neither this process's ancestor nor running.
+    STALE = {"parents": {1000: 999, 999: 1}, "alive": lambda _pid: False}
+
+    def unlocks(self, runner):
+        return [c for c in runner.calls if c[3:5] == ["worktree", "unlock"]]
+
+    def test_park_releases_a_stale_lock_and_ends_no_client(self):
+        rc, result, runner, writer, appended = self._park(session_id="s", **self.STALE)
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["stale_lock"], SESSION_PID)
+        self.assertIsNone(result["client_pid"])
+        self.assertEqual(
+            self.unlocks(runner), [["git", "-C", BASE, "worktree", "unlock", TREE]]
+        )
+        notes = " ".join(result["notes"])
+        self.assertIn(f"stale session lock from pid {SESSION_PID}", notes)
+        self.assertIn("released", notes)
+        self.assertIn("close the tab by hand", notes)
+        self.assertNotIn("ending the client", notes)
+        self.assertEqual(len(appended), 1)
+        self.assert_untouched(runner, writer)
+
+    def test_park_dry_run_releases_no_stale_lock(self):
+        rc, result, runner, *_ = self._park(dry_run=True, **self.STALE)
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(self.unlocks(runner), [])
+        self.assertIn("would be released", " ".join(result["notes"]))
+
+    def test_park_reports_a_failed_stale_release(self):
+        rc, result, *_ = self._park(unlock_rc=1, **self.STALE)
+        self.assertEqual(rc, 0, result)
+        self.assertIn("not released: unlock: no", " ".join(result["notes"]))
 
     def test_park_refuses_another_sessions_lock(self):
         rc, result, *_ = self._park(parents={1000: 999, 999: 1})

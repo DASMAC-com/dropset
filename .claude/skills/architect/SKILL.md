@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run an architect session, launched with `architect <n>` on its governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit); a design asks whether the thing on the board is the right thing to build. Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional on-disk file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final answer. Makes no scheduling writes on its own judgment: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run an architect session, launched with `architect <n>` on its governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 model: fable
 ---
@@ -141,6 +141,19 @@ sections the scheduler and the upkeep pass maintain —
 fifths of the document, and are deliberately skipped. Should
 a design question turn on one of them, read that one section
 with `--section`.
+
+The governing issue's **comments** are spilled, never listed. The
+MCP comment list is not used for a governing issue: its whole
+payload lands in context and is replayed every later turn
+(measured 10–12.5k a session, up to about 75k characters on a long
+thread). Spill them, then slice-read only what the work needs:
+
+```sh
+python3 .claude/tools/linear_issue.py comments --out <file> ENG-<n>
+```
+
+It prints the count and size alone; read the file only when the
+count is non-zero, and then by `Grep` plus a slice.
 
 That is the whole bootstrap. **No Backlog read, no parked
 counts, no audit heartbeat, no folds, no PR checks.** Those
@@ -343,17 +356,28 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    and comments in place; repeat until the operator says the
    spec is agreed. A spec **file** is read back as a **diff** (a
    design in the issue body is read with the issue, as before).
+   Their comments on the issue come through the same zero-echo
+   spill as at bootstrap (`linear_issue.py comments --out`), then
+   a slice read, never the MCP comment list.
    Snapshot after every write of your own, so the diff is only
    their edits:
 
    ```sh
-   python3 .claude/tools/spec_markers.py snapshot <spec> --store <scratchpad>
-   python3 .claude/tools/spec_markers.py diff <spec> --store <scratchpad>
+   python3 .claude/tools/spec_markers.py snapshot <spec>
+   python3 .claude/tools/spec_markers.py diff <spec>
    ```
 
    The diff never advances the snapshot; fold, then snapshot again.
    A whole read-back measured about 15k a round on a 1,000-line spec,
    two of five only to learn which version was on disk.
+
+   **Pass no `--store`.** The snapshot then sits beside the spec
+   (`<spec>.snapshot`, untracked at the worktree root), which
+   survives an overnight park; the scratchpad is cleared and its path
+   moves, and two resumes lost the snapshot there, one falling back
+   to a 720-line whole read. The close tool admits it with the spec.
+   **On a resume, the first read-back is the same `diff`**, never a
+   whole read or a modified-time guess.
 
 **One durable copy, replaced in place.** The design's Linear copy
 — a spec file's, or the design itself when there is no file — is

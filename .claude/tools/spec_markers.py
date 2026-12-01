@@ -42,14 +42,20 @@ pairing rule need not be learned from this docstring.
 the file again each round; two subcommands keep an earlier copy to diff
 against instead::
 
-    python3 .claude/tools/spec_markers.py snapshot <spec> --store <scratchpad>
-    python3 .claude/tools/spec_markers.py diff <spec> --store <scratchpad>
+    python3 .claude/tools/spec_markers.py snapshot <spec>
+    python3 .claude/tools/spec_markers.py diff <spec>
 
 ``snapshot`` copies the spec to ``<store>/<basename>.snapshot`` — run it after
 every agent write. ``diff`` prints a unified diff of the spec against that
 copy, which is the operator's edits since, or one ``unchanged`` line. It never
 advances the snapshot: fold the edits, then ``snapshot`` again. Exit 2 is an
 unreadable spec or a missing snapshot.
+
+``--store`` defaults to the spec's own directory, so the snapshot sits beside
+the spec and lives exactly as long as it does. A session scratchpad is cleared,
+and its path changes, across an overnight park, which left the first resume
+with nothing to diff against; the worktree root survives the park, and the
+close tool admits an advisor tree's untracked root files.
 
 Stdlib only, and deliberately **not** a Cargo workspace member — see
 ``docs/conventions/skill-tooling.md``. Tests live in
@@ -404,9 +410,16 @@ def build_snapshot_parser(command: str) -> argparse.ArgumentParser:
     )
     parser.add_argument("file", help="the spec or findings file")
     parser.add_argument(
-        "--store", required=True, help="the directory holding the snapshot"
+        "--store",
+        default=None,
+        help="the directory holding the snapshot (default: the spec's own)",
     )
     return parser
+
+
+def store_of(spec: str, store: str | None) -> str:
+    """The snapshot directory: ``store`` when given, else the spec's own."""
+    return store if store else os.path.dirname(os.path.abspath(spec))
 
 
 def snapshot_path(spec: str, store: str) -> str:
@@ -443,10 +456,11 @@ def diff_text(old: str, new: str, name: str) -> str:
 
 def run_snapshot(command: str, argv: list[str]) -> int:
     args = build_snapshot_parser(command).parse_args(argv)
-    target = snapshot_path(args.file, args.store)
+    store = store_of(args.file, args.store)
+    target = snapshot_path(args.file, store)
     if command == "snapshot":
         try:
-            os.makedirs(args.store, exist_ok=True)
+            os.makedirs(store, exist_ok=True)
             shutil.copyfile(args.file, target)
         except OSError as exc:
             print(f"error: cannot snapshot {args.file}: {exc}", file=sys.stderr)
@@ -459,7 +473,9 @@ def run_snapshot(command: str, argv: list[str]) -> int:
     if not os.path.exists(target):
         print(
             f"error: no snapshot at {target} — run `spec_markers.py snapshot "
-            f"{args.file} --store {args.store}` after the agent's write",
+            f"{args.file}"
+            f"{f' --store {args.store}' if args.store else ''}` after the "
+            "agent's write",
             file=sys.stderr,
         )
         return 2
