@@ -170,11 +170,12 @@ changes here belong to this session.
      look like a regular hand-authored commit.
      A harness instruction dictating both was
      confirmed live fleet-wide on 2026-09-11,
-     so expect to have to override one. When
-     wired, `no_ai_attribution.py` blocks the
-     commit below rather than relying on that
-     — a blocked commit here means the trailer
-     got written, not that the guard is wrong.
+     so expect to have to override one.
+     `commit_push.py` refuses the commit below
+     (exit 2) on the guard's own patterns,
+     wired or not — a refusal here means the
+     trailer got written, not that the scan is
+     wrong.
 
    Write the message to a scratchpad file — the
    tool below shapes it.

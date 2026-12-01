@@ -53,6 +53,9 @@ from commit_message import with_skip_trailer
 
 PREFIX = "commit-push |"
 
+#: Seconds an overdue git gets after SIGTERM to clean its locks.
+TERM_GRACE_S = 10
+
 #: The guard that scans authored text; this tool reuses its patterns.
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
 
@@ -70,20 +73,30 @@ def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
 
     A signed commit blocked on a locked signer's prompt must fall through to
     the unsigned retry, not escape with an exit code that reads "pushed".
+    The overdue git gets SIGTERM first, SIGKILL only after a grace period, so
+    it can clean up after itself. (A SIGKILL mid-sign was measured to leave
+    no lock that refuses the retry; the grace period is a courtesy.)
     """
+    proc = subprocess.Popen(
+        ["git", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    )
     try:
-        return subprocess.run(
-            ["git", *args],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            timeout=timeout,
-        )
+        out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.communicate(timeout=TERM_GRACE_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
         return subprocess.CompletedProcess(
             ["git", *args], 124, "", f"timed out after {timeout}s"
         )
+    return subprocess.CompletedProcess(["git", *args], proc.returncode, out, err)
 
 
 def _tail(proc: subprocess.CompletedProcess, width: int = 160) -> str:

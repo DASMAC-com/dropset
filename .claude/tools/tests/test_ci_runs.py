@@ -360,6 +360,14 @@ class GateTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name) / "ci.json"
 
+    def test_a_verdict_path_that_cannot_be_cleared_moves_nothing(self):
+        self.out.mkdir()  # unlink() on a directory raises
+        code, line = self.gate((0, "resign-branch | x"))
+        self.assertEqual(code, 2)
+        self.assertIn("nothing moved", line)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.waited, [])
+
     def test_a_stale_verdict_file_is_cleared_before_the_wait(self):
         self.out.write_text('{"conclusion": "pass"}\n')
         code, line = self.gate(

@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import commit_push as cp
 
@@ -113,6 +114,25 @@ class CheckpointTests(unittest.TestCase):
         self.assertIn(head[:12], str(caught.exception))
         # Nothing landed, so nothing it superseded is cancelled.
         self.assertEqual(self.cancels, [])
+
+    def test_a_hung_signer_times_out_and_the_unsigned_retry_commits(self):
+        # The signer blocks on its prompt; the overdue git is a failed call,
+        # never a traceback, so the unsigned retry runs and commits.
+        signer = self.repo.parent / "hang.sh"
+        signer.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+        signer.chmod(0o755)
+        self.git("config", "gpg.program", str(signer))
+        self.msg.write_text("feat: Add a\n", encoding="utf-8")
+        self.git("add", "a.txt")
+        real = cp._git
+        with mock.patch.object(
+            cp,
+            "_git",
+            lambda *a, timeout=120: real(*a, timeout=2 if "-S" in a else timeout),
+        ):
+            signed = cp.commit(self.msg, sign=True)
+        self.assertIn("unsigned (signed attempt: timed out after 2s)", signed)
+        self.assertEqual(len(self.git("rev-list", "HEAD").split()), 1)
 
     def test_a_detached_head_is_refused_before_any_commit(self):
         self.run_checkpoint("a.txt")

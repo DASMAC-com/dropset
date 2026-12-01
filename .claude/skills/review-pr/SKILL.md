@@ -1207,8 +1207,9 @@ migrations or generation inputs, and whether it spans crates.
      line reading `no verdict written` has no file to read: the trigger
      landed, and step 18's standalone wait resumes it.
    - **2**: a re-sign or trigger refusal (a dirty tree, a merge commit,
-     a remote commit this branch never held). It is a blocker. Report
-     it; nothing was waited on.
+     a remote commit this branch never held), or a verdict path it
+     could not clear. It is a blocker. Report it; nothing was waited
+     on.
    - **3**: the signer is `LOCKED`. **The trigger is held**: print the
      summary, and step 20's ask carries the tail.
 
