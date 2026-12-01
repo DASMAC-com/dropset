@@ -171,7 +171,8 @@ Otherwise, the full bootstrap:
    An audit issue is a **Backlog** task, no milestone, naming one
    registry **target**, its **scope**, its **rationale** (which
    criterion fired, with evidence) and its **sequencing** as prose,
-   competing in the queue like any capacity spend. Title it
+   competing in the queue like any capacity spend — one that cannot
+   win that argument should not run this week. Title it
    `[Architect/Bedrock]` (`[Architect/Anthropic]` for web search):
    it runs as `architect`, never `task` (operator rule,
    2026-09-11), and an old In Progress audit is live, not stalled
@@ -349,7 +350,7 @@ The commentary line, by case:
 matches its body (a fold grew it, a held task returned with a
 part) ends its line `title → <proposed title>`. It **never
 changes** the leading `[<Verb>/<Substrate>]` token, `[Operator]` or
-`Claude:` (`approve --title` refuses one); a body contradicting the
+`Claude:` (`approve --title` refuses one, no override); a body contradicting the
 token is raised as a comment, never retitled around.
 
 **Question 2**, only when there is something to propose, passed as

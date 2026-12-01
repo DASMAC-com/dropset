@@ -418,6 +418,9 @@ class ReadBackMatch(unittest.TestCase):
             pd.WHITESPACE_NORMALIZATION,
         )
 
+    def test_a_paragraph_split_is_content(self):
+        self.assertIsNone(pd.read_back_match("one\ntwo", "one\n\ntwo"))
+
     def test_a_content_difference_is_none(self):
         self.assertIsNone(pd.read_back_match("- a\n- b", "- a\n- c"))
 

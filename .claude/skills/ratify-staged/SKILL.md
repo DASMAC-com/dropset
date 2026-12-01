@@ -83,17 +83,18 @@ needed says so.
 
 ## 2. File into `Session pending`
 
-**First, the spec comment.** Before the first `create`, post the
-agreed spec verbatim, task list included, as one comment on the
-**governing issue**:
+**First, the spec record.** Before the first `create`, make the
+**governing issue's** one `# Design spec` section hold the agreed
+spec verbatim, task list included. One zero-echo call writes it,
+replacing the section a round already wrote, never adding a copy:
 
 ```sh
-python3 .claude/tools/linear_patch.py comment <governing ENG-###> \
-  --body <spec file, or the spec written to the scratchpad>
+python3 .claude/tools/linear_issue.py spec --id <governing ENG-###> \
+  --file <spec file, or the spec written to the scratchpad>
 ```
 
-When the design was written into the governing issue's body itself,
-post no comment; the body already is the record.
+Post no comment and append no copy: the section is the record
+(`architect` → "One durable copy, replaced in place").
 
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority**, all **in the creating call**,

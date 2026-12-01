@@ -247,7 +247,14 @@ def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
         )
     section = f"{SPEC_HEADING}\n\n{text}\n\n{SPEC_END}"
     lines = stored.splitlines()
-    heads = [i for i, ln in enumerate(lines) if ln.rstrip() == SPEC_HEADING]
+    # A marker quoted inside a fenced code block is an example, never the
+    # section: only lines outside every fence are candidates.
+    live, fenced = [], False
+    for ln in lines:
+        if ln.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        live.append(not fenced)
+    heads = [i for i, ln in enumerate(lines) if live[i] and ln.rstrip() == SPEC_HEADING]
     if len(heads) > 1:
         raise LinearIssueError(
             f"the body has {len(heads)} '{SPEC_HEADING}' headings; fold them "
@@ -258,7 +265,11 @@ def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
         return body, "APPENDED"
     start = heads[0]
     end = next(
-        (i for i in range(start + 1, len(lines)) if lines[i].rstrip() == SPEC_END),
+        (
+            i
+            for i in range(start + 1, len(lines))
+            if live[i] and lines[i].rstrip() == SPEC_END
+        ),
         None,
     )
     if end is None:

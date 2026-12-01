@@ -83,7 +83,7 @@ def verb_table(text: str) -> dict[str, tuple[list[int], list[str]]]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if not line.startswith("|") or len(cells) != 3 or cells[0] == "Verb":
             continue
-        if set(cells[0]) <= {"-", " "}:
+        if set(cells[0]) <= {"-", ":", " "}:
             continue
         nums = [int(n) for n in re.findall(r"\d+", cells[1])]
         names = [s.strip() for s in cells[2].split(",") if s.strip() not in ("", "—")]

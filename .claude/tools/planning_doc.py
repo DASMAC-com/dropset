@@ -62,7 +62,8 @@ printed; ``--verify`` later confirms the stored body still has that hash.
 ``--verify-file`` is the curator's read-back after its wholesale write: the
 stored body is compared to the file it wrote, and only the first differing
 line number is printed. Every read-back compares after normalizing
-whitespace: a difference only in trailing spaces or blank lines reports
+whitespace: a difference only in trailing spaces, blank-line runs or a
+blank line between list items reports
 success and names the normalization, and exit 1 is kept for a content
 difference.
 
@@ -407,19 +408,39 @@ def _write_and_read_back(
 
 
 WHITESPACE_NORMALIZATION = (
-    "identical after normalizing whitespace (trailing spaces, blank lines)"
+    "identical after normalizing whitespace "
+    "(trailing spaces, blank-line runs, blank lines between list items)"
 )
+
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
 
 def normalize_whitespace(text: str) -> str:
-    """``text`` with trailing spaces stripped and blank lines dropped.
+    """``text`` with trailing spaces stripped, blank-line runs collapsed to
+    one, and a blank line between two list lines dropped.
 
     Linear's markdown re-parse (and an edit that leaves a stray blank line
-    between two bullets) changes only whitespace; a read-back compares under
-    this form so a write that landed is not reported as a mismatch. Leading
-    indentation is kept: it nests a list, so it is content.
+    between two bullets, the measured case) changes only whitespace; a
+    read-back compares under this form so a write that landed is not reported
+    as a mismatch. A blank line between two paragraphs is kept, so a
+    paragraph split or merge is still a content difference; leading
+    indentation is kept too, since it nests a list.
     """
-    return "\n".join(s for s in (ln.rstrip() for ln in text.splitlines()) if s)
+    lines: list[str] = []
+    for line in (ln.rstrip() for ln in text.splitlines()):
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    while lines and not lines[-1]:
+        lines.pop()
+
+    def in_list(line: str) -> bool:
+        return bool(_LIST_ITEM.match(line)) or line.startswith(" ")
+
+    return "\n".join(
+        ln
+        for i, ln in enumerate(lines)
+        if ln or not (in_list(lines[i - 1]) and in_list(lines[i + 1]))
+    )
 
 
 def read_back_match(expected: str, actual: str) -> str | None:

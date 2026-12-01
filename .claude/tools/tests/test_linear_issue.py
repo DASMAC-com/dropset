@@ -138,6 +138,20 @@ class SpecSection(_Stubbed):
         self.assertTrue(body.startswith("# Part 1\n\nthe brief\n"))
         self.assertIn("agreed spec\n\nEnd of design spec.\n\n# After\n\nkept\n", body)
 
+    def test_markers_quoted_in_a_fence_are_not_the_section(self):
+        stored = (
+            self.BODY + "\n```md\n# Design spec\n\nexample\n\n"
+            "End of design spec.\n```\n"
+        )
+        body, action = li.replace_spec_section(stored, "real spec")
+        self.assertEqual(action, "APPENDED")
+        self.assertIn("```md\n# Design spec\n\nexample\n", body)
+        self.assertTrue(body.endswith("real spec\n\nEnd of design spec.\n"))
+
+    def test_an_empty_spec_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "empty spec"):
+            li.replace_spec_section(self.BODY, "\n\n")
+
     def test_a_second_spec_heading_is_refused(self):
         stored = self.BODY + "\n# Design spec\n\na\n\n# Design spec\n\nb\n"
         with self.assertRaisesRegex(li.LinearIssueError, "2 '# Design spec'"):
