@@ -1,7 +1,8 @@
 //! What can be wrong with the node's environment. Each variant is one line
-//! the node prints before it refuses to start; a variant carries the
-//! variable's name and, for a plain setting only, the value as typed. No
-//! variant has a field that could hold a secret's text.
+//! the node prints before it refuses to start. A variant names its
+//! variable, by a field or by its kind (the module errors are always
+//! `DROPSET_NODE_ENABLE`'s), and, for a plain setting only, carries the
+//! trimmed value. No variant has a field that could hold a secret's text.
 
 use std::fmt;
 
@@ -18,6 +19,7 @@ pub enum NameKind {
     User,
 }
 
+/// One thing wrong with the environment; its `Display` is the line printed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsError {
     /// A required variable is not set.

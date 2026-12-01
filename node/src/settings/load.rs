@@ -20,7 +20,7 @@ const PREFIX: &str = "DROPSET_NODE_";
 const BUILD: &str = "DROPSET_NODE_BUILD";
 
 /// The exchange credentials. Known here so the unknown-name check passes
-/// them; the secrets task reads and validates them.
+/// them; their values are read and validated by the secrets module.
 const EXCHANGE: [&str; 4] = [
     "DROPSET_NODE_KRAKEN_KEY_ID",
     "DROPSET_NODE_KRAKEN_SECRET",
@@ -43,8 +43,9 @@ const READ: [&str; 10] = [
 ];
 
 /// Whether `name` is a `DROPSET_NODE_` variable the node knows. One RPC
-/// list per chain, `DROPSET_NODE_RPC_<CHAIN>` with the chain in capitals,
-/// is known whatever the chain; the secrets task validates its value.
+/// list per chain, `DROPSET_NODE_RPC_<CHAIN>` with the chain's name in
+/// capitals and digits, is known whatever the chain; its value is
+/// validated by the secrets module.
 fn known(name: &str) -> bool {
     if READ.contains(&name) || name == BUILD || EXCHANGE.contains(&name) {
         return true;
@@ -245,6 +246,9 @@ impl Reader {
         match value {
             Some(value) if self.errors.is_empty() => Ok(value),
             _ => {
+                // Every path that yields no value reports why first; an empty
+                // list here would make the node exit 2 without a word.
+                debug_assert!(!self.errors.is_empty(), "a None with no error");
                 self.errors.sort_by(|a, b| a.var().cmp(b.var()));
                 Err(self.errors)
             }
@@ -252,12 +256,21 @@ impl Reader {
     }
 }
 
-/// A host name or an IP address: no scheme, no port, no path.
+/// A host name or an IP address: no scheme, no port, no path. A name's
+/// labels are letters, digits and hyphens, with no trailing dot. A name
+/// whose last label is a number (`123`, `1.2.3`, `0x7f000001`) is refused
+/// unless it is a valid IP address, since the system resolver reads those
+/// legacy forms as an IPv4 address other than the one written.
 fn is_host(value: &str) -> bool {
     if value.parse::<IpAddr>().is_ok() {
         return true;
     }
-    value.len() <= 253
+    let last = value.rsplit('.').next().unwrap_or_default();
+    let hex = last.strip_prefix("0x").or_else(|| last.strip_prefix("0X"));
+    let numeric = last.bytes().all(|b| b.is_ascii_digit())
+        || hex.is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+    !numeric
+        && value.len() <= 253
         && value.split('.').all(|label| {
             (1..=63).contains(&label.len())
                 && !label.starts_with('-')
@@ -492,6 +505,32 @@ mod tests {
     }
 
     #[test]
+    fn every_range_holds_at_both_ends() {
+        // (variable, lowest valid, highest valid)
+        let ranges = [
+            (QUEUE_MB, 16, 4096),
+            (FEE_REFRESH_SECS, 60, 86_400),
+            (HEARTBEAT_SECS, 1, 3600),
+            (SAMPLE_SECS, 1, 3600),
+            (DB_PORT, 1, 65_535),
+        ];
+        for (var, min, max) in ranges {
+            for ok in [min, max] {
+                let value = ok.to_string();
+                Settings::from_env(with(&[(var, &value)]))
+                    .unwrap_or_else(|e| panic!("{var}={value} must be valid: {e:?}"));
+            }
+            for bad in [min - 1, max + 1] {
+                let value = bad.to_string();
+                assert_eq!(
+                    errors(with(&[(var, &value)])),
+                    [format!("{var}: {bad} is outside {min} to {max}")]
+                );
+            }
+        }
+    }
+
+    #[test]
     fn module_list_errors_are_all_reported_in_order() {
         assert_eq!(
             errors(with(&[(ENABLE, "record,,trade,record")])),
@@ -518,10 +557,30 @@ mod tests {
                 "DROPSET_NODE_DB_USER: not a user name: \"node user\"",
             ]
         );
-        for bad in ["db:5432", "db/x", "-db", "a..b", "db.internal."] {
+        for bad in [
+            "db:5432",
+            "db/x",
+            "-db",
+            "a..b",
+            "db.internal.",
+            "",
+            "123",
+            "1.2.3",
+            "010.0.0.1",
+            "0x7f000001",
+            "0x7f.0.0.1",
+            "db.0x",
+        ] {
             assert!(!is_host(bad), "{bad} must not be a host");
         }
-        for good in ["db", "db-1.internal", "127.0.0.1", "::1"] {
+        for good in [
+            "db",
+            "db-1.internal",
+            "1db.internal",
+            "db.x1",
+            "127.0.0.1",
+            "::1",
+        ] {
             assert!(is_host(good), "{good} must be a host");
         }
     }

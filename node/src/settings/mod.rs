@@ -58,7 +58,8 @@ impl Module {
 pub struct Modules(BTreeSet<Module>);
 
 impl Modules {
-    /// Whether `module` is switched on: the only question asked of the set.
+    /// Whether `module` is switched on: the one question the rest of the
+    /// node asks of the set.
     #[allow(dead_code, reason = "asked by the runtime once it starts modules")]
     pub fn has(&self, module: Module) -> bool {
         self.0.contains(&module)
@@ -68,7 +69,8 @@ impl Modules {
 /// How the node logs in to its database.
 #[derive(Debug)]
 pub enum DbAuth {
-    /// A short-lived IAM token, signed for this region, over verified TLS.
+    /// The IAM login, chosen when no password is set, in the region the
+    /// host gives in `AWS_REGION`.
     Iam { region: String },
     /// A password, for local runs and tests only; `SecretString` prints as
     /// redacted.
@@ -86,14 +88,15 @@ pub struct Db {
     auth: DbAuth,
 }
 
-/// Placeholders for the fields the secrets task fills: the RPC lists and
-/// the two exchanges' credentials. Each is empty until then.
+/// The per-chain RPC lists: an empty placeholder the secrets module fills.
 #[derive(Debug)]
 pub struct RpcMap {}
 
+/// Kraken's credentials: an empty placeholder the secrets module fills.
 #[derive(Debug)]
 pub struct KrakenCredentials {}
 
+/// Coinbase's credentials: an empty placeholder the secrets module fills.
 #[derive(Debug)]
 pub struct CoinbaseCredentials {}
 
@@ -108,11 +111,11 @@ pub struct Settings {
     heartbeat: Duration,
     sample: Duration,
     db: Db,
-    #[allow(dead_code, reason = "filled by the secrets task")]
+    #[allow(dead_code, reason = "filled by the secrets module")]
     rpc: RpcMap,
-    #[allow(dead_code, reason = "filled by the secrets task")]
+    #[allow(dead_code, reason = "filled by the secrets module")]
     kraken: Option<KrakenCredentials>,
-    #[allow(dead_code, reason = "filled by the secrets task")]
+    #[allow(dead_code, reason = "filled by the secrets module")]
     coinbase: Option<CoinbaseCredentials>,
     /// The variables that were set rather than defaulted, for the start log.
     set: BTreeSet<&'static str>,

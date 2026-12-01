@@ -27,23 +27,26 @@ test fails if any other file under `node/src` reads it.
 | `DROPSET_NODE_DB_USER`          | `node`          | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PASSWORD`      | unset           | any; a secret, for local runs only      |
 
-- With `DROPSET_NODE_DB_PASSWORD` set, the node logs in to its database
-  with it. Unset, which is always the case on AWS, it will log in with
-  an IAM token for the region in `AWS_REGION`, which is then required.
-  The password is wrapped on arrival and prints only as redacted.
-- Each value is trimmed of leading and trailing whitespace first. Unset
-  means the default; set but empty is an error, even for an optional
-  setting. A value that is not UTF-8 is an error. A whole number is
-  ASCII digits only: no sign, underscore or unit.
+- With `DROPSET_NODE_DB_PASSWORD` set, the node selects the password
+  login. Unset, it selects the IAM login for the region in
+  `AWS_REGION`, which is then required. The password is wrapped on
+  arrival and prints only as redacted.
+- A host name's labels are letters, digits and hyphens, with no
+  trailing dot. A name ending in a number (`1.2.3`, `0x7f000001`) is
+  refused unless it is a valid IP address.
+- Each value is trimmed of leading and trailing ASCII whitespace first.
+  Unset means the default; set but empty is an error, even for an
+  optional setting. A value that is not UTF-8 is an error. A whole
+  number is ASCII digits only: no sign, underscore or unit.
 - A `DROPSET_NODE_` name the node does not know is an error.
-  `DROPSET_NODE_BUILD` (the build stamp below) is known and ignored,
-  and so, until the secrets work reads them, are the per-chain RPC
-  lists (`DROPSET_NODE_RPC_<CHAIN>`) and the Kraken and Coinbase
-  credential pairs.
+  `DROPSET_NODE_BUILD` (the build stamp below) is known and ignored. So
+  are the per-chain RPC lists (`DROPSET_NODE_RPC_<CHAIN>`) and the
+  Kraken and Coinbase credential pairs, whose values this module does
+  not read; they are the secrets module's.
 - On any error the node prints every one, sorted by variable name, one
   line each on standard error prefixed `dropset-node: settings:`, and
   exits with status 2, before its start line. A plain setting's line
-  quotes its value; a secret's never does. Status 1 stays "failed while
+  names its value; a secret's never does. Status 1 stays "failed while
   running".
 - A `manifest` command loads the same way but requires only the
   database variables.

@@ -61,6 +61,7 @@ fn assert_signal_shuts_down(signal: &str) {
 
     // The setting lines follow the start line; the shutdown line comes
     // after them, whenever the signal lands.
+    let mut settings = Vec::new();
     loop {
         line.clear();
         let read = stdout.read_line(&mut line).expect("read a line");
@@ -72,7 +73,14 @@ fn assert_signal_shuts_down(signal: &str) {
             line.starts_with("dropset-node setting "),
             "unexpected line after {signal}: {line:?}"
         );
+        settings.push(line.trim_end().to_owned());
     }
+    // The node prints its setting lines in full before it waits on a
+    // signal, so they are all there by the shutdown line.
+    assert!(
+        settings.contains(&"dropset-node setting DROPSET_NODE_DB_HOST localhost set".to_owned()),
+        "no DB_HOST setting line after {signal}: {settings:?}"
+    );
 
     let exit = node.0.wait().expect("wait for dropset-node");
     assert!(
