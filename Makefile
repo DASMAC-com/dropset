@@ -60,8 +60,9 @@ ANCHOR_CLI_VERSION := 1.2.2
 
 # Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, cargo-build-sbf 4.6
 # or later (the crates.io build, not the Agave bundle's), and a solana-cli /
-# solana-test-validator at Agave 4.4 or later — the line SIMD-0500 is listed
-# for on mainnet, above the 4.3 the TUI's Alpenglow localnet first needed.
+# solana-test-validator at Agave 4.4 or later — the later of the two lines
+# SIMD-0500 is listed for on mainnet (4.3 or 4.4), above the 4.3 the TUI's
+# Alpenglow localnet first needed.
 # A minimum, not an exact match: the SDK's solana-client 3.1 talks to it over
 # JSON-RPC, which is the contract, so the crates need not track the binary
 # (see sdk/rs/Cargo.toml). One prerequisite per tool keeps each recipe body
