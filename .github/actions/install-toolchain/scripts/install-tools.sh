@@ -18,8 +18,14 @@ cargo install cargo-build-sbf --version "$SBF_VERSION" --locked --force
 # Install the platform-tools release the pinned anchor-cli builds with, which
 # need not be this cargo-build-sbf's own default. Installed here, before the
 # cache save, so the entry carries it; otherwise every `anchor build` would
-# download it afresh.
-cargo-build-sbf --install-only --tools-version "$PLATFORM_TOOLS_VERSION"
+# download it afresh. Not `--install-only`: at 4.6.0 that always resolves the
+# release through the unauthenticated GitHub REST API, which a shared runner's
+# rate limit fails ("Failed to parse Github response"). Building the probe
+# crate installs it through the build path's plain release download instead.
+CARGO_TARGET_DIR="${RUNNER_TEMP}/sbf-toolchain-probe" cargo-build-sbf \
+	--manifest-path "$SBF_PROBE_MANIFEST" \
+	--tools-version "$PLATFORM_TOOLS_VERSION" \
+	--sbf-out-dir "${RUNNER_TEMP}/sbf-toolchain-probe/deploy"
 
 # Install the stable crates.io anchor-cli at its exact pin.
 CARGO_PROFILE_RELEASE_LTO=off cargo install anchor-cli \

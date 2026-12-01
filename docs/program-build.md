@@ -32,7 +32,12 @@ recipe that produced them, so nobody has to re-measure them.
   Agave 4.4.2) sits earlier on `PATH`, since that copy would shadow it: put
   `~/.cargo/bin` before the Solana `active_release/bin`, or move the bundled
   binary out of that directory (every `agave-install` restores it, after
-  which `make check-sbf` fails until it is moved again).
+  which `make check-sbf` fails until it is moved again). Its
+  `--install-only` resolves the platform-tools release through the
+  unauthenticated GitHub REST API, so a rate-limited host fails it with
+  `Failed to parse Github response`; an ordinary build installs through a
+  plain release download instead, which is how CI pre-installs (a probe crate
+  under the install-toolchain action).
 - **Agave 4.4 or later** for `solana-cli` and `solana-test-validator`
   (`make check-solana`; CI runs v4.4.2).
 - **The program builds for v3**, the CLI's default; no make target passes

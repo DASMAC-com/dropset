@@ -1,0 +1,15 @@
+# A minimal SBF crate that install-tools.sh builds once at the pinned
+# platform-tools release, so cargo-build-sbf installs that release through its
+# build path (a plain release download) rather than `--install-only`, which
+# always queries the unauthenticated GitHub REST API and fails under its rate
+# limit. Its own workspace keeps it out of the repo's.
+[package]
+edition = "2021"
+name = "sbf-toolchain-probe"
+publish = false
+version = "0.0.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]

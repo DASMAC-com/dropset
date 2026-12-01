@@ -74,7 +74,9 @@ runs:
     shell: 'sh'
   # Gated on what the probe found on disk, not on the cache lookup: a hit is
   # an optimization, never a promise that the toolchain is there.
-  - if: 'steps.probe.outputs.complete != ''true'''
+  - env:
+      SBF_PROBE_MANIFEST: '${{ github.action_path }}/probe/Cargo.toml'
+    if: 'steps.probe.outputs.complete != ''true'''
     name: 'Install tools'
     run: >-
       ${{ github.action_path }}/scripts/install-tools.sh
