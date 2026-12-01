@@ -47,8 +47,9 @@ the operator can paste it by hand and lose nothing but the convenience.
 
 **A kick-off travels with the launch.** `--kickoff <n>=<file>` writes the file's
 text beside issue n's class record, where the launcher (`_ds_kickoff`) folds it
-into the boot prompt and removes it. A message sent after the launch bounces
-while the new session is still starting, and was re-sent whole on a later wake.
+into the boot prompt — or, for a session that already exists, the resume's
+first message — and removes it. A message sent after the launch bounces while
+the new session is still starting, and was re-sent whole on a later wake.
 
 The iTerm driving itself lives in `iterm_api`, shared with `fleet_resume.py`;
 see there for the interpreter dance that keeps this repo's own Python
@@ -450,14 +451,16 @@ def kickoff_path(directory: Path, number: str) -> Path:
 
 def write_kickoffs(
     slots: list[Slot], kickoffs: dict[str, str], directory: Path
-) -> list[str]:
-    """Write each admitted slot's kick-off; return the lines naming a failure.
+) -> tuple[set[str], list[str]]:
+    """Write each admitted slot's kick-off; return the issues written and the
+    lines naming a failure.
 
     Written before the tab opens, so the launcher finds it at boot; the
     launcher removes it once read, so it is delivered once. A held verb gets
     none — re-dispatching it passes the flag again. A failed write never
     stops the dispatch; its line says to send that kick-off as a message.
     """
+    written: set[str] = set()
     failed = []
     for slot in slots:
         if slot.issue is None or slot.issue not in kickoffs:
@@ -471,7 +474,9 @@ def write_kickoffs(
                 f"kick-off for {slot.issue} not written ({exc}) — "
                 "message it to the session instead"
             )
-    return failed
+        else:
+            written.add(slot.issue)
+    return written, failed
 
 
 def state_dir() -> Path:
@@ -1174,12 +1179,14 @@ def _dispatch_tabs(
         print("\n".join(held))
         return 0
     write_records(gated.admitted, directory)
-    kickoffs = kickoffs or {}
-    for line in write_kickoffs(gated.admitted, kickoffs, directory):
+    written, failed = write_kickoffs(gated.admitted, kickoffs or {}, directory)
+    for line in failed:
         print(f"session-dispatch: {line}", file=sys.stderr)
     commands = [slot.command for slot in gated.admitted]
+    # `+kick-off` only on a file actually written, so a failed write never
+    # reads as delivered.
     shown = {
-        slot.command: slot.shown + (" +kick-off" if slot.issue in kickoffs else "")
+        slot.command: slot.shown + (" +kick-off" if slot.issue in written else "")
         for slot in gated.admitted
     }
     roles = [DAILY_VERBS.get(command.split()[0]) for command in commands]

@@ -666,7 +666,9 @@ class VerbLaunch(SubstrateHarness):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertNotIn("Kick-off", out, result.stderr)
 
-    def test_a_reopen_holds_the_kickoff_and_says_where(self):
+    def test_a_reopen_takes_the_kickoff_as_its_next_message(self):
+        # `architect <n>` is idempotent and a chore relaunch common, so a
+        # kick-off to an existing session must not be dropped or left behind.
         reopen = (
             "sid=$(_ds_topic_sid chore 7); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
@@ -674,9 +676,15 @@ class VerbLaunch(SubstrateHarness):
         )
         result, out = self._launch(self._KICKOFF + reopen + "chore 7", env=self._TOKEN)
         self.assertIn("ARGS=--resume", out, result.stderr)
-        self.assertNotIn("Kick-off", out)
-        self.assertIn("a kick-off for 7 is waiting", result.stderr)
-        self.assertTrue(self._kickoff_left())
+        self.assertIn(
+            "--permission-mode auto Kick-off from the dispatcher:\n\nrebase first",
+            out,
+        )
+        self.assertNotIn("/chore 7", out)
+        self.assertFalse(self._kickoff_left())
+        # And a reopen with no kick-off passes no prompt at all.
+        result, out = self._launch(reopen + "chore 7", env=self._TOKEN)
+        self.assertNotIn("Kick-off", out, result.stderr)
 
     #: A first-party-shaped placeholder, so the probe maps it to a profile
     #: rather than skipping it as an alias.

@@ -1014,6 +1014,7 @@ class BodyDir(_Stubbed):
             ("title: t\npriority: 9\n\nb", "f.md: priority 9 out of range"),
             ("title: t\npriority: soon\n\nb", "unrecognized .*urgent, high"),
             ("title: t\npriority: -1\n\nb", "unrecognized"),
+            ("title: t\npriority: ٣\n\nb", "unrecognized"),
         )
         for text, message in cases:
             with self.subTest(text=text):

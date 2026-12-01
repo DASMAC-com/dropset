@@ -494,10 +494,12 @@ an item the operator executes by hand `[Operator]`.
 - **A batch is all-or-nothing on validation** — fix the typo and
   re-run the whole call.
 - **A kick-off travels with the launch**: write it to a file and
-  pass `--kickoff <n>=<file>` on the dispatch, never a
-  `SendMessage` after it — a just-launched session is unreachable
-  for minutes, so the message bounces and is re-sent whole. Only a
-  held verb's kick-off is passed again with its re-dispatch.
+  pass `--kickoff <n>=<file>` on the dispatch, not a `SendMessage`
+  after it — a just-launched session is unreachable for minutes, so
+  the message bounces and is re-sent whole. A session that already
+  exists gets it as its next message. Pass a held verb's kick-off
+  again with its re-dispatch; message only one the dispatcher reports
+  `not written`.
 - **A fleet-wide notice to live sessions is one turn.** Compose
   the text once, name the recipients from one `ListAgents` read,
   and send every `SendMessage` in the same turn — never one

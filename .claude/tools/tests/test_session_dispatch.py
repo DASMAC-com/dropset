@@ -1219,6 +1219,21 @@ class GatedRun(unittest.TestCase):
         self.assertEqual(written.read_text(), "2563 kick-off: rebase first.\n")
         self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
 
+    def test_a_failed_kickoff_write_still_dispatches_and_says_to_message(self):
+        path = self._kickoff_file("go")
+        # Under a regular file, so the write fails as a real OSError would.
+        blocked = Path(path) / "4.kickoff.md"
+        with unittest.mock.patch.object(
+            session_dispatch, "kickoff_path", lambda directory, number: blocked
+        ):
+            rc, seen, out, err, _ = self._run(
+                "--kickoff", f"4={path}", "chore", "4", bodies={"4": "prose"}
+            )
+        self.assertEqual((rc, seen), (0, [["chore 4"]]))
+        self.assertIn("kick-off for 4 not written (", err)
+        self.assertIn("message it to the session instead", err)
+        self.assertNotIn("+kick-off", out)
+
     def test_a_held_verb_gets_no_kickoff(self):
         path = self._kickoff_file("go")
         refused = reading(slots=0, reasons=["total"], building=20)

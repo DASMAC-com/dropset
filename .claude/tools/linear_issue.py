@@ -67,10 +67,10 @@ A ``--body-dir`` file opens with a header block, ended by a blank line::
     title: Claude: Give the tool a read
     priority: Medium
 
+    **Lever**: …
+
 ``priority`` (header or ``--priority``) is Linear's 0-4 or its name —
 ``none``, ``urgent``, ``high``, ``medium``, ``low``, any case.
-
-    **Lever**: …
 
 ``create`` is the filer for the **bulk** callers, whose bodies are long by
 design because the fold convention asks for a part and a fingerprint per
@@ -128,7 +128,7 @@ def parse_priority(raw: str) -> int:
     import board_batch
 
     value: int | str = raw.strip()
-    if value.isdecimal():
+    if value.isascii() and value.isdecimal():
         value = int(value)
     try:
         return board_batch.normalize_priority(value)

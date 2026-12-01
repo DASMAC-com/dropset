@@ -956,23 +956,22 @@ _ds_class_resolve() {
 }
 
 # Internal: the kick-off `session_dispatch.py --kickoff` left for issue $1, as
-# `<$1>.kickoff.md` beside its class record. With $2 `take`, set REPLY to $3
-# (the boot prompt) followed by the kick-off text and remove the file, so the
-# text reaches the new session as the boot skill's arguments and is delivered
-# exactly once; with no file, REPLY is $3 unchanged. With $2 `hold`, a reopen
-# that cannot take a prompt: leave the file and say where it is. Set in REPLY
-# rather than printed, so a substitution never strips the text's newlines.
+# `<$1>.kickoff.md` beside its class record. Set REPLY to $2 (the boot prompt,
+# or "" for a reopen) followed by the kick-off text, and remove the file, so
+# the text is delivered exactly once: a new session gets it as the boot
+# skill's arguments, a reopened one (`claude --resume <id> <prompt>`) as its
+# next message. With no file, REPLY is $2 unchanged. Set in REPLY rather than
+# printed, so a substitution never strips the text's newlines.
 _ds_kickoff() {
   local file="$_DS_SUBSTRATE_DIR/$1.kickoff.md" text
-  REPLY="$3"
+  REPLY="$2"
   [[ -n "$1" && -r "$file" ]] || return 0
-  if [[ "$2" == hold ]]; then
-    print -u2 "dropset: a kick-off for $1 is waiting at $file — a reopened" \
-      'session takes no boot prompt, so paste it in or delete it.'
-    return 0
-  fi
   text="$(<"$file")" 2>/dev/null || return 0
-  [[ -n "$text" ]] && REPLY="$3"$'\n\nKick-off from the dispatcher:\n\n'"$text"
+  if [[ -n "$text" ]]; then
+    # Two steps: `$'…'` is not expanded inside a `${2:+…}` alternative.
+    REPLY="Kick-off from the dispatcher:"$'\n\n'"$text"
+    [[ -n "$2" ]] && REPLY="$2"$'\n\n'"$REPLY"
+  fi
   rm -f -- "$file"
   return 0
 }
@@ -1071,17 +1070,20 @@ _ds_session() {
     # The caller's class (`_ds_class_key` / `_ds_class`, in scope here), the
     # same one its class record stamps.
     _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
-    _ds_kickoff "$_ds_class_key" hold
+    # A kick-off dispatched to an issue whose session already exists is its
+    # next message, so `architect <n>`'s idempotent relaunch loses nothing.
+    _ds_kickoff "$_ds_class_key" ''
+    [[ -n "$REPLY" ]] && prompt_arg=("$REPLY") || prompt_arg=()
     # Keyed for the worktree even without the `cd` (a pruned worktree resumes
     # from base), so the session still builds in the worktree's pool slot.
     _ds_claude_pooled "$worktree" "$model" --resume "$sid" \
-      --permission-mode auto
+      --permission-mode auto "${prompt_arg[@]}"
   else
     [[ -n "$worktree" ]] && _ds_worktree_ensure "$worktree"
     _ds_session_mark "$sid"
     _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
     if [[ -n "$prompt" ]]; then
-      _ds_kickoff "$_ds_class_key" take "$prompt"
+      _ds_kickoff "$_ds_class_key" "$prompt"
       prompt_arg=("$REPLY")
     fi
     _ds_claude_pooled "$worktree" "$model" --session-id "$sid" -n "$name" \
@@ -1995,7 +1997,7 @@ _ds_task_start() {
   local dir="$(_ds_launch_dir "$tag")"
   local _ds_class_key="$tag" _ds_class=building
   _ds_worktree_ensure "$dir"
-  _ds_kickoff "$tag" take /init-pr
+  _ds_kickoff "$tag" /init-pr
   _ds_claude_pooled "$dir" "$model" -w "$dir" -n "$tag" --session-id "$sid" \
     --permission-mode auto \
     "$REPLY"
