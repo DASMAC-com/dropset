@@ -224,7 +224,8 @@ rebases, walks the operator through the un-parked Backlog
 (`[Operator]` items included) four at a time in ascending issue
 order, and moves each ticked, uncommented task to Todo one at a time,
 the tick being the operator's move. It files only what it is handed
-and changes a title token only on a tick. Detail:
+and changes a title token only on a tick (or an `attended chore`
+comment). Detail:
 `docs/conventions/linear-automation.md` → "The curator owns review".
 
 ### An audit is a board issue, not a directive

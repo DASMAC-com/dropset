@@ -187,7 +187,8 @@ missing ruling or section, and on a live ruling no row reads.
    tab, and writes priorities under ruling 2's agreement rule —
    messaging the scheduler each one. A token change is written only
    on that tick, never unprompted (a sweep is one proposal, one
-   tick), and leaves a Todo item in Todo (2026-11-30).
+   tick; the operator's `attended chore` comment is the one other
+   license), and leaves a Todo item in Todo (2026-11-30).
 
 1. **Planning is read-only toward the repo.** A scheduler session
    writes Linear state only; a fast-forward of the base checkout

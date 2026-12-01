@@ -566,7 +566,7 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
             new = retoken_title(title, change)
             # The launcher refuses any [Operator] title an agent, which is the
             # mark working; so the check reads the result with the mark off,
-            # where any other bad bracket still shows.
+            # where the first bracket the launcher reads still shows.
             found = verb_check.token(retoken_title(new, {"operator": False}))
         except RatifyError as exc:
             problems.append(f"{ident}: {exc}")

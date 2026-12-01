@@ -550,10 +550,10 @@ document's header line says so.
   scheduler's;
 - the Planning document, outside the bootstrap rewrite.
 
-**It files only what it is handed** (ruling 38's three sources),
-plus the bootstrap's audit issue and the architect task below:
+**It files only what it is handed** (ruling 38's three sources) —
 no yes first, Backlog, no edge, the sender acknowledged with the
-number (the convention's "Who files what" and its steps).
+number (the convention's "Who files what") — plus the bootstrap's
+audit issue and the architect task below.
 
 ## Rebase adjudication
 
