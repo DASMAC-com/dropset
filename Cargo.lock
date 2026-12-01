@@ -1677,6 +1677,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "bs58",
  "crc32fast",
  "futures-util",
@@ -1690,6 +1691,7 @@ dependencies = [
  "serde_json",
  "solana-client",
  "solana-commitment-config",
+ "solana-instruction 3.5.1",
  "solana-pubkey 3.0.0",
  "solana-signature",
  "solana-transaction-status",
@@ -3653,6 +3655,7 @@ dependencies = [
  "borsh",
  "num-derive",
  "num-traits",
+ "orca_whirlpools_core",
  "solana-account 3.4.0",
  "solana-account-info",
  "solana-cpi",

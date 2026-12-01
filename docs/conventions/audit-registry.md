@@ -566,4 +566,5 @@ frontend/public/**
 **/*.svg
 **/*.min.*
 .audits/**
+feeds/tests/fixtures/orca_quote/*/**
 ```

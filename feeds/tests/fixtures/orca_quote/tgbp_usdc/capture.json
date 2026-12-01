@@ -1,0 +1,237 @@
+{
+  "holders": [
+    {
+      "account": "Fsp4SsZoEEDasPm3gWuLmn7esjisx7Bf5o75bwY1S4PB",
+      "fee_payer": "SRA1ouf1QXqgRAGqVSEdkKH8dLxdZp9UUDVzSzyvSqg",
+      "owner": "3xdD7FCHuVGV61bCdyHu9e4PZgz8dvfhuUnrPSKXffQr"
+    },
+    {
+      "account": "JAVj73fdncxHNkJpH5KZ5fdU5cCNnMwxtEEvjCwt3BEn",
+      "fee_payer": "SRA1ouf1QXqgRAGqVSEdkKH8dLxdZp9UUDVzSzyvSqg",
+      "owner": "JAVj73fdncxHNkJpH5KZ5fdU5cCNnMwxtEEvjCwt3BEn"
+    }
+  ],
+  "mint_a": {
+    "account": {
+      "file": "mint_a.bin",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    "address": "2zMqyX4AYCk6mgy5UZ2S7zUaLxwERhK5WjqDzkPPbSpW"
+  },
+  "mint_b": {
+    "account": {
+      "file": "mint_b.bin",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+  },
+  "oracle": {
+    "account": null,
+    "address": "3mjt3NHYYe8tqrmDo5vcJdJdHB21rJa4FF8QBHVoY82X"
+  },
+  "pool": "9aJrewHLYMjXiZK5u2UU4aWi4R3jFGtoKJJo4AaHYyjt",
+  "slot": 475589560,
+  "slot_reread": 475589575,
+  "swaps": [
+    {
+      "a_to_b": true,
+      "amount": 1000000000,
+      "amount_in": 1000000000,
+      "amount_out": 1309381,
+      "clock_slot": 475589561,
+      "clock_unix_timestamp": 1796004804,
+      "post_sqrt_price": "667568951983646204",
+      "post_tick_current_index": -66384,
+      "simulation_slot": 475589561
+    },
+    {
+      "a_to_b": true,
+      "amount": 10000000000,
+      "amount_in": 10000000000,
+      "amount_out": 13093782,
+      "clock_slot": 475589562,
+      "clock_unix_timestamp": 1796004804,
+      "post_sqrt_price": "667567528036497964",
+      "post_tick_current_index": -66384,
+      "simulation_slot": 475589562
+    },
+    {
+      "a_to_b": true,
+      "amount": 100000000000,
+      "amount_in": 100000000000,
+      "amount_out": 130935032,
+      "clock_slot": 475589564,
+      "clock_unix_timestamp": 1796004804,
+      "post_sqrt_price": "667553288899114448",
+      "post_tick_current_index": -66384,
+      "simulation_slot": 475589564
+    },
+    {
+      "a_to_b": true,
+      "amount": 1000000000000,
+      "amount_in": 1000000000000,
+      "amount_out": 1309071100,
+      "clock_slot": 475589565,
+      "clock_unix_timestamp": 1796004805,
+      "post_sqrt_price": "667410930927259742",
+      "post_tick_current_index": -66389,
+      "simulation_slot": 475589565
+    },
+    {
+      "a_to_b": true,
+      "amount": 10000000000000,
+      "amount_in": 10000000000000,
+      "amount_out": 13062854036,
+      "clock_slot": 475589566,
+      "clock_unix_timestamp": 1796004805,
+      "post_sqrt_price": "665990683516960009",
+      "post_tick_current_index": -66431,
+      "simulation_slot": 475589566
+    },
+    {
+      "a_to_b": true,
+      "amount": 42171681050575,
+      "amount_in": 42171681050575,
+      "amount_out": 54600289001,
+      "clock_slot": 475589567,
+      "clock_unix_timestamp": 1796004805,
+      "post_sqrt_price": "657983371020487379",
+      "post_tick_current_index": -66673,
+      "simulation_slot": 475589567
+    },
+    {
+      "a_to_b": false,
+      "amount": 1000000,
+      "amount_in": 1000000,
+      "amount_out": 763413847,
+      "clock_slot": 475589568,
+      "clock_unix_timestamp": 1796004805,
+      "post_sqrt_price": "667569231009421876",
+      "post_tick_current_index": -66384,
+      "simulation_slot": 475589568
+    },
+    {
+      "a_to_b": false,
+      "amount": 10000000,
+      "amount_in": 10000000,
+      "amount_out": 7634126040,
+      "clock_slot": 475589569,
+      "clock_unix_timestamp": 1796004805,
+      "post_sqrt_price": "667570318290879876",
+      "post_tick_current_index": -66384,
+      "simulation_slot": 475589569
+    },
+    {
+      "a_to_b": false,
+      "amount": 100000000,
+      "amount_in": 100000000,
+      "amount_out": 76340017042,
+      "clock_slot": 475589570,
+      "clock_unix_timestamp": 1796004806,
+      "post_sqrt_price": "667581191105459868",
+      "post_tick_current_index": -66383,
+      "simulation_slot": 475589570
+    },
+    {
+      "a_to_b": false,
+      "amount": 1000000000,
+      "amount_in": 1000000000,
+      "amount_out": 763275856607,
+      "clock_slot": 475589570,
+      "clock_unix_timestamp": 1796004806,
+      "post_sqrt_price": "667689919251259790",
+      "post_tick_current_index": -66380,
+      "simulation_slot": 475589570
+    },
+    {
+      "a_to_b": false,
+      "amount": 10000000000,
+      "amount_in": 10000000000,
+      "amount_out": 7620349415687,
+      "clock_slot": 475589572,
+      "clock_unix_timestamp": 1796004806,
+      "post_sqrt_price": "668777200709259011",
+      "post_tick_current_index": -66348,
+      "simulation_slot": 475589572
+    },
+    {
+      "a_to_b": false,
+      "amount": 100000000000,
+      "amount_in": 100000000000,
+      "amount_out": 74984422650428,
+      "clock_slot": 475589573,
+      "clock_unix_timestamp": 1796004806,
+      "post_sqrt_price": "679649917821899432",
+      "post_tick_current_index": -66025,
+      "simulation_slot": 475589573
+    },
+    {
+      "a_to_b": false,
+      "amount": 872172264842,
+      "error": {
+        "err": {
+          "InstructionError": [
+            1,
+            {
+              "Custom": 6038
+            }
+          ]
+        },
+        "log_tail": [
+          "Program log: AnchorError occurred. Error Code: TickArraySequenceInvalidIndex. Error Number: 6038. Error Message: Invalid index for tick array sequence.",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc consumed 35311 of 384986 compute units",
+          "Program whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc failed: custom program error: 0x1796"
+        ]
+      },
+      "simulation_slot": 475589574
+    }
+  ],
+  "tick_arrays": [
+    {
+      "account": {
+        "file": "tick_array_-66880.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "7WwEkSB5ydusKK5JFoVRdKmSC18jirL4ERttwNurCJgm",
+      "start_tick_index": -66880
+    },
+    {
+      "account": {
+        "file": "tick_array_-66704.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "FW9Lh34vAPgjNAWcnJMdkJQgB8Fq9YZBPsngZaGeHCFm",
+      "start_tick_index": -66704
+    },
+    {
+      "account": {
+        "file": "tick_array_-66528.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "GhfHix2uFhVUmZV3QzL7ZmfP6QjBsPGe3vFKNukr7Nvu",
+      "start_tick_index": -66528
+    },
+    {
+      "account": {
+        "file": "tick_array_-66352.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "JDxiiUXNfHGsUVLX9AHvfyqNTAECqwc4fNwwvFPJC59X",
+      "start_tick_index": -66352
+    },
+    {
+      "account": {
+        "file": "tick_array_-66176.bin",
+        "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+      },
+      "address": "2pKwhfkRcy7e2ZB6RBcsyRDDBadW8BPxyqPdyLg28c9W",
+      "start_tick_index": -66176
+    }
+  ],
+  "unix_timestamp": 1796004804,
+  "whirlpool": {
+    "file": "whirlpool.bin",
+    "owner": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+  },
+  "whirlpool_program_deploy_slot": 457152296
+}
