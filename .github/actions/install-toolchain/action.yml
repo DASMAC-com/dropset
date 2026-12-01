@@ -2,7 +2,7 @@
 description: 'Install Solana toolchain and anchor-cli'
 inputs:
   anchor-version:
-    description: 'Exact crates.io anchor-cli version to install (e.g. 1.2.1)'
+    description: 'Exact crates.io anchor-cli version to install (e.g. 1.2.2)'
     required: true
   platform-tools-version:
     description: >-
@@ -15,7 +15,7 @@ inputs:
       shadows the copy in the Agave bundle
     required: true
   solana-version:
-    description: 'Solana CLI version to install (e.g. v4.3.0)'
+    description: 'Solana CLI version to install (e.g. v4.4.2)'
     required: true
 name: 'Install toolchain'
 runs:

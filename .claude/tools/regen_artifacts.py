@@ -104,8 +104,7 @@ FAMILIES = (
 #: rather than failed.
 TOOLCHAIN_ABORT_RE = re.compile(
     r"^(anchor-cli \S+ required"
-    r"|cargo build-sbf not found"
-    r"|solana-(?:cli|test-validator) \S+ or later required"
+    r"|(?:cargo-build-sbf|solana-(?:cli|test-validator)) \S+ or later required"
     r"|wasm-pack not found"
     r"|pnpm not found)"
 )

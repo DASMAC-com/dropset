@@ -83,7 +83,7 @@ SBF_MIN_VERSION_RE := ^cargo-build-sbf\
 .PHONY: check-sbf
 check-sbf:
 	@cargo-build-sbf --version | grep -qE "$(SBF_MIN_VERSION_RE)" \
-		|| { echo "cargo-build-sbf 4.6 or later, from crates.io, required"; \
+		|| { echo "cargo-build-sbf 4.6 or later required (from crates.io)"; \
 			echo "  (install line: docs/program-build.md § The toolchain)"; \
 			exit 1; }
 
