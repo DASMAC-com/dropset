@@ -47,6 +47,13 @@ recipe that produced them, so nobody has to re-measure them.
   testnet since 2026-11-23 and is listed for mainnet with Agave 4.3 or 4.4. A
   test validator turns it on at genesis, so the localnet deploy runs with it
   active ([`infra/localnet/README.md`](../infra/localnet/README.md)).
+- **Before the stable CLI pin**, CI built the CLI from anchor-next at rev
+  `2a191379` (June 3). Both anchor-next and the 2.0 branch at rc.2 hard-code
+  `--tools-version v1.52` and never pass `--arch`, so they can only build v0.
+  The Anchor maintainer confirmed on 2026-10-13 that the stable v1 CLI
+  releases are the ones to use, v2 programs included. The program crate is
+  unaffected: it stays on the anchor-next crates, which the lockfile pins
+  at `253ad753` (wincode 0.6, solana-address 2.7).
 
 ### The toolchain floor
 
@@ -62,13 +69,6 @@ A program ELF is acceptable for an upgrade only when all of these hold:
 - its build log carries no stack-overflow line
   ([Stack frames](#stack-frames));
 - it is deployed locally on a validator at Agave 4.4 or later.
-- **Before this pin**, CI built the CLI from anchor-next at rev `2a191379`
-  (June 3). Both anchor-next and the 2.0 branch at rc.2 hard-code
-  `--tools-version v1.52` and never pass `--arch`, so they can only build v0.
-  The Anchor maintainer confirmed on 2026-10-13 that the stable v1 CLI
-  releases are the ones to use, v2 programs included. The program crate is
-  unaffected: it stays on the anchor-next crates, which the lockfile pins
-  at `253ad753` (wincode 0.6, solana-address 2.7).
 
 ## Reading an ELF
 
@@ -93,10 +93,14 @@ accessing an offset 4160 bytes greater than the maximum of 4096. ...
 
 (one line in the log, wrapped here). Every program build target runs through
 `programs/dropset/release/sbf_build.py`, which streams the build log and
-fails the target when it carries that line. Its unit test pins the captured
-text, so a toolchain that rewords it fails the test, not silently the scan.
-The TUI's in-app deploy runs `anchor build` directly; `make tui-prebuild`
-builds through the wrapper first, so that build is a no-op.
+fails the target when it carries that line. The check reruns on every build,
+an unchanged no-op rebuild included, so a failed target stays failed. Its
+unit test pins the captured text against the scan's pattern, but it cannot
+see the toolchain reword the line: re-capture it from a scratch build on
+every toolchain bump. The TUI's in-app deploy runs `anchor build` directly;
+`make tui-prebuild` builds through the wrapper first, so that build is
+normally a no-op, but an in-app rebuild after a source edit is not scanned
+(localnet only).
 
 **Largest frames, measured 2026-11-30** on the default build: the stable sort
 `swap` runs over its heap entries (`driftsort_main`) addresses 2,048 bytes of

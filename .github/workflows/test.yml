@@ -32,7 +32,7 @@ env:
   SBF_VERSION: '4.6.0'
   # Route sccache at GitHub's own Actions cache (no S3/external service).
   SCCACHE_GHA_ENABLED: 'true'
-  # The Agave release that activates SIMD-0500 on mainnet. Keep it at or above
+  # The Agave line SIMD-0500 is listed for on mainnet. Keep it at or above
   # the minimum the Makefile's check-solana hard-codes, which it does not read
   # from here.
   SOLANA_VERSION: 'v4.4.2'

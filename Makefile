@@ -60,8 +60,8 @@ ANCHOR_CLI_VERSION := 1.2.2
 
 # Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, cargo-build-sbf 4.6
 # or later (the crates.io build, not the Agave bundle's), and a solana-cli /
-# solana-test-validator at Agave 4.4 or later — the release that activates
-# SIMD-0500 on mainnet, and the floor for the TUI's Alpenglow localnet.
+# solana-test-validator at Agave 4.4 or later — the line SIMD-0500 is listed
+# for on mainnet, above the 4.3 the TUI's Alpenglow localnet first needed.
 # A minimum, not an exact match: the SDK's solana-client 3.1 talks to it over
 # JSON-RPC, which is the contract, so the crates need not track the binary
 # (see sdk/rs/Cargo.toml). One prerequisite per tool keeps each recipe body
@@ -74,9 +74,10 @@ check-anchor:
 	@anchor --version | grep -qxF "anchor-cli $(ANCHOR_CLI_VERSION)" \
 		|| { echo "anchor-cli $(ANCHOR_CLI_VERSION) required"; exit 1; }
 
-# Matches `cargo-build-sbf MAJOR.MINOR` at 4.6 or later. The PATH lookup is
-# the one anchor makes, so an Agave-bundled copy shadowing the crates.io one
-# fails here rather than building with the wrong builder.
+# Matches `cargo-build-sbf MAJOR.MINOR` at 4.6 or later. It resolves the
+# builder from PATH as `cargo build-sbf` does whenever ~/.cargo/bin is on PATH,
+# so an Agave-bundled copy shadowing the crates.io one fails here rather than
+# building with the wrong builder.
 SBF_MIN_VERSION_RE := ^cargo-build-sbf\
 	(4\.([6-9]|[1-9][0-9])|[5-9]\.|[1-9][0-9]+\.)
 

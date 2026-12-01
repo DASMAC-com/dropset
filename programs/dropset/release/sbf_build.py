@@ -3,8 +3,8 @@
 Under sBPF v3, an oversized stack frame is not a rustc diagnostic: the
 toolchain prints one ``Error: Function … overflows the maximum allowed frame
 space …`` line per offending function and the build still exits 0, leaving
-an artifact whose overflowing frame is undefined behavior at run time (see
-docs/program-build.md, "Stack frames"). Every program build target runs
+an artifact whose overflowing frame is undefined behavior at run time
+(``docs/program-build.md`` → "Stack frames"). Every program build target runs
 through this wrapper so that line fails the build:
 
     python3 programs/dropset/release/sbf_build.py -- anchor build ...
@@ -27,12 +27,16 @@ STACK_OVERFLOW_RE = re.compile(
     r"^Error: Function (\S+) overflows the maximum allowed frame space"
 )
 
+# Terminal color escapes (SGR), stripped before matching so a colored
+# rendering of the line cannot slip past the `^Error:` anchor.
+SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
+
 
 def overflowing_functions(lines: Iterable[str]) -> list[str]:
     """The function symbols named by stack-overflow lines, in log order."""
     found = []
     for line in lines:
-        match = STACK_OVERFLOW_RE.match(line.strip())
+        match = STACK_OVERFLOW_RE.match(SGR_RE.sub("", line).strip())
         if match:
             found.append(match.group(1))
     return found
@@ -45,7 +49,8 @@ def run(cmd: list[str]) -> int:
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     ) as proc:
         assert proc.stdout is not None
@@ -70,7 +75,7 @@ def run(cmd: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] != "--" or len(argv) < 2:
+    if len(argv) < 2 or argv[0] != "--":
         print("usage: sbf_build.py -- CMD ARGS...", file=sys.stderr)
         return 2
     return run(argv[1:])

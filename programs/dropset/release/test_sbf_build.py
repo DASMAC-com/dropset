@@ -42,6 +42,14 @@ class OverflowingFunctions(unittest.TestCase):
         lines = ["Error: something else entirely\n"]
         self.assertEqual(sbf_build.overflowing_functions(lines), [])
 
+    def test_matches_a_colored_rendering(self):
+        colored = "\x1b[1m\x1b[91mError\x1b[0m" + CAPTURED[len("Error") :]
+        self.assertEqual(sbf_build.overflowing_functions([colored]), [SYMBOL])
+
+    def test_undecodable_output_does_not_fail_a_clean_build(self):
+        code = "import sys; sys.stdout.buffer.write(b'\\xff ok\\n')"
+        self.assertEqual(sbf_build.run(py(code)), 0)
+
 
 class Run(unittest.TestCase):
     def test_clean_build_exits_zero(self):
@@ -56,6 +64,9 @@ class Run(unittest.TestCase):
 
     def test_usage_without_separator(self):
         self.assertEqual(sbf_build.main(["anchor", "build"]), 2)
+
+    def test_usage_with_separator_but_no_command(self):
+        self.assertEqual(sbf_build.main(["--"]), 2)
 
 
 if __name__ == "__main__":
