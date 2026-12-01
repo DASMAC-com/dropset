@@ -108,6 +108,20 @@ class SecretsProbeTest(unittest.TestCase):
         self.assertIn("not printable ASCII", out)
         opener.assert_not_called()
 
+    def test_a_linear_400_is_a_rejection_but_a_github_5xx_is_not(self) -> None:
+        _, out = _run(["linear"], ENV, _http(400))
+        self.assertIn("linear: FAIL — rejected (HTTP 400)", out)
+        _, out = _run(["github"], ENV, _http(503))
+        self.assertEqual(out.strip(), "github: FAIL — HTTP 503")
+
+    def test_an_http_client_error_is_one_line_not_a_traceback(self) -> None:
+        def opener(request, timeout):
+            raise sp.http.client.IncompleteRead(b"")
+
+        rc, out = _run(["github"], ENV, opener)
+        self.assertEqual(rc, 1)
+        self.assertEqual(out.strip(), "github: FAIL — unreachable (IncompleteRead)")
+
     def test_an_unknown_service_is_a_usage_error(self) -> None:
         with mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(sp.run(["aws"], ENV), 2)

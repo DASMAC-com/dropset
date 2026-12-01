@@ -1532,13 +1532,15 @@ Four things about that shape are load-bearing:
   it one step later.** The warning alone was not enough (below).
 
 **Every launch proves its secrets work, and refuses otherwise.**
-`_ds_claude` runs `_ds_secrets_gate` before `claude` starts, so no verb
-can start a keyless session. The gate runs
+`_ds_claude` runs `_ds_secrets_gate` before `claude` starts, and the
+bare `task resume` picker, the one launch that bypasses `_ds_claude`,
+runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
 call per service — Linear's GraphQL `viewer { id }` with the key bare,
 GitHub's `GET /user` with the PAT as `Bearer` — and prints one line per
-service, `pass` or `FAIL — <reason>` (`LINEAR_API_KEY unset`,
-`rejected (HTTP 401)`, an HTTP status or `unreachable`). **No line
+service, `pass` or `FAIL — <reason>`; the reasons, listed in the tool's
+docstring, include `LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
+another HTTP status and `unreachable (<error class>)`. **No line
 carries a value**, and the probe runs in the launching shell, before
 the session exists, so nothing reaches its history. On any failure the
 gate prints those lines and
@@ -1546,6 +1548,10 @@ gate prints those lines and
 launching tab, and the remedy is to unlock 1Password and re-run the
 same command. `DS_SECRETS_VERIFY=0` skips the probe; the test suites
 set it, so no launch test reaches the network.
+
+What the gate does not cover: a read still **waiting** on its approval
+prompt never reaches the gate. The launch hangs at the prompt rather
+than starting keyless, which is visible in the tab and starts nothing.
 
 The measured case, 2026-11-30: two task sessions and an architect,
 dispatched in one batch about two hours after the fleet launch, came
@@ -1564,12 +1570,15 @@ window, every read prompts regardless.
 **A rejected value that is set is re-read once.** The empty-value guard
 keeps an exported key for the tab's life, so a tab that read a token
 before a rotation still holds the old one — the GitHub MCP rejection
-after the 2026-11-30 token rotation. When the probe rejects a value
-that is *set* and coordinates are configured, the gate clears it, runs
-`_ds_secrets` again (a fresh read, so the usual signout follows) and
-re-probes; on a pass it notes `re-read <service> from 1Password` and
-launches. An **empty** value is not re-read: its read already failed
-this launch, and a second prompt would only hang.
+after the 2026-11-30 token rotation. When the probe's reason for a
+value that is *set* is `rejected (…)` and that secret's own `DS_OP_*`
+reference is configured, the gate clears it, runs `_ds_secrets` again
+(a fresh read, so the usual signout follows) and re-probes; on a pass
+it notes `re-read <service> from 1Password` and launches. Nothing else
+is re-read: an **empty** value's read already failed this launch, and a
+second prompt would only hang; an **unreachable** service or another
+HTTP status says nothing about the value, so an outage refuses the
+launch without dropping a working key.
 
 **Rotating a session secret**, either one:
 
@@ -1592,9 +1601,11 @@ inherit it. So once the launch's reads are done — the Bedrock bearer
 token included — `_ds_claude` runs `op signout --account` once, before
 `claude` starts (`fleet` and the bare `task resume` picker do the same).
 It runs only when a read did, so a key pinned by hand costs no signout.
-A launch that refuses before `claude` leaves the tab warm until the
-next launch signs out or the window idles out; no agent starts on that
-path. A failed signout warns and does not stop the launch. Agents keep using
+A refusal inside `_ds_claude`, the secrets gate's included, signs out
+first; a launch that refuses before reaching it (a verb or argument
+check) leaves the tab warm until the next launch signs out or the
+window idles out, and no agent starts on that path. A failed signout
+warns and does not stop the launch. Agents keep using
 1Password exactly as before, through the make targets that wrap their
 consumer in `op run`; the first such run in a session prompts the
 operator again. Commit signing is untouched: it goes through the

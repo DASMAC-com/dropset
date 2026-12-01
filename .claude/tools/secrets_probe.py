@@ -19,8 +19,9 @@ Usage::
 
 With no service named, both are probed. One line per service,
 ``<service>: pass`` or ``<service>: FAIL — <reason>``, where the reason is
-``<VAR> unset``, ``rejected (HTTP 401)``, another HTTP status, or a transport
-error class. **No line ever carries a credential's value** — nor a response
+``<VAR> unset``, ``<VAR> is not printable ASCII``, ``rejected (HTTP <n>)`` or
+``rejected (no identity)`` (the credential was refused — the one family the
+launcher re-reads), another ``HTTP <n>``, or ``unreachable (<error class>)``. **No line ever carries a credential's value** — nor a response
 body, which is server-controlled. Exits **0** when every probed service
 passes, **1** when any fails, **2** on a usage error.
 
@@ -31,6 +32,7 @@ Stdlib only, and deliberately **not** a Cargo workspace member — see
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -49,6 +51,12 @@ GITHUB_ENDPOINT = "https://api.github.com/user"
 SERVICES = {"linear": "LINEAR_API_KEY", "github": "GITHUB_MCP_PAT"}
 
 _VIEWER = "query Probe { viewer { id } }"
+
+#: The statuses that mean "this credential was refused", which the launcher
+#: answers with a re-read; any other status or a transport error says nothing
+#: about the value. Linear answers a bad key with a 400 or a 401 (or a 200
+#: carrying `errors`, caught as `no identity`); GitHub with a 401.
+_REJECTED = {"linear": (400, 401, 403), "github": (401,)}
 
 EXIT_FAIL = 1
 EXIT_USAGE = 2
@@ -105,13 +113,19 @@ def probe(service: str, env: dict[str, str] | None = None) -> str:
     try:
         with _OPENER.open(_request(service, value), timeout=TIMEOUT) as response:
             body = response.read()
+        authenticated = _authenticated(service, body)
     except urllib.error.HTTPError as exc:
-        return "rejected (HTTP 401)" if exc.code == 401 else f"HTTP {exc.code}"
+        if exc.code in _REJECTED[service]:
+            return f"rejected (HTTP {exc.code})"
+        return f"HTTP {exc.code}"
     except urllib.error.URLError as exc:
         return f"unreachable ({type(exc.reason).__name__})"
-    except (OSError, ValueError) as exc:
+    # `http.client.HTTPException` (a bad status line, a short read) is neither
+    # an OSError nor a URLError; `RecursionError` is a pathologically nested
+    # body. Each would otherwise escape as a traceback, not one line.
+    except (OSError, ValueError, http.client.HTTPException, RecursionError) as exc:
         return f"unreachable ({type(exc).__name__})"
-    return "pass" if _authenticated(service, body) else "rejected (no identity)"
+    return "pass" if authenticated else "rejected (no identity)"
 
 
 def run(argv: list[str], env: dict[str, str] | None = None) -> int:

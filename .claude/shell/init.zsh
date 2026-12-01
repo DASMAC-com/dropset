@@ -489,27 +489,30 @@ _ds_secrets() {
 # (Linear's `viewer`, GitHub's `/user`) and prints only pass or fail — never a
 # value, so nothing reaches the session's history.
 #
-# A secret that is SET but rejected is re-read from 1Password once, then
-# re-probed: the shell is holding a value rotated since it read it, because
-# `_ds_secrets`'s empty-value guard keeps an exported value for the tab's life.
-# This is how a rotation reaches a long-lived tab without a hand edit. An
-# EMPTY secret is not re-read — its read already failed this launch, most
-# often an unanswered approval prompt, and a second prompt would only hang.
+# A secret that is SET but REJECTED (the probe's `rejected (…)` reason) is
+# re-read from 1Password once, when its own `DS_OP_*` reference is configured,
+# then re-probed: the shell is holding a value rotated since it read it,
+# because `_ds_secrets`'s empty-value guard keeps an exported value for the
+# tab's life. This is how a rotation reaches a long-lived tab without a hand
+# edit. Nothing else is re-read: an EMPTY secret's read already failed this
+# launch (most often an unanswered approval prompt, and a second prompt would
+# only hang), and an UNREACHABLE service says nothing about the value, so a
+# working key is never dropped for an outage.
 #
 # `DS_SECRETS_VERIFY=0` skips the probe: the suites set it, since a launch
 # test must not reach the network, and so can an offline launch.
 _ds_secrets_gate() {
   [[ "$DS_SECRETS_VERIFY" == 0 ]] && return 0
-  local out svc var
+  local out svc var ref
   local -a reread
   out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py")" && return 0
-  for svc in ${${(M)${(f)out}:#*: FAIL*}%%:*}; do
+  for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
-      linear) var=LINEAR_API_KEY ;;
-      github) var=GITHUB_MCP_PAT ;;
+      linear) var=LINEAR_API_KEY ref=DS_OP_LINEAR_REF ;;
+      github) var=GITHUB_MCP_PAT ref=DS_OP_GITHUB_REF ;;
       *) continue ;;
     esac
-    [[ -n "${(P)var}" && -n "$DS_OP_ACCOUNT" ]] || continue
+    [[ -n "${(P)var}" && -n "$DS_OP_ACCOUNT" && -n "${(P)ref}" ]] || continue
     unset "$var"
     reread+=("$svc")
   done
@@ -521,7 +524,11 @@ _ds_secrets_gate() {
       return 0
     fi
   fi
-  print -rlu2 -- "${(@)${(f)out}/#/dropset: }"
+  if [[ -n "$out" ]]; then
+    print -rlu2 -- "${(@)${(f)out}/#/dropset: }"
+  else
+    print -u2 'dropset: the secrets probe printed no verdict (see its error above).'
+  fi
   print -u2 'dropset: a session secret did not verify — refusing to launch.' \
     'Unlock 1Password (or fix the item) and re-run the same command.'
   return 1
@@ -787,9 +794,10 @@ _ds_daily_sid() {
 # the tier is set reads both back, so the orphan costs nothing.
 #
 # Every 1Password read a launch makes is done by now, the Bedrock bearer token
-# included, so the CLI is signed out here first (`_ds_op_signout`) — after the
+# included, so the CLI is signed out here (`_ds_op_signout`), right after the
 # secrets gate, whose re-read of a rejected value is a read too. A secret that
-# does not verify refuses here, so no verb can start a keyless session.
+# does not verify refuses here; the bare `task resume` picker, the one launch
+# that bypasses this function, runs the same gate itself.
 _ds_claude() {
   local secrets_ok=1
   _ds_secrets_gate || secrets_ok=0
@@ -2002,7 +2010,11 @@ _ds_task_resume() {
   if [[ -z "$1" ]]; then
     _ds_subscription_guard 'task resume'
     _ds_secrets
+    # The picker skips `_ds_claude`, so it runs the secrets gate itself.
+    local secrets_ok=1
+    _ds_secrets_gate || secrets_ok=0
     _ds_op_signout
+    (( secrets_ok )) || return 1
     claude --resume --permission-mode auto
     return
   fi
