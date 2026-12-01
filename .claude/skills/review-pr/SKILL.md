@@ -130,10 +130,11 @@ migrations or generation inputs, and whether it spans crates.
    git rebase --no-gpg-sign origin/<base>
    ```
 
-   Every "commit signed" below means the same: `-S` while the signer
-   answers, `--no-gpg-sign` once it does not, and always the skip
-   trailer, `commit_message.py` then `--cleanup=verbatim -F`
-   (`commit-changes`).
+   Every "commit signed" below means the same one call,
+   `commit_push.py --message <file> <path> ...` (`commit-changes`): the
+   skip trailer always, `-S` while the signer answers and
+   `--no-gpg-sign` once it does not, then the push. A rebase signs the
+   same way, by its own flag.
    **State the unsigned count at every gate** — this step, the step-12
    push, the CI wait, the handoff — in one line, so the exposure stays
    visible:
@@ -1084,8 +1085,8 @@ migrations or generation inputs, and whether it spans crates.
 
    **Push only once every fix commit succeeded — never in the same
    parallel batch as a `git commit`.** A batched push still runs when
-   its commit fails (a locked signer), landing the tree without the
-   fix (`commit-changes` → "Push").
+   its commit fails, landing the tree without the fix. `commit_push.py`
+   orders the two itself; this rule binds a hand-run push.
 
    **If the branch carries unsigned commits and the signer answers
    now, sign here instead** — the tool pushes with its own pinned
@@ -1180,26 +1181,37 @@ migrations or generation inputs, and whether it spans crates.
    `review_diff.py --base <base> --gate-only` (a hash of the change that
    a rebase or re-sign keeps). Step 20's enqueue refuses any other.
 
-   **Then sign, then trigger CI** — so the commit CI verifies is the
-   commit that merges (`docs/ci.md` → "8. Local-first remote runs"):
+   **Then sign, trigger CI and wait, in one call.** Signing comes
+   first so the commit CI verifies is the commit that merges
+   (`docs/ci.md` → "8. Local-first remote runs"). The call blocks
+   through step 18's wait (up to an hour, past the foreground cap), so
+   launch it with `run_in_background: true` and say once that CI is in
+   flight; its exit is the wake-up:
 
    ```sh
-   python3 .claude/tools/resign_branch.py resign --base <base>
+   python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> \
+     --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
    ```
 
-   ```sh
-   python3 .claude/tools/ci_runs.py trigger --pr <number>
-   ```
+   It runs `resign_branch.py resign`, then `ci_runs.py trigger`, then
+   step 18's `wait_for_checks.py --pr`, and prints one `ci-runs | gate`
+   line. The re-sign replays the branch onto its merge base, signing
+   each commit with the tree unchanged, and force-pushes with a pinned
+   lease; `nothing to sign` is the common case. The trigger makes the
+   one commit without the skip trailer, pushes it and cancels stale
+   runs. Read the exit:
 
-   The re-sign replays the branch onto its merge base signing each
-   commit (tree unchanged) and force-pushes with a pinned lease;
-   `nothing to sign` is the common case, and exit 2 (a dirty tree, a
-   merge commit, a remote commit this branch never held) is a blocker:
-   report it and stop before step 18. The trigger makes the one commit
-   without the skip trailer, pushes it and cancels stale runs; with the
-   tree clean and the re-sign pushed, none of its other refusals is
-   reachable. **On `LOCKED` from either, hold the trigger**: skip step
-   18, print the summary, and step 20's ask carries the tail.
+   - **0**: `hint.gate` is `green`. Print the summary.
+   - **1**: any other verdict. Read `<scratchpad>/ci.json` and act on
+     it as step 18 says. The tool clears that file before the wait, so a
+     line reading `no verdict written` has no file to read: the trigger
+     landed, and step 18's standalone wait resumes it.
+   - **2**: a re-sign or trigger refusal (a dirty tree, a merge commit,
+     a remote commit this branch never held), or a verdict path it
+     could not clear. It is a blocker. Report it; nothing was waited
+     on.
+   - **3**: the signer is `LOCKED`. **The trigger is held**: print the
+     summary, and step 20's ask carries the tail.
 
    Ready lets the human enable "Merge when ready" while CI finishes,
    but it does **not** end the run: success is reported only once real
@@ -1223,14 +1235,17 @@ migrations or generation inputs, and whether it spans crates.
    commit after it moves the head off the run, so a fix goes back
    through step 17.
 
-   **Wait with the tool — never poll.** One call snapshots the working
-   diff (uncommitted and untracked work included, so recovery is one
-   `git apply` on `snapshot.merge_base` even when the commit could not
-   be made), blocks until the checks settle, and prints one compact
-   verdict. It polls the head SHA's check runs every `DS_PR_POLL_S`
-   seconds (default 20) with conditional reads, so an unchanged poll
-   is a free 304, and backs off to 60 under a fifth of the rate limit;
-   the tool's docstring has the schema:
+   **Wait with the tool — never poll.** Step 17's `gate` call runs this
+   wait itself; the standalone form below is for a re-wait (after an
+   interruption, or for a run that was triggered by hand). One call
+   snapshots the working diff (uncommitted and untracked work
+   included, so recovery is one `git apply` on `snapshot.merge_base`
+   even when the commit could not be made), blocks until the checks
+   settle, and prints one compact verdict. It polls the head SHA's
+   check runs every `DS_PR_POLL_S` seconds (default 20) with
+   conditional reads, so an unchanged poll is a free 304, and backs
+   off to 60 under a fifth of the rate limit; the tool's docstring has
+   the schema:
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --pr <number> \
@@ -1445,8 +1460,8 @@ migrations or generation inputs, and whether it spans crates.
    trigger, so CI verified the commits that merge. When it held on
    `LOCKED`, the question below is the one operator turn the deferral
    costs, "unlock 1Password and I sign, trigger CI, wait for it and
-   enqueue": one yes runs step 17's sign and trigger, step 18's wait,
-   then the enqueue. A re-sign keeps the reviewed fingerprint.
+   enqueue": one yes re-runs step 17's `gate` call (sign, trigger and
+   wait), then the enqueue. A re-sign keeps the reviewed fingerprint.
 
    Then move the issue (the step-3 tag) to **In Review**, with or just
    before the prompt (or the in-band line) — skip only if no tag

@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Run a session's commit checkpoint in one call: shape, commit, push, report.
+
+The checkpoint used to be three judgment-free turns — ``commit_message.py``,
+``git commit --cleanup=verbatim -F``, ``git push`` — plus the stale-run cancel
+and the unsigned count. This tool runs them in order and stops loudly at the
+first step that fails::
+
+    python3 .claude/tools/commit_push.py --message <file> [<path> ...]
+
+1. **Shape** the message file in place (``commit_message.with_skip_trailer``:
+   ``skip-checks: true`` after two empty lines, last), then scan it with the
+   ``no_ai_attribution.py`` guard's own patterns. The guard is a ``PreToolUse``
+   hook on Bash, so it never sees a commit this tool makes; the scan here is
+   its stand-in, and an attribution refuses the commit.
+2. **Stage** each ``<path>`` given (``git add -- <path> ...``, never ``-A``),
+   then refuse when nothing is staged.
+3. **Commit** ``-S --cleanup=verbatim -F <file>``; when the signed commit
+   fails, commit again with ``--no-gpg-sign``. A locked signer defers signing
+   to the merge gate (``docs/conventions/commits-and-prs.md`` → "Signing
+   defers to the merge gate"), never stops the checkpoint. ``--no-sign`` skips
+   the signed attempt when the session already knows the signer is locked.
+4. **Push** — ``git push`` to an ``origin/<branch>`` upstream, else
+   ``git push -u origin <branch>``. Only after the commit returned success, so a failed commit can
+   never push the tree without the change.
+5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
+   which finds the branch's open PR itself) and **count** the unsigned commits
+   since ``origin/<base>`` — both best-effort, reported on the line.
+
+Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
+commit landed but the push failed** — an unpushed-state alarm, the sha is on
+the line and a re-run of ``git push`` lands it; 2 when nothing was committed
+(a missing or subject-less message, an attribution, a failed ``git add``,
+nothing staged, a detached HEAD, or a commit that failed even unsigned). A
+git call that times out counts as failed, so a signer hung on its prompt
+falls through to the unsigned commit. The bare ``git push`` runs only when
+the upstream is ``origin/<branch>``; any other upstream (a branch cut from
+``origin/main`` with auto-tracking) gets ``-u origin <branch>``.
+
+Standard library only; not a Cargo workspace member (``CLAUDE.md`` → "Skill
+tooling"). Tests: ``tests/test_commit_push.py``, via ``make tools-tests``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable
+
+from commit_message import with_skip_trailer
+
+PREFIX = "commit-push |"
+
+#: Seconds an overdue git gets after SIGTERM to clean its locks.
+TERM_GRACE_S = 10
+
+#: The guard that scans authored text; this tool reuses its patterns.
+HOOKS = Path(__file__).resolve().parents[1] / "hooks"
+
+
+class Stop(Exception):
+    """A failed step; ``code`` is the exit, the message the line's tail."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    """Run git; a timeout is a failed call (exit 124), never a traceback.
+
+    A signed commit blocked on a locked signer's prompt must fall through to
+    the unsigned retry, not escape with an exit code that reads "pushed".
+    The overdue git gets SIGTERM first, SIGKILL only after a grace period, so
+    it can clean up after itself. (A SIGKILL mid-sign was measured to leave
+    no lock that refuses the retry; the grace period is a courtesy.)
+    """
+    proc = subprocess.Popen(
+        ["git", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.communicate(timeout=TERM_GRACE_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+        return subprocess.CompletedProcess(
+            ["git", *args], 124, "", f"timed out after {timeout}s"
+        )
+    return subprocess.CompletedProcess(["git", *args], proc.returncode, out, err)
+
+
+def _tail(proc: subprocess.CompletedProcess, width: int = 160) -> str:
+    lines = (proc.stderr or proc.stdout).strip().splitlines()
+    return (lines[-1] if lines else f"exit {proc.returncode}")[:width]
+
+
+def attribution(text: str) -> list[str]:
+    """The attribution shapes the guard names in ``text``."""
+    if str(HOOKS) not in sys.path:
+        sys.path.insert(0, str(HOOKS))
+    import no_ai_attribution
+
+    return no_ai_attribution.findings(text)
+
+
+def shape(path: Path) -> str:
+    """Rewrite the message file in place; return its subject line."""
+    try:
+        text = with_skip_trailer(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Stop(2, f"{path}: {exc}") from exc
+    hits = attribution(text)
+    if hits:
+        raise Stop(2, f"{path} carries {'; '.join(hits)}; strip it, nothing committed")
+    path.write_text(text, encoding="utf-8")
+    return text.splitlines()[0]
+
+
+def commit(path: Path, sign: bool) -> str:
+    """Commit the index from ``path``; return how it was signed."""
+    argv = ["commit", "-q", "--cleanup=verbatim", "-F", str(path)]
+    signed_err = ""
+    if sign:
+        done = _git(argv[0], "-S", *argv[1:])
+        if done.returncode == 0:
+            return "signed"
+        signed_err = _tail(done, 100)
+    done = _git(argv[0], "--no-gpg-sign", *argv[1:])
+    if done.returncode != 0:
+        raise Stop(2, f"commit failed even unsigned ({_tail(done)}); nothing pushed")
+    return f"unsigned (signed attempt: {signed_err})" if signed_err else "unsigned"
+
+
+def push(branch: str) -> str:
+    upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    where = upstream.stdout.strip() if upstream.returncode == 0 else ""
+    # A bare push only to the branch's own namesake: a worktree branch cut
+    # from `origin/main` with auto-tracking would otherwise push to main.
+    if where == f"origin/{branch}":
+        done = _git("push", "-q")
+    else:
+        done = _git("push", "-q", "-u", "origin", branch)
+        where = f"origin/{branch} (upstream set)"
+    if done.returncode != 0:
+        raise Stop(1, f"push failed ({_tail(done)})")
+    return f"pushed {where}"
+
+
+def checkpoint(
+    message: Path,
+    paths: list[str],
+    sign: bool = True,
+    base: str = "main",
+    cancel: Callable[[str, str], str] | None = None,
+    count: Callable[[str], tuple[int, str]] | None = None,
+) -> str:
+    """Run the checkpoint; return the success line's tail or raise ``Stop``."""
+    import resign_branch
+
+    cancel = cancel or resign_branch.cancel_superseded
+    count = count or resign_branch.count
+    subject = shape(message)
+    if paths:
+        added = _git("add", "--", *paths)
+        if added.returncode != 0:
+            raise Stop(2, f"`git add` failed ({_tail(added)}); nothing committed")
+    if _git("diff", "--cached", "--quiet").returncode == 0:
+        raise Stop(2, "nothing staged; name the paths to commit")
+    branch = _git("symbolic-ref", "--short", "HEAD").stdout.strip()
+    if not branch:
+        raise Stop(2, "HEAD is detached; check out the branch, nothing committed")
+    signed = commit(message, sign)
+    head = _git("rev-parse", "HEAD").stdout.strip()
+    done = f"{head[:12]} {subject} | {signed}"
+    try:
+        pushed = push(branch)
+    except Stop as exc:
+        raise Stop(1, f"{done} | {exc} — UNPUSHED; re-run `git push`") from exc
+    try:
+        cancelled = cancel(branch, head)
+    except Exception as exc:  # best-effort: the push has landed
+        cancelled = f"cancel-stale failed: {exc}"
+    try:
+        _, counted = count(base)
+        counted = counted.removeprefix(resign_branch.PREFIX).strip()
+    except Exception as exc:
+        counted = f"unsigned count failed: {exc}"
+    return f"{done} | {pushed} | {cancelled} | {counted}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="commit_push.py", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument(
+        "--message", required=True, type=Path, help="the message file, shaped in place"
+    )
+    parser.add_argument("paths", nargs="*", help="paths to stage before committing")
+    parser.add_argument(
+        "--no-sign", action="store_true", help="skip the signed attempt (signer locked)"
+    )
+    parser.add_argument("--base", default="main", help="the PR's base branch")
+    args = parser.parse_args(argv)
+    try:
+        code, line = (
+            0,
+            checkpoint(args.message, args.paths, not args.no_sign, args.base),
+        )
+    except Stop as exc:
+        code, line = exc.code, str(exc)
+    print(f"{PREFIX} {line}", file=sys.stdout if code == 0 else sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
