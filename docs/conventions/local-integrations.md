@@ -1563,7 +1563,8 @@ approval the desktop-app authorization had long idled out (ten minutes),
 so each read raised an approval prompt with the operator away. An
 unanswered prompt fails the read, which returns nothing; `_ds_secrets`
 printed its warning into a tab nobody watched and launched anyway. The
-verb that never started was still waiting on its prompt. A race with
+verb that never started was most likely still waiting on its prompt
+(nobody saw that tab). A race with
 another tab's `op signout` is not needed to explain it: past the idle
 window, every read prompts regardless.
 
