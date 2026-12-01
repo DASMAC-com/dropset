@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then keeps the board coherent: Todo dispatched as standing authorization once the day is started, blocking edges curated by a human, file collisions reconciled by reading, the inbox kept stocked with staged specs, issues filed and amended to house convention, and architect or explore specs folded into their implementing issues. Writes decisions back to the Planning document as it goes and rewrites it at close-out.
+description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then keeps the board coherent: Todo dispatched as standing authorization once the day is started, blocking edges curated by a human, file collisions reconciled by reading, the inbox kept stocked with staged specs, issues filed and amended to house convention, and architect specs folded into their implementing issues. Writes decisions back to the Planning document as it goes and rewrites it at close-out.
 user-invocable: true
 model: fable
 ---
@@ -134,7 +134,7 @@ operator lever, never this mechanism.
   first launch and a cycle relaunch boot alike: step 1. A relaunch
   asks the start trigger alone, and only when the document carries
   no `Fleet start:` line for today or `ListAgents` shows no worker
-  session (`task`, `chore`, `explore`) live (a machine restart;
+  session (`task`, `chore`, `architect`) live (a machine restart;
   step 5). That `ListAgents` read finding no `curate-<day>` while
   the board holds `Curator pending` issues means the curator
   stopped mid-day: say it needs relaunching.
@@ -475,7 +475,7 @@ python3 .claude/tools/session_dispatch.py --wait 30 task 1234
 no token is `task 1234`. **Refuse `task <n>`** on a token naming
 another verb, and dispatch nothing for `[Operator]`, leading or after
 a launch token — the session helpers' title guard refuses each of
-these too, and a bare chore, explore or architect on a token-less
+these too, and a bare chore or architect on a token-less
 title. Until the title sweep, judge a token-less legacy issue by its
 body, and fix its title before dispatching anything but `task <n>`.
 File operator-attended agent work (a key file, a local deploy)
@@ -502,7 +502,7 @@ an item the operator executes by hand `[Operator]`.
   moves are its `ratify-staged` batch.
 - **A ratified spec FILE is folded in first** (usually the
   design landed as tasks, and there is none): an implementer
-  cannot read an architect or explore worktree, so **copy it into the
+  cannot read an architect worktree, so **copy it into the
   implementing issue's body, then delete the file.** One still in
   its read-back is live work.
 

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run an architect session, launched with `architect <n>` on its governing issue — a long-horizon design conversation asking whether the thing on the board is the right thing to build. Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional on-disk file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final answer. Makes no scheduling writes on its own judgment: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run an architect session, launched with `architect <n>` on its governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit); a design asks whether the thing on the board is the right thing to build. Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional on-disk file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final answer. Makes no scheduling writes on its own judgment: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 model: fable
 ---
@@ -35,9 +35,9 @@ thread is a board-tracked task like any other that happens to
 do read-only spec work, so a thread with no governing issue
 files or names one first. The verb is **idempotent**: it
 creates the session if absent and resumes it if present. One
-verb, no resume twin — the same lesson that folded `explore`'s
-start/resume pair, and `explore` now shares both the worktree
-home and the idempotency.
+verb, no resume twin. It is also the **only read-only advisor
+verb**: `explore` is retired into it, its survey and audit work
+now the shapes below.
 
 The session, its tab and its worktree are all the **bare
 number** (`1572`), the name every issue-keyed session carries.
@@ -54,29 +54,13 @@ belongs in the repo for the longer term — a ratified spec
 included — lands via a **follow-up worker task**, not from
 here. The durable record of everything decided is **Linear**.
 
-**Two superseded framings, named so neither gets resurrected.**
-This is the third shape the question has taken, and the second
-one is the trap:
-
-1. Originally this verb ran in the **base repo**. A spec left
-   untracked there was protected by nothing: the first one sat
-   awaiting operator feedback with its issue already marked
-   Done while the read-back loop was open, and **no part of the
-   cleanup machinery recognized any of it as live work**.
-1. The 09-11 fix was a worktree **plus an open PR**, reasoning
-   that the pruner will not remove a worktree holding
-   uncommitted or unpushed work. **Superseded 2026-09-14** —
-   and superseded rather than *unsolved*, which is the part
-   worth understanding. The failure was the spec file being the
-   **only copy of live work**. What prevents it is **durable
-   state living in Linear**, which makes the worktree's
-   contents expendable and removes the need for a PR to protect
-   anything.
-
-So if you find yourself reaching for `git commit` or
-`gh pr create`, the answer is a Linear task instead. There is
-also no PR title to satisfy, which is why this skill no longer
-says anything about an `ENG-###` scope.
+The failure this guards against is a spec file being the **only
+copy of live work** (a base-repo spec once sat with its issue
+already Done while its read-back loop was open, and nothing
+recognized it as live work). An open PR protecting the file was tried and
+superseded on 2026-09-14: **durable state in Linear** makes the
+worktree expendable. So if you reach for `git commit` or
+`gh pr create`, the answer is a Linear task instead.
 
 **Keyed on the issue, the worktree is pruner-eligible.** It
 is kept while the issue is In Progress or In Review and
@@ -89,7 +73,9 @@ session's lock, holds it back. A pre-rename
 cleaned by hand when its thread closes.
 
 It runs the **advisor** tier, like `plan`: this session
-argues strategy, so it runs the top tier. If the shell arrived
+argues strategy, so it runs the top tier. Its substrate is the
+title token's: `[Architect/Anthropic]` when the work needs web
+search or deep research, `[Architect/Bedrock]` otherwise. If the shell arrived
 carrying Bedrock exports from an earlier `task` in the same
 tab, an anthropic launch clears them and says so.
 
@@ -165,6 +151,43 @@ cheaper** than `plan`, and every token not spent on board
 state is context available for the actual thinking — which is
 the entire product of this session.
 
+## Work shapes: design, survey, audit
+
+**The issue body decides the shape** — no launcher flag, no mode
+word. **State the shape in your first message**, beside the scope
+posture, so a misread is corrected before any work.
+
+1. **Design** — whether to build something, and how. The spec, then
+   the tasks, exactly as the rest of this skill describes.
+1. **Survey** — research whose main output is findings, not tasks.
+   Stage 1 writes a **findings record** in place of a spec: what
+   was asked; what was found, each with its source; what was
+   looked for and **not** found; and what the findings imply for
+   named tracks or issues (by number, per "Flag, don't touch"). It
+   ends with the task list it will file, which **may be empty**.
+   The operator edits it in place and it is read back once per
+   round, as a spec is. On agreement it is posted as **one comment
+   on the governing issue** — the durable survey data, which the
+   handoff points at. Stage 2 runs `ratify-staged` only for a
+   non-empty list; with an empty one, skip to the handoff, whose
+   opening line is "no tasks filed, findings on the issue".
+   A survey of more than a few findings drafts **straight into the
+   file** at the worktree root, never the scratchpad first. A
+   survey fan-out returns **bounded summaries**: each sub-agent
+   writes its full findings to an appendix file and ends on at most
+   ~300 words, one line per finding (slug, severity, one-line
+   claim, appendix heading), deduped against the sibling lenses its
+   brief names; slice an appendix only by that heading.
+1. **Audit** — the body names one audit-registry target. Run
+   `audit-scope`, which **governs wholesale**: no spec loop, the
+   findings filed staged, the issue held In Progress while the
+   findings loop is open, entry to `ratify-staged` at the review
+   rounds. The audit shape may skip the rulings read at bootstrap.
+
+A body naming an audit-registry target is always an audit. Every
+limit below — no scheduling writes, nothing on another issue,
+never self-marking Done — binds the survey and audit shapes too.
+
 ## No SCHEDULING writes — but it files its own output
 
 **The prohibition is on board *structure*, not on recording
@@ -226,12 +249,6 @@ wrong, a blocking edge that obviously belongs. Obvious is not
 the test; **ownership** is. Name them in the handoff and let the
 scheduler session execute.
 
-(An earlier version read "this session **files nothing**, edges
-nothing, re-prioritizes nothing, and closes nothing." The first
-clause is retired: it forbade the act that makes this session's
-output durable, which the 2026-09-14 ruling requires. The other
-three stand, bar what the operator's own answers direct.)
-
 ## Flag, don't touch
 
 When a decision affects existing work, **name the tracks or
@@ -262,10 +279,6 @@ skipped at bootstrap.
   state for the read-back loop. If you find yourself editing a
   crate to test an idea, stop and say the design needs a spike.
 
-  (This bullet briefly read "the spec **is** a commit, on this
-  session's own PR branch" during the 09-11 shape. That is
-  superseded — see "This session is read-only toward the repo".)
-
 ## The deliverable: Linear tasks, and optionally a spec file
 
 **Linear tasks are the durable output.** What is optional is the spec *file*,
@@ -275,9 +288,7 @@ longer-term repo artifact is genuinely warranted; a short design
 can be written into that body instead. Either way it goes
 through the read-back loop below.
 
-This is a correction worth stating plainly, because the 09-11
-shape made the file the *point*: it isn't. **The file is an
-iteration medium; Linear is the record.** Filing is not
+**The file is an iteration medium; Linear is the record.** Filing is not
 ratifying: on 2026-10-19 a session filed seven tasks and handed
 off without the operator ever seeing the design.
 
@@ -312,7 +323,8 @@ an artifact:
 
 ### The loop: two stages, spec then tasks
 
-Both stages are **mandatory**, file or no file.
+Both stages are **mandatory** for a design, file or no file (a
+survey's empty list skips stage 2; an audit follows `audit-scope`).
 
 **Stage 1, the spec:**
 
@@ -346,7 +358,8 @@ Both stages are **mandatory**, file or no file.
 **Stage 2, the tasks: run `ratify-staged`** — the filing ask with
 the proposed edges, the filing into `Session pending`, the
 checkbox review rounds, the one batch to Todo and the close gate.
-A no to the filing ask returns to stage 1.
+A no to the filing ask returns to stage 1. (A survey's empty list
+skips this stage; see "Work shapes".)
 
 **A session that cannot reach the operator stops at In Review**,
 its tasks not yet filed or still parked, the design copied into the
@@ -477,18 +490,16 @@ task, each filed, handed or dropped first (`linear-automation.md` →
 "Every leftover has a disposition before the close"); `[]` when the
 filed tasks hold everything.
 
-This replaces a "the fold is the cleanup — close the PR and
-remove the worktree in one act" rule from the 09-11 shape. With
-no PR in the picture the three-part act collapses to one, and
-the ordering hazard it warned about disappears with it.
-
 ## Required artifacts
 
-These belong in the **deliverable** — the Linear tasks, or the
-spec file if there is one — not narrated in the conversation and
-left there. A bookkeeper would not produce them, and they are
-what make the session's output actionable rather than a
-transcript:
+These belong in the **deliverable** — the Linear tasks, the
+spec file, or the findings record — not narrated in the
+conversation and left there. They are what make the session's
+output actionable rather than a transcript. **A design** carries
+all three below. **A survey** requires its **sources** and its
+**not-found list**, and carries the three below only where it
+recommends something. **An audit** carries what `audit-scope`
+requires.
 
 - **The gap between current and intended state** — stated
   plainly, in the system's own terms.
@@ -553,8 +564,9 @@ grows without bound between close-out rewrites.
 **Both channels open with the task list** and where it stands —
 filed and moved to Todo in the batch (with the date), still
 under `Session pending` mid-review, or not yet filed because the spec
-is still in stage 1. Planning treats a handoff **without** that
-line as unratified, its tasks awaiting review.
+is still in stage 1; a survey with an empty list opens "no tasks
+filed, findings on the issue". Planning treats a handoff
+**without** that line as unratified, its tasks awaiting review.
 
 **Move the governing issue to In Review as part of this
 handoff** — that is what the handoff *is* — running
@@ -580,17 +592,9 @@ tier, the document conventions, the write-mangle rules,
 context economy — and differ in the **briefing**: the duty
 list, and what each is allowed to write.
 
-**One item dropped off that shared list** when the spec home
-moved: the **launch directory**. `plan` is a base-repo daily-role
-verb; this one runs in its own temporary worktree, and `explore`
-moved the same way, so the worktree home is shared with *it*
-rather than with `plan`.
-
-**No source edits is still shared**, and an intermediate draft
-of this section wrongly said otherwise — it claimed this session
-"commits a spec file" while `plan` "commits nothing at all".
-Neither of them commits anything. That is the 09-11 framing
-leaking; see "This session is read-only toward the repo".
+The **launch directory** is not shared: `plan` is a base-repo
+daily-role verb, and this one runs in its own temporary worktree.
+Neither commits anything.
 
 Verbatim overlap is de-duplicated into `make render-skills`
 regions (the model guard above already is one). The launchers are

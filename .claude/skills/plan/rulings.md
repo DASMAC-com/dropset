@@ -27,19 +27,17 @@ the document's state sections.
 
 ## The numbered rulings
 
-1. **Tier names are advisor / executor / helper / background.**
-   Advisor: `architect` and `explore anthropic` on the Claude
-   subscription, `plan` on Bedrock, `explore` on Bedrock with
-   executor-tier sub-agents. Executor: task workers on Bedrock, and
-   the analyst (`analyze`), which runs the lever fold in its own
-   tab (`housekeeping`, once the subscription exception here, is
-   retired). Helper: `chore`
-   sessions, Sonnet-class, Bedrock by default, pinned with the 1M
-   suffix in the runtime config.
-   Model ids live only in the operator's runtime config; unset
-   refuses the launch. Role nouns (2026-10-26; the analyst
-   2026-10-30): the **scheduler** (`plan`), the **curator**
-   (`curate`) and the **analyst** (`analyze`).
+1. **Tier names are advisor / executor / helper / background.** Advisor:
+   `architect` on its title token's substrate (the Claude subscription for web
+   search or deep research, else Bedrock with executor-tier sub-agents), `plan`
+   on Bedrock. Executor: task workers on Bedrock, and the analyst (`analyze`),
+   which runs the lever fold in its own tab (`housekeeping`, once the
+   subscription exception here, is retired). Helper: `chore` sessions,
+   Sonnet-class, Bedrock by default, pinned with the 1M suffix in the runtime
+   config. Model ids live only in the operator's runtime config; unset refuses
+   the launch. Role nouns (2026-10-26; the analyst 2026-10-30): the
+   **scheduler** (`plan`), the **curator** (`curate`) and the **analyst**
+   (`analyze`).
 
 1. **Next means dispatchable right now.** A planning hold is a
    blocking edge the operator can see, never prose-only state.
@@ -159,8 +157,8 @@ the document's state sections.
    unticked until none is held. The carve-out: on that final
    answer the session moves the whole set to Todo in one batch —
    never on its own judgment — and its close gate asserts none is
-   still parked. The same machinery serves explore sessions and
-   audit findings. **The
+   still parked. The same machinery serves an architect's survey
+   and audit findings. **The
    curator's carve-out** (2026-10-26): it moves a ticked,
    uncommented pool member to Todo one at a time, the tick in its
    tab being the operator's move, and executes an edge, kill or
@@ -437,7 +435,7 @@ the document's state sections.
    in the runtime config. A `task` is a building session, also
    refused while a pool-lock wait is at or past
    `DS_FLEET_BUILD_WAIT_S`. A free session
-   (`plan`, `architect`, `explore`, a chore with no build in its
+   (`plan`, `architect`, a chore with no build in its
    body) is refused only on the total, memory, pressure or load —
    never swap. Builds share the pool's
    `DS_CARGO_LANES` lanes, each at most `CARGO_BUILD_JOBS`
@@ -453,15 +451,15 @@ the document's state sections.
    heartbeat, with the tier question asked first and the
    tool-usage lens.
 1. **Verbs**: `task`, `task anthropic`, `task resume`, `chore`,
-   `chore anthropic`, `explore`, `explore anthropic`, `plan` (the
-   scheduler), `plan cycle`, `curate` (the curator), `analyze` (the
-   analyst), `architect`
-   (bare number, idempotent), and `fleet` (`fleet down` the
-   wind-down); a substrate word always
-   precedes the number (`architect bedrock <n>`); `housekeeping` is
-   retired, its upkeep run by the `plan` pre-launch. Audit issues
-   dispatch as
-   `explore`.
+   `chore anthropic`, `plan` (the scheduler), `plan cycle`,
+   `curate` (the curator), `analyze` (the analyst), `architect`
+   (bare number, idempotent; the one read-only advisor verb, its
+   body setting the design, survey or audit shape), and `fleet`
+   (`fleet down` the wind-down); a substrate word always precedes
+   the number (`architect bedrock <n>`); `housekeeping` is
+   retired, its upkeep run by the `plan` pre-launch, and `explore`
+   is retired into `architect`. Audit issues dispatch as
+   `architect`.
 1. **A wind-down pauses the fleet**: nothing new starts, In Review
    finishes only while its path to merge is linear, and every
    session parks (`docs/conventions/fleet-winddown.md`).
