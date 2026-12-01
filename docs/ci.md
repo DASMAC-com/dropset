@@ -138,11 +138,11 @@ it uses none of them:
   the `anchor build` recipes and their feature flags: `program`,
   `program-no-teardown`, `program-parity`), so any Makefile edit misses it.
   No recipe pins the sBPF version; the toolchain default picks it, and
-  `SOLANA_VERSION` and `ANCHOR_VERSION` are literal components of every
-  `sbf-*` key. An exact hit skips
+  `SOLANA_VERSION`, `ANCHOR_VERSION` and `SBF_VERSION` are literal
+  components of every `sbf-*` key. An exact hit skips
   `cargo build-sbf` entirely.
 - **The Solana toolchain cache**, one entry — keyed on the pinned Solana,
-  anchor-cli and platform-tools versions.
+  anchor-cli, platform-tools and crates.io cargo-build-sbf versions.
 
 Cache entries are readable from the ref that saved them and from the default
 branch. `test.yml` runs on `push: main`, so the shared entry exists on the

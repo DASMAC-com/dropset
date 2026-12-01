@@ -17,7 +17,7 @@ env:
   # The stable crates.io anchor-cli, mirroring the Makefile's
   # ANCHOR_CLI_VERSION (check-anchor fails on a drift). How the program is
   # built: interface.md § SDK, CI discipline.
-  ANCHOR_VERSION: '1.2.1'
+  ANCHOR_VERSION: '1.2.2'
   # Incremental compilation output isn't sccache-cacheable; disable it on CI so
   # every rustc unit is a content-addressable sccache object instead.
   CARGO_INCREMENTAL: '0'
@@ -26,11 +26,16 @@ env:
   # Nothing checks the two agree: bump this with ANCHOR_VERSION, or every
   # build silently downloads the new release.
   PLATFORM_TOOLS_VERSION: 'v1.57'
+  # The crates.io SBF builder, at an exact pin. Keep it at or above the
+  # minimum the Makefile's check-sbf hard-codes, which it does not read from
+  # here.
+  SBF_VERSION: '4.6.0'
   # Route sccache at GitHub's own Actions cache (no S3/external service).
   SCCACHE_GHA_ENABLED: 'true'
-  # The Agave release mainnet runs. Keep it at or above the minimum the
-  # Makefile's check-solana hard-codes, which it does not read from here.
-  SOLANA_VERSION: 'v4.3.0'
+  # The Agave release that activates SIMD-0500 on mainnet. Keep it at or above
+  # the minimum the Makefile's check-solana hard-codes, which it does not read
+  # from here.
+  SOLANA_VERSION: 'v4.4.2'
 jobs:
   # Decide whether the changed files can affect the Rust test suite. On a
   # pull_request the filter below marks a PR `code`-relevant unless EVERY
@@ -157,6 +162,7 @@ jobs:
       with:
         anchor-version: '${{ env.ANCHOR_VERSION }}'
         platform-tools-version: '${{ env.PLATFORM_TOOLS_VERSION }}'
+        sbf-version: '${{ env.SBF_VERSION }}'
         solana-version: '${{ env.SOLANA_VERSION }}'
     # sccache content-addresses each rustc compilation and stores the objects in
     # GitHub's Actions cache, plugging the hole rust-cache leaves: rust-cache
@@ -231,9 +237,10 @@ jobs:
       uses: 'actions/cache@v5'
       with:
         key: 'sbf-default-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ hashFiles(''programs/dropset/**'',
-              ''sdk/math-core/**'', ''Cargo.lock'', ''Cargo.toml'',
-              ''Anchor.toml'', ''Makefile'') }}'
+              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
+              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
+              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
+              }}'
         path: 'target/deploy/dropset.so'
     # target/deploy/ is git-ignored, so materialize the program keypair from
     # its canonical home (keys/AAAA.json) before the build and tests run.
@@ -330,6 +337,7 @@ jobs:
       with:
         anchor-version: '${{ env.ANCHOR_VERSION }}'
         platform-tools-version: '${{ env.PLATFORM_TOOLS_VERSION }}'
+        sbf-version: '${{ env.SBF_VERSION }}'
         solana-version: '${{ env.SOLANA_VERSION }}'
     # sccache content-addresses each rustc compilation into GitHub's Actions
     # cache, restoring the workspace crates and test binaries that rust-cache
@@ -371,9 +379,10 @@ jobs:
       uses: 'actions/cache@v5'
       with:
         key: 'sbf-no-teardown-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ hashFiles(''programs/dropset/**'',
-              ''sdk/math-core/**'', ''Cargo.lock'', ''Cargo.toml'',
-              ''Anchor.toml'', ''Makefile'') }}'
+              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
+              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
+              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
+              }}'
         path: 'target/deploy/dropset.so'
     # target/deploy/ is git-ignored, so materialize the program keypair from
     # its canonical home (keys/AAAA.json) before the build and tests run.
@@ -457,6 +466,7 @@ jobs:
       with:
         anchor-version: '${{ env.ANCHOR_VERSION }}'
         platform-tools-version: '${{ env.PLATFORM_TOOLS_VERSION }}'
+        sbf-version: '${{ env.SBF_VERSION }}'
         solana-version: '${{ env.SOLANA_VERSION }}'
     - if: |
         needs.changes.outputs.code == 'true'
@@ -486,9 +496,10 @@ jobs:
       uses: 'actions/cache@v5'
       with:
         key: 'sbf-parity-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
-              env.ANCHOR_VERSION }}-${{ hashFiles(''programs/dropset/**'',
-              ''sdk/math-core/**'', ''Cargo.lock'', ''Cargo.toml'',
-              ''Anchor.toml'', ''Makefile'') }}'
+              env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
+              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
+              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
+              }}'
         path: |
           target/deploy/dropset.so
           target/deploy/dropset_ref.so

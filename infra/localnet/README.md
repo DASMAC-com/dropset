@@ -15,7 +15,7 @@ The container services reach the host validator over
 
 ## The validator: Alpenglow and 200ms slots
 
-`dropset-tui` starts the validator (Agave 4.3 or later, per
+`dropset-tui` starts the validator (Agave 4.4 or later, per
 `make check-solana`) on **Alpenglow** consensus with **200ms slots**,
 matching mainnet. Set `DROPSET_LOCALNET_ALPENGLOW=0` to start it on
 Tower consensus instead, where slots run nearer 250ms.

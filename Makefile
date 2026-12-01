@@ -56,11 +56,12 @@ clean:
 # the program is built. The Tests workflow's ANCHOR_VERSION mirrors it, and a
 # drift fails check-anchor there. Bump that workflow's PLATFORM_TOOLS_VERSION
 # with it, to the new CLI's default platform-tools release.
-ANCHOR_CLI_VERSION := 1.2.1
+ANCHOR_CLI_VERSION := 1.2.2
 
-# Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, the Solana SBF
-# toolchain, and a solana-cli / solana-test-validator at Agave 4.3 or later —
-# the release mainnet runs, and the floor for the TUI's Alpenglow localnet.
+# Required toolchain: anchor-cli at ANCHOR_CLI_VERSION, cargo-build-sbf 4.6
+# or later (the crates.io build, not the Agave bundle's), and a solana-cli /
+# solana-test-validator at Agave 4.4 or later — the release that activates
+# SIMD-0500 on mainnet, and the floor for the TUI's Alpenglow localnet.
 # A minimum, not an exact match: the SDK's solana-client 3.1 talks to it over
 # JSON-RPC, which is the contract, so the crates need not track the binary
 # (see sdk/rs/Cargo.toml). One prerequisite per tool keeps each recipe body
@@ -73,21 +74,28 @@ check-anchor:
 	@anchor --version | grep -qxF "anchor-cli $(ANCHOR_CLI_VERSION)" \
 		|| { echo "anchor-cli $(ANCHOR_CLI_VERSION) required"; exit 1; }
 
+# Matches `cargo-build-sbf MAJOR.MINOR` at 4.6 or later. The PATH lookup is
+# the one anchor makes, so an Agave-bundled copy shadowing the crates.io one
+# fails here rather than building with the wrong builder.
+SBF_MIN_VERSION_RE := ^cargo-build-sbf\
+	(4\.([6-9]|[1-9][0-9])|[5-9]\.|[1-9][0-9]+\.)
+
 .PHONY: check-sbf
 check-sbf:
-	@command -v cargo-build-sbf >/dev/null \
-		|| { echo "cargo build-sbf not found (install Solana toolchain)"; \
+	@cargo-build-sbf --version | grep -qE "$(SBF_MIN_VERSION_RE)" \
+		|| { echo "cargo-build-sbf 4.6 or later, from crates.io, required"; \
+			echo "  (install line: docs/program-build.md § The toolchain)"; \
 			exit 1; }
 
-# Matches a ` MAJOR.MINOR` version prefix of 4.3 or later.
-SOLANA_MIN_VERSION_RE := ( 4\.([3-9]|[1-9][0-9])| [5-9]\.| [1-9][0-9]+\.)
+# Matches a ` MAJOR.MINOR` version prefix of 4.4 or later.
+SOLANA_MIN_VERSION_RE := ( 4\.([4-9]|[1-9][0-9])| [5-9]\.| [1-9][0-9]+\.)
 
 .PHONY: check-solana
 check-solana:
 	@solana --version | grep -qE "$(SOLANA_MIN_VERSION_RE)" \
-		|| { echo "solana-cli 4.3 or later required"; exit 1; }
+		|| { echo "solana-cli 4.4 or later required"; exit 1; }
 	@solana-test-validator --version | grep -qE "$(SOLANA_MIN_VERSION_RE)" \
-		|| { echo "solana-test-validator 4.3 or later required"; exit 1; }
+		|| { echo "solana-test-validator 4.4 or later required"; exit 1; }
 
 # Tooling for the non-on-chain subsystems, gated per-consumer (not folded
 # into check-toolchain, which stays the on-chain build path) so a target only
@@ -207,6 +215,12 @@ export DS_CHECKOUT := $(CURDIR)
 
 ANCHOR_OUT := --idl $(CURDIR)/target/idl --idl-ts $(CURDIR)/target/types
 
+# Every program build runs through this wrapper. Under sBPF v3 an oversized
+# stack frame is an `Error: Function … overflows …` line in the build log,
+# not a rustc diagnostic, and the build exits 0; the wrapper fails it on
+# that line (docs/program-build.md § Stack frames).
+SBF_BUILD := python3 $(CURDIR)/programs/dropset/release/sbf_build.py --
+
 # Build the default (asm) program .so. First deletes the parity oracle
 # `dropset_ref.so` (see `program-parity`): it was built from whatever
 # tree was checked out then, and a rebase since turns it into a false
@@ -215,7 +229,7 @@ ANCHOR_OUT := --idl $(CURDIR)/target/idl --idl-ts $(CURDIR)/target/types
 .PHONY: program
 program: check-toolchain program-keypair
 	rm -f target/deploy/dropset_ref.so
-	anchor keys sync && anchor build $(ANCHOR_OUT)
+	anchor keys sync && $(SBF_BUILD) anchor build $(ANCHOR_OUT)
 
 # Build the program .so WITHOUT either default feature (`admin-teardown` off,
 # Rust entrypoint rather than `asm-entrypoint`): the feature-off dispatcher
@@ -226,7 +240,7 @@ program: check-toolchain program-keypair
 # hit (see .github/workflows/test.yml).
 .PHONY: program-no-teardown
 program-no-teardown: check-toolchain program-keypair
-	anchor build $(ANCHOR_OUT) -- --no-default-features
+	$(SBF_BUILD) anchor build $(ANCHOR_OUT) -- --no-default-features
 
 # Build BOTH artifacts the Rust↔ASM parity tests need: the reference
 # (feature-off) build stashed as `dropset_ref.so`, then the default asm
@@ -235,10 +249,10 @@ program-no-teardown: check-toolchain program-keypair
 # restores the asm artifact every other test deploys.
 .PHONY: program-parity
 program-parity: check-toolchain program-keypair
-	anchor build $(ANCHOR_OUT) -- --no-default-features \
+	$(SBF_BUILD) anchor build $(ANCHOR_OUT) -- --no-default-features \
 		--features admin-teardown
 	cp target/deploy/dropset.so target/deploy/dropset_ref.so
-	anchor build $(ANCHOR_OUT)
+	$(SBF_BUILD) anchor build $(ANCHOR_OUT)
 
 # Build the mainnet program: the `mainnet` feature selects the mainnet
 # declare_id! (keys/dropset-mainnet.pubkey), everything else as `program`,
@@ -257,7 +271,7 @@ program-parity: check-toolchain program-keypair
 # hash, so an upgrade changes nothing in this target.
 .PHONY: program-mainnet
 program-mainnet: check-toolchain program-keypair
-	anchor build --no-idl -- --features mainnet
+	$(SBF_BUILD) anchor build --no-idl -- --features mainnet
 	mv target/deploy/dropset.so target/deploy/dropset_mainnet.so
 	python3 programs/dropset/release/record_artifact.py \
 		target/deploy/dropset_mainnet.so
@@ -431,7 +445,7 @@ sdk-test: check-pnpm
 TUI_BOTS := dropset-maker-bot dropset-taker-bot
 .PHONY: tui-prebuild
 tui-prebuild: check-toolchain program-keypair tui-prebuild-explorer
-	anchor keys sync && anchor build --no-idl
+	anchor keys sync && $(SBF_BUILD) anchor build --no-idl
 	cargo build $(TUI_BOTS:%=-p %)
 	$(if $(filter-out $(CURDIR)/target,$(CARGO_TARGET)), \
 		mkdir -p target/debug && \
