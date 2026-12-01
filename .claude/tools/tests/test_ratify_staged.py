@@ -1374,6 +1374,204 @@ class OperatorRunTests(unittest.TestCase):
             self._run(FakeLinear([]), ["gate", "--pool", "operator", "--ids", "ENG-1"])
 
 
+class RetokenTests(unittest.TestCase):
+    def _title(self, title, **change):
+        return rs.retoken_title(title, rs.parse_change(change))
+
+    def test_a_partial_change_keeps_every_part_it_does_not_name(self):
+        title = "[Explore/Anthropic] [Operator] Claude: Map the feeds"
+        self.assertEqual(
+            self._title(title, verb="architect"),
+            "[Architect/Anthropic] [Operator] Claude: Map the feeds",
+        )
+        self.assertEqual(
+            self._title(title, substrate="bedrock"),
+            "[Explore/Bedrock] [Operator] Claude: Map the feeds",
+        )
+        self.assertEqual(
+            self._title(title, claude=False),
+            "[Explore/Anthropic] [Operator] Map the feeds",
+        )
+        self.assertEqual(
+            self._title("Map [it] Claude: now", operator=True),
+            "[Operator] Map [it] Claude: now",
+        )
+
+    def test_a_token_less_title_is_task_on_bedrock(self):
+        # A substrate alone on the elided token spells out the task verb.
+        self.assertEqual(
+            self._title("Fix it", substrate="anthropic"), "[Task/Anthropic] Fix it"
+        )
+        # The elision stays elided when the change lands on task on Bedrock.
+        self.assertEqual(self._title("Fix it", verb="task"), "Fix it")
+        self.assertEqual(self._title("[Operator] Fix it", operator=False), "Fix it")
+
+    def test_a_change_must_name_a_known_part(self):
+        for bad, why in (
+            ({}, "names no part"),
+            ({"colour": "red"}, "unknown parts: colour"),
+            ({"verb": "operator"}, "is not one of"),
+            ({"substrate": "vertex"}, "is not one of"),
+            ({"claude": "off"}, "true or false"),
+        ):
+            with self.assertRaisesRegex(RatifyError, why):
+                rs.parse_change(bad)
+
+    def test_a_started_or_closed_member_refuses_the_whole_sweep(self):
+        members = [
+            _inbox(1, title="[Explore/Bedrock] A"),
+            _inbox(
+                2,
+                title="[Explore/Bedrock] B",
+                state_type="started",
+                state="In Progress",
+            ),
+            _inbox(
+                3, title="[Explore/Bedrock] C", state_type="started", state="In Review"
+            ),
+            _inbox(
+                4, title="[Explore/Bedrock] D", state_type="completed", state="Done"
+            ),
+        ]
+        change = rs.parse_change({"verb": "architect"})
+        with self.assertRaisesRegex(
+            RatifyError,
+            "nothing written — ENG-2 is In Progress; ENG-3 is In Review; ENG-4 is Done",
+        ):
+            rs.plan_retoken(members, change)
+        updates, already = rs.plan_retoken(members[:1], change)
+        self.assertEqual(updates, {"ENG-1": {"title": "[Architect/Bedrock] A"}})
+        self.assertEqual(already, [])
+
+    def test_a_result_the_launcher_would_refuse_is_refused(self):
+        # A bracket the launcher does not know, left leading once the launch
+        # token is gone: verb_check refuses it, so the retoken does too.
+        member = _inbox(1, title="[Operator] [Draft] Sketch")
+        with self.assertRaisesRegex(RatifyError, "not a launch token"):
+            rs.plan_retoken([member], rs.parse_change({"operator": False}))
+        # Turning the Operator mark on is the mark working, not a refusal.
+        updates, _ = rs.plan_retoken(
+            [_inbox(2, title="Sign it")], rs.parse_change({"operator": True})
+        )
+        self.assertEqual(updates, {"ENG-2": {"title": "[Operator] Sign it"}})
+
+    def test_a_member_already_at_the_result_is_skipped(self):
+        members = [
+            _inbox(1, title="[Architect/Bedrock] A"),
+            _inbox(2, title="[Explore/Bedrock] B"),
+        ]
+        updates, already = rs.plan_retoken(
+            members, rs.parse_change({"verb": "architect"})
+        )
+        self.assertEqual(already, ["ENG-1"])
+        self.assertEqual(list(updates), ["ENG-2"])
+
+    def test_the_proposal_is_one_checkbox_listing_each_member(self):
+        members = {
+            "ENG-1": _inbox(1, title="[Explore/Bedrock] A"),
+            "ENG-2": _inbox(2, title="[Architect/Bedrock] B"),
+        }
+        proposal = {
+            "retoken": {"ids": ["ENG-1", "eng-2"], "verb": "architect"},
+            "reason": "the verb merge",
+        }
+        (option,) = rs.parse_proposals([proposal], members)
+        self.assertEqual(option["label"], "Retoken ENG-1 +1")
+        self.assertEqual(
+            option["description"],
+            "ENG-1 [Explore/Bedrock] → [Architect/Bedrock]; ENG-2 already there"
+            " — the verb merge",
+        )
+        with self.assertRaisesRegex(RatifyError, "retokens an issue twice: ENG-1"):
+            rs.parse_proposals(
+                [
+                    proposal,
+                    {
+                        "retoken": {"ids": ["ENG-2", "ENG-1"], "claude": True},
+                        "reason": "x",
+                    },
+                ],
+                members,
+            )
+        with self.assertRaisesRegex(RatifyError, "titles read"):
+            rs.parse_proposals([proposal])
+
+
+class RetokenRunTests(_RunBase):
+    def test_retoken_writes_only_the_titles_and_reports_the_rerun_skip(self):
+        fake = FakeLinear(
+            [
+                _inbox(1, title="[Explore/Bedrock] A"),
+                _inbox(2, title="[Architect/Bedrock] B"),
+            ]
+        )
+        code, out = self._run(
+            fake, ["retoken", "--ids", "ENG-1", "ENG-2", "--verb", "architect"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("ALREADY ENG-2", out)
+        self.assertEqual(fake.writes, [("uuid-1", {"title": "[Architect/Bedrock] A"})])
+
+    def test_retoken_writes_nothing_when_any_member_is_refused(self):
+        fake = FakeLinear(
+            [
+                _inbox(1, title="[Explore/Bedrock] A"),
+                _inbox(
+                    2,
+                    title="[Explore/Bedrock] B",
+                    state_type="started",
+                    state="In Progress",
+                ),
+            ]
+        )
+        with self.assertRaisesRegex(RatifyError, "ENG-2 is In Progress"):
+            self._run(fake, ["retoken", "--ids", "ENG-1,ENG-2", "--claude", "on"])
+        self.assertEqual(fake.writes, [])
+
+    def test_the_ask_renders_a_retoken_from_the_members_titles(self):
+        fake = FakeLinear([_inbox(1), _inbox(7, title="[Explore/Anthropic] Map")])
+        proposals = json.dumps(
+            [{"retoken": {"ids": ["ENG-7"], "verb": "architect"}, "reason": "merge"}]
+        )
+        _, out = self._run(
+            fake, ["ask", "--pool", "inbox", "--ids", "ENG-1", "--proposals", proposals]
+        )
+        questions = json.loads(out)["calls"][0]["questions"]
+        self.assertEqual(questions[1]["options"][0]["label"], "Retoken ENG-7")
+        self.assertIn("[Explore/Anthropic] → [Architect/Anthropic]", out)
+
+    def test_the_inbox_chore_round_retokens_and_moves_to_todo(self):
+        item = _inbox(4, title="[Operator] Rotate the key")
+        item["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
+        open_thread = {
+            "id": "c",
+            "parentId": None,
+            "resolvedAt": None,
+            "body": "attended chore",
+        }
+        held = FakeLinear([item], comments={"ENG-4": [open_thread]})
+        with self.assertRaisesRegex(RatifyError, "still holds an open thread"):
+            self._run(held, ["approve", "--chore", "ENG-4"])
+        self.assertEqual(held.writes, [])
+        resolved = {**open_thread, "resolvedAt": "2026-12-01T00:00:00Z"}
+        fake = FakeLinear([item], comments={"ENG-4": [resolved]})
+        code, _ = self._run(fake, ["approve", "--chore", "ENG-4"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            fake.writes,
+            [
+                (
+                    "uuid-4",
+                    {
+                        "title": "[Chore/Bedrock] Rotate the key",
+                        "projectMilestoneId": None,
+                        "stateId": "s-Todo",
+                    },
+                )
+            ],
+        )
+
+
 class FakeThreads:
     """Answers the ``resolve`` queries: comment reads, replies, resolves."""
 

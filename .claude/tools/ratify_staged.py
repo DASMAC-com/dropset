@@ -63,18 +63,33 @@ drives through the same machinery:
   title otherwise) and ``--proposals`` (a JSON list of edges
   ``{"edge": {"blocker": …, "blocked": …}, "reason": …}``, and the analyst's
   hand-off kills ``{"kill": …, "reason": …}``, merges
-  ``{"merge": [… two or more], "reason": …}`` and priority changes
-  ``{"priority": {"id": …, "to": …}, "reason": …}``, rendered as a further
+  ``{"merge": [… two or more], "reason": …}``, priority changes
+  ``{"priority": {"id": …, "to": …}, "reason": …}`` and retokens
+  ``{"retoken": {"ids": [...], <change>}, "reason": …}``, rendered as a further
   multi-select question whose ticks the session executes — an edge or a
-  priority through ``board_batch.py``, a kill as a cancel, a merge through
-  ``merge-tasks``). Both work on either pool.
+  priority through ``board_batch.py``, a retoken through ``retoken``, a kill
+  as a cancel, a merge through ``merge-tasks``). Both work on either pool.
 * ``approve --pool inbox`` takes **at most one** ``--ids`` — the
   one-at-a-time rule, enforced here rather than in prose — plus any number of
   ``--cancel`` rejects. The approved id moves to Todo; the rest is as above.
   ``--title`` retitles that one task in the same write, through
   ``board_batch.py``'s title guard: a title that changes the leading
-  ``[Verb/Substrate]`` / ``[Operator]`` / ``Claude:`` token run is refused,
-  and this tool has no ``--retoken``.
+  ``[Verb/Substrate]`` / ``[Operator]`` / ``Claude:`` token run is refused.
+  A token change is its own write, ``retoken``, never a retitle's.
+
+**The retoken.** A leading-token change is written only on the operator's
+tick of a ``retoken`` proposal; a sweep is one proposal naming every member.
+The change names any of ``verb`` and ``substrate`` (the launch token's
+halves) and the ``operator`` and ``claude`` marks (true / false); a part not
+named is kept, and the rest of the title is kept byte for byte. The ask reads
+each member's title and renders one checkbox listing each as number, old
+token, new token. ``retoken --ids … [--verb V] [--substrate S]
+[--operator on|off] [--claude on|off] [--dry-run]`` writes the ticked change,
+the token run and nothing else (the state stays: a Todo item stays in
+Todo), and checks every member first: one In Progress, In Review or closed,
+or whose result ``verb_check.py``'s title check would refuse, refuses the
+whole sweep. A member already at the result is reported ``ALREADY`` and
+skipped, so a partly failed sweep re-runs cleanly.
 * ``gate --pool inbox`` is refused: nothing is staged in that pool.
 
 **The operator walk.** ``--pool operator`` is the Todo ``[Operator]`` items
@@ -96,8 +111,10 @@ member: it is Todo work the scheduler dispatches.
 * ``approve --chore <id>`` retitles the operator item's ``[Operator]`` token to
   ``[Chore/Bedrock]`` and changes nothing else, leaving it in Todo for the
   scheduler to dispatch under the fleet gate. The operator's ``attended
-  chore`` comment is what licenses that one token change; there is still no
-  general ``--retoken``.
+  chore`` comment is what licenses that one token change. It also takes an
+  inbox ``[Operator]`` item — ticked, its one comment ``attended chore`` —
+  and moves it to Todo in the same write, refused while that thread is
+  still open (the curator replies and resolves it first).
 * ``review --pool operator`` reads the item's open threads like any pool;
   ``gate`` is refused for it.
 
@@ -166,6 +183,8 @@ Usage:
         --operator ENG-9 --notes notes.json --out ask.json
     python3 .claude/tools/ratify_staged.py approve --pool operator --ids ENG-9
     python3 .claude/tools/ratify_staged.py approve --chore ENG-9
+    python3 .claude/tools/ratify_staged.py retoken --ids ENG-1 ENG-2 \\
+        --verb architect
     python3 .claude/tools/ratify_staged.py resolve --pairs folds.json
 """
 
@@ -180,6 +199,8 @@ from pathlib import Path
 
 import board_batch
 import machine_load
+import verb_check
+from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
 
 MILESTONE = "Session pending"
 # The curator's under-review mark: stamped on a batch before its ask, cleared by
@@ -200,8 +221,8 @@ OPERATOR_TOKEN = "[operator]"
 # The state an approval moves a task to, per pool: a staged or inbox task is
 # approved into Todo, an operator item's tick is its Done.
 APPROVED_STATE = {"staged": "Todo", "inbox": "Todo", "operator": "Done"}
-# The one retoken this tool writes: an operator item the operator's `attended
-# chore` comment hands to the scheduler as a chore.
+# The chore retoken: an operator item the operator's `attended chore` comment
+# hands to the scheduler as a chore. Any other token change is `retoken`'s.
 CHORE_TOKEN = "[Chore/Bedrock]"
 
 # The fifth box: one operator item, its own question after the review ticks.
@@ -438,6 +459,110 @@ def chore_title(issue: dict) -> str:
     return swapped + title[end:]
 
 
+#: A retoken's change: the launch token's two halves and the two marks, any
+#: subset; a part not named is kept.
+CHANGE_PARTS = ("verb", "substrate", "operator", "claude")
+#: The verbs a retoken may write: the launch verbs, never ``Operator``, which
+#: is the ``operator`` mark, not a verb.
+RETOKEN_VERBS = tuple(v for v in TOKEN_VERBS if v != "operator")
+#: A member a session has started, or one already closed, keeps its launch
+#: line: a started session's substrate is already recorded.
+RETOKEN_REFUSED_TYPES = ("started", *RESOLVED_TYPES)
+SWITCHES = {"on": True, "off": False}
+
+
+def parse_change(raw: object) -> dict:
+    """A retoken change, validated: ``verb`` / ``substrate`` by name,
+    ``operator`` / ``claude`` as booleans, at least one part."""
+    if not isinstance(raw, dict) or not raw:
+        raise RatifyError(f"retoken change {raw!r} names no part to change")
+    stray = sorted(set(raw) - set(CHANGE_PARTS))
+    if stray:
+        raise RatifyError(f"retoken change names unknown parts: {', '.join(stray)}")
+    change: dict = {}
+    for part, allowed in (("verb", RETOKEN_VERBS), ("substrate", TOKEN_SUBSTRATES)):
+        if part in raw:
+            value = str(raw[part]).strip().lower()
+            if value not in allowed:
+                raise RatifyError(
+                    f"retoken {part} {raw[part]!r} is not one of {', '.join(allowed)}"
+                )
+            change[part] = value
+    for part in ("operator", "claude"):
+        if part in raw:
+            if not isinstance(raw[part], bool):
+                raise RatifyError(f"retoken {part} takes true or false (on / off)")
+            change[part] = raw[part]
+    return change
+
+
+def retoken_title(title: str, change: dict) -> str:
+    """``title`` with ``change`` applied to its leading token run and the rest
+    kept byte for byte. A token-less title is task on Bedrock, the one
+    elision, and stays token-less when the change leaves it there."""
+    match = board_batch._TITLE_TOKEN.match(title)
+    brackets = re.findall(r"\[[^\]]*\]", match.group(1))
+    rest = title[match.end() :].lstrip()
+    launch = next((b for b in brackets if "/" in b), None)
+    mark = next((b for b in brackets if b.lower() == OPERATOR_TOKEN), None)
+    others = [b for b in brackets if b not in (launch, mark)]
+    if "verb" in change or "substrate" in change:
+        verb, substrate = (
+            launch[1:-1].lower().split("/", 1) if launch else ("task", "bedrock")
+        )
+        verb = change.get("verb", verb)
+        substrate = change.get("substrate", substrate)
+        if launch is None and (verb, substrate) == ("task", "bedrock"):
+            pass
+        else:
+            launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
+    if change.get("operator", mark is not None):
+        mark = mark or "[Operator]"
+    else:
+        mark = None
+    claude = change.get("claude", bool(match.group(2)))
+    head = [t for t in (launch, mark) if t] + others + (["Claude:"] if claude else [])
+    return " ".join(head + [rest]) if head else rest
+
+
+def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], list[str]]:
+    """``(updates, already)`` for a ticked retoken: each member's new title,
+    and the members already at the result, skipped so a partly failed sweep
+    re-runs cleanly. Every member is checked before anything is written: one
+    a session has started or that is closed, or whose result the launcher's
+    own title check would refuse, refuses the whole sweep."""
+    updates: dict[str, dict] = {}
+    already: list[str] = []
+    problems: list[str] = []
+    for issue in issues:
+        ident = issue["identifier"]
+        state = issue.get("state") or {}
+        if state.get("type") in RETOKEN_REFUSED_TYPES:
+            problems.append(f"{ident} is {state.get('name') or state.get('type')}")
+            continue
+        title = str(issue.get("title") or "")
+        new = retoken_title(title, change)
+        if board_batch.title_token(new) == board_batch.title_token(title):
+            already.append(ident)
+            continue
+        found = verb_check.token(new)
+        # An [Operator] mark is the point of turning it on: the launcher
+        # refusing it an agent is the mark working, not a bad title.
+        if isinstance(found, str) and found != verb_check._NO_AGENT:
+            problems.append(f"{ident}: {found}")
+            continue
+        updates[ident] = {"title": new}
+    if problems:
+        raise RatifyError(
+            "refusing the retoken, nothing written — " + "; ".join(problems)
+        )
+    return updates, already
+
+
+def token_run(title: str) -> str:
+    return " ".join(board_batch.title_token(title)) or "(none)"
+
+
 def deferrals(comments: list[dict]) -> list[datetime.date]:
     """The dates of the curator's deferral replies, oldest first."""
     dates = []
@@ -519,7 +644,7 @@ def parse_notes(raw: object, ids: list[str]) -> dict[str, str]:
     return notes
 
 
-PROPOSAL_KINDS = ("edge", "kill", "merge", "priority")
+PROPOSAL_KINDS = ("edge", "kill", "merge", "priority", "retoken")
 ISSUE_ID = re.compile(r"ENG-(\d+)")
 
 
@@ -552,6 +677,41 @@ def _priority_target(proposal: dict) -> str | None:
     return _issue_id(change["id"])[0]
 
 
+def retoken_ids(proposal: object) -> list[str]:
+    """The members a retoken proposal names, in order; none for another kind."""
+    if not isinstance(proposal, dict) or "retoken" not in proposal:
+        return []
+    spec = proposal["retoken"]
+    if not isinstance(spec, dict) or not isinstance(spec.get("ids"), list):
+        raise RatifyError(f"retoken {spec!r} needs an object with a list of ids")
+    ids = list(dict.fromkeys(_issue_id(i)[0] for i in spec["ids"]))
+    if not ids:
+        raise RatifyError("a retoken names at least one member")
+    return ids
+
+
+def retoken_option(proposal: dict, members: dict[str, dict]) -> dict:
+    """A retoken as one checkbox: every member as its number, old token and
+    new token — a sweep is one proposal, one tick. Checked as the write
+    will check it, so the operator never ticks a change that is refused."""
+    ids = retoken_ids(proposal)
+    change = parse_change({k: v for k, v in proposal["retoken"].items() if k != "ids"})
+    issues = [members[i] for i in ids]
+    updates, already = plan_retoken(issues, change)
+    rows = [
+        f"{i['identifier']} {token_run(i['title'])} → "
+        f"{token_run(updates[i['identifier']]['title'])}"
+        for i in issues
+        if i["identifier"] in updates
+    ]
+    rows += [f"{ident} already there" for ident in already]
+    label = f"Retoken {ids[0]}" + (f" +{len(ids) - 1}" if len(ids) > 1 else "")
+    return {
+        "label": label,
+        "description": f"{'; '.join(rows)} — {str(proposal['reason']).strip()}",
+    }
+
+
 def priority_name(value: object) -> str:
     """A priority, by name or Linear's integer, as the ask shows it."""
     try:
@@ -561,8 +721,9 @@ def priority_name(value: object) -> str:
     return "No priority" if number == 0 else board_batch.PRIORITY_LABELS[number].title()
 
 
-def proposal_option(proposal: object) -> dict:
-    """One proposal as a checkbox: an edge, a priority change, or a kill or
+def proposal_option(proposal: object, members: dict[str, dict] | None = None) -> dict:
+    """One proposal as a checkbox: an edge, a priority change, a retoken
+    (``members`` holding each member issue, its title read), or a kill or
     merge from the analyst's hand-off, its reason (the evidence) as the
     description."""
     if not isinstance(proposal, dict) or not str(proposal.get("reason", "")).strip():
@@ -570,8 +731,12 @@ def proposal_option(proposal: object) -> dict:
     kinds = [k for k in PROPOSAL_KINDS if k in proposal]
     if len(kinds) > 1:
         raise RatifyError(f"proposal {proposal!r} mixes {' and '.join(kinds)}")
+    if kinds == ["retoken"]:
+        if members is None:
+            raise RatifyError("a retoken proposal needs its members' titles read")
+        return retoken_option(proposal, members)
     reason = str(proposal["reason"]).strip()
-    edge, kill, merge, _ = (proposal.get(k) for k in PROPOSAL_KINDS)
+    edge, kill, merge = (proposal.get(k) for k in ("edge", "kill", "merge"))
     target = _priority_target(proposal)
     if target is not None:
         if "to" not in proposal["priority"]:
@@ -596,18 +761,22 @@ def proposal_option(proposal: object) -> dict:
         }
     raise RatifyError(
         f"proposal {proposal!r} is neither an edge {{blocker, blocked}}, a "
-        "priority {id, to}, a kill (an id) nor a merge (two or more ids)"
+        "priority {id, to}, a retoken {ids, change}, a kill (an id) nor a "
+        "merge (two or more ids)"
     )
 
 
-def parse_proposals(raw: object) -> list[dict]:
+def parse_proposals(raw: object, members: dict[str, dict] | None = None) -> list[dict]:
+    """The proposals as checkboxes; ``members`` maps each retoken member's id
+    to its issue (see :func:`retoken_ids`)."""
     if raw is None:
         return []
     if not isinstance(raw, list):
         raise RatifyError(
-            "--proposals expects a list of edges, priorities, kills and merges"
+            "--proposals expects a list of edges, priorities, retokens, kills "
+            "and merges"
         )
-    options = [proposal_option(p) for p in raw]
+    options = [proposal_option(p, members) for p in raw]
     labels = [o["label"] for o in options]
     repeated = sorted({label for label in labels if labels.count(label) > 1})
     if repeated:
@@ -625,6 +794,10 @@ def parse_proposals(raw: object) -> list[dict]:
     if twice:
         # Two ticked targets for one issue: whichever ran last would win.
         raise RatifyError(f"--proposals re-ranks an issue twice: {', '.join(twice)}")
+    tokened = [i for p in raw for i in retoken_ids(p)]
+    twice = sorted({i for i in tokened if tokened.count(i) > 1})
+    if twice:
+        raise RatifyError(f"--proposals retokens an issue twice: {', '.join(twice)}")
     return options
 
 
@@ -1107,7 +1280,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "with no --ids, the operator-items-only ask",
     )
     ask.add_argument("--notes", help="JSON id -> note, inline or a file path")
-    ask.add_argument("--proposals", help="JSON list of edges / kills / merges")
+    ask.add_argument(
+        "--proposals",
+        help="JSON list of edges / priorities / retokens / kills / merges",
+    )
     ask.add_argument(
         "--out",
         help="write the JSON here; stdout then prints a summary and each "
@@ -1139,8 +1315,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     approve.add_argument(
         "--chore",
-        help=f"retoken this one operator item {CHORE_TOKEN}, leaving it in Todo "
-        "for the scheduler; on the operator's `attended chore` comment only",
+        help=f"retoken this one operator item {CHORE_TOKEN} for the scheduler, "
+        "a Todo item left in Todo, an inbox item moved there; on the "
+        "operator's `attended chore` comment only",
     )
     approve.add_argument("--dry-run", action="store_true")
     gate = sub.add_parser("gate", help="fail while any id is still staged")
@@ -1177,6 +1354,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "file path",
     )
     resolve.add_argument("--dry-run", action="store_true")
+    retoken = sub.add_parser(
+        "retoken", help="the ticked token change; every member checked first"
+    )
+    retoken.add_argument("--ids", nargs="+", required=True)
+    retoken.add_argument("--verb", choices=RETOKEN_VERBS)
+    retoken.add_argument("--substrate", choices=tuple(TOKEN_SUBSTRATES))
+    for mark_part in ("operator", "claude"):
+        retoken.add_argument(f"--{mark_part}", choices=tuple(SWITCHES))
+    retoken.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -1203,8 +1389,38 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
     return 0
 
 
+def run_retoken(args: argparse.Namespace, key: str, project: str) -> int:
+    """``retoken``: the ticked token change, one ``board_batch`` field batch,
+    the token run its only write."""
+    change = {
+        "verb": args.verb,
+        "substrate": args.substrate,
+        "operator": SWITCHES.get(args.operator),
+        "claude": SWITCHES.get(args.claude),
+    }
+    change = parse_change({k: v for k, v in change.items() if v is not None})
+    issues = resolve_all(key, project, parse_ids(args.ids))
+    updates, already = plan_retoken(issues, change)
+    for ident in already:
+        print(f"ALREADY {ident} | already at the result, skipped")
+    if not updates:
+        print("NOTHING to write — every member is already at the result")
+        return 0
+    by_number = {int(i["number"]): i for i in issues}
+    board_batch.apply_fields(
+        key, updates, by_number, dry_run=args.dry_run, retoken=True
+    )
+    return 0
+
+
 def run(argv: list[str]) -> int:
     args = _parse_args(argv)
+    if args.cmd == "retoken":
+        return run_retoken(
+            args,
+            board_batch.env_var("LINEAR_API_KEY"),
+            board_batch.env_var("LINEAR_PROJECT_ID"),
+        )
     if args.cmd == "resolve":
         pairs = parse_pairs(load_json_arg(args.pairs))
         resolve_threads(
@@ -1298,7 +1514,17 @@ def run(argv: list[str]) -> int:
         # Checked against the requested ids, so a note for an id that has
         # since left the pool is skipped with it rather than refusing the ask.
         notes = parse_notes(load_json_arg(args.notes), ids + operator_ids)
-        proposals = parse_proposals(load_json_arg(args.proposals))
+        raw = load_json_arg(args.proposals)
+        tokened = (
+            list(dict.fromkeys(i for p in raw for i in retoken_ids(p)))
+            if isinstance(raw, list)
+            else []
+        )
+        members = {
+            i["identifier"]: i
+            for i in (resolve_all(key, project, tokened) if tokened else [])
+        }
+        proposals = parse_proposals(raw, members)
         operator = None
         if operator_ids:
             (item,) = resolve_all(key, project, operator_ids)
@@ -1354,11 +1580,27 @@ def run(argv: list[str]) -> int:
             raise RatifyError("--chore hands over one operator item at a time")
         (item,) = resolve_all(key, project, chore_ids)
         ident = item["identifier"]
-        if not in_pool(item, "operator"):
-            raise RatifyError(f"{ident} is not {POOL_WHERE['operator']}")
+        update = {"title": chore_title(item)} if is_operator_item(item) else {}
+        if in_pool(item, "inbox") and update:
+            # The inbox round: the tick plus an `attended chore` comment makes
+            # it a chore and moves it to Todo in one write, once the curator
+            # has replied into and resolved that thread.
+            _, held = review_lines(key, [item], "inbox")
+            if held:
+                raise RatifyError(
+                    f"{ident} still holds an open thread — reply into and "
+                    "resolve the `attended chore` comment first"
+                )
+            update["state"] = "Todo"
+            if curator_marked(item):
+                update["milestone"] = None
+        elif not in_pool(item, "operator"):
+            raise RatifyError(
+                f"{ident} is not {POOL_WHERE['operator']}, nor an inbox [Operator] item"
+            )
         board_batch.apply_fields(
             key,
-            {ident: {"title": chore_title(item)}},
+            {ident: update},
             {int(item["number"]): item},
             dry_run=args.dry_run,
             retoken=True,

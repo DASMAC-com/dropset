@@ -195,8 +195,8 @@ TEXT_FIELDS = ("title",)
 # `[Operator]`) and then an optional `Claude:` prefix. A retitle rewrites the
 # subject the body outgrew; the token is the issue's launch line and its
 # meta-work signal, so a title write that changes it is refused unless
-# `--retoken` says that is the point. The curator never passes it: a token the
-# body contradicts is a comment to the operator, not a silent rewrite.
+# `--retoken` says that is the point. The curator never passes it: its token
+# changes go through `ratify_staged.py retoken`, on the operator's tick only.
 _TITLE_TOKEN = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(Claude:)?")
 
 
