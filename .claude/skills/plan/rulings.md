@@ -376,7 +376,7 @@ missing ruling or section, and on a live ruling no row reads.
    with the new number; a hand-over with no acknowledgement is not
    handed, and the sender files it itself before its close. A live
    session with the context to write a full body may still file its
-   own. When a PR
+   own; the curator does not send a hand-over back. When a PR
    merges, its session closes: the issue goes to the operator's Done
    and the worktree is closed; anything further is done in another
    task, never added late in the same worktree, whether by the

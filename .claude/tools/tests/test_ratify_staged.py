@@ -1497,7 +1497,78 @@ class RetokenTests(unittest.TestCase):
             rs.parse_proposals([proposal])
 
 
+class RetokenEdgeTests(unittest.TestCase):
+    def test_a_bad_bracket_beside_the_mark_is_still_refused(self):
+        # The launcher refuses every [Operator] title an agent, so the check
+        # must look past the mark at the other brackets.
+        for title, change in (
+            ("[Foo/Bar] X", {"operator": True}),
+            ("[Foo] X", {"operator": True}),
+            ("[Operator][Foo] X", {"claude": True}),
+        ):
+            with self.assertRaises(RatifyError, msg=title):
+                rs.plan_retoken([_inbox(1, title=title)], rs.parse_change(change))
+
+    def test_an_unknown_kept_half_is_refused_not_a_crash(self):
+        for title in ("[Foo/Bar] X", "[a/b/c] X"):
+            with self.assertRaisesRegex(RatifyError, "name both the verb"):
+                rs.plan_retoken(
+                    [_inbox(1, title=title)],
+                    rs.parse_change({"substrate": "anthropic"}),
+                )
+        # Naming both halves replaces the bad token outright.
+        updates, _ = rs.plan_retoken(
+            [_inbox(2, title="[Foo/Bar] X")],
+            rs.parse_change({"verb": "chore", "substrate": "bedrock"}),
+        )
+        self.assertEqual(updates, {"ENG-2": {"title": "[Chore/Bedrock] X"}})
+
+    def test_a_spacing_order_or_case_change_alone_is_already_there(self):
+        for title, change in (
+            ("[Operator][Explore/Anthropic] X", {"operator": True}),
+            ("  [Chore/Bedrock]Claude:X", {"claude": True}),
+            ("[chore/bedrock] X", {"verb": "chore"}),
+        ):
+            updates, already = rs.plan_retoken(
+                [_inbox(1, title=title)], rs.parse_change(change)
+            )
+            self.assertEqual((updates, already), ({}, ["ENG-1"]), title)
+
+    def test_every_operator_spelling_comes_off_with_the_mark(self):
+        updates, _ = rs.plan_retoken(
+            [_inbox(1, title="[Operator] [operator] Sign it")],
+            rs.parse_change({"operator": False}),
+        )
+        self.assertEqual(updates, {"ENG-1": {"title": "Sign it"}})
+
+    def test_a_proposal_with_nothing_to_write_is_refused(self):
+        members = {"ENG-1": _inbox(1, title="[Architect/Bedrock] A")}
+        proposal = {"retoken": {"ids": ["ENG-1"], "verb": "architect"}, "reason": "x"}
+        with self.assertRaisesRegex(RatifyError, "already at the result"):
+            rs.parse_proposals([proposal], members)
+
+
 class RetokenRunTests(_RunBase):
+    def test_the_inbox_chore_refuses_a_non_operator_item(self):
+        fake = FakeLinear([_inbox(3, title="Fix the feed")])
+        with self.assertRaisesRegex(RatifyError, "nor an inbox \\[Operator\\] item"):
+            self._run(fake, ["approve", "--chore", "ENG-3"])
+        self.assertEqual(fake.writes, [])
+
+    def test_an_unmarked_inbox_chore_clears_no_milestone(self):
+        fake = FakeLinear([_inbox(4, title="[Operator] Rotate the key")])
+        code, _ = self._run(fake, ["approve", "--chore", "ENG-4"])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            fake.writes,
+            [
+                (
+                    "uuid-4",
+                    {"title": "[Chore/Bedrock] Rotate the key", "stateId": "s-Todo"},
+                )
+            ],
+        )
+
     def test_retoken_writes_only_the_titles_and_reports_the_rerun_skip(self):
         fake = FakeLinear(
             [

@@ -722,10 +722,12 @@ labour, cut for load (2026-10-30):
   of play — its only document write — and ends in
   `state of play written`; and the ruling on a rebase whose two intents
   cannot both stand, messaged to the scheduler when it changes an
-  in-flight issue's scope.
+  in-flight issue's scope; and every task it is handed to file (see
+  "Who files what" below).
 - **The scheduler schedules** — the `plan` session warm-boots from that
   write and owns the live day: dispatch, kick-offs, the direction, the
-  wind-down, and the Planning document after the bootstrap. A question
+  wind-down, the Planning document after the bootstrap, and its three
+  filings. A question
   in the curator's tab never blocks a dispatch.
 - **Both hold priorities** — under the agreement rule below.
 - **The analyst runs the mechanical morning** beside the curator — it
@@ -792,7 +794,7 @@ returns. A retitle **never changes** the leading
 `[<Verb>/<Substrate>]` token, `[Operator]` or `Claude:`.
 `board_batch.py`'s title write refuses a title whose token run differs
 from the current one unless `--retoken` is passed. The curator's path,
-`ratify_staged.py approve --title`, has no `--retoken` at all. A token
+`ratify_staged.py approve --title`, has no `--retoken` flag. A token
 the body contradicts is a **retoken proposal** instead (below): the two
 writes stay separate.
 
@@ -813,19 +815,18 @@ skipped, so a partly failed sweep re-runs cleanly. A retoken leaves a Todo item
 in Todo, and the curator messages the scheduler each one in the same turn — a
 launch line has moved under it.
 
-**Who files what.** The curator files a task only when **handed** one,
-from three sources (ruling 38): a session's message handing over a
-leftover or follow-up because it is closing, has merged, or the item is
-outside its ratified body; a mid-flight change, from the worker or
-relayed by the scheduler; the operator's word in the curator's tab. Never
-on its own judgment; the bootstrap's audit issue and the architect brief
-are unchanged. A live session with the context to write a full body may
-still file its own, and the curator does not send a hand-over back. A
-hand-over with no acknowledgement is **not handed**: the sender files it
-itself before its close. The scheduler keeps exactly three filings —
-ruling 7's splits, the rulings task, and a chore or defect it meets while
-running the day; a mid-flight scope change goes to the curator. The
-filing steps are under "The curator's branch procedures".
+**Who files what.** The curator files a task only when **handed** one, from
+three sources (ruling 38): a session's message handing over a leftover or
+follow-up because it is closing, has merged, or the item is outside its ratified
+body; a mid-flight change, from the worker or relayed by the scheduler; the
+operator's word in the curator's tab. Never on its own judgment: beside the
+handed filings it files only the bootstrap's audit issue and the architect task.
+A live session with the context to write a full body may still file its own, and
+the curator does not send a hand-over back. A hand-over with no acknowledgement
+is **not handed**: the sender files it itself before its close. The scheduler
+keeps exactly three filings — ruling 7's splits, the rulings task, and a chore
+or defect it meets while running the day; a mid-flight scope change goes to the
+curator. The filing steps are under "The curator's branch procedures".
 
 **The curator marks its batch.** Before each ask the curator stamps
 the batch `Curator pending` in one write
@@ -840,8 +841,9 @@ never promotes it.
 The curator writes nothing else on its own: no priority outside the
 agreement rule below, no edge, kill or merge the operator did not tick
 (see "Blocking relations"), no other milestone beyond its own mark, no
-token change the operator did not tick, no task it was not handed, no
-other issue's state or body beyond the fold. It messages the scheduler
+token change the operator did not tick (bar `approve --chore` on an
+`attended chore` comment), no task it was not handed, no other issue's
+state or body beyond the fold. It messages the scheduler
 every Todo move, cancel, merge, retoken, priority and edge it writes,
 and hands it any kill or merge that reaches outside the pool.
 

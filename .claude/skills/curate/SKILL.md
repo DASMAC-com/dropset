@@ -470,8 +470,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
   `approve --pool operator --ids <id>`.
 
 - **`attended chore`**: reply and resolve, then
-  `approve --chore <id>`: `[Chore/Bedrock]`, body kept, left in
-  Todo for the scheduler to dispatch.
+  `approve --chore <id>`: a chore, left in Todo for the scheduler.
 
 - **`drop`**: the same one call as an inbox drop, with
   `--pool operator`.
@@ -543,7 +542,7 @@ document's header line says so.
 - a priority without the same-turn message to the scheduler;
 - an edge, kill or merge the operator did not tick;
 - a milestone, except its own `Curator pending` mark;
-- a token change the operator did not tick;
+- a token change the operator did not tick, bar `attended chore`;
 - any other issue's state or body beyond the fold, a ticked kill
   or merge, the ticked task's Todo move or cancel, and the fifth
   box's Done, cancel or deferral reply;

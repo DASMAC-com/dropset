@@ -496,31 +496,52 @@ def parse_change(raw: object) -> dict:
     return change
 
 
-def retoken_title(title: str, change: dict) -> str:
-    """``title`` with ``change`` applied to its leading token run and the rest
-    kept byte for byte. A token-less title is task on Bedrock, the one
-    elision, and stays token-less when the change leaves it there."""
+def _token_parts(title: str) -> tuple[str | None, str | None, list[str], bool, str]:
+    """``title``'s leading run as ``(launch, mark, others, claude, rest)``: the
+    first ``[X/Y]`` bracket, the first ``[Operator]`` spelling (every spelling
+    is the one mark), the other brackets in order, the ``Claude:`` prefix,
+    and the subject after the run."""
     match = board_batch._TITLE_TOKEN.match(title)
     brackets = re.findall(r"\[[^\]]*\]", match.group(1))
-    rest = title[match.end() :].lstrip()
     launch = next((b for b in brackets if "/" in b), None)
-    mark = next((b for b in brackets if b.lower() == OPERATOR_TOKEN), None)
-    others = [b for b in brackets if b not in (launch, mark)]
+    marks = [b for b in brackets if b.lower() == OPERATOR_TOKEN]
+    others = [b for b in brackets if b != launch and b not in marks]
+    rest = title[match.end() :].lstrip()
+    return launch, (marks[0] if marks else None), others, bool(match.group(2)), rest
+
+
+def _token_key(title: str) -> tuple:
+    """What a token run says, order, spacing and case aside: two titles with
+    one key launch alike, so a rebuild that only changes spacing is no change."""
+    launch, mark, others, claude, _ = _token_parts(title)
+    return (
+        launch.lower() if launch else None,
+        mark is not None,
+        tuple(o.lower() for o in others),
+        claude,
+    )
+
+
+def retoken_title(title: str, change: dict) -> str:
+    """``title`` with ``change`` applied to its leading token run and the
+    subject kept byte for byte; the run is rebuilt launch token, mark, any
+    other bracket, ``Claude:``. A token-less title is task on Bedrock, the
+    one elision, and stays token-less when the change leaves it there. A
+    kept half outside the token vocabulary is refused, never guessed."""
+    launch, mark, others, claude, rest = _token_parts(title)
     if "verb" in change or "substrate" in change:
-        verb, substrate = (
-            launch[1:-1].lower().split("/", 1) if launch else ("task", "bedrock")
-        )
-        verb = change.get("verb", verb)
-        substrate = change.get("substrate", substrate)
-        if launch is None and (verb, substrate) == ("task", "bedrock"):
-            pass
-        else:
+        halves = launch[1:-1].lower().split("/", 1) if launch else ["task", "bedrock"]
+        verb = change.get("verb", halves[0])
+        substrate = change.get("substrate", halves[1])
+        if verb not in RETOKEN_VERBS or substrate not in TOKEN_SUBSTRATES:
+            raise RatifyError(
+                f"the launch token {launch} is not one to keep half of — name "
+                "both the verb and the substrate"
+            )
+        if launch is not None or (verb, substrate) != ("task", "bedrock"):
             launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
-    if change.get("operator", mark is not None):
-        mark = mark or "[Operator]"
-    else:
-        mark = None
-    claude = change.get("claude", bool(match.group(2)))
+    mark = (mark or "[Operator]") if change.get("operator", mark is not None) else None
+    claude = change.get("claude", claude)
     head = [t for t in (launch, mark) if t] + others + (["Claude:"] if claude else [])
     return " ".join(head + [rest]) if head else rest
 
@@ -541,14 +562,19 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
             problems.append(f"{ident} is {state.get('name') or state.get('type')}")
             continue
         title = str(issue.get("title") or "")
-        new = retoken_title(title, change)
-        if board_batch.title_token(new) == board_batch.title_token(title):
+        try:
+            new = retoken_title(title, change)
+            # The launcher refuses any [Operator] title an agent, which is the
+            # mark working; so the check reads the result with the mark off,
+            # where any other bad bracket still shows.
+            found = verb_check.token(retoken_title(new, {"operator": False}))
+        except RatifyError as exc:
+            problems.append(f"{ident}: {exc}")
+            continue
+        if _token_key(new) == _token_key(title):
             already.append(ident)
             continue
-        found = verb_check.token(new)
-        # An [Operator] mark is the point of turning it on: the launcher
-        # refusing it an agent is the mark working, not a bad title.
-        if isinstance(found, str) and found != verb_check._NO_AGENT:
+        if isinstance(found, str):
             problems.append(f"{ident}: {found}")
             continue
         updates[ident] = {"title": new}
@@ -698,6 +724,11 @@ def retoken_option(proposal: dict, members: dict[str, dict]) -> dict:
     change = parse_change({k: v for k, v in proposal["retoken"].items() if k != "ids"})
     issues = [members[i] for i in ids]
     updates, already = plan_retoken(issues, change)
+    if not updates:
+        # A checkbox whose tick writes nothing is not a proposal.
+        raise RatifyError(
+            f"retoken of {', '.join(ids)}: every member is already at the result"
+        )
     rows = [
         f"{i['identifier']} {token_run(i['title'])} → "
         f"{token_run(updates[i['identifier']]['title'])}"
