@@ -16,10 +16,11 @@ use std::time::Duration;
 use secrecy::SecretString;
 
 pub use error::{SettingsError, LINE_PREFIX};
-#[allow(
-    unused_imports,
-    reason = "called by the manifest command once it exists"
-)]
+// Each `expect` below marks scaffolding the spec requires now: once its
+// consumer uses the item, the expectation goes unmet, the build fails, and
+// the attribute must be deleted. Items the tests already use expect only
+// outside a test build.
+#[expect(unused_imports, reason = "called by the manifest command")]
 pub use load::db_from_env;
 
 pub(crate) const ENABLE: &str = "DROPSET_NODE_ENABLE";
@@ -60,7 +61,7 @@ pub struct Modules(BTreeSet<Module>);
 impl Modules {
     /// Whether `module` is switched on: the one question the rest of the
     /// node asks of the set.
-    #[allow(dead_code, reason = "asked by the runtime once it starts modules")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "asked by the runtime"))]
     pub fn has(&self, module: Module) -> bool {
         self.0.contains(&module)
     }
@@ -74,7 +75,7 @@ pub enum DbAuth {
     Iam { region: String },
     /// A password, for local runs and tests only; `SecretString` prints as
     /// redacted.
-    #[allow(dead_code, reason = "read by the database client once it exists")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the database client"))]
     Password(SecretString),
 }
 
@@ -111,11 +112,11 @@ pub struct Settings {
     heartbeat: Duration,
     sample: Duration,
     db: Db,
-    #[allow(dead_code, reason = "filled by the secrets module")]
+    #[expect(dead_code, reason = "filled by the secrets build")]
     rpc: RpcMap,
-    #[allow(dead_code, reason = "filled by the secrets module")]
+    #[expect(dead_code, reason = "filled by the secrets build")]
     kraken: Option<KrakenCredentials>,
-    #[allow(dead_code, reason = "filled by the secrets module")]
+    #[expect(dead_code, reason = "filled by the secrets build")]
     coinbase: Option<CoinbaseCredentials>,
     /// The variables that were set rather than defaulted, for the start log.
     set: BTreeSet<&'static str>,

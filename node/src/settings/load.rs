@@ -314,7 +314,10 @@ where
 /// The loader a `dropset-node manifest …` command uses: it requires only
 /// the database variables, and still refuses an unknown `DROPSET_NODE_`
 /// name.
-#[allow(dead_code, reason = "called by the manifest command once it exists")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "called by the manifest command")
+)]
 pub fn db_from_env<I>(snapshot: I) -> Result<Db, Vec<SettingsError>>
 where
     I: IntoIterator<Item = (OsString, OsString)>,
