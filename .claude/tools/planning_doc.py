@@ -61,7 +61,11 @@ write is read back, and only the body's hash and the changed headings are
 printed; ``--verify`` later confirms the stored body still has that hash.
 ``--verify-file`` is the curator's read-back after its wholesale write: the
 stored body is compared to the file it wrote, and only the first differing
-line number is printed.
+line number is printed. Every read-back compares after normalizing
+whitespace: a difference only in trailing spaces, blank-line runs or a
+blank line between list items reports
+success and names the normalization, and exit 1 is kept for a content
+difference.
 
 And another session's handoff note, under the one heading it may write::
 
@@ -385,7 +389,8 @@ def _write_and_read_back(
     # writer landing after ours, or Linear's markdown re-parse, shows as a
     # mismatch. (One landing before ours is what the re-fetch above narrows.)
     _, after = fetch(api_key, doc_id)
-    if after != composed:
+    match = read_back_match(composed, after)
+    if match is None:
         print(
             f"planning-doc | {verb} {summary} — but the read-back differs from "
             f"line {_first_difference(composed, after)} (stored hash "
@@ -395,11 +400,57 @@ def _write_and_read_back(
         )
         return 1
     print(
-        f"planning-doc | {verb} {summary}; read-back identical, "
+        f"planning-doc | {verb} {summary}; read-back {match}, "
         f"hash {content_hash(after)}",
         file=sys.stderr,
     )
     return 0
+
+
+WHITESPACE_NORMALIZATION = (
+    "identical after normalizing whitespace "
+    "(trailing spaces, blank-line runs, blank lines between list items)"
+)
+
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+
+def normalize_whitespace(text: str) -> str:
+    """``text`` with trailing spaces stripped, blank-line runs collapsed to
+    one, and a blank line between two list lines dropped.
+
+    Linear's markdown re-parse (and an edit that leaves a stray blank line
+    between two bullets, the measured case) changes only whitespace; a
+    read-back compares under this form so a write that landed is not reported
+    as a mismatch. A blank line between two paragraphs is kept, so a
+    paragraph split or merge is still a content difference; leading
+    indentation is kept too, since it nests a list.
+    """
+    lines: list[str] = []
+    for line in (ln.rstrip() for ln in text.splitlines()):
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    while lines and not lines[-1]:
+        lines.pop()
+
+    def in_list(line: str) -> bool:
+        return bool(_LIST_ITEM.match(line)) or line.startswith(" ")
+
+    return "\n".join(
+        ln
+        for i, ln in enumerate(lines)
+        if ln or not (in_list(lines[i - 1]) and in_list(lines[i + 1]))
+    )
+
+
+def read_back_match(expected: str, actual: str) -> str | None:
+    """How ``actual`` matches ``expected``: ``"identical"``, the whitespace
+    normalization's name, or ``None`` on a content difference."""
+    if actual.rstrip("\n") == expected.rstrip("\n"):
+        return "identical"
+    if normalize_whitespace(actual) == normalize_whitespace(expected):
+        return WHITESPACE_NORMALIZATION
+    return None
 
 
 def _first_difference(expected: str, actual: str) -> int:
@@ -489,9 +540,11 @@ def run_patch(argv: list[str]) -> int:
         except OSError as exc:
             raise PlanningDocError(f"cannot read {args.verify_file}: {exc}") from exc
         title, stored = fetch(api_key, doc_id)
-        if stored.rstrip("\n") == wanted.rstrip("\n"):
+        match = read_back_match(wanted, stored)
+        if match is not None:
+            how = "equals" if match == "identical" else f"{match}, equals"
             print(
-                f"planning-doc | VERIFIED {title} | equals {args.verify_file}, "
+                f"planning-doc | VERIFIED {title} | {how} {args.verify_file}, "
                 f"hash {content_hash(stored)}",
                 file=sys.stderr,
             )

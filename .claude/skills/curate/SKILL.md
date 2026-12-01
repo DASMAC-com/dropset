@@ -90,8 +90,9 @@ call, then spill it:
 printenv LINEAR_PLANNING_DOC_ID
 ```
 
-Unset: say so and stop. Read the rulings file,
-`.claude/skills/plan/rulings.md`, then the document with
+Unset: say so and stop. Read your rulings slice,
+`python3 .claude/tools/rulings.py --verb curate` (never the whole
+file), then the document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, slicing
 it by `--section`. A `Bootstrap stamp` of **today** means the
 state of play is already written (a cycle, a relaunch mid-day):
@@ -168,20 +169,15 @@ Otherwise, the full bootstrap:
    unrecorded non-decision is the failure this exists to catch.
 
    An audit issue is a **Backlog** task, no milestone, naming one
-   registry **target** (subsystem, interface, or a random-target
-   pass for breadth), its **scope**, its **rationale** (which
-   criterion fired, with evidence) and its **sequencing** as prose.
-   It competes in the queue like any capacity spend — an audit that
-   cannot win that argument should not run this week. Title it
-   `[Architect/Bedrock]` (`[Architect/Anthropic]` when it needs
-   web search): it runs as `architect`, never `task` (operator
-   rule, 2026-09-11) — a temporary worktree, no PR
-   (`docs/conventions/local-integrations.md` → "Architect
-   sessions: temporary worktree, no PR"). The pulling
-   session runs one scoped `audit-scope`, fan-out included, and
-   sits In Progress until its findings are ratified, so an old In
-   Progress audit is live, not stalled. It reaches this pool like
-   any filing.
+   registry **target**, its **scope**, its **rationale** (which
+   criterion fired, with evidence) and its **sequencing** as prose,
+   competing in the queue like any capacity spend — one that cannot
+   win that argument should not run this week. Title it
+   `[Architect/Bedrock]` (`[Architect/Anthropic]` for web search):
+   it runs as `architect`, never `task` (operator rule,
+   2026-09-11), and an old In Progress audit is live, not stalled
+   (`docs/conventions/linear-automation.md` → "An audit is a board
+   issue, not a directive"). It reaches this pool like any filing.
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-automation.md` → "Overlap is a
@@ -320,15 +316,12 @@ python3 .claude/tools/ratify_staged.py ask --pool inbox \
 ranking takes effect only through which four ids you pass —
 carried tasks first, then the top of the ranking. The checkboxes
 come out in **ascending title order** whatever order you pass
-(the tool sorts, for this pool and the advisor sessions' staged sets
-alike), matching the operator's Linear view of the batch, which
-sorts by title, never by number. `--notes` maps each of those ids
-to its line of commentary (an id with no note falls back to its
-title; a note for an id not in `--ids` is refused). The build call
-itself prints each call's questions as one compact
-`CALL <n> questions: [...]` line: pass that array to
-`AskUserQuestion` unchanged, and **never read `ask.json` back**. The
-ask text is the operator's, verbatim:
+(`linear-automation.md` → "The curator owns review"). `--notes`
+maps each id to its commentary line (no note: its title; a note
+for an id outside `--ids` is refused). The call prints each
+question set as one `CALL <n> questions: [...]` line: pass that
+array to `AskUserQuestion` unchanged, and **never read `ask.json`
+back**. The ask text is the operator's, verbatim:
 
 > Have you looked at these? Check each one once you have. Leave a
 > comment on it and I will revise it; leave nothing and I will take
@@ -353,14 +346,12 @@ The commentary line, by case:
 - **A spec awaiting design**: "awaiting design in" the architect
   task's title.
 
-**Retitle on the tick.** When a task's title is shorthand or no
-longer matches its body (a fold grew it), its line ends
-`title → <proposed title>`. A held task that grew a part gets the
-same check when it returns. The proposal **never changes** the
-leading `[<Verb>/<Substrate>]` token, `[Operator]` or `Claude:`; the
-`approve --title` refuses one that does and has no override. If the
-body contradicts the token, raise it with the operator as a comment;
-don't retitle around it.
+**Retitle on the tick.** A title that is shorthand or no longer
+matches its body (a fold grew it, a held task returned with a
+part) ends its line `title → <proposed title>`. It **never
+changes** the leading `[<Verb>/<Substrate>]` token, `[Operator]` or
+`Claude:` (`approve --title` refuses one, no override); a body contradicting the
+token is raised as a comment, never retitled around.
 
 **Question 2**, only when there is something to propose, passed as
 `--proposals`: **edges**, one checkbox per proposal with its
@@ -441,32 +432,20 @@ follow. Then, per ticked task:
   thread as below, then approve in this same round, since the
   approval is the tick.
 
-- **A thread** (`HELD`), unless it is the case above or one of the
-  three below: fold by the fold protocol. The fold lands in the task's
-  **body**. Then **reply in the operator's thread**, naming what
-  changed and the part of the body where it landed, and resolve the
-  thread with your reply as the resolving comment. Every thread of
-  the batch goes in **one** call, a file of
-  `{"thread": <thread-id>, "reply": <text>}` pairs, never a reply
-  and a resolve per thread:
-
-  ```sh
-  python3 .claude/tools/ratify_staged.py resolve \
-    --pairs <scratchpad>/folds.json
-  ```
-
-  If the reply fails, leave the thread **open**: a resolved thread
-  with no answer reads as approved. The task carries to the next
-  batch.
+- **A thread** (`HELD`), unless it is the case above or one of the three below:
+  fold by the fold protocol. The fold lands in the task's **body**. Then **reply
+  in the operator's thread**, naming what changed and the part of the body where
+  it landed, and resolve the thread with your reply as the resolving comment.
+  Every thread of the batch goes in **one**
+  `ratify_staged.py resolve --pairs <file>` call, a file of
+  `{"thread": <thread-id>, "reply": <text>}` pairs, never a reply and a resolve
+  per thread. If the reply fails, leave the thread **open**: a resolved thread
+  with no answer reads as approved. The task carries to the next batch.
 
 - **A comment asking to drop it**: write the reason to a file, then
-  one call replies into the thread, resolves it and cancels — a
-  cancel holding an open thread is refused without the file:
-
-  ```sh
-  python3 .claude/tools/ratify_staged.py approve --pool inbox \
-    --cancel <id> --reply-file <scratchpad>/drop-<id>.md
-  ```
+  one call, `approve --pool inbox --cancel <id> --reply-file <file>`,
+  replies into the thread, resolves it and cancels — a cancel
+  holding an open thread is refused without the file.
 
 - **A comment asking to defer it**: it stays in the pool, the
   thread resolved and the deferral noted in the reply.
@@ -487,15 +466,10 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
   `approve --pool operator --ids <id>`.
 
 - **`attended chore`**: reply and resolve the thread as above, then
-  retoken it, the one token change the curator writes, licensed by
-  that comment:
-
-  ```sh
-  python3 .claude/tools/ratify_staged.py approve --chore <id>
-  ```
-
-  It becomes `[Chore/Bedrock]` with its body kept and stays in
-  Todo; the scheduler dispatches it when the fleet admits it.
+  retoken it with `approve --chore <id>` — the one token change the
+  curator writes, licensed by that comment. It becomes
+  `[Chore/Bedrock]`, body kept, in Todo for the scheduler to
+  dispatch when the fleet admits it.
 
 - **`drop`**: the same one call as an inbox drop, with
   `--pool operator`.
@@ -515,22 +489,13 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 - **An edge**: `edges --pairs` (above), `--dry-run` first.
 - **A priority**: `board_batch.py priorities --updates <file>`,
   `--dry-run` first, under the agreement rule.
-- **The kills**: cancel them all first, in one call that keeps the pool guard
-  (`approve --pool inbox --cancel <id> <id> …`). The guard refuses the **whole**
-  call, writing nothing, when any id is out of the pool, or holds an open thread
-  with no `--reply-file`: drop the ids it names and re-run. Then append every
-  killed issue's evidence in **one** `board_batch.py fields --updates <file>`
-  call, each entry `{"state": "Canceled", "reason": "<evidence>"}` (the state
-  re-write is a no-op; the reasons land after it, zero-echo), never an append
-  per issue. **That call has no pool guard and writes the cancel itself**, so
-  build its file only from the ids `approve` reported canceled. A kill the guard
-  refused is not executed: no reason, and the batch message hands it to the
-  scheduler.
-- **A merge**: only when every id is in the last pool listing — a
-  merge never closes a Todo or dispatched issue from this tab. Run
-  `merge-tasks` over its ids; the label names the survivor. A merge
-  reaching outside the pool is handed to the scheduler like a
-  refused kill.
+- **The kills and merges**: every kill cancelled in one guarded
+  `approve --cancel` call, then every reason in one `fields` call
+  built only from the ids it cancelled; a merge only when every id
+  is in the last pool listing, through `merge-tasks`. A refused kill
+  or an out-of-pool merge goes to the scheduler. The steps:
+  `docs/conventions/linear-automation.md` → "The curator's branch
+  procedures".
 
 **Then one message to the scheduler for the batch** (`ListAgents`,
 then `SendMessage`), sent in the turn the writes land: every Todo
@@ -593,69 +558,28 @@ any filer's.
 ## Rebase adjudication
 
 An executor rebasing onto main can meet two intents that cannot
-both stand — its issue's and a landed sibling's — where a mechanical
-merge would silently drop one. It messages this session the two
-intents and its proposed resolution. **Rule on it in the same
-turn**, the batch in flight notwithstanding:
-
-1. Read the state of play's `Collision clusters` section
-   (`planning_doc.py --section 'Collision clusters'`) and the two
-   issues' bodies.
-1. Rule: which intent stands, or the combined form both survive
-   as, with the reason in a line. Accepting the executor's proposal
-   is a ruling too.
-1. Reply to the executor with the ruling.
-1. **Message the scheduler** when the ruling changes an in-flight
-   issue's scope — what is built, not only how the conflict
-   resolves — since the live picture and any re-sequencing are its.
-   The message is the reconciliation point when a ruling and a
-   dispatch cross.
-
-The ruling is never a body write: the executor carries it in its
-own PR, and a scope change that needs a follow-up is filed by
-whoever owns it, messaged like any filing.
+both stand, and messages this session both with its proposed
+resolution. **Rule on it in the same turn**, the batch in flight
+notwithstanding: read the `Collision clusters` section and the two
+bodies, rule (accepting the proposal is a ruling), reply to the
+executor, and **message the scheduler** when the ruling changes an
+in-flight issue's scope. The ruling is never a body write. The
+steps: `docs/conventions/linear-automation.md` → "The curator's
+branch procedures".
 
 ## The architecture spin-off
 
 When a spec cannot be ratified because the design under it is
 open — the operator's comment says so, or the operator agrees in
 the tab when you raise it — it needs an architect, not another
-fold.
-
-1. **Draft the architect task's brief with the operator, in the
-   tab**: the question; what is known; the open items, each with
-   its `NEEDS-CONFIRM` / `NEEDS-FEEDBACK` marker, indexed at the
-   top and inline; the tasks it should produce; and its **proposed
-   priority** with its reason in a word (Urgent by default, since
-   an open design holds a spec back).
-
-1. **File it** with the `Architect/Bedrock` token, the priority the
-   draft settled, Backlog, no milestone, and message the scheduler
-   the id and priority in the same turn:
-
-   ```sh
-   python3 .claude/tools/linear_issue.py create --verb architect \
-     --substrate bedrock --priority <1-4> --state Backlog \
-     --title <title> --body-file <scratchpad>/brief.md
-   ```
-
-1. **Ask once** whether to launch it now; on yes:
-
-   ```sh
-   python3 .claude/tools/session_dispatch.py architect <n>
-   ```
-
-   The bare form: the launcher reads `[Architect/Bedrock]` off the
-   title it was just filed with.
-
-   The fleet bound lives in the dispatcher, so this launch is gated
-   like any other.
-
-1. **The displaced spec stays in the pool** with a thread naming the
-   design task, listed as "awaiting design" in later batches.
-
-The architect task itself sits in the pool like any spec (Urgent,
-so it leads the next ranking); a tick moves it to Todo.
+fold: draft the brief with the operator in the tab (open items
+marked `NEEDS-CONFIRM` / `NEEDS-FEEDBACK`, a proposed priority,
+Urgent by default), file it `[Architect/Bedrock]` in Backlog with
+no milestone, message the scheduler the id and priority in the
+same turn, ask once whether to launch it, and leave the displaced
+spec in the pool as "awaiting design". The steps and the call
+shapes: `docs/conventions/linear-automation.md` → "The curator's
+branch procedures".
 
 ## Lifecycle
 
