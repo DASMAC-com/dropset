@@ -36,10 +36,10 @@ joins the row of every verb it binds in the same PR;
 `rulings.py --check` (the tools suite) fails on a row naming a
 missing ruling or section.
 
-| Verb      | Rulings                                                                                                      | Sections                                         |
-| --------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| architect | 1, 2, 11, 12, 21, 22, 25, 26, 27, 30, 31, 33, 35, 38                                                         | Rulings index (beyond the numbered set), Standing decisions |
-| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38                                                                         | Rulings index (beyond the numbered set)          |
+| Verb      | Rulings                                                                                                   | Sections                                                                    |
+| --------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| architect | 1, 2, 11, 12, 21, 22, 25, 26, 27, 30, 31, 33, 35, 38                                                      | Rulings index (beyond the numbered set), Standing decisions                 |
+| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38                                                                      | Rulings index (beyond the numbered set)                                     |
 | plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings

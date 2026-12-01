@@ -104,9 +104,7 @@ def check(text: str) -> list[str]:
     items, heads = numbered(text), sections(text)
     problems = []
     for verb, (nums, names) in verb_table(text).items():
-        problems += [
-            f"{verb}: no ruling {n}" for n in nums if not 1 <= n <= len(items)
-        ]
+        problems += [f"{verb}: no ruling {n}" for n in nums if not 1 <= n <= len(items)]
         problems += [f"{verb}: no section '{s}'" for s in names if s not in heads]
     return problems
 

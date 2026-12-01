@@ -122,14 +122,12 @@ flag precedes a dispatched verb.
 
 ## Bootstrap: minimal, deliberately
 
-Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by
-section, plus the architect slice of the committed rulings and
-standing decisions, `python3 .claude/tools/rulings.py --verb
-architect` — never the whole file; a ruling in question is
-`--ruling <n>`. This is the non-negotiable
-read — strategy direction, settled decisions, the vocabulary the
-operator uses. Arguing architecture without it re-derives
-settled ground.
+Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by section, plus the
+architect slice of the committed rulings and standing decisions,
+`python3 .claude/tools/rulings.py --verb architect` — never the whole file; a
+ruling in question is `--ruling <n>`. This is the non-negotiable read — strategy
+direction, settled decisions, the vocabulary the operator uses. Arguing
+architecture without it re-derives settled ground.
 
 ```sh
 python3 .claude/tools/planning_doc.py --sections \

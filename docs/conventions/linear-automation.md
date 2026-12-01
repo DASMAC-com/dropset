@@ -824,18 +824,18 @@ rewriting the document as the curator stops.
 The `curate` skill keeps the rule for each of these and points here for the
 steps, since a curator reads them only when the branch fires.
 
-**Executing a ticked kill.** Cancel every ticked kill first, in one call
-that keeps the pool guard (`ratify_staged.py approve --pool inbox --cancel
-<id> <id> …`). The guard refuses the **whole** call, writing nothing, when
-any id is out of the pool, or holds an open thread with no `--reply-file`:
-drop the ids it names and re-run. Then append every killed issue's evidence
-in **one** `board_batch.py fields --updates <file>` call, each entry
-`{"state": "Canceled", "reason": "<evidence>"}` (the state re-write is a
-no-op; the reasons land after it, zero-echo), never an append per issue.
-**That call has no pool guard and writes the cancel itself**, so build its
-file only from the ids `approve` reported canceled. A kill the guard refused
-is not executed: no reason, and the batch message hands it to the
-scheduler.
+**Executing a ticked kill.** Cancel every ticked kill first, in one call that
+keeps the pool guard
+(`ratify_staged.py approve --pool inbox --cancel <id> <id> …`). The guard
+refuses the **whole** call, writing nothing, when any id is out of the pool, or
+holds an open thread with no `--reply-file`: drop the ids it names and re-run.
+Then append every killed issue's evidence in **one**
+`board_batch.py fields --updates <file>` call, each entry
+`{"state": "Canceled", "reason": "<evidence>"}` (the state re-write is a no-op;
+the reasons land after it, zero-echo), never an append per issue. **That call
+has no pool guard and writes the cancel itself**, so build its file only from
+the ids `approve` reported canceled. A kill the guard refused is not executed:
+no reason, and the batch message hands it to the scheduler.
 
 **Executing a ticked merge.** Only when every id is in the last pool
 listing — a merge never closes a Todo or dispatched issue from the

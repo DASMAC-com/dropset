@@ -169,20 +169,14 @@ Otherwise, the full bootstrap:
    unrecorded non-decision is the failure this exists to catch.
 
    An audit issue is a **Backlog** task, no milestone, naming one
-   registry **target** (subsystem, interface, or a random-target
-   pass for breadth), its **scope**, its **rationale** (which
-   criterion fired, with evidence) and its **sequencing** as prose.
-   It competes in the queue like any capacity spend — an audit that
-   cannot win that argument should not run this week. Title it
-   `[Architect/Bedrock]` (`[Architect/Anthropic]` when it needs
-   web search): it runs as `architect`, never `task` (operator
-   rule, 2026-09-11) — a temporary worktree, no PR
-   (`docs/conventions/local-integrations.md` → "Architect
-   sessions: temporary worktree, no PR"). The pulling
-   session runs one scoped `audit-scope`, fan-out included, and
-   sits In Progress until its findings are ratified, so an old In
-   Progress audit is live, not stalled. It reaches this pool like
-   any filing.
+   registry **target**, its **scope**, its **rationale** (which
+   criterion fired, with evidence) and its **sequencing** as prose,
+   competing in the queue like any capacity spend. Title it
+   `[Architect/Bedrock]` (`[Architect/Anthropic]` for web search):
+   it runs as `architect`, never `task` (operator rule,
+   2026-09-11), and an old In Progress audit is live, not stalled
+   (`docs/conventions/linear-automation.md` → "An audit is a board
+   issue, not a directive"). It reaches this pool like any filing.
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-automation.md` → "Overlap is a
@@ -437,16 +431,15 @@ follow. Then, per ticked task:
   thread as below, then approve in this same round, since the
   approval is the tick.
 
-- **A thread** (`HELD`), unless it is the case above or one of the
-  three below: fold by the fold protocol. The fold lands in the task's
-  **body**. Then **reply in the operator's thread**, naming what
-  changed and the part of the body where it landed, and resolve the
-  thread with your reply as the resolving comment. Every thread of
-  the batch goes in **one** `ratify_staged.py resolve --pairs <file>`
-  call, a file of `{"thread": <thread-id>, "reply": <text>}` pairs,
-  never a reply and a resolve per thread. If the reply fails, leave the thread **open**: a resolved thread
-  with no answer reads as approved. The task carries to the next
-  batch.
+- **A thread** (`HELD`), unless it is the case above or one of the three below:
+  fold by the fold protocol. The fold lands in the task's **body**. Then **reply
+  in the operator's thread**, naming what changed and the part of the body where
+  it landed, and resolve the thread with your reply as the resolving comment.
+  Every thread of the batch goes in **one**
+  `ratify_staged.py resolve --pairs <file>` call, a file of
+  `{"thread": <thread-id>, "reply": <text>}` pairs, never a reply and a resolve
+  per thread. If the reply fails, leave the thread **open**: a resolved thread
+  with no answer reads as approved. The task carries to the next batch.
 
 - **A comment asking to drop it**: write the reason to a file, then
   one call, `approve --pool inbox --cancel <id> --reply-file <file>`,
