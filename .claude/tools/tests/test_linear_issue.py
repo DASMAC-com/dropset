@@ -116,6 +116,57 @@ class AppendBody(_Stubbed):
             li.append_body("k", "ENG-404", "text", dry_run=False)
 
 
+class SpecSection(_Stubbed):
+    BODY = "# Part 1\n\nthe brief\n"
+
+    def test_the_first_write_appends_one_marked_section(self):
+        body, action = li.replace_spec_section(self.BODY, "draft one\n")
+        self.assertEqual(action, "APPENDED")
+        self.assertEqual(
+            body,
+            "# Part 1\n\nthe brief\n\n# Design spec\n\ndraft one\n\n"
+            "End of design spec.\n",
+        )
+
+    def test_a_later_round_replaces_the_section_whole_and_keeps_the_rest(self):
+        first, _ = li.replace_spec_section(self.BODY, "draft one")
+        stored = first + "\n# After\n\nkept\n"
+        body, action = li.replace_spec_section(stored, "agreed spec")
+        self.assertEqual(action, "REPLACED")
+        self.assertNotIn("draft one", body)
+        self.assertEqual(body.count(li.SPEC_HEADING), 1)
+        self.assertTrue(body.startswith("# Part 1\n\nthe brief\n"))
+        self.assertIn("agreed spec\n\nEnd of design spec.\n\n# After\n\nkept\n", body)
+
+    def test_a_second_spec_heading_is_refused(self):
+        stored = self.BODY + "\n# Design spec\n\na\n\n# Design spec\n\nb\n"
+        with self.assertRaisesRegex(li.LinearIssueError, "2 '# Design spec'"):
+            li.replace_spec_section(stored, "c")
+
+    def test_a_heading_without_its_end_line_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "no 'End of design spec.'"):
+            li.replace_spec_section(self.BODY + "\n# Design spec\n\na\n", "b")
+
+    def test_spec_text_carrying_a_marker_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "remove them"):
+            li.replace_spec_section(self.BODY, "# Design spec\n\nx")
+
+    def test_the_write_never_echoes_the_body(self):
+        secret = "STORED BODY THAT MUST NOT BE ECHOED"
+        recorder = self.install([AppendBody.body(secret), AppendBody.ok()])
+        line = li.write_spec("k", "ENG-1", "the spec", dry_run=False)
+        self.assertNotIn(secret, line)
+        self.assertNotIn("the spec", line)
+        self.assertIn("SPEC APPENDED in ENG-1", line)
+        self.assertIn("End of design spec.", recorder.calls[-1][1]["description"])
+
+    def test_dry_run_writes_nothing(self):
+        recorder = self.install([AppendBody.body(self.BODY)])
+        line = li.write_spec("k", "ENG-1", "the spec", dry_run=True)
+        self.assertIn("WOULD SPEC APPENDED", line)
+        self.assertEqual(len(recorder.calls), 1)
+
+
 class Find(_Stubbed):
     @staticmethod
     def rows(nodes):

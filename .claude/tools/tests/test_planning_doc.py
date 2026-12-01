@@ -408,6 +408,23 @@ OPS = [
 ]
 
 
+class ReadBackMatch(unittest.TestCase):
+    def test_identical_bodies(self):
+        self.assertEqual(pd.read_back_match("a\n\nb", "a\n\nb\n"), "identical")
+
+    def test_blank_lines_and_trailing_spaces_normalize(self):
+        self.assertEqual(
+            pd.read_back_match("- a\n- b\n", "- a  \n\n\n- b\n\n"),
+            pd.WHITESPACE_NORMALIZATION,
+        )
+
+    def test_a_content_difference_is_none(self):
+        self.assertIsNone(pd.read_back_match("- a\n- b", "- a\n- c"))
+
+    def test_leading_indentation_is_content(self):
+        self.assertIsNone(pd.read_back_match("- a\n  - b", "- a\n- b"))
+
+
 class ChangedHeadings(unittest.TestCase):
     def test_only_the_touched_section_is_named(self):
         after = pd.linear_patch.apply_ops(DOC, OPS)
@@ -530,6 +547,19 @@ class PatchRun(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("read-back differs from line", err)
 
+    def test_a_whitespace_only_read_back_succeeds_and_names_it(self):
+        # Measured (2026-11-30): a curator write mismatched its read-back on
+        # a blank line left between two bullets, though the write landed.
+        composed = pd.linear_patch.apply_ops(DOC, OPS)
+        drifted = composed.replace("\n", "  \n\n", 1) + "\n\n"
+        code, _, err, _ = self._run(
+            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(drifted)],
+            "--ops",
+            "@OPS",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn(pd.WHITESPACE_NORMALIZATION, err)
+
     def test_dry_run_writes_nothing(self):
         code, _, err, calls = self._run([self.doc(DOC)], "--ops", "@OPS", "--dry-run")
         self.assertEqual(code, 0)
@@ -570,6 +600,13 @@ class PatchRun(unittest.TestCase):
         self.assertIn("VERIFIED", err)
         self.assertEqual(out, "")
         self.assertNotIn("read this first", err)
+
+    def test_verify_file_tolerates_whitespace_only_drift(self):
+        drifted = DOC.replace("\n\n", "\n\n\n").replace("\n", " \n", 2)
+        code, _, err, _ = self._verify_file(drifted, DOC)
+        self.assertEqual(code, 0)
+        self.assertIn("VERIFIED", err)
+        self.assertIn(pd.WHITESPACE_NORMALIZATION, err)
 
     def test_verify_file_names_the_first_differing_line(self):
         code, _, err, _ = self._verify_file(DOC.replace("seam", "SEAM"), DOC)

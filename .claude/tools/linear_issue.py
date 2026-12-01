@@ -47,6 +47,7 @@ Subcommands::
     linear_issue.py comments --out comments.md ENG-123   # count + size only
     linear_issue.py state  ENG-123 ENG-124   # state, type, milestone; no body
     linear_issue.py append --id ENG-123 --file notes.md
+    linear_issue.py spec   --id ENG-123 --file spec.md   # one section, replaced
     linear_issue.py tick   --id ENG-123 --box "Part 1 text" --box "Part 2 text"
     linear_issue.py tick   --id ENG-123 --box-file boxes.txt   # one per line
     linear_issue.py find   --query "reference price" --limit 5
@@ -218,6 +219,72 @@ def append_body(api_key: str, identifier: str, text: str, *, dry_run: bool) -> s
     return (
         f"APPENDED to {issue['identifier']} | {len(addition)} char(s) | "
         f"body now {len(body)} char(s)"
+    )
+
+
+#: The architect's one durable spec copy is the body section between these two
+#: lines. Measured: architects appended each whole draft to the body and then
+#: posted the agreed spec as a comment, leaving two or three stale copies
+#: (one body grew to 74k), every one paid again on each later read or echo.
+SPEC_HEADING = "# Design spec"
+SPEC_END = "End of design spec."
+
+
+def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
+    """``stored`` with its one spec section replaced by ``spec``, or appended.
+
+    Returns the new body and ``"REPLACED"`` or ``"APPENDED"``. Refuses rather
+    than guesses: a second spec heading, a heading with no end line after it,
+    or spec text carrying either marker line.
+    """
+    text = spec.strip("\n")
+    if not text.strip():
+        raise LinearIssueError("refusing to write an empty spec")
+    if any(ln.rstrip() in (SPEC_HEADING, SPEC_END) for ln in text.splitlines()):
+        raise LinearIssueError(
+            f"the spec file carries a '{SPEC_HEADING}' or '{SPEC_END}' line; "
+            "the tool writes both — remove them"
+        )
+    section = f"{SPEC_HEADING}\n\n{text}\n\n{SPEC_END}"
+    lines = stored.splitlines()
+    heads = [i for i, ln in enumerate(lines) if ln.rstrip() == SPEC_HEADING]
+    if len(heads) > 1:
+        raise LinearIssueError(
+            f"the body has {len(heads)} '{SPEC_HEADING}' headings; fold them "
+            "into one by hand first"
+        )
+    if not heads:
+        body = f"{stored.rstrip()}\n\n{section}\n" if stored.strip() else section + "\n"
+        return body, "APPENDED"
+    start = heads[0]
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].rstrip() == SPEC_END),
+        None,
+    )
+    if end is None:
+        raise LinearIssueError(
+            f"the body's '{SPEC_HEADING}' has no '{SPEC_END}' line after it"
+        )
+    body = "\n".join(lines[:start] + section.splitlines() + lines[end + 1 :])
+    return body.rstrip("\n") + "\n", "REPLACED"
+
+
+def write_spec(api_key: str, identifier: str, spec: str, *, dry_run: bool) -> str:
+    """Replace (or first write) the issue's spec section, zero echo."""
+    issue = fetch_issue_body(api_key, identifier)
+    stored = issue.get("description") or ""
+    body, action = replace_spec_section(stored, spec)
+    if dry_run:
+        return (
+            f"WOULD SPEC {action} in {issue['identifier']} | "
+            f"body {len(stored)} -> {len(body)} char(s)"
+        )
+    data = _post(api_key, _BODY_MUTATION, {"id": issue["id"], "description": body})
+    if not (data.get("issueUpdate") or {}).get("success"):
+        raise LinearIssueError(f"the body write for {identifier} reported failure")
+    return (
+        f"SPEC {action} in {issue['identifier']} | "
+        f"body {len(stored)} -> {len(body)} char(s)"
     )
 
 
@@ -966,6 +1033,13 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     source.add_argument("--file", help="read the addition from this file")
     source.add_argument("--text", help="the addition, inline")
 
+    spec_cmd = subs.add_parser(
+        "spec", help="replace the body's one design-spec section, zero echo"
+    )
+    _add_dry_run(spec_cmd, top_level=False)
+    spec_cmd.add_argument("--id", required=True, help="ENG-### identifier")
+    spec_cmd.add_argument("--file", required=True, help="the whole current spec")
+
     tick_cmd = subs.add_parser(
         "tick", help="tick checklist boxes and move the state, zero echo"
     )
@@ -1079,6 +1153,11 @@ def run(argv: list[str]) -> int:
     if args.command == "append":
         text = args.text if args.text is not None else _read_file(args.file)
         print(append_body(api_key, args.id, text, dry_run=args.dry_run))
+        return 0
+
+    if args.command == "spec":
+        spec = _read_file(args.file)
+        print(write_spec(api_key, args.id, spec, dry_run=args.dry_run))
         return 0
 
     if args.command == "tick":

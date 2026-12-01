@@ -123,8 +123,10 @@ flag precedes a dispatched verb.
 ## Bootstrap: minimal, deliberately
 
 Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by
-section, plus the committed standing decisions and rulings in
-`.claude/skills/plan/rulings.md`. This is the non-negotiable
+section, plus the architect slice of the committed rulings and
+standing decisions, `python3 .claude/tools/rulings.py --verb
+architect` — never the whole file; a ruling in question is
+`--ruling <n>`. This is the non-negotiable
 read — strategy direction, settled decisions, the vocabulary the
 operator uses. Arguing architecture without it re-derives
 settled ground.
@@ -329,7 +331,8 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
 **Stage 1, the spec:**
 
 1. **Write the design** — the spec file, or the governing
-   issue's body — **ending with the task list it will file**.
+   issue's spec section (below) — **ending with the task list it
+   will file**.
    Say where it is, in plain text, the moment it exists: in
    this tab **and** in a message to the live scheduler, if one is running.
    A task that adds or changes a model rate carries its verified list
@@ -355,6 +358,22 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    A whole read-back measured about 15k a round on a 1,000-line spec,
    two of five only to learn which version was on disk.
 
+**One durable copy, replaced in place.** The design's Linear copy
+— a spec file's, or the design itself when there is no file — is
+**one** `# Design spec` section of the governing issue's body,
+which each round replaces whole, zero echo:
+
+```sh
+python3 .claude/tools/linear_issue.py spec --id ENG-<n> --file <spec>
+```
+
+The first call appends the section; every later one replaces it, so
+at agreement it *is* the agreed spec and nothing else is posted —
+no comment, no second copy. **Never append a draft** to the body
+(`append` is for notes): appended drafts plus an agreed-spec comment
+left three copies on one issue and grew another body to 74k, each
+paid again on every later read or echo.
+
 **Stage 2, the tasks: run `ratify-staged`** — the filing ask with
 the proposed edges, the filing into `Session pending`, the
 checkbox review rounds, the one batch to Todo and the close gate.
@@ -362,9 +381,9 @@ A no to the filing ask returns to stage 1. (A survey's empty list
 skips this stage; see "Work shapes".)
 
 **A session that cannot reach the operator stops at In Review**,
-its tasks not yet filed or still parked, the design copied into the
-governing issue's body first so a spec file is never the only
-copy.
+its tasks not yet filed or still parked, the design written to the
+governing issue's spec section first (`linear_issue.py spec`) so a
+spec file is never the only copy.
 
 **One read-back per round is the budget.** Re-reading the file
 to check whether it changed is the failure mode: a spec is

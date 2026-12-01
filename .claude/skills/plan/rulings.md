@@ -7,9 +7,9 @@
 The operator's standing rulings, the fleet doctrine and the
 standing decisions a scheduler session obeys. They are
 **instruction, not state**, so they live here, committed and
-reviewed, rather than in the Planning document. The bootstrap
-reads this file **before** the document (`SKILL.md` step 1); the
-entry file states the method and is never a copy of this.
+reviewed, rather than in the Planning document. A bootstrap reads
+its slice of this file **before** the document (`SKILL.md` step 1);
+the entry file states the method and is never a copy of this.
 
 The numbering is stable — issues and messages cite "ruling 7" —
 so a retired ruling keeps its number with a strike note rather
@@ -24,6 +24,23 @@ a PR to this file; until it lands, the ruling sits under the
 document's `In-session notes` heading, and each close-out
 carries it forward there until it merges. Never park a ruling in
 the document's state sections.
+
+## Reading by verb
+
+No bootstrap reads this file whole. Each advisor verb reads its
+own slice, `python3 .claude/tools/rulings.py --verb <verb>`: the
+numbered rulings and the sections its row names. A ruling in
+question is read alone (`--ruling <n>`), and the whole file only
+when the question is the file itself. A new or amended ruling
+joins the row of every verb it binds in the same PR;
+`rulings.py --check` (the tools suite) fails on a row naming a
+missing ruling or section.
+
+| Verb      | Rulings                                                                                                      | Sections                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| architect | 1, 2, 11, 12, 21, 22, 25, 26, 27, 30, 31, 33, 35, 38                                                         | Rulings index (beyond the numbered set), Standing decisions |
+| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38                                                                         | Rulings index (beyond the numbered set)          |
+| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 

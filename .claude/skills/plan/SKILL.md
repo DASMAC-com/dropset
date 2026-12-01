@@ -147,13 +147,15 @@ holds, the parked counts, the audit heartbeat, the first cut of
 the collision clusters and the wholesale rewrite — is the
 **curator's** (`curate` → "Bootstrap: the state of play"; ruling
 2), so this session reads the result and keeps the live day. Read
-[`rulings.md`](rulings.md) first — the rules this session obeys.
-Then read the Planning document with
+the plan slice of [`rulings.md`](rulings.md) first —
+`python3 .claude/tools/rulings.py --verb plan`, the rules this
+session obeys, never the whole file. Then read the Planning
+document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`,
 which spills it and prints only the heading map, and slice it by
-`--section`. **The document and `rulings.md` are each read
-once**; a later check is a `--section` read, never the whole body
-in context a second time.
+`--section`. **The document and the slice are each read once**; a
+later check is a `--section` or `--ruling <n>` read, never the
+whole body in context a second time.
 
 **No `Bootstrap stamp` of today** means the curator's write has not
 landed. Run `ListAgents`: with a live `curate-<day>`, say
