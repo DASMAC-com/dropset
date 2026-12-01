@@ -1335,13 +1335,12 @@ Same principle as keeping real `op://` item names out of committed docs,
 applied to a different surface: there the risk is the repo, here it is
 the transcript.
 
-This is worth stating first because the failure is quiet and lands far
-away. The helper calls `op read`, and if it resolves nothing it prints
-one warning and launches anyway — so every Linear-filing skill then runs
-with an empty API key and the first symptom is an opaque MCP error
-mid-session, which is precisely the outcome this section exists to
-prevent. **That warning line is the intended signal**; if you see it at
-launch, fix the credential before working, and do not read a later MCP
+This is worth stating first because the failure used to be quiet and
+land far away: the helper calls `op read`, and a read that resolved
+nothing printed one warning and launched anyway, so the first symptom
+was an opaque MCP error mid-session. The launch now refuses instead
+(the secrets gate, below), so **a refusal naming a service is the
+signal**: fix the credential and re-run, and do not read a later MCP
 error as the primary fault.
 
 `LINEAR_API_KEY` and `GITHUB_MCP_PAT` are secrets, so unlike the ids
@@ -1529,10 +1528,62 @@ Four things about that shape are load-bearing:
   than one 1Password account, and a bare `op read` cannot disambiguate
   between them.
 
-- **An unresolved secret warns rather than failing the launch.** An
-  empty key otherwise surfaces much later as an opaque MCP error
-  mid-session, which is far worse to debug than one warning line at
-  startup.
+- **An unresolved secret warns in `_ds_secrets`; the launch refuses
+  it one step later.** The warning alone was not enough (below).
+
+**Every launch proves its secrets work, and refuses otherwise.**
+`_ds_claude` runs `_ds_secrets_gate` before `claude` starts, so no verb
+can start a keyless session. The gate runs
+`.claude/tools/secrets_probe.py`, which makes one cheap authenticated
+call per service — Linear's GraphQL `viewer { id }` with the key bare,
+GitHub's `GET /user` with the PAT as `Bearer` — and prints one line per
+service, `pass` or `FAIL — <reason>` (`LINEAR_API_KEY unset`,
+`rejected (HTTP 401)`, an HTTP status or `unreachable`). **No line
+carries a value**, and the probe runs in the launching shell, before
+the session exists, so nothing reaches its history. On any failure the
+gate prints those lines and
+`a session secret did not verify — refusing to launch` in the
+launching tab, and the remedy is to unlock 1Password and re-run the
+same command. `DS_SECRETS_VERIFY=0` skips the probe; the test suites
+set it, so no launch test reaches the network.
+
+The measured case, 2026-11-30: two task sessions and an architect,
+dispatched in one batch about two hours after the fleet launch, came
+up with `LINEAR_API_KEY` unset (a Linear 401) or never started; one
+dispatched 15 minutes later was fine. The cause is the dispatched tab's
+own read: `session_dispatch.py` types the verb into a fresh tab, so
+every dispatched launch runs `op read`, and two hours after the last
+approval the desktop-app authorization had long idled out (ten minutes),
+so each read raised an approval prompt with the operator away. An
+unanswered prompt fails the read, which returns nothing; `_ds_secrets`
+printed its warning into a tab nobody watched and launched anyway. The
+verb that never started was still waiting on its prompt. A race with
+another tab's `op signout` is not needed to explain it: past the idle
+window, every read prompts regardless.
+
+**A rejected value that is set is re-read once.** The empty-value guard
+keeps an exported key for the tab's life, so a tab that read a token
+before a rotation still holds the old one — the GitHub MCP rejection
+after the 2026-11-30 token rotation. When the probe rejects a value
+that is *set* and coordinates are configured, the gate clears it, runs
+`_ds_secrets` again (a fresh read, so the usual signout follows) and
+re-probes; on a pass it notes `re-read <service> from 1Password` and
+launches. An **empty** value is not re-read: its read already failed
+this launch, and a second prompt would only hang.
+
+**Rotating a session secret**, either one:
+
+1. Create the new token, and write it into the **same** 1Password item
+   the `DS_OP_*` reference names, replacing the old value in place. A
+   new item needs its reference updated in the runtime config, which
+   reaches only shells opened after the edit.
+1. Revoke the old token.
+1. Nothing else. Each MCP server's registration expands the variable
+   (`${GITHUB_MCP_PAT}`, `${LINEAR_API_KEY}`) when a session starts, so
+   the next launch from any tab picks up the new value: a fresh tab
+   reads it, and a tab still holding the old value has it rejected by
+   the gate and re-read. A session already running keeps the value it
+   started with; relaunch it.
 
 **The launcher signs the CLI out after its own reads.** The CLI's
 desktop-app authorization stays warm for ten idle minutes per terminal

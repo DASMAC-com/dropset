@@ -58,7 +58,14 @@ def run(command: str, **env: str) -> subprocess.CompletedProcess:
         ["zsh", "-fc", SCRIPT, "zsh", str(INIT), command],
         capture_output=True,
         text=True,
-        env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", **FLEET, **env},
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+            # No launch here reaches the network; `SecretsGateTest` turns the
+            # probe back on with a stub in its place.
+            "DS_SECRETS_VERIFY": "0",
+            **FLEET,
+            **env,
+        },
         check=False,
     )
 
@@ -301,6 +308,92 @@ class OpSignoutTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+#: `op` reads return `$OP_VALUE` (default `good`); the probe stub passes a
+#: service whose value starts with `good`, and logs each call to `$OP_LOG`.
+GATE_STUBS = """
+op() {
+  print -r -- "op $1 ${@[-1]}" >> "$OP_LOG"
+  [[ "$1" == read ]] && print -r -- "${OP_VALUE-good}"
+  return 0
+}
+python3() {
+  print -r -- probe >> "$OP_LOG"
+  local rc=0
+  [[ "$LINEAR_API_KEY" == good* ]] && print 'linear: pass' ||
+    { print 'linear: FAIL — LINEAR_API_KEY unset'; rc=1; }
+  [[ "$GITHUB_MCP_PAT" == good* ]] && print 'github: pass' ||
+    { print 'github: FAIL — rejected (HTTP 401)'; rc=1; }
+  return $rc
+}
+claude() { print -r -- claude >> "$OP_LOG"; }
+"""
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+class SecretsGateTest(unittest.TestCase):
+    def launch(
+        self, command: str, refs: bool = True, **env: str
+    ) -> tuple[subprocess.CompletedProcess, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "op.log"
+            log.touch()
+            got = run(
+                GATE_STUBS + command,
+                OP_LOG=str(log),
+                **{"DS_SECRETS_VERIFY": "1", **(OP_REFS if refs else {}), **env},
+            )
+            return got, log.read_text().splitlines()
+
+    def test_working_secrets_launch(self) -> None:
+        got, calls = self.launch("_ds_secrets; _ds_claude m")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(calls[-3:], ["probe", "op signout acct.example.com", "claude"])
+
+    def test_an_unresolved_secret_refuses_naming_the_service(self) -> None:
+        # The 2026-11-30 case: the read met an unanswered prompt, returned
+        # nothing, and the session used to start keyless.
+        got, calls = self.launch("_ds_secrets; _ds_claude m", OP_VALUE="")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("dropset: linear: FAIL — LINEAR_API_KEY unset", got.stderr)
+        self.assertIn("refusing to launch", got.stderr)
+        self.assertNotIn("claude", calls)
+        # An empty value is not re-read: a second prompt would only hang.
+        self.assertEqual(calls.count("probe"), 1)
+        self.assertEqual(calls[-1], "op signout acct.example.com")
+
+    def test_a_rejected_held_value_is_re_read_once_and_launches(self) -> None:
+        # The rotation case: the tab still holds the token it read before.
+        got, calls = self.launch(
+            "_ds_claude m", LINEAR_API_KEY="good", GITHUB_MCP_PAT="old-token"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "probe",
+                "op read op://vault/github/credential",
+                "probe",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+        self.assertIn("re-read github", got.stderr)
+        self.assertNotIn("old-token", got.stderr)
+
+    def test_a_rejected_value_with_no_coordinates_refuses(self) -> None:
+        got, calls = self.launch(
+            "_ds_claude m", refs=False, LINEAR_API_KEY="good", GITHUB_MCP_PAT="old"
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("dropset: github: FAIL — rejected (HTTP 401)", got.stderr)
+        self.assertEqual(calls, ["probe"])
+
+    def test_the_toggle_skips_the_probe(self) -> None:
+        got, calls = self.launch("_ds_claude m", DS_SECRETS_VERIFY="0")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(calls, ["claude"])
+
+
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class LaunchLineGrammarTest(unittest.TestCase):
     def test_architect_refuses_a_stray_word(self) -> None:
@@ -507,7 +600,11 @@ class ClassStampTest(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                env={"PATH": f"{bin_dir}:/usr/bin:/bin", **FLEET},
+                env={
+                    "PATH": f"{bin_dir}:/usr/bin:/bin",
+                    "DS_SECRETS_VERIFY": "0",
+                    **FLEET,
+                },
                 check=False,
             )
             self.assertEqual(got.returncode, 0, got.stderr)
