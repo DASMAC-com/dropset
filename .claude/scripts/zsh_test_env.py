@@ -43,7 +43,8 @@ def hermetic_env(
     operator's runtime config lives. `also_scrub` names a suite's own extra variables (the
     cargo pool's `CARGO_*`, say). `env` is applied last and wins over all of it,
     which is how a case sets a `DS_*` knob it means to test. `DS_ITERM_DISABLED`
-    is forced on so no case can reach a real iTerm tab (`iterm_api.DISABLED_ENV`).
+    is forced on so no case can reach a real iTerm tab (`iterm_api.DISABLED_ENV`),
+    and `DS_SECRETS_VERIFY=0` so no launch runs the network secrets probe.
     """
     drop = set(SCRUBBED_NAMES) | set(also_scrub)
     child = {
@@ -57,5 +58,8 @@ def hermetic_env(
     # The scratch dir holds no `.zshenv`, so pointing ZDOTDIR there skips it.
     child["ZDOTDIR"] = str(claude_home)
     child["DS_ITERM_DISABLED"] = "1"
+    # No launch may reach the network for the secrets probe; a case testing
+    # the gate itself sets it back through `env`.
+    child["DS_SECRETS_VERIFY"] = "0"
     child.update(env or {})
     return child

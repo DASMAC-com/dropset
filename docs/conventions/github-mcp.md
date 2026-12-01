@@ -383,7 +383,11 @@ header, read from `GITHUB_MCP_PAT` — never a committed file or
 **secret**, so it is not written into `~/.zshrc` either: a
 `_ds_secrets` helper resolves it from 1Password at session launch (see
 [local-integrations](local-integrations.md) → "Session secrets"), and
-the registration below only references the variable:
+the registration below only references the variable, expanded when a
+session starts. So a rotated token needs no config edit: replace the
+value in the same 1Password item, and every launch's secrets gate
+verifies it and re-reads a stale one (same section → "Rotating a
+session secret").
 
 ```sh
 claude mcp add --transport http --scope user github \

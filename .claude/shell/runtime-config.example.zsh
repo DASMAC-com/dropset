@@ -70,3 +70,4 @@ export CARGO_BUILD_JOBS=8
 # DS_BEDROCK_PROBE=1 task <n>      # pay for the Bedrock pre-flight
 # DS_PULL_DEBUG=1 cdds             # say why a fast-forward did not run
 # export DS_ITERM_DISABLED=1       # no iTerm tab driving (tests, headless)
+# export DS_SECRETS_VERIFY=0       # no launch secrets probe (tests, offline)

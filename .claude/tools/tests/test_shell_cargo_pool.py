@@ -87,6 +87,8 @@ class LaunchKeysTest(unittest.TestCase):
                 "CARGO_BUILD_JOBS": "8",
                 "DS_FLEET_TOTAL": "16",
                 "DS_FLEET_CPU_LOAD_MAX": "16",
+                # No launch here reaches the network secrets probe.
+                "DS_SECRETS_VERIFY": "0",
             },
             check=False,
         )

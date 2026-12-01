@@ -192,6 +192,16 @@
       ]
     },
     {
+      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "default": null,
+      "kind": "toggle",
+      "name": "DS_SECRETS_VERIFY",
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
       "anchor": "docs/conventions/local-integrations.md \u2192 iTerm2 tab-color integration",
       "default": "5",
       "kind": "knob",
