@@ -22,6 +22,7 @@ cargo install cargo-build-sbf --version "$SBF_VERSION" --locked --force
 # release through the unauthenticated GitHub REST API, which a shared runner's
 # rate limit fails ("Failed to parse Github response"). Building the probe
 # crate installs it through the build path's plain release download instead.
+: "${SBF_PROBE_MANIFEST:?set by the action's Install tools step}"
 CARGO_TARGET_DIR="${RUNNER_TEMP}/sbf-toolchain-probe" cargo-build-sbf \
 	--manifest-path "$SBF_PROBE_MANIFEST" \
 	--tools-version "$PLATFORM_TOOLS_VERSION" \
