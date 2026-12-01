@@ -1,12 +1,28 @@
 //! The node, sent the terminate signal (a host's stop) or the interrupt
 //! signal (Ctrl-C), prints the shutdown line and exits with success, without
-//! waiting for the next heartbeat.
+//! waiting for the next heartbeat. Given a bad environment, it prints every
+//! error and exits with status 2 before its start line.
 
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+/// The node with only `vars` in its environment, so nothing inherited
+/// from the shell running the tests can change what it reads.
+fn node(vars: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_dropset-node"));
+    command.env_clear().envs(vars.iter().copied());
+    command
+}
+
+/// The least environment the node starts with.
+const VALID: [(&str, &str); 3] = [
+    ("DROPSET_NODE_DB_HOST", "localhost"),
+    ("DROPSET_NODE_DB_NAME", "dropset"),
+    ("DROPSET_NODE_DB_PASSWORD", "local-only"),
+];
 
 /// Kills the node if an assertion fails first, so a failing run never
 /// leaves the process behind. Once the node has exited, the kill is a no-op.
@@ -20,7 +36,7 @@ impl Drop for Reap {
 }
 
 fn assert_signal_shuts_down(signal: &str) {
-    let child = Command::new(env!("CARGO_BIN_EXE_dropset-node"))
+    let child = node(&VALID)
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn dropset-node");
@@ -43,13 +59,20 @@ fn assert_signal_shuts_down(signal: &str) {
         .expect("run kill");
     assert!(status.success(), "kill {signal} failed: {status}");
 
-    line.clear();
-    stdout.read_line(&mut line).expect("read the shutdown line");
-    assert_eq!(
-        line.trim_end(),
-        "dropset-node shutting down",
-        "after {signal}"
-    );
+    // The setting lines follow the start line; the shutdown line comes
+    // after them, whenever the signal lands.
+    loop {
+        line.clear();
+        let read = stdout.read_line(&mut line).expect("read a line");
+        assert!(read > 0, "stdout closed before the shutdown line");
+        if line.trim_end() == "dropset-node shutting down" {
+            break;
+        }
+        assert!(
+            line.starts_with("dropset-node setting "),
+            "unexpected line after {signal}: {line:?}"
+        );
+    }
 
     let exit = node.0.wait().expect("wait for dropset-node");
     assert!(
@@ -72,4 +95,45 @@ fn terminate_prints_the_shutdown_line_and_exits_zero() {
 #[test]
 fn interrupt_prints_the_shutdown_line_and_exits_zero() {
     assert_signal_shuts_down("-INT");
+}
+
+#[test]
+fn a_bad_environment_prints_every_error_and_exits_two() {
+    let out = node(&[
+        ("DROPSET_NODE_QUEUE_MB", "big"),
+        ("DROPSET_NODE_DB_PASSWORD", "local-only"),
+    ])
+    .output()
+    .expect("run dropset-node");
+    assert_eq!(out.status.code(), Some(2), "exit status");
+    assert!(out.stdout.is_empty(), "no start line: {:?}", out.stdout);
+    assert_eq!(
+        String::from_utf8(out.stderr).expect("utf-8 stderr"),
+        "dropset-node: settings: DROPSET_NODE_DB_HOST is required and not set\n\
+         dropset-node: settings: DROPSET_NODE_DB_NAME is required and not set\n\
+         dropset-node: settings: DROPSET_NODE_QUEUE_MB: expected a whole number, got \"big\"\n"
+    );
+}
+
+#[test]
+fn the_heartbeat_follows_its_setting() {
+    let mut vars = VALID.to_vec();
+    vars.push(("DROPSET_NODE_HEARTBEAT_SECS", "1"));
+    let child = node(&vars)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn dropset-node");
+    let mut node = Reap(child);
+    let stdout = BufReader::new(node.0.stdout.take().expect("piped stdout"));
+    let started = Instant::now();
+    let beat = stdout
+        .lines()
+        .map(|line| line.expect("read a line"))
+        .find(|line| line.starts_with("dropset-node heartbeat"));
+    assert_eq!(beat.as_deref(), Some("dropset-node heartbeat 1"));
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "a 1 s heartbeat took {:?}",
+        started.elapsed()
+    );
 }
