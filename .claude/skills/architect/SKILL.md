@@ -282,11 +282,10 @@ skipped at bootstrap.
 ## The deliverable: Linear tasks, and optionally a spec file
 
 **Linear tasks are the durable output.** What is optional is the spec *file*,
-never the ratification. Reach for a file only when the thinking
-is too large to hold in the governing issue's body, or when a
-longer-term repo artifact is genuinely warranted; a short design
-can be written into that body instead. Either way it goes
-through the read-back loop below.
+never the ratification. Reach for a file only when the thinking is too large to
+hold in the governing issue's body, or when a longer-term repo artifact is
+genuinely warranted; a short design can be written into that body's spec section
+instead. Either way it goes through the read-back loop below.
 
 **The file is an iteration medium; Linear is the record.** Filing is not
 ratifying: on 2026-10-19 a session filed seven tasks and handed
@@ -471,8 +470,8 @@ tasks — but because *which* issue a design thread hangs off is
 the operator's call, and a self-created umbrella is the kind of
 board structure the monopoly above reserves. That is a
 legitimate pre-draft `AskUserQuestion`, and it is avoidable
-anyway: a design written into the governing issue's body needs
-no filename at all.
+anyway: a design written into the governing issue's spec section
+needs no filename at all.
 
 ### Lifecycle: nothing to close, nothing to clean
 

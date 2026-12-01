@@ -100,12 +100,21 @@ def _ruling(items: list[str], n: int) -> str:
 
 
 def check(text: str) -> list[str]:
-    """Every problem in the table: an out-of-range ruling or a missing section."""
+    """Every problem in the table: an out-of-range ruling, a missing section,
+    or a live ruling (one not struck through) no verb reads — a bootstrap
+    would never see it.
+    """
     items, heads = numbered(text), sections(text)
-    problems = []
+    problems, read = [], set()
     for verb, (nums, names) in verb_table(text).items():
+        read.update(nums)
         problems += [f"{verb}: no ruling {n}" for n in nums if not 1 <= n <= len(items)]
         problems += [f"{verb}: no section '{s}'" for s in names if s not in heads]
+    problems += [
+        f"ruling {n} is in no verb's row"
+        for n, item in enumerate(items, 1)
+        if n not in read and not re.match(r"\d+\.\s+~~", item)
+    ]
     return problems
 
 

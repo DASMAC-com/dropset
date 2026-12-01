@@ -230,6 +230,14 @@ SPEC_HEADING = "# Design spec"
 SPEC_END = "End of design spec."
 
 
+def _is_fence(line: str) -> bool:
+    return line.lstrip().startswith(("```", "~~~"))
+
+
+def _fence_count(text: str) -> int:
+    return sum(1 for ln in text.splitlines() if _is_fence(ln))
+
+
 def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
     """``stored`` with its one spec section replaced by ``spec``, or appended.
 
@@ -249,11 +257,19 @@ def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
     lines = stored.splitlines()
     # A marker quoted inside a fenced code block is an example, never the
     # section: only lines outside every fence are candidates.
+    # An unbalanced fence would hide a real marker (and so append a second
+    # copy, or lose the end line), so either side unbalanced is refused.
+    if _fence_count(text) % 2:
+        raise LinearIssueError("the spec file has an unclosed code fence")
     live, fenced = [], False
     for ln in lines:
-        if ln.lstrip().startswith(("```", "~~~")):
+        if _is_fence(ln):
             fenced = not fenced
         live.append(not fenced)
+    if fenced:
+        raise LinearIssueError(
+            "the stored body has an unclosed code fence; close it by hand first"
+        )
     heads = [i for i, ln in enumerate(lines) if live[i] and ln.rstrip() == SPEC_HEADING]
     if len(heads) > 1:
         raise LinearIssueError(

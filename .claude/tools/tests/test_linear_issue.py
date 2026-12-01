@@ -148,6 +148,15 @@ class SpecSection(_Stubbed):
         self.assertIn("```md\n# Design spec\n\nexample\n", body)
         self.assertTrue(body.endswith("real spec\n\nEnd of design spec.\n"))
 
+    def test_an_unclosed_fence_in_the_body_is_refused_not_appended(self):
+        first, _ = li.replace_spec_section(self.BODY, "draft one")
+        with self.assertRaisesRegex(li.LinearIssueError, "stored body has an unclosed"):
+            li.replace_spec_section("```\n" + first, "draft two")
+
+    def test_an_unclosed_fence_in_the_spec_is_refused(self):
+        with self.assertRaisesRegex(li.LinearIssueError, "spec file has an unclosed"):
+            li.replace_spec_section(self.BODY, "```sh\nmake x\n")
+
     def test_an_empty_spec_is_refused(self):
         with self.assertRaisesRegex(li.LinearIssueError, "empty spec"):
             li.replace_spec_section(self.BODY, "\n\n")

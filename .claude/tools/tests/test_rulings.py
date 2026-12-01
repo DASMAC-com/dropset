@@ -70,8 +70,31 @@ class Slices(unittest.TestCase):
     def test_check_names_a_missing_ruling_and_section(self):
         bad = FIXTURE.replace("| 1, 3    | Fleet doctrine  |", "| 1, 9 | Gone |")
         self.assertEqual(
-            rulings.check(bad), ["curate: no ruling 9", "curate: no section 'Gone'"]
+            rulings.check(bad),
+            [
+                "curate: no ruling 9",
+                "curate: no section 'Gone'",
+                "ruling 3 is in no verb's row",
+            ],
         )
+
+    def test_check_names_a_live_ruling_no_verb_reads(self):
+        # Ruling 2 is struck, so leaving it out of every row is not a gap.
+        unread = FIXTURE.replace("| curate    | 1, 3    |", "| curate    | 1       |")
+        self.assertEqual(rulings.check(unread), ["ruling 3 is in no verb's row"])
+        self.assertEqual(
+            rulings.check(
+                FIXTURE.replace("| architect | 2       |", "| architect | 1 |")
+            ),
+            [],
+        )
+
+    def test_check_failure_exits_two_from_the_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "rulings.md"
+            path.write_text(FIXTURE.replace("| 1, 3 ", "| 1, 9 "), encoding="utf-8")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(rulings.main(["--check", "--file", str(path)]), 2)
 
     def test_the_cli_prints_one_ruling_alone(self):
         with tempfile.TemporaryDirectory() as d:
