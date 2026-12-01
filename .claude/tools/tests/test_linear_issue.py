@@ -1011,13 +1011,36 @@ class BodyDir(_Stubbed):
             ("title: t\ntitle: u\n\nb", "repeated"),
             ("title: t\nmilestone:\n\nb", "no value"),
             ("title:\n\nb", "no value"),
-            ("title: t\npriority: 9\n\nb", "not 0-4"),
-            ("title: t\npriority: high\n\nb", "not 0-4"),
+            ("title: t\npriority: 9\n\nb", "f.md: priority 9 out of range"),
+            ("title: t\npriority: soon\n\nb", "unrecognized .*urgent, high"),
+            ("title: t\npriority: -1\n\nb", "unrecognized"),
         )
         for text, message in cases:
             with self.subTest(text=text):
                 with self.assertRaisesRegex(li.LinearIssueError, message):
                     li.parse_body_file(text, "f.md")
+
+    def test_a_header_priority_takes_a_name_or_a_number(self):
+        for raw, want in (("Medium", 3), ("urgent", 1), ("LOW", 4), ("0", 0)):
+            with self.subTest(raw=raw):
+                fields, _ = li.parse_body_file(
+                    f"title: t\npriority: {raw}\n\nb", "f.md"
+                )
+                self.assertEqual(fields["priority"], want)
+
+    def test_the_priority_flag_takes_a_name_or_a_number(self):
+        base = ["prog", "create", "--body-file", "b.md", "--title", "t"]
+        for raw, want in (("High", 2), ("3", 3)):
+            with self.subTest(raw=raw):
+                args = li._parse_args([*base, "--priority", raw])
+                self.assertEqual(args.priority, want)
+
+    def test_an_unknown_priority_flag_is_a_usage_error(self):
+        base = ["prog", "create", "--body-file", "b.md", "--title", "t"]
+        with redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                li._parse_args([*base, "--priority", "soon"])
+        self.assertIn("none, urgent, high, medium, low", err.getvalue())
 
     def test_a_directory_with_no_body_files_is_refused(self):
         tmp = self.write_dir({"notes.txt": "x"})

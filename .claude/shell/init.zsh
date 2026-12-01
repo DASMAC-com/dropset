@@ -955,6 +955,28 @@ _ds_class_resolve() {
     print -r -- building
 }
 
+# Internal: the kick-off `session_dispatch.py --kickoff` left for issue $1, as
+# `<$1>.kickoff.md` beside its class record. With $2 `take`, set REPLY to $3
+# (the boot prompt) followed by the kick-off text and remove the file, so the
+# text reaches the new session as the boot skill's arguments and is delivered
+# exactly once; with no file, REPLY is $3 unchanged. With $2 `hold`, a reopen
+# that cannot take a prompt: leave the file and say where it is. Set in REPLY
+# rather than printed, so a substitution never strips the text's newlines.
+_ds_kickoff() {
+  local file="$_DS_SUBSTRATE_DIR/$1.kickoff.md" text
+  REPLY="$3"
+  [[ -n "$1" && -r "$file" ]] || return 0
+  if [[ "$2" == hold ]]; then
+    print -u2 "dropset: a kick-off for $1 is waiting at $file — a reopened" \
+      'session takes no boot prompt, so paste it in or delete it.'
+    return 0
+  fi
+  text="$(<"$file")" 2>/dev/null || return 0
+  [[ -n "$text" ]] && REPLY="$3"$'\n\nKick-off from the dispatcher:\n\n'"$text"
+  rm -f -- "$file"
+  return 0
+}
+
 # Internal: the title guard (`verb_check.py`) for a launch that starts a NEW
 # session — $1 verb, $2 substrate, $3 tag; or `--print`, $2 verb, $3 tag, for
 # a bare launch, printing the title's `<verb> <substrate>`. A reopen keeps the
@@ -1049,6 +1071,7 @@ _ds_session() {
     # The caller's class (`_ds_class_key` / `_ds_class`, in scope here), the
     # same one its class record stamps.
     _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
+    _ds_kickoff "$_ds_class_key" hold
     # Keyed for the worktree even without the `cd` (a pruned worktree resumes
     # from base), so the session still builds in the worktree's pool slot.
     _ds_claude_pooled "$worktree" "$model" --resume "$sid" \
@@ -1057,6 +1080,10 @@ _ds_session() {
     [[ -n "$worktree" ]] && _ds_worktree_ensure "$worktree"
     _ds_session_mark "$sid"
     _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
+    if [[ -n "$prompt" ]]; then
+      _ds_kickoff "$_ds_class_key" take "$prompt"
+      prompt_arg=("$REPLY")
+    fi
     _ds_claude_pooled "$worktree" "$model" --session-id "$sid" -n "$name" \
       --permission-mode auto "${worktree_flag[@]}" "${prompt_arg[@]}"
   fi
@@ -1968,9 +1995,10 @@ _ds_task_start() {
   local dir="$(_ds_launch_dir "$tag")"
   local _ds_class_key="$tag" _ds_class=building
   _ds_worktree_ensure "$dir"
+  _ds_kickoff "$tag" take /init-pr
   _ds_claude_pooled "$dir" "$model" -w "$dir" -n "$tag" --session-id "$sid" \
     --permission-mode auto \
-    /init-pr
+    "$REPLY"
   local rc=$?
   _ds_exit_estimate "$sid"
   return $rc

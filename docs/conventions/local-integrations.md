@@ -1446,6 +1446,16 @@ retry. A hold on the total names the **finished** sessions — an idle tab
 (no busy glyph in its name) whose issue is In Review or Done — since a
 finished session keeps its tab, and its slot, until the tab closes.
 
+A **kick-off travels with the launch**, never as a message after it:
+`session_dispatch.py --kickoff <n>=<file>` (one per `task`, `chore` or
+`architect` in the batch) writes the text to `<n>.kickoff.md` beside the
+class record, and the launcher's `_ds_kickoff` appends it to the boot
+skill's prompt and removes the file, so it is delivered once. A
+just-launched session is unreachable for minutes, which made a
+post-launch message bounce and be re-sent whole. A held verb gets no
+file; a reopened session takes no boot prompt, so its launcher leaves
+the file and names its path.
+
 A daily role's **cycle relaunch** re-reads the profile as the dispatcher
 does, before it relaunches in the tab's old shell: `plan_cycle.py knobs`
 prints the four `DS_FLEET_*` knobs, `DS_CARGO_LANES`, `CARGO_BUILD_JOBS`

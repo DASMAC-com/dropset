@@ -1200,8 +1200,70 @@ class GatedRun(unittest.TestCase):
         self.assertIn("chore 3 (builds: --class) -> /dev/t0", out)
         self.assertEqual((directory / "3.class").read_text(), "building\n")
 
+    def _kickoff_file(self, text: str) -> str:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "kickoff.md"
+        path.write_text(text)
+        return str(path)
+
+    def test_a_kickoff_is_written_for_the_launcher_beside_the_class_record(self):
+        path = self._kickoff_file("\n2563 kick-off: rebase first.\n\n")
+        rc, seen, out, _, directory = self._run(
+            "--kickoff", f"eng-2563={path}", "task", "2563", "+", "architect", "9"
+        )
+        self.assertEqual((rc, seen), (0, [["task 2563", "architect 9"]]))
+        self.assertIn("task 2563 +kick-off -> /dev/t0", out)
+        self.assertIn("architect 9 (free) -> /dev/t1", out)
+        written = session_dispatch.kickoff_path(directory, "2563")
+        self.assertEqual(written.read_text(), "2563 kick-off: rebase first.\n")
+        self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
+
+    def test_a_held_verb_gets_no_kickoff(self):
+        path = self._kickoff_file("go")
+        refused = reading(slots=0, reasons=["total"], building=20)
+        rc, seen, _, _, directory = self._run(
+            "--kickoff", f"1={path}", "task", "1", readings=(refused,)
+        )
+        self.assertEqual((rc, seen), (0, []))
+        self.assertFalse(session_dispatch.kickoff_path(directory, "1").exists())
+
+    def test_a_bad_kickoff_dispatches_nothing(self):
+        path = self._kickoff_file("go")
+        empty = self._kickoff_file("  \n")
+        cases = (
+            ((f"7={path}", "task", "1"), "no task, chore, architect 7"),
+            (("1", "task", "1"), "takes <n>=<file>"),
+            ((f"1={path}", "task", "resume", "1"), "no task, chore, architect 1"),
+            ((f"1={path}", "plan"), "no task, chore, architect 1"),
+            ((f"1={empty}", "task", "1"), "is empty"),
+            (("1=/no/such/file", "task", "1"), "cannot read /no/such/file"),
+        )
+        for (spec, *verb), message in cases:
+            with self.subTest(spec=spec, verb=verb):
+                rc, seen, _, err, _ = self._run("--kickoff", spec, *verb)
+                self.assertEqual((rc, seen), (2, []))
+                self.assertIn(message, err)
+
+    def test_a_kickoff_given_twice_is_refused(self):
+        path = self._kickoff_file("go")
+        rc, seen, _, err, _ = self._run(
+            "--kickoff", f"1={path}", "--kickoff", f"eng-1={path}", "chore", "1"
+        )
+        self.assertEqual((rc, seen), (2, []))
+        self.assertIn("--kickoff 1 is given twice", err)
+
+    def test_a_dry_run_names_the_kickoff_and_writes_nothing(self):
+        path = self._kickoff_file("go")
+        rc, seen, out, err, directory = self._run(
+            "--dry-run", "--kickoff", f"5={path}", "chore", "anthropic", "5"
+        )
+        self.assertEqual((rc, seen, out), (0, [], "chore anthropic 5\n"))
+        self.assertIn("5 would boot with its kick-off (3 bytes)", err)
+        self.assertFalse(session_dispatch.kickoff_path(directory, "5").exists())
+
     def test_a_trailing_gate_flag_is_refused(self):
-        for flag in ("--over-budget", "--class=free"):
+        for flag in ("--over-budget", "--class=free", "--kickoff=1=f"):
             with self.subTest(flag=flag):
                 rc, seen, _, err, _ = self._run("task", "1", flag)
                 self.assertEqual((rc, seen), (2, []))

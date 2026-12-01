@@ -91,14 +91,18 @@ python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   --state Backlog --milestone 'Session pending' [--parent ENG-<n>]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
-python3 .claude/tools/session_dispatch.py [--wait <min>] task <n>
+python3 .claude/tools/session_dispatch.py [--wait <min>] \
+  [--kickoff <n>=<file>] task <n>
 ```
 
 `--pairs`: a JSON list of `{"blocker": "ENG-<a>", "blocked": …}`.
 A `--body-dir` file is a `title:` line, optional `state:` /
 `milestone:` / `priority:` / `verb:` / `substrate:` / `parent:`
-lines, a blank line, the body. Every write takes `--dry-run`; every
-flag precedes a dispatched verb.
+lines, a blank line, the body; a priority is 0–4 or a name
+(`urgent`, `high`, `medium`, `low`, `none`). `--kickoff` boots that
+issue's `task` / `chore` / `architect` with the file's text, one flag
+per verb. Every write takes `--dry-run`; every flag precedes a
+dispatched verb.
 
 <!-- render:end board-tool-shapes -->
 
@@ -489,7 +493,12 @@ an item the operator executes by hand `[Operator]`.
   rather than retrying. `--dry-run` shows them.
 - **A batch is all-or-nothing on validation** — fix the typo and
   re-run the whole call.
-- **A kick-off wave or a fleet-wide notice is one turn.** Compose
+- **A kick-off travels with the launch**: write it to a file and
+  pass `--kickoff <n>=<file>` on the dispatch, never a
+  `SendMessage` after it — a just-launched session is unreachable
+  for minutes, so the message bounces and is re-sent whole. Only a
+  held verb's kick-off is passed again with its re-dispatch.
+- **A fleet-wide notice to live sessions is one turn.** Compose
   the text once, name the recipients from one `ListAgents` read,
   and send every `SendMessage` in the same turn — never one
   recipient per turn. The turn count is the cost; there is no
