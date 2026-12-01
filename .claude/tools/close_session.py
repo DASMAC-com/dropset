@@ -913,9 +913,13 @@ def close(
             ancestors = ancestor_pids(run, os.getpid() if pid is None else pid)
             result["stale_lock"] = stale_pid(reason, ancestors, alive)
             # A stale lock's client is gone, so there is none to end: the park
-            # releases the lock and leaves the tab, as --no-exit does.
-            if result["stale_lock"] is None and not getattr(args, "no_exit", False):
-                result["client_pid"] = client_pid(reason, ancestors, alive, run)
+            # releases the lock and leaves the tab, as --no-exit does. Any
+            # other lock must be this session's, --no-exit or not.
+            if result["stale_lock"] is None:
+                if getattr(args, "no_exit", False):
+                    lock_verdict(reason, ancestors, alive)
+                else:
+                    result["client_pid"] = client_pid(reason, ancestors, alive, run)
             return parked(args, result, coster, appender, run, base)
         if args.state is None:
             raise Refusal("--state is required unless --park")
@@ -939,9 +943,11 @@ def close(
             ancestors = ancestor_pids(run, os.getpid() if pid is None else pid)
             stale = stale_pid(reason, ancestors, alive)
             if stale is not None:
-                # Released by the removal's own unlock, after the state write.
+                # Released by the removal's own unlock, after the state write;
+                # said only once the removal confirms it (a failed one re-locks).
                 result["stale_lock"] = stale
-                result["notes"].append(stale_note(stale, args.dry_run))
+                if args.dry_run:
+                    result["notes"].append(stale_note(stale, True))
                 lock = reason
             elif lock_verdict(reason, ancestors, alive):
                 lock = reason
@@ -980,6 +986,8 @@ def close(
             f"by hand from the base checkout (git worktree remove {worktree})"
         )
         return 2, result
+    if result["stale_lock"] is not None:
+        result["notes"].append(stale_note(result["stale_lock"], False))
     result["removed"] = True
     return 0, result
 

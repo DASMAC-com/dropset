@@ -272,6 +272,13 @@ class CloseTests(unittest.TestCase):
         self.assertIn("would be released", " ".join(result["notes"]))
         self.assertFalse([c for c in runner.calls if c[3:5] == ["worktree", "unlock"]])
 
+    def test_a_failed_removal_never_says_a_stale_lock_was_released(self):
+        rc, result, *_ = run_close(
+            alive=lambda _pid: False, parents={1000: 999, 999: 1}, remove_rc=1
+        )
+        self.assertEqual(rc, 2, result)
+        self.assertNotIn("released", " ".join(result["notes"]))
+
     def test_another_live_sessions_lock_still_refuses_a_removal(self):
         rc, result, _, writer = run_close(parents={1000: 999, 999: 1})
         self.assertEqual(rc, 1)
@@ -883,9 +890,14 @@ class ParkTests(unittest.TestCase):
         self.assertIn("not released: unlock: no", " ".join(result["notes"]))
 
     def test_park_refuses_another_sessions_lock(self):
-        rc, result, *_ = self._park(parents={1000: 999, 999: 1})
-        self.assertEqual(rc, 1)
-        self.assertIn("another live process", result["refused"])
+        for no_exit in (False, True):
+            with self.subTest(no_exit=no_exit):
+                rc, result, _, writer, appended = self._park(
+                    session_id="s", no_exit=no_exit, parents={1000: 999, 999: 1}
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn("another live process", result["refused"])
+                self.assertEqual((writer.calls, appended), ([], []))
 
     def test_park_refuses_a_lock_naming_a_non_client_ancestor(self):
         # A hand-edited lock naming the shell above the tool: an ancestor, but
