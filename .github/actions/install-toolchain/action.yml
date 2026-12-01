@@ -2,15 +2,20 @@
 description: 'Install Solana toolchain and anchor-cli'
 inputs:
   anchor-version:
-    description: 'Exact crates.io anchor-cli version to install (e.g. 1.2.1)'
+    description: 'Exact crates.io anchor-cli version to install (e.g. 1.2.2)'
     required: true
   platform-tools-version:
     description: >-
       platform-tools release the pinned anchor-cli builds with by default
       (e.g. v1.57), pre-installed so the toolchain cache carries it
     required: true
+  sbf-version:
+    description: >-
+      Exact crates.io cargo-build-sbf version to install (e.g. 4.6.0), which
+      shadows the copy in the Agave bundle
+    required: true
   solana-version:
-    description: 'Solana CLI version to install (e.g. v4.3.0)'
+    description: 'Solana CLI version to install (e.g. v4.4.2)'
     required: true
 name: 'Install toolchain'
 runs:
@@ -20,6 +25,7 @@ runs:
       PLATFORM_TOOLS_VERSION: '${{ inputs.platform-tools-version }}'
       RUNNER_ARCH: '${{ runner.arch }}'
       RUNNER_OS: '${{ runner.os }}'
+      SBF_VERSION: '${{ inputs.sbf-version }}'
       SOLANA_VERSION: '${{ inputs.solana-version }}'
     name: 'Set path variables'
     run: '${{ github.action_path }}/scripts/set-path-vars.sh'
@@ -43,6 +49,7 @@ runs:
       path: |
         ~/.cache/solana
         ~/.cargo/bin/anchor
+        ~/.cargo/bin/cargo-build-sbf
         ~/.local/share/solana
   # Assumes the caller has checked out a tree containing the Makefile.
   #
@@ -67,13 +74,16 @@ runs:
     shell: 'sh'
   # Gated on what the probe found on disk, not on the cache lookup: a hit is
   # an optimization, never a promise that the toolchain is there.
-  - if: 'steps.probe.outputs.complete != ''true'''
+  - env:
+      SBF_PROBE_MANIFEST: '${{ github.action_path }}/probe/Cargo.toml'
+    if: 'steps.probe.outputs.complete != ''true'''
     name: 'Install tools'
     run: >-
       ${{ github.action_path }}/scripts/install-tools.sh
       "${{ inputs.solana-version }}"
       "${{ inputs.anchor-version }}"
       "${{ inputs.platform-tools-version }}"
+      "${{ inputs.sbf-version }}"
     shell: 'sh'
   # Same check the probe just ran, re-run to prove the install fixed what the
   # probe found — and to fail the job loudly if it didn't. Skipped when the
@@ -110,6 +120,7 @@ runs:
       path: |
         ~/.cache/solana
         ~/.cargo/bin/anchor
+        ~/.cargo/bin/cargo-build-sbf
         ~/.local/share/solana
   using: 'composite'
 ...

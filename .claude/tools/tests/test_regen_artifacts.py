@@ -122,10 +122,10 @@ class RegenTests(unittest.TestCase):
     def test_every_makefile_toolchain_message_reads_as_unverifiable(self):
         # The exact lines the Makefile's check targets print before `exit 1`.
         for line in (
-            "anchor-cli 1.2.1 required",
-            "cargo build-sbf not found (install Solana toolchain)",
-            "solana-cli 4.3 or later required",
-            "solana-test-validator 4.3 or later required",
+            "anchor-cli 1.2.2 required",
+            "cargo-build-sbf 4.6 or later required (from crates.io)",
+            "solana-cli 4.4 or later required",
+            "solana-test-validator 4.4 or later required",
             "wasm-pack not found (cargo install wasm-pack)",
             "pnpm not found (npm i -g pnpm)",
         ):

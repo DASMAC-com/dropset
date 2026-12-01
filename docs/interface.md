@@ -503,18 +503,19 @@ Two independent codegen spines:
 TypeScript (`@solana/kit`) and Rust clients (instruction builders, account /
 event codecs, PDA helpers). CI discipline:
 
-- **How the program is built** — the one canonical statement, which the
-  Makefile and CI point at rather than restate. The **program crate** depends
-  on `anchor-lang` 2.0 from the `anchor-next` branch, pinned by the lockfile.
-  The **tooling** is the stable crates.io `anchor-cli`, pinned to an
-  **exact** version (the Makefile's `ANCHOR_CLI_VERSION`, mirrored by the
-  Tests workflow's `ANCHOR_VERSION`), which by default builds the
-  **sBPF v3** ELF the program ships as. The exact pin
-  rather than latest stable is deliberate: the CLI generates the IDL, so its
-  version is part of the IDL-diff baseline below.
+- **How the program is built** — the one canonical statement, which the Makefile
+  and CI point at rather than restate. The **program crate** depends on
+  `anchor-lang` 2.0 from the `anchor-next` branch, pinned by the lockfile. The
+  **tooling** is the stable crates.io `anchor-cli`, pinned to an **exact**
+  version (the Makefile's `ANCHOR_CLI_VERSION`, mirrored by the Tests workflow's
+  `ANCHOR_VERSION`), which by default builds the **sBPF v3** ELF the program
+  ships as, driven through the crates.io `cargo-build-sbf` rather than the Agave
+  bundle's copy (the Makefile's `check-sbf` floor, the Tests workflow's exact
+  `SBF_VERSION`). The exact CLI pin rather than latest stable is deliberate: the
+  CLI generates the IDL, so its version is part of the IDL-diff baseline below.
   The crate pin and the CLI pin move independently: a crate bump is its own
-  decision, never a side effect of a CLI bump. The measured
-  toolchain facts and the probe recipe behind this bullet are in
+  decision, never a side effect of a CLI bump. The measured toolchain facts and
+  the probe recipe behind this bullet are in
   [program-build.md](program-build.md).
 - **Gate CI on a diff of the full regenerated IDL.** `metadata.spec` is the
   Anchor **IDL-spec toolchain** version (constant once the CLI is pinned) and
