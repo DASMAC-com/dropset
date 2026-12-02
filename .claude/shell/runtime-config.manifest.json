@@ -409,6 +409,36 @@
       ]
     },
     {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": "400",
+      "kind": "knob",
+      "name": "DS_SPEC_MAX_LINES",
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": "12",
+      "kind": "knob",
+      "name": "DS_SPEC_MAX_OPEN_ITEMS",
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": "5",
+      "kind": "knob",
+      "name": "DS_SPEC_MAX_ROUNDS",
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
       "anchor": "docs/conventions/linear-automation.md \u2192 Priorities: shared authority, the agreement rule",
       "default": "14",
       "kind": "knob",

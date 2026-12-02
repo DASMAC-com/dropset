@@ -65,6 +65,9 @@ export CARGO_BUILD_JOBS=8
 # DS_ITERM_PERM_DEBOUNCE_SECONDS=5 # seconds a permission dialog waits before yellow
 # export DS_UPKEEP_ARMED=1         # let the upkeep pass prune worktrees
 # export DS_TODO_AGE_BUMP_DAYS=<days>  # Todo age before the curator's bump
+# export DS_SPEC_MAX_LINES=400     # spec lines before a break-down is due
+# export DS_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
+# export DS_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:
 # DS_SKIP_UPKEEP=1 plan            # skip the morning upkeep pass
 # DS_BEDROCK_PROBE=1 task <n>      # pay for the Bedrock pre-flight

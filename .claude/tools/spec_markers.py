@@ -33,8 +33,9 @@ failure. A marker in an inline code span still counts, since index entries are
 often written that way: to mention the marker literally, write the bare
 ``NEEDS-`` prefix or use a fence. A file with no markers at all is clear.
 
-Exit 0 prints one line, the open-item count; ``--quiet`` suppresses it. Exit 2
-is an unreadable file. A failure of the index (an unpaired entry or marker, or
+Exit 0 prints one line, the open-item count and the size counts (below), and
+a second line when a break-down is due; ``--quiet`` drops the clear line
+unless a break-down is due. Exit 2 is an unreadable file. A failure of the index (an unpaired entry or marker, or
 no index at all) also prints the expected entry shape, one example line, so the
 pairing rule need not be learned from this docstring.
 
@@ -57,6 +58,32 @@ and its path changes, across an overnight park, which left the first resume
 with nothing to diff against; the worktree root survives the park, and the
 close tool admits an advisor tree's untracked root files.
 
+**Size limits.** A spec that keeps growing is due to be broken down, so the
+check's result also reports three counts against three runtime-config knobs
+(the limits shown are illustrative)::
+
+    spec-markers | 7 open item(s); index and inline agree; lines 540/400 OVER,
+    open 7/12, rounds 3/5
+    spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES
+
+``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``), ``open`` its
+inline ``NEEDS-`` markers (``DS_SPEC_MAX_OPEN_ITEMS``) and ``rounds`` the
+read-backs that found operator edits (``DS_SPEC_MAX_ROUNDS``). Each limit is
+the environment's value, else the knob's ``default`` in
+``.claude/shell/runtime-config.manifest.json``; no limit is written here. A
+count at its limit reads ``AT``, past it ``OVER``, and either way one more line
+follows, ``BREAK-DOWN DUE`` naming each tripped knob — printed under
+``--quiet`` too. A limit that resolves to nothing reads ``/?``. The counts
+follow a failure's lines as well, and **never change the exit code**.
+
+**The round counter** is ``<store>/<basename>.rounds``, beside the snapshot:
+one content hash per line. A ``diff`` that prints edits records the spec's
+hash unless it is already there, so re-running ``diff`` over the same edit
+counts it once; an ``unchanged`` diff records nothing. A missing file is zero
+rounds. After an accepted break-down, restart the count::
+
+    python3 .claude/tools/spec_markers.py reset-rounds <spec>
+
 Stdlib only, and deliberately **not** a Cargo workspace member — see
 ``docs/conventions/skill-tooling.md``. Tests live in
 ``tests/test_spec_markers.py``, run via ``make tools-tests``.
@@ -66,11 +93,14 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
+import json
 import os
 import re
 import shutil
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 MARKER = re.compile(r"NEEDS-(CONFIRM|FEEDBACK)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -95,7 +125,20 @@ INDEX_EXAMPLE = (
     "that marker sits in — not a bare item number"
 )
 
-SUBCOMMANDS = ("snapshot", "diff")
+SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
+
+#: Each count's label and the knob holding its limit. The limits themselves
+#: live in the manifest's rows, never here.
+KNOBS = (
+    ("lines", "DS_SPEC_MAX_LINES"),
+    ("open", "DS_SPEC_MAX_OPEN_ITEMS"),
+    ("rounds", "DS_SPEC_MAX_ROUNDS"),
+)
+
+#: The manifest whose rows carry the knobs' defaults.
+MANIFEST = (
+    Path(__file__).resolve().parents[2] / ".claude/shell/runtime-config.manifest.json"
+)
 
 
 @dataclass
@@ -383,6 +426,78 @@ def check(text: str) -> tuple[int, list[str]]:
     return len(entries), failures
 
 
+def open_markers(text: str) -> int:
+    """The inline ``NEEDS-`` markers: those outside the index and any fence."""
+    lines = text.splitlines()
+    headings, live, _ = scan(lines)
+    in_index = set(find_index(lines, headings, live) or ())
+    return sum(len(MARKER.findall(lines[n - 1])) for n in live if n not in in_index)
+
+
+def manifest_defaults(path: Path) -> dict[str, str]:
+    """Each knob row's ``default``; a manifest that cannot be read gives none."""
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8")).get("variables") or []
+    except (OSError, ValueError, AttributeError):
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    wanted = {name for _, name in KNOBS}
+    return {
+        row["name"]: str(row["default"])
+        for row in rows
+        if isinstance(row, dict)
+        and row.get("name") in wanted
+        and row.get("default") is not None
+    }
+
+
+def positive(raw: str) -> int | None:
+    raw = raw.strip()
+    return int(raw) if raw.isdecimal() and int(raw) > 0 else None
+
+
+def resolve_limits(
+    env, manifest_path: Path = MANIFEST
+) -> tuple[dict[str, int | None], list[str]]:
+    """Each knob's limit — the environment's, else the manifest default — and
+    a note for every value that is not a positive whole number."""
+    defaults = manifest_defaults(manifest_path)
+    limits: dict[str, int | None] = {}
+    notes: list[str] = []
+    for _, name in KNOBS:
+        raw = (env.get(name) or "").strip()
+        if raw:
+            limit = positive(raw)
+            if limit is not None:
+                limits[name] = limit
+                continue
+            notes.append(
+                f"{name} is {raw!r}, not a positive whole number — ignoring "
+                "it for the manifest default"
+            )
+        limits[name] = positive(defaults.get(name, ""))
+    return limits, notes
+
+
+def size_report(
+    counts: dict[str, int], limits: dict[str, int | None]
+) -> tuple[str, list[str]]:
+    """``lines 540/400 OVER, open 7/12, rounds 3/5`` and the tripped knobs."""
+    parts: list[str] = []
+    tripped: list[str] = []
+    for label, name in KNOBS:
+        count, limit = counts[label], limits.get(name)
+        if limit is None:
+            parts.append(f"{label} {count}/?")
+            continue
+        mark = " OVER" if count > limit else " AT" if count == limit else ""
+        parts.append(f"{label} {count}/{limit}{mark}")
+        if mark:
+            tripped.append(name)
+    return ", ".join(parts), tripped
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spec_markers.py",
@@ -394,26 +509,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("file", help="the spec or findings file")
     parser.add_argument(
-        "--quiet", action="store_true", help="print nothing when the file is clear"
+        "--quiet",
+        action="store_true",
+        help="print nothing when the file is clear and no break-down is due",
     )
+    add_store(parser)
     return parser
+
+
+def add_store(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--store",
+        default=None,
+        help=(
+            "the directory holding the snapshot and the round counter "
+            "(default: the spec's own)"
+        ),
+    )
+
+
+DESCRIPTIONS = {
+    "snapshot": "Copy a spec to the store after an agent write.",
+    "diff": "Print the operator's edits since the last snapshot.",
+    "reset-rounds": "Restart the round counter after an accepted break-down.",
+}
 
 
 def build_snapshot_parser(command: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog=f"spec_markers.py {command}",
-        description=(
-            "Copy a spec to the store after an agent write."
-            if command == "snapshot"
-            else "Print the operator's edits since the last snapshot."
-        ),
+        prog=f"spec_markers.py {command}", description=DESCRIPTIONS[command]
     )
     parser.add_argument("file", help="the spec or findings file")
-    parser.add_argument(
-        "--store",
-        default=None,
-        help="the directory holding the snapshot (default: the spec's own)",
-    )
+    add_store(parser)
     return parser
 
 
@@ -424,6 +551,29 @@ def store_of(spec: str, store: str | None) -> str:
 
 def snapshot_path(spec: str, store: str) -> str:
     return os.path.join(store, os.path.basename(spec) + ".snapshot")
+
+
+def rounds_path(spec: str, store: str) -> str:
+    return os.path.join(store, os.path.basename(spec) + ".rounds")
+
+
+def recorded_rounds(path: str) -> list[str]:
+    """The content hashes of the rounds recorded so far; none when the file
+    is missing or unreadable."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return [line.strip() for line in handle if line.strip()]
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def record_round(path: str, text: str) -> None:
+    """Record one round for this content, unless it is already recorded."""
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if digest in recorded_rounds(path):
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(digest + "\n")
 
 
 def read(path: str) -> str | None:
@@ -458,6 +608,19 @@ def run_snapshot(command: str, argv: list[str]) -> int:
     args = build_snapshot_parser(command).parse_args(argv)
     store = store_of(args.file, args.store)
     target = snapshot_path(args.file, store)
+    counter = rounds_path(args.file, store)
+    if command == "reset-rounds":
+        try:
+            os.remove(counter)
+        except FileNotFoundError:
+            # Already zero; naming the path shows a mistyped spec or store.
+            print(f"spec-markers | {args.file}: no round counter at {counter}")
+            return 0
+        except OSError as exc:
+            print(f"error: cannot reset {counter}: {exc}", file=sys.stderr)
+            return 2
+        print(f"spec-markers | {args.file}: rounds reset to 0")
+        return 0
     if command == "snapshot":
         try:
             os.makedirs(store, exist_ok=True)
@@ -486,11 +649,16 @@ def run_snapshot(command: str, argv: list[str]) -> int:
     if not patch:
         print(f"spec-markers | {args.file}: unchanged since the snapshot")
         return 0
+    try:
+        record_round(counter, new)
+    except OSError as exc:
+        # The diff is still the read-back; only the count is lost.
+        print(f"error: cannot record the round in {counter}: {exc}", file=sys.stderr)
     sys.stdout.write(patch)
     return 0
 
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str], env=None) -> int:
     if len(argv) > 1 and argv[1] in SUBCOMMANDS:
         return run_snapshot(argv[1], argv[2:])
     args = build_parser().parse_args(argv[1:])
@@ -498,15 +666,27 @@ def run(argv: list[str]) -> int:
     if text is None:
         return 2
     count, failures = check(text)
+    limits, notes = resolve_limits(os.environ if env is None else env)
+    for note in notes:
+        print(f"spec-markers | {note}", file=sys.stderr)
+    counter = rounds_path(args.file, store_of(args.file, args.store))
+    counts = {
+        "lines": len(text.splitlines()),
+        "open": open_markers(text),
+        "rounds": len(recorded_rounds(counter)),
+    }
+    sizes, tripped = size_report(counts, limits)
     for failure in failures:
         print(f"spec-markers | {args.file}: {failure}")
     if any(INDEX_FAILURE.search(failure) for failure in failures):
         print(f"spec-markers | {INDEX_EXAMPLE}")
     if failures:
-        return 1
-    if not args.quiet:
-        print(f"spec-markers | {count} open item(s); index and inline agree")
-    return 0
+        print(f"spec-markers | {args.file}: {sizes}")
+    elif not args.quiet or tripped:
+        print(f"spec-markers | {count} open item(s); index and inline agree; {sizes}")
+    if tripped:
+        print(f"spec-markers | BREAK-DOWN DUE: {', '.join(tripped)}")
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

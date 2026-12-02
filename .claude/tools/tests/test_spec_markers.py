@@ -309,13 +309,18 @@ class RunTests(unittest.TestCase):
     def invoke(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
-            code = sm.run(["spec_markers.py", *argv])
+            code = sm.run(["spec_markers.py", *argv], env={})
         return code, out.getvalue()
 
     def test_clear_prints_one_line(self):
         code, out = self.invoke(self.spec(CLEAR))
         self.assertEqual(code, 0)
-        self.assertEqual(out, "spec-markers | 3 open item(s); index and inline agree\n")
+        lines = len(CLEAR.splitlines())
+        self.assertEqual(
+            out,
+            "spec-markers | 3 open item(s); index and inline agree; "
+            f"lines {lines}/400, open 3/12, rounds 0/5\n",
+        )
 
     def test_quiet_prints_nothing(self):
         self.assertEqual(self.invoke("--quiet", self.spec(CLEAR)), (0, ""))
@@ -324,9 +329,11 @@ class RunTests(unittest.TestCase):
         code, out = self.invoke("--quiet", self.spec(INDEX_ONLY))
         self.assertEqual(code, 1)
         lines = out.splitlines()
-        # Two failures, then the one example line of the expected entry.
-        self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[-1], f"spec-markers | {sm.INDEX_EXAMPLE}")
+        # Two failures, the one example line of the expected entry, then the
+        # size counts.
+        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines[2], f"spec-markers | {sm.INDEX_EXAMPLE}")
+        self.assertIn("open 0/12", lines[3])
 
     def test_example_entry_is_itself_a_valid_index_entry(self):
         entry = sm.INDEX_EXAMPLE.split("'")[1]
@@ -472,6 +479,225 @@ class SnapshotTests(unittest.TestCase):
         missing = os.path.join(self.tmp.name, "missing.md")
         code, _, _ = self.invoke("snapshot", missing, "--store", self.store)
         self.assertEqual(code, 2)
+
+
+class LimitTests(unittest.TestCase):
+    """The three knobs: the environment first, then the manifest default."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def manifest(self, defaults: dict[str, str | None]) -> sm.Path:
+        rows = [
+            {"name": name, "kind": "knob", "default": value}
+            for name, value in defaults.items()
+        ]
+        path = sm.Path(self.tmp.name) / "manifest.json"
+        path.write_text(sm.json.dumps({"variables": rows}), encoding="utf-8")
+        return path
+
+    def test_the_committed_manifest_carries_every_knob(self):
+        limits, notes = sm.resolve_limits({})
+        self.assertEqual(notes, [])
+        self.assertEqual(
+            limits,
+            {
+                "DS_SPEC_MAX_LINES": 400,
+                "DS_SPEC_MAX_OPEN_ITEMS": 12,
+                "DS_SPEC_MAX_ROUNDS": 5,
+            },
+        )
+
+    def test_the_manifest_default_is_the_fallback(self):
+        path = self.manifest(
+            {
+                "DS_SPEC_MAX_LINES": "7",
+                "DS_SPEC_MAX_OPEN_ITEMS": "2",
+                "DS_SPEC_MAX_ROUNDS": "1",
+            }
+        )
+        limits, _ = sm.resolve_limits({}, path)
+        self.assertEqual(list(limits.values()), [7, 2, 1])
+
+    def test_the_environment_overrides_the_manifest(self):
+        path = self.manifest({"DS_SPEC_MAX_LINES": "7"})
+        limits, notes = sm.resolve_limits({"DS_SPEC_MAX_LINES": " 900 "}, path)
+        self.assertEqual(limits["DS_SPEC_MAX_LINES"], 900)
+        self.assertEqual(notes, [])
+
+    def test_a_bad_environment_value_falls_back_with_a_note(self):
+        path = self.manifest({"DS_SPEC_MAX_ROUNDS": "3"})
+        for raw in ("0", "-2", "five", "2.5"):
+            limits, notes = sm.resolve_limits({"DS_SPEC_MAX_ROUNDS": raw}, path)
+            self.assertEqual(limits["DS_SPEC_MAX_ROUNDS"], 3, raw)
+            self.assertEqual(len(notes), 1)
+            self.assertIn("DS_SPEC_MAX_ROUNDS", notes[0])
+
+    def test_no_default_and_no_environment_resolves_nothing(self):
+        path = self.manifest({"DS_SPEC_MAX_LINES": None})
+        limits, _ = sm.resolve_limits({}, path)
+        self.assertIsNone(limits["DS_SPEC_MAX_LINES"])
+        missing = sm.Path(self.tmp.name) / "absent.json"
+        self.assertIsNone(sm.resolve_limits({}, missing)[0]["DS_SPEC_MAX_ROUNDS"])
+
+    def test_a_malformed_manifest_resolves_nothing(self):
+        path = sm.Path(self.tmp.name) / "bad.json"
+        for body in ('{"variables": 5}', "[1, 2]", "not json"):
+            path.write_text(body, encoding="utf-8")
+            self.assertEqual(sm.manifest_defaults(path), {}, body)
+
+    def test_report_marks_at_and_over(self):
+        limits = {
+            "DS_SPEC_MAX_LINES": 400,
+            "DS_SPEC_MAX_OPEN_ITEMS": 12,
+            "DS_SPEC_MAX_ROUNDS": 5,
+        }
+        report, tripped = sm.size_report({"lines": 540, "open": 7, "rounds": 5}, limits)
+        self.assertEqual(report, "lines 540/400 OVER, open 7/12, rounds 5/5 AT")
+        self.assertEqual(tripped, ["DS_SPEC_MAX_LINES", "DS_SPEC_MAX_ROUNDS"])
+
+    def test_report_without_a_limit_trips_nothing(self):
+        report, tripped = sm.size_report(
+            {"lines": 9, "open": 0, "rounds": 0}, {"DS_SPEC_MAX_OPEN_ITEMS": 1}
+        )
+        self.assertEqual(report, "lines 9/?, open 0/1, rounds 0/?")
+        self.assertEqual(tripped, [])
+
+    def test_open_counts_inline_markers_only(self):
+        # CLEAR indexes three markers and carries three inline; a fenced one
+        # is not open.
+        text = CLEAR + "\n```\nNEEDS-CONFIRM fenced\n```\n"
+        self.assertEqual(sm.open_markers(text), 3)
+        self.assertEqual(sm.open_markers(INDEX_ONLY), 0)
+
+
+class ReportTests(unittest.TestCase):
+    """The counts on the check's line, and the break-down notice."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "spec.md")
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(CLEAR)
+
+    def invoke(self, *argv: str, env=None) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sm.run(["spec_markers.py", *argv], env=env or {})
+        return code, out.getvalue(), err.getvalue()
+
+    def test_each_count_trips_its_own_knob(self):
+        lines = len(CLEAR.splitlines())
+        for name, value in (
+            ("DS_SPEC_MAX_LINES", str(lines)),
+            ("DS_SPEC_MAX_OPEN_ITEMS", "2"),
+        ):
+            code, out, _ = self.invoke(self.path, env={name: value})
+            self.assertEqual(code, 0, name)
+            self.assertEqual(
+                out.splitlines()[-1], f"spec-markers | BREAK-DOWN DUE: {name}"
+            )
+
+    def test_rounds_trip_from_the_counter_file(self):
+        with open(self.path + ".rounds", "w", encoding="utf-8") as handle:
+            handle.write("a\nb\n")
+        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_ROUNDS": "2"})
+        self.assertEqual(code, 0)
+        self.assertIn("rounds 2/2 AT", out)
+        self.assertIn("BREAK-DOWN DUE: DS_SPEC_MAX_ROUNDS", out)
+
+    def test_quiet_still_prints_a_due_break_down(self):
+        code, out, _ = self.invoke(
+            "--quiet", self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "1"}
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertIn("open 3/1 OVER", out)
+
+    def test_over_never_changes_a_failing_exit(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(INDEX_ONLY)
+        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": "1"})
+        self.assertEqual(code, 1)
+        self.assertIn("BREAK-DOWN DUE: DS_SPEC_MAX_LINES", out)
+
+    def test_a_bad_value_is_noted_on_stderr(self):
+        code, out, err = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": "x"})
+        self.assertEqual(code, 0)
+        self.assertIn("DS_SPEC_MAX_LINES is 'x'", err)
+        self.assertIn("/400", out)
+
+
+class RoundTests(unittest.TestCase):
+    """One round per distinct operator edit, kept beside the snapshot."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "2571-spec.md")
+        self.store = os.path.join(self.tmp.name, "store")
+        self.counter = os.path.join(self.store, "2571-spec.md.rounds")
+        self.write("# Spec\n\nline one\n")
+        self.invoke("snapshot", self.path, "--store", self.store)
+
+    def write(self, text: str) -> None:
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def invoke(self, *argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = sm.run(["spec_markers.py", *argv], env={})
+        return code, out.getvalue()
+
+    def rounds(self) -> int:
+        return len(sm.recorded_rounds(self.counter))
+
+    def test_a_missing_counter_is_zero_rounds(self):
+        self.assertFalse(os.path.exists(self.counter))
+        _, out = self.invoke(self.path, "--store", self.store)
+        self.assertIn("rounds 0/5", out)
+
+    def test_an_unchanged_diff_records_nothing(self):
+        self.invoke("diff", self.path, "--store", self.store)
+        self.assertFalse(os.path.exists(self.counter))
+
+    def test_the_same_edit_counts_once(self):
+        self.write("# Spec\n\nline one, edited\n")
+        self.invoke("diff", self.path, "--store", self.store)
+        self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(self.rounds(), 1)
+
+    def test_each_distinct_edit_is_a_round(self):
+        self.write("# Spec\n\nedit one\n")
+        self.invoke("diff", self.path, "--store", self.store)
+        self.invoke("snapshot", self.path, "--store", self.store)
+        self.write("# Spec\n\nedit two\n")
+        self.invoke("diff", self.path, "--store", self.store)
+        self.assertEqual(self.rounds(), 2)
+        _, out = self.invoke(self.path, "--store", self.store)
+        self.assertIn("rounds 2/5", out)
+
+    def test_reset_restarts_the_count(self):
+        self.write("# Spec\n\nedited\n")
+        self.invoke("diff", self.path, "--store", self.store)
+        code, out = self.invoke("reset-rounds", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn("rounds reset to 0", out)
+        self.assertEqual(self.rounds(), 0)
+        # Resetting with no counter is not an error, but names the path, so a
+        # mistyped spec or store shows.
+        code, out = self.invoke("reset-rounds", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn(f"no round counter at {self.counter}", out)
+
+    def test_the_default_counter_sits_beside_the_spec(self):
+        self.invoke("snapshot", self.path)
+        self.write("# Spec\n\nedited\n")
+        self.invoke("diff", self.path)
+        self.assertTrue(os.path.exists(self.path + ".rounds"))
 
 
 if __name__ == "__main__":
