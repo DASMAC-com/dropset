@@ -88,12 +88,17 @@ Two default edge rules ride every ask, each open to a strike:
 - **The parent blocks its children**: one edge from the governing
   issue onto each task filed, designs and tasks alike.
 - **Children inherit the parent's blocked set**: each task blocks
-  every open issue the governing issue blocks, whatever its own
-  state. Carry it as **one line**, the preview
+  every open issue the governing issue blocks, whatever the
+  governing issue's own state. Carry it as **one line**, the preview
   `board_batch.py inherit --from <governing ENG-###>` prints (the
   count and the blocked issues by number); never list the pairs. A
   governing issue with outgoing edges and no inherited line in its
   ask is a defect in the ask.
+
+The placement covers **every open sub-issue** of the governing issue,
+not only this round's tasks. So when the preview line also names
+existing open children (an earlier round's, one an earlier answer
+struck), the ask names them too, and a strike repeats as a flag.
 
 The operator may strike a task, a blocked issue, a single pair, or
 the parent-blocks-children edges as a set.

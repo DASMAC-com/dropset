@@ -1401,11 +1401,15 @@ class FakeInheritLinear:
 
     STATES = {7: "completed", 8: "canceled"}
 
-    def __init__(self, fail_chunk=None):
+    def __init__(self, fail_chunk=None, refuse=None):
         self.edges = {("uuid-1", f"uuid-{n}") for n in (5, 6, 7)}
         self.children = [2, 3, 8]
         self.writes = []
+        self.queries = []
+        self.child_reads = []
         self.fail_chunk = fail_chunk
+        # (blocker, blocked) uuid pairs whose alias reports success: false.
+        self.refuse = refuse or set()
 
     def _node(self, n):
         return {
@@ -1423,6 +1427,7 @@ class FakeInheritLinear:
         return {"pageInfo": {"hasNextPage": False}, "nodes": nodes}
 
     def __call__(self, api_key, query, variables):
+        self.queries.append(query)
         if "issues(filter: $filter" in query:
             wanted = variables["filter"]["number"]["in"]
             return {"issues": {"nodes": [_issue(n) for n in wanted]}}
@@ -1439,6 +1444,7 @@ class FakeInheritLinear:
                 }
             }
         if "filter: { id" in query:
+            self.child_reads.append(list(variables["ids"]))
             return {
                 "issues": {
                     "nodes": [
@@ -1450,9 +1456,15 @@ class FakeInheritLinear:
         self.writes.append(variables)
         if self.fail_chunk is not None and len(self.writes) == self.fail_chunk:
             raise BoardBatchError("HTTP 500")
-        for edge in variables.values():
-            self.edges.add((edge["issueId"], edge["relatedIssueId"]))
-        return {f"e{n}": {"success": True} for n in range(len(variables))}
+        result = {}
+        for n in range(len(variables)):
+            edge = variables[f"i{n}"]
+            pair = (edge["issueId"], edge["relatedIssueId"])
+            ok = pair not in self.refuse
+            if ok:
+                self.edges.add(pair)
+            result[f"e{n}"] = {"success": ok}
+        return result
 
     def placed(self):
         return sorted(
@@ -1496,9 +1508,20 @@ class InheritTests(unittest.TestCase):
         out = self._run(fake)
         self.assertEqual(
             out,
-            ["INHERIT ENG-1 blocks 2 open issue(s): ENG-5 ENG-6 (1 closed, ignored)"],
+            [
+                "INHERIT ENG-1 blocks 2 open issue(s): ENG-5 ENG-6 (1 closed, "
+                "ignored); existing open child(ren) also covered: ENG-2 ENG-3"
+            ],
         )
         self.assertEqual(fake.writes, [])
+
+    def test_preview_drops_children_the_parent_already_blocks(self):
+        """An earlier round's child is named only while it lacks the parent
+        edge — the case where a placement would silently re-place a strike."""
+        fake = FakeInheritLinear()
+        fake.edges.add(("uuid-1", "uuid-2"))
+        out = self._run(fake)
+        self.assertTrue(out[0].endswith("also covered: ENG-3"), out[0])
 
     def test_placement_places_both_edge_kinds_in_one_summary_line(self):
         fake = FakeInheritLinear()
@@ -1582,19 +1605,53 @@ class InheritTests(unittest.TestCase):
     def test_a_partial_failure_is_recovered_by_re_running(self):
         fake = FakeInheritLinear(fail_chunk=2)
         with mock.patch.object(bb, "INHERIT_CHUNK", 4):
-            with self.assertRaisesRegex(BoardBatchError, "after placing 4 of 6"):
+            with self.assertRaisesRegex(BoardBatchError, "at least 4 of 6"):
                 self._run(fake, "--parent-children")
             fake.fail_chunk = None
             out = self._run(fake, "--parent-children")
         self.assertIn("placed 2, skipped 4 existing", out[0])
         self.assertTrue(set(self.ALL) <= fake.edges)
 
+    def test_a_refused_alias_names_the_pair_and_the_strike_way_out(self):
+        fake = FakeInheritLinear(refuse={("uuid-3", "uuid-6")})
+        with self.assertRaisesRegex(BoardBatchError, "ENG-3 blocks ENG-6") as ctx:
+            self._run(fake, "--parent-children")
+        self.assertIn("--strike-pair", str(ctx.exception))
+        fake.refuse.clear()
+        out = self._run(fake, "--parent-children", "--strike-pair", "ENG-3", "ENG-6")
+        self.assertIn("placed 0, skipped 5 existing, struck 1", out[0])
+
     def test_the_parent_own_edges_are_untouched(self):
+        """Only creates are sent: no delete mutation reaches Linear."""
         fake = FakeInheritLinear()
         self._run(fake, "--parent-children")
-        for n in (5, 6, 7):
-            self.assertIn(("uuid-1", f"uuid-{n}"), fake.edges)
-        self.assertNotIn("issueRelationDelete", str(fake.writes))
+        self.assertTrue(any("issueRelationCreate" in q for q in fake.queries))
+        self.assertFalse(any("issueRelationDelete" in q for q in fake.queries))
+        self.assertFalse(any("issueUpdate" in q for q in fake.queries))
+
+    def test_the_children_relations_read_is_chunked(self):
+        fake = FakeInheritLinear()
+        with mock.patch.object(bb, "INHERIT_READ_CHUNK", 1):
+            self._run(fake, "--parent-children")
+        self.assertEqual(fake.child_reads, [["uuid-2"], ["uuid-3"]])
+
+    def test_a_child_missing_from_the_relations_read_is_refused(self):
+        fake = FakeInheritLinear()
+        real = fake.__call__
+
+        def dropping(api_key, query, variables):
+            data = real(api_key, query, variables)
+            if "filter: { id" in query:
+                data["issues"]["nodes"] = data["issues"]["nodes"][:1]
+            return data
+
+        with self.assertRaisesRegex(BoardBatchError, "partial read"):
+            self._run(dropping, "--parent-children")
+        self.assertEqual(fake.writes, [])
+
+    def test_the_summary_names_the_inherited_targets(self):
+        out = self._run(FakeInheritLinear(), "--parent-children", "--dry-run")
+        self.assertIn("inherited targets: ENG-5 ENG-6", out[0])
 
     def test_a_truncated_read_is_refused(self):
         fake = FakeInheritLinear()

@@ -82,7 +82,7 @@ writer left in the repo at all. The no-automated-blocking-edges rule is
 unchanged — this tool is how a human's decision gets *executed*.
 
 **``inherit`` computes pairs, but only from rules the operator ratifies.** It
-runs once, in ``ratify-staged`` step 2, after the operator's yes to a filing
+runs once per filing, in ``ratify-staged`` step 2, after the operator's yes to a filing
 ask that named the inherited set and the parent-blocks-children default, each
 open to a strike; the strike flags carry what that answer struck. It only
 creates edges, so the governing issue's own edges are never removed or
@@ -1382,6 +1382,13 @@ def read_inheritance(api_key: str, parent_id: str) -> dict:
             ).get("issues")
             or {}
         ).get("nodes") or []
+        if len(nodes) != len(chunk):
+            # A child missing here would lose its existing edges and have them
+            # created again, so it is refused like a truncated page.
+            raise BoardBatchError(
+                f"{ident}: read {len(nodes)} of {len(chunk)} children's "
+                "relations — refusing a partial read"
+            )
         for node in nodes:
             for rel in _connection(node, "relations", node.get("id", "a child")):
                 related = rel.get("relatedIssue") or {}
@@ -1396,8 +1403,22 @@ def read_inheritance(api_key: str, parent_id: str) -> dict:
     }
 
 
+def _unlinked_children(snapshot: dict) -> list[str]:
+    """Open children the parent does not yet block: an earlier round's tasks
+    (or one an earlier answer struck) that a placement run would also cover."""
+    parent_id = snapshot["parent"]["id"]
+    return [
+        child["identifier"]
+        for child in snapshot["children"]
+        if (parent_id, child["id"]) not in snapshot["existing"]
+    ]
+
+
 def format_inherit_preview(snapshot: dict) -> str:
-    """The filing ask's one line: how many open issues the parent blocks."""
+    """The filing ask's one line: how many open issues the parent blocks, and
+    any open child already filed that the placement would also cover — so an
+    earlier round's strike comes back up for a decision instead of being
+    silently undone."""
     targets = snapshot["targets"]
     line = (
         f"INHERIT {snapshot['parent']['identifier']} blocks "
@@ -1407,6 +1428,9 @@ def format_inherit_preview(snapshot: dict) -> str:
         line += ": " + " ".join(t["identifier"] for t in targets)
     if snapshot["closed_targets"]:
         line += f" ({snapshot['closed_targets']} closed, ignored)"
+    unlinked = _unlinked_children(snapshot)
+    if unlinked:
+        line += "; existing open child(ren) also covered: " + " ".join(unlinked)
     return line
 
 
@@ -1523,18 +1547,24 @@ def place_inherited(
                         "issueRelationCreate reported failure for " + ", ".join(failed)
                     )
             except BoardBatchError as e:
+                # "At least": a failed chunk may have placed some of its edges
+                # before the error, and `_post` discards partial data.
                 raise BoardBatchError(
-                    f"inherit stopped after placing {placed} of {len(todo)} "
-                    f"edge(s): {e} — re-run the same command; placed edges are "
-                    "skipped as existing"
+                    f"inherit stopped after placing at least {placed} of "
+                    f"{len(todo)} edge(s): {e} — re-run the same command "
+                    "(placed edges are skipped as existing); if one pair fails "
+                    "every time, re-run with --strike-pair for it"
                 ) from e
             placed += len(chunk)
     verb = f"would place {len(todo)}" if dry_run else f"placed {placed}"
+    # The targets are named, not just counted: this read happens at placement,
+    # so a target added since the ask's preview is visible here.
+    targets = " ".join(t["identifier"] for t in snapshot["targets"]) or "none"
     return (
         f"INHERIT {snapshot['parent']['identifier']}: {verb}, "
         f"skipped {skipped} existing, struck {struck} "
-        f"({len(snapshot['children'])} open child(ren), "
-        f"{len(snapshot['targets'])} inherited target(s))"
+        f"({len(snapshot['children'])} open child(ren); "
+        f"inherited targets: {targets})"
     )
 
 

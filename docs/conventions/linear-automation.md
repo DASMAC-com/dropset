@@ -2005,7 +2005,7 @@ Read it as the human's hands, not as a new writer. It takes an
 empty list** — so it cannot originate an edge, only carry one out. It
 is never called by any automated pass. With the collision machinery
 retired, `board_batch.py` is the **only** relation writer left in the
-repo at all, and it writes nothing it was not handed.
+repo at all, and `edges` writes nothing it was not handed.
 
 **`board_batch.py inherit` is the one rule-derived form**, and it too places
 only what the operator ratified. An advisor filing ask carries two default
