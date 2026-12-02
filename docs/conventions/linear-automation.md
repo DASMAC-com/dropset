@@ -481,7 +481,7 @@ now except an explicit approval.
 
 ## An audit is a board issue, not a directive
 
-Auditing is **planning-filed board work**. It is not a step in any
+Auditing is **curator-filed board work**. It is not a step in any
 automated pass, and no skill reads an audit directive from the Planning
 document — that path is retired, along with the `housekeeping` skill
 that once read it.
