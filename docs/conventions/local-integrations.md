@@ -1974,9 +1974,9 @@ lane is known idle. The morning wipe still covers a day with no
 close-out, a lane the wind-down held, and anything built by hand
 overnight.
 
-**By hand, any time is safe.** The target root holds only cargo build
-cache, the lanes and the debris listed above, so the tool with
-`--apply` (or removing the directory while no cargo runs) can be run
+**By hand, any time is safe.** The target root holds only the lanes
+and the debris listed above, all of it build cache, so the tool with
+`--apply` (or removing the target root while no cargo runs) can be run
 at any time; it costs one cold build per lane.
 `rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
 current lane.

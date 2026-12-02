@@ -194,8 +194,8 @@ document under `Session-metrics state`:
   subscription usage at Bedrock rates, from the local-cost report's
   today row plus yesterday's slice after the previous close;
 - **The lane wipe**: `cargo_lanes.py`'s one-line summary, which only
-  counts the held lanes, then each held lane named from the per-entry
-  rows the tool prints beneath it.
+  counts the held entries, then each held entry named from the
+  per-entry rows the tool prints beneath it.
 
 Two numbers, a list and a line, not a narrative. Then the close-out
 proper.
