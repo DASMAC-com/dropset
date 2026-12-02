@@ -1519,9 +1519,17 @@ class InheritTests(unittest.TestCase):
         """An earlier round's child is named only while it lacks the parent
         edge — the case where a placement would silently re-place a strike."""
         fake = FakeInheritLinear()
-        fake.edges.add(("uuid-1", "uuid-2"))
+        fake.edges |= {("uuid-1", "uuid-2"), ("uuid-2", "uuid-5"), ("uuid-2", "uuid-6")}
         out = self._run(fake)
         self.assertTrue(out[0].endswith("also covered: ENG-3"), out[0])
+
+    def test_preview_names_a_child_whose_earlier_target_strike_would_be_undone(self):
+        fake = FakeInheritLinear()
+        self._run(fake, "--parent-children", "--strike-target", "ENG-6")
+        out = self._run(fake)
+        self.assertTrue(out[0].endswith("also covered: ENG-2 ENG-3"), out[0])
+        fake.edges |= {("uuid-2", "uuid-6"), ("uuid-3", "uuid-6")}
+        self.assertNotIn("also covered", self._run(fake)[0])
 
     def test_placement_places_both_edge_kinds_in_one_summary_line(self):
         fake = FakeInheritLinear()

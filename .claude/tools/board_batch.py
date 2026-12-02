@@ -1404,13 +1404,17 @@ def read_inheritance(api_key: str, parent_id: str) -> dict:
 
 
 def _unlinked_children(snapshot: dict) -> list[str]:
-    """Open children the parent does not yet block: an earlier round's tasks
-    (or one an earlier answer struck) that a placement run would also cover."""
+    """Open children missing any edge a placement run would add: an earlier
+    round's tasks, or one whose child, blocked issue or pair an earlier answer
+    struck. Before this round's filing no child is new, so each one named is a
+    strike that would be silently undone unless the ask repeats it."""
     parent_id = snapshot["parent"]["id"]
+    existing = snapshot["existing"]
     return [
         child["identifier"]
         for child in snapshot["children"]
-        if (parent_id, child["id"]) not in snapshot["existing"]
+        if (parent_id, child["id"]) not in existing
+        or any((child["id"], t["id"]) not in existing for t in snapshot["targets"])
     ]
 
 
@@ -1547,8 +1551,9 @@ def place_inherited(
                         "issueRelationCreate reported failure for " + ", ".join(failed)
                     )
             except BoardBatchError as e:
-                # "At least": a failed chunk may have placed some of its edges
-                # before the error, and `_post` discards partial data.
+                # "At least": the failed chunk is never counted, though some of
+                # its edges may have landed (a raised `_post` discards partial
+                # data; a per-alias failure leaves its siblings placed).
                 raise BoardBatchError(
                     f"inherit stopped after placing at least {placed} of "
                     f"{len(todo)} edge(s): {e} — re-run the same command "

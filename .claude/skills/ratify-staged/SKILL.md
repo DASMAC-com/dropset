@@ -97,8 +97,10 @@ Two default edge rules ride every ask, each open to a strike:
 
 The placement covers **every open sub-issue** of the governing issue,
 not only this round's tasks. So when the preview line also names
-existing open children (an earlier round's, one an earlier answer
-struck), the ask names them too, and a strike repeats as a flag.
+existing open children (each missing an edge the placement would add:
+an earlier round's task, or one whose child, blocked issue or pair an
+earlier answer struck), the ask names them too, and each earlier
+strike repeats as a flag.
 
 The operator may strike a task, a blocked issue, a single pair, or
 the parent-blocks-children edges as a set.
