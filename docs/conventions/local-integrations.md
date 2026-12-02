@@ -3137,49 +3137,44 @@ a terminal closed outright, is covered by the next morning's digest.
   same guard covers `curate` and `analyze`; a check that cannot answer
   warns and resumes.
 
-  **On a fresh day it is the pre-launch, not the scheduler.** A day
-  is fresh while the pass has not stamped it, no pre-launch has run
-  that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate
-  markers) and no scheduler session of that day exists. Then `plan`
-  prints `plan: pre-launch`, clears inherited Bedrock exports, runs
-  the AWS gate and then `.claude/tools/upkeep.py run --if-stale` in
-  the typed tab: fast-forward, CLI upgrade, the prune of completed or
-  canceled issues' worktrees (a dry run unless the runtime config
-  exports `DS_UPKEEP_ARMED=1`), the dismissal of every merged or
-  closed PR's notifications (always armed — it destroys nothing),
-  the cargo-lane report and wipe (always armed — a cache clean; see
-  "The cargo pool"), the settings checks and the purge dry-run.
-  The pass prints a line to stderr as each step starts (its name,
-  what it does, the timeout bounding its slowest call) and ends (the
-  elapsed seconds, or `crashed`), then a total, so a hung step names
-  itself; Ctrl-C there skips the pass rather than the launch. It then
-  writes the day's marker — holding the scheduler verb, `plan` or
-  `plan anthropic` — and opens **two tabs in one
-  `session_dispatch.py curate + analyze` batch**, in parallel: the
-  curator bootstraps the day and writes the state of play while the
-  analyst folds the levers. The **scheduler opens last**: on the
-  curator's `state of play written` the analyst dispatches the verb
-  `DS_ANALYZE_SCHEDULER` names, which the `analyze` helper reads from
-  the marker. The pre-launch's last line names the tab the morning
-  waits on (`plan: waiting on curate-<day>'s state of play`), and the
-  typed tab's prompt returns with the log in its scrollback. A tab
-  the machine gate **holds** is said out loud and never overridden
-  here. For a tab that neither opened nor was held: an analyst runs
-  in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act. The
-  report lands under the Planning document's upkeep heading, which
-  the curator's bootstrap reads; the analyst prunes finished
-  worktrees unasked,
-  and the other destructive items (allowlist cruft,
-  permission-refresh additions, judged memories, the purge apply)
-  wait for its tab's one `AskUserQuestion`. **Every later
-  `plan` that day is warm** — the one the analyst types into the
-  scheduler's tab first — and runs the scheduler in the tab it was
-  typed in, with no
-  pass and no analyst. The marker is what stops a pass that failed
-  to stamp from re-running the pre-launch on each `plan`.
-  `DS_SKIP_UPKEEP=1` skips the pass and still opens the tabs; a
-  failed pass warns and the pre-launch proceeds.
+  **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
+  while the pass has not stamped it, no pre-launch has run that day
+  (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and no scheduler
+  session of that day exists. Then `plan` prints `plan: pre-launch`, clears
+  inherited Bedrock exports, runs the 1Password sign-in gate ("The 1Password
+  sign-in gate"), the AWS gate and then `.claude/tools/upkeep.py run --if-stale`
+  in the typed tab: fast-forward, CLI upgrade, the prune of completed or
+  canceled issues' worktrees (a dry run unless the runtime config exports
+  `DS_UPKEEP_ARMED=1`), the dismissal of every merged or closed PR's
+  notifications (always armed — it destroys nothing), the cargo-lane report and
+  wipe (always armed — a cache clean; see "The cargo pool"), the settings checks
+  and the purge dry-run. The pass prints a line to stderr as each step starts
+  (its name, what it does, the timeout bounding its slowest call) and ends (the
+  elapsed seconds, or `crashed`), then a total, so a hung step names itself;
+  Ctrl-C there skips the pass rather than the launch. It then writes the day's
+  marker — holding the scheduler verb, `plan` or `plan anthropic` — and opens
+  **two tabs in one `session_dispatch.py curate + analyze` batch**, in parallel:
+  the curator bootstraps the day and writes the state of play while the analyst
+  folds the levers. The **scheduler opens last**: on the curator's
+  `state of play written` the analyst dispatches the verb `DS_ANALYZE_SCHEDULER`
+  names, which the `analyze` helper reads from the marker. The pre-launch's last
+  line names the tab the morning waits on
+  (`plan: waiting on curate-<day>'s state of play`), and the typed tab's prompt
+  returns with the log in its scrollback. A tab the machine gate **holds** is
+  said out loud and never overridden here. For a tab that neither opened nor was
+  held: an analyst runs in the typed tab instead, and an analyst that finds no
+  `curate-<day>` live dispatches the curator as its first act; when no curator
+  opened and that analyst left no session, the marker is removed, so the day
+  stays fresh for a retry. The report lands under the Planning document's upkeep
+  heading, which the curator's bootstrap reads; the analyst prunes finished
+  worktrees unasked, and the other destructive items (allowlist cruft,
+  permission-refresh additions, judged memories, the purge apply) wait for its
+  tab's one `AskUserQuestion`. **Every later `plan` that day is warm** — the one
+  the analyst types into the scheduler's tab first — and runs the scheduler in
+  the tab it was typed in, with no pass and no analyst. The marker is what stops
+  a pass that failed to stamp from re-running the pre-launch on each `plan`.
+  `DS_SKIP_UPKEEP=1` skips the pass and still opens the tabs; a failed pass
+  warns and the pre-launch proceeds.
 
   Four things it makes deterministic, each of which used to be a
   manual step the operator could forget:
