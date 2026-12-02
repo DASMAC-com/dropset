@@ -397,7 +397,9 @@ missing ruling or section, and on a live ruling no row reads.
    is frozen only when no design beneath it, at any depth, is open
    — computed by `spec_tree.py status`, never written. The filing
    ask proposes by default one edge from the governing issue onto
-   each child it files, designs and tasks alike, placed on the
+   each child it files, designs and tasks alike, and that every
+   child inherits the parent's blocked set (each open issue the
+   parent blocks, read at filing time), both placed on the
    operator's yes; an implementation task that waits on part of the
    tree takes an ordinary proposed edge from the child design it
    waits on. A child design writes its agreed changes into its

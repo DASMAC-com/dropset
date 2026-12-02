@@ -65,7 +65,9 @@ query SpecTreeNode($id: String!, $first: Int!) {
     title
     state { name type }
     parent { identifier }
-    children(first: $first) {
+    # Archived children too: an archived design that is still open must
+    # hold the spec, never vanish from the tree and let it read frozen.
+    children(first: $first, includeArchived: true) {
       nodes { identifier }
       pageInfo { hasNextPage }
     }
@@ -112,7 +114,14 @@ def fetch_issue(api_key: str, identifier: str) -> dict:
     state = issue.get("state") or {}
     if not state.get("type"):
         raise SpecTreeError(f"{issue['identifier']} came back with no state")
-    children = issue.get("children") or {}
+    # A missing or malformed child list is refused, never read as a leaf: a
+    # leaf has no holders, so a partial reply would read a held spec frozen.
+    children = issue.get("children")
+    nodes = children.get("nodes") if isinstance(children, dict) else None
+    if not isinstance(nodes, list) or not all(
+        isinstance(n, dict) and n.get("identifier") for n in nodes
+    ):
+        raise SpecTreeError(f"{issue['identifier']} came back with malformed children")
     if (children.get("pageInfo") or {}).get("hasNextPage"):
         raise SpecTreeError(
             f"{issue['identifier']} has more than {_CHILD_PAGE} sub-issues; "
@@ -155,8 +164,7 @@ def build_tree(api_key: str, identifier: str) -> Node:
             state=state.get("name") or state["type"],
             state_type=state["type"],
         )
-        kids = (issue.get("children") or {}).get("nodes") or []
-        for kid in kids:
+        for kid in issue["children"]["nodes"]:
             node.children.append(walk(kid["identifier"]))
         node.children.sort(key=lambda n: n.number)
         return node
@@ -233,6 +241,9 @@ def run(argv: list[str]) -> int:
         lines, frozen = cmd_status(
             api_key, args.identifier, root=args.root, tree=args.tree
         )
+        # Printed inside the guard, so a closed pipe exits 2, not 1 ("open").
+        for line in lines:
+            print(line)
     except SpecTreeError as exc:
         print(f"spec-tree: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -242,8 +253,6 @@ def run(argv: list[str]) -> int:
         # unchecked message could quote a header value.
         print(f"spec-tree: unexpected {type(exc).__name__}", file=sys.stderr)
         return EXIT_ERROR
-    for line in lines:
-        print(line)
     return 0 if frozen else EXIT_OPEN
 
 

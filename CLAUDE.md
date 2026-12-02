@@ -97,15 +97,15 @@ into it): the issue body sets its shape — **design**, **survey** (a
 findings record, posted to the issue) or **audit** (`audit-scope`
 governs).
 
-**Spec trees.** A design may file child designs (`[Architect/…]`
-sub-issues); one writes its agreed changes into its parent's
-`# Design spec` section, the one exception to touching no other
-issue. The filing ask proposes by default that **the parent blocks its
-children** and that **children inherit the parent's blocked set**.
-**Done is not frozen**: a spec is frozen only once no design beneath
-it is open, computed by `spec_tree.py status`, never written. Detail:
-`docs/conventions/linear-automation.md` → "Spec trees: two default
-edge proposals"; plan's rulings 12 and 39.
+**Spec trees.** A design may file child designs (`[Architect/…]` sub-issues); a
+child design writes its agreed changes into its parent's (or an ancestor's)
+`# Design spec` section, the one exception to touching no other issue. The
+filing ask proposes by default that **the parent blocks its children** and that
+**children inherit the parent's blocked set**. **Done is not frozen**: a spec is
+frozen only once no design beneath it is open, computed by
+`spec_tree.py status`, never written. Detail:
+`docs/conventions/linear-automation.md` → "Spec trees: two default edge
+proposals"; plan's rulings 12 and 39.
 
 **A spec FILE is optional; ratification is not — nothing filed before
 the operator's yes.** The spec loop is write → edits **in place** →

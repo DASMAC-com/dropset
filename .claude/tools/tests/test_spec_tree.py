@@ -112,6 +112,17 @@ class StatusTest(unittest.TestCase):
         code, _, _ = _run(["status", "ENG-10"], _tree(task=TODO))
         self.assertEqual(code, 0)
 
+    def test_an_open_design_beneath_a_task_still_holds(self):
+        board = _board(
+            {
+                "ENG-10": (_design("Root"), DONE, None),
+                "ENG-13": ("Claude: A task", DONE, "ENG-10"),
+                "ENG-15": (_design("Under a task"), TODO, "ENG-13"),
+            }
+        )
+        code, out, _ = _run(["status", "ENG-10"], board)
+        self.assertEqual((code, out), (1, "OPEN ENG-10 depth=2 held-by=ENG-15\n"))
+
     def test_the_start_node_itself_never_holds(self):
         board = _tree()
         board["ENG-10"]["state"] = {"name": "In Progress", "type": "started"}
@@ -167,6 +178,28 @@ class FailureTest(unittest.TestCase):
         code, out, err = _run(["status", "ENG-10"], board)
         self.assertEqual((code, out), (st.EXIT_ERROR, ""))
         self.assertIn("partial tree", err)
+
+    def test_a_missing_child_list_exits_2_never_reads_as_a_leaf(self):
+        for broken in (None, {}, {"nodes": None}, {"nodes": [{}]}):
+            board = _tree(grandchild=STARTED)
+            board["ENG-11"]["children"] = broken
+            code, out, err = _run(["status", "ENG-10"], board)
+            self.assertEqual((code, out), (st.EXIT_ERROR, ""), broken)
+            self.assertIn("malformed children", err)
+
+    def test_a_sub_issue_cycle_exits_2(self):
+        board = _tree()
+        board["ENG-14"]["children"]["nodes"] = [{"identifier": "ENG-10"}]
+        code, out, err = _run(["status", "ENG-10"], board)
+        self.assertEqual((code, out), (st.EXIT_ERROR, ""))
+        self.assertIn("sub-issue cycle at ENG-10", err)
+
+    def test_a_parent_cycle_exits_2(self):
+        board = _tree()
+        board["ENG-10"]["parent"] = {"identifier": "ENG-14"}
+        code, out, err = _run(["status", "ENG-14", "--root"], board)
+        self.assertEqual((code, out), (st.EXIT_ERROR, ""))
+        self.assertIn("parent cycle", err)
 
     def test_a_missing_key_exits_2(self):
         out, err = io.StringIO(), io.StringIO()
