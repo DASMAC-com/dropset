@@ -1,18 +1,23 @@
-//! The Dropset node. It prints one line per stage of its life and nothing
-//! else: a start line naming its version and build, a heartbeat once a
-//! minute, and a shutdown line on the terminate or interrupt signal, after
-//! which it exits with success. See `docs/node.md`.
+//! The Dropset node. It reads its settings from the environment once and
+//! refuses to start, exit status 2, if any is wrong. Then it prints one
+//! line per stage of its life and nothing else: a start line naming its
+//! version and build, one line per setting, a heartbeat at the configured
+//! interval, and a shutdown line on the terminate or interrupt signal,
+//! after which it exits with success. See `docs/node.md`.
+
+mod settings;
 
 use std::process::ExitCode;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
 
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
-/// How long the node waits between heartbeats.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+use settings::Settings;
+
+/// The exit status for a bad environment; 1 stays "failed while running".
+const BAD_SETTINGS: u8 = 2;
 
 /// The line printed once a stop signal arrives, just before a clean exit.
 const SHUTDOWN_LINE: &str = "dropset-node shutting down";
@@ -42,6 +47,18 @@ fn heartbeat_line(n: u64) -> String {
 }
 
 fn main() -> ExitCode {
+    // Before anything else runs: a bad environment is reported whole and
+    // stops the node before the start line and before any connection.
+    let settings = match Settings::from_env(settings::env::snapshot()) {
+        Ok(settings) => settings,
+        Err(errors) => {
+            for error in errors {
+                eprintln!("{}{error}", settings::LINE_PREFIX);
+            }
+            return ExitCode::from(BAD_SETTINGS);
+        }
+    };
+
     // Installed before the start line, so a signal sent once that line is
     // visible is always caught rather than killing the process outright.
     let mut signals = match Signals::new([SIGTERM, SIGINT]) {
@@ -60,12 +77,15 @@ fn main() -> ExitCode {
     });
 
     println!("{}", start_line(env!("CARGO_PKG_VERSION"), build()));
+    for line in settings.log_lines() {
+        println!("{line}");
+    }
 
     // Waiting on the channel, not sleeping, is what makes shutdown prompt: a
     // signal ends the wait at once rather than at the next heartbeat.
     let mut beats: u64 = 0;
     loop {
-        match stop_rx.recv_timeout(HEARTBEAT_INTERVAL) {
+        match stop_rx.recv_timeout(settings.heartbeat()) {
             Err(RecvTimeoutError::Timeout) => {
                 beats += 1;
                 println!("{}", heartbeat_line(beats));
