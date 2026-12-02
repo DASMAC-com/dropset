@@ -29,7 +29,7 @@ heartbeat wants breadth rather than depth.
 surface, ends each rotation with one `DONE` line, and after the last
 hands its findings to `SKILL.md` step 8's review. No `/loop`,
 no finding cap — the rotation *is* the bound. Nothing runs it on a
-cadence; the scheduler's audit heartbeat is what keeps the repo
+cadence; the curator's audit heartbeat is what keeps the repo
 audited.
 
 ## The seven units
