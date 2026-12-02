@@ -1,6 +1,6 @@
 ---
 name: audit-scope
-description: Use to audit a defined scope — one file, a PR's files, a subsystem, or the whole codebase — and when pulling a planning-filed audit issue, which names its target and runs as an `architect` session in its own worktree with the issue held In Progress until its findings are ratified in the tab. Audits across the dimensions the scope's platform kind calls for (security, comment accuracy, DRY, modularity, naming, doc-freshness) with an adversarial sub-agent cross-check this invocation authorizes. Files confirmed findings as the fewest coherent Linear issues, each sized to a short session, STAGED (Backlog plus the `Session pending` milestone) with no relations or edges, then ratified in this session's tab through `ratify-staged` before it closes. With `--rotation N`, runs N bounded RANDOM seven-unit rotations instead (four random files plus a subsystem, an interface and a repo-layout pass) — an ad-hoc breadth sweep, never a default.
+description: Use to audit a defined scope — one file, a PR's files, a subsystem, or the whole codebase — and when pulling a curator-filed audit issue, which names its target and runs as an `architect` session in its own worktree with the issue held In Progress until its findings are ratified in the tab. Audits across the dimensions the scope's platform kind calls for (security, comment accuracy, DRY, modularity, naming, doc-freshness) with an adversarial sub-agent cross-check this invocation authorizes. Files confirmed findings as the fewest coherent Linear issues, each sized to a short session, STAGED (Backlog plus the `Session pending` milestone) with no relations or edges, then ratified in this session's tab through `ratify-staged` before it closes. With `--rotation N`, runs N bounded RANDOM seven-unit rotations instead (four random files plus a subsystem, an interface and a repo-layout pass) — an ad-hoc breadth sweep, never a default.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -50,7 +50,7 @@ and never silently skip the fan-out.
 
 **This skill is what an audit issue runs.** Auditing reaches
 the board as a first-class Backlog issue filed by the
-scheduler's audit heartbeat, naming one target from
+curator's audit heartbeat, naming one target from
 `docs/conventions/audit-registry.md` with its scope and
 rationale; the session that pulls it invokes this skill once,
 scoped to that target; no upkeep pass runs one. The broad random

@@ -481,7 +481,7 @@ now except an explicit approval.
 
 ## An audit is a board issue, not a directive
 
-Auditing is **planning-filed board work**. It is not a step in any
+Auditing is **curator-filed board work**. It is not a step in any
 automated pass, and no skill reads an audit directive from the Planning
 document — that path is retired, along with the `housekeeping` skill
 that once read it.
@@ -506,8 +506,9 @@ sequencing, and accreted operator scope the way real work does.
 - the **rationale** — which criterion fired (*just settled*, *about to
   be built on*, *suspect*) and its evidence;
 - the **sequencing**, as prose. No blocking edge: an automated filer
-  places none, and this one is filed by a scheduler session, which
-  places edges deliberately (see "Blocking relations").
+  places none, and this one is filed by the curator's bootstrap, whose
+  edges are placed only on the operator's tick (see "Blocking
+  relations").
 
 The session that pulls it runs **one scoped `audit-scope`** pass
 against that target. Pulling and invoking it **is** the authorization
@@ -1215,16 +1216,16 @@ substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
 **Who writes it.** `linear-task` asks for the verb and substrate and omits the
-token for a default task; `plan` and the curator write `[Architect/Bedrock]` on
-an audit issue (`[Architect/Anthropic]` when the audit needs web search),
-`[Chore/Bedrock]` on operator-attended agent work, and `[Operator]` on an item
-the operator executes; `architect` writes it on each task it files. Audit
-findings, trim batches and merge outputs are default tasks and carry no token.
-**The dispatch gate reads it**: planning types the line the token says, and
-refuses `task <n>` on an issue whose token names another verb or `[Operator]`,
-and **the launcher reads it too**: its title guard (`verb_check.py`) refuses a
-new session whose launch line the token contradicts. A token-less legacy issue
-is judged by its body until the one-time title sweep.
+token for a default task; the curator writes `[Architect/Bedrock]` on an audit
+issue (`[Architect/Anthropic]` when the audit needs web search); `plan` and the
+curator write `[Chore/Bedrock]` on operator-attended agent work and `[Operator]`
+on an item the operator executes; `architect` writes it on each task it files.
+Audit findings, trim batches and merge outputs are default tasks and carry no
+token. **The dispatch gate reads it**: planning types the line the token says,
+and refuses `task <n>` on an issue whose token names another verb or
+`[Operator]`, and **the launcher reads it too**: its title guard
+(`verb_check.py`) refuses a new session whose launch line the token contradicts.
+A token-less legacy issue is judged by its body until the one-time title sweep.
 
 ## Keep Linear tags out of PR bodies and comments
 
