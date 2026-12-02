@@ -643,6 +643,49 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("-w", out)
         self.assertNotIn("/init-pr", out)
 
+    #: Writes the kick-off `session_dispatch.py --kickoff` leaves for issue 7.
+    _KICKOFF = (
+        'mkdir -p "$_DS_SUBSTRATE_DIR"; '
+        "print -r -- 'rebase first' >| \"$_DS_SUBSTRATE_DIR/7.kickoff.md\"; "
+    )
+
+    def _kickoff_left(self):
+        return (self.repo / ".claude/session-substrate/7.kickoff.md").exists()
+
+    def test_a_kickoff_rides_the_boot_prompt_once(self):
+        for verb, prompt in (("task 7", "/init-pr"), ("chore 7", "/chore 7")):
+            with self.subTest(verb=verb):
+                result, out = self._launch(self._KICKOFF + verb, env=self._TOKEN)
+                self.assertIn(
+                    f"{prompt}\n\nKick-off from the dispatcher:\n\nrebase first",
+                    out,
+                    result.stderr,
+                )
+                self.assertFalse(self._kickoff_left())
+                # Consumed: the next launch boots on the bare prompt.
+                result, out = self._launch(verb, env=self._TOKEN)
+                self.assertNotIn("Kick-off", out, result.stderr)
+
+    def test_a_reopen_takes_the_kickoff_as_its_next_message(self):
+        # `architect <n>` is idempotent and a chore relaunch common, so a
+        # kick-off to an existing session must not be dropped or left behind.
+        reopen = (
+            "sid=$(_ds_topic_sid chore 7); "
+            'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
+            ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
+        )
+        result, out = self._launch(self._KICKOFF + reopen + "chore 7", env=self._TOKEN)
+        self.assertIn("ARGS=--resume", out, result.stderr)
+        self.assertIn(
+            "--permission-mode auto Kick-off from the dispatcher:\n\nrebase first",
+            out,
+        )
+        self.assertNotIn("/chore 7", out)
+        self.assertFalse(self._kickoff_left())
+        # And a reopen with no kick-off passes no prompt at all.
+        result, out = self._launch(reopen + "chore 7", env=self._TOKEN)
+        self.assertNotIn("Kick-off", out, result.stderr)
+
     #: A first-party-shaped placeholder, so the probe maps it to a profile
     #: rather than skipping it as an alias.
     _PROBED = {"DS_MODEL_HELPER": "claude-help-model[1m]"}

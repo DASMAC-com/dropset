@@ -45,6 +45,12 @@ effort is the ratified bar — getting it working beats getting it bulletproof �
 which is why every failure path below prints the verb it *would* have typed, so
 the operator can paste it by hand and lose nothing but the convenience.
 
+**A kick-off travels with the launch.** `--kickoff <n>=<file>` writes the file's
+text beside issue n's class record, where the launcher (`_ds_kickoff`) folds it
+into the boot prompt — or, for a session that already exists, the resume's
+first message — and removes it. A message sent after the launch bounces while
+the new session is still starting, and was re-sent whole on a later wake.
+
 The iTerm driving itself lives in `iterm_api`, shared with `fleet_resume.py`;
 see there for the interpreter dance that keeps this repo's own Python
 stdlib-only while still reaching a library that is not.
@@ -357,6 +363,8 @@ class Slot:
     label: str = ""
     #: The issue number of a chore, whose class is written for the launcher.
     record: str | None = None
+    #: The issue number a kick-off for this verb is keyed on (`kickoff_number`).
+    issue: str | None = None
 
     @property
     def shown(self) -> str:
@@ -367,9 +375,10 @@ def classify(words: list[str], override: str | None = None, fetch=None) -> Slot:
     """Class one validated verb. ``override`` is `--class`, which binds chores."""
     fetch = fetch or fetch_body
     command = command_line(words)
+    issue = kickoff_number(words)
     if words[0] != "chore":
         cls = VERB_CLASS.get(words[0], BUILDING)
-        return Slot(command, cls, "(free)" if cls == FREE else "")
+        return Slot(command, cls, "(free)" if cls == FREE else "", issue=issue)
     number = issue_number(words[-1])
     if override:
         reason = "--class"
@@ -382,7 +391,92 @@ def classify(words: list[str], override: str | None = None, fetch=None) -> Slot:
         if override == BUILDING
         else ("(free, --class)" if reason == "--class" else "(free)")
     )
-    return Slot(command, override, label, record=number)
+    return Slot(command, override, label, record=number, issue=issue)
+
+
+#: The verbs whose launcher reads a kick-off at boot (`_ds_kickoff` in
+#: `.claude/shell/init.zsh`): each starts a session keyed on its issue number,
+#: whose boot skill takes the kick-off text as its arguments.
+KICKOFF_VERBS = ("task", "chore", "architect")
+
+
+def kickoff_number(words: list[str]) -> str | None:
+    """The issue number a validated verb's kick-off is keyed on, else ``None``.
+
+    ``task resume`` opens an existing session, which takes no boot prompt.
+    """
+    if words[0] not in KICKOFF_VERBS or words[1:2] == ["resume"]:
+        return None
+    return issue_number(words[-1])
+
+
+def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:
+    """Each ``--kickoff <n>=<file>`` as ``{number: text}``, or ``ValueError``.
+
+    Checked before any tab opens, like a malformed verb: a kick-off naming no
+    verb in the batch, an unreadable file or an empty one dispatches nothing,
+    since a launch that boots without the kick-off it was meant to carry is
+    the bounce this flag exists to remove.
+    """
+    numbers = {kickoff_number(words) for words in groups} - {None}
+    kickoffs: dict[str, str] = {}
+    for spec in specs:
+        tag, sep, path = spec.partition("=")
+        if not sep or not path or not _TAG.match(tag):
+            raise ValueError(f"--kickoff takes <n>=<file>, not {spec!r}")
+        number = issue_number(tag)
+        if number not in numbers:
+            raise ValueError(
+                f"--kickoff {number}: no {', '.join(KICKOFF_VERBS)} {number} "
+                "launch in the batch"
+            )
+        if number in kickoffs:
+            raise ValueError(f"--kickoff {number} is given twice")
+        try:
+            text = Path(path).read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError(
+                f"--kickoff {number}: cannot read {path} ({exc})"
+            ) from None
+        if not text.strip():
+            raise ValueError(f"--kickoff {number}: {path} is empty")
+        kickoffs[number] = text.strip() + "\n"
+    return kickoffs
+
+
+def kickoff_path(directory: Path, number: str) -> Path:
+    """Where the launcher's `_ds_kickoff` looks for issue ``number``'s kick-off."""
+    return directory / f"{number}.kickoff.md"
+
+
+def write_kickoffs(
+    slots: list[Slot], kickoffs: dict[str, str], directory: Path
+) -> tuple[set[str], list[str]]:
+    """Write each admitted slot's kick-off; return the issues written and the
+    lines naming a failure.
+
+    Written before the tab opens, so the launcher finds it at boot; the
+    launcher removes it once read, so it is delivered once. A held verb gets
+    none — re-dispatching it passes the flag again. A failed write never
+    stops the dispatch; its line says to send that kick-off as a message.
+    """
+    written: set[str] = set()
+    failed = []
+    for slot in slots:
+        if slot.issue is None or slot.issue not in kickoffs:
+            continue
+        path = kickoff_path(directory, slot.issue)
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path.write_text(kickoffs[slot.issue])
+        except OSError as exc:
+            failed.append(
+                f"kick-off for {slot.issue} not written ({exc}) — "
+                "message it to the session instead"
+            )
+        else:
+            written.add(slot.issue)
+    return written, failed
 
 
 def state_dir() -> Path:
@@ -931,6 +1025,15 @@ def run(argv: list[str]) -> int:
         f"gate every {WAIT_POLL_S}s, then dispatch what it admits; verbs that "
         "already fit wait with the rest, so pass only the held ones",
     )
+    parser.add_argument(
+        "--kickoff",
+        action="append",
+        default=[],
+        metavar="N=FILE",
+        help="boot issue N's launch (task, chore or architect) with FILE's text "
+        "as its boot skill's arguments, instead of messaging it after launch; "
+        "repeat per verb",
+    )
     parser.add_argument("--state-dir", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "verb",
@@ -945,7 +1048,15 @@ def run(argv: list[str]) -> int:
     # stray word so nothing is typed, but that is luck rather than design, and
     # dry-run is the look-before-you-type affordance on a boundary that types
     # into a live shell. Catch it explicitly and say where the flag goes.
-    flags = ("--dry-run", "-n", "--class", "--over-budget", "--wait", "--state-dir")
+    flags = (
+        "--dry-run",
+        "-n",
+        "--class",
+        "--over-budget",
+        "--wait",
+        "--kickoff",
+        "--state-dir",
+    )
     if stray := [word for word in args.verb if word.split("=")[0] in flags]:
         print(
             f"session-dispatch: {stray[0]} must come BEFORE the verb "
@@ -972,6 +1083,7 @@ def run(argv: list[str]) -> int:
     # them, and re-running to fix the typo would double the ones that worked.
     try:
         groups = [validate(group) for group in split_verbs(args.verb)]
+        kickoffs = parse_kickoffs(args.kickoff, groups)
     except ValueError as exc:
         print(f"session-dispatch: {exc}", file=sys.stderr)
         return 2
@@ -979,6 +1091,12 @@ def run(argv: list[str]) -> int:
     if args.dry_run:
         for words in groups:
             print(command_line(words))
+            if (number := kickoff_number(words)) in kickoffs:
+                print(
+                    f"session-dispatch: {number} would boot with its kick-off "
+                    f"({len(kickoffs[number])} bytes)",
+                    file=sys.stderr,
+                )
         return 0
 
     # A `fleet` verb runs here, in process, never in a tab: the roll-call
@@ -990,7 +1108,9 @@ def run(argv: list[str]) -> int:
     fleet = [words for words in groups if words[0] == "fleet"]
     groups = [words for words in groups if words[0] != "fleet"]
     if groups:
-        rc = _dispatch_tabs(groups, args, by_hand=[command_line(w) for w in fleet])
+        rc = _dispatch_tabs(
+            groups, args, by_hand=[command_line(w) for w in fleet], kickoffs=kickoffs
+        )
         if rc:
             return rc
     for words in fleet:
@@ -1025,10 +1145,14 @@ def run_fleet(words: list[str]) -> int:
 
 
 def _dispatch_tabs(
-    groups: list[list[str]], args: argparse.Namespace, by_hand: list[str]
+    groups: list[list[str]],
+    args: argparse.Namespace,
+    by_hand: list[str],
+    kickoffs: dict[str, str] | None = None,
 ) -> int:
     """Gate, open and confirm the tabs. ``by_hand`` names the in-process verbs
-    a driver failure leaves never run, so they join its hand-run list."""
+    a driver failure leaves never run, so they join its hand-run list.
+    ``kickoffs`` is `parse_kickoffs`' result, written for the admitted verbs."""
     # The machine gate, still before any tab. Unlike a malformed verb, a held
     # one is valid, so a partial batch is correct HERE: the held lines say
     # which, and re-dispatching them later cannot double an admitted one.
@@ -1055,8 +1179,16 @@ def _dispatch_tabs(
         print("\n".join(held))
         return 0
     write_records(gated.admitted, directory)
+    written, failed = write_kickoffs(gated.admitted, kickoffs or {}, directory)
+    for line in failed:
+        print(f"session-dispatch: {line}", file=sys.stderr)
     commands = [slot.command for slot in gated.admitted]
-    shown = {slot.command: slot.shown for slot in gated.admitted}
+    # `+kick-off` only on a file actually written, so a failed write never
+    # reads as delivered.
+    shown = {
+        slot.command: slot.shown + (" +kick-off" if slot.issue in written else "")
+        for slot in gated.admitted
+    }
     roles = [DAILY_VERBS.get(command.split()[0]) for command in commands]
 
     try:

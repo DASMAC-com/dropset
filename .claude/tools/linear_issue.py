@@ -65,9 +65,12 @@ Subcommands::
 A ``--body-dir`` file opens with a header block, ended by a blank line::
 
     title: Claude: Give the tool a read
-    priority: 3
+    priority: Medium
 
     **Lever**: …
+
+``priority`` (header or ``--priority``) is Linear's 0-4 or its name —
+``none``, ``urgent``, ``high``, ``medium``, ``low``, any case.
 
 ``create`` is the filer for the **bulk** callers, whose bodies are long by
 design because the fold convention asks for a part and a fingerprint per
@@ -113,6 +116,32 @@ TOKEN_SUBSTRATES = {"bedrock": "Bedrock", "anthropic": "Anthropic"}
 
 class LinearIssueError(Exception):
     """A failure worth one clean stderr line, never a traceback."""
+
+
+def parse_priority(raw: str) -> int:
+    """A ``priority`` given as Linear's 0-4 or a name (``Medium``), as 0-4.
+
+    The scale and its names are `board_batch.normalize_priority`'s, so the
+    filer and the batch writer accept the same words. The import is local
+    because `board_batch` imports this module.
+    """
+    import board_batch
+
+    value: int | str = raw.strip()
+    if value.isascii() and value.isdecimal():
+        value = int(value)
+    try:
+        return board_batch.normalize_priority(value)
+    except board_batch.BoardBatchError as err:
+        raise LinearIssueError(str(err)) from None
+
+
+def _priority_arg(raw: str) -> int:
+    """`parse_priority` as an argparse ``type``, so a bad word is a usage error."""
+    try:
+        return parse_priority(raw)
+    except LinearIssueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
 
 
 def title_token(verb: str | None, substrate: str | None) -> str:
@@ -920,10 +949,10 @@ def parse_body_file(text: str, path: str) -> tuple[dict, str]:
     else:
         end = len(lines)
     if "priority" in fields:
-        raw = fields["priority"]
-        if not raw.isdecimal() or int(raw) > 4:
-            raise LinearIssueError(f"{path}: priority {raw!r} is not 0-4")
-        fields["priority"] = int(raw)
+        try:
+            fields["priority"] = parse_priority(fields["priority"])
+        except LinearIssueError as err:
+            raise LinearIssueError(f"{path}: {err}") from None
     body = "\n".join(lines[end + 1 :]).strip("\n")
     if not body.strip():
         raise LinearIssueError(f"{path}: the body after the header is empty")
@@ -1134,7 +1163,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     create.add_argument("--state", default=None, help="workflow state NAME")
     create.add_argument("--milestone", default=None, help="project milestone NAME")
-    create.add_argument("--priority", type=int, default=None, help="0-4")
+    create.add_argument(
+        "--priority",
+        type=_priority_arg,
+        default=None,
+        help="0-4 or a name: none, urgent, high, medium, low",
+    )
     create.add_argument(
         "--assignee", default=None, help="assignee id (default $LINEAR_ASSIGNEE_ID)"
     )
