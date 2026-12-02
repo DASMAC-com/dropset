@@ -2668,11 +2668,11 @@ _ds_plan_cycle() {
 #     that variable, so probing first would probe under the Bedrock launcher's
 #     environment rather than the operator's own. On Bedrock the probe runs
 #     under the launcher's region, which is the region the session uses.
-#     It is the ONLY gated verb, now `housekeeping` is retired. `architect` is
-#     deliberately NOT gated — it argues design rather than reading cost data,
-#     and an interactive login is a poor thing to stand between the operator
-#     and a design thought. Add it only if an architect session is actually
-#     found wanting one.
+#     It is the ONLY AWS-gated verb, now `housekeeping` is retired.
+#     `architect` is deliberately NOT gated — it argues design rather than
+#     reading cost data, and an interactive login is a poor thing to stand
+#     between the operator and a design thought. Add it only if an architect
+#     session is actually found wanting one.
 #   * The 1Password sign-in. `_ds_op_gate` refuses `plan`, `curate` and
 #     `analyze` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
@@ -2743,17 +2743,25 @@ plan() {
 # (every tab refused, or a launch that recorded no reply, which
 # `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
 # morning of 2026-11-29, where a failed launch left the day reading warm with
-# no curator or analyst behind it. With no marker, the day is fresh while the
+# no curator or analyst behind it. A curator or analyst still STARTING — its
+# shell alive but its client not yet up, most often waiting on a 1Password
+# prompt — counts as a session (`_ds_morning_run`), so a `plan` typed then
+# never starts a second morning. With no marker, the day is fresh while the
 # upkeep pass has not stamped it. The marker still makes a pass that failed to
 # stamp cost one pre-launch, not one per `plan` — the scheduler tab's own
 # `plan`, typed by a running analyst, among them.
 _ds_plan_fresh_day() {
-  local seen counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
+  local seen kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
   _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
     return 1
   if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
-    _ds_session_exists "$(_ds_daily_sid curate 0 "$1")" && return 1
-    _ds_session_exists "$(_ds_daily_sid analyze 0 "$1")" && return 1
+    for kind in curate analyze; do
+      _ds_session_exists "$(_ds_daily_sid "$kind" 0 "$1")" && return 1
+      pid=''
+      [[ -r "$_DS_SUBSTRATE_DIR/$kind-starting-$1" ]] &&
+        pid="$(<"$_DS_SUBSTRATE_DIR/$kind-starting-$1")"
+      [[ "$pid" == <-> ]] && kill -0 "$pid" 2>/dev/null && return 1
+    done
     return 0
   fi
   # `upkeep.py` refuses anywhere but the base checkout, hence the subshell.
@@ -2793,10 +2801,6 @@ _ds_plan_prelaunch() {
   _ds_op_gate --always plan "$word" || return 1
   _ds_aws_login 'plan' || return 1
   _ds_upkeep
-  # This tab's reads are done — the gate's and the pass's; the tabs opened
-  # below are new shells that read for themselves — so no authorization stays
-  # warm in it, whichever way the morning goes from here.
-  _ds_op_signout
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "plan${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   # Both streams: a driver that fails part-way lists the tabs it DID open on
@@ -2981,7 +2985,26 @@ curate() {
     print -u2 'Usage: curate [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
-  _ds_daily_role curate curate "$1"
+  _ds_morning_run curate _ds_daily_role curate curate "$1"
+}
+
+# Internal: run "$@" — a morning role's launch, $1 its kind — holding the
+# day's STARTING mark, `<kind>-starting-<YYYYMMDD>` beside the substrate
+# markers, which holds this shell's pid and is removed on every way out. From
+# the verb typed until the client's transcript exists there is nothing else
+# for `_ds_plan_fresh_day` to see — longest while the sign-in gate or a key
+# read waits on a 1Password prompt — and a `plan` typed then would start a
+# second morning. A tab closed outright leaves the file behind, which is why
+# the check also asks whether the pid still runs.
+_ds_morning_run() {
+  local mark="$_DS_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
+  shift
+  mkdir -p "$_DS_SUBSTRATE_DIR" && print -r -- $$ >| "$mark"
+  {
+    "$@"
+  } always {
+    rm -f "$mark"
+  }
 }
 
 # A one-time, source-time check: a `curate` command on PATH would be shadowed
@@ -3013,6 +3036,11 @@ analyze() {
     print -u2 'Usage: analyze [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
+  _ds_morning_run analyze _ds_analyze "$1"
+}
+
+# Internal: the `analyze` launch proper, $1 the substrate word or "".
+_ds_analyze() {
   local day model substrate name sid rc word="$1"
   _ds_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"

@@ -2576,7 +2576,8 @@ prints no secret. `op account list` would not do, since it lists
 configured accounts whether or not they are signed in. On a failed
 read the verb prints one line naming the recoveries — unlock the
 1Password app, check Settings → Developer → "Integrate with 1Password
-CLI", run `op signin`, or launch `<verb> anthropic` — and stops.
+CLI", run `op signin`, or, where it helps, launch `<verb> anthropic` —
+and stops.
 
 - **It probes only when a read is pending**: coordinates set and a
   value they resolve still empty in the shell, so a tab already holding
@@ -2593,16 +2594,21 @@ CLI", run `op signin`, or launch `<verb> anthropic` — and stops.
   the day read warm nor gets resumed. And the day's
   `plan-prelaunch-<day>` marker makes the day warm only once the
   morning **left a session** — a curator or analyst transcript of that
-  day — so a pre-launch whose tabs all failed reads as fresh, whatever
-  the upkeep pass stamped, and the next `plan` is a pre-launch again.
-  Of `.claude/session-substrate`, only that marker and the
+  day, or one still starting — so a pre-launch whose tabs all failed
+  reads as fresh, whatever the upkeep pass stamped, and the next `plan`
+  is a pre-launch again. "Still starting" is the
+  `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
+  with its shell's pid, from the verb typed until it returns
+  (`_ds_morning_run`): without it, a `plan` typed while those tabs wait
+  on their 1Password prompts would start a second morning. A mark
+  whose pid no longer runs (a tab closed outright) is ignored. Of
+  `.claude/session-substrate`, only those files and the
   `plan-cycle-<day>` counter bear on freshness; the rest of the
   directory is resume state, and nothing here deletes from it.
-- **The pre-launch signs the CLI out** once the gate's and the pass's
-  reads are done, since the tabs it opens are new shells that read for
-  themselves; `<verb> anthropic` is offered in the refusal only where
-  it is a way round — a daily role whose shell already holds the
-  session keys, so the Bedrock token is the one read left.
+- **`<verb> anthropic` is offered in the refusal only where it is a way
+  round**: a daily role whose shell already holds the session keys, so
+  the Bedrock token is the one read left. The pre-launch's new tabs
+  read every key afresh, so it never offers it there.
 - **It is a shell gate in the operator's own terminal, never an agent
   step**: the private-key guard keeps `op` out of agent sessions, and
   nothing read is written to a file or exported beyond what the launch

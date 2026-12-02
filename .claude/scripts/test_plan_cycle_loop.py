@@ -426,9 +426,21 @@ class PreLaunch(unittest.TestCase):
                 _, calls = self._plan()
                 self.assertEqual(calls, ["role plan schedule "])
 
-    def test_a_signed_in_pre_launch_signs_out_once_the_pass_has_read(self):
-        _, calls = self._plan(DS_OP_ACCOUNT="acct", DS_OP_LINEAR_REF="op://v/i/c")
-        self.assertEqual(calls[:4], ["op read", "aws", "upkeep", "op signout"])
+    def test_a_morning_role_still_starting_keeps_the_day_warm(self):
+        # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
+        self.marker.write_text("plan")
+        (self.state / f"analyze-starting-{self.day}").write_text(str(os.getpid()))
+        _, calls = self._plan()
+        self.assertEqual(calls, ["role plan schedule "])
+
+    def test_a_starting_mark_whose_shell_is_gone_is_ignored(self):
+        # A tab closed outright leaves its mark; a pid no longer running.
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        self.marker.write_text("plan")
+        (self.state / f"curate-starting-{self.day}").write_text(str(dead.pid))
+        proc, _ = self._plan()
+        self.assertIn("plan: pre-launch", proc.stderr)
 
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
@@ -581,6 +593,8 @@ _ds_plan_fresh_day() { return 1 }
 op() { rec "op $1"; return ${OP_RC:-0} }
 _ds_session() {
   rec "session $2"
+  local -a marks=("$STATE"/*-starting-*(N:t))
+  rec "starting ${marks[*]%%-starting-*}"
   mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"
   [[ -n "$TRANSCRIPT" ]] && print -r -- "$TRANSCRIPT" > "$CLAUDE_CONFIG_DIR/projects/x/$1.jsonl"
   return 0
@@ -642,6 +656,20 @@ class SignInGate(unittest.TestCase):
         coords = {"DS_OP_BEDROCK_REF": "op://v/b/c", **self._COORDS}
         proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", **coords)
         self.assertIn("launch `curate anthropic` instead", proc.stderr)
+
+    def test_a_morning_role_holds_its_starting_mark_only_while_it_runs(self):
+        for verb in ("curate", "analyze"):
+            with self.subTest(verb=verb):
+                (self.state / "calls").unlink(missing_ok=True)
+                _, calls = self._run(verb)
+                self.assertIn(f"starting {verb}", calls)
+                self.assertEqual(list(self.state.glob("*-starting-*")), [])
+        # The scheduler is no morning role, and a refusal clears the mark too.
+        (self.state / "calls").unlink()
+        _, calls = self._run("plan")
+        self.assertIn("starting ", calls)
+        self._run("curate", OP_RC="1", **self._COORDS)
+        self.assertEqual(list(self.state.glob("*-starting-*")), [])
 
     def test_no_pending_read_means_no_probe(self):
         _, calls = self._run("curate", LINEAR_API_KEY="held", **self._COORDS)
