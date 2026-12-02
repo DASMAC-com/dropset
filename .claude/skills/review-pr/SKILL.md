@@ -1539,22 +1539,24 @@ migrations or generation inputs, and whether it spans crates.
    anchors itself on the PR's own enqueue time, dismisses the PR's notifications
    on every exit but `probe_failed`, and writes the full verdict beside its log.
    Say once that the PR is queued, then stay silent until the exit. **Exit 0 is
-   `merged`: skip the read** — its one stdout line, in the exit notification, is
-   all `/post-merge` needs. Only a non-zero exit needs the verdict, in one call
-   (`read_result.py <output> --field conclusion`, which tolerates the harness's
-   exit trailer), never a grep fallback. Where a background command is
-   unavailable, a session-scoped cron runs the same command about every 12
-   minutes with `--timeout 660`; it needs no `--since`, deletes itself on a
-   terminal verdict, and stays silent on a `timeout`. If the classifier denies
-   the cron, ask the operator to approve it here; never hand over the wait. **If
-   your own read says `MERGED`, never act on an older non-merged verdict**, and
-   never re-read a file at the merge ref to confirm the landing.
+   `merged`, so it needs no field-select** — but the exit notification carries
+   only the exit status, never the stdout, so take the merged line `/post-merge`
+   relays in one call: `read_result.py <output> --tail 3`. A non-zero exit needs
+   the verdict, in one call (`read_result.py <output> --field conclusion`, which
+   tolerates the harness's exit trailer), never a grep fallback. Where a
+   background command is unavailable, a session-scoped cron runs the same
+   command about every 12 minutes with `--timeout 660`; it needs no `--since`,
+   deletes itself on a terminal verdict, and stays silent on a `timeout`. If the
+   classifier denies the cron, ask the operator to approve it here; never hand
+   over the wait. **If your own read says `MERGED`, never act on an older
+   non-merged verdict**, and never re-read a file at the merge ref to confirm
+   the landing.
 
    Branch on the verdict — the re-enqueue decision is yours:
 
    - **`merged`** (one line, carrying `Today's merge count is now N.`)
      → the issue **stays In Review**; enter `/post-merge` at once,
-     unasked, the merged line in hand.
+     unasked, with the merged line the `--tail 3` read returned.
    - **`closed`** → abandoned, not landed; the close is
      `/post-merge`'s closed-not-merged branch.
    - **`not_queued`**, acted on once (a second holds) → when
