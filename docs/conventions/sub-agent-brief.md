@@ -123,6 +123,37 @@ tool. Change both together.
 >   substitution `$(…)`, redirects, or heredocs. Each call must reduce
 >   to a `prefix:*` allow-rule.
 
+**A session with no Grep tool briefs without it.** In a native macOS
+build the Grep and Glob tools are absent, and a brief that leads with
+them costs every agent its first search call, and some their caps
+(three review fan-outs measured it). So a session that lacks Grep
+passes `lens_preamble.py --no-grep-tool`. The tool opens the brief by
+saying both tools are absent, swaps the search bullet above for the one
+below, and re-points the other Grep and Glob mentions at
+`search_source.py`. It refuses to emit a brief with a Grep mention
+left in it, so an edit adding one here must add its swap to the tool
+(`NO_GREP_SWAPS`). The bold line below is load-bearing in the same way
+as the one above.
+
+**The search bullet in a session with no Grep tool:**
+
+> - **Searching file *contents* — your search tool is
+>   `search_source.py`, one bare call: never a pipe, never `git grep`.**
+>   Run `python3 .claude/tools/search_source.py 'PATTERN'` (add
+>   `--context N`, `--ext rs,ts`, `--dir programs,sdk`,
+>   `--glob <path-or-glob>` as needed). It scopes the walk to source
+>   directories, takes a real regex (so an alternation is `a|b|c`, not
+>   a shell-quoted `a\|b\|c`), and reduces to one allow-rule. A
+>   `PreToolUse` guard hook (`.claude/hooks/no_git_grep.py`) blocks
+>   `git grep` outright. **Searching prose needs `--ext md`** — the
+>   default set is source extensions only, so a string that lives in a
+>   skill or convention doc comes back as `0 match(es)` without it. The
+>   tool flags that case on its summary line; heed the note rather than
+>   reading the zero as absence. The one other shape is a bare
+>   `grep -n '<pattern>' <file>` on a named file; a recursive bare
+>   `grep` does not honor gitignore and walks `target/` /
+>   `node_modules/`.
+
 **Findings-returning agents also get the self-deflation clause.** When
 the agent's job is to *return findings* — an audit dimension, a review
 lens — append this to its brief. It is the cheapest noise gate

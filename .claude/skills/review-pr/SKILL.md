@@ -572,6 +572,9 @@ migrations or generation inputs, and whether it spans crates.
      --facts-file <scratchpad>/facts.md
    ```
 
+   **Add `--no-grep-tool` when this session has no Grep tool**, so no
+   lens spends its first call on it (`sub-agent-brief.md`).
+
    **The facts are the highest-leverage input in this step**: they
    cover **what you know isn't there** ("no test harness here", "zero
    call sites"), which a lens cannot tell from "nobody told me"

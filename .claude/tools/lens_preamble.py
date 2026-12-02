@@ -49,6 +49,15 @@ file's own ``<!-- default-cap: ... -->`` line. An unknown name is refused, and
 ``LENSES`` is the table a unittest holds equal to the directory listing, so a
 name the tool accepts cannot be missing its file, nor a file be orphaned.
 
+**``--no-grep-tool`` briefs a session that has no Grep tool.** A native macOS
+build lacks the Grep and Glob tools, and a brief that leads with them spent
+each lens agent's first search call on the absent tool (some then hit their
+caps). The flag opens the brief with ``NO_GREP_LEAD``, swaps the search bullet
+for the doc's no-Grep bullet, re-points the brief's other mentions
+(``NO_GREP_SWAPS``) and the first-call rule at ``search_source.py``, and
+refuses a brief that still names Grep or Glob. The tool cannot see the
+harness's tool list, so the spawning session, which can, passes the flag.
+
 Usage::
 
     python3 .claude/tools/lens_preamble.py --out <scratchpad>/lens-preamble.md \\
@@ -130,13 +139,61 @@ FIRST_CALL = (
     "match's line number gives."
 )
 
+# The same rule for a session with no Grep tool, where the first call above
+# would be spent on a tool the agent does not have.
+FIRST_CALL_NO_GREP = (
+    "## Your first tool call\n"
+    "\n"
+    "Make it one bare `python3 .claude/tools/search_source.py '<pattern>'` "
+    "(add `--dir` / `--glob` to scope it) — never `;`, `&&`, `|`, `$(…)` or "
+    "backticks, which the guard blocks and which cost a call from your cap. "
+    "Then slice: `Read` with the `offset` / `limit` the match's line number "
+    "gives."
+)
+
+# `--no-grep-tool`: the doc's replacement search bullet, found by its own
+# marker, and the brief bullet it replaces, found by its opening text.
+NO_GREP_MARKER = "**The search bullet in a session with no Grep tool:**"
+SEARCH_BULLET_PREFIX = "- **Searching file *contents*"
+
+# The brief's other Grep and Glob mentions, each re-pointed. Every anchor must
+# occur exactly once, and no `Grep` / `Glob` may survive them: a doc edit that
+# adds a mention without a swap here is refused, not shipped to an agent
+# that lacks the tool.
+NO_GREP_SWAPS = (
+    (
+        "prefer the **Read / Grep / Glob** tools over",
+        "prefer the **Read** tool and `search_source.py` over",
+    ),
+    (
+        "**Reading large files — Grep to the relevant section",
+        "**Reading large files — `search_source.py` to the relevant section",
+    ),
+    (
+        "Read / Grep / Glob for files and their contents",
+        "Read for files and `search_source.py` for their contents",
+    ),
+)
+
+# Opens a no-Grep brief, so the absence is read before any section that
+# assumes the tools. A lens file's own wording may still name Grep; this
+# says what that means here.
+NO_GREP_LEAD = (
+    "## This session has no Grep or Glob tool\n"
+    "\n"
+    "A call to either fails and costs one from your cap. Search file "
+    "contents with one bare `python3 .claude/tools/search_source.py "
+    "'<pattern>'` call, and list files with `git ls-files '<glob>'`. Where a "
+    "later section names either tool, it means these."
+)
+
 
 class LensPreambleError(Exception):
     """A user-facing failure: surfaced to stderr, exits non-zero."""
 
 
-def extract_brief(text: str) -> str:
-    """The canonical brief, de-quoted.
+def extract_brief(text: str, marker: str = BRIEF_MARKER) -> str:
+    """The blockquote after ``marker`` (the canonical brief by default), de-quoted.
 
     Takes the contiguous run of blockquote lines following the marker. A
     blank line inside the quote would end it, which is why the brief is
@@ -146,11 +203,11 @@ def extract_brief(text: str) -> str:
     """
     lines = text.splitlines()
     try:
-        start = next(i for i, line in enumerate(lines) if line.strip() == BRIEF_MARKER)
+        start = next(i for i, line in enumerate(lines) if line.strip() == marker)
     except StopIteration:
         raise LensPreambleError(
             f"{BRIEF_DOC} no longer contains the marker line "
-            f"{BRIEF_MARKER!r} — the brief cannot be located"
+            f"{marker!r} — the brief cannot be located"
         ) from None
 
     quoted: list[str] = []
@@ -173,6 +230,48 @@ def extract_brief(text: str) -> str:
             f"found the marker in {BRIEF_DOC} but no blockquote after it"
         )
     return "\n".join(quoted).rstrip()
+
+
+def no_grep_brief(text: str) -> str:
+    """The canonical brief for a session with no Grep tool.
+
+    Swaps the contents-search bullet for the doc's no-Grep bullet, applies
+    ``NO_GREP_SWAPS``, and refuses a result that still names Grep or Glob.
+    """
+    brief = extract_brief(text)
+    bullet = extract_brief(text, NO_GREP_MARKER)
+    lines = brief.split("\n")
+    try:
+        start = next(
+            i for i, line in enumerate(lines) if line.startswith(SEARCH_BULLET_PREFIX)
+        )
+    except StopIteration:
+        raise LensPreambleError(
+            f"the brief in {BRIEF_DOC} has no bullet opening "
+            f"{SEARCH_BULLET_PREFIX!r} for --no-grep-tool to replace"
+        ) from None
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("- ")),
+        len(lines),
+    )
+    brief = "\n".join([*lines[:start], bullet, *lines[end:]])
+
+    for old, new in NO_GREP_SWAPS:
+        count = brief.count(old)
+        if count != 1:
+            raise LensPreambleError(
+                f"--no-grep-tool expects {old!r} once in the brief in "
+                f"{BRIEF_DOC}, found {count} — update NO_GREP_SWAPS with the doc"
+            )
+        brief = brief.replace(old, new)
+
+    left = sorted(set(re.findall(r"\bGrep\b|\bGlob\b", brief)))
+    if left:
+        raise LensPreambleError(
+            f"--no-grep-tool left {', '.join(left)} in the brief from "
+            f"{BRIEF_DOC} — add a swap to NO_GREP_SWAPS for the new mention"
+        )
+    return brief
 
 
 FACTS_HEADING = "## Established facts — do not re-derive"
@@ -253,11 +352,14 @@ def compose(
     no_facts: bool = False,
     lens: str | None = None,
     cap: str | None = None,
+    no_grep_tool: bool = False,
 ) -> str:
     """The full preamble: the canonical brief, the facts, then each append.
 
     With ``lens``, ``lens-standing.md`` and then the lens's own file follow the
     explicit appends (``lens-standing.md`` once, even if also appended).
+    With ``no_grep_tool``, the brief opens with ``NO_GREP_LEAD`` and carries
+    the no-Grep search wording (``no_grep_brief``).
     """
     if cap is not None and lens is None:
         raise LensPreambleError("--cap fills a lens file's cap; pass --lens too")
@@ -294,12 +396,14 @@ def compose(
             "lens's own section at the end. The material gathered for your lens "
             "and your scope line follow in the prompt that pointed you here.",
         ]
+    lead = ["", NO_GREP_LEAD] if no_grep_tool else []
     parts = [
         *intro,
+        *lead,
         "",
         "## Shell and tool conventions",
         "",
-        extract_brief(text),
+        no_grep_brief(text) if no_grep_tool else extract_brief(text),
     ]
 
     # Before the skill's own appended scaffolding: the facts change what a lens
@@ -321,7 +425,7 @@ def compose(
             # The section right before the lens's own task: buried in the
             # brief, the rule lost every lens of one fan-out its first call
             # to the compound guard.
-            parts.extend(["", FIRST_CALL])
+            parts.extend(["", FIRST_CALL_NO_GREP if no_grep_tool else FIRST_CALL])
         parts.extend(["", body.rstrip()])
 
     return "\n".join(parts) + "\n"
@@ -369,6 +473,12 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="state on the record that nothing was verified before this run",
     )
+    parser.add_argument(
+        "--no-grep-tool",
+        action="store_true",
+        help="this session has no Grep tool: brief the agent with "
+        "search_source.py and no mention of Grep",
+    )
     args = parser.parse_args(argv[1:])
 
     root = Path(args.root)
@@ -399,6 +509,7 @@ def run(argv: list[str]) -> int:
         args.no_facts,
         lens=args.lens,
         cap=args.cap,
+        no_grep_tool=args.no_grep_tool,
     )
 
     refusal = shared_root_refusal(args.out)
@@ -410,6 +521,8 @@ def run(argv: list[str]) -> int:
 
     print(out)
     lens_note = f", lens {args.lens}" if args.lens else ""
+    if args.no_grep_tool:
+        lens_note += ", no Grep tool"
     print(
         f"lens-preamble | {len(text.splitlines())} line(s), "
         f"{len(facts)} established fact(s), "

@@ -213,7 +213,8 @@ The four rules specific to `init-pr`:
 
    `--no-facts` is required when you hold no verified facts (the tool
    exits 2 with none of `--fact`, `--facts-file`, `--no-facts`); pass
-   facts instead when you have them.
+   facts instead when you have them. Add `--no-grep-tool` when this
+   session has no Grep tool.
 
 1. **An exemplar you imitate once is a slice, not a whole read.**
    Grep for the declaration first, then `Read` with `offset` /
