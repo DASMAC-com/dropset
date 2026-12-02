@@ -565,8 +565,9 @@ _ds_op_signout() {
 # The probe is one `op read` of a configured reference with its value sent to
 # /dev/null — the cheapest call that proves a read works, printing no secret.
 # `op account list` lists configured accounts, signed in or not, so it cannot
-# tell. A read that passes sets `_DS_OP_READ`, so the launch's sign-out still
-# ends the authorization it opened, and the launch's own reads ride it.
+# tell. A read that passes sets `_DS_OP_READ`, so the next `_ds_claude` sign-out
+# in this tab ends the authorization it opened (the pre-launch, which starts
+# no client here, leaves it to idle out), and the launch's own reads ride it.
 #
 # It probes only when a read is pending: coordinates set and a value they
 # resolve still empty in this shell, the Bedrock token counting unless $2 (the

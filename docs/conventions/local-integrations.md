@@ -1616,8 +1616,10 @@ token included — `_ds_claude` runs `op signout --account` once, before
 It runs only when a read did, so a key pinned by hand costs no signout.
 A refusal inside `_ds_claude`, the secrets gate's included, signs out
 first; a launch that refuses before reaching it (a verb or argument
-check) leaves the tab warm until the next launch signs out or the
-window idles out, and no agent starts on that path. A failed signout
+check, or the `plan` pre-launch's AWS gate) or never reaches it (the
+pre-launch itself, whose tabs open elsewhere) leaves the tab warm
+until the next launch signs out or the window idles out, and no agent
+starts on that path. A failed signout
 warns and does not stop the launch. Agents keep using
 1Password exactly as before, through the make targets that wrap their
 consumer in `op run`; the first such run in a session prompts the
