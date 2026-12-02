@@ -24,9 +24,12 @@ verbatim from the listing (its finish-or-pause verdict and a pointer
 to the doc's stand-down section, which it reads itself; never paste
 the rule), and count the stand-down replies (re-running the listing
 on each) until every session messaged has stood down or gone
-unreachable; dismiss every
-PR's notifications (below), then print the day report and
-append it under `Session-metrics state`; then the close-out proper.
+unreachable; dismiss every PR's notifications (below); then, with
+the roll-call complete, wipe the cargo lanes unasked
+(`python3 .claude/tools/cargo_lanes.py --apply`, a cache clean whose
+build probe holds and names any busy lane); then print the day
+report, its third line the wipe's one-line summary, and append it
+under `Session-metrics state`; then the close-out proper.
 
 **A `cycle` skips this gate, the curator stop and the wind-down** — the day goes
 on under the relaunched session — and runs only the section-patched write below.
