@@ -2441,7 +2441,7 @@ AWS session** — see "The AWS login gate" below. No other verb does.
 #### The AWS login gate
 
 **`plan` refuses to launch without a usable AWS session** — the only
-gated verb, since the retired `housekeeping` verb took its gate with it.
+AWS-gated verb, since the retired `housekeeping` verb took its gate with it.
 It reads cost and account data — the upkeep pass it runs first reports
 spend and runs the monthly permission refresh, and the planning
 bootstrap reports that spend —
@@ -2590,12 +2590,19 @@ CLI", run `op signin`, or launch `<verb> anthropic` — and stops.
   daily-role client exits, a transcript recording no successful
   assistant reply is renamed `<sid>.jsonl.stray` beside itself (never
   deleted; a successful reply anywhere keeps it), so it neither makes
-  the day read warm nor gets resumed. And when the pre-launch opened no
-  curator and its in-tab analyst left no session, it removes the day's
-  `plan-prelaunch-<day>` marker, so the next `plan` is a pre-launch
-  again. Only that marker and the `plan-cycle-<day>` counter in
-  `.claude/session-substrate` bear on freshness; the rest of the
-  directory is resume state and is never cleared.
+  the day read warm nor gets resumed. And the day's
+  `plan-prelaunch-<day>` marker makes the day warm only once the
+  morning **left a session** — a curator or analyst transcript of that
+  day — so a pre-launch whose tabs all failed reads as fresh, whatever
+  the upkeep pass stamped, and the next `plan` is a pre-launch again.
+  Of `.claude/session-substrate`, only that marker and the
+  `plan-cycle-<day>` counter bear on freshness; the rest of the
+  directory is resume state, and nothing here deletes from it.
+- **The pre-launch signs the CLI out** once the gate's and the pass's
+  reads are done, since the tabs it opens are new shells that read for
+  themselves; `<verb> anthropic` is offered in the refusal only where
+  it is a way round — a daily role whose shell already holds the
+  session keys, so the Bedrock token is the one read left.
 - **It is a shell gate in the operator's own terminal, never an agent
   step**: the private-key guard keeps `op` out of agent sessions, and
   nothing read is written to a file or exported beyond what the launch
@@ -3138,41 +3145,42 @@ a terminal closed outright, is covered by the next morning's digest.
   warns and resumes.
 
   **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
-  while the pass has not stamped it, no pre-launch has run that day
-  (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and no scheduler
-  session of that day exists. Then `plan` prints `plan: pre-launch`, clears
-  inherited Bedrock exports, runs the 1Password sign-in gate ("The 1Password
-  sign-in gate"), the AWS gate and then `.claude/tools/upkeep.py run --if-stale`
-  in the typed tab: fast-forward, CLI upgrade, the prune of completed or
-  canceled issues' worktrees (a dry run unless the runtime config exports
-  `DS_UPKEEP_ARMED=1`), the dismissal of every merged or closed PR's
-  notifications (always armed — it destroys nothing), the cargo-lane report and
-  wipe (always armed — a cache clean; see "The cargo pool"), the settings checks
-  and the purge dry-run. The pass prints a line to stderr as each step starts
-  (its name, what it does, the timeout bounding its slowest call) and ends (the
-  elapsed seconds, or `crashed`), then a total, so a hung step names itself;
-  Ctrl-C there skips the pass rather than the launch. It then writes the day's
-  marker — holding the scheduler verb, `plan` or `plan anthropic` — and opens
-  **two tabs in one `session_dispatch.py curate + analyze` batch**, in parallel:
-  the curator bootstraps the day and writes the state of play while the analyst
-  folds the levers. The **scheduler opens last**: on the curator's
-  `state of play written` the analyst dispatches the verb `DS_ANALYZE_SCHEDULER`
-  names, which the `analyze` helper reads from the marker. The pre-launch's last
-  line names the tab the morning waits on
-  (`plan: waiting on curate-<day>'s state of play`), and the typed tab's prompt
-  returns with the log in its scrollback. A tab the machine gate **holds** is
-  said out loud and never overridden here. For a tab that neither opened nor was
-  held: an analyst runs in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act; when no curator
-  opened and that analyst left no session, the marker is removed, so the day
-  stays fresh for a retry. The report lands under the Planning document's upkeep
-  heading, which the curator's bootstrap reads; the analyst prunes finished
-  worktrees unasked, and the other destructive items (allowlist cruft,
-  permission-refresh additions, judged memories, the purge apply) wait for its
-  tab's one `AskUserQuestion`. **Every later `plan` that day is warm** — the one
-  the analyst types into the scheduler's tab first — and runs the scheduler in
-  the tab it was typed in, with no pass and no analyst. The marker is what stops
-  a pass that failed to stamp from re-running the pre-launch on each `plan`.
+  while no scheduler session of that day exists and either no pre-launch has run
+  that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
+  pass has not stamped it, or the pre-launch that ran left no curator or analyst
+  session. Then `plan` prints `plan: pre-launch`, clears inherited Bedrock
+  exports, runs the 1Password sign-in gate ("The 1Password sign-in gate"), the
+  AWS gate and then `.claude/tools/upkeep.py run --if-stale` in the typed tab:
+  fast-forward, CLI upgrade, the prune of completed or canceled issues'
+  worktrees (a dry run unless the runtime config exports `DS_UPKEEP_ARMED=1`),
+  the dismissal of every merged or closed PR's notifications (always armed — it
+  destroys nothing), the cargo-lane report and wipe (always armed — a cache
+  clean; see "The cargo pool"), the settings checks and the purge dry-run. The
+  pass prints a line to stderr as each step starts (its name, what it does, the
+  timeout bounding its slowest call) and ends (the elapsed seconds, or
+  `crashed`), then a total, so a hung step names itself; Ctrl-C there skips the
+  pass rather than the launch. It then writes the day's marker — holding the
+  scheduler verb, `plan` or `plan anthropic` — and opens **two tabs in one
+  `session_dispatch.py curate + analyze` batch**, in parallel: the curator
+  bootstraps the day and writes the state of play while the analyst folds the
+  levers. The **scheduler opens last**: on the curator's `state of play written`
+  the analyst dispatches the verb `DS_ANALYZE_SCHEDULER` names, which the
+  `analyze` helper reads from the marker. The pre-launch's last line names the
+  tab the morning waits on (`plan: waiting on curate-<day>'s state of play`),
+  and the typed tab's prompt returns with the log in its scrollback. A tab the
+  machine gate **holds** is said out loud and never overridden here. For a tab
+  that neither opened nor was held: an analyst runs in the typed tab instead,
+  and an analyst that finds no `curate-<day>` live dispatches the curator as its
+  first act. A morning that left no curator or analyst session reads as fresh
+  again despite the marker ("The 1Password sign-in gate"), so a retry is a
+  pre-launch. The report lands under the Planning document's upkeep heading,
+  which the curator's bootstrap reads; the analyst prunes finished worktrees
+  unasked, and the other destructive items (allowlist cruft, permission-refresh
+  additions, judged memories, the purge apply) wait for its tab's one
+  `AskUserQuestion`. **Every later `plan` that day is warm** — the one the
+  analyst types into the scheduler's tab first — and runs the scheduler in the
+  tab it was typed in, with no pass and no analyst. The marker is what stops a
+  pass that failed to stamp from re-running the pre-launch on each `plan`.
   `DS_SKIP_UPKEEP=1` skips the pass and still opens the tabs; a failed pass
   warns and the pre-launch proceeds.
 
@@ -3253,7 +3261,8 @@ a terminal closed outright, is covered by the next morning's digest.
   in-place cycle loop on its own `curate-cycle-<YYYYMMDD>` counter and
   `curate-cycle-pending` marker, carrying `DS_DAILY_KIND=curate`. It
   is a **free** daily-role verb (class stamped `free` through the shared
-  resolver; lane 0, as the base checkout always is). It runs **no AWS
+  resolver; lane 0, as the base checkout always is). It runs the
+  1Password sign-in gate ("The 1Password sign-in gate") but **no AWS
   gate** (it reads no cost data) and **no upkeep pass** (that is the
   `plan` pre-launch's). Its tab carries `ds_role=curate` around the
   loop, cleared on every way out: `iterm-reorder.py` rests it just
@@ -3262,32 +3271,28 @@ a terminal closed outright, is covered by the next morning's digest.
   warns once if a `curate` command on `PATH` is shadowed. `fleet` and
   `task resume` leave it alone — it names no issue.
 
-- **`analyze [anthropic|bedrock]`** — start **or resume** the day's
-  **analyst**, the session the `plan` pre-launch opens beside the
-  curator's tab to run the mechanical morning: the **executor** tier,
-  Bedrock by default, `anthropic` by word, a reopen keeping the
-  substrate its session recorded; the base repo, no worktree, no PR,
-  no issue; display name `analyze-<day>`, initial prompt `/analyze`, a
-  daily id seeded `analyze` with no cycle loop. Its per-session
-  substrate record is written on create, so the pricing tools meter it
-  as any other session, and `fleet_cost.py` groups it under `analyze`.
-  A **free** daily-role verb, whose reopen refuses while a live client holds
-  it, as `plan`'s does. It runs no AWS gate and no upkeep pass (the
-  pre-launch ran both). Its tab carries `ds_role=analyze`:
-  `iterm-reorder.py` rests it left of the curator's, and
-  `session_dispatch.py` opens worker tabs left of it. What the session
-  does is the `analyze` skill's: the day's lever fold in this visible
-  tab (its stamp, `.claude/.fold-last-run.json`, written by
-  `upkeep.py fold-stamp` and said by the scheduler through
-  `upkeep.py fold-today`), the fold's hand-off to the already-running
-  curator, the scheduler's dispatch on the curator's
-  `state of play written` message, and the morning's one destructive
-  ask —
-  the transcript purge, the upkeep report's other destructive items
-  (allowlist cruft, permission-refresh candidates) and the judged
-  memories, each applied only where the operator ticks it. Two acts
-  sit outside the ask: the unasked prune and the daily memory
-  judge, below.
+- **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
+  the session the `plan` pre-launch opens beside the curator's tab to run the
+  mechanical morning: the **executor** tier, Bedrock by default, `anthropic` by
+  word, a reopen keeping the substrate its session recorded; the base repo, no
+  worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
+  `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
+  substrate record is written on create, so the pricing tools meter it as any
+  other session, and `fleet_cost.py` groups it under `analyze`. A **free**
+  daily-role verb, whose reopen refuses while a live client holds it, as
+  `plan`'s does. It runs the 1Password sign-in gate but no AWS gate and no
+  upkeep pass (the pre-launch ran both). Its tab carries `ds_role=analyze`:
+  `iterm-reorder.py` rests it left of the curator's, and `session_dispatch.py`
+  opens worker tabs left of it. What the session does is the `analyze` skill's:
+  the day's lever fold in this visible tab (its stamp,
+  `.claude/.fold-last-run.json`, written by `upkeep.py fold-stamp` and said by
+  the scheduler through `upkeep.py fold-today`), the fold's hand-off to the
+  already-running curator, the scheduler's dispatch on the curator's
+  `state of play written` message, and the morning's one destructive ask — the
+  transcript purge, the upkeep report's other destructive items (allowlist
+  cruft, permission-refresh candidates) and the judged memories, each applied
+  only where the operator ticks it. Two acts sit outside the ask: the unasked
+  prune and the daily memory judge, below.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without

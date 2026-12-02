@@ -594,9 +594,17 @@ _ds_op_gate() {
     _DS_OP_READ=1
     return 0
   fi
+  # `<verb> anthropic` is offered only where it is a way round: this shell
+  # already holds the session keys, so the Bedrock token is the one read left.
+  # The pre-launch's new tabs read every key afresh, so there it never is.
+  local alt=''
+  [[ -z "$always" && "$word" != anthropic &&
+    ! ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) &&
+    ! ( -n "$DS_OP_GITHUB_REF" && -z "$GITHUB_MCP_PAT" ) ]] &&
+    alt="; or launch \`$verb anthropic\` instead"
   print -u2 "$verb: the 1Password CLI cannot read — NOT launching. Unlock the" \
     '1Password app, check Settings → Developer → "Integrate with 1Password' \
-    "CLI\", or run \`op signin\`; or launch \`$verb anthropic\` instead."
+    "CLI\", or run \`op signin\`$alt."
   return 1
 }
 
@@ -2668,8 +2676,9 @@ _ds_plan_cycle() {
 #   * The 1Password sign-in. `_ds_op_gate` refuses `plan`, `curate` and
 #     `analyze` with a one-line recovery when the CLI cannot read, before any
 #     marker or transcript exists; and a launch that fails after that leaves
-#     the day fresh (`_ds_stray_transcript`, and the pre-launch dropping its
-#     marker when nothing of the morning launched).
+#     the day fresh (`_ds_stray_transcript` sets aside a transcript with no
+#     reply, and `_ds_plan_fresh_day` reads a pre-launch that left no curator
+#     or analyst session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
 #     `plan anthropic`; on its Bedrock default it spends no subscription
 #     allowance at all.
@@ -2727,16 +2736,26 @@ plan() {
   _ds_daily_role plan schedule "$1"
 }
 
-# Internal: is $1 (YYYYMMDD) a FRESH day for `plan`? Yes only while the upkeep
-# pass has not stamped today, no pre-launch has run today, and no scheduler
-# session of today's exists. The last two make a pass that failed to stamp
-# (its document write refused) cost one pre-launch, not one per `plan` — the
-# scheduler tab's own `plan` among them, which would otherwise loop.
+# Internal: is $1 (YYYYMMDD) a FRESH day for `plan`? Never once a scheduler
+# session of today's exists. Otherwise a day whose pre-launch ran
+# (`plan-prelaunch-<day>`) is warm only once that morning LEFT a session — a
+# curator or analyst transcript of today's — and fresh again if it left none
+# (every tab refused, or a launch that recorded no reply, which
+# `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
+# morning of 2026-11-29, where a failed launch left the day reading warm with
+# no curator or analyst behind it. With no marker, the day is fresh while the
+# upkeep pass has not stamped it. The marker still makes a pass that failed to
+# stamp cost one pre-launch, not one per `plan` — the scheduler tab's own
+# `plan`, typed by a running analyst, among them.
 _ds_plan_fresh_day() {
   local seen counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
-  [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 1
   _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
     return 1
+  if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
+    _ds_session_exists "$(_ds_daily_sid curate 0 "$1")" && return 1
+    _ds_session_exists "$(_ds_daily_sid analyze 0 "$1")" && return 1
+    return 0
+  fi
   # `upkeep.py` refuses anywhere but the base checkout, hence the subshell.
   seen="$(cd "$_DS_REPO" 2>/dev/null &&
     python3 "$_DS_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
@@ -2774,6 +2793,10 @@ _ds_plan_prelaunch() {
   _ds_op_gate --always plan "$word" || return 1
   _ds_aws_login 'plan' || return 1
   _ds_upkeep
+  # This tab's reads are done — the gate's and the pass's; the tabs opened
+  # below are new shells that read for themselves — so no authorization stays
+  # warm in it, whichever way the morning goes from here.
+  _ds_op_signout
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "plan${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   # Both streams: a driver that fails part-way lists the tabs it DID open on
@@ -2814,17 +2837,6 @@ _ds_plan_prelaunch() {
   print -u2 "plan: waiting on $curator's state of play — the analyst" \
     "opens the scheduler's tab on it."
   analyze
-  rc=$?
-  # Nothing of the morning launched — no curator tab, and no analyst session
-  # here (a refused launch, or one `_ds_stray_transcript` set aside) — so the
-  # day's marker goes too, and the next `plan` is a pre-launch again rather
-  # than a warm scheduler with no curator or analyst behind it.
-  if [[ -z "$curate_tab" ]] && ! _ds_session_exists "$(_ds_daily_sid analyze 0 "$day")"; then
-    rm -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
-    print -u2 'plan: the analyst did not launch and no curator opened — the' \
-      'day stays fresh; fix the cause above and re-run `plan`.'
-  fi
-  return $rc
 }
 
 # Internal: refuse to resume daily role $2 (display name; $1 the verb, for the

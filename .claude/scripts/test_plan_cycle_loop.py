@@ -394,30 +394,41 @@ class PreLaunch(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(calls, ["op read"])
-        self.assertIn("run `op signin`; or launch `plan anthropic`", proc.stderr)
+        # Its new tabs read every key afresh, so `plan anthropic` is no way round.
+        self.assertIn("run `op signin`.", proc.stderr)
+        self.assertNotIn("plan anthropic", proc.stderr)
         self.assertFalse(self.marker.exists())
 
     def test_a_readable_1password_goes_on_to_the_aws_gate(self):
         _, calls = self._plan(DS_OP_ACCOUNT="acct", DS_OP_LINEAR_REF="op://v/i/c")
         self.assertEqual(calls[:3], ["op read", "aws", "upkeep"])
 
-    def test_with_nothing_launched_the_day_stays_fresh(self):
-        proc, calls = self._plan(DISPATCH_OUT="", DISPATCH_RC="1", ANALYZE_RC="1")
-        self.assertEqual(proc.returncode, 1)
-        self.assertEqual(calls[-1], "analyze  []")
-        self.assertFalse(self.marker.exists())
-        self.assertIn("the day stays fresh", proc.stderr)
-
-    def test_an_analyst_session_here_keeps_the_days_marker(self):
-        sid = rs.daily_session_id("analyze", self.day, 0)
-        (self.home / "projects" / "x").mkdir(parents=True)
+    def _transcript(self, kind: str) -> None:
+        sid = rs.daily_session_id(kind, self.day, 0)
+        (self.home / "projects" / "x").mkdir(parents=True, exist_ok=True)
         (self.home / "projects" / "x" / f"{sid}.jsonl").write_text("")
-        self._plan(DISPATCH_OUT="", DISPATCH_RC="1")
-        self.assertTrue(self.marker.exists())
 
-    def test_an_opened_curator_keeps_the_days_marker(self):
-        self._plan(DISPATCH_OUT="curate (free) -> /dev/a", ANALYZE_RC="1")
-        self.assertTrue(self.marker.exists())
+    def test_a_pre_launch_that_left_no_session_is_fresh_even_when_stamped(self):
+        # The 2026-11-29 shape: the pass stamped the day, the morning's tabs
+        # failed, and the next `plan` must be a pre-launch, not a scheduler.
+        self.marker.write_text("plan")
+        proc, calls = self._plan(RAN='{"ran_today": true}')
+        self.assertIn("plan: pre-launch", proc.stderr)
+        self.assertIn("dispatch curate + analyze", calls)
+
+    def test_a_pre_launch_that_left_a_session_is_warm(self):
+        for kind in ("curate", "analyze"):
+            with self.subTest(kind=kind):
+                shutil.rmtree(self.home / "projects", ignore_errors=True)
+                (self.state / "calls").unlink(missing_ok=True)
+                self.marker.write_text("plan")
+                self._transcript(kind)
+                _, calls = self._plan()
+                self.assertEqual(calls, ["role plan schedule "])
+
+    def test_a_signed_in_pre_launch_signs_out_once_the_pass_has_read(self):
+        _, calls = self._plan(DS_OP_ACCOUNT="acct", DS_OP_LINEAR_REF="op://v/i/c")
+        self.assertEqual(calls[:4], ["op read", "aws", "upkeep", "op signout"])
 
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
@@ -480,8 +491,10 @@ class PreLaunch(unittest.TestCase):
 
     def test_after_the_pre_launch_the_scheduler_tabs_plan_is_warm(self):
         # The pass failed to stamp, but the day's marker stops a second
-        # pre-launch — the scheduler tab's own `plan` would otherwise loop.
+        # pre-launch — the scheduler tab's own `plan`, typed by the running
+        # analyst, would otherwise loop.
         self.marker.write_text("")
+        self._transcript("analyze")
         _, calls = self._plan()
         self.assertEqual(calls, ["role plan schedule "])
 
@@ -563,6 +576,8 @@ _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { rec enter }
 _ds_iterm_role() { : }
 _ds_live_guard() { : }
+# A warm day, so `plan` reaches its daily role; the pre-launch has its own class.
+_ds_plan_fresh_day() { return 1 }
 op() { rec "op $1"; return ${OP_RC:-0} }
 _ds_session() {
   rec "session $2"
@@ -614,14 +629,19 @@ class SignInGate(unittest.TestCase):
         for verb in ("curate", "analyze", "plan"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
-                if verb == "plan":
-                    # A warm day, so the daily role itself is what gates.
-                    (self.state / f"plan-prelaunch-{_today()}").write_text("")
                 proc, calls = self._run(verb, OP_RC="1", **self._COORDS)
                 self.assertEqual(proc.returncode, 1)
                 self.assertEqual(calls, ["op read"])
-                self.assertIn(f"launch `{verb} anthropic` instead", proc.stderr)
+                self.assertIn("run `op signin`", proc.stderr)
                 self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
+
+    def test_anthropic_is_offered_only_when_the_bedrock_token_is_the_read_left(self):
+        # The Linear key is still to read, so `anthropic` would refuse too.
+        proc, _ = self._run("curate", OP_RC="1", **self._COORDS)
+        self.assertNotIn("curate anthropic", proc.stderr)
+        coords = {"DS_OP_BEDROCK_REF": "op://v/b/c", **self._COORDS}
+        proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", **coords)
+        self.assertIn("launch `curate anthropic` instead", proc.stderr)
 
     def test_no_pending_read_means_no_probe(self):
         _, calls = self._run("curate", LINEAR_API_KEY="held", **self._COORDS)
@@ -649,10 +669,6 @@ class SignInGate(unittest.TestCase):
         self._run("curate", TRANSCRIPT=transcript)
         self.assertEqual(len(list(self.home.glob("projects/*/*.jsonl"))), 1)
         self.assertEqual(list(self.home.glob("projects/*/*.stray")), [])
-
-
-def _today() -> str:
-    return datetime.now().strftime("%Y%m%d")
 
 
 #: The real `_ds_upkeep`, with `python3` and the secrets fetch stubbed: the
