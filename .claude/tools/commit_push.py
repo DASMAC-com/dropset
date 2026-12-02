@@ -22,7 +22,9 @@ first step that fails::
    the signed attempt when the session already knows the signer is locked.
 4. **Push** — ``git push`` to an ``origin/<branch>`` upstream, else
    ``git push -u origin <branch>``. Only after the commit returned success, so a failed commit can
-   never push the tree without the change.
+   never push the tree without the change. GitHub's transient
+   ``commit_refs_rules`` rejection, and only that, is retried once after a
+   short pause, and the line says it retried.
 5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
    which finds the branch's open PR itself) and **count** the unsigned commits
    since ``origin/<base>`` — both best-effort, reported on the line.
@@ -46,6 +48,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -55,6 +58,13 @@ PREFIX = "commit-push |"
 
 #: Seconds an overdue git gets after SIGTERM to clean its locks.
 TERM_GRACE_S = 10
+
+#: GitHub's intermittent push rejection, the one failure retried. Any other
+#: rejection (a non-fast-forward, a real ruleset refusal) stops at once.
+TRANSIENT_PUSH_ERROR = "commit_refs_rules"
+
+#: Seconds to wait before the one retry of a transient rejection.
+PUSH_RETRY_PAUSE_S = 5
 
 #: The guard that scans authored text; this tool reuses its patterns.
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
@@ -141,19 +151,30 @@ def commit(path: Path, sign: bool) -> str:
     return f"unsigned (signed attempt: {signed_err})" if signed_err else "unsigned"
 
 
+def transient_push_rejection(output: str) -> bool:
+    """Whether a failed push's output is GitHub's transient rules rejection."""
+    return TRANSIENT_PUSH_ERROR in output
+
+
 def push(branch: str) -> str:
     upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     where = upstream.stdout.strip() if upstream.returncode == 0 else ""
     # A bare push only to the branch's own namesake: a worktree branch cut
     # from `origin/main` with auto-tracking would otherwise push to main.
     if where == f"origin/{branch}":
-        done = _git("push", "-q")
+        argv = ("push", "-q")
     else:
-        done = _git("push", "-q", "-u", "origin", branch)
+        argv = ("push", "-q", "-u", "origin", branch)
         where = f"origin/{branch} (upstream set)"
+    done = _git(*argv)
+    retried = ""
+    if done.returncode != 0 and transient_push_rejection(done.stderr + done.stdout):
+        time.sleep(PUSH_RETRY_PAUSE_S)
+        done = _git(*argv)
+        retried = f" (retried once after {TRANSIENT_PUSH_ERROR})"
     if done.returncode != 0:
-        raise Stop(1, f"push failed ({_tail(done)})")
-    return f"pushed {where}"
+        raise Stop(1, f"push failed{retried} ({_tail(done)})")
+    return f"pushed {where}{retried}"
 
 
 def checkpoint(

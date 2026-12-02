@@ -75,6 +75,9 @@ class FakeRunner:
         key = self._key(cmd)
         for prefix, reply in self.table:
             if key[: len(prefix)] == prefix:
+                # A list answers in turn, its last reply repeating.
+                if isinstance(reply, list):
+                    return reply.pop(0) if len(reply) > 1 else reply[0]
                 return reply
         raise AssertionError(f"unexpected command: {cmd}")
 
@@ -82,9 +85,12 @@ class FakeRunner:
         return any(self._key(c)[: len(prefix)] == list(prefix) for c in self.calls)
 
 
-def bootstrap(runner, tag="42", spec_out=None, allow_merged=False):
+def bootstrap(runner, tag="42", spec_out=None, allow_merged=False, sleeps=None):
     log_dir = tempfile.mkdtemp()
-    return boot.Bootstrap(tag, spec_out, allow_merged, run=runner, log_dir=log_dir)
+    sleeps = [] if sleeps is None else sleeps
+    return boot.Bootstrap(
+        tag, spec_out, allow_merged, run=runner, log_dir=log_dir, sleep=sleeps.append
+    )
 
 
 def statuses(result):
@@ -367,6 +373,42 @@ class ResumeTests(unittest.TestCase):
         result = bootstrap(runner).execute()
         self.assertIsNone(result["stopped_at"])
         self.assertTrue(runner.ran("git", "push", "--force-with-lease=eng-42:abc123"))
+
+    RULES = (1, "", "remote: error: GH013: commit_refs_rules failed")
+
+    def test_a_transient_rules_rejection_is_retried_once_and_said(self):
+        runner = FakeRunner({("git", "push", "-u"): [self.RULES, (0, "", "")]})
+        sleeps = []
+        result = bootstrap(runner, sleeps=sleeps).execute()
+        self.assertIsNone(result["stopped_at"])
+        pushes = [c for c in runner.calls if c[:2] == ["git", "push"]]
+        self.assertEqual(len(pushes), 2)
+        self.assertEqual(sleeps, [boot.PUSH_RETRY_PAUSE_S])
+        self.assertIn("retried once", statuses_detail(result, "push"))
+
+    def test_a_second_rules_rejection_is_not_retried_again(self):
+        runner = FakeRunner({("git", "push", "-u"): [self.RULES]})
+        sleeps = []
+        result = bootstrap(runner, sleeps=sleeps).execute()
+        self.assertEqual(result["stopped_at"], "push")
+        plain = [c for c in runner.calls if c == ["git", "push", "-u", "origin", "eng-42"]]
+        self.assertEqual(len(plain), 2)
+        self.assertEqual(len(sleeps), 1)
+
+    def test_another_rejection_is_never_retried(self):
+        runner = FakeRunner(
+            {
+                **self.REJECTED,
+                ("git", "log", "--format=%s", "origin/main..abc123"): (
+                    0,
+                    "chore(ENG-42): Bootstrap the worktree\nfeat(ENG-42): Real work\n",
+                    "",
+                ),
+            }
+        )
+        sleeps = []
+        bootstrap(runner, sleeps=sleeps).execute()
+        self.assertEqual(sleeps, [])
 
     def test_a_rejected_push_never_forces_over_other_work(self):
         runner = FakeRunner(

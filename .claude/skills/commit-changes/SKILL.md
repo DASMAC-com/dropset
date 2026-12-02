@@ -230,6 +230,10 @@ changes here belong to this session.
      succeeded (so a failed commit can never push
      the tree without its change), with
      `-u origin <branch>` when no upstream is set.
+     GitHub's transient `commit_refs_rules`
+     rejection, and only that, is retried once
+     after a short pause; the line says so, so
+     spend no turn re-running it.
 
    **Exit 1 is an unpushed-state alarm**: the commit
    landed, the push did not, and the sha is on the

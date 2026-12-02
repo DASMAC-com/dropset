@@ -88,10 +88,16 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from commit_message import with_skip_trailer
+from commit_push import (
+    PUSH_RETRY_PAUSE_S,
+    TRANSIENT_PUSH_ERROR,
+    transient_push_rejection,
+)
 from init_pr_branch import normalize_tag
 from signing_probe import TIMEOUT_SECONDS as PROBE_TIMEOUT
 
@@ -169,11 +175,13 @@ class Bootstrap:
         allow_merged: bool,
         run: Runner = default_runner,
         log_dir: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.raw_tag = tag
         self.spec_out = spec_out
         self.allow_merged = allow_merged
         self.run = run
+        self.sleep = sleep
         self.log_dir = Path(log_dir or tempfile.gettempdir()) / "claude-init-pr"
         self.tag: str | None = None
         self.branch: str | None = None
@@ -377,9 +385,16 @@ class Bootstrap:
         return "ok", f"{self.subject} (unsigned)"
 
     def step_push(self) -> tuple[str, str]:
-        code, _, err = self.run(["git", "push", "-u", "origin", self.branch], 120)
+        push = ["git", "push", "-u", "origin", self.branch]
+        code, out, err = self.run(push, 120)
+        retried = ""
+        if code != 0 and transient_push_rejection(err + out):
+            # GitHub's intermittent rules rejection: one retry, said aloud.
+            self.sleep(PUSH_RETRY_PAUSE_S)
+            code, out, err = self.run(push, 120)
+            retried = f" (retried once after {TRANSIENT_PUSH_ERROR})"
         if code == 0:
-            return "ok", f"origin/{self.branch}"
+            return "ok", f"origin/{self.branch}{retried}"
         # Rejected. On a resumed run the rebase may have replayed an
         # already-pushed bootstrap commit onto a newer main; replace the remote
         # branch only when that commit is ALL it carries, with the lease pinned
