@@ -1423,7 +1423,9 @@ python3 .claude/tools/linear_patch.py state ENG-942 --state 'In Review'
 
 The ops file is the same vocabulary as the MCP `patch` array (`append`,
 `prepend`, `insert_before`, `insert_after`, `replace`, `replace_range`),
-applied in order and atomically, capped at 50.
+applied in order and atomically, capped at 50. Its `replace_range` is
+end-exclusive like the MCP's, so the end anchor survives, and a refusal
+numbers ops from 1, as the ops file reads.
 
 **The pre-read stays; only the echo goes.** Anchors must match the
 stored text, so `patch` still fetches the body — but into its own
@@ -1480,7 +1482,13 @@ carrying identical information.
 Its `list` subcommand is the same trade for reads: a compact
 `number | priority | title` listing measured ~600 tokens where the MCP
 `list_issues` equivalent measured ~11k, on a call the planning and
-filing skills make every pass.
+filing skills make every pass. **Verifying one write is `read`, not
+`list`**: `board_batch.py read ENG-### …` prints state, milestone,
+priority and title on one line per named issue, where confirming one
+milestone through a listing measured 3.8k for 128 parked issues. Its
+resolver re-reads a number the project filter missed once, after a
+short wait, because a just-filed issue lags that filter; `edges` on a
+fresh issue goes through the same lookup.
 
 **ANCHORED body edits stay on the MCP `patch` path**, and that is a
 deliberate boundary rather than an unfinished job. Linear's API has no

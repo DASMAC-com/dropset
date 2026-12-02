@@ -9,11 +9,13 @@ touches Linear.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -32,6 +34,19 @@ from board_batch import (  # noqa: E402
     resolve_issue,
     run,
 )
+
+
+_SLEEP = mock.patch.object(bb.time, "sleep")
+
+
+def setUpModule():
+    # The resolver's fresh-issue retry waits before re-reading; no test here
+    # should pay that wait for real.
+    _SLEEP.start()
+
+
+def tearDownModule():
+    _SLEEP.stop()
 
 
 def _issue(number, title="A title", priority=0, milestone=None, ident=None):
@@ -477,6 +492,56 @@ class TitleTokenTests(unittest.TestCase):
             bb._parse_args(["prog", "priorities", "--updates", "u.json", "--retoken"])
 
 
+class ReadTests(unittest.TestCase):
+    """`read`: one line per named issue, never a whole listing."""
+
+    def test_one_line_per_reference_in_the_order_given(self):
+        by_number = index_by_number(
+            [
+                _issue(10, title="Ten", priority=2, milestone="Session pending"),
+                _issue(11, title="Eleven"),
+            ]
+        )
+        self.assertEqual(
+            bb.read_issues(["ENG-11", "10"], by_number),
+            [
+                "ENG-11 | Backlog | - | none | Eleven",
+                "ENG-10 | Backlog | Session pending | high | Ten",
+            ],
+        )
+
+    def test_a_live_blocker_is_marked(self):
+        issue = _issue(10)
+        issue["inverseRelations"] = {
+            "nodes": [
+                {
+                    "type": "blocks",
+                    "issue": {"identifier": "ENG-9", "state": {"type": "started"}},
+                }
+            ]
+        }
+        (line,) = bb.read_issues(["ENG-10"], index_by_number([issue]))
+        self.assertTrue(line.endswith("[blocked by ENG-9]"))
+
+    def test_a_wrong_team_prefix_is_refused(self):
+        with self.assertRaises(BoardBatchError):
+            bb.read_issues(["FIN-10"], index_by_number([_issue(10)]))
+
+    def test_run_resolves_only_the_named_numbers_and_prints_no_body(self):
+        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        out = io.StringIO()
+        with (
+            mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
+            mock.patch.object(
+                bb, "fetch_issues_by_number", return_value=[_issue(10)]
+            ) as fetched,
+            redirect_stdout(out),
+        ):
+            self.assertEqual(bb.run(["prog", "read", "ENG-10"]), 0)
+        self.assertEqual(fetched.call_args.args[2], [10])
+        self.assertEqual(out.getvalue(), "ENG-10 | Backlog | - | none | A title\n")
+
+
 class EdgesTests(unittest.TestCase):
     def setUp(self):
         self.by_number = index_by_number([_issue(10), _issue(11)])
@@ -724,11 +789,56 @@ class PaginationTests(unittest.TestCase):
 
         with mock.patch.object(bb, "_post", side_effect=fake_post):
             bb.fetch_issues_by_number("k", "p", numbers)
-        self.assertEqual(len(chunks), 3)
+        # Nothing came back, so the fresh-issue retry re-reads every number in
+        # the same chunks: two identical passes.
+        self.assertEqual(len(chunks), 6)
+        first = chunks[:3]
         self.assertEqual(
-            [len(c) for c in chunks], [bb.RESOLVE_CHUNK, bb.RESOLVE_CHUNK, 2]
+            [len(c) for c in first], [bb.RESOLVE_CHUNK, bb.RESOLVE_CHUNK, 2]
         )
-        self.assertEqual(sorted(n for c in chunks for n in c), numbers)
+        self.assertEqual(sorted(n for c in first for n in c), numbers)
+        self.assertEqual(chunks[3:], first)
+
+    def test_a_number_the_first_read_missed_is_re_read_once_after_a_wait(self):
+        # A just-filed issue lags the project filter: `edges` refused one twice
+        # within two minutes of filing.
+        seen = []
+
+        def fake_post(api_key, query, variables):
+            seen.append(variables["filter"]["number"]["in"])
+            if len(seen) == 1:
+                return {"issues": {"nodes": [_issue(10)]}}
+            return {"issues": {"nodes": [_issue(12)]}}
+
+        with (
+            mock.patch.object(bb, "_post", side_effect=fake_post),
+            mock.patch.object(bb.time, "sleep") as slept,
+        ):
+            got = bb.fetch_issues_by_number("k", "p", [10, 12])
+        self.assertEqual(seen, [[10, 12], [12]])
+        slept.assert_called_once_with(bb.FRESH_RETRY_SECONDS)
+        self.assertEqual(sorted(i["number"] for i in got), [10, 12])
+
+    def test_a_complete_first_read_neither_waits_nor_re_reads(self):
+        with (
+            mock.patch.object(
+                bb, "_post", return_value={"issues": {"nodes": [_issue(10)]}}
+            ) as posted,
+            mock.patch.object(bb.time, "sleep") as slept,
+        ):
+            bb.fetch_issues_by_number("k", "p", [10])
+        self.assertEqual(posted.call_count, 1)
+        slept.assert_not_called()
+
+    def test_a_number_still_missing_after_the_retry_is_refused(self):
+        with mock.patch.object(
+            bb, "_post", return_value={"issues": {"nodes": []}}
+        ) as posted:
+            by_number = index_by_number(bb.fetch_issues_by_number("k", "p", [99]))
+        self.assertEqual(posted.call_count, 2)
+        with self.assertRaises(BoardBatchError) as caught:
+            resolve_issue("ENG-99", by_number)
+        self.assertIn("not in this project", str(caught.exception))
 
     def test_an_empty_reference_set_reads_nothing_at_all(self):
         with mock.patch.object(bb, "_post") as posted:

@@ -513,7 +513,8 @@ class PatchRun(unittest.TestCase):
                 "op": "replace_range",
                 "start": "# Audit state",
                 "end": "| seam | 09-01 | 8 |",
-                "text": region,
+                # `end` is exclusive and survives, so the text stops short of it.
+                "text": "# Audit state\n\nfresh table\n\n",
             }
         ]
         fresh = DOC.replace(

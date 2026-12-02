@@ -43,6 +43,9 @@ Ops file — a JSON array, applied in order, capped at 50::
      {"op": "replace",       "anchor": "...", "text": "..."},
      {"op": "replace_range", "start": "...", "end": "...", "text": "..."}]
 
+``replace_range`` replaces from ``start`` up to, not including, ``end``: the
+end anchor stays in place, as it does in the MCP. A refusal numbers ops from 1.
+
 The MCP `patch` spellings are accepted as aliases — ``old_string`` for ``anchor``,
 ``new_string`` for ``text``, ``from`` / ``to`` for ``start`` / ``end`` — so an ops
 file assembled for either path applies here unchanged.
@@ -209,7 +212,9 @@ def apply_ops(body: str, ops: list) -> str:
         )
 
     result = body
-    for index, op in enumerate(ops):
+    # One-based, so a refusal's "op N" is the Nth entry of the ops file as the
+    # caller reads it; a zero-based count named the op before the failing one.
+    for index, op in enumerate(ops, start=1):
         if not isinstance(op, dict):
             raise LinearPatchError(f"op {index}: each op must be a JSON object")
         op = _normalize_op_keys(op)
@@ -249,7 +254,11 @@ def apply_ops(body: str, ops: list) -> str:
                     f"op {index}: 'end' overlaps or comes before 'start' in "
                     f"the stored body — the range is not well formed"
                 )
-            result = result[:begin] + text + result[tail + len(end) :]
+            # `end` is exclusive, as in the MCP's `replace_range`: the text from
+            # `start` up to `end` is replaced and `end` itself survives. Consuming
+            # it broke ops files assembled for the MCP — a later op anchored on
+            # the deleted end, and a re-scope deleted the label it stopped at.
+            result = result[:begin] + text + result[tail:]
         else:
             raise LinearPatchError(f"op {index}: unknown op {kind!r}")
 

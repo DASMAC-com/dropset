@@ -119,6 +119,39 @@ class ApplyOpsTests(unittest.TestCase):
         self.assertIn("ONLY", out)
         self.assertNotIn("Beta", out)
 
+    def test_replace_range_leaves_its_end_anchor_in_place(self):
+        # The MCP's `replace_range` is end-exclusive, and an ops file assembled
+        # for it must apply here unchanged. Consuming the end was observed twice:
+        # a later op anchored on it aborted, and a re-scope deleted the label it
+        # was meant to stop at.
+        body = "intro\n# Part 1\nold text\n**Fingerprint**: x\n"
+        ops = [
+            {
+                "op": "replace_range",
+                "from": "# Part 1",
+                "to": "**Fingerprint**",
+                "new_string": "# Part 1\nnew text\n",
+            },
+            {"op": "insert_after", "anchor": "**Fingerprint**", "text": " (kept)"},
+        ]
+        self.assertEqual(
+            lp.apply_ops(body, ops),
+            "intro\n# Part 1\nnew text\n**Fingerprint** (kept): x\n",
+        )
+
+    def test_a_refusal_numbers_ops_from_one(self):
+        # The ops file reads from one; a zero-based count named the op before
+        # the one that failed.
+        with self.assertRaises(LinearPatchError) as caught:
+            lp.apply_ops(
+                BODY,
+                [
+                    {"op": "append", "text": "fine"},
+                    {"op": "replace", "anchor": "nope", "text": "x"},
+                ],
+            )
+        self.assertTrue(str(caught.exception).startswith("op 2:"))
+
     def test_ops_apply_in_order(self):
         out = lp.apply_ops(
             "base",
