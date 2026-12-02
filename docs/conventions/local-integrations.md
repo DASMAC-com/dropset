@@ -1952,7 +1952,8 @@ stale two-hex-character directories of an older layout, a lane above the
 current count, any stray per-issue directory, a `.wipe-` tombstone left
 by an interrupted wipe. A lane with a build running is skipped and the
 line says so. A session that opened before the pre-launch and started a
-build is the usual cause, and that lane waits for the next day. **The
+build is the usual cause, and that lane waits for the close-out wipe
+that evening, or the next morning's when there is none. **The
 wipe applies whether or not upkeep is armed** (operator direction,
 2026-10-30; `plan` ruling 16's carve-out): it is a cache clean, not a
 destructive item, so `DS_UPKEEP_ARMED` gates only the worktree prune. A
@@ -1963,8 +1964,22 @@ dependency build of about five minutes, and every later build is
 incremental. The localnet program keypair in the lane's `deploy/` is
 re-staged from the committed file by `make program-keypair`, which
 `make program`, `make idl`, `make tui-prebuild` and the other program
-targets run first. By hand, `rm -rf "$CARGO_TARGET_DIR"` while no
-build runs still clears the current lane.
+targets run first.
+
+**There are two wipes; the morning one is the backstop.** The
+scheduler's close-out runs the same tool with `--apply` as the last
+step of the fleet wind-down, after the roll-call and before the day
+report (`fleet-winddown.md` → "The lane wipe"), the one moment every
+lane is known idle. The morning wipe still covers a day with no
+close-out, a lane the wind-down held, and anything built by hand
+overnight.
+
+**By hand, any time is safe.** The target root holds only the lanes
+and the debris listed above, all of it build cache, so the tool with
+`--apply` (or removing the target root while no cargo runs) can be run
+at any time; it costs one cold build per lane.
+`rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
+current lane.
 
 **Adopting it, once.** A session launched before the init change does not
 see the variables (see the shell-snapshot note under "Session secrets"), so

@@ -74,8 +74,9 @@ missing ruling or section, and on a live ruling no row reads.
    **scheduler schedules and owns the live day**: the direction,
    dispatch and kick-offs, mid-flight splits, the wind-down, and the
    document after the bootstrap — incremental notes, the close-out
-   rewrite and the day report (PRs merged today plus spend since
-   the previous close-out, under `Session-metrics state`). It keeps
+   rewrite and the day report (PRs merged today, spend since the
+   previous close-out and the close-out lane wipe's line, under
+   `Session-metrics state`). It keeps
    exactly three filings: ruling 7's splits, the rulings task, and a
    chore or defect it meets while running the day. The
    **analyst** runs the mechanical morning in parallel with the

@@ -158,20 +158,47 @@ own tab, so it is reopened, never skipped. The roll-call marks it
 ask. The operator's Done or Cancel before `fleet go` is the control
 for a session they meant to drop.
 
+## The lane wipe
+
+The end of the wind-down is the one moment every cargo lane is known
+idle, so the scheduler wipes the lanes there, with the existing tool
+unchanged:
+
+```sh
+python3 .claude/tools/cargo_lanes.py --apply
+```
+
+It runs **after the roll-call is complete** (every messaged session
+has stood down or is counted unreachable) and **before the day
+report**, which carries the tool's one-line summary. It is a cache
+clean, applied unasked, as the morning wipe is. A lane with a cargo
+process on it is **held and named, never forced**: the tool's own
+build probe decides, not the scheduler.
+
+The morning wipe in the upkeep pass stays as the **backstop**. It
+covers a day with no close-out, a lane the wind-down held, and
+anything built by hand overnight (`local-integrations.md` → "The
+cargo pool").
+
 ## The day report
 
-When the last worker has parked, the scheduler (the one writer)
-prints this block as part of its existing close-out, beside the
-metrics cost line and the dismissed-notifications summary, and
-appends it to the Planning document under `Session-metrics state`:
+When the last worker has parked and the lanes are wiped, the
+scheduler (the one writer) prints this block as part of its existing
+close-out, beside the metrics cost line and the
+dismissed-notifications summary, and appends it to the Planning
+document under `Session-metrics state`:
 
 - **PRs merged today**: the count, then each as PR number and issue,
   from the merge tail's existing read;
 - **Spend since the previous close-out**: Bedrock metered plus
   subscription usage at Bedrock rates, from the local-cost report's
-  today row plus yesterday's slice after the previous close.
+  today row plus yesterday's slice after the previous close;
+- **The lane wipe**: `cargo_lanes.py`'s one-line summary, which only
+  counts the held entries, then each held entry named from the
+  per-entry rows the tool prints beneath it.
 
-Two numbers and a list, not a narrative. Then the close-out proper.
+Two numbers, a list and a line, not a narrative. Then the close-out
+proper.
 
 ## Failure paths
 
@@ -184,6 +211,16 @@ Two numbers and a list, not a narrative. Then the close-out proper.
 - A pause message to a session mid-build leaves its lane lock held
   until the build ends, which is why the stand-down's pause step asks
   for the first safe point.
+- A finisher still in the merge queue at the lane wipe loses nothing:
+  its path is linear, with no local build.
+- A build the process table missed fails and reruns. The lane is a
+  cache.
+- A build probe that fails holds every lane; the day report's wipe
+  line says so, and the morning wipe clears them.
+- No close-out that day, or a scheduler that dies before the wipe:
+  the morning wipe runs as before.
+- A hand build after the wind-down is cleared by the morning wipe, at
+  one extra cold build.
 
 ## Rejected
 
@@ -195,3 +232,17 @@ Two numbers and a list, not a narrative. Then the close-out proper.
   a fleet slot is worse than a client that exits. The mark is added
   after the exit, not offered instead of it.
 - Skipping a merged In Review issue on the morning resume.
+- Dropping the morning wipe once the wind-down wipes: a day without a
+  close-out would never be bounded.
+- Letting the last session to park trigger the wipe: no session can
+  know it is the last.
+- A timed wipe at night: a new moving part that can fire under a late
+  hand build.
+- Wiping inside the `fleet down` listing: it runs before the messages
+  go out, with every session live.
+- Force-wiping a busy lane: it fails a build about to finish to save
+  one day of growth.
+- Lanes under the system temp directory, or lanes named after the
+  day: the system's midnight sweep deletes file by file under running
+  builds and does not bound a lane read daily; day names strand
+  yesterday's directory and still need the wipe.
