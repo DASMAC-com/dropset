@@ -2105,5 +2105,5 @@ Frozen is computed, never written:
 `python3 .claude/tools/spec_tree.py status ENG-<n>` prints it in one
 line (`--tree` for the whole tree, `--root` from the top ancestor).
 So an implementation task that must wait for part of a tree takes an
-**ordinary proposed edge from the child design it waits on**, never
-one on the parent's Done.
+**ordinary proposed edge from the child design it waits on**: the
+parent's Done alone does not settle that part.
