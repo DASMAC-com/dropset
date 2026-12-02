@@ -555,6 +555,60 @@ _ds_op_signout() {
   return 0
 }
 
+# Internal: THE 1PASSWORD SIGN-IN GATE — refuse daily-role verb $1 when the
+# 1Password CLI cannot read, before any marker, session id or transcript of the
+# launch exists. Measured 2026-11-29: a macOS update reset the CLI's desktop-app
+# integration, the Bedrock token read failed with "You are not currently signed
+# in" part-way through a launch, and what that launch had already left behind
+# made every later `plan` read the day as warm.
+#
+# The probe is one `op read` of a configured reference with its value sent to
+# /dev/null — the cheapest call that proves a read works, printing no secret.
+# `op account list` lists configured accounts, signed in or not, so it cannot
+# tell. A read that passes sets `_DS_OP_READ`, so the next `_ds_claude` sign-out
+# in this tab ends the authorization it opened (the pre-launch, which starts
+# no client here, leaves it to idle out), and the launch's own reads ride it.
+#
+# It probes only when a read is pending: coordinates set and a value they
+# resolve still empty in this shell, the Bedrock token counting unless $2 (the
+# typed substrate word) is `anthropic` — which is what makes `<verb> anthropic`
+# a real way round a failing token read in a shell already holding the session
+# keys. `--always` probes whenever coordinates are set — the pre-launch's,
+# since the tabs it opens are new shells that read everything again. It runs in
+# the operator's own terminal, never in an agent session (the private-key guard
+# blocks `op` there).
+_ds_op_gate() {
+  local always='' verb word ref
+  [[ "$1" == --always ]] && { always=1; shift; }
+  verb="$1" word="$2"
+  [[ -n "$DS_OP_ACCOUNT" ]] || return 0
+  if [[ -z "$always" ]] &&
+    ! [[ ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) ||
+      ( -n "$DS_OP_GITHUB_REF" && -z "$GITHUB_MCP_PAT" ) ||
+      ( "$word" != anthropic && -n "$DS_OP_BEDROCK_REF" &&
+        -z "$AWS_BEARER_TOKEN_BEDROCK" ) ]]; then
+    return 0
+  fi
+  ref="${DS_OP_LINEAR_REF:-${DS_OP_GITHUB_REF:-$DS_OP_BEDROCK_REF}}"
+  [[ -n "$ref" ]] || return 0
+  if op read --account "$DS_OP_ACCOUNT" "$ref" >/dev/null; then
+    _DS_OP_READ=1
+    return 0
+  fi
+  # `<verb> anthropic` is offered only where it is a way round: this shell
+  # already holds the session keys, so the Bedrock token is the one read left.
+  # The pre-launch's new tabs read every key afresh, so there it never is.
+  local alt=''
+  [[ -z "$always" && "$word" != anthropic &&
+    ! ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) &&
+    ! ( -n "$DS_OP_GITHUB_REF" && -z "$GITHUB_MCP_PAT" ) ]] &&
+    alt="; or launch \`$verb anthropic\` instead"
+  print -u2 "$verb: the 1Password CLI cannot read — NOT launching. Unlock the" \
+    '1Password app, check Settings → Developer → "Integrate with 1Password' \
+    "CLI\", or run \`op signin\`$alt."
+  return 1
+}
+
 # Ensure this shell holds a USABLE AWS session before a daily-role verb launches, and
 # refuse the launch if it does not.
 #
@@ -1100,6 +1154,28 @@ _ds_session_exists() {
   local -a found
   found=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl(N))
   (( ${#found} ))
+}
+
+# Internal: once a daily-role client has exited, set aside session $1's
+# transcript when it records NO successful assistant turn — a launch that
+# failed (every reply an API error, or none at all) rather than a session.
+# Left in place it makes the day read warm to `_ds_plan_fresh_day` and the next
+# launch resume a session that never ran, which on 2026-11-29 the operator had
+# to find and move by hand. Renamed to `<sid>.jsonl.stray` beside itself, never
+# deleted: the `*.jsonl` globs stop matching it, the next launch creates the
+# session afresh under the same id, and a misjudged one is one `mv` back. Says
+# so in one line. A transcript with any successful reply is never touched, so a
+# real session whose first reply happened to fail is kept.
+_ds_stray_transcript() {
+  local f
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl(N); do
+    awk '/"type": *"assistant"/ && !/"isApiErrorMessage": *true/ { found = 1; exit }
+      END { exit !found }' "$f" && continue
+    mv -f -- "$f" "$f.stray" &&
+      print -u2 "dropset: set aside $f.stray — the launch recorded no" \
+        'successful reply, so the next launch starts it afresh.'
+  done
+  return 0
 }
 
 # Internal: THE EXIT EPILOGUE — once `claude` returns, by `/exit`, Ctrl+C or
@@ -2593,11 +2669,17 @@ _ds_plan_cycle() {
 #     that variable, so probing first would probe under the Bedrock launcher's
 #     environment rather than the operator's own. On Bedrock the probe runs
 #     under the launcher's region, which is the region the session uses.
-#     It is the ONLY gated verb, now `housekeeping` is retired. `architect` is
-#     deliberately NOT gated — it argues design rather than reading cost data,
-#     and an interactive login is a poor thing to stand between the operator
-#     and a design thought. Add it only if an architect session is actually
-#     found wanting one.
+#     It is the ONLY AWS-gated verb, now `housekeeping` is retired.
+#     `architect` is deliberately NOT gated — it argues design rather than
+#     reading cost data, and an interactive login is a poor thing to stand
+#     between the operator and a design thought. Add it only if an architect
+#     session is actually found wanting one.
+#   * The 1Password sign-in. `_ds_op_gate` refuses `plan`, `curate` and
+#     `analyze` with a one-line recovery when the CLI cannot read, before any
+#     marker or transcript exists; and a launch that fails after that leaves
+#     the day fresh (`_ds_stray_transcript` sets aside a transcript with no
+#     reply, and `_ds_plan_fresh_day` reads a pre-launch that left no curator
+#     or analyst session as fresh).
 #   * The 5-hour window. A scheduler session opens it only as
 #     `plan anthropic`; on its Bedrock default it spends no subscription
 #     allowance at all.
@@ -2655,16 +2737,34 @@ plan() {
   _ds_daily_role plan schedule "$1"
 }
 
-# Internal: is $1 (YYYYMMDD) a FRESH day for `plan`? Yes only while the upkeep
-# pass has not stamped today, no pre-launch has run today, and no scheduler
-# session of today's exists. The last two make a pass that failed to stamp
-# (its document write refused) cost one pre-launch, not one per `plan` — the
-# scheduler tab's own `plan` among them, which would otherwise loop.
+# Internal: is $1 (YYYYMMDD) a FRESH day for `plan`? Never once a scheduler
+# session of today's exists. Otherwise a day whose pre-launch ran
+# (`plan-prelaunch-<day>`) is warm only once that morning LEFT a session — a
+# curator or analyst transcript of today's — and fresh again if it left none
+# (every tab refused, or a launch that recorded no reply, which
+# `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
+# morning of 2026-11-29, where a failed launch left the day reading warm with
+# no curator or analyst behind it. A curator or analyst still STARTING — its
+# shell alive but its client not yet up, most often waiting on a 1Password
+# prompt — counts as a session (`_ds_morning_run`), so a `plan` typed then
+# never starts a second morning. With no marker, the day is fresh while the
+# upkeep pass has not stamped it. The marker still makes a pass that failed to
+# stamp cost one pre-launch, not one per `plan` — the scheduler tab's own
+# `plan`, typed by a running analyst, among them.
 _ds_plan_fresh_day() {
-  local seen counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
-  [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]] && return 1
+  local seen kind pid counter="$_DS_SUBSTRATE_DIR/plan-cycle-$1"
   _ds_session_exists "$(_ds_daily_sid plan "$(_ds_plan_cycle "$counter")" "$1")" &&
     return 1
+  if [[ -f "$_DS_SUBSTRATE_DIR/plan-prelaunch-$1" ]]; then
+    for kind in curate analyze; do
+      _ds_session_exists "$(_ds_daily_sid "$kind" 0 "$1")" && return 1
+      pid=''
+      [[ -r "$_DS_SUBSTRATE_DIR/$kind-starting-$1" ]] &&
+        pid="$(<"$_DS_SUBSTRATE_DIR/$kind-starting-$1")"
+      [[ "$pid" == <-> ]] && kill -0 "$pid" 2>/dev/null && return 1
+    done
+    return 0
+  fi
   # `upkeep.py` refuses anywhere but the base checkout, hence the subshell.
   seen="$(cd "$_DS_REPO" 2>/dev/null &&
     python3 "$_DS_REPO/.claude/tools/upkeep.py" ran-today 2>/dev/null)"
@@ -2699,6 +2799,7 @@ _ds_plan_prelaunch() {
   local curator="curate-${${day[7,8]}#0}"
   print -u2 'plan: pre-launch'
   _ds_substrate_unset
+  _ds_op_gate --always plan "$word" || return 1
   _ds_aws_login 'plan' || return 1
   _ds_upkeep
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
@@ -2777,6 +2878,7 @@ _ds_live_guard() {
 _ds_daily_role() {
   local kind="$1" model substrate day counter cycle name rc relaunch='' word="$3"
   local sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
+  _ds_op_gate "$kind" "$word" || return 1
   day="$(date +%Y%m%d)" name="$2-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
   sid="$(_ds_daily_sid "$kind" "$(_ds_plan_cycle "$counter")" "$day")"
@@ -2825,6 +2927,7 @@ _ds_daily_role() {
     DS_PLAN_DATE="$day" DS_DAILY_KIND="$kind" \
       _ds_session "$sid" "$name" "/$kind" "$model"
     rc=$?
+    _ds_stray_transcript "$sid"
     [[ -f "$marker" ]] || return $rc
     mkdir -p "$_DS_SUBSTRATE_DIR"
     print -r -- $(( cycle + 1 )) >| "$counter"
@@ -2883,7 +2986,26 @@ curate() {
     print -u2 'Usage: curate [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
-  _ds_daily_role curate curate "$1"
+  _ds_morning_run curate _ds_daily_role curate curate "$1"
+}
+
+# Internal: run "$@" — a morning role's launch, $1 its kind — holding the
+# day's STARTING mark, `<kind>-starting-<YYYYMMDD>` beside the substrate
+# markers, which holds this shell's pid and is removed on every way out. From
+# the verb typed until the client's transcript exists there is nothing else
+# for `_ds_plan_fresh_day` to see — longest while the sign-in gate or a key
+# read waits on a 1Password prompt — and a `plan` typed then would start a
+# second morning. A tab closed outright leaves the file behind, which is why
+# the check also asks whether the pid still runs.
+_ds_morning_run() {
+  local mark="$_DS_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
+  shift
+  mkdir -p "$_DS_SUBSTRATE_DIR" && print -r -- $$ >| "$mark"
+  {
+    "$@"
+  } always {
+    rm -f "$mark"
+  }
 }
 
 # A one-time, source-time check: a `curate` command on PATH would be shadowed
@@ -2915,7 +3037,13 @@ analyze() {
     print -u2 'Usage: analyze [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
-  local day model substrate name sid word="$1"
+  _ds_morning_run analyze _ds_analyze "$1"
+}
+
+# Internal: the `analyze` launch proper, $1 the substrate word or "".
+_ds_analyze() {
+  local day model substrate name sid rc word="$1"
+  _ds_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_ds_daily_sid analyze 0 "$day")"
   if _ds_session_exists "$sid"; then
@@ -2945,9 +3073,12 @@ analyze() {
     local _ds_class_key="sessions/$sid" _ds_class=free
     DS_ANALYZE_SCHEDULER="${scheduler:-plan}" DS_PLAN_DATE="$day" \
       _ds_session "$sid" "$name" '/analyze' "$model"
+    rc=$?
+    _ds_stray_transcript "$sid"
   } always {
     _ds_iterm_role ''
   }
+  return $rc
 }
 
 if (( $+commands[analyze] )); then
