@@ -10,7 +10,7 @@ removal — and paid roughly 40k echoing bodies to confirm changes that fit on
 17 lines. Linear's ``issueUpdate`` returns whatever the caller selects, so
 requesting ``success`` alone makes the echo vanish.
 
-Eight subcommands, all reading their config from the environment (no hard-coded
+Nine subcommands, all reading their config from the environment (no hard-coded
 ids, never a committed token):
 
 * ``list`` — compact open-Backlog listing: ``number | priority | title``, one
@@ -21,6 +21,10 @@ ids, never a committed token):
   custom view (default ``Next``), resolved by name and filtered by Linear, so
   the scheduler sees the same issue set the operator sees (sorted by
   number, like ``list``, not in the view's own order).
+* ``read ENG-### [ENG-### ...]`` — one ``ENG-### | state | milestone |
+  priority | title`` line per named issue (plus ``[blocked by ENG-###]`` when
+  a blocker is live), so verifying one write costs one line, not a whole
+  listing.
 * ``fields --updates FILE`` — every non-body **issue field**: priority, state,
   parent, milestone, labels, assignee. Takes an explicit map of issue number
   to field values and prints one line per issue. A ``title`` write keeps the
@@ -108,6 +112,7 @@ Usage:
     python3 .claude/tools/board_batch.py list --state Todo
     python3 .claude/tools/board_batch.py list --updated-since P1D
     python3 .claude/tools/board_batch.py view
+    python3 .claude/tools/board_batch.py read ENG-123 ENG-124
     python3 .claude/tools/board_batch.py fields --updates updates.json
     python3 .claude/tools/board_batch.py fields --id ENG-123 --set milestone=null
     python3 .claude/tools/board_batch.py priorities --updates priorities.json
@@ -135,6 +140,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 
 import linear_api
@@ -162,6 +168,13 @@ VIEW_PAGE_SIZE = 25
 # number collisions it contains. (An earlier comment here claimed the opposite
 # and was wrong in both directions.)
 RESOLVE_CHUNK = 100
+
+# The resolver's one retry for a number its project-filtered read missed. Linear
+# serves a just-created issue to a direct fetch before its project filter returns
+# it: `edges` refused one twice within two minutes of filing ("not in this
+# project"), pushing the relation writes onto the MCP. One wait, one re-read of
+# only the missing numbers, then the usual hard refusal.
+FRESH_RETRY_SECONDS = 5.0
 
 # Runaway backstop on a cursor-following read: 40 pages is ~10k issues, far above
 # any real project, so tripping this means an endpoint returning a cursor that
@@ -275,7 +288,7 @@ _ISSUE_NODE = """
       # Blocking edges, in the SAME query as the listing.
       #
       # "Is this issue blocked" is the scheduler's most-asked question by
-      # construction — Next IS the unblocked Backlog, and edge curation is that
+      # construction — Next IS the unblocked Todo, and edge curation is that
       # session's own job — yet the cheap listing used to be blind to edges, so
       # the answer came either from the previous close-out's prose summary or
       # from a full issue fetch. Measured: a session asked about three Next
@@ -314,7 +327,7 @@ query($filter: IssueFilter, $first: Int!, $after: String) {
 
 # The operator's named custom view, resolved by NAME so no view id is committed.
 # `view` exists because "Next" is a view the operator curates in Linear, and the
-# scheduler session's own reconstruction of it (unblocked, un-milestoned Backlog)
+# scheduler session's own reconstruction of it (unblocked, un-milestoned Todo)
 # can drift from what the operator actually sees — which is the gap a hold
 # recorded only in prose fell through. Reading the view itself closes it.
 _VIEWS_QUERY = """
@@ -531,16 +544,29 @@ def fetch_issues_by_number(
     actually referenced removes the cliff instead of relocating it, and chunking
     keeps a large updates file working too.
 
-    A number absent from the result is left absent — :func:`resolve_issue` turns
-    that into a hard error naming the reference, which is the same outcome as
-    before and still never a guess.
+    A number absent from the first read is re-read **once**, after
+    :data:`FRESH_RETRY_SECONDS`, because a just-filed issue lags the project
+    filter (see that constant). One still absent is left absent —
+    :func:`resolve_issue` turns that into a hard error naming the reference,
+    which is the same outcome as before and still never a guess.
     """
     unique = sorted({int(n) for n in numbers})
     if not unique:
         return []
+    nodes = _fetch_numbers(api_key, project_id, unique)
+    found = {int(n["number"]) for n in nodes if n.get("number") is not None}
+    missing = [n for n in unique if n not in found]
+    if missing:
+        time.sleep(FRESH_RETRY_SECONDS)
+        nodes.extend(_fetch_numbers(api_key, project_id, missing))
+    return nodes
+
+
+def _fetch_numbers(api_key: str, project_id: str, numbers: list[int]) -> list[dict]:
+    """One project-filtered read of ``numbers``, in chunks of RESOLVE_CHUNK."""
     nodes: list[dict] = []
-    for start in range(0, len(unique), RESOLVE_CHUNK):
-        chunk = unique[start : start + RESOLVE_CHUNK]
+    for start in range(0, len(numbers), RESOLVE_CHUNK):
+        chunk = numbers[start : start + RESOLVE_CHUNK]
         nodes.extend(
             _fetch_filtered(
                 api_key,
@@ -701,7 +727,7 @@ def _live_blocker(node: dict, key: str) -> str | None:
     available — so counting one makes the marker permanent. A permanent marker is
     a *spurious* edge, and per ``CLAUDE.md`` that is the expensive direction: a
     missing edge costs a rebase, a spurious one costs work never being scheduled
-    at all, because the operator's available view is the unblocked Backlog.
+    at all, because the operator's available view is the unblocked Todo.
     """
     related = node.get(key) or {}
     ident = related.get("identifier")
@@ -776,6 +802,33 @@ def drop_milestoned(issues: list[dict]) -> list[dict]:
     client-side, which is exactly why it lives here rather than in a query.
     """
     return [i for i in issues if not (i.get("projectMilestone") or {}).get("name")]
+
+
+def read_issues(refs: list[str], by_number: dict[int, dict]) -> list[str]:
+    """``read``: one ``ENG-### | state | milestone | priority | title`` line per
+    reference, in the order given.
+
+    Verifying one issue's state and milestone after a write used to cost a whole
+    listing — measured at 3.8k tokens of 128 parked issues to confirm one
+    milestone, a shape that recurs at every promotion. Each reference goes
+    through :func:`resolve_issue`, so a wrong team prefix or an issue outside the
+    project is a hard error, never a near miss printed as the answer.
+    """
+    lines = []
+    for raw in refs:
+        issue = resolve_issue(raw, by_number)
+        state = (issue.get("state") or {}).get("name") or "?"
+        milestone = (issue.get("projectMilestone") or {}).get("name") or "-"
+        priority = PRIORITY_LABELS.get(issue.get("priority") or 0, "none")
+        row = (
+            f"{issue.get('identifier', '?')} | {state} | {milestone} | "
+            f"{priority} | {issue.get('title', '')}"
+        )
+        blockers = blockers_of(issue)
+        if blockers:
+            row = f"{row}  [blocked by {', '.join(blockers)}]"
+        lines.append(row)
+    return lines
 
 
 _UPDATE_MUTATION = """
@@ -1640,6 +1693,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     view = sub.add_parser("view", help="the operator's named custom view, as listed")
     view.add_argument("--name", default="Next", help="custom view name (default Next)")
 
+    read = sub.add_parser(
+        "read", help="state, milestone, priority and title of named issues"
+    )
+    read.add_argument("refs", nargs="+", metavar="ENG-###", help="issues to read")
+
     for name, help_text in (
         ("fields", "batch non-body issue-field updates"),
         ("priorities", "batch priority updates (a thin alias of fields)"),
@@ -1861,6 +1919,18 @@ def run(argv: list[str]) -> int:
 
     if args.cmd == "inherit":
         return run_inherit(api_key, project_id, args)
+
+    if args.cmd == "read":
+        # Refuse a malformed reference before any read, rather than after the
+        # fetch (and its fresh-issue wait) of the well-formed ones.
+        for raw in args.refs:
+            _as_ref(raw)
+        by_number = index_by_number(
+            fetch_issues_by_number(api_key, project_id, referenced_numbers(args.refs))
+        )
+        for line in read_issues(args.refs, by_number):
+            print(line)
+        return 0
 
     if args.cmd in ("list", "view"):
         if args.cmd == "view":
