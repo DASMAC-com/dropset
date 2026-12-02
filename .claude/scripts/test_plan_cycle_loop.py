@@ -588,6 +588,9 @@ _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { rec enter }
 _ds_iterm_role() { : }
 _ds_live_guard() { : }
+# The real AWS gate reads this machine's credentials, so `plan` would pass here
+# and refuse on a runner with an `aws` but no login.
+_ds_aws_login() { : }
 # A warm day, so `plan` reaches its daily role; the pre-launch has its own class.
 _ds_plan_fresh_day() { return 1 }
 op() { rec "op $1"; return ${OP_RC:-0} }
