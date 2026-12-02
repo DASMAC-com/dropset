@@ -33,9 +33,9 @@ failure. A marker in an inline code span still counts, since index entries are
 often written that way: to mention the marker literally, write the bare
 ``NEEDS-`` prefix or use a fence. A file with no markers at all is clear.
 
-Exit 0 prints one line, the open-item count and the size counts (below);
-``--quiet`` suppresses it unless a break-down is due. Exit 2
-is an unreadable file. A failure of the index (an unpaired entry or marker, or
+Exit 0 prints one line, the open-item count and the size counts (below), and
+a second line when a break-down is due; ``--quiet`` prints nothing unless one
+is. Exit 2 is an unreadable file. A failure of the index (an unpaired entry or marker, or
 no index at all) also prints the expected entry shape, one example line, so the
 pairing rule need not be learned from this docstring.
 
@@ -59,10 +59,12 @@ with nothing to diff against; the worktree root survives the park, and the
 close tool admits an advisor tree's untracked root files.
 
 **Size limits.** A spec that keeps growing is due to be broken down, so the
-check's result also reports three counts against three runtime-config knobs::
+check's result also reports three counts against three runtime-config knobs
+(the limits shown are illustrative)::
 
     spec-markers | 7 open item(s); index and inline agree; lines 540/400 OVER,
     open 7/12, rounds 3/5
+    spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES
 
 ``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``), ``open`` its
 inline ``NEEDS-`` markers (``DS_SPEC_MAX_OPEN_ITEMS``) and ``rounds`` the
@@ -438,6 +440,8 @@ def manifest_defaults(path: Path) -> dict[str, str]:
         rows = json.loads(path.read_text(encoding="utf-8")).get("variables") or []
     except (OSError, ValueError, AttributeError):
         return {}
+    if not isinstance(rows, list):
+        return {}
     wanted = {name for _, name in KNOBS}
     return {
         row["name"]: str(row["default"])
@@ -469,8 +473,8 @@ def resolve_limits(
                 limits[name] = limit
                 continue
             notes.append(
-                f"{name} is {raw!r}, not a positive whole number — using the "
-                "manifest default"
+                f"{name} is {raw!r}, not a positive whole number — ignoring "
+                "it for the manifest default"
             )
         limits[name] = positive(defaults.get(name, ""))
     return limits, notes
@@ -609,7 +613,9 @@ def run_snapshot(command: str, argv: list[str]) -> int:
         try:
             os.remove(counter)
         except FileNotFoundError:
-            pass
+            # Already zero; naming the path shows a mistyped spec or store.
+            print(f"spec-markers | {args.file}: no round counter at {counter}")
+            return 0
         except OSError as exc:
             print(f"error: cannot reset {counter}: {exc}", file=sys.stderr)
             return 2

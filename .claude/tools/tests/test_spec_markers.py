@@ -541,6 +541,12 @@ class LimitTests(unittest.TestCase):
         missing = sm.Path(self.tmp.name) / "absent.json"
         self.assertIsNone(sm.resolve_limits({}, missing)[0]["DS_SPEC_MAX_ROUNDS"])
 
+    def test_a_malformed_manifest_resolves_nothing(self):
+        path = sm.Path(self.tmp.name) / "bad.json"
+        for body in ('{"variables": 5}', "[1, 2]", "not json"):
+            path.write_text(body, encoding="utf-8")
+            self.assertEqual(sm.manifest_defaults(path), {}, body)
+
     def test_report_marks_at_and_over(self):
         limits = {
             "DS_SPEC_MAX_LINES": 400,
@@ -681,10 +687,11 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("rounds reset to 0", out)
         self.assertEqual(self.rounds(), 0)
-        # Resetting with no counter is not an error.
-        self.assertEqual(
-            self.invoke("reset-rounds", self.path, "--store", self.store)[0], 0
-        )
+        # Resetting with no counter is not an error, but names the path, so a
+        # mistyped spec or store shows.
+        code, out = self.invoke("reset-rounds", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn(f"no round counter at {self.counter}", out)
 
     def test_the_default_counter_sits_beside_the_spec(self):
         self.invoke("snapshot", self.path)
