@@ -1484,7 +1484,8 @@ Its `list` subcommand is the same trade for reads: a compact
 `list_issues` equivalent measured ~11k, on a call the planning and
 filing skills make every pass. **Verifying one write is `read`, not
 `list`**: `board_batch.py read ENG-### …` prints state, milestone,
-priority and title on one line per named issue, where confirming one
+priority and title on one line per named issue, with the listing's
+`[blocked by …]` marker when a blocker is live, where confirming one
 milestone through a listing measured 3.8k for 128 parked issues. Its
 resolver re-reads a number the project filter missed once, after a
 short wait, because a just-filed issue lags that filter; `edges` on a

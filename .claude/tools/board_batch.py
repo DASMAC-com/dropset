@@ -22,8 +22,9 @@ ids, never a committed token):
   the scheduler sees the same issue set the operator sees (sorted by
   number, like ``list``, not in the view's own order).
 * ``read ENG-### [ENG-### ...]`` — one ``ENG-### | state | milestone |
-  priority | title`` line per named issue, so verifying one write costs one
-  line, not a whole listing.
+  priority | title`` line per named issue (plus ``[blocked by ENG-###]`` when
+  a blocker is live), so verifying one write costs one line, not a whole
+  listing.
 * ``fields --updates FILE`` — every non-body **issue field**: priority, state,
   parent, milestone, labels, assignee. Takes an explicit map of issue number
   to field values and prints one line per issue. A ``title`` write keeps the
@@ -1920,6 +1921,10 @@ def run(argv: list[str]) -> int:
         return run_inherit(api_key, project_id, args)
 
     if args.cmd == "read":
+        # Refuse a malformed reference before any read, rather than after the
+        # fetch (and its fresh-issue wait) of the well-formed ones.
+        for raw in args.refs:
+            _as_ref(raw)
         by_number = index_by_number(
             fetch_issues_by_number(api_key, project_id, referenced_numbers(args.refs))
         )

@@ -541,6 +541,16 @@ class ReadTests(unittest.TestCase):
         self.assertEqual(fetched.call_args.args[2], [10])
         self.assertEqual(out.getvalue(), "ENG-10 | Backlog | - | none | A title\n")
 
+    def test_run_refuses_a_malformed_reference_before_any_read(self):
+        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        with (
+            mock.patch.object(bb, "env_var", side_effect=lambda n: env[n]),
+            mock.patch.object(bb, "fetch_issues_by_number") as fetched,
+            self.assertRaises(BoardBatchError),
+        ):
+            bb.run(["prog", "read", "ENG-10", "junk"])
+        fetched.assert_not_called()
+
 
 class EdgesTests(unittest.TestCase):
     def setUp(self):
