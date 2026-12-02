@@ -2082,3 +2082,28 @@ Two things that are **not** blocking edges:
 Since nothing automated writes an edge any more, every blocking edge on
 the board *is* a human scheduling decision, and the blocked set *is* the
 intended order of attack. Read it that way.
+
+### Spec trees: two default edge proposals
+
+When a design files children (sub-issues, child designs and tasks
+alike), its filing ask proposes two edge sets by default. Both are
+proposals, placed only on the operator's yes like every edge above;
+the operator strikes any child, target or single pair.
+
+- **The parent blocks its children.** One edge from the governing
+  issue onto each child, so a child is dispatchable only on the
+  parent's Done, when its spec section is the agreed record.
+- **Children inherit the parent's blocked set.** Each child blocks
+  every open issue the parent blocks, read at filing time. The
+  parent's own edges stay and release on its Done.
+
+**Done is not frozen.** Done means the parent's session is closed; its
+spec is **frozen** only once no design beneath it, at any depth, is
+open (neither Done nor Canceled). A design is a sub-issue titled with
+the `[Architect/<Substrate>]` token; a task never holds a freeze.
+Frozen is computed, never written:
+`python3 .claude/tools/spec_tree.py status ENG-<n>` prints it in one
+line (`--tree` for the whole tree, `--root` from the top ancestor).
+So an implementation task that must wait for part of a tree takes an
+**ordinary proposed edge from the child design it waits on**, never
+one on the parent's Done.
