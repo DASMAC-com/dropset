@@ -17,13 +17,13 @@ rotations to run back to back; each samples afresh.
 
 **An ad-hoc invocation, never a default.** No skill runs it:
 the upkeep pass runs no audit, and auditing reaches the board as a
-planning-filed audit issue naming one target, run as a scoped
+curator-filed audit issue naming one target, run as a scoped
 `audit-scope`. The reason is **targeting, not cost** — a random rotation
 in a heavy-feature phase audits code about to be rewritten, and one pass
 filed fifteen parked findings, several against files open Backlog issues
-already covered. Reach for it deliberately, when breadth is wanted; a
-scheduler session may also file a random-target pass as an audit issue
-when its heartbeat wants breadth rather than depth.
+already covered. Reach for it deliberately, when breadth is wanted; the
+curator may also file a random-target pass as an audit issue when its
+heartbeat wants breadth rather than depth.
 
 **It is finite.** It runs the seven units `N` times, files what they
 surface, ends each rotation with one `DONE` line, and after the last
