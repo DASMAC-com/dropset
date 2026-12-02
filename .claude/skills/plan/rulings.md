@@ -68,12 +68,16 @@ missing ruling or section, and on a live ruling no row reads.
    start-of-day bootstrap, which rewrites the Planning document to
    the state of play — its only document write; and the ruling on a
    rebase whose two intents cannot both stand, messaged to the
-   scheduler when it changes an in-flight issue's scope. The
+   scheduler when it changes an in-flight issue's scope; and every
+   task it is **handed** to file, from ruling 38's three sources,
+   never one on its own judgment (2026-11-30). The
    **scheduler schedules and owns the live day**: the direction,
    dispatch and kick-offs, mid-flight splits, the wind-down, and the
    document after the bootstrap — incremental notes, the close-out
    rewrite and the day report (PRs merged today plus spend since
-   the previous close-out, under `Session-metrics state`). The
+   the previous close-out, under `Session-metrics state`). It keeps
+   exactly three filings: ruling 7's splits, the rulings task, and a
+   chore or defect it meets while running the day. The
    **analyst** runs the mechanical morning in parallel with the
    curator — the lever fold, the prune, the destructive ask — hands
    the curator its kill and merge candidates, and opens the
@@ -178,10 +182,13 @@ missing ruling or section, and on a live ruling no row reads.
    and audit findings. **The
    curator's carve-out** (2026-10-26): it moves a ticked,
    uncommented pool member to Todo one at a time, the tick in its
-   tab being the operator's move, and executes an edge, kill or
-   merge the operator ticks in the same tab, and writes priorities
-   under ruling 2's agreement rule — messaging the scheduler each
-   one.
+   tab being the operator's move, and executes an edge, kill,
+   merge or leading-token change the operator ticks in the same
+   tab, and writes priorities under ruling 2's agreement rule —
+   messaging the scheduler each one. A token change is written only
+   on that tick, never unprompted (a sweep is one proposal, one
+   tick; the operator's `attended chore` comment is the one other
+   license), and leaves a Todo item in Todo (2026-11-30).
 
 1. **Planning is read-only toward the repo.** A scheduler session
    writes Linear state only; a fast-forward of the base checkout
@@ -361,7 +368,16 @@ missing ruling or section, and on a live ruling no row reads.
    beyond what the worker's ratified issue body says, by message or
    any other channel. A change that surfaces mid-flight goes to the
    curator, who files it as its own task for the operator's review
-   (a split of the worker's own issue stays ruling 7's). When a PR
+   (a split of the worker's own issue stays ruling 7's). The curator
+   files only what it is handed (2026-11-30), from three sources: a
+   session's message handing over a leftover or follow-up (it is
+   closing, has merged, or the item is outside its ratified body); a
+   mid-flight change, from the worker or relayed by the scheduler;
+   the operator's word in the curator's tab. It acknowledges each
+   with the new number; a hand-over with no acknowledgement is not
+   handed, and the sender files it itself before its close. A live
+   session with the context to write a full body may still file its
+   own; the curator does not send a hand-over back. When a PR
    merges, its session closes: the issue goes to the operator's Done
    and the worktree is closed; anything further is done in another
    task, never added late in the same worktree, whether by the

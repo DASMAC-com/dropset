@@ -205,19 +205,17 @@ Anchors must match the **stored** text exactly once; Linear rewrites an
 
 ### Backlog reviews, Todo pulls
 
-**Backlog** with no milestone is a spec awaiting the operator's
-review; **Todo** with no milestone is reviewed and dispatchable, body
-frozen. The operator's Backlog → Todo move **is** the approval — the
-scheduler never makes it — and a fold into a Todo body drops it back.
-The dispatch gate is **state Todo plus unblocked**; the Next view
-shows the unblocked Todo. A
-**parking milestone** — `Session pending` (and the legacy
-`Audit findings`, retired once empty) — parks an issue in either
-state, so a filing skill sets **`Backlog` plus the milestone, in the
-creating call**, and promotion is **one write, the milestone clear**.
-`Follow-ups` is struck: filers land in Backlog and message the
-curator. Every full bootstrap says each parked count **out loud**; a
-genuinely urgent stray (a broken guard) is promoted on the spot.
+**Backlog** with no milestone is a spec awaiting the operator's review; **Todo**
+with no milestone is reviewed and dispatchable, body frozen. The operator's
+Backlog → Todo move **is** the approval — the scheduler never makes it — and a
+fold into a Todo body drops it back. The dispatch gate is **state Todo plus
+unblocked**; the Next view shows the unblocked Todo. A **parking milestone** —
+`Session pending` (and the legacy `Audit findings`, retired once empty) — parks
+an issue in either state, so a filing skill sets **`Backlog` plus the milestone,
+in the creating call**, and promotion is **one write, the milestone clear**.
+`Follow-ups` is struck: filers land in Backlog and message the curator, or hand
+it the leftover to file. Every full bootstrap says each parked count **out
+loud**; a genuinely urgent stray (a broken guard) is promoted on the spot.
 
 **The curator owns review** — `curate`, a daily advisor-tier base-repo
 session the `plan` pre-launch opens. It runs the start-of-day
@@ -225,7 +223,9 @@ bootstrap (ending in `state of play written`), rules on irreconcilable
 rebases, walks the operator through the un-parked Backlog
 (`[Operator]` items included) four at a time in ascending issue
 order, and moves each ticked, uncommented task to Todo one at a time,
-the tick being the operator's move. Detail:
+the tick being the operator's move. It files only what it is handed
+and changes a title token only on a tick (or an `attended chore`
+comment). Detail:
 `docs/conventions/linear-automation.md` → "The curator owns review".
 
 ### An audit is a board issue, not a directive
