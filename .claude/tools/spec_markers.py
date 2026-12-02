@@ -34,8 +34,8 @@ often written that way: to mention the marker literally, write the bare
 ``NEEDS-`` prefix or use a fence. A file with no markers at all is clear.
 
 Exit 0 prints one line, the open-item count and the size counts (below), and
-a second line when a break-down is due; ``--quiet`` prints nothing unless one
-is. Exit 2 is an unreadable file. A failure of the index (an unpaired entry or marker, or
+a second line when a break-down is due; ``--quiet`` drops the clear line
+unless a break-down is due. Exit 2 is an unreadable file. A failure of the index (an unpaired entry or marker, or
 no index at all) also prints the expected entry shape, one example line, so the
 pairing rule need not be learned from this docstring.
 
