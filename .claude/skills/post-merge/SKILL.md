@@ -12,13 +12,13 @@ question is a checklist this skill works through itself; the
 question is the only operator touch.
 
 **Two entries.** `review-pr` hands over on its queue watch's `merged` verdict,
-with the merged line read from the watch's output file (the exit notification
-carries only the status). Typed on its own, this verb covers the **ragged
-endings** no happy path does: a session that kept talking after its PR landed,
-one that coordinated with a scheduler post-merge, one that ended off the
-`review-pr` rails, and a PR **closed and not merged**. A PR **still in the merge
-queue is not here yet** — the queue watch is `review-pr`'s, and its wait is
-never handed to the operator.
+with the merged line read from the background command's output file (the exit
+notification does not carry the command's stdout). Typed on its own, this verb
+covers the **ragged endings** no happy path does: a session that kept talking
+after its PR landed, one that coordinated with a scheduler post-merge, one that
+ended off the `review-pr` rails, and a PR **closed and not merged**. A PR
+**still in the merge queue is not here yet** — the queue watch is `review-pr`'s,
+and its wait is never handed to the operator.
 
 **It never invents work.** Every check passes or names something
 concrete that already exists; an empty checklist goes straight to the
