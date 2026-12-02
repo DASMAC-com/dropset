@@ -311,7 +311,8 @@ _ds_substrate_unset() { : }
 _ds_aws_login() { rec aws; return ${AWS_RC:-0} }
 _ds_upkeep() { rec upkeep }
 _ds_daily_role() { rec "role $*" }
-analyze() { rec "analyze $* [${DS_ANALYZE_SCHEDULER}]" }
+analyze() { rec "analyze $* [${DS_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
+op() { rec "op $1"; return ${OP_RC:-0} }
 python3() {
   if [[ "$*" == *session_dispatch.py* ]]; then
     rec "dispatch ${@[2,-1]}"
@@ -382,6 +383,41 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(calls, ["aws"])
         self.assertFalse(self.marker.exists())
+
+    def test_a_signed_out_1password_refuses_before_the_aws_gate(self):
+        # Probed even with the keys in this shell: the tabs it opens read anew.
+        proc, calls = self._plan(
+            OP_RC="1",
+            DS_OP_ACCOUNT="acct",
+            DS_OP_LINEAR_REF="op://v/i/credential",
+            LINEAR_API_KEY="held",
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(calls, ["op read"])
+        self.assertIn("run `op signin`; or launch `plan anthropic`", proc.stderr)
+        self.assertFalse(self.marker.exists())
+
+    def test_a_readable_1password_goes_on_to_the_aws_gate(self):
+        _, calls = self._plan(DS_OP_ACCOUNT="acct", DS_OP_LINEAR_REF="op://v/i/c")
+        self.assertEqual(calls[:3], ["op read", "aws", "upkeep"])
+
+    def test_with_nothing_launched_the_day_stays_fresh(self):
+        proc, calls = self._plan(DISPATCH_OUT="", DISPATCH_RC="1", ANALYZE_RC="1")
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(calls[-1], "analyze  []")
+        self.assertFalse(self.marker.exists())
+        self.assertIn("the day stays fresh", proc.stderr)
+
+    def test_an_analyst_session_here_keeps_the_days_marker(self):
+        sid = rs.daily_session_id("analyze", self.day, 0)
+        (self.home / "projects" / "x").mkdir(parents=True)
+        (self.home / "projects" / "x" / f"{sid}.jsonl").write_text("")
+        self._plan(DISPATCH_OUT="", DISPATCH_RC="1")
+        self.assertTrue(self.marker.exists())
+
+    def test_an_opened_curator_keeps_the_days_marker(self):
+        self._plan(DISPATCH_OUT="curate (free) -> /dev/a", ANALYZE_RC="1")
+        self.assertTrue(self.marker.exists())
 
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
@@ -513,6 +549,110 @@ class AnalyzeHelper(unittest.TestCase):
         # A pre-launch from before the marker carried the verb wrote it empty.
         self.marker.write_text("")
         self.assertEqual(self._scheduler(), "plan")
+
+
+#: The real daily-role verbs up to their client, `op` stubbed: the sign-in
+#: gate must refuse before anything of the launch exists, and a client that
+#: exits having recorded no successful reply (`$TRANSCRIPT` written into the
+#: session's transcript) must leave it set aside.
+_GATE_SCRIPT = """
+source "$INIT" 2>/dev/null
+_DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
+rec() { print -r -- "$*" >> "$STATE/calls" }
+_ds_tier() { print -r -- model; print -r -- anthropic }
+_ds_substrate_enter() { rec enter }
+_ds_iterm_role() { : }
+_ds_live_guard() { : }
+op() { rec "op $1"; return ${OP_RC:-0} }
+_ds_session() {
+  rec "session $2"
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"
+  [[ -n "$TRANSCRIPT" ]] && print -r -- "$TRANSCRIPT" > "$CLAUDE_CONFIG_DIR/projects/x/$1.jsonl"
+  return 0
+}
+$VERB $WORD
+"""
+
+_OK_TURN = '{"type":"assistant","message":{"content":[]}}'
+_ERROR_TURN = '{"type":"assistant","isApiErrorMessage":true,"message":{}}'
+
+
+@unittest.skipUnless(ZSH, _NEEDS_ZSH)
+class SignInGate(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name) / "state"
+        self.state.mkdir()
+        self.home = Path(tmp.name) / "claude"
+        self.home.mkdir()
+
+    def _run(self, verb: str, word: str = "", **extra: str):
+        env = hermetic_env(self.home, "LINEAR_API_KEY", "GITHUB_MCP_PAT")
+        env |= {
+            "INIT": str(INIT),
+            "REPO": str(REPO),
+            "STATE": str(self.state),
+            "VERB": verb,
+            "WORD": word,
+            **_KNOBS,
+            **extra,
+        }
+        proc = subprocess.run(
+            [ZSH, "-c", _GATE_SCRIPT],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        path = self.state / "calls"
+        return proc, path.read_text().splitlines() if path.exists() else []
+
+    _COORDS = {"DS_OP_ACCOUNT": "acct", "DS_OP_LINEAR_REF": "op://v/i/c"}
+
+    def test_each_daily_role_refuses_on_a_failed_read_before_it_starts(self):
+        for verb in ("curate", "analyze", "plan"):
+            with self.subTest(verb=verb):
+                (self.state / "calls").unlink(missing_ok=True)
+                if verb == "plan":
+                    # A warm day, so the daily role itself is what gates.
+                    (self.state / f"plan-prelaunch-{_today()}").write_text("")
+                proc, calls = self._run(verb, OP_RC="1", **self._COORDS)
+                self.assertEqual(proc.returncode, 1)
+                self.assertEqual(calls, ["op read"])
+                self.assertIn(f"launch `{verb} anthropic` instead", proc.stderr)
+                self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
+
+    def test_no_pending_read_means_no_probe(self):
+        _, calls = self._run("curate", LINEAR_API_KEY="held", **self._COORDS)
+        self.assertEqual(calls[0], "enter")
+
+    def test_anthropic_does_not_wait_on_the_bedrock_token(self):
+        coords = {"DS_OP_ACCOUNT": "acct", "DS_OP_BEDROCK_REF": "op://v/b/c"}
+        _, calls = self._run("curate", "anthropic", OP_RC="1", **coords)
+        self.assertEqual(calls[0], "enter")
+        _, calls = self._run("analyze", OP_RC="1", **coords)
+        self.assertEqual(calls[-1], "op read")
+
+    def test_a_launch_with_no_successful_reply_is_set_aside(self):
+        for verb, transcript in (("curate", _ERROR_TURN), ("analyze", "{}")):
+            with self.subTest(verb=verb):
+                proc, _ = self._run(verb, TRANSCRIPT=transcript)
+                self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
+                self.assertEqual(len(list(self.home.glob("projects/*/*.stray"))), 1)
+                self.assertIn("starts it afresh", proc.stderr)
+                for f in self.home.glob("projects/*/*.stray"):
+                    f.unlink()
+
+    def test_a_session_with_a_successful_reply_is_kept(self):
+        transcript = f"{_ERROR_TURN}\n{_OK_TURN}"
+        self._run("curate", TRANSCRIPT=transcript)
+        self.assertEqual(len(list(self.home.glob("projects/*/*.jsonl"))), 1)
+        self.assertEqual(list(self.home.glob("projects/*/*.stray")), [])
+
+
+def _today() -> str:
+    return datetime.now().strftime("%Y%m%d")
 
 
 #: The real `_ds_upkeep`, with `python3` and the secrets fetch stubbed: the

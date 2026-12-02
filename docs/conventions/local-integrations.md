@@ -2560,6 +2560,47 @@ It runs **after** `_ds_subscription_guard`, which matters: the guard clears an
 AWS CLI reads that variable, so probing first would probe under the
 Bedrock launcher's environment rather than the operator's own.
 
+#### The 1Password sign-in gate
+
+**`plan`, `curate` and `analyze` refuse to launch when the 1Password
+CLI cannot read**, before any marker, session id or transcript of the
+launch exists. Measured 2026-11-29: a macOS update reset the CLI's
+desktop-app integration, the Bedrock token read failed with
+`You are not currently signed in` part-way through a launch, and what
+that launch left behind made every later `plan` read the day as warm,
+skipping the pre-launch until the operator moved a transcript by hand.
+
+The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
+of a configured `DS_OP_*` reference with the value discarded, so it
+prints no secret. `op account list` would not do, since it lists
+configured accounts whether or not they are signed in. On a failed
+read the verb prints one line naming the recoveries — unlock the
+1Password app, check Settings → Developer → "Integrate with 1Password
+CLI", run `op signin`, or launch `<verb> anthropic` — and stops.
+
+- **It probes only when a read is pending**: coordinates set and a
+  value they resolve still empty in the shell, so a tab already holding
+  its keys is not prompted again. The Bedrock token counts unless the
+  typed word is `anthropic`. The pre-launch probes **always**, since the
+  curator's and analyst's tabs it opens are new shells.
+- **It runs first in the pre-launch**, before the AWS login gate, so a
+  signed-out CLI stops the morning before the interactive login and the
+  minutes-long upkeep pass.
+- **A launch that fails after the gate leaves the day fresh.** Once a
+  daily-role client exits, a transcript recording no successful
+  assistant reply is renamed `<sid>.jsonl.stray` beside itself (never
+  deleted; a successful reply anywhere keeps it), so it neither makes
+  the day read warm nor gets resumed. And when the pre-launch opened no
+  curator and its in-tab analyst left no session, it removes the day's
+  `plan-prelaunch-<day>` marker, so the next `plan` is a pre-launch
+  again. Only that marker and the `plan-cycle-<day>` counter in
+  `.claude/session-substrate` bear on freshness; the rest of the
+  directory is resume state and is never cleared.
+- **It is a shell gate in the operator's own terminal, never an agent
+  step**: the private-key guard keeps `op` out of agent sessions, and
+  nothing read is written to a file or exported beyond what the launch
+  already resolves.
+
 ##### "AWS changes take a while to get picked up" — the two mechanisms
 
 The observation is real, but it names **two** different things. It is
