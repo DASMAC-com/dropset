@@ -28,8 +28,9 @@ unreachable; dismiss every PR's notifications (below); then, with
 the roll-call complete, wipe the cargo lanes unasked
 (`python3 .claude/tools/cargo_lanes.py --apply`, a cache clean whose
 build probe holds and names any busy lane); then print the day
-report, its third line the wipe's one-line summary, and append it
-under `Session-metrics state`; then the close-out proper.
+report, its third line the wipe's one-line summary plus each held
+lane named from the tool's rows, and append it under
+`Session-metrics state`; then the close-out proper.
 
 **A `cycle` skips this gate, the curator stop and the wind-down** — the day goes
 on under the relaunched session — and runs only the section-patched write below.
