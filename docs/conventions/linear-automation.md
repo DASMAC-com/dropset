@@ -2003,9 +2003,20 @@ costs more than the rehearsal.
 Read it as the human's hands, not as a new writer. It takes an
 **explicit pair list**, has **no discovery mode**, and **refuses an
 empty list** — so it cannot originate an edge, only carry one out. It
-is never called by a filing skill or by any automated pass. With the
-collision machinery retired, it is the **only** relation writer left in
-the repo at all, and it writes nothing it was not handed.
+is never called by any automated pass. With the collision machinery
+retired, `board_batch.py` is the **only** relation writer left in the
+repo at all, and it writes nothing it was not handed.
+
+**`board_batch.py inherit` is the one rule-derived form**, and it too places
+only what the operator ratified. An advisor filing ask carries two default
+rules, each open to a strike: the governing issue blocks each task it files, and
+each task blocks every open issue the governing issue blocks. The ask shows the
+inherited set as one preview line (`inherit --from ENG-###`); after the filing
+yes, `ratify-staged` step 2 runs `inherit --from ENG-### --parent-children`
+once, with the answer's strikes as flags. It computes the pairs from Linear so
+the session never lists them, writes in chunks, skips any edge already present
+(a re-run resumes a partial failure), ignores closed targets, and only creates —
+the governing issue's own edges are never removed or rewritten.
 
 The reason is that the board's **available-vs-blocked view is a
 scheduling instrument the human drives**: a hand-built blocking queue

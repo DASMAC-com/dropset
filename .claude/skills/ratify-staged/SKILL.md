@@ -41,6 +41,9 @@ python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py edges --pairs <file>
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a> \
   --blocked ENG-<b> [--remove]
+python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
+  [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
+  [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
 python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
 python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
@@ -51,7 +54,9 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
 ```
 
 `--pairs`: a JSON list of `{"blocker": "ENG-<a>", "blocked": …}`.
-A `--body-dir` file is a `title:` line, optional `state:` /
+`inherit` bare prints the preview line; `--parent-children` places
+the set, every strike flag repeatable. A `--body-dir` file is a
+`title:` line, optional `state:` /
 `milestone:` / `priority:` / `verb:` / `substrate:` / `parent:`
 lines, a blank line, the body; a priority is 0–4 or a name
 (`urgent`, `high`, `medium`, `low`, `none`). `--kickoff` boots that
@@ -77,6 +82,21 @@ session proposes** with its reason in a word
 edges the session proposes**, as a chain with a one-line reason each
 (shared files, applied grammar). A session that believes no edge is
 needed says so.
+
+Two default edge rules ride every ask, each open to a strike:
+
+- **The parent blocks its children**: one edge from the governing
+  issue onto each task filed, designs and tasks alike.
+- **Children inherit the parent's blocked set**: each task blocks
+  every open issue the governing issue blocks, whatever its own
+  state. Carry it as **one line**, the preview
+  `board_batch.py inherit --from <governing ENG-###>` prints (the
+  count and the blocked issues by number); never list the pairs. A
+  governing issue with outgoing edges and no inherited line in its
+  ask is a defect in the ask.
+
+The operator may strike a task, a blocked issue, a single pair, or
+the parent-blocks-children edges as a set.
 
 - **A yes ratifies the edges with the tasks**, placed in step 2. This
   is the operator placing edges through an explicit in-tab
@@ -118,9 +138,22 @@ It parses every file before filing any, prints one line per issue, and
 sends `parentId` in each `issueCreate`; a parent that does not resolve
 refuses before anything is filed. The sub-issue relation is the record
 of what was filed; a reject later shows as a canceled child. Once every
-task exists, place the ratified edges with
-`board_batch.py edges --pairs <file>`, or for a single edge
-`--blocker ENG-### --blocked ENG-###` (rehearse with `--dry-run`).
+task exists, place the two default rules' ratified set with **one**
+call, the answer's strikes as flags (`--strike-child`,
+`--strike-target`, `--strike-pair <a> <b>`, `--no-parent-edges`):
+
+```sh
+python3 .claude/tools/board_batch.py inherit \
+  --from <governing ENG-###> --parent-children
+```
+
+It prints one summary line (placed, skipped as existing, struck); on a
+partial failure, re-run it unchanged. Place any other ratified edge
+beside it with `board_batch.py edges --pairs <file>`, or for a single
+edge `--blocker ENG-### --blocked ENG-###` (rehearse either with
+`--dry-run`). A task that later files its own children runs the same
+call on itself, since its outgoing edges already include the
+inherited ones.
 Then message the live scheduler and curator the set in one line
 (`filed ENG-1 High, ENG-2 Medium — <why>`); either confirms by silence
 or rewrites under the agreement rule

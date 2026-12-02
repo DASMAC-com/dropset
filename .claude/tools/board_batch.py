@@ -10,7 +10,7 @@ removal — and paid roughly 40k echoing bodies to confirm changes that fit on
 17 lines. Linear's ``issueUpdate`` returns whatever the caller selects, so
 requesting ``success`` alone makes the echo vanish.
 
-Seven subcommands, all reading their config from the environment (no hard-coded
+Eight subcommands, all reading their config from the environment (no hard-coded
 ids, never a committed token):
 
 * ``list`` — compact open-Backlog listing: ``number | priority | title``, one
@@ -36,6 +36,12 @@ ids, never a committed token):
   composed to carry one enum. Through the MCP those cost ~3.6k each.
 * ``edges --pairs FILE [--remove]`` — add or remove **operator-directed**
   blocking edges.
+* ``inherit --from ENG-### [--parent-children]`` — an advisor filing's two
+  ratified edge rules: the governing issue blocks each child, and each child
+  blocks every open issue the governing issue blocks. Bare, it prints the
+  filing ask's one preview line; with ``--parent-children`` it places what the
+  operator did not strike in chunks, skipping existing edges, and prints one
+  summary line.
 * ``aged [--write]`` — the curator's Todo age bump: reads un-parked Todo with
   each issue's history in one query, prints the bump set one ``BUMP`` line per
   issue (age, current and proposed level) and one ``UNKNOWN`` line per issue
@@ -70,11 +76,17 @@ Two constraints that are **policy, not implementation detail**:
 edges are human-curated end to end (``CLAUDE.md`` → "Blocking relations"), and
 this subcommand exists only because there is no MCP path for relations at all.
 So it takes an **explicit pair list**, has **no discovery mode**, and
-**refuses an empty list**. It is never called by a filing skill or by
-automation, and since the automated file-collision machinery retired it is
-the only relation writer left in the repo at all. The
-no-automated-blocking-edges rule is unchanged — this tool is how a human's
-decision gets *executed*.
+**refuses an empty list**. It is never called by automation, and since the
+automated file-collision machinery retired this tool is the only relation
+writer left in the repo at all. The no-automated-blocking-edges rule is
+unchanged — this tool is how a human's decision gets *executed*.
+
+**``inherit`` computes pairs, but only from rules the operator ratifies.** It
+runs once, in ``ratify-staged`` step 2, after the operator's yes to a filing
+ask that named the inherited set and the parent-blocks-children default, each
+open to a strike; the strike flags carry what that answer struck. It only
+creates edges, so the governing issue's own edges are never removed or
+rewritten.
 
 **Body edits stay on the MCP ``patch`` path, deliberately.** Linear's API has
 no patch primitive: ``description`` is a whole string, so a Python body-writer
@@ -104,6 +116,9 @@ Usage:
     python3 .claude/tools/board_batch.py edges --pairs edges.json
     python3 .claude/tools/board_batch.py edges --pairs edges.json --remove
     python3 .claude/tools/board_batch.py edges --blocker ENG-1 --blocked ENG-2
+    python3 .claude/tools/board_batch.py inherit --from ENG-1
+    python3 .claude/tools/board_batch.py inherit --from ENG-1 --parent-children \
+        --strike-child ENG-3 --strike-pair ENG-4 ENG-9
     python3 .claude/tools/board_batch.py aged
     python3 .claude/tools/board_batch.py aged --write
 
@@ -1251,6 +1266,278 @@ def place_edges(
     return lines
 
 
+# --- inherit: the advisor filing's two edge rules -----------------------------
+#
+# Rule 1: the governing issue blocks each child it filed. Rule 2: each child
+# blocks every OPEN issue the governing issue blocks. Both are proposals in the
+# `ratify-staged` filing ask; this computes the pairs from Linear so the session
+# never lists them in its context, and places only what the operator's yes did
+# not strike.
+
+#: Connection page for the governing issue's relations and children. A parent
+#: past it is refused rather than half-read: a truncated read would place a
+#: partial set and report it complete.
+INHERIT_FIRST = 100
+
+#: Children per relations read, kept small because each child nests its own
+#: relations connection and Linear scores the product.
+INHERIT_READ_CHUNK = 25
+
+#: Edges per write request. A large set never rides on one API call, and a
+#: chunk that fails leaves every earlier chunk placed, which a re-run skips.
+INHERIT_CHUNK = 20
+
+_INHERIT_PARENT_QUERY = """
+query($id: String!, $first: Int!) {
+  issue(id: $id) {
+    id
+    identifier
+    relations(first: $first) {
+      pageInfo { hasNextPage }
+      nodes { type relatedIssue { id identifier state { type } } }
+    }
+    children(first: $first) {
+      pageInfo { hasNextPage }
+      nodes { id identifier state { type } }
+    }
+  }
+}
+"""
+
+_INHERIT_CHILDREN_QUERY = """
+query($ids: [ID!], $first: Int!, $relFirst: Int!) {
+  issues(filter: { id: { in: $ids } }, first: $first) {
+    nodes {
+      id
+      relations(first: $relFirst) {
+        pageInfo { hasNextPage }
+        nodes { type relatedIssue { id } }
+      }
+    }
+  }
+}
+"""
+
+
+def _connection(node: dict, key: str, owner: str) -> list[dict]:
+    """The nodes of ``node[key]``, refusing a truncated page."""
+    conn = node.get(key) or {}
+    if (conn.get("pageInfo") or {}).get("hasNextPage"):
+        raise BoardBatchError(
+            f"{owner} has more than {INHERIT_FIRST} {key} — refusing a "
+            "partial read that would place a partial set"
+        )
+    return conn.get("nodes") or []
+
+
+def _is_open(node: dict) -> bool:
+    return (node.get("state") or {}).get("type") not in RESOLVED_STATE_TYPES
+
+
+def read_inheritance(api_key: str, parent_id: str) -> dict:
+    """The governing issue's open children, the open issues it blocks, and
+    every ``blocks`` edge already present among them.
+
+    The blocked set excludes the parent's own children: once rule 1 has run,
+    the parent blocks them too, and a child must not inherit an edge onto its
+    sibling. A closed child is left out as well, since a rejected task (a
+    canceled child) should carry no edge.
+    """
+    data = _post(
+        api_key, _INHERIT_PARENT_QUERY, {"id": parent_id, "first": INHERIT_FIRST}
+    )
+    issue = data.get("issue")
+    if not issue:
+        raise BoardBatchError(f"issue {parent_id!r} not found")
+    ident = issue["identifier"]
+    kids = _connection(issue, "children", ident)
+    child_ids = {kid["id"] for kid in kids}
+    children = [
+        {"id": kid["id"], "identifier": kid["identifier"]}
+        for kid in kids
+        if _is_open(kid)
+    ]
+    existing: set[tuple[str, str]] = set()
+    targets, closed = [], 0
+    for rel in _connection(issue, "relations", ident):
+        related = rel.get("relatedIssue") or {}
+        if rel.get("type") != "blocks" or not related.get("id"):
+            continue
+        existing.add((issue["id"], related["id"]))
+        if related["id"] in child_ids:
+            continue
+        if not _is_open(related):
+            closed += 1
+            continue
+        targets.append({"id": related["id"], "identifier": related["identifier"]})
+
+    ids = [child["id"] for child in children]
+    for start in range(0, len(ids), INHERIT_READ_CHUNK):
+        chunk = ids[start : start + INHERIT_READ_CHUNK]
+        nodes = (
+            _post(
+                api_key,
+                _INHERIT_CHILDREN_QUERY,
+                {"ids": chunk, "first": len(chunk), "relFirst": INHERIT_FIRST},
+            ).get("issues")
+            or {}
+        ).get("nodes") or []
+        for node in nodes:
+            for rel in _connection(node, "relations", node.get("id", "a child")):
+                related = rel.get("relatedIssue") or {}
+                if rel.get("type") == "blocks" and related.get("id"):
+                    existing.add((node["id"], related["id"]))
+    return {
+        "parent": {"id": issue["id"], "identifier": ident},
+        "children": children,
+        "targets": targets,
+        "closed_targets": closed,
+        "existing": existing,
+    }
+
+
+def format_inherit_preview(snapshot: dict) -> str:
+    """The filing ask's one line: how many open issues the parent blocks."""
+    targets = snapshot["targets"]
+    line = (
+        f"INHERIT {snapshot['parent']['identifier']} blocks "
+        f"{len(targets)} open issue(s)"
+    )
+    if targets:
+        line += ": " + " ".join(t["identifier"] for t in targets)
+    if snapshot["closed_targets"]:
+        line += f" ({snapshot['closed_targets']} closed, ignored)"
+    return line
+
+
+def _names(ref, issue: dict) -> bool:
+    """Whether reference ``ref`` names ``issue`` (number, and team if given)."""
+    prefix, number = _as_ref(ref)
+    team, _, digits = str(issue["identifier"]).upper().rpartition("-")
+    return digits == str(number) and (prefix is None or prefix == team)
+
+
+def plan_inheritance(
+    snapshot: dict,
+    *,
+    strike_children: list = (),
+    strike_targets: list = (),
+    strike_pairs: list = (),
+    no_parent_edges: bool = False,
+) -> tuple[list[tuple[dict, dict]], int]:
+    """The ratified ``(blocker, blocked)`` pairs, and how many were struck.
+
+    A strike that names nothing in the proposed set is refused before any
+    write: a typo would otherwise leave the edge the operator struck to be
+    placed, which is the expensive direction.
+    """
+    parent = snapshot["parent"]
+    proposed = [(parent, child, "parent") for child in snapshot["children"]]
+    proposed += [
+        (child, target, "inherited")
+        for child in snapshot["children"]
+        for target in snapshot["targets"]
+    ]
+
+    def struck(blocker: dict, blocked: dict, kind: str) -> bool:
+        child = blocked if kind == "parent" else blocker
+        return (
+            (kind == "parent" and no_parent_edges)
+            or any(_names(ref, child) for ref in strike_children)
+            or (
+                kind == "inherited"
+                and any(_names(ref, blocked) for ref in strike_targets)
+            )
+            or any(_names(a, blocker) and _names(b, blocked) for a, b in strike_pairs)
+        )
+
+    for label, refs, pool in (
+        ("--strike-child", strike_children, snapshot["children"]),
+        ("--strike-target", strike_targets, snapshot["targets"]),
+    ):
+        for ref in refs:
+            if not any(_names(ref, issue) for issue in pool):
+                raise BoardBatchError(
+                    f"{label} {ref} names no issue in {parent['identifier']}'s "
+                    "proposed set — refusing to place anything"
+                )
+    for a, b in strike_pairs:
+        if not any(_names(a, x) and _names(b, y) for x, y, _ in proposed):
+            raise BoardBatchError(
+                f"--strike-pair {a} {b} names no proposed edge — refusing to "
+                "place anything"
+            )
+
+    kept = [(x, y) for x, y, kind in proposed if not struck(x, y, kind)]
+    return kept, len(proposed) - len(kept)
+
+
+def _chunk_mutation(size: int) -> str:
+    """One request creating ``size`` relations under aliases ``e0 …``."""
+    decls = ", ".join(f"$i{n}: IssueRelationCreateInput!" for n in range(size))
+    fields = " ".join(
+        f"e{n}: issueRelationCreate(input: $i{n}) {{ success }}" for n in range(size)
+    )
+    return f"mutation({decls}) {{ {fields} }}"
+
+
+def place_inherited(
+    api_key: str,
+    snapshot: dict,
+    pairs: list[tuple[dict, dict]],
+    struck: int,
+    *,
+    dry_run: bool = False,
+) -> str:
+    """Place ``pairs`` in chunks, skipping any edge that already exists, and
+    return the one summary line.
+
+    Only creates, never deletes: the parent's own edges are not touched. A
+    chunk that fails stops the run with the count already placed, and the same
+    command resumes it, since a placed edge is skipped as existing.
+    """
+    existing = snapshot["existing"]
+    todo = [(x, y) for x, y in pairs if (x["id"], y["id"]) not in existing]
+    skipped = len(pairs) - len(todo)
+    placed = 0
+    if not dry_run:
+        for start in range(0, len(todo), INHERIT_CHUNK):
+            chunk = todo[start : start + INHERIT_CHUNK]
+            variables = {
+                f"i{n}": {
+                    "issueId": x["id"],
+                    "relatedIssueId": y["id"],
+                    "type": "blocks",
+                }
+                for n, (x, y) in enumerate(chunk)
+            }
+            try:
+                data = _post(api_key, _chunk_mutation(len(chunk)), variables)
+                failed = [
+                    f"{x['identifier']} blocks {y['identifier']}"
+                    for n, (x, y) in enumerate(chunk)
+                    if not (data.get(f"e{n}") or {}).get("success")
+                ]
+                if failed:
+                    raise BoardBatchError(
+                        "issueRelationCreate reported failure for " + ", ".join(failed)
+                    )
+            except BoardBatchError as e:
+                raise BoardBatchError(
+                    f"inherit stopped after placing {placed} of {len(todo)} "
+                    f"edge(s): {e} — re-run the same command; placed edges are "
+                    "skipped as existing"
+                ) from e
+            placed += len(chunk)
+    verb = f"would place {len(todo)}" if dry_run else f"placed {placed}"
+    return (
+        f"INHERIT {snapshot['parent']['identifier']}: {verb}, "
+        f"skipped {skipped} existing, struck {struck} "
+        f"({len(snapshot['children'])} open child(ren), "
+        f"{len(snapshot['targets'])} inherited target(s))"
+    )
+
+
 def load_json_file(path: str) -> object:
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -1368,6 +1655,46 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     _add_dry_run(edges, top_level=False)
 
+    inherit = sub.add_parser(
+        "inherit",
+        help="an advisor filing's ratified edges: the parent blocks its "
+        "children, which inherit its open blocked set",
+    )
+    inherit.add_argument("--from", dest="parent", required=True, help="parent ENG-###")
+    inherit.add_argument(
+        "--parent-children",
+        action="store_true",
+        help="place the edges; without it, print the preview line only",
+    )
+    inherit.add_argument(
+        "--strike-child",
+        action="append",
+        default=[],
+        metavar="ENG-###",
+        help="drop every edge of this child (repeatable)",
+    )
+    inherit.add_argument(
+        "--strike-target",
+        action="append",
+        default=[],
+        metavar="ENG-###",
+        help="drop this inherited blocked issue (repeatable)",
+    )
+    inherit.add_argument(
+        "--strike-pair",
+        action="append",
+        default=[],
+        nargs=2,
+        metavar=("BLOCKER", "BLOCKED"),
+        help="drop one edge (repeatable)",
+    )
+    inherit.add_argument(
+        "--no-parent-edges",
+        action="store_true",
+        help="drop the parent-blocks-child edges as a set",
+    )
+    _add_dry_run(inherit, top_level=False)
+
     aged = sub.add_parser(
         "aged", help="the Todo age bump set; --write applies it in one batch"
     )
@@ -1456,6 +1783,39 @@ def _refuse_stray_inline(args: argparse.Namespace) -> None:
         raise BoardBatchError(f"{stray[0]} goes with the inline form, not the file")
 
 
+def run_inherit(api_key: str, project_id: str, args: argparse.Namespace) -> int:
+    """``inherit``: the preview line, or (``--parent-children``) the placement
+    summary line. Strikes beside the preview are refused, not ignored."""
+    strikes = (
+        args.strike_child or args.strike_target or args.strike_pair,
+        args.no_parent_edges,
+    )
+    if any(strikes) and not args.parent_children:
+        raise BoardBatchError("strike flags go with --parent-children")
+    parent = resolve_issue(
+        args.parent,
+        index_by_number(
+            fetch_issues_by_number(
+                api_key, project_id, referenced_numbers([args.parent])
+            )
+        ),
+        "parent",
+    )
+    snapshot = read_inheritance(api_key, parent["id"])
+    if not args.parent_children:
+        print(format_inherit_preview(snapshot))
+        return 0
+    pairs, struck = plan_inheritance(
+        snapshot,
+        strike_children=args.strike_child,
+        strike_targets=args.strike_target,
+        strike_pairs=[tuple(p) for p in args.strike_pair],
+        no_parent_edges=args.no_parent_edges,
+    )
+    print(place_inherited(api_key, snapshot, pairs, struck, dry_run=args.dry_run))
+    return 0
+
+
 def run(argv: list[str]) -> int:
     args = _parse_args(argv)
     api_key = env_var("LINEAR_API_KEY")
@@ -1463,6 +1823,9 @@ def run(argv: list[str]) -> int:
 
     if args.cmd == "aged":
         return run_aged(api_key, project_id, args)
+
+    if args.cmd == "inherit":
+        return run_inherit(api_key, project_id, args)
 
     if args.cmd in ("list", "view"):
         if args.cmd == "view":
