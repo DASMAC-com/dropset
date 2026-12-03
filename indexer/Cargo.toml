@@ -62,7 +62,8 @@ borsh = { version = "1", features = ["derive"] }
 # The crate holds no doctest, so rustdoc's compile of it under
 # `Doc-tests dropset_indexer` tested nothing and was the one known site of
 # the cargo-lane doctest race (`E0463`, docs/conventions/local-integrations.md
-# → "The cargo pool"). A doctest added to this crate needs the pass back on.
+# → "The cargo pool"). An explicit `cargo test --doc` overrides the flag and
+# still compiles it. A doctest added to this crate needs the pass back on.
 [lib]
 doctest = false
 
