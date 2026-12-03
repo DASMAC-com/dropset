@@ -173,7 +173,9 @@ _MISSING_CRATE = re.compile(r"error\[E0463\]: can't find crate for `?(\w+)`?")
 LIB_KINDS = frozenset({"lib", "rlib", "dylib", "proc-macro"})
 
 #: Seconds the retry waits on ``cargo metadata`` before skipping nothing.
-METADATA_TIMEOUT = 60
+#: Kept short: the read runs inside ``start``'s spawn window, where a
+#: signal is held until the stage is recorded.
+METADATA_TIMEOUT = 10
 
 #: The scoped test command ``cargo_scope.py`` echoes before running it.
 _SCOPED_TEST = re.compile(r"^cargo_scope: (cargo test\b.*)$")
