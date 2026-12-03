@@ -112,10 +112,12 @@ marks the open PR's notification threads done with the subscription kept
 (best-effort, a failure is a note), so a parked PR leaves none showing. It
 refuses on a dirty or unpushed tree, a missing resume brief, a brief that does
 not name the open PR when there is one, or a live worktree lock this session
-does not hold. A tree with **no** session lock is a resumed session's
+does not hold. A tree with **no** session lock belongs to a resumed session
 (`claude --resume` locks nothing), so the park takes the client from its own
-process, the nearest `claude` ancestor, and says so. Only when no ancestor runs
-`claude` does it refuse, naming the re-run `close_session.py --park --no-exit`.
+process, the nearest `claude` ancestor, and says so. That client must be
+running in this worktree (its working directory, read with `lsof`); when no
+ancestor runs `claude`, or the nearest runs elsewhere, the park refuses, naming
+the re-run `close_session.py --park --no-exit`.
 A **stale** lock, whose pid is no longer running (the CLI can leave one behind
 when its session exits), is not a refusal: the park releases it, says so, and
 ends no client, as `--no-exit` does; a Done or Canceled close releases one the

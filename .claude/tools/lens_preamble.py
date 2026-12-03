@@ -207,7 +207,7 @@ def extract_brief(text: str, marker: str = BRIEF_MARKER) -> str:
     except StopIteration:
         raise LensPreambleError(
             f"{BRIEF_DOC} no longer contains the marker line "
-            f"{marker!r} — the brief cannot be located"
+            f"{marker!r} — the block it marks cannot be located"
         ) from None
 
     quoted: list[str] = []

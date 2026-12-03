@@ -42,23 +42,22 @@ of 60 `allowlist.py add` calls, 53 happened as a direct tool call
 outside any firming pass, which is why the `firm-perms` skill that used
 to wrap them was retired and the tool kept.
 
-**The dedicated Grep / Glob tools aren't always present.** Native macOS
-Claude Code builds (>= 2.1.117) drop them from the default tool palette
-in favor of embedded Bash search
-(<https://github.com/anthropics/claude-code/issues/52004>), and we do
-**not** force them back on via `--tools` (that flag is replace-not-add,
-so it would mean enumerating the whole built-in set in every launcher —
-too brittle). So the "use the Grep tool" guidance below is conditional:
-use Grep / Glob **when they exist**, but where they don't, fall back to
-a **bare, single** `grep` / `find` Bash command — never `git grep` (the
-bullet below), and never a piped compound. This holds on the
-**main-loop** path, not only in the sub-agent brief: whichever agent
-loses the Grep tool reaches for the same fallback, so bare `grep` is the
-answer for both. Bare `grep` / `find` reduce to the retained
-`Bash(grep:*)` /
-`Bash(find:*)` allow-rules and prompt once; it's the `grep … | head` /
-`find … | xargs` **pipes** that can't generalize and re-prompt forever.
-The `Bash(grep:*)`, `Bash(find:*)`, `Bash(head:*)`, and `Bash(tail:*)`
+**The dedicated Grep / Glob tools aren't always present.** Native macOS Claude
+Code builds (>= 2.1.117) drop them from the default tool palette in favor of
+embedded Bash search (<https://github.com/anthropics/claude-code/issues/52004>),
+and we do **not** force them back on via `--tools` (that flag is
+replace-not-add, so it would mean enumerating the whole built-in set in every
+launcher — too brittle). So the "use the Grep tool" guidance below is
+conditional: use Grep / Glob **when they exist**, but where they don't, fall
+back to `python3 .claude/tools/search_source.py`, else a **bare, single** `grep`
+/ `find` Bash command scoped to source directories — never `git grep` (the
+bullet below), and never a piped compound. This holds on the **main-loop** path,
+not only in the sub-agent brief: whichever agent loses the Grep tool reaches for
+the same fallback (a sub-agent's brief says so when the spawning session passes
+`lens_preamble.py --no-grep-tool`). Bare `grep` / `find` reduce to the retained
+`Bash(grep:*)` / `Bash(find:*)` allow-rules and prompt once; it's the
+`grep … | head` / `find … | xargs` **pipes** that can't generalize and re-prompt
+forever. The `Bash(grep:*)`, `Bash(find:*)`, `Bash(head:*)`, and `Bash(tail:*)`
 allow-rules are kept for exactly this fallback.
 
 Concrete rules:
@@ -78,8 +77,9 @@ Concrete rules:
   `Bash(pre-commit run:*)` rule.
 
 - Searching file *contents* — prefer the **Grep tool**
-  **unconditionally**; where it's absent (the Grep / Glob caveat above) a
-  **bare, single** `grep` is the fallback, but **never** `git grep`.
+  **unconditionally**; where it's absent (the Grep / Glob caveat above)
+  `search_source.py` is the fallback, else a **bare, single** `grep`,
+  but **never** `git grep`.
   "Unconditionally" is load-bearing, and it is a *main-loop* rule, not
   only a sub-agent one: the Grep tool honors gitignore, which makes the
   escape-into-build-output failure below **structurally impossible**

@@ -7,11 +7,15 @@ without touching git, gh or Linear.
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
+import commit_push
 import init_pr_bootstrap as boot
 
 HELPER = {
@@ -99,6 +103,38 @@ def statuses(result):
 
 def statuses_detail(result, step):
     return next(s["detail"] for s in result["steps"] if s["step"] == step)
+
+
+class SpecOutDefaultTests(unittest.TestCase):
+    """init-pr's Step 0 omits --spec-out, so main() must supply one."""
+
+    def run_main(self, argv):
+        seen = []
+
+        class Fake:
+            def __init__(self, tag, spec_out, allow_merged):
+                seen.append(spec_out)
+
+            def execute(self):
+                return {"stopped_at": None}
+
+        with (
+            mock.patch.object(boot, "Bootstrap", Fake),
+            mock.patch.object(
+                boot, "default_out", lambda name: Path("/w/.claude/scratch") / name
+            ),
+            redirect_stdout(io.StringIO()),
+        ):
+            boot.main(argv)
+        return seen
+
+    def test_without_spec_out_the_body_goes_to_the_worktree_scratch(self):
+        self.assertEqual(self.run_main(["--tag", "42"]), ["/w/.claude/scratch/spec.md"])
+
+    def test_an_explicit_spec_out_wins(self):
+        self.assertEqual(
+            self.run_main(["--tag", "42", "--spec-out", "/x/spec.md"]), ["/x/spec.md"]
+        )
 
 
 class HappyPathTests(unittest.TestCase):
@@ -383,14 +419,18 @@ class ResumeTests(unittest.TestCase):
         self.assertIsNone(result["stopped_at"])
         pushes = [c for c in runner.calls if c[:2] == ["git", "push"]]
         self.assertEqual(len(pushes), 2)
-        self.assertEqual(sleeps, [boot.PUSH_RETRY_PAUSE_S])
+        self.assertEqual(sleeps, [commit_push.PUSH_RETRY_PAUSE_S])
         self.assertIn("retried once", statuses_detail(result, "push"))
 
     def test_a_second_rules_rejection_is_not_retried_again(self):
-        runner = FakeRunner({("git", "push", "-u"): [self.RULES]})
+        runner = FakeRunner(
+            {("git", "push", "-u"): [self.RULES], ("git", "ls-remote"): (0, "", "")}
+        )
         sleeps = []
         result = bootstrap(runner, sleeps=sleeps).execute()
         self.assertEqual(result["stopped_at"], "push")
+        # The failure line says it retried, as commit_push.py's does.
+        self.assertIn("push rejected (retried once", statuses_detail(result, "push"))
         plain = [
             c for c in runner.calls if c == ["git", "push", "-u", "origin", "eng-42"]
         ]

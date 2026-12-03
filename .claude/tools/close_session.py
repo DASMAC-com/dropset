@@ -838,12 +838,27 @@ def command_name(run: Runner, pid: int) -> str:
     return Path(out.strip()).name if rc == 0 else ""
 
 
+def process_cwd(run: Runner, pid: int) -> str | None:
+    """``pid``'s working directory through ``lsof``, or ``None`` if unread."""
+    rc, out, _ = run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], None)
+    if rc != 0:
+        return None
+    return next((ln[1:] for ln in out.splitlines() if ln.startswith("n")), None)
+
+
+def within(path: str, root: str) -> bool:
+    """Whether ``path`` is ``root`` or beneath it, both resolved."""
+    p, r = Path(path).resolve(), Path(root).resolve()
+    return p == r or r in p.parents
+
+
 def client_pid(
     reason: str | None,
     ancestors: set[int],
     alive: Callable[[int], bool],
     run: Runner,
     chain: list[int] | None = None,
+    worktree: str | None = None,
 ) -> int:
     """The session's own client, read from the harness's worktree lock,
     proven an ancestor by :func:`lock_verdict` and named ``CLIENT_COMM`` — an
@@ -855,7 +870,10 @@ def client_pid(
     for the first client only (``claude --resume`` locks nothing), so the
     resumed park would otherwise refuse and leave the tab for a human. The
     nearest is this session's own client, never one above it that launched
-    a nested session."""
+    a nested session. With no lock tying it to the tree, it must also be
+    running **in** ``worktree`` (:func:`process_cwd`): a session whose shell
+    merely ``cd``'d into another, unlocked worktree would otherwise end its
+    own client while parking someone else's tree."""
     if reason is None:
         own = next(
             (p for p in (chain or [])[1:] if command_name(run, p) == CLIENT_COMM),
@@ -866,6 +884,14 @@ def client_pid(
                 "worktree carries no session lock and no ancestor runs "
                 f"{CLIENT_COMM!r}, so the client to end is unknown — re-run "
                 "`close_session.py --park --no-exit` and close the tab by hand"
+            )
+        cwd = process_cwd(run, own)
+        if worktree is None or cwd is None or not within(cwd, worktree):
+            raise Refusal(
+                f"worktree carries no session lock, and the nearest {CLIENT_COMM!r} "
+                f"ancestor (pid {own}) runs in {cwd or 'an unreadable directory'}, "
+                "not this worktree — re-run `close_session.py --park --no-exit` "
+                "and close the tab by hand"
             )
         return own
     lock_verdict(reason, ancestors, alive)
@@ -989,7 +1015,7 @@ def close(
                     lock_verdict(reason, ancestors, alive)
                 else:
                     result["client_pid"] = client_pid(
-                        reason, ancestors, alive, run, chain
+                        reason, ancestors, alive, run, chain, worktree
                     )
                     if reason is None:
                         result["notes"].append(

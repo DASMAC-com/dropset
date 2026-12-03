@@ -37,8 +37,7 @@ a hand-kept list cannot learn what changed under it:
 
 Usage::
 
-    python3 .claude/tools/review_diff.py --base main \
-        --out .claude/scratch/review-diff.txt
+    python3 .claude/tools/review_diff.py --base main
     python3 .claude/tools/review_diff.py --base main \
         --out .claude/scratch/review-diff.txt --spawn-check \
         --brief .claude/scratch/brief-correctness.md \
@@ -46,8 +45,9 @@ Usage::
     python3 .claude/tools/review_diff.py --print-grep-excludes
 
 Options: ``--base`` (default ``main``), ``--out`` (where the diff is written —
-required except with ``--gate-only`` or ``--print-grep-excludes``, and refused
-directly under a shared temp root; see ``scratch_path.py``),
+by default ``review-diff.txt`` in this worktree's ``.claude/scratch/``; required
+with ``--spawn-check``, and refused directly under a shared temp root; see
+``scratch_path.py``),
 ``--no-fetch`` (skip the network fetch and read the local ref), ``--gate-only``
 (emit just the verdict fields and write no diff — for a mid-review re-check),
 ``--paths-only`` (print just ``diff_path``, ``diff_lines``, ``fingerprint``,
@@ -247,6 +247,10 @@ SEARCH_EXCLUDE_DIRS = (
     # A worktree's own session searches its own root, so nothing is lost by
     # pruning the tree here.
     "worktrees",
+    # A session's scratch directory (`.claude/scratch/`, `scratch_path.py`):
+    # the review diff and the lens briefs quote the very patterns a review
+    # searches for, so a prose sweep would match each one again there.
+    "scratch",
 )
 
 # Which kind a changed path is (``slice_for``) — docs, tests or source. Ordered

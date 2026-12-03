@@ -71,6 +71,7 @@ class FakeRun:
         self.gh_out = None
         self.parents = {1000: 999, 999: SESSION_PID, SESSION_PID: 1}
         self.comms = {SESSION_PID: "/Users/x/.local/bin/claude", 999: "zsh"}
+        self.directories = {SESSION_PID: TREE}
         self.remove_rc = 0
         self.unlock_rc = 0
         self.lock_rc = 0
@@ -89,6 +90,11 @@ class FakeRun:
         if cmd[:3] == ["ps", "-o", "comm="]:
             name = self.comms.get(int(cmd[-1]))
             return (0, f"{name}\n", "") if name else (1, "", "")
+        if cmd[0] == "lsof":
+            cwd = self.directories.get(int(cmd[3]))
+            # `lsof -Fn` output: a pid line, a file-descriptor line, a name line.
+            fields = (f"p{cmd[3]}", "f" + "cwd", f"n{cwd}")
+            return (0, "\n".join(fields) + "\n", "") if cwd else (1, "", "")
         if cmd[:2] == ["ps", "-o"]:
             parent = self.parents.get(int(cmd[-1]))
             return (0, f"{parent}\n", "") if parent else (1, "", "")
@@ -973,6 +979,20 @@ class ParkTests(unittest.TestCase):
         self.assertIn(f"ending the client (pid {SESSION_PID})", notes)
         self.assertEqual(len(appended), 1)
         self.assert_untouched(runner, writer)
+
+    def test_a_park_with_no_lock_refuses_a_client_running_elsewhere(self):
+        # The nearest `claude` runs in another tree (its shell cd'd here): with
+        # no lock tying it to this worktree, it is never the kill target.
+        unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
+        for directories in ({SESSION_PID: "/repo/dropset"}, {}):
+            with self.subTest(directories=directories):
+                rc, result, _, writer, appended = self._park(
+                    session_id="s", porcelain=unlocked, directories=directories
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn("not this worktree", result["refused"])
+                self.assertIn("--park --no-exit", result["refused"])
+                self.assertEqual((writer.calls, appended), ([], []))
 
     # The lock's pid is neither this process's ancestor nor running.
     STALE = {"parents": {1000: 999, 999: 1}, "alive": lambda _pid: False}

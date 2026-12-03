@@ -137,7 +137,7 @@ class CheckpointTests(unittest.TestCase):
         sleeps = []
         with (
             mock.patch.object(cp, "_git", git),
-            mock.patch.object(cp.time, "sleep", sleeps.append),
+            mock.patch.object(cp, "_sleep", sleeps.append),
         ):
             line = self.run_checkpoint("a.txt")
         self.assertIn("(retried once after commit_refs_rules)", line)
@@ -151,7 +151,7 @@ class CheckpointTests(unittest.TestCase):
         git, pushes = self.fake_push(self.RULES, self.RULES)
         with (
             mock.patch.object(cp, "_git", git),
-            mock.patch.object(cp.time, "sleep", lambda s: None),
+            mock.patch.object(cp, "_sleep", lambda s: None),
         ):
             with self.assertRaises(cp.Stop) as caught:
                 self.run_checkpoint("a.txt")
@@ -164,7 +164,7 @@ class CheckpointTests(unittest.TestCase):
         sleeps = []
         with (
             mock.patch.object(cp, "_git", git),
-            mock.patch.object(cp.time, "sleep", sleeps.append),
+            mock.patch.object(cp, "_sleep", sleeps.append),
         ):
             with self.assertRaises(cp.Stop):
                 self.run_checkpoint("a.txt")

@@ -50,7 +50,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TypeVar
 
 from commit_message import with_skip_trailer
 
@@ -65,6 +65,15 @@ TRANSIENT_PUSH_ERROR = "commit_refs_rules"
 
 #: Seconds to wait before the one retry of a transient rejection.
 PUSH_RETRY_PAUSE_S = 5
+
+#: What a push line carries once it retried, at both push sites.
+RETRIED_NOTE = f" (retried once after {TRANSIENT_PUSH_ERROR})"
+
+T = TypeVar("T")
+
+# The retry's pause, a seam of its own so a test can stub it without stubbing
+# `time.sleep` for subprocess's own waits.
+_sleep = time.sleep
 
 #: The guard that scans authored text; this tool reuses its patterns.
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
@@ -156,6 +165,23 @@ def transient_push_rejection(output: str) -> bool:
     return TRANSIENT_PUSH_ERROR in output
 
 
+def retry_transient(
+    attempt: Callable[[], T],
+    failed_output: Callable[[T], str | None],
+    sleep: Callable[[float], None] | None = None,
+) -> tuple[T, str]:
+    """Run a push ``attempt``; on the transient rules rejection, pause and run
+    it once more. ``failed_output`` reads a result's output, or ``None`` when
+    it succeeded. Returns the last result and ``RETRIED_NOTE`` (or ``""``), so
+    both push sites say they retried in the same words."""
+    result = attempt()
+    output = failed_output(result)
+    if output is None or not transient_push_rejection(output):
+        return result, ""
+    (sleep or _sleep)(PUSH_RETRY_PAUSE_S)
+    return attempt(), RETRIED_NOTE
+
+
 def push(branch: str) -> str:
     upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     where = upstream.stdout.strip() if upstream.returncode == 0 else ""
@@ -166,12 +192,10 @@ def push(branch: str) -> str:
     else:
         argv = ("push", "-q", "-u", "origin", branch)
         where = f"origin/{branch} (upstream set)"
-    done = _git(*argv)
-    retried = ""
-    if done.returncode != 0 and transient_push_rejection(done.stderr + done.stdout):
-        time.sleep(PUSH_RETRY_PAUSE_S)
-        done = _git(*argv)
-        retried = f" (retried once after {TRANSIENT_PUSH_ERROR})"
+    done, retried = retry_transient(
+        lambda: _git(*argv),
+        lambda d: (d.stderr + d.stdout) if d.returncode != 0 else None,
+    )
     if done.returncode != 0:
         raise Stop(1, f"push failed{retried} ({_tail(done)})")
     return f"pushed {where}{retried}"

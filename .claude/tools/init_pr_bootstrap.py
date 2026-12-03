@@ -94,11 +94,7 @@ from pathlib import Path
 
 from commit_message import with_skip_trailer
 from scratch_path import default_out
-from commit_push import (
-    PUSH_RETRY_PAUSE_S,
-    TRANSIENT_PUSH_ERROR,
-    transient_push_rejection,
-)
+from commit_push import retry_transient
 from init_pr_branch import normalize_tag
 from signing_probe import TIMEOUT_SECONDS as PROBE_TIMEOUT
 
@@ -387,13 +383,12 @@ class Bootstrap:
 
     def step_push(self) -> tuple[str, str]:
         push = ["git", "push", "-u", "origin", self.branch]
-        code, out, err = self.run(push, 120)
-        retried = ""
-        if code != 0 and transient_push_rejection(err + out):
-            # GitHub's intermittent rules rejection: one retry, said aloud.
-            self.sleep(PUSH_RETRY_PAUSE_S)
-            code, out, err = self.run(push, 120)
-            retried = f" (retried once after {TRANSIENT_PUSH_ERROR})"
+        # GitHub's intermittent rules rejection gets one retry, said aloud.
+        (code, out, err), retried = retry_transient(
+            lambda: self.run(push, 120),
+            lambda r: (r[2] + r[1]) if r[0] != 0 else None,
+            self.sleep,
+        )
         if code == 0:
             return "ok", f"origin/{self.branch}{retried}"
         # Rejected. On a resumed run the rebase may have replayed an
@@ -404,7 +399,7 @@ class Bootstrap:
         out = self._ok(["git", "ls-remote", "origin", f"refs/heads/{self.branch}"])
         sha = out.split()[0] if out.strip() else ""
         if not sha:
-            raise Stop(f"push rejected: {_tail(err) or f'exit {code}'}")
+            raise Stop(f"push rejected{retried}: {_tail(err) or f'exit {code}'}")
         self._ok(["git", "fetch", "origin", self.branch])
         theirs = self._ok(["git", "log", "--format=%s", f"origin/main..{sha}"])
         if any(s != self.subject for s in theirs.splitlines()):

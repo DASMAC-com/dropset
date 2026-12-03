@@ -1479,7 +1479,8 @@ migrations or generation inputs, and whether it spans crates.
    then **ends this client** (SIGTERM, last of all, after the result prints) so
    the fleet slot frees; `--no-exit` keeps the tab for a human-driven park. With
    no session lock (a resumed session) the client is the nearest `claude`
-   ancestor; `--no-exit` is the re-run only when there is none. A stale lock
+   ancestor running in this worktree; `--no-exit` is the re-run only when
+   there is none. A stale lock
    (its pid not running) is released, said, and ends no client. It refuses —
    naming what is missing — on a dirty or unpushed tree, no brief naming the
    open PR, or a live worktree lock that does not name this session's `claude`
