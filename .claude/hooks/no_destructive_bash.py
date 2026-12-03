@@ -43,6 +43,16 @@ variable reads the same values safely. It is parsed with the shared tokenizer
 payload or in a command substitution is still one; a failed import disables
 only this check.
 
+**A named read of a session secret** is denied the same way. The three
+secrets the shell setup resolves at launch — `LINEAR_API_KEY`,
+`GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` (`SESSION_SECRETS`) — are
+refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
+`echo`, `printf` or `print`, through the same wrappers, pipelines and
+payloads. `printenv` on every other name still passes; the filing skills read
+the Linear ids that way. The tokenizer strips quotes, so a single-quoted
+literal (`echo '$LINEAR_API_KEY'`) is refused too. A script, a here-string or
+any other indirection gets through.
+
 Keying on the dumping builtins' names left every other printer open: a
 2026-11-24 session ran `make -p -n` to read one Makefile variable, and make's
 variable database carries the whole environment. So the deny also covers the
@@ -1321,6 +1331,21 @@ def classify(cmd, _depth=0):
 # `declare -p X` name one, so they pass; a `-f` / `-F` flag lists functions,
 # not variables.
 _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
+# The session secrets the shell setup resolves from 1Password at launch
+# (`docs/conventions/local-integrations.md`). A named read of one prints it
+# into the transcript as surely as a dump does, so `printenv <one of these>`
+# and a single-variable echo of one are denied too.
+SESSION_SECRETS = frozenset(
+    {"LINEAR_API_KEY", "GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK"}
+)
+SECRET_REASON = "a read of the session secret `%s`"
+_ECHOES = frozenset({"echo", "printf", "print"})
+# `$NAME` or `${NAME…}` anywhere in a word. The tokenizer strips quotes, so a
+# single-quoted literal (`echo '$LINEAR_API_KEY'`) matches too: the accepted
+# false positive of reading the word, not the shell's expansion.
+_SECRET_EXPANSION_RE = re.compile(
+    r"\$\{?(" + "|".join(sorted(SESSION_SECRETS)) + r")(?![A-Za-z0-9_])"
+)
 _ENV_DUMP_MAX_DEPTH = 4
 
 # Programs that print their inherited environment without being named for
@@ -1642,8 +1667,18 @@ def _dump_reason(seg, _depth=0):
             words = rest
             continue
         if name == "printenv":
-            if not [a for a in args if not a.startswith("-")]:
+            named = [a for a in args if not a.startswith("-")]
+            if not named:
                 return "`printenv` with no variable named"
+            for var in named:
+                if var in SESSION_SECRETS:
+                    return SECRET_REASON % var
+            return None
+        if name in _ECHOES:
+            for word in args:
+                found = _SECRET_EXPANSION_RE.search(word)
+                if found:
+                    return SECRET_REASON % found.group(1)
             return None
         if name == "set":
             return None if args else "`set` with no arguments"
@@ -1731,6 +1766,18 @@ ENV_DUMP_MESSAGE = (
     "The `{hatch}` marker does NOT bypass this."
 )
 
+SECRET_READ_MESSAGE = (
+    "BLOCKED (no override): this command prints a session secret "
+    "({reason}).\n\n"
+    "A secret printed into the transcript stays there — the only remedy is "
+    "rotating it. Hand it to the program that needs it through the "
+    "environment, never by printing it; to check that it is set, test it "
+    "without printing:\n"
+    '  test -n "$NAME"\n'
+    "Every other variable still reads with its own bare `printenv <NAME>`. "
+    "The `{hatch}` marker does NOT bypass this."
+)
+
 DENY_MESSAGE = (
     "BLOCKED (no override): this command is {reason}.\n\n"
     "This is in the small catastrophic set that the destructive-command guard "
@@ -1774,7 +1821,10 @@ def evaluate(payload):
     except Exception:
         dump = None
     if dump:
-        return 2, ENV_DUMP_MESSAGE.format(reason=dump, hatch=ESCAPE_HATCH)
+        message = ENV_DUMP_MESSAGE
+        if dump.startswith(SECRET_REASON.split("%")[0]):
+            message = SECRET_READ_MESSAGE
+        return 2, message.format(reason=dump, hatch=ESCAPE_HATCH)
 
     # Classify the command with its comments REMOVED. A shell comment is inert,
     # so this is faithful — and it closes a real bypass: the deny patterns
@@ -2354,7 +2404,24 @@ def _self_test():
         ("echo `printenv`", True),
         ("eval env", True),
         ("printenv DS_MODEL_ADVISOR", False),
-        ("printenv LINEAR_API_KEY", False),
+        # A named read of a session secret is denied; other names pass.
+        ("printenv LINEAR_API_KEY", True),
+        ("printenv GITHUB_MCP_PAT", True),
+        ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
+        ("printenv -- GITHUB_MCP_PAT 2>&1", True),
+        ("sudo printenv LINEAR_API_KEY", True),
+        ("env FOO=1 printenv AWS_BEARER_TOKEN_BEDROCK", True),
+        ("bash -c 'printenv LINEAR_API_KEY'", True),
+        ('echo "$(printenv GITHUB_MCP_PAT)"', True),
+        ('echo "$LINEAR_API_KEY"', True),
+        ("echo ${GITHUB_MCP_PAT} | wc -c", True),
+        ('printf "%s\\n" "${AWS_BEARER_TOKEN_BEDROCK:-}"', True),
+        ('echo "key=$LINEAR_API_KEY."', True),
+        ("printenv LINEAR_TEAM_ID", False),
+        ("printenv LINEAR_API_KEY_HINT", False),
+        ('echo "$LINEAR_API_KEY_HINT"', False),
+        ('echo "$LINEAR_TEAM_ID"', False),
+        ('test -n "$LINEAR_API_KEY"', False),
         ("env FOO=1 make lint", False),
         ("env -u HOME ls", False),
         ("env -S 'make lint'", False),
@@ -2497,6 +2564,9 @@ def _self_test():
             failures.append(f"  env dump {command!r}: expected block={blocked}")
         elif blocked and "printenv <NAME>" not in message:
             failures.append(f"  env dump {command!r}: message lacks the remedy")
+        elif blocked and any(s in command for s in SESSION_SECRETS):
+            if "session secret" not in message:
+                failures.append(f"  env dump {command!r}: not named a secret read")
 
     if failures:
         print("self-test FAILED:", file=sys.stderr)

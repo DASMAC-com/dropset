@@ -145,6 +145,25 @@ class EnvDumpTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(_evaluate(command), 0)
 
+    def test_a_named_session_secret_read_denies(self):
+        for secret in sorted(guard.SESSION_SECRETS):
+            for command in (
+                f"printenv {secret}",
+                f'echo "${secret}"',
+                f"printenv {secret} #destructive-ok",
+            ):
+                with self.subTest(command=command):
+                    code, message = guard.evaluate(
+                        {"tool_name": "Bash", "tool_input": {"command": command}}
+                    )
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"session secret `{secret}`", message)
+
+    def test_a_non_secret_name_still_reads(self):
+        for command in ("printenv LINEAR_TEAM_ID", 'echo "$LINEAR_API_KEY_HINT"'):
+            with self.subTest(command=command):
+                self.assertEqual(_evaluate(command), 0)
+
     def test_a_missing_tokenizer_fails_open(self):
         saved, guard.sh = guard.sh, None
         try:

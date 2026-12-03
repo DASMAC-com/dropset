@@ -461,6 +461,16 @@ tiers**:
   (`env = os.environ.copy(); …`) are denied. A script file, a
   heredoc-fed interpreter, one behind `uv run`, a runtime-native object
   (`Deno.env`) and a `MAKEFLAGS=p` spelling are not inspected.
+- **DENY, a named read of a session secret** — `printenv` naming
+  `LINEAR_API_KEY`, `GITHUB_MCP_PAT` or `AWS_BEARER_TOKEN_BEDROCK`, or
+  a `$NAME` / `${NAME…}` word of one handed to `echo`, `printf` or
+  `print`, through the same wrappers, pipelines and payloads. A named
+  read prints the secret into the transcript as surely as a dump. The
+  message points to `test -n "$NAME"` for a presence check; `printenv`
+  on every other name passes, since the filing skills read the Linear
+  ids that way. Quotes are stripped before the match, so a
+  single-quoted literal (`echo '$LINEAR_API_KEY'`) is refused too; a
+  script, a here-string or other indirection is not inspected.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare
