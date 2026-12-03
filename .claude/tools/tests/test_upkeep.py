@@ -518,6 +518,8 @@ def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False):
     ctx.data["trees"] = parse_worktrees(PORCELAIN)
     # No transcripts and no memory store: the real Claude home is never read.
     ctx.projects = Path("/nonexistent-claude-projects")
+    # Nor the real cargo home's target root.
+    ctx.cargo_env = {"CARGO_HOME": "/nonexistent-cargo-home"}
     return ctx
 
 
@@ -1118,8 +1120,57 @@ class PassTests(unittest.TestCase):
 
         run_pass(make_ctx(run, armed=False))
         run_pass(make_ctx(run, armed=True))
-        # A cache clean, not a destructive item (plan ruling 16).
-        self.assertEqual(calls, [["--json", "--apply"], ["--json", "--apply"]])
+        # A cache clean, not a destructive item (plan ruling 16). No private
+        # target dir exists, so the closed set is read as empty.
+        plain = ["--json", "--apply", "--closed-issues", ""]
+        self.assertEqual(calls, [plain, plain])
+
+    def _private_calls(self, armed, lookup):
+        calls: list = []
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            if len(cmd) > 1 and Path(cmd[1]).name == "cargo_lanes.py":
+                calls.append(cmd[2:])
+                return 0, json.dumps({**self.LANES, "dry_run": False}), ""
+            return base_run(cmd, timeout, cwd)
+
+        with tempfile.TemporaryDirectory() as home:
+            target = Path(home) / "target"
+            for name in ("dropset", "dropset-1", "dropset-2200", "dropset-2298"):
+                (target / name).mkdir(parents=True)
+            ctx = make_ctx(run, armed=armed, lookup=lookup)
+            ctx.cargo_env = {"CARGO_HOME": home}
+            run_pass(ctx)
+        return calls, next(s for s in ctx.steps if s["step"] == "lanes")
+
+    def test_an_orphaned_private_dir_goes_only_when_armed(self):
+        seen: list = []
+
+        def lookup(numbers):
+            seen.append(numbers)
+            return {2200: "completed", 2298: "started"}
+
+        calls, _ = self._private_calls(False, lookup)
+        self.assertIn([2200, 2298], seen)
+        self.assertEqual(calls, [["--json", "--apply", "--closed-issues", "2200"]])
+        calls, _ = self._private_calls(True, lookup)
+        self.assertEqual(
+            calls,
+            [["--json", "--apply", "--closed-issues", "2200", "--private-apply"]],
+        )
+
+    def test_an_unreadable_status_holds_every_private_dir(self):
+        def lookup(numbers):
+            if 2200 in numbers:
+                raise RuntimeError("linear down")
+            return {10: "completed"}
+
+        calls, step = self._private_calls(True, lookup)
+        # No closed set at all: the tool holds every private dir as unread.
+        self.assertEqual(calls, [["--json", "--apply"]])
+        self.assertFalse(step["ok"])
+        self.assertIn("private target dirs held: Linear unreachable", step["line"])
 
     def test_the_lanes_line_names_the_held_lane_and_the_freed_bytes(self):
         step = self._lanes_step(True, {**self.LANES, "dry_run": False})

@@ -8,6 +8,8 @@ touching this machine's cargo home. Run via ``make tools-tests``.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -237,6 +239,96 @@ class Wipe(unittest.TestCase):
                 "2 non-lane entries 0.0 MiB — would remove (largest: dropset-7, a3)",
             ],
         )
+
+
+class PrivateDirs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.root = self.home / "target"
+        for name in ("dropset", "dropset-7", "dropset-2200", "dropset-2298"):
+            (self.root / name / "debug").mkdir(parents=True)
+        self.env = {"CARGO_HOME": str(self.home), "DS_CARGO_LANES": "2"}
+        self.sizes = {"dropset": 1024, "dropset-7": 8, "dropset-2200": 4 * 1024**2}
+
+    def run_report(self, closed, private_apply=False):
+        run = FakeRun(table=NO_CARGO, sizes=self.sizes)
+        return cl.report(
+            self.env,
+            True,
+            run=run,
+            alive=lambda _pid: False,
+            closed=closed,
+            private_apply=private_apply,
+        )
+
+    def actions(self, result):
+        return {e["name"]: e["action"] for e in result["entries"]}
+
+    def test_a_private_dir_is_named_for_an_issue_never_a_lane(self):
+        self.assertEqual(cl.private_number("dropset-2298"), 2298)
+        # A retired lane's index, the bare lane and a tombstone are not one.
+        for name in ("dropset-7", "dropset", ".wipe-dropset-2298", "dropset-x"):
+            self.assertIsNone(cl.private_number(name), name)
+        self.assertEqual(cl.private_numbers(self.root), [2200, 2298])
+        with self.assertRaises(ValueError):
+            cl.private_name(7)
+
+    def test_an_unread_status_holds_every_private_dir(self):
+        actions = self.actions(self.run_report(None))
+        self.assertEqual(actions["dropset-2200"], cl.PRIVATE_UNREAD)
+        self.assertEqual(actions["dropset-2298"], cl.PRIVATE_UNREAD)
+        # The rest of the wipe is unchanged: a retired lane still goes.
+        self.assertEqual(actions["dropset-7"], "removed")
+        self.assertEqual(
+            sorted(p.name for p in self.root.iterdir()),
+            ["dropset-2200", "dropset-2298"],
+        )
+
+    def test_an_orphan_is_only_reported_until_the_prune_is_armed(self):
+        result = self.run_report({2200})
+        actions = self.actions(result)
+        self.assertEqual(actions["dropset-2200"], "would remove")
+        self.assertEqual(actions["dropset-2298"], cl.PRIVATE_HELD)
+        self.assertTrue((self.root / "dropset-2200").is_dir())
+        # The orphan's bytes are not in the freed total; the line names it.
+        self.assertEqual(result["freed"], (1024 + 8) * 1024)
+        self.assertIn(
+            "1 orphaned private target dir(s) would go (4.0 GiB, disarmed)",
+            cl.summary(result),
+        )
+        self.assertIn("dropset-2200 4.0 GiB — would remove", cl.rows(result))
+
+    def test_an_armed_prune_removes_only_the_closed_issues_dir(self):
+        actions = self.actions(self.run_report({2200}, private_apply=True))
+        self.assertEqual(actions["dropset-2200"], "removed")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["dropset-2298"])
+
+    def test_the_cli_refuses_a_closed_set_that_is_not_numbers(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                cl.main(["--closed-issues", "2200,ENG-2298"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_remove_private_sizes_then_removes_the_issues_own_dir(self):
+        run = FakeRun(sizes=self.sizes)
+        dry = cl.remove_private(self.root, 2200, False, run)
+        self.assertEqual(dry["action"], "would remove")
+        self.assertEqual(dry["bytes"], 4 * 1024**3)
+        self.assertTrue((self.root / "dropset-2200").is_dir())
+        done = cl.remove_private(self.root, 2200, True, run)
+        self.assertEqual(done["action"], "removed")
+        self.assertFalse((self.root / "dropset-2200").exists())
+        self.assertIsNone(cl.remove_private(self.root, 4242, True, run))
+
+    def test_a_failed_private_removal_leaves_a_tombstone_for_the_wipe(self):
+        def crash(path):
+            raise OSError(5, "Input/output error")
+
+        out = cl.remove_private(self.root, 2298, True, FakeRun(), remove=crash)
+        self.assertEqual(out["action"], "failed: Input/output error")
+        self.assertIn(".wipe-dropset-2298", [p.name for p in self.root.iterdir()])
 
 
 if __name__ == "__main__":

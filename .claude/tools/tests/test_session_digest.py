@@ -742,5 +742,68 @@ class HeadScanTests(DigestFixture):
         self.assertEqual(head.verb, "audit")
 
 
+def bash(msg_id: str, stamp: str, cwd: str, command: str) -> dict:
+    rec = assistant(msg_id, stamp, cwd, READ)
+    rec["message"]["content"] = [
+        {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+    ]
+    return rec
+
+
+class PrivateTargetTests(DigestFixture):
+    def test_only_an_issue_numbered_target_dir_is_private(self):
+        of = sd.private_target_of
+        self.assertEqual(
+            of("CARGO_TARGET_DIR=/u/.cargo/target/dropset-2200 cargo test"),
+            "dropset-2200",
+        )
+        self.assertEqual(
+            of('cargo build --target-dir "$HOME/.cargo/target/dropset-623/"'),
+            "dropset-623",
+        )
+        # A lane, the worktree's own target and an unset variable are not.
+        self.assertIsNone(of("CARGO_TARGET_DIR=/u/.cargo/target/dropset-1 cargo t"))
+        self.assertIsNone(of("CARGO_TARGET_DIR=target cargo test"))
+        self.assertIsNone(of("env -u CARGO_TARGET_DIR anchor build"))
+        # A mention that builds nothing, or a quoted search pattern, is not one.
+        path = "/u/.cargo/target/dropset-2200"
+        self.assertIsNone(of(f"du -sk {path} CARGO_TARGET_DIR={path}"))
+        self.assertIsNone(
+            of(f"python3 search_source.py 'CARGO_TARGET_DIR={path}' make")
+        )
+        self.assertEqual(
+            of(f"export CARGO_TARGET_DIR={path}; make test"), "dropset-2200"
+        )
+
+    def test_the_session_block_and_the_flags_name_it(self):
+        cwd = self.worktree
+        self.write(
+            cwd,
+            "33333333-cccc",
+            [
+                prompt(
+                    "2026-10-24T08:00:00.000Z",
+                    cwd,
+                    "<command-name>/init-pr</command-name>",
+                ),
+                bash(
+                    "m1",
+                    "2026-10-24T08:01:00.000Z",
+                    cwd,
+                    "CARGO_TARGET_DIR=/u/.cargo/target/dropset-2170 cargo test",
+                ),
+            ],
+            mtime=WINDOW_MTIME,
+        )
+        self.run_digest()
+        text = self.digest_text()
+        self.assertIn("- **Private target dir**: `dropset-2170`", text)
+        self.assertIn(
+            "ENG-2170 (`33333333`) built into a private target dir `dropset-2170`",
+            text,
+        )
+        self.assertEqual(self.twin()["sessions"][0]["private_target"], "dropset-2170")
+
+
 if __name__ == "__main__":
     unittest.main()

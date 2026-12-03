@@ -25,9 +25,13 @@ verb's bootstrap prompt, as ``fleet_cost.py`` attributes), substrate, the
 window's per-UTC-day slices beside the cumulative figure, the exit-time
 estimate beside it when the launcher left one, the per-model rollup with each
 sub-agent's model on its own line, the top sinks and largest results,
-resident-prose share, hardening candidates with their cost kind, the session's
-own ``Session account`` block lifted verbatim (or "no account"), and a
-``live`` flag on a session still running — it is digested again next day.
+resident-prose share, hardening candidates with their cost kind, the private
+cargo target directory the session pointed cargo at (``dropset-<issue>``, a
+flagged line too: the directory exists only because the pool misbehaved, so
+each one is evidence for its race, kept here after ``close_session.py``
+deletes the directory), the session's own ``Session account`` block lifted
+verbatim (or "no account"), and a ``live`` flag on a session still running —
+it is digested again next day.
 
 **A session spanning days** appears in each day's digest with that window's
 slice: only records stamped in the window ``[since, until)`` are sliced, and
@@ -76,6 +80,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import cargo_lanes
 import ci_metrics
 import ci_verdicts
 import fleet_cost
@@ -199,6 +204,45 @@ class Head:
     verb: str | None = None
     issue: str | None = None
     account: list[str] | None = None
+    # The private cargo target directory (`dropset-<issue>`) the session's
+    # shell pointed cargo at, if any.
+    private_target: str | None = None
+
+
+# A shell command pointing cargo at a directory: the variable (exported or
+# prefixed) or the flag, the path quoted or bare. Each must start a shell word,
+# so a quoted mention (a search pattern, a message) is not a build.
+TARGET_DIR_RE = re.compile(
+    r"""(?:^|[\s;&|])(?:CARGO_TARGET_DIR=|--target-dir[=\s]+)["']?([^\s"';&|]+)"""
+)
+# A command that builds: one of these as a word of its own.
+BUILDER_RE = re.compile(r"(?:^|[\s;&|/])(?:cargo|make|anchor)(?:\s|$)")
+
+
+def private_target_of(command: str) -> str | None:
+    """The private target directory (``cargo_lanes.private_number``'s name) a
+    shell command builds into, or None for a lane, a worktree's own
+    ``target/``, no target directory at all, or a command that runs no
+    ``cargo`` / ``make`` / ``anchor`` (one that only names the path)."""
+    if not BUILDER_RE.search(command):
+        return None
+    for match in TARGET_DIR_RE.finditer(command):
+        name = Path(match.group(1).rstrip("/")).name
+        if cargo_lanes.private_number(name) is not None:
+            return name
+    return None
+
+
+def _bash_commands(rec: dict):
+    content = (rec.get("message") or {}).get("content")
+    for part in content if isinstance(content, list) else []:
+        if (
+            isinstance(part, dict)
+            and part.get("type") == "tool_use"
+            and part.get("name") == "Bash"
+            and isinstance((part.get("input") or {}).get("command"), str)
+        ):
+            yield part["input"]["command"]
 
 
 def account_block(text: str) -> list[str] | None:
@@ -268,6 +312,11 @@ def scan_head(path: Path) -> Head:
             if head.verb is None and command in VERB_OF_COMMAND:
                 head.verb = VERB_OF_COMMAND[command]
         elif kind == "assistant":
+            if head.private_target is None:
+                for command in _bash_commands(rec):
+                    head.private_target = private_target_of(command)
+                    if head.private_target:
+                        break
             text = _assistant_text(rec)
             if "Session account" in text:
                 block = account_block(text)
@@ -692,6 +741,11 @@ def session_block(s: SessionDigest) -> list[str]:
                 for c in candidates
             )
         )
+    if s.head.private_target:
+        lines.append(
+            f"- **Private target dir**: `{s.head.private_target}` — the cargo "
+            "pool misbehaved; evidence for its race"
+        )
     if s.head.account:
         lines.append("- **Session account**:")
         lines.append("")
@@ -783,6 +837,15 @@ def render(
         names = ", ".join(f"`{m}`" for m in unpriced)
         out.append(f"- **Unpriced**: {names} — their tokens are in no figure above")
         flags.append(f"unpriced model(s) {', '.join(unpriced)}")
+    for s in sessions:
+        if s.head.private_target:
+            issue = (
+                fleet_cost.issue_of(s.head.cwd) or s.head.issue or fleet_cost.NO_ISSUE
+            )
+            flags.append(
+                f"{issue} (`{sm.short_id(s.session_id)}`) built into a private "
+                f"target dir `{s.head.private_target}` — cargo pool race evidence"
+            )
     if ci is None:
         ci_lines = ["CI section not requested (`--ci` not passed)."]
     else:
@@ -885,6 +948,7 @@ def to_twin(
                 "window_dollars": s.window_dollars,
                 "cumulative_dollars": s.cumulative,
                 "estimate_dollars": s.estimate,
+                "private_target": s.head.private_target,
                 "hardening_candidates": [
                     {
                         "signature": c.signature,

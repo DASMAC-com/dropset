@@ -53,6 +53,10 @@ refuses the whole pass, since every later step assumes it.
  8. the cargo lanes (``cargo_lanes``): each lane under the cargo target root
     and every non-lane entry there, sized, with whether a build is running on
     it; every idle one is wiped, armed or not — the bound on the lanes' growth.
+    A session's private target directory (``dropset-<issue>``) is the
+    exception: held while its issue lives (or its status is unread), and an
+    orphan — its issue completed or canceled, the step-5 rule — goes only when
+    armed, a ``would remove`` row otherwise.
     Beside the other cleanup, so the report's length cap cannot cut it;
  9. the runtime config (``runtime_config_check --live``) against its committed
     manifest: one line leading with any missing required row, then the pinned
@@ -315,6 +319,9 @@ class Ctx:
     # Whether `run_pass` checks the credentials first — the CLI's, off under
     # test so a fake runner need not answer `gh auth status`.
     preflight: bool = False
+    # The environment the lanes step reads the cargo target root from (its
+    # `CARGO_HOME`, `HOME`); None is the process's.
+    cargo_env: dict[str, str] | None = None
 
     def tool(self, name: str, *args: str, timeout: float = TIMEOUT_TOOL):
         return self.run(
@@ -1167,17 +1174,42 @@ def step_lanes(ctx: Ctx) -> None:
     # destructive item (plan ruling 16) — it costs the day's first build on
     # each lane a cold dependency build and destroys nothing else, and a lane
     # with a build running on it is held by the tool's own probe.
+    #
+    # A session's private target directory (`dropset-<issue>`) is the one
+    # exception: it goes only once its issue's status type is completed or
+    # canceled, the worktree rule, and only when armed — the orphan prune is a
+    # dry run by default. An unreadable status holds every one.
     args = ["--json", "--apply"]
+    root = cargo_lanes.target_root(
+        ctx.cargo_env if ctx.cargo_env is not None else dict(os.environ)
+    )
+    numbers = cargo_lanes.private_numbers(root)
+    status_note = None
+    if not numbers:
+        args += ["--closed-issues", ""]
+    elif ctx.lookup is not None:
+        try:
+            status = ctx.lookup(numbers)
+        except Exception as e:  # noqa: BLE001 — any lookup failure holds them
+            status_note = f"private target dirs held: Linear unreachable ({e})"
+        else:
+            closed = [n for n in numbers if status.get(n) in RESOLVED_TYPES]
+            args += ["--closed-issues", ",".join(map(str, closed))]
+            if ctx.armed:
+                args.append("--private-apply")
     result = _json_tool(
         ctx, "lanes", "cargo_lanes.py", *args, ok_rcs=(0,), timeout=TIMEOUT_LANES
     )
     if result is None:
         return
     failed = [e for e in result["entries"] if e["action"].startswith("failed")]
+    line = cargo_lanes.summary(result)
+    if status_note:
+        line += f"; {first_line(status_note)}"
     ctx.record(
         "lanes",
-        cargo_lanes.summary(result),
-        ok=result.get("probe") == "ok" and not failed,
+        line,
+        ok=result.get("probe") == "ok" and not failed and status_note is None,
         kind=CHANGED if result.get("freed") else CLEAN,
         rows=cargo_lanes.rows(result),
     )
