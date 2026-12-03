@@ -284,9 +284,7 @@ worktree edit-path guard, which exists specifically for worktree
 sessions. (`no_destructive_bash.py` is newer than that incident, which
 is why the count here is two and not three; the inventory above is
 six as of today.) Wire the ones you want using
-the blocks in each guard's section below. **Every guard stays on under
-auto mode**, not only the private-key rules: the classifier approving a
-call is never a reason to remove one's wiring.
+the blocks in each guard's section below.
 
 **This doc states no per-guard wiring status, deliberately.** The
 paragraph above is history — the incident that prompted the check — not
@@ -299,6 +297,10 @@ state is the check itself:
 ```sh
 make hook-wiring
 ```
+
+**Every guard stays on under auto mode**, not only the private-key
+rules: the classifier approving a call is never a reason to remove a
+guard's wiring.
 
 ## The guards' shared shell tokenizer
 
@@ -1034,8 +1036,8 @@ event on stdin, makes the color a deterministic function of the event:
 Every yellow above is **debounced**, not painted on the spot. A stray
 yellow is a trigger problem, never a window one: the fix is to what
 fires it, since a dispatch never steals focus ("Neither caller moves the
-operator's view" under the session helpers), and a parked tab's green
-is a real wait, on its close.
+operator's view" under the session helpers). A parked tab's green is
+not stray: it waits on one operator action, its close.
 
 `AskUserQuestion` **does** fire a companion `Notification`
 (`permission_prompt`) — from the harness's side the selector is a block

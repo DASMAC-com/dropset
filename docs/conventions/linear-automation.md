@@ -752,7 +752,8 @@ fleet is not resumed while a shared build lock makes every lint wait;
 and every resumed or dispatched session is told to rebase onto current
 main first (2026-10-27).
 
-**Per-tab ratification outranks planning holds.** **Planning never
+**Per-tab ratification outranks planning holds**: a hold the scheduler
+states never stops a tab's own ratification or gate ask. **Planning never
 relays per-tab asks**: the scheduler's reports never say which tab needs
 a Done mark, a ratification or an enqueue yes, since the iTerm
 integration colors a waiting tab and the operator attends to those.
@@ -1079,10 +1080,6 @@ neither kind: upkeep no longer counts it, so its residue of open
 levers is disposed of by hand in a scheduler session (folded into one
 inbox batch or closed with reasons), which then closes the milestone.
 
-**Anything required for launch, or that could result in a program
-update, is never parked**: it sits in the un-parked Backlog at High or
-above for the operator's review (operator direction, 2026-10-23).
-
 One place the two kinds *do* behave alike, which is easy to
 misattribute: `board_batch.py list` drops **every** milestoned issue by
 default, delivery milestones included (`--include-milestoned` opts back
@@ -1091,6 +1088,11 @@ folded into the Planning document on the review-inbox ratification, and
 the default now exists to separate the inbox and the queue from the
 parked lanes — which it does without implying a delivery milestone parks
 anything. A hand-rolled read that skips the tool does not inherit it.
+
+**Anything required for launch, or that could result in a program
+update, is never left under a parking milestone**: it sits in the
+un-parked Backlog at High or above for the operator's review (operator
+direction, 2026-10-23).
 
 ## The `Claude:` meta-work prefix
 
