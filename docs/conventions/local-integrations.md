@@ -1831,9 +1831,11 @@ so the session — and every Bash command its agent runs — inherits the pool
   explicit `cargo test --doc` overrides the flag and still compiles it
   (measured). The writer is still not found, so another library crate
   depending on the SDK can fail the same way. `E0463` stays the only
-  form `verify_head.py` retries, by re-running `cargo test --doc`, and
-  its verdict line then records the lane, the key and each missing
-  crate (`race=lane:…,key:…,crate:…`), the evidence for a reproduction
+  form `verify_head.py` retries, by re-running `cargo test --doc` less
+  every crate whose lib sets `doctest = false` (read from
+  `cargo metadata`; unreadable metadata skips none), and its verdict
+  line then records the lane, the key and each missing crate
+  (`race=lane:…,key:…,crate:…`), the evidence for a reproduction
   spike. A key naming another checkout points at a shared key; one
   naming its own checkout means the writer is not yet found.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
