@@ -19,12 +19,6 @@ no comment left, license the one batch to Todo; the **close yes**
 read-back loop was open left live work unrecognized. Done is the
 operator's word.
 
-If no number governs the thread yet, **ask which issue governs**
-rather than picking one: which issue a design hangs off is the
-operator's call, and a self-created umbrella is board structure
-the monopoly reserves. That is a legitimate pre-draft
-`AskUserQuestion`.
-
 ## Lifecycle: nothing to close, nothing to clean
 
 There is **no PR to close and no branch to delete**. When `plan`

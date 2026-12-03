@@ -1061,12 +1061,12 @@ migrations or generation inputs, and whether it spans crates.
    spurious `E0463 can't find crate for dropset_sdk` doctest failure
    (`history.md` → "Raced cargo builds"). Other worktrees sharing the
    cargo pool can still race it. **Rerun the doctests alone, never a
-   second `make test`**, which only races again: `verify_head.py`
-   does this (`recovered=doctest-e0463`); after a plain `make test`, on
-   an `E0463` doctest failure with zero test failures in the log, run
-   the retry this prints once, through the quiet runner (a bare `--doc`
-   overrides `doctest = false`), and read the pair as the green
-   `make test`:
+   second `make test`**, which only races again and stops at the first
+   failing doctest crate: `verify_head.py` does this
+   (`recovered=doctest-e0463`); after a plain `make test`, on an
+   `E0463` doctest failure with zero test failures in the log, run the
+   retry this prints once, through the quiet runner, and read the pair
+   as the green `make test`:
 
    ```sh
    python3 -c "import sys; sys.path[:0] = ['.claude/tools']; \

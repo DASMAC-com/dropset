@@ -223,6 +223,12 @@ absolute rule and they are not the same thing.
   at handoff. Never Done — that is the operator's. This is the
   only state write the session makes on its own judgment.
 
+If no number governs the thread yet, **ask which issue governs**
+rather than picking one: which issue a design hangs off is the
+operator's call, and a self-created umbrella is board structure
+the monopoly reserves. That is a legitimate pre-draft
+`AskUserQuestion`.
+
 **It never moves a task to Todo on its own judgment.** The one
 Todo write is `ratify-staged`'s batch at the end — every filed
 task ticked and uncommented, the whole set moved at once on the
