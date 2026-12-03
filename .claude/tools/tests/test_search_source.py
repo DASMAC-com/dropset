@@ -427,6 +427,10 @@ class BraceGlobTests(unittest.TestCase):
         self.assertEqual(
             ss.accumulate_flag(["foo{,a.py,b.py"]), ("foo{", "a.py", "b.py")
         )
+        # Only the unclosed tail falls back; an earlier group stays whole.
+        self.assertEqual(
+            ss.accumulate_flag(["src/{lib,main}.rs,x{"]), ("src/{lib,main}.rs", "x{")
+        )
 
     def test_options_are_stripped_and_empty_expansions_dropped(self):
         self.assertEqual(ss.expand_braces("{a, b}.py"), ["a.py", "b.py"])

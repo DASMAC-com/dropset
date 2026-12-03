@@ -212,8 +212,9 @@ def accumulate_flag(values: list[str] | None) -> tuple[str, ...] | None:
 def _split_top_level_commas(value: str) -> list[str]:
     """``value`` split on the commas outside any ``{…}`` group.
 
-    A ``{`` never closed groups nothing, so it falls back to a plain split:
-    a typo'd ``foo{,a.py,b.py`` must not swallow the two real paths.
+    A ``{`` never closed groups nothing, so the tail from the last top-level
+    comma falls back to a plain split: a typo'd ``foo{,a.py,b.py`` must not
+    swallow the two real paths, nor ``src/{lib,main}.rs,x{`` lose its group.
     """
     parts: list[str] = []
     depth = 0
@@ -227,7 +228,7 @@ def _split_top_level_commas(value: str) -> list[str]:
             parts.append(value[start:index])
             start = index + 1
     if depth:
-        return value.split(",")
+        return parts + value[start:].split(",")
     parts.append(value[start:])
     return parts
 
@@ -427,8 +428,9 @@ def _glob_to_regex(pattern: str) -> str:
     Character classes (``[ab]``) are **not** supported — their characters are
     escaped literally. A pattern using them matches nothing, which the caller
     surfaces as "matched no files" rather than silently returning an empty
-    result. Brace groups (``{ts,tsx}``) never reach here: `run` expands them
-    with `expand_braces` first.
+    result. Multi-option brace groups (``{ts,tsx}``) never reach here from
+    `run`, which expands them with `expand_braces` first; a single-option or
+    unbalanced brace does, and is escaped literally.
     """
     out: list[str] = []
     i = 0
@@ -1240,7 +1242,7 @@ def run(argv: list[str]) -> int:
         default=None,
         help="path globs a file must match; comma-separated, and repeatable — "
         "values accumulate. Searches every extension unless --ext/--all-text "
-        "is given. Supports * ? segment-wise ** and {a,b} brace groups "
+        "is given. Supports *, ?, segment-wise ** and {a,b} brace groups "
         "(their commas are not separators), but not [classes]",
     )
     parser.add_argument(
