@@ -1733,6 +1733,11 @@ depth of the busiest pool and never as the token's greatest depth.
 | `TRYB`  | TRY |        \$3 | Trader Joe           | `TRYB/USDC.e`       | Avalanche |                \$66 |       none |
 | `ZARU`  | ZAR |         ~0 | *none genuine*       | —                   | —         |                   — |       none |
 
+The table is the 2026-08-24 roster. `GYEN` has since left it: its
+issuer wound down issuance, and direct redemption closed on
+2026-11-11, so the frontend no longer lists GYEN or a JPY currency. The
+applied migrations that seed it are left as shipped.
+
 **Two spec assumptions did not survive the measurement.** AUDD's "actual
 on-chain settlement venue" is Aerodrome by *depth* — $36.5k of reserve
 in AUDD/USDC against the XRPL pool's $3.0k — but not by *volume*: First

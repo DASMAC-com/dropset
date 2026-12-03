@@ -8,7 +8,6 @@ const CURRENCY_TINT: Record<string, { chip: string; border: string }> = {
   USD: { chip: "bg-emerald-500/15", border: "border-emerald-500/60" },
   EUR: { chip: "bg-sky-500/15", border: "border-sky-500/60" },
   GBP: { chip: "bg-indigo-500/15", border: "border-indigo-500/60" },
-  JPY: { chip: "bg-rose-500/15", border: "border-rose-500/60" },
   AUD: { chip: "bg-amber-500/15", border: "border-amber-500/60" },
   BRL: { chip: "bg-green-500/15", border: "border-green-500/60" },
   CHF: { chip: "bg-red-500/15", border: "border-red-500/60" },

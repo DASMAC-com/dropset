@@ -45,7 +45,7 @@ describe("findVaultPair", () => {
   });
 
   it("answers null for a pair the roster lacks", () => {
-    expect(findVaultPair("EURC", "GYEN")).toBeNull();
+    expect(findVaultPair("EURC", "ZARP")).toBeNull();
   });
 });
 

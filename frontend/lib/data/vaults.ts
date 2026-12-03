@@ -249,7 +249,6 @@ export const resolveVaultMarket = (
 const CURRENCY_USD: Partial<Record<IsoCurrencyCode, number>> = {
   USD: 1,
   EUR: 1.08,
-  JPY: 0.0067,
   GBP: 1.27,
   CHF: 1.12,
   CAD: 0.73,
@@ -271,8 +270,8 @@ const isUsd = (symbol: string): boolean =>
   currencyForStablecoin(symbol) === "USD";
 
 // USD per quote token for a market wherever one leg is a USD stable: 1 for a
-// USD-quoted market, and 1 / refPrice for a USD-based one (USD/JPY quotes
-// GYEN), from the vault's own reference price `refPrice` (quote per base).
+// USD-quoted market, and 1 / refPrice for a USD-based one (USD/ZAR quotes
+// ZARP), from the vault's own reference price `refPrice` (quote per base).
 // Every roster pair has a USD leg, so the table is reached only by a dark
 // book on a USD-based market, or a cross pair; `indicative` says so.
 export const quoteUsdRate = (
@@ -412,7 +411,7 @@ export const vaultValuePerShare = (v: Vault): number | null => {
 //   leader_shares / (total_shares + V / valuePerShare) >= floor.
 // Solving for V gives the cap. Uses the QUOTE-denominated value per share so
 // the cap is in the same units as the entered basket (critical for non-USD
-// quote legs like GYEN); using the normalized `vps` here understated the cap
+// quote legs like ZARP); using the normalized `vps` here understated the cap
 // and falsely tripped the floor warning on safe deposits. Returns null when the
 // floor can't bind (no leader stake / empty vault) — the frozen /
 // outside-deposits-approved gates govern instead.
