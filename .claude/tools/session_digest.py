@@ -210,16 +210,22 @@ class Head:
 
 
 # A shell command pointing cargo at a directory: the variable (exported or
-# prefixed) or the flag, the path quoted or bare.
+# prefixed) or the flag, the path quoted or bare. Each must start a shell word,
+# so a quoted mention (a search pattern, a message) is not a build.
 TARGET_DIR_RE = re.compile(
-    r"""(?:CARGO_TARGET_DIR=|--target-dir[=\s]+)["']?([^\s"';&|]+)"""
+    r"""(?:^|[\s;&|])(?:CARGO_TARGET_DIR=|--target-dir[=\s]+)["']?([^\s"';&|]+)"""
 )
+# A command that builds: one of these as a word of its own.
+BUILDER_RE = re.compile(r"(?:^|[\s;&|/])(?:cargo|make|anchor)(?:\s|$)")
 
 
 def private_target_of(command: str) -> str | None:
     """The private target directory (``cargo_lanes.private_number``'s name) a
     shell command builds into, or None for a lane, a worktree's own
-    ``target/`` or no target directory at all."""
+    ``target/``, no target directory at all, or a command that runs no
+    ``cargo`` / ``make`` / ``anchor`` (one that only names the path)."""
+    if not BUILDER_RE.search(command):
+        return None
     for match in TARGET_DIR_RE.finditer(command):
         name = Path(match.group(1).rstrip("/")).name
         if cargo_lanes.private_number(name) is not None:

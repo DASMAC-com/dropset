@@ -745,6 +745,15 @@ class PrivateTargetTests(DigestFixture):
         self.assertIsNone(of("CARGO_TARGET_DIR=/u/.cargo/target/dropset-1 cargo t"))
         self.assertIsNone(of("CARGO_TARGET_DIR=target cargo test"))
         self.assertIsNone(of("env -u CARGO_TARGET_DIR anchor build"))
+        # A mention that builds nothing, or a quoted search pattern, is not one.
+        path = "/u/.cargo/target/dropset-2200"
+        self.assertIsNone(of(f"du -sk {path} CARGO_TARGET_DIR={path}"))
+        self.assertIsNone(
+            of(f"python3 search_source.py 'CARGO_TARGET_DIR={path}' make")
+        )
+        self.assertEqual(
+            of(f"export CARGO_TARGET_DIR={path}; make test"), "dropset-2200"
+        )
 
     def test_the_session_block_and_the_flags_name_it(self):
         cwd = self.worktree
