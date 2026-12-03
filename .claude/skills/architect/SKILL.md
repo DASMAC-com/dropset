@@ -479,14 +479,14 @@ sections become child designs, and the decision paragraph each
 leaves behind. On the operator's yes, cut each to that
 paragraph, make its full text a child design's brief in the
 task list, snapshot, and reset the count. On a no, record one
-line (declined, date, counts) and propose again only when a
-different knob trips. The limits bind every level of the tree.
+line in the spec (declined, date, counts) and propose again only
+when a different knob trips. The limits bind every level.
 
-**Reading down.** A child's bootstrap reads its direct parent's
-`# Design spec` section, then every findings block after it
-(`linear_issue.py read --out`, then slices), no higher ancestor
-unless a question turns on it. A finding beats the spec, a later
-finding an earlier one.
+**Reading down.** A child (or a task built from the parent)
+reads the parent's `# Design spec` section, then every findings
+block after it (`linear_issue.py read --out`, then slices, never
+the whole body), no higher ancestor unless a question turns on
+it. A finding beats the spec, a later finding an earlier one.
 
 **Writing up.** A parent's spec is presumptive; a parent that has filed children
 is Done, never reopened, and a child never edits its spec text. Once the child's
@@ -495,10 +495,10 @@ one block headed `# Findings from child design <n>, <date>`, each finding a line
 or two naming the part of the spec it refines or changes and the sibling designs
 or filed tasks it touches, by number, bodies unread. It lands after
 `End of design spec.`, beyond a `spec` replace, and `spec` refuses a closed
-issue. A higher ancestor's change is appended there the same way; name the
-numbers in the handoff. It is the one write on another issue, never its state,
-title or edges. Findings outgrowing the spec call for a new design that rewrites
-it.
+issue. A higher ancestor's change is appended to that ancestor the same way;
+name the numbers in the handoff. It is the one write on another issue, never its
+state, title or edges. Findings outgrowing the spec call for a new design that
+rewrites it.
 
 **Freeze.** Frozen is computed, never written, and Done is not
 frozen: `spec_tree.py status ENG-<n>` prints frozen or open.

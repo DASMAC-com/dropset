@@ -2110,7 +2110,8 @@ that previews and places them is `board_batch.py inherit`, above.
   invalid state. A child never edits the parent's spec text: it
   appends a `# Findings from child design <n>, <date>` block after
   the `End of design spec.` line (`linear_issue.py append`), a
-  finding that changes part of the spec included, and a reader
+  finding that changes part of the spec included (a higher
+  ancestor's change is appended to that ancestor), and a reader
   takes the spec then every findings block, a finding winning over
   the spec and a later finding over an earlier one. Findings that
   outgrow the spec call for a new design, on its own issue, to
