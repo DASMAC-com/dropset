@@ -291,7 +291,9 @@ In order, unprompted:
    second. Print no `CLEAR TO CLOSE` line beside it. Put it only once
    both of step 2's events are done; while the scheduler's tab still
    waits on the curator's `state of play written`, say so and hold
-   the ask until that message arrives and the scheduler is opened.
+   the ask until that message (or `launch the scheduler now`)
+   arrives and the scheduler is opened; a `schedule-<day>` already
+   listed counts as opened, a held dispatch does not.
    On a yes the last tool call signals the tab (no call ends the
    client from the base checkout, which `close_session.py` refuses):
 

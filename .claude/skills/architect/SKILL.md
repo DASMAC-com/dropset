@@ -638,14 +638,16 @@ close the worktree?":
 - **Mark Done and close** — nothing is left here: write the
   leftovers ledger and run the close tool ("Lifecycle") as the
   last tool call.
-- **Park, leave In Review** — ask in one line what is left, write
-  it as the resume brief and end on `close_session.py --park`.
+- **Park, leave In Review** — ask in one line what is left, append
+  it as the issue body's last paragraph, the resume brief
+  (`linear_issue.py append`), and end on
+  `close_session.py --park --issue ENG-###`.
 
-Done is first and recommended when everything is done; with
-something left that still allows a close later (an open leftover, a
-follow-up awaiting the operator), park is, and the question names
-what is left. Following the final review answer, it is a second ask
-licensing a different thing.
+Done is first, labeled "(Recommended)", when everything is done; with something
+left that still allows a close later (an open leftover, a follow-up awaiting the
+operator), park is first and recommended, and the question names what is left.
+Following the final review answer, it is a second ask licensing a different
+thing.
 
 **And if any part of the outcome belongs in the repo, the note
 must say so as a task**, not as an instruction to a future
