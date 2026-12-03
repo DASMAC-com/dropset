@@ -130,7 +130,7 @@ python3 .claude/tools/planning_doc.py --sections \
 ```
 
 Never `get_document`, and never the whole body: the board-state
-sections the scheduler and the upkeep pass maintain —
+sections the curator and the upkeep pass maintain —
 `Fleet state and chains`, `Collision clusters`, `Audit state`,
 `Session-metrics state` and the `Upkeep report` — are about two
 fifths of the document, and are deliberately skipped. Should
@@ -250,13 +250,13 @@ is forbidden.
 - **nothing on another issue** — not its state, not its body,
   except findings appended to an ancestor design (see "Spec trees").
 
-The scheduling monopoly stays with the scheduler: two sessions
-scheduling the board recreate the conflicting conclusions it
-exists to prevent. That still forbids the tempting cases: an issue this
-conversation obviously obsoletes, a priority that is obviously
-wrong, a blocking edge that obviously belongs. Obvious is not
-the test; **ownership** is. Name them in the handoff and let the
-scheduler session execute.
+The board's writes stay with the curator, its one writer (`plan`
+ruling 2): two sessions writing the board recreate the conflicting
+conclusions that rule exists to prevent. That still forbids the
+tempting cases: an issue this conversation obviously obsoletes, a
+priority that is obviously wrong, a blocking edge that obviously
+belongs. Obvious is not the test; **ownership** is. Name them in the
+handoff and let the curator execute.
 
 ## Flag, don't touch
 

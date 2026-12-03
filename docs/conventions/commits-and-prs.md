@@ -78,10 +78,12 @@
 - **Every PR is linked to its own task.** A session that finds
   mid-flight that its issue will not fit one PR never opens a second
   PR on the same issue: it finishes one self-contained PR, messages
-  the live scheduler the remainder as pullable units, and ends
-  there. The **scheduler session** files the follow-ups and re-points
-  the blocking edges to the chain's tail, because the operator's Done
-  on the first issue is what releases its dependents.
+  the live curator the remainder as pullable units, copying the
+  scheduler, and ends there. The **curator** files the follow-ups and
+  re-points the blocking edges to the chain's tail, because the
+  operator's Done on the first issue is what releases its dependents;
+  the scheduler holds those dependents until the re-point lands
+  (`plan` ruling 7).
 
 ## Signing defers to the merge gate
 

@@ -55,9 +55,11 @@ did not checkpoint is not in the notes and is lost; write only what
 the notes and the board show. Carry no operator-actions list: an
 open operator action is an `[Operator]` issue, never document text.
 
-**The day report** goes under `Session-metrics state`: the PRs
-merged today and the spend since the previous close-out, from the
-scheduler's last checkpoint, plus its cost line.
+**The day report** goes under `Session-metrics state`, carried from
+the scheduler's last checkpoint: the PRs merged today, the spend
+since the previous close-out, the lane wipe's line
+(`docs/conventions/fleet-winddown.md` → "The day report") and the
+scheduler's cost line.
 
 **Write only the sections that changed**, never the whole body:
 put each changed top-level section in one file and run

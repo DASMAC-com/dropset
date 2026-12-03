@@ -347,8 +347,8 @@ When a scheduler session judges that two issues will edit the same code,
 the conclusion it records is a **cluster** — the issues that collide on
 one shared area — never an ordering. A cluster is the candidate set for
 "these would land as one PR", which is what the merge-group proposal
-step consumes (it also picks the parallelizable batch when promoting
-the legacy `Audit findings` pool).
+step consumes (the curator also uses it to pick the parallelizable batch
+when promoting the legacy `Audit findings` pool).
 
 Group **per shared area, not by connected component.** Coupling chains
 through shared files, so the transitive reading is worthless: when the
@@ -605,7 +605,8 @@ fails **leaves the thread open**, because a resolved thread with no
 answer reads as approval with nothing behind it. The operator's **Next**
 view is the
 unblocked Todo; it is Linear's server-side blocker filter, which is why a
-scheduler hold is expressed as an edge (see "Blocking relations").
+dispatch hold is expressed as an edge — the scheduler's proposal, the
+curator's write (see "Blocking relations").
 
 An issue stamped with a parking milestone — `Session pending` for a
 advisor session's tasks under review, and the legacy `Audit findings` —
@@ -932,13 +933,10 @@ changed it sends the curator, **one message per turn that needs it**:
   once the curator answers that it does not conflict with the board, or
   has written the priority or edge that makes it so.
 
-**The pinch** (ruling 2): the scheduler may make one edge, priority or
-body write itself only when the curator cannot be reached or reopened,
-the operator has said the write first-hand in the scheduler's tab, and
-waiting would launch or strand work. It records the write under
-`In-session notes` in the same turn and messages the curator when it is
-back. No tool refuses a scheduler write; the notes are the only check, so
-the curator's close-out sees how often a pinch happened.
+**The pinch** — the scheduler's one narrow license to make such a write
+itself — is stated in ruling 2 and only there. No tool refuses a
+scheduler write; its `In-session notes` are the only check, so the
+curator's close-out sees how often a pinch happened.
 
 #### The curator's branch procedures
 

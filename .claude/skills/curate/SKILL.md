@@ -545,7 +545,8 @@ one message per turn that needs it:
   tick (`board_batch.py priorities`); Backlog writes are not messaged.
 - **A body change or spec file to hand over** (ruling 38).
 - **A word of direction** from its tab — answer whether it
-  conflicts with the board, or write what makes it fit. The day's
+  conflicts with the board, or make it fit (a priority on judgment,
+  an edge only on a tick). The day's
   direction is yours to hand down.
 - **A mid-flight split**, from the worker, the scheduler copied:
   file and chain the units, re-point the dependents' edges to the

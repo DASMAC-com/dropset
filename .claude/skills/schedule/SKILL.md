@@ -176,7 +176,9 @@ landed. Run `ListAgents`: with a live `curate-<day>`, say
 `waiting on curate-<day>'s state of play` and end the turn; its
 `state of play written` resumes this session, which spills the
 document again — the one licensed second read, since the first
-held yesterday's. **The start trigger waits for the write**;
+held yesterday's. With no curator live, reopen it (below) and
+wait the same way: its `state of play written` reaches a live
+`schedule-<day>`. **The start trigger waits for the write**;
 nothing is dispatched before it.
 
 **The curator is live whenever this session is** (ruling 2).
@@ -290,7 +292,8 @@ with no refactor-later burden a later issue will undo.
   board; an ordinary wave waits on no one.
 - **Read the scheduling smells the state of play records** — an
   edge whose blocker is already closed, an unblocked Urgent issue
-  sitting behind one — and propose each fix to the curator (step
+  sitting behind one — and propose each fix the curator has not
+  already put to its first ask (step
   3), or record why it stands.
 - **A hold is an edge or it does not exist** (ruling 2). A row
   that should not dispatch (an in-flight surface, a sequencing
@@ -373,7 +376,8 @@ it** (find it with `ListAgents`) rather than letting review
 discover it. Message freely: it is cheap, and it prevents
 duplicated work. The message is the amendment, within its
 ratified body (ruling 38); when the change must persist on the
-body, hand it to the curator to file or fold. Context for a
+body, hand it to the curator to file or fold, as with a
+ratified spec file to copy into an implementing issue. Context for a
 session not yet launched goes in its kick-off file, never on its
 frozen Todo body.
 
@@ -471,7 +475,7 @@ an item the operator executes by hand `[Operator]`.
 **6. Write back — checkpoint notes under `In-session notes`,
 this session's one document write.** Scheduler sessions are often
 closed abruptly, and an unwritten decision is lost; the curator
-writes the close-out from these notes, so a decision not
+writes the close-out from these notes, so a decision
 left out of a checkpoint never reaches it. A session that decides without
 writing back has dropped its main deliverable — the board shows
 *what*, only the document carries *why*. But write at

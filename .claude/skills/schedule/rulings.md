@@ -89,7 +89,8 @@ missing ruling or section, and on a live ruling no row reads.
    comes back, a hold's removal likewise; a priority request
    (issue, level, reason), which the curator applies or declines
    with a reason, a disputed decline being one question to the
-   operator in the curator's tab; a body change to hand over; and a
+   operator in the curator's tab; a body change or a ratified spec
+   file to hand over; and a
    word of direction the operator gives in its tab, dispatched on
    once the curator answers that it does not conflict with the
    board. An ordinary wave waits on no one. The curator messages
@@ -397,7 +398,8 @@ missing ruling or section, and on a live ruling no row reads.
    required; the org plan is untouched. This supersedes the 1928
    cancellation ("no change to GitHub Actions concurrency") and
    strikes that line from the standing cuts; the Planning
-   document's Cuts line is the curator's to amend. Mechanism:
+   document's Cuts line is the curator's to amend, at its next
+   rewrite. Mechanism:
    `docs/ci.md` → "8. Local-first remote runs" (operator's
    direction, 2026-10-31).
 

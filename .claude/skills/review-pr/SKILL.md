@@ -141,8 +141,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - Ticks awaiting the fan-out ride step 20's write; a body addition
      uses `linear_issue.py append` (`CLAUDE.md` → "Partial edits").
 
-   - **"Will not fit" is never a second PR**: message the scheduler the
-     remainder and record each number it files
+   - **"Will not fit" is never a second PR**: message the curator the
+     remainder, the scheduler copied, and record each number it files
      (`docs/conventions/commits-and-prs.md`).
 
 1. **Run lint** — one backgrounded call per lint point, acted on only

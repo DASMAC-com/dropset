@@ -87,7 +87,8 @@ named `<n>`), it bootstraps from the Planning document and `schedule`'s
 rulings only, and makes **no scheduling writes**: it files its own
 tasks, moves its own issue to In Review, places only operator-ratified
 edges, re-prioritizes nothing and touches no other issue. It hands
-conclusions to the scheduler through the Planning document's
+conclusions to the scheduler and the curator (which executes any board
+consequence) through the Planning document's
 `Notes for the next planning session` heading **and** a direct
 message. Detail: the `architect` skill.
 
@@ -294,7 +295,8 @@ that believes a real dependency exists **proposes** it via
 `AskUserQuestion` with the concrete evidence and writes it only on an
 explicit yes; in an autonomous run the default is **no edge**, the
 suspicion recorded as prose. Human-placed edges are authoritative and
-never rewritten. **No exception**: the
+never rewritten (a split's re-point to the chain's tail preserves
+them). **No exception**: the
 `Claude:` batches carry **no edge** and are **not serialized**. File
 overlap is **not** a dependency and records no collision link;
 reconciling it is the scheduler's work, judged on content. Detail:
