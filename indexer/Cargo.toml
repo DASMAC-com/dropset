@@ -59,6 +59,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Build tagged event bytes in the decode unit test.
 borsh = { version = "1", features = ["derive"] }
 
+# The crate holds no doctest, so rustdoc's compile of it under
+# `Doc-tests dropset_indexer` tested nothing and was the one known site of
+# the cargo-lane doctest race (`E0463`, docs/conventions/local-integrations.md
+# → "The cargo pool"). A doctest added to this crate needs the pass back on.
+[lib]
+doctest = false
+
 [package]
 description = "Prototype event indexer for the Dropset eCLOB program."
 name = "dropset-indexer"
