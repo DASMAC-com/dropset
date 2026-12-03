@@ -36,11 +36,11 @@ joins the row of every verb it binds in the same PR;
 `rulings.py --check` (the tools suite) fails on a row naming a
 missing ruling or section, and on a live ruling no row reads.
 
-| Verb      | Rulings                                                                                                   | Sections                                                                    |
-| --------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38                                          | Rulings index (beyond the numbered set), Standing decisions                 |
-| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38                                                                      | Rulings index (beyond the numbered set)                                     |
-| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
+| Verb      | Rulings                                                                                                       | Sections                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                          | Rulings index (beyond the numbered set), Standing decisions                 |
+| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                      | Rulings index (beyond the numbered set)                                     |
+| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 
@@ -167,12 +167,19 @@ missing ruling or section, and on a live ruling no row reads.
    authorizes its lever fold's Linear writes.
 
 1. **Architect read-back: two stages, two questions.** Stage 1 is
-   the spec: fold the operator's comments into it in place; it
-   lives at the worktree root, never under a repo-shaped path, is
-   expendable once the rulings are on the issue, and ends with the
-   task list. Nothing is filed in stage 1. Stage 2 is the tasks,
-   through `ratify-staged` (2026-10-23): the **filing ask** names
-   the N tasks and the proposed edges, and its yes files them
+   the spec: a design's first round is an **outline** (the
+   sections, one paragraph of intent each, and a proposed altitude
+   — one item-level spec, or an overview plus named child designs),
+   answered in the file, and item-level drafting starts only once
+   the altitude is answered (2026-12-02). Fold the operator's
+   comments into it in place; it lives at the worktree root, never
+   under a repo-shaped path, is expendable once the rulings are on
+   the issue, and ends with the task list. Nothing is filed in
+   stage 1. Stage 2 is the tasks, through `ratify-staged`
+   (2026-10-23): the **filing ask** names the N tasks and the
+   proposed edges — by default including the parent's blocked set,
+   inherited by every child, as one line of count and numbers
+   (ruling 39; 2026-12-02) — and its yes files them
    `Backlog` plus `Session pending` and places the edges it did
    not strike; the **review ask** is one checkbox per task, a tick
    with no comment approving it, repeated over the held and
@@ -384,6 +391,24 @@ missing ruling or section, and on a live ruling no row reads.
    task, never added late in the same worktree, whether by the
    scheduler's message, the worker's own initiative or anyone
    else's. A Done issue gets no follow-up PR (operator, 2026-10-31).
+
+1. **Spec trees: Done is not frozen, the parent blocks its
+   children.** A design's Done means its session closed; its spec
+   is frozen only when no design beneath it, at any depth, is open
+   — computed by `spec_tree.py status`, never written. The filing
+   ask proposes by default one edge from the governing issue onto
+   each child it files, designs and tasks alike, and that every
+   child inherits the parent's blocked set (each open issue the
+   parent blocks, read at filing time), both placed on the
+   operator's yes; an implementation task that waits on part of the
+   tree takes an ordinary proposed edge from the child design it
+   waits on. A child design writes its agreed changes into its
+   parent's `# Design spec` section, with one dated line in that
+   section's `Amendments` list — the one exception to writing
+   nothing on another issue, limited to an ancestor's spec section,
+   never its state, title or edges (2026-12-02). Mechanism:
+   `docs/conventions/linear-automation.md` → "Spec trees: two
+   default edge proposals".
 
 ## Rulings index (beyond the numbered set)
 
