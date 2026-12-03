@@ -225,7 +225,17 @@ export function WalletButton() {
           className={`${rowClass} disabled:opacity-50`}
         >
           {renderIcon(w)}
-          <span className="flex-1 font-medium text-foreground">{w.name}</span>
+          <span className="flex-1">
+            <span className="block font-medium text-foreground">{w.name}</span>
+            {/* On a phone the relay hands off through a `metamask://` deep
+                link, which a phone without the app silently drops, and
+                MetaMask documents no in-app-browser link to offer instead. */}
+            {mobile && isMetaMaskRelayRow && (
+              <span className="mt-0.5 block text-muted-fg text-xs">
+                Opens the MetaMask app — install it first if you haven't.
+              </span>
+            )}
+          </span>
           {badge}
         </button>
       );
