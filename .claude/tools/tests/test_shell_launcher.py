@@ -713,11 +713,11 @@ class IssueVerbTest(unittest.TestCase):
         """The marker wins over the title, whichever role wrote it."""
         title = '_ds_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
         recorded = "_ds_issue_recorded() { return 0; }; "
-        # An architect reopens by its computed id, with no override and no
-        # title-read flag, so the start reads the marker's substrate.
+        # An architect reopens by its computed id on the recorded substrate,
+        # with no title-read flag.
         for tier, marker, role, route in (
             ("", "bedrock", "task", "resume: [999995]"),
-            ("advisor", "anthropic", "architect", "start: architect 999995  \n"),
+            ("advisor", "anthropic", "architect", "start: architect 999995 anthropic \n"),
             ("helper", "bedrock", "chore", "resume: [999995]"),
         ):
             with self.subTest(role=role):

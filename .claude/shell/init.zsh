@@ -2107,10 +2107,12 @@ issue() {
       print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
       # An architect reopens by its computed id, the way a chore does inside
       # `_ds_task_resume`: its worktree is temporary, and a pruned one would
-      # send the resolver's route to a picker. With no override the start
-      # reads the marker's substrate and, the session existing, no title.
+      # send the resolver's route to a picker. The recorded substrate is
+      # passed explicitly, read through `key` (a legacy `eng-` marker
+      # included), so the line printed is the one entered; the session
+      # existing, the start reads no title and runs no check.
       if [[ "$role" == architect ]]; then
-        _ds_architect_start "$tag" '' ''
+        _ds_architect_start "$tag" "$(_ds_substrate_read "$key")" ''
       else
         _ds_task_resume "$tag"
       fi
