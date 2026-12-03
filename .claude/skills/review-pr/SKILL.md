@@ -1069,9 +1069,7 @@ migrations or generation inputs, and whether it spans crates.
    as the green `make test`:
 
    ```sh
-   python3 -c "import sys; sys.path[:0] = ['.claude/tools']; \
-   import verify_head as v; \
-   print(*v.doctest_retry_cmd(v.Path(sys.argv[1])))" <log>
+   python3 .claude/tools/verify_head.py --print-doctest-retry <log>
    ```
 
    **Run the suites only once the fix commits have landed**: the build

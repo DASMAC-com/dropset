@@ -888,6 +888,22 @@ class DoctestRaceTest(unittest.TestCase):
             ],
         )
 
+    def test_the_print_flag_prints_the_retry_and_races_nothing(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(vh, "workspace_metadata", return_value={}),
+            # A falsy SHA, so a fall-through returns 2 before any stage spawns.
+            mock.patch.object(vh, "read_head", return_value="") as head,
+            redirect_stdout(out),
+        ):
+            code = vh.main(["--print-doctest-retry", str(self.log(RACE_LOG))])
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.getvalue(),
+            "cargo test -p dropset-feeds --features dropset-feeds/http --doc\n",
+        )
+        head.assert_not_called()
+
     def test_the_retry_falls_back_to_the_workspace(self):
         self.assertEqual(
             vh.doctest_retry_cmd(self.log("no echo here\n"), metadata={}),
