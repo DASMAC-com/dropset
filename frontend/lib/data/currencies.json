@@ -280,24 +280,6 @@
       }
     ]
   },
-  "JPY": {
-    "stablecoins": [
-      {
-        "symbol": "GYEN",
-        "name": "GMO JPY",
-        "mint": "Crn4x1Y2HUKko7ox2EZMT6N2t2ZyH7eKtwkBGVnhEq1g",
-        "mintSourceUrl": "https://support.stablecoin.z.com/hc/en-us/articles/360053460793-What-are-the-contract-addresses-for-GYEN-and-ZUSD",
-        "decimals": 6,
-        "tokenProgram": "token2022",
-        "icon": "https://stablecoin.z.com/assets/images/token/icon_gyen_300_300.png",
-        "issuer": {
-          "name": ["GMO-Z.com Trust Company"],
-          "url": "https://stablecoin.z.com/lp/solana/",
-          "socials": { "x": "GMOTrust" }
-        }
-      }
-    ]
-  },
   "MXN": {
     "stablecoins": [
       {

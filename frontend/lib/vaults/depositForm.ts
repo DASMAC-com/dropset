@@ -181,7 +181,7 @@ export const depositForm = ({
   // USD value of the basket, for display only ("Total Deposit" + per-leg ≈).
   // Each leg's quote-denominated value × the quote token's USD price, so the
   // legs and the total share one basis and read as real USD even when the
-  // quote leg isn't a USD stable (e.g. GYEN). The base leg is priced at the
+  // quote leg isn't a USD stable (e.g. ZARP). The base leg is priced at the
   // vault's reference price, not the basket ratio, which measures holdings.
   const baseUsd = base * (vaultRefPrice(vault) ?? ratio ?? 0) * vault.quoteUsd;
   const quoteUsd = quote * vault.quoteUsd;

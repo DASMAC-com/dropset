@@ -113,21 +113,21 @@ describe("chainVault", () => {
     expect(v.tvl).toBeCloseTo(2_520, 4);
     expect(vaultRefPrice(v)).toBeCloseTo(1.25, 6);
 
-    // USD-based (USD/JPY quotes GYEN, both 6 decimals): 150 GYEN per USDC
-    // makes a GYEN worth 1/150 USD, so the whole vault is valued in base.
-    const jpy = chainVault(
+    // USD-based (USD/ZAR quotes ZARP, both 6 decimals): 18 ZARP per USDC
+    // makes a ZARP worth 1/18 USD, so the whole vault is valued in base.
+    const zar = chainVault(
       summary({
-        referencePrice: encodePrice(150),
+        referencePrice: encodePrice(18),
         baseAtoms: 1_000n * 10n ** 6n,
-        quoteAtoms: 150_000n * 10n ** 6n,
+        quoteAtoms: 18_000n * 10n ** 6n,
       }),
       MARKET,
       "USDC",
-      "GYEN",
+      "ZARP",
     );
-    expect(jpy.quoteUsd).toBeCloseTo(1 / 150, 9);
-    expect(jpy.usdIndicative).toBe(false);
-    expect(jpy.tvl).toBeCloseTo(2_000, 4);
+    expect(zar.quoteUsd).toBeCloseTo(1 / 18, 9);
+    expect(zar.usdIndicative).toBe(false);
+    expect(zar.tvl).toBeCloseTo(2_000, 4);
   });
 
   it("falls back to indicative prices only while the book is dark", () => {
@@ -145,20 +145,20 @@ describe("chainVault", () => {
 
     // A dark USD-based market has no on-chain quote→USD rate either, so the
     // quote leg falls back to the table too.
-    const darkJpy = chainVault(
+    const darkZar = chainVault(
       summary({
         referencePrice: PRICE_ZERO,
         baseAtoms: 1_000n * 10n ** 6n,
-        quoteAtoms: 150_000n * 10n ** 6n,
+        quoteAtoms: 18_000n * 10n ** 6n,
       }),
       MARKET,
       "USDC",
-      "GYEN",
+      "ZARP",
     );
-    expect(darkJpy.refPrice).toBeNull();
-    expect(darkJpy.quoteUsd).toBe(tokenUsdPrice("GYEN"));
-    expect(darkJpy.usdIndicative).toBe(true);
-    expect(darkJpy.tvl).toBeCloseTo(1_000 + 150_000 * tokenUsdPrice("GYEN"), 4);
+    expect(darkZar.refPrice).toBeNull();
+    expect(darkZar.quoteUsd).toBe(tokenUsdPrice("ZARP"));
+    expect(darkZar.usdIndicative).toBe(true);
+    expect(darkZar.tvl).toBeCloseTo(1_000 + 18_000 * tokenUsdPrice("ZARP"), 4);
   });
 
   it("compares a position's entry VPS like with like", () => {
