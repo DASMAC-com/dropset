@@ -108,21 +108,23 @@ a dropped step.
    is sent; every question it asked another session is answered or
    **explicitly abandoned** (`ListAgents` shows what is live).
 
-1. **Session metrics, unprompted.** Invoke `/session-metrics` — the
-   brief, then the `Session account` — as the second-last act, so the
-   capture covers the whole task. No approval and no question. If it
-   already ran this session, say so and move on.
-
-1. **The one question.** Print the close summary — the cost line, what
-   landed (PR, merge time, the issue's checklist state), the held
-   notifications and the leftovers with their dispositions — then
-   dry-run the close, which re-checks
-   the ledger, git safety, the PR and the worktree lock without writing:
+1. **The one question.** Dry-run the close, which re-checks the
+   ledger, git safety, the PR and the worktree lock without writing,
+   and carries the session's metrics brief, so there is no separate
+   `session_metrics.py --brief` call:
 
    ```sh
    python3 .claude/tools/close_session.py --state Done \
      --leftovers-file <scratchpad>/leftovers.json --dry-run
    ```
+
+   Print its `brief` verbatim, then write the `Session account` block
+   (`/session-metrics` step 3) unprompted — no approval, no question —
+   then the close summary: the cost line, what landed (PR, merge time,
+   the issue's checklist state), the held notifications and the
+   leftovers with their dispositions. A `null` `brief` is an unpriced
+   session: run `/session-metrics` step 2 for the id and re-run the
+   dry run with `--session-id <uuid>`.
 
    The session id defaults to `CLAUDE_SESSION_ID`, so there is no
    `printenv` turn; pass `--session-id <uuid>` only when
@@ -167,7 +169,8 @@ A **`chore`** runs in the base checkout, which `schedule` and
 other chores share: git safety is `git status --short` there (dirt
 this session made is an item; other dirt is reported unattributed),
 and a yes is a state write alone, never `close_session.py`, which
-refuses the base checkout:
+refuses the base checkout — so a chore, with no dry run to carry the
+brief, runs `/session-metrics` whole before the question:
 
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-### --state Done

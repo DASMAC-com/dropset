@@ -145,11 +145,14 @@ resolves to no transcript skips the line and says so in ``notes``; a failed
 append is a note too, never a refusal, since the state has landed. In the
 result, ``cost_line`` is the line appended — or, on a dry run, the line that
 would be. A re-run after an exit 2 appends a second line; remove the tree by
-hand instead.
+hand instead. Beside it, ``brief`` is the ``session_metrics.py --brief``
+paragraph for the same id (``None`` when unpriced), set once the gates pass on
+any run, the dry run included, so the close needs no separate metrics call.
 
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
-reclaimed, private_target, removed, cost_line, client_pid, admitted, notes}`` (``client_pid``
+reclaimed, private_target, removed, cost_line, brief, client_pid, admitted,
+notes}`` (``client_pid``
 the client a park ends, or on a dry run would; ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
@@ -771,6 +774,18 @@ def price_session(session_id: str | None, notes: list[str]) -> str | None:
         return None
 
 
+def brief_session(session_id: str | None) -> str | None:
+    """The ``session_metrics.py --brief`` paragraph, or ``None`` when the
+    session cannot be priced — silently, since ``price_session`` already
+    notes why for the same id."""
+    if not session_id:
+        return None
+    try:
+        return session_metrics.session_brief(session_id)
+    except Exception:  # noqa: BLE001 — a skipped brief never stops a close
+        return None
+
+
 def parked(
     args: argparse.Namespace,
     result: dict,
@@ -946,6 +961,7 @@ def close(
     body_reader: Callable[[str], str] = read_body,
     tier_reader: Callable[[str, str], str | None] = prune_worktrees.tier_of,
     target_root: Path | None = None,
+    briefer: Callable[[str | None], str | None] = brief_session,
 ) -> tuple[int, dict]:
     park = getattr(args, "park", False)
     result: dict = {
@@ -965,6 +981,7 @@ def close(
         "private_target": None,
         "removed": False,
         "cost_line": None,
+        "brief": None,
         "client_pid": None,
         "stale_lock": None,
         "admitted": [],
@@ -1023,6 +1040,7 @@ def close(
                             f"is the nearest {CLIENT_COMM!r} ancestor, pid "
                             f"{result['client_pid']}"
                         )
+            result["brief"] = briefer(args.session_id)
             return parked(args, result, coster, appender, run, base)
         if args.state is None:
             raise Refusal("--state is required unless --park")
@@ -1059,6 +1077,7 @@ def close(
         return 1, result
 
     line = coster(args.session_id, result["notes"])
+    result["brief"] = briefer(args.session_id)
     try:
         writer(result["issue"], args.state, args.dry_run)
     except Exception as e:  # noqa: BLE001 — any failure must stop the removal

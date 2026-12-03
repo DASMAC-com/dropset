@@ -706,6 +706,38 @@ class CostLineTests(unittest.TestCase):
         self.assertEqual(order, ["append", "remove"])
         self.assertEqual(result["cost_line"], self.LINE)
 
+    def test_the_brief_rides_the_result_beside_the_line(self):
+        briefed = []
+
+        def briefer(sid):
+            briefed.append(sid)
+            return "Session sid-1: $72 · 140 turns.\n"
+
+        for dry in (True, False):
+            with self.subTest(dry_run=dry):
+                briefed.clear()
+                rc, result = close(
+                    ns(session_id="sid-1", dry_run=dry),
+                    run=FakeRun(),
+                    writer=lambda *_: None,
+                    pid=1000,
+                    alive=lambda _pid: True,
+                    coster=lambda *_: self.LINE,
+                    appender=lambda *_: None,
+                    briefer=briefer,
+                )
+                self.assertEqual(rc, 0, result)
+                self.assertEqual(briefed, ["sid-1"])
+                self.assertEqual(result["brief"], "Session sid-1: $72 · 140 turns.\n")
+
+    def test_an_unpriced_session_has_no_brief_and_no_extra_note(self):
+        def missing(_sid, *_):
+            raise FileNotFoundError("no transcript")
+
+        with mock.patch.object(close_session.session_metrics, "session_brief", missing):
+            self.assertIsNone(close_session.brief_session("sid-x"))
+        self.assertIsNone(close_session.brief_session(None))
+
     def test_no_session_id_appends_nothing(self):
         rc, result, order = self._close(ns(), close_session.price_session)
         self.assertEqual(rc, 0, result)
