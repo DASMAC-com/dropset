@@ -40,7 +40,7 @@ missing ruling or section, and on a live ruling no row reads.
 | --------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                          | Rulings index (beyond the numbered set), Standing decisions                 |
 | curate    | 2, 3, 7, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                   | Rulings index (beyond the numbered set)                                     |
-| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
+| schedule  | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 

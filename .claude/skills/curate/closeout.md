@@ -45,7 +45,7 @@ rewrite consolidates them.
 ## The deliverable: the whole document, section-patched
 
 **The close-out deliverable is the whole document, brought** to
-the ephemeral shape `plan` → "The Planning document is the living
+the ephemeral shape `schedule` → "The Planning document is the living
 state" names and nothing else: superseded phases, dated addenda and
 the scheduler's notes disappear into their sections (it is still no
 append log: `In-session notes` is swept, keeping only the rulings
@@ -87,8 +87,8 @@ restating them.
 ## The audit-state table and the upkeep report
 
 **The close-out carries the audit-state table forward — and
-writes no directive** (why: `plan`'s
-[`history.md`](../plan/history.md)). The table is state-shaped: a
+writes no directive** (why: `schedule`'s
+[`history.md`](../schedule/history.md)). The table is state-shaped: a
 row is **replaced** when its unit is audited again, so its size is
 bounded by the registry, and the board holds the history. A table
 growing rows per audit has become the log it exists to avoid.

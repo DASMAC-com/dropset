@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `plan` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
+description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `schedule` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
 user-invocable: true
 ---
 
@@ -15,7 +15,7 @@ everything between Backlog and Todo — what to promote, kill or
 merge — rules on a rebase whose two intents cannot both stand, and
 is the one session that writes an issue already on the board
 (ruling 2). It owns the Planning document, morning and evening. The
-**scheduler** (the `plan` session) warm-boots from that write,
+**scheduler** (the `schedule` session) warm-boots from that write,
 reads the board and dispatches, and sends here what it needs
 changed (below). The **analyst**
 runs the mechanical morning beside this tab: the lever fold, whose

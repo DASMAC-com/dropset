@@ -1,4 +1,4 @@
-# `plan` close-out
+# `schedule` close-out
 
 The close-out branch of [`SKILL.md`](SKILL.md) step 6, and its
 step 7 tail. Read this file when the close-out is offered; the

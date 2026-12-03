@@ -88,7 +88,7 @@ filed, findings on the issue". Planning treats a handoff
 **Move the governing issue to In Review as part of this
 handoff** — that is what the handoff *is* — running
 `/session-metrics`, the shared tail, immediately before that
-write; the curator executes every board consequence (`plan`
+write; the curator executes every board consequence (`schedule`
 ruling 2).
 
 **The close ask** is the last step, never a bare stop. Put it once

@@ -83,7 +83,7 @@
   re-points the blocking edges to the chain's tail, because the
   operator's Done on the first issue is what releases its dependents;
   the scheduler holds those dependents until the re-point lands
-  (`plan` ruling 7).
+  (`schedule` ruling 7).
 
 ## Signing defers to the merge gate
 

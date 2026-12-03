@@ -250,7 +250,7 @@ is forbidden.
 - **nothing on another issue** — not its state, not its body,
   except findings appended to an ancestor design (see "Spec trees").
 
-The board's writes stay with the curator, its one writer (`plan`
+The board's writes stay with the curator, its one writer (`schedule`
 ruling 2): two sessions writing the board recreate the conflicting
 conclusions that rule exists to prevent. That still forbids the
 tempting cases: an issue this conversation obviously obsoletes, a

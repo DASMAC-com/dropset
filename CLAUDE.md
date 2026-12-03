@@ -62,20 +62,20 @@ confusing the two forms gives a convincing false negative. Detail:
 
 ### Scheduler sessions
 
-Dispatch — reading the board, launching the unblocked Todo by priority,
-keeping the fleet moving — happens in a **scheduler session**, the complement
-to a worktree implementation session. It runs in the base repo (started and
-resumed with `plan`, never a worktree), warm-boots from the state of play the
+Dispatch — reading the board, launching the unblocked Todo by priority, keeping
+the fleet moving — happens in a **scheduler session**, the complement to a
+worktree implementation session. It runs in the base repo (started and resumed
+with `schedule`, never a worktree), warm-boots from the state of play the
 **curator's** start-of-day bootstrap writes to the "Planning" Linear document
-(`LINEAR_PLANNING_DOC_ID`), and writes its checkpoint notes under the
-document's `In-session notes`. It writes no edge, priority or body: what it
-needs changed on the board it messages to the curator, which keeps the
-document. The `plan` skill is its method; the document is the state. Detail —
-the env var, and where blocking edges are placed:
-`docs/conventions/linear-automation.md`. At close-out it **winds the fleet
-down** (`fleet down`): In Review finishes only while its path to merge is
-linear, the rest pauses, every session but the curator stands down, and
-`fleet go` reopens them tomorrow: `docs/conventions/fleet-winddown.md`.
+(`LINEAR_PLANNING_DOC_ID`), and writes its checkpoint notes under the document's
+`In-session notes`. It writes no edge, priority or body: what it needs changed
+on the board it messages to the curator, which keeps the document. The
+`schedule` skill is its method; the document is the state. Detail — the env var,
+and where blocking edges are placed: `docs/conventions/linear-automation.md`. At
+close-out it **winds the fleet down** (`fleet down`): In Review finishes only
+while its path to merge is linear, the rest pauses, every session but the
+curator stands down, and `fleet go` reopens them tomorrow:
+`docs/conventions/fleet-winddown.md`.
 
 ### The architect session — the CEO hat
 
@@ -289,7 +289,7 @@ advisor session's filing yes on its own new tasks. **The curator is the
 board's one writer**: every edge and priority on an issue already on
 the board is its write (a filer's ratified creation-time edge excepted);
 the scheduler proposes by message, writing one
-only in the pinch (`plan` ruling 2). A spurious edge
+only in the pinch (`schedule` ruling 2). A spurious edge
 (dropping an issue out of
 the available set) costs more than a missing one (a rebase). A filer
 that believes a real dependency exists **proposes** it via

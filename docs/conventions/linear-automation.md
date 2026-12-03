@@ -730,7 +730,7 @@ labour, cut for load (2026-10-30), with **one board writer**
   stand, messaged to the scheduler when it changes an in-flight issue's
   scope; and every task it is handed to file (see "Who files what"
   below). It owns the Planning document, morning and evening.
-- **The scheduler reads the board and dispatches** — the `plan` session
+- **The scheduler reads the board and dispatches** — the `schedule` session
   warm-boots from that write and dispatches the unblocked Todo by
   priority as read: sessions, kick-offs, messages, the wind-down. Its
   other writes are its checkpoint notes under the document's
@@ -2025,7 +2025,7 @@ for a cost it had no way to avoid.
 
 **The avoidance is a message, not a tighter budget.** A change to an
 in-flight issue goes to the worktree session **as a message** — the
-message is the amendment (the `plan` skill's coordinate-with-in-flight-
+message is the amendment (the `schedule` skill's coordinate-with-in-flight-
 sessions step), and the curator is handed only what must persist on the
 body. That turns an invisible amendment into a message and removes the
 wasted round trip entirely.
