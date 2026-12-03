@@ -230,7 +230,8 @@ migrations or generation inputs, and whether it spans crates.
    `python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install` before
    any typecheck or lint, with `pnpm` replaced by
    `npx --yes pnpm@<frontend/package.json packageManager pin>` when the binary
-   is off PATH. `runs_artifact_gates` stays for step 9's rebase re-run question
+   is off PATH. `skill_size` → step 20's capped-file re-check before the
+   enqueue. `runs_artifact_gates` stays for step 9's rebase re-run question
    (step 11 reads `review_diff.py`'s `targets` instead); `--full` adds the file
    lists. A **hot surface** (overlap with several open PRs, per
    `review_diff.py --overlap`) predicts repeated rebases — advisory, for a
