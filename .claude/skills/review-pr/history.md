@@ -124,6 +124,14 @@ the resident-size gate (`docs/conventions/context-economy.md` →
 
 ## Step 4: lint
 
+- **Sweep over a half-edited tree.** A full `make lint` was started
+  in the background at this step, and the fan-out's fix edits went in
+  while it ran. It reported four failed hooks, two of them edits still
+  in flight. It cost a triage read (≈1.2k), and a later full run
+  repeated it. Three more sessions paid the same way: about 3 turns
+  and 12 minutes in one; two stale sweeps plus a SIGKILL retry in
+  another; and in a third, a deliberate `.s` mutation was compiled by
+  a background lint, a false failure that took 3 triage turns.
 - **Full-sweep loops.** The scoped re-run was already the stated rule
   each time: ten full sweeps across ~5 fix-and-retry cycles (≈5.3k);
   thirteen (≈5.8k) while editing that very rule; fifteen, each surfacing
@@ -298,6 +306,10 @@ the resident-size gate (`docs/conventions/context-economy.md` →
   changed lines — the other ~275 lines were files the main loop had
   just authored and already held; a path-limited `git diff` cost a
   fraction.
+- **Sibling diffs read twice.** One session read a full `git diff` of
+  the generated TS errors client twice, about 3.2k each, for a 2-line
+  regenerated change. Another read the same 3.7k sibling-branch diff
+  of one skill file twice.
 - **Phantom deletion.** A newly landed test showed up as a phantom
   deletion after the base moved under the review, and both the
   correctness and completeness lenses independently flagged it as a
@@ -338,7 +350,12 @@ the resident-size gate (`docs/conventions/context-economy.md` →
   facts block gave the flush-level factor formula without its width,
   so the claim-accuracy lens cold-read the matching-math module to
   check whether a PPM multiply plus a max offset could trap — it
-  computes in `u128`, and one word would have closed it.
+  computes in `u128`, and one word would have closed it. The
+  shared-risk and verified-guard rules: three lenses of one review
+  re-derived the same state-transition finding, about 1.24M summed
+  input. In another, three lenses spent findings correcting one
+  inferred, never-run fact ("const asserts make a shifted index a
+  build failure").
 - **Missing preamble.** All four lenses of one review independently
   reported `lens-preamble.md` missing, and nothing in the skill
   noticed: the preamble was emitted before a session restart cleaned
@@ -1091,7 +1108,19 @@ to move and by how much.
   during a 1289-second CI wait, and the second batch invalidated a
   completely green local suite plus that CI run. The standing "enqueue
   early, verify in parallel" lesson had been recorded but never wired
-  into the gate.
+  into the gate. A later session had two handoffs in a row come back
+  `CONFLICTING`, each resolved by hand in prose only. Each cycle was a
+  full re-lint, re-test and a 5–7 minute CI wait, about 25–30 turns at
+  a 300–410k prefix (\$3–4). A third base move landed while the PR was
+  queued, and the queue absorbed it with no work. So a prose-only
+  overlap with a `COMPLETE` audit now enqueues unverified too.
+- **Capped file over the cap after a rebase.** A one-paragraph edit
+  to the plan skill fit its 32,000-byte cap locally, and the PR went
+  green and was queued. A PR merged meanwhile grew the same file, the
+  merged result was 63 bytes over, and the queue's Lint dequeued it.
+  That cost a rebase, a trim, a re-enqueue and a second queue wait,
+  about 10 turns. The triage had reported the file as overlapping,
+  but nothing tied that overlap to the cap.
 - **State-write echo.** The MCP state write echoes the whole body —
   ≈3.6k on a consolidated issue, at its largest by the handoff. A
   retry loop chasing a stale echo cost five body-echoing

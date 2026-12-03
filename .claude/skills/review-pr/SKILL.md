@@ -217,26 +217,24 @@ migrations or generation inputs, and whether it spans crates.
      made only once that commit returns success.
 
    **Act on the triage's `rerun` block**: each of `lint`, `program`,
-   `frontend_install`, `artifact_gates` and `may_enqueue_unverified`
-   is a `run` boolean with its `reason` (the rules and their incidents:
-   the tool's docstring; `history.md` → "Hand-rolled rebase triage").
-   The rebase and every freshness gate always run; only re-runs vary.
-   `lint: false` means assert — note "base moved to `<sha>`; overlap
-   empty; results from `<sha>` still stand"; `lint: true` re-runs
-   `review_diff.py` too. A `warning` field means the triage ran after a
-   rebase that was **not triaged first** — re-run with the `--from` it
-   names; after one already triaged here, it is noise. `program` →
-   `python3 .claude/tools/run_quiet.py -- make program` before any
-   suite; `frontend_install` →
-   `python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install`
-   before any typecheck or lint, with `pnpm` replaced by
-   `npx --yes pnpm@<frontend/package.json packageManager pin>` when the
-   binary is off PATH. `runs_artifact_gates` stays for step
-   9's rebase re-run question (step 11 reads `review_diff.py`'s
-   `targets` instead); `--full` adds the file
+   `frontend_install`, `artifact_gates`, `skill_size` and
+   `may_enqueue_unverified` is a `run` boolean with its `reason` (the rules and
+   their incidents: the tool's docstring; `history.md` → "Hand-rolled rebase
+   triage"). The rebase and every freshness gate always run; only re-runs vary.
+   `lint: false` means assert — note "base moved to `<sha>`; overlap empty;
+   results from `<sha>` still stand"; `lint: true` re-runs `review_diff.py` too.
+   A `warning` field means the triage ran after a rebase that was **not triaged
+   first** — re-run with the `--from` it names; after one already triaged here,
+   it is noise. `program` → `python3 .claude/tools/run_quiet.py -- make program`
+   before any suite; `frontend_install` →
+   `python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install` before
+   any typecheck or lint, with `pnpm` replaced by
+   `npx --yes pnpm@<frontend/package.json packageManager pin>` when the binary
+   is off PATH. `runs_artifact_gates` stays for step 9's rebase re-run question
+   (step 11 reads `review_diff.py`'s `targets` instead); `--full` adds the file
    lists. A **hot surface** (overlap with several open PRs, per
-   `review_diff.py --overlap`) predicts repeated rebases — advisory, for
-   a narrower *next* PR (`history.md` → "Hot-surface tails").
+   `review_diff.py --overlap`) predicts repeated rebases — advisory, for a
+   narrower *next* PR (`history.md` → "Hot-surface tails").
 
    **Key a skip to content, not a SHA** (an amend or no-overlap rebase
    moves the SHA, not the bytes): record after a green lint, check before
@@ -334,6 +332,11 @@ migrations or generation inputs, and whether it spans crates.
    backgrounded too when a cargo-backed hook runs; a
    local full sweep in between is a mistake unless a hook is
    repo-global (`history.md` → "Full-sweep loops").
+   **Never edit the tree while a backgrounded lint or cargo run is in
+   flight**: start a full sweep only after the last fix commit lands,
+   and check in between with `lint_paths.py --changed`. A sweep over a
+   half-edited tree fails on edits still in flight and is run again
+   (`history.md` → "Sweep over a half-edited tree").
 
    **The tool absorbs the by-design failures**: when a hook rewrites
    files (`mdformat`, `ruff format`, `biome`, the dictionary sorter) it
@@ -562,7 +565,11 @@ migrations or generation inputs, and whether it spans crates.
    never paste a worked example. A formula states its **width**,
    **rounding direction** and whether it **saturates or wraps**; quote
    an expression **whole, guard included**, or label it a paraphrase;
-   for a key or wire format hoist **both ends**.
+   for a key or wire format hoist **both ends**. A known risk that
+   spans every lens's scope is stated **once**, for each lens to
+   confirm, not to re-derive. A line asserting that a guard fires
+   needs a mutation or a test run behind it, or it is dropped
+   (`history.md` → "Facts-block evidence").
 
    **The integrity hits are facts and an operator question, never a
    fix.** Each `integrity` hit (a removed or skipped test, a deleted
@@ -640,16 +647,17 @@ migrations or generation inputs, and whether it spans crates.
    never inline, never the batch on a loop (`history.md` → "529
    fan-out failures").
 
-   **Check for in-flight overlapping PRs before spending the fan-out**
-   — one that lands during the review passes every check and still
-   invalidates it (`history.md` → "Overlap invalidation"). Add
-   `--overlap` to the capture call; it reports, never blocks. On a
-   substantial overlap decide before spawning: wait, or proceed with
-   the re-run cost recorded; gate a consolidation's straggler fixes on
-   it. Answer a peer's "do we collide?" from the captured diff, never
-   `git diff`. **Ask whether an amendment is pending** (`ListAgents`,
-   one message): fold it in first, or spawn and say a re-spawn is
-   coming; a late one gets a scoped re-review (`history.md` → "Late
+   **Check for in-flight overlapping PRs before spending the fan-out** — one
+   that lands during the review passes every check and still invalidates it
+   (`history.md` → "Overlap invalidation"). Add `--overlap` to the capture call;
+   it reports, never blocks. On a substantial overlap decide before spawning:
+   wait, or proceed with the re-run cost recorded; gate a consolidation's
+   straggler fixes on it. Answer a peer's "do we collide?" from the captured
+   diff, never `git diff`. Read an overlapping PR's change to a file **once**,
+   sliced through `show_at_ref.py`; a generated family takes `--stat` only
+   (`history.md` → "Sibling diffs read twice"). **Ask whether an amendment is
+   pending** (`ListAgents`, one message): fold it in first, or spawn and say a
+   re-spawn is coming; a late one gets a scoped re-review (`history.md` → "Late
    amendment").
 
    **Scope every broad-scan lens to the diff** (`history.md` →
@@ -1418,10 +1426,24 @@ migrations or generation inputs, and whether it spans crates.
    verify — it re-runs the whole Rust suite against the merged result,
    fail-closed. Both required:
    `rebase_overlap.py`'s `rerun.may_enqueue_unverified` is `true` (no
-   overlap; the queue's full run covers any delta), and the branch's
-   own diff is **unchanged** since the last green local pass. Otherwise
-   verify locally. Say in the summary that the re-verify was skipped
-   and why.
+   overlap, or a **prose-only** one whose hand resolution's
+   `merge_completeness` audit read `COMPLETE`; the queue's full run
+   covers any delta), and the branch's own diff is **unchanged** since
+   the last green local pass. Otherwise verify locally. Say in the
+   summary that the re-verify was skipped and why.
+
+   **A capped file in the overlap is re-checked before any enqueue**,
+   skipped re-verify or not. On `rerun.skill_size: true`, run this on
+   the rebased tree:
+
+   ```sh
+   python3 .claude/tools/run_quiet.py -- \
+     python3 .claude/tools/lint_paths.py --changed -- skill-size
+   ```
+
+   Two edits that each fit the cap can merge over it, and the queue's
+   Lint then dequeues (`history.md` → "Capped file over the cap after a
+   rebase").
 
    **A green PR held behind another PR is parked, not watched.** On a
    hold (the operator, planning, or the re-check above), leave the
