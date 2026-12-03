@@ -72,9 +72,10 @@ The **base repo**, never a worktree. Start or resume with a bare
 `schedule` — idempotent; it creates or resumes today's
 `schedule-<day-of-month>` on the advisor tier's model, with `/schedule`
 as a new session's prompt, on Bedrock; `schedule anthropic` is the
-Claude subscription override, and a reopen keeps the substrate its session
-recorded. There is no in-session model check: the `schedule` helper pins
-the model and refuses an unresolved tier. Verbs:
+Claude subscription override, and a reopen keeps its recorded substrate.
+**Read-only toward the repo**: Linear state only, bar a base
+fast-forward, runtime-config edits on the operator's word and memory
+notes. Verbs:
 `docs/conventions/local-integrations.md`.
 
 <!-- render:begin board-tool-shapes -->

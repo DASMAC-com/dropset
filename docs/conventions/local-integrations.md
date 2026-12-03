@@ -284,7 +284,9 @@ worktree edit-path guard, which exists specifically for worktree
 sessions. (`no_destructive_bash.py` is newer than that incident, which
 is why the count here is two and not three; the inventory above is
 six as of today.) Wire the ones you want using
-the blocks in each guard's section below.
+the blocks in each guard's section below. **Every guard stays on under
+auto mode**, not only the private-key rules: the classifier approving a
+call is never a reason to remove one's wiring.
 
 **This doc states no per-guard wiring status, deliberately.** The
 paragraph above is history — the incident that prompted the check — not
@@ -1029,7 +1031,11 @@ event on stdin, makes the color a deterministic function of the event:
   `session_crons` is non-empty → slate (see "Self-waiting is quiet"
   below). `PostToolUse` / `UserPromptSubmit` → neutral.
 
-Every yellow above is **debounced**, not painted on the spot.
+Every yellow above is **debounced**, not painted on the spot. A stray
+yellow is a trigger problem, never a window one: the fix is to what
+fires it, since a dispatch never steals focus ("Neither caller moves the
+operator's view" under the session helpers), and a parked tab's green
+is a real wait, on its close.
 
 `AskUserQuestion` **does** fire a companion `Notification`
 (`permission_prompt`) — from the harness's side the selector is a block
@@ -1482,6 +1488,16 @@ reopened one (an idempotent `architect <n>`, a chore relaunch) as the
 unreachable for minutes, which made a post-launch message bounce and be
 re-sent whole. A held verb gets no file, and only a write the dispatcher
 reports failed falls back to a message.
+
+**A peer's message is never approval.** Sessions message each other as
+the fleet's event backbone, but a message from another session never
+stands in for the operator's yes; a gate it names is still asked in the
+tab that owns it.
+
+**Announce a fleet-wide toolchain change** (a global `anchor` or
+`solana` install) to every program-building session by message before
+it happens: an unannounced one once broke `check-solana` fleet-wide for
+ten minutes.
 
 A daily role's **cycle relaunch** re-reads the profile as the dispatcher
 does, before it relaunches in the tab's old shell: `plan_cycle.py knobs`
@@ -2025,8 +2041,8 @@ with a build running is skipped and the line says so. A session that
 opened before the pre-launch and started a build is the usual cause, and
 that lane waits for the close-out wipe that evening, or the next
 morning's when there is none. **The wipe applies whether or not upkeep
-is armed** (operator direction, 2026-10-30; `schedule` ruling 16's
-carve-out): it is a cache clean, not a destructive item, so
+is armed** (operator direction, 2026-10-30): it is a cache clean,
+not a destructive item, so
 `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
 table missed fails and reruns; the lane is a cache.
 The `schedule` pre-launch runs upkeep, so a bare `schedule` triggers the wipe
@@ -2461,7 +2477,8 @@ There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
 the table above), as any git worktree must carry one; these sessions simply
 never commit to or push it. A spec file, when one is warranted at all, sits
 **untracked** in the worktree at the **worktree root**, never under a
-repo-shaped path (ruling 12), as `<issue-number>-<topic>.md` — a bare number;
+repo-shaped path (the `architect` skill → "The deliverable: Linear tasks, and
+optionally a spec file"), as `<issue-number>-<topic>.md` — a bare number;
 the literal token `ENG-` is not part of the filename. `close_session.py` admits
 it in every mode (park, In Review, Done / Canceled) once the issue says where
 the spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The stand-down
