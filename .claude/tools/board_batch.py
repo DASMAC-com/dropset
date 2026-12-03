@@ -1336,17 +1336,23 @@ def place_edges(
 # never lists them in its context, and places only what the operator's yes did
 # not strike.
 
-#: Connection page for the governing issue's relations and children. A parent
-#: past it is refused rather than half-read: a truncated read would place a
-#: partial set and report it complete.
+# The three sizes below serve both chunked edge writers: `inherit` and the
+# `edges` set form (`place_edge_set`). They carry the `INHERIT_` name because
+# `inherit` introduced them.
+
+#: Connection page for an issue's relations (and the governing issue's
+#: children). An issue past it is refused rather than half-read: a truncated
+#: read would place a partial set and report it complete.
 INHERIT_FIRST = 100
 
-#: Children per relations read, kept small because each child nests its own
-#: relations connection and Linear scores the product.
+#: Issues per relations read (inherit's children, the set form's blockers),
+#: kept small because each nests its own relations connection and Linear
+#: scores the product.
 INHERIT_READ_CHUNK = 25
 
-#: Edges per write request. A large set never rides on one API call, and a
-#: chunk that fails leaves every earlier chunk placed, which a re-run skips.
+#: Relation writes per request, creates or deletes. A large set never rides on
+#: one API call, and a chunk that fails leaves every earlier chunk written,
+#: which a re-run skips.
 INHERIT_CHUNK = 20
 
 _INHERIT_PARENT_QUERY = """
@@ -1693,11 +1699,23 @@ def split_refs(values: list[str], flag: str) -> list[str]:
     return refs
 
 
+def _unique_by_id(issues) -> list[dict]:
+    """``issues`` with repeats of one resolved issue dropped, order kept."""
+    seen: set[str] = set()
+    unique = []
+    for issue in issues:
+        if issue["id"] not in seen:
+            seen.add(issue["id"])
+            unique.append(issue)
+    return unique
+
+
 def read_set_edges(api_key: str, blockers: list[dict]) -> dict:
     """Every ``blocks`` edge leaving ``blockers``, as ``(blocker id, blocked
-    id) -> relation id``. A truncated or partial read is refused, since a
-    missing edge would be placed twice or reported absent."""
-    edges: dict[tuple[str, str], str] = {}
+    id) -> [relation id, …]`` — a list, since Linear can hold a pair twice and
+    a removal must delete every copy. A truncated or partial read is refused,
+    since a missing edge would be placed twice or reported absent."""
+    edges: dict[tuple[str, str], list[str]] = {}
     ids = [b["id"] for b in blockers]
     for start in range(0, len(ids), INHERIT_READ_CHUNK):
         chunk = ids[start : start + INHERIT_READ_CHUNK]
@@ -1718,7 +1736,9 @@ def read_set_edges(api_key: str, blockers: list[dict]) -> dict:
             for rel in _connection(node, "relations", node.get("id", "a blocker")):
                 related = rel.get("relatedIssue") or {}
                 if rel.get("type") == "blocks" and related.get("id"):
-                    edges[(node["id"], related["id"])] = rel.get("id")
+                    edges.setdefault((node["id"], related["id"]), []).append(
+                        rel.get("id")
+                    )
     return edges
 
 
@@ -1735,8 +1755,14 @@ def place_edge_set(
     skipping edges already in the wanted end state, and return the one summary
     line. Every reference resolves, and no issue sits in both sets, before
     anything is read or written."""
-    blockers = [resolve_issue(r, by_number, "blocker") for r in blocker_refs]
-    blocked = [resolve_issue(r, by_number, "blocked") for r in blocked_refs]
+    # De-duplicated by resolved id, not by reference text: `2` and `ENG-2` are
+    # one issue, and a pair named twice would be written (or deleted) twice.
+    blockers = _unique_by_id(
+        resolve_issue(r, by_number, "blocker") for r in blocker_refs
+    )
+    blocked = _unique_by_id(
+        resolve_issue(r, by_number, "blocked") for r in blocked_refs
+    )
     both = {b["id"] for b in blockers} & {b["id"] for b in blocked}
     if both:
         names = " ".join(b["identifier"] for b in blockers if b["id"] in both)
@@ -1754,11 +1780,15 @@ def place_edge_set(
     if dry_run:
         return f"{head}: would {verb} {len(todo)}, skipped {skipped} {noun}"
     past = "removed" if remove else "placed"
-    labels = [f"{x['identifier']} blocks {y['identifier']}" for x, y in todo]
     if remove:
-        values = [existing[(x["id"], y["id"])] for x, y in todo]
+        # Every relation id of each present pair: a pair Linear holds twice is
+        # deleted twice, so the edge is gone rather than reported gone.
+        rels = [(x, y, rel) for x, y in todo for rel in existing[(x["id"], y["id"])]]
+        labels = [f"{x['identifier']} blocks {y['identifier']}" for x, y, _ in rels]
+        values = [rel for _, _, rel in rels]
         op = "issueRelationDelete"
     else:
+        labels = [f"{x['identifier']} blocks {y['identifier']}" for x, y in todo]
         values = [
             {"issueId": x["id"], "relatedIssueId": y["id"], "type": "blocks"}
             for x, y in todo
@@ -1769,7 +1799,7 @@ def place_edge_set(
         op,
         values,
         labels,
-        lambda n: f"edges stopped with at least {n} of {len(todo)} {past}",
+        lambda n: f"edges stopped with at least {n} of {len(values)} {past}",
         "if one pair fails every time, drop its issue from the set and place "
         "that pair with the one-pair form",
     )

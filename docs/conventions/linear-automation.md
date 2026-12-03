@@ -2020,9 +2020,10 @@ drops an issue out of the operator's available set, so a wrong one
 costs more than the rehearsal.
 
 Read it as the human's hands, not as a new writer. It takes an
-**explicit pair list**, has **no discovery mode**, and **refuses an
-empty list** — so it cannot originate an edge, only carry one out. It
-is never called by any automated pass. With the collision machinery
+**explicit pair list** (or two explicit sets whose product the
+operator named), has **no discovery mode**, and **refuses an empty
+list** — so it cannot originate an edge, only carry one out. It is
+never called by any automated pass. With the collision machinery
 retired, `board_batch.py` is the **only** relation writer left in the
 repo at all, and `edges` writes nothing it was not handed.
 

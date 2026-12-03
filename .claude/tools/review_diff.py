@@ -87,7 +87,7 @@ Prints JSON::
                                    //   generation_input, fixture_readers,
                                    //   disjoint}
       "commits": ["abc1234 Subject", …],
-      "diff_path": "/tmp/review-diff.txt",
+      "diff_path": ".claude/scratch/review-diff.txt",
       "diff_lines": 1234,
       "diff_empty": false,
       "files": [{"path": "…", "changes": 12}],

@@ -3,8 +3,9 @@
 The agent-facing half of every lens brief in a `review-pr` fan-out.
 `lens_preamble.py --lens <name>` appends this to the canonical sub-agent
 brief, then appends the named file from `lenses/`, and writes the result
-to the scratchpad. The rationale for each rule lives in `history.md`
-under step 5 or 6, beside the measurement that produced it.
+to the task scratch, `.claude/scratch/`. The rationale for each rule
+lives in `history.md` under step 5 or 6, beside the measurement that
+produced it.
 
 ## Scope of this review
 
@@ -19,8 +20,8 @@ or run the full test suite instead of reviewing the diff, and the redo is
 expensive. Stay on your dimension.
 
 **Read the captured diff by path.** Your prompt names the diff file in the
-scratchpad. Read that file; do not re-derive the diff by shelling out to
-`git`.
+worktree's task scratch (`.claude/scratch/`). Read that file; do not
+re-derive the diff by shelling out to `git`.
 
 ## Budget
 
