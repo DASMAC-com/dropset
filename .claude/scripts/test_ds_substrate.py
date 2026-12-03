@@ -798,7 +798,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
     def test_resume_of_an_unmarked_tag_re_pins_the_advisor_tier(self):
-        # A tree from before the tier file: no marker, so advisor on anthropic,
+        # An advisor tree that wrote no marker: advisor on anthropic,
         # rather than the saved default the old resume path fell back to.
         result, out = self._launch("task resume 9")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)

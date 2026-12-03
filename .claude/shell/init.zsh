@@ -1682,8 +1682,8 @@ _ds_substrate_read() {
 # `architect bedrock <n>` resumes on Bedrock AND on the advisor model, and a
 # chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
 # present means an executor session (`task`, which clears any `.tier` it
-# finds), absent means an advisor session from before the tier file. The
-# pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
+# finds), absent means an advisor session that wrote no marker (an older
+# advisor launch, or an architect in a tree it may not mark). The pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
 # unknown: it is the destructive side.
 # The tier lives in its own file because session_metrics.py reads the marker
 # as one bare word, so a second field in it would break that reader.
@@ -2128,9 +2128,9 @@ _ds_task_resume() {
   tag="$(_ds_tag_of "$1")"
 
   # Re-pin the MODEL from the tier table as well as re-exporting the substrate,
-  # BEFORE moving the shell. The tier comes from the marker's presence (see
-  # `_ds_resume_tier`), so an architect session comes back on the
-  # advisor model rather than the saved default; the substrate is the one the
+  # BEFORE moving the shell. The tier comes from the `.tier` file, or else the
+  # marker's presence (see `_ds_resume_tier`), so an architect session comes
+  # back on the advisor model rather than the saved default; the substrate is the one the
   # session recorded, not today's config, so a resume never switches provider
   # mid-conversation. Order matters: either step can refuse, and resolving
   # after the `cd` below would leave the operator relocated into the worktree
