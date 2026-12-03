@@ -391,7 +391,9 @@ class ResumeTests(unittest.TestCase):
         sleeps = []
         result = bootstrap(runner, sleeps=sleeps).execute()
         self.assertEqual(result["stopped_at"], "push")
-        plain = [c for c in runner.calls if c == ["git", "push", "-u", "origin", "eng-42"]]
+        plain = [
+            c for c in runner.calls if c == ["git", "push", "-u", "origin", "eng-42"]
+        ]
         self.assertEqual(len(plain), 2)
         self.assertEqual(len(sleeps), 1)
 

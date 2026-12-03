@@ -444,18 +444,23 @@ def brief_verdict(body: str, number: int | None, admitted: Sequence[str] = ()) -
 # --- probes ----------------------------------------------------------------
 
 
-def ancestor_pids(run: Runner, start: int) -> set[int]:
-    """This process and every parent up to init, read through ``ps``."""
-    seen: set[int] = set()
+def ancestor_chain(run: Runner, start: int) -> list[int]:
+    """This process and every parent up to init, nearest first, through ``ps``."""
+    chain: list[int] = []
     pid = start
-    while pid > 1 and pid not in seen and len(seen) < MAX_ANCESTRY:
-        seen.add(pid)
+    while pid > 1 and pid not in chain and len(chain) < MAX_ANCESTRY:
+        chain.append(pid)
         rc, out, _ = run(["ps", "-o", "ppid=", "-p", str(pid)], None)
         text = out.strip()
         if rc != 0 or not text.isdigit():
             break
         pid = int(text)
-    return seen
+    return chain
+
+
+def ancestor_pids(run: Runner, start: int) -> set[int]:
+    """This process and every parent up to init, read through ``ps``."""
+    return set(ancestor_chain(run, start))
 
 
 def admitted_untracked(run: Runner, tier: str | None, path: str) -> list[str]:
@@ -838,17 +843,31 @@ def client_pid(
     ancestors: set[int],
     alive: Callable[[int], bool],
     run: Runner,
+    chain: list[int] | None = None,
 ) -> int:
     """The session's own client, read from the harness's worktree lock,
     proven an ancestor by :func:`lock_verdict` and named ``CLIENT_COMM`` — an
     ancestor alone could be a shell or the terminal above the client. Raises
-    when it cannot be."""
+    when it cannot be.
+
+    With no lock, the client is the **nearest** ancestor in ``chain`` named
+    ``CLIENT_COMM``. A resumed session runs in a worktree the harness locked
+    for the first client only (``claude --resume`` locks nothing), so the
+    resumed park would otherwise refuse and leave the tab for a human. The
+    nearest is this session's own client, never one above it that launched
+    a nested session."""
     if reason is None:
-        raise Refusal(
-            "worktree carries no session lock, so the client to end is "
-            "unknown — re-run `close_session.py --park --no-exit` and close "
-            "the tab by hand"
+        own = next(
+            (p for p in (chain or [])[1:] if command_name(run, p) == CLIENT_COMM),
+            None,
         )
+        if own is None:
+            raise Refusal(
+                "worktree carries no session lock and no ancestor runs "
+                f"{CLIENT_COMM!r}, so the client to end is unknown — re-run "
+                "`close_session.py --park --no-exit` and close the tab by hand"
+            )
+        return own
     lock_verdict(reason, ancestors, alive)
     m = LOCK_PID_RE.search(reason)
     assert m is not None  # lock_verdict refused a pid-less lock
@@ -959,7 +978,8 @@ def close(
             held = result["pr"]
             brief_verdict(issue_body(), int(held["number"]) if held else None, admitted)
             reason = lock_reasons(porcelain).get(worktree)
-            ancestors = ancestor_pids(run, os.getpid() if pid is None else pid)
+            chain = ancestor_chain(run, os.getpid() if pid is None else pid)
+            ancestors = set(chain)
             result["stale_lock"] = stale_pid(reason, ancestors, alive)
             # A stale lock's client is gone, so there is none to end: the park
             # releases the lock and leaves the tab, as --no-exit does. Any
@@ -968,7 +988,15 @@ def close(
                 if getattr(args, "no_exit", False):
                     lock_verdict(reason, ancestors, alive)
                 else:
-                    result["client_pid"] = client_pid(reason, ancestors, alive, run)
+                    result["client_pid"] = client_pid(
+                        reason, ancestors, alive, run, chain
+                    )
+                    if reason is None:
+                        result["notes"].append(
+                            "no session lock (a resumed session); the client "
+                            f"is the nearest {CLIENT_COMM!r} ancestor, pid "
+                            f"{result['client_pid']}"
+                        )
             return parked(args, result, coster, appender, run, base)
         if args.state is None:
             raise Refusal("--state is required unless --park")

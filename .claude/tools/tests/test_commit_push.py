@@ -135,8 +135,9 @@ class CheckpointTests(unittest.TestCase):
     def test_a_transient_rules_rejection_is_retried_once_and_said(self):
         git, pushes = self.fake_push(self.RULES)
         sleeps = []
-        with mock.patch.object(cp, "_git", git), mock.patch.object(
-            cp.time, "sleep", sleeps.append
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp.time, "sleep", sleeps.append),
         ):
             line = self.run_checkpoint("a.txt")
         self.assertIn("(retried once after commit_refs_rules)", line)
@@ -148,8 +149,9 @@ class CheckpointTests(unittest.TestCase):
 
     def test_a_second_rules_rejection_stops_unpushed(self):
         git, pushes = self.fake_push(self.RULES, self.RULES)
-        with mock.patch.object(cp, "_git", git), mock.patch.object(
-            cp.time, "sleep", lambda s: None
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp.time, "sleep", lambda s: None),
         ):
             with self.assertRaises(cp.Stop) as caught:
                 self.run_checkpoint("a.txt")
@@ -160,8 +162,9 @@ class CheckpointTests(unittest.TestCase):
     def test_another_push_failure_is_never_retried(self):
         git, pushes = self.fake_push("! [rejected] (non-fast-forward)")
         sleeps = []
-        with mock.patch.object(cp, "_git", git), mock.patch.object(
-            cp.time, "sleep", sleeps.append
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp.time, "sleep", sleeps.append),
         ):
             with self.assertRaises(cp.Stop):
                 self.run_checkpoint("a.txt")

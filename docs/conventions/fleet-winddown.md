@@ -112,17 +112,19 @@ marks the open PR's notification threads done with the subscription kept
 (best-effort, a failure is a note), so a parked PR leaves none showing. It
 refuses on a dirty or unpushed tree, a missing resume brief, a brief that does
 not name the open PR when there is one, or a live worktree lock this session
-does not hold. A tree with **no** session lock refuses too, since the client to
-end is unknown, and the refusal names the re-run,
-`close_session.py --park --no-exit`. A **stale** lock, whose pid is no longer
-running (the CLI can leave one behind when its session exits), is not a refusal:
-the park releases it, says so, and ends no client, as `--no-exit` does; a Done
-or Canceled close releases one the same way before its removal. A pauser with no
-PR parks on the brief alone, which must then be the issue body's last paragraph
-(there is no PR number to tie it to). Its last acts mark the tab green, move it
-to the leftmost position in its window (best-effort, silent on failure) and end
-the client, so the operator sees one green tab at the left edge per parked
-session and closes it. No tool closes a tab.
+does not hold. A tree with **no** session lock is a resumed session's
+(`claude --resume` locks nothing), so the park takes the client from its own
+process, the nearest `claude` ancestor, and says so. Only when no ancestor runs
+`claude` does it refuse, naming the re-run `close_session.py --park --no-exit`.
+A **stale** lock, whose pid is no longer running (the CLI can leave one behind
+when its session exits), is not a refusal: the park releases it, says so, and
+ends no client, as `--no-exit` does; a Done or Canceled close releases one the
+same way before its removal. A pauser with no PR parks on the brief alone, which
+must then be the issue body's last paragraph (there is no PR number to tie it
+to). Its last acts mark the tab green, move it to the leftmost position in its
+window (best-effort, silent on failure) and end the client, so the operator sees
+one green tab at the left edge per parked session and closes it. No tool closes
+a tab.
 
 **An advisor session's spec file does not block the park.** When the worktree's
 recorded tier is advisor (`architect`) and its only uncommitted
