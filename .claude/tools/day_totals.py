@@ -86,7 +86,8 @@ def day_window(
     offset of ``now``: on a daylight-saving change day the window is 23 or
     25 hours, and a past ``--date`` across a change is not an hour off.
     ``tz`` is a zone (``None`` is the system's local zone)."""
-    today = day or (now or datetime.now().astimezone()).date()
+    now = now or (datetime.now(tz) if tz is not None else datetime.now().astimezone())
+    today = day or now.date()
 
     def midnight(when: date) -> datetime:
         naive = datetime.combine(when, time(0))
