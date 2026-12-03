@@ -1018,8 +1018,12 @@ curator the set in one line. Either confirms by silence or rewrites
 under the agreement rule; with neither live the proposal stands and is
 named in the handoff. `linear-task`, `audit-scope` and the curator's
 architect spin-off propose the same way. `[Operator]` items stay fixed
-at Urgent. The review ask shows each task's filed priority, so an
-inflated proposal is a tick-and-comment away from correction.
+at Urgent. A `Claude:` issue is proposed at Urgent, so it lands ahead
+of product work rather than piling up into merge conflicts (operator,
+2026-12-01); the curator writes Urgent on one that reaches Todo below
+it, and no edge follows. The review ask shows each task's filed
+priority, so an inflated proposal is a tick-and-comment away from
+correction.
 
 (Struck 2026-10-29: the 2026-10-28 rule that "priorities are the
 scheduler's alone", under which the curator wrote none beyond the
