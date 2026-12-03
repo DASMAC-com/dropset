@@ -1233,7 +1233,8 @@ def wait_queue(
     appeared. That wait is measured from the enqueue's wall time when a poll
     sees one, so it survives a restart of the watch: a cron firing that starts
     after the bound has passed concludes on its first poll. With no enqueue
-    time known it counts from this call's first group-less poll.
+    visible to a poll (``since`` does not anchor it) it counts from this
+    call's first group-less poll.
     """
     probe = probe or QueueProbe(clock=clock)
     client = getattr(probe, "client", None)

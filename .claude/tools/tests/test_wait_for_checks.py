@@ -1223,6 +1223,18 @@ class QueueWatchTests(unittest.TestCase):
         self.assertGreaterEqual(v["elapsed_seconds"], 300)
         self.assertLess(v["elapsed_seconds"], 360)
 
+    def test_a_late_start_with_no_enqueue_time_waits_the_full_bound(self):
+        """An entry with no ``enqueuedAt`` and no timeline enqueue: nothing to
+        anchor on, so the wait counts from this call's own clock."""
+        v = self._watch(
+            [snap(entry={"state": "QUEUED"})],
+            started_after=wfc.AWAIT_GROUP_SECONDS + 300,
+            await_group_seconds=600,
+        )
+        self.assertEqual(v["conclusion"], "queued_no_group")
+        self.assertGreaterEqual(v["elapsed_seconds"], 600)
+        self.assertLess(v["elapsed_seconds"], 660)
+
     def test_a_late_start_with_a_group_run_keeps_waiting(self):
         """Past the bound, but this entry's group is running: not stuck."""
         group = snap(entry=QUEUED, runs=[queue_run(status="in_progress")])
