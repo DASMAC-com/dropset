@@ -510,7 +510,8 @@ Two rules keep the cap from turning into deletion:
   `SKILL.md` (create it if the skill has none), filed under the heading
   of the step or section the rule lives in, and the ledger opens with an
   index by step; for `CLAUDE.md` they move to the convention doc the
-  section indexes. The ledger heading is the provenance line, so a
+  section indexes. The index's listing for the rule's step,
+  cross-filed entries included, is the provenance line, so a
   **kept** rule carries no inline pointer; a **removed** rule points to
   its ledger entry or its new home, as provenance — never as an
   instruction to read the ledger.
