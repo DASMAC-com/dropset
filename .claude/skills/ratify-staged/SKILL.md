@@ -142,8 +142,8 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority**, all **in the creating call**,
-with its title token (`docs/conventions/linear-automation.md` → "The
-verb/substrate title token"), from **one body directory** in **one**
+with its title token (`docs/conventions/linear-automation.md` → "The issue
+token"), from **one body directory** in **one**
 run, every task a **sub-issue of the governing issue**. Write each body
 to its own `<NN>-<slug>.md` in a fresh directory, opening with a
 `title:` line (plus `priority:`, `verb:`, `substrate:` lines as needed)

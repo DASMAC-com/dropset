@@ -1130,26 +1130,36 @@ product code on the board.
   title-scope rule); the `Claude:` token is **not** added to a PR
   title, where the conventional type and `ENG-###` scope already apply.
 
-## The verb/substrate title token
+## The issue token
 
-**A Linear title says which verb and substrate the issue runs on**, as
+**A Linear title says which role and substrate the issue runs on**, as
 a bracket token at its head: `[<Verb>/<Substrate>] <title>`. Verb is
 `Task`, `Chore` or `Architect`; Substrate is `Bedrock` or
-`Anthropic`. **The token is the issue's launch line**, and the
-launcher reads it: `[Chore/Anthropic]` on 1234 is `chore 1234`, which
-launches on the subscription; an architect thread titled
+`Anthropic`. **The token is required on every title**, and it is
+everything `issue <n>` needs: the launcher reads the role and the
+substrate from it, so `[Chore/Anthropic]` on 1234 starts a chore on
+the subscription, and an architect thread titled
 `[Architect/Bedrock] Linear orchestration flow` on its governing issue
-launches as `architect <n>`, on Bedrock. The token stays required — a
-bare `chore` or `architect` refuses a title without one —
-and a typed substrate word (`chore anthropic 1234`) remains the
-override where the title names no substrate, and the path when Linear
-is unreachable; one that contradicts the token refuses. The verb table it
-reads against is in `local-integrations.md` → "The verb table".
+starts an architect session on Bedrock — both typed as `issue <n>`.
+`issue` refuses a title with no token (add one), an `[Operator]` mark,
+a malformed bracket and an unreadable title; a reopen reads no title
+at all. The verb table it reads against is in `local-integrations.md`
+→ "The verb table".
 
-- **One elision.** A title with no token is `Task` on `Bedrock`. Every
-  other combination is written whole — a verb's own default included
-  (`[Architect/Bedrock]`) — because defaults move, and a half-token
-  would silently change meaning when one does.
+The old role-typed verbs (`task`, `chore`, `architect`) still launch
+until their removal, reading the same token: the bare form takes its
+substrate, a typed substrate word (`chore anthropic 1234`) must agree
+with it and stands in when Linear is unreachable, and a bare `chore`
+or `architect` refuses a title without one.
+
+- **Written whole, never elided.** The filer writes `[Task/Bedrock]`
+  by default (`linear_issue.py create` with neither `--verb` nor
+  `--substrate`). Every combination is written whole — a role's own
+  default included (`[Architect/Bedrock]`) — because defaults move,
+  and a half-token would silently change meaning when one does. Until
+  the curator's sweep tokens the open titles, the old `task` verb
+  still reads a title with none as `Task` on `Bedrock`; `issue` does
+  not.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
   agent-infra work.
@@ -1207,25 +1217,26 @@ reads against is in `local-integrations.md` → "The verb table".
   says. No other field records the routing, so nothing can disagree
   with it.
 
-**The defaults are binding at launch, advisory at filing.** A
-token-less title launches as `task <n>`, full stop. At filing, the
+**The defaults are advisory at filing.** At filing, the
 filer writes the verb's **default substrate** from the verb table
 unless the issue states a reason to differ — web research (Bedrock has
 no web search; web fetch works there) or subscription budget — so the
 substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
-**Who writes it.** `linear-task` asks for the verb and substrate and omits the
-token for a default task; the curator writes `[Architect/Bedrock]` on an audit
-issue (`[Architect/Anthropic]` when the audit needs web search); `plan` and the
-curator write `[Chore/Bedrock]` on operator-attended agent work and `[Operator]`
-on an item the operator executes; `architect` writes it on each task it files.
-Audit findings, trim batches and merge outputs are default tasks and carry no
-token. **The dispatch gate reads it**: planning types the line the token says,
-and refuses `task <n>` on an issue whose token names another verb or
-`[Operator]`, and **the launcher reads it too**: its title guard
-(`verb_check.py`) refuses a new session whose launch line the token contradicts.
-A token-less legacy issue is judged by its body until the one-time title sweep.
+**Who writes it.** `linear-task` asks for the verb and substrate, and the filer
+writes `[Task/Bedrock]` for a default task; the curator writes
+`[Architect/Bedrock]` on an audit issue (`[Architect/Anthropic]` when the audit
+needs web search); `plan` and the curator write `[Chore/Bedrock]` on
+operator-attended agent work and `[Operator]` on an item the operator executes;
+`architect` writes it on each task it files. Audit findings, trim batches and
+merge outputs are default tasks, and a filing through `linear_issue.py` gives
+them `[Task/Bedrock]`. **The dispatch gate reads it**: planning types the line
+the token says, and refuses `task <n>` on an issue whose token names another
+verb or `[Operator]`, and **the launcher reads it too**: its title guard
+(`verb_check.py`) gives `issue <n>` its role and substrate, and refuses a new
+session whose launch line the token contradicts. A token-less legacy issue is
+judged by its body until the one-time title sweep.
 
 ## Keep Linear tags out of PR bodies and comments
 

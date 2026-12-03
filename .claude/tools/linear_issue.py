@@ -144,17 +144,23 @@ def _priority_arg(raw: str) -> int:
         raise argparse.ArgumentTypeError(str(err)) from None
 
 
+#: The token a filing carries when the caller names neither half. Written out,
+#: never elided: the ``issue`` verb reads its role and substrate from every
+#: title and refuses one with no token.
+DEFAULT_TOKEN = "[Task/Bedrock]"
+
+
 def title_token(verb: str | None, substrate: str | None) -> str:
-    """The ``[<Verb>/<Substrate>]`` token a title leads with, or ``""``.
+    """The ``[<Verb>/<Substrate>]`` token a title leads with.
 
     A token is always **whole**: a half-token would silently change meaning
     the day a verb's default substrate flips, so one of the pair without the
-    other is refused. The one elision is ``[Task/Bedrock]``, the default of
-    defaults, which is never written — the caller omits both flags instead.
-    ``[Operator]`` marks work with no agent, so it takes no substrate.
+    other is refused. Naming neither writes `DEFAULT_TOKEN`, the same token
+    ``--verb task --substrate bedrock`` writes. ``[Operator]`` marks work with
+    no agent, so it takes no substrate.
     """
     if verb is None and substrate is None:
-        return ""
+        return DEFAULT_TOKEN
     canon_verb = TOKEN_VERBS.get((verb or "").strip().lower())
     if verb is not None and canon_verb is None:
         raise LinearIssueError(
@@ -175,11 +181,6 @@ def title_token(verb: str | None, substrate: str | None) -> str:
     if canon_verb is None or canon_sub is None:
         raise LinearIssueError(
             "--verb and --substrate go together: a token is always whole"
-        )
-    if (canon_verb, canon_sub) == ("Task", "Bedrock"):
-        raise LinearIssueError(
-            "[Task/Bedrock] is the default and is never written — omit both "
-            "--verb and --substrate"
         )
     return f"[{canon_verb}/{canon_sub}]"
 
@@ -892,9 +893,10 @@ def create_issue(
     Linear dies as an unnamed validation error), and a filer that cannot name
     its own milestone would just push the lookup back into the transcript.
 
-    ``verb`` / ``substrate`` prefix the title with its launch-line token
-    (`title_token`), built here so the token and the filing stay consistent by
-    construction, as the ``Claude:`` prefix does.
+    ``verb`` / ``substrate`` prefix the title with its issue token
+    (`title_token`; `DEFAULT_TOKEN` when both are omitted), built here so the
+    token and the filing stay consistent by construction, as the ``Claude:``
+    prefix does.
 
     ``parent`` files the issue as a sub-issue of its governing issue, the
     ``parentId`` riding the one ``issueCreate`` so an advisor session's filing
@@ -904,9 +906,12 @@ def create_issue(
         raise LinearIssueError("--title must not be blank")
     if not body.strip():
         raise LinearIssueError("--body-file must not be empty")
-    token = title_token(verb, substrate)
-    if token:
-        title = f"{token} {title.strip()}"
+    # A title that already leads with a bracket and names neither flag keeps
+    # its own token, rather than gaining the default ahead of it.
+    if verb is None and substrate is None and title.lstrip().startswith("["):
+        title = title.strip()
+    else:
+        title = f"{title_token(verb, substrate)} {title.strip()}"
 
     plan = [f"{len(body)} char(s)"]
     parent_id = resolve_parent(api_key, parent) if parent else None

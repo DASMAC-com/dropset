@@ -2052,6 +2052,93 @@ _ds_subscription_guard() {
 #     the transcript whose cwd stamps point into it — never by the name.
 #   * `/init-pr` as the initial prompt, so the bootstrap runs without being
 #     asked for — the same trick `plan` uses for its own skill.
+# THE ONE ISSUE VERB: `issue <n>` launches or reopens the session for issue
+# <n>, its role and substrate read from the title's issue token
+# (`[<Verb>/<Substrate>]`, docs/conventions/linear-automation.md → "The issue
+# token"). The typed role the old verbs carry adds nothing the title does not.
+#
+# Idempotent. A launch already recorded for the number — its substrate marker
+# exists, and the session it names resolves — reopens on its recorded tier and
+# substrate with no title read: `task resume <n>`'s routing, so a title edited
+# since is ignored, and a number whose marker another role wrote reopens THAT
+# session rather than starting a second role. A stale marker (the resolver
+# finds no session) falls through to a new launch, never to a picker. Nothing
+# recorded: read the title (`verb_check.py <n>`, which refuses a title with no
+# token, `[Operator]`, a malformed bracket, or an unreadable title) and start
+# the role it names through the same internals the old verbs call.
+#
+# No substrate word, no `fresh`: a session keeps its substrate for life.
+# `issue resume` with no number is the resume picker.
+issue() {
+  if [[ "$1" == resume ]]; then
+    if [[ -n "$2" ]]; then
+      print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
+      return 1
+    fi
+    _ds_task_resume
+    return
+  fi
+  if [[ -z "$1" || -n "$2" ]]; then
+    print -u2 'Usage: issue <n> | issue resume'
+    return 1
+  fi
+  local tag key role substrate
+  tag="$(_ds_tag_of "$1")"
+  if [[ "$tag" != <-> || "$tag" == 0 ]]; then
+    print -u2 'issue: takes a Linear issue number — file the issue first'
+    return 1
+  fi
+  key="$(_ds_marker_key "$tag")"
+  if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]] && _ds_issue_recorded "$tag" "$key"; then
+    case "$(_ds_resume_tier "$key")" in
+      helper) role=chore ;;
+      advisor) role=architect ;;
+      *) role=task ;;
+    esac
+    print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
+    _ds_task_resume "$tag"
+    return
+  fi
+  _ds_issue_line "$tag" || return 1
+  role="${REPLY% *}" substrate="${REPLY#* }"
+  case "$role" in
+    task|chore|architect) ;;
+    *)
+      print -ru2 -- "issue: the title guard named no launch role ('$REPLY')"
+      return 1
+      ;;
+  esac
+  print -r -- "$tag: $role on $substrate"
+  "_ds_${role}_start" "$tag" "$substrate" 1
+}
+
+# Internal: does the session marker $2 records for tag $1 still resolve? A
+# chore's session id is computed (`_ds_topic_sid`), so its transcript is
+# looked for directly; every other tier asks the resolver `task resume` uses,
+# whose `picker` verdict means nothing resolved. Zero means reopen.
+_ds_issue_recorded() {
+  if [[ "$(_ds_resume_tier "$2")" == helper ]]; then
+    _ds_session_exists "$(_ds_topic_sid chore "$1")"
+    return
+  fi
+  local mode
+  { read -r mode; } <<< "$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
+    --tag "$1" --repo "$_DS_REPO" --format lines)"
+  [[ -n "$mode" && "$mode" != picker ]]
+}
+
+# Internal: the `<role> <substrate>` the title's issue token names for a NEW
+# `issue` launch, set in REPLY (read in the caller's shell, like
+# `_ds_title_substrate`). Non-zero refuses, the guard's reason on stderr.
+_ds_issue_line() {
+  local line
+  REPLY=''
+  _ds_secrets
+  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")" || return 1
+  [[ -n "$line" ]] || return 1
+  REPLY="$line"
+}
+
 task() {
   case "$1" in
     local)
@@ -2079,7 +2166,8 @@ task() {
 }
 
 # Internal: the worktree launch itself. $1 tag-or-number, $2 substrate override
-# or "" for the executor tier's configured one.
+# or "" for the executor tier's configured one, $3 non-empty when the caller
+# already read the title (`issue`), so the guard does not run twice.
 _ds_task_start() {
   local tag="$1" override="$2" model substrate
 
@@ -2102,7 +2190,7 @@ _ds_task_start() {
 
   # A bare launch reads its substrate from the title; that read IS the title
   # guard, so a typed word is the only launch the check below re-judges.
-  local inferred=''
+  local inferred="$3"
   if [[ -z "$override" ]]; then
     _ds_title_substrate task "$tag" || return 1
     override="$REPLY"
@@ -2406,7 +2494,7 @@ _ds_prelaunch_notes() {
 # reopen with no substrate word keeps the recorded substrate, as `architect`
 # does.
 chore() {
-  local override='' tag model substrate
+  local override=''
   if [[ "$1" == (anthropic|bedrock) ]]; then
     override="$1"
     shift
@@ -2415,6 +2503,14 @@ chore() {
     print -u2 'Usage: chore <n> | chore anthropic|bedrock <n>'
     return 1
   fi
+  _ds_chore_start "$1" "$override" ''
+}
+
+# Internal: the chore launch itself. $1 tag-or-number, $2 substrate override
+# or "", $3 non-empty when the caller already read the title (`issue`), so
+# neither the title read nor the check below runs again.
+_ds_chore_start() {
+  local override="$2" tag model substrate
   tag="$(_ds_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 ]]; then
     print -u2 'chore: takes a Linear issue number — file the issue first'
@@ -2425,7 +2521,7 @@ chore() {
   fi
   # A bare launch with nothing recorded reads the title's `[Chore/…]` token,
   # and refuses a title with none — that read is the title guard.
-  local inferred=''
+  local inferred="$3"
   if [[ -z "$override" ]] && ! _ds_session_exists "$(_ds_topic_sid chore "$tag")"
   then
     _ds_title_substrate chore "$tag" || return 1
@@ -3008,7 +3104,7 @@ fi
 # verb records lifts the pruner's executor refusal, so an untracked spec file
 # no longer holds the worktree back; only a commit of its own does.
 architect() {
-  local tag model substrate override=''
+  local override=''
   if [[ "$1" == (anthropic|bedrock) ]]; then
     override="$1"
     shift
@@ -3018,6 +3114,14 @@ architect() {
       '  (n is the governing Linear issue, e.g. architect 1572)'
     return 1
   fi
+  _ds_architect_start "$1" "$override" ''
+}
+
+# Internal: the architect launch itself. $1 tag-or-number, $2 substrate
+# override or "", $3 non-empty when the caller already read the title
+# (`issue`), so neither the title read nor the check below runs again.
+_ds_architect_start() {
+  local tag model substrate override="$2"
   tag="$(_ds_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 ]]; then
     print -u2 'architect: takes the governing issue number, not a topic —' \
@@ -3036,7 +3140,7 @@ architect() {
   [[ "$(_ds_resume_tier "$tag")" == executor ]] && executor_owned=1
   # A bare launch with nothing recorded reads the title's `[Architect/…]`
   # token, and refuses a title with none — that read is the title guard.
-  local inferred='' sid
+  local inferred="$3" sid
   sid="$(_ds_topic_sid architect "$tag")"
   if [[ -z "$override" ]] && ! _ds_session_exists "$sid"; then
     _ds_title_substrate architect "$tag" || return 1

@@ -2176,6 +2176,8 @@ names alive was the outcome to avoid.
 
 | Verb              | Job                                        | Substrate             | Tier      | Sub-agents          | Title token               |
 | ----------------- | ------------------------------------------ | --------------------- | --------- | ------------------- | ------------------------- |
+| `issue <n>`       | the token's role on issue n; reopens       | the token's, recorded | per role  | per role            | required, any role        |
+| `issue resume`    | the resume picker                          | —                     | —         | —                   | —                         |
 | `task <n>`        | worktree session on Linear task n          | the token's, Bedrock  | executor  | the session's       | none (the one elision)    |
 | `task [s] <n>`    | same, the substrate typed (must agree)     | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
 | `task resume [n]` | resume by number (bare = the picker)       | as recorded           | re-pinned | as recorded         | —                         |
@@ -2188,12 +2190,34 @@ names alive was the outcome to avoid.
 | `models [check]`  | print the tier table; `check` it for free  | —                     | —         | —                   | —                         |
 | `cdds [n]`        | not a session verb — navigation            | —                     | —         | —                   | —                         |
 
+**`issue <n>` is the one issue verb**, beside the old role-typed
+three until their removal. It types no role and no substrate word:
+the title's issue token names both (`linear-automation.md` → "The
+issue token"). Idempotent — a launch already recorded for the number
+(its substrate marker exists and its session resolves) reopens on its
+recorded tier and substrate with no title read, `task resume <n>`'s
+routing, so a title edited since is ignored and a marker another role
+wrote reopens that session rather than starting a second role. A
+stale marker the resolver cannot reach falls through to a new launch,
+never to a picker. Nothing recorded: the title is read
+(`verb_check.py <n>`), and a title with no token, `[Operator]`, a
+malformed bracket or an unreadable title refuses the new session.
+Before it starts, it prints the line it resolved
+(`2491: architect on anthropic`, or `… (reopen)`), then calls the
+role's start internal
+(`_ds_task_start`, `_ds_chore_start`, `_ds_architect_start`), the same
+ones the old verbs call, so tier, worktree, initial prompt, session-id
+seed and admission class are unchanged. There is no substrate word,
+`resume <n>` or `fresh`: a session keeps its substrate for life.
+`issue resume` is bare `task resume`'s picker, secrets gate and
+subscription guard included.
+
 `[s]` is the optional `anthropic` / `bedrock` word, typed before the
 number (`chore anthropic 1234`); `[a]` is `anthropic` alone, the
 web-research escape. **The bare form is the launch line**: the
 launcher reads the substrate from the title token, so `[Chore/Anthropic]`
 on 1234 launches as `chore 1234` (the grammar is in
-`linear-automation.md` → "The verb/substrate title token"). The token
+`linear-automation.md` → "The issue token"). The token
 stays required: with none, `task <n>` launches on Bedrock (the one
 elision) and the other two refuse, naming the token to add or the
 word to type. A typed word must agree with a token the title carries;
@@ -2203,6 +2227,8 @@ the only path for those two when Linear is unreachable; a bare
 `architect <n> bedrock` order is
 refused as a plain usage error.
 **The title guard** (`.claude/tools/verb_check.py`) is that read: its
+issue mode (`<n>` alone) prints `issue`'s `<role> <substrate>` and
+refuses everything else, with no elision and no fall-open; its
 print mode (`--print <verb> <n>`) gives a bare launch its substrate,
 and its check mode refuses a typed word the token contradicts — a
 typed `task anthropic` on a token-less title, another verb or

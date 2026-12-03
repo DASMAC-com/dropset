@@ -362,7 +362,7 @@ class CreateIssue(_Stubbed):
         )
         self.assertEqual(len(rec.calls), 1, "one call — no filing then amending")
         sent = rec.calls[0][1]["input"]
-        self.assertEqual(sent["title"], "Audit: something")
+        self.assertEqual(sent["title"], "[Task/Bedrock] Audit: something")
         self.assertIn("FINDINGS", sent["description"])
         # The whole point: the body went to the wire, not to stdout.
         self.assertNotIn("FINDINGS", line)
@@ -599,17 +599,32 @@ class CreateIssue(_Stubbed):
             self._dry(verb="explore", substrate="bedrock")
         self.assertIn("unknown --verb 'explore'", str(caught.exception))
 
-    def test_task_on_anthropic_is_written_since_only_bedrock_is_elided(self):
-        line = self._dry(verb="task", substrate="anthropic")
-        self.assertIn("WOULD FILE [Task/Anthropic] Claude: Do x |", line)
+    def test_task_on_either_substrate_is_written(self):
+        for substrate, token in (("anthropic", "Anthropic"), ("BEDROCK", "Bedrock")):
+            with self.subTest(substrate=substrate):
+                line = self._dry(verb="Task", substrate=substrate)
+                self.assertIn(f"WOULD FILE [Task/{token}] Claude: Do x |", line)
 
     def test_operator_writes_a_substrate_less_token(self):
         line = self._dry(verb="Operator")
         self.assertIn("WOULD FILE [Operator] Claude: Do x |", line)
 
-    def test_no_flags_writes_no_token(self):
+    def test_no_flags_writes_task_on_bedrock(self):
         line = self._dry()
-        self.assertIn("WOULD FILE Claude: Do x |", line)
+        self.assertIn("WOULD FILE [Task/Bedrock] Claude: Do x |", line)
+
+    def test_no_flags_keeps_a_token_the_title_already_carries(self):
+        rec = self.install([])
+        line = li.create_issue(
+            "k",
+            team_id="t",
+            project_id="p",
+            title="[Chore/Anthropic] Do x",
+            body="b",
+            dry_run=True,
+        )
+        self.assertEqual(rec.calls, [])
+        self.assertIn("WOULD FILE [Chore/Anthropic] Do x |", line)
 
     def test_the_token_reaches_the_creating_call(self):
         rec = self.install([self.CREATED])
@@ -627,7 +642,6 @@ class CreateIssue(_Stubbed):
     def test_refusals_write_nothing(self):
         cases = {
             "operator with a substrate": {"verb": "operator", "substrate": "bedrock"},
-            "the silent default": {"verb": "task", "substrate": "bedrock"},
             "verb alone": {"verb": "chore"},
             "substrate alone": {"substrate": "anthropic"},
             "unknown verb": {"verb": "plan", "substrate": "bedrock"},
@@ -636,11 +650,6 @@ class CreateIssue(_Stubbed):
         for name, token in cases.items():
             with self.subTest(name), self.assertRaises(li.LinearIssueError):
                 self._dry(**token)
-
-    def test_the_default_refusal_says_to_omit_both_flags(self):
-        with self.assertRaises(li.LinearIssueError) as ctx:
-            self._dry(verb="Task", substrate="BEDROCK")
-        self.assertIn("omit both", str(ctx.exception))
 
     def test_the_cli_wires_verb_and_substrate(self):
         args = li._parse_args(
@@ -970,7 +979,7 @@ class BodyDir(_Stubbed):
         )
         self.assertEqual(filed, 2)
         titles = [call[1]["input"]["title"] for call in rec.calls]
-        self.assertEqual(titles, ["A", "B"])
+        self.assertEqual(titles, ["[Task/Bedrock] A", "[Task/Bedrock] B"])
         self.assertTrue(lines[0].startswith("1-a.md: FILED ENG-1"))
         self.assertNotIn("SECRET", "\n".join(lines))
 
@@ -1081,7 +1090,7 @@ class BodyDir(_Stubbed):
             ["create", "--body-dir", tmp, "--dry-run", "--milestone", "Session pending"]
         )
         self.assertEqual(rec.calls, [], "a dry run must not reach the wire")
-        self.assertIn("a.md: WOULD FILE A", out)
+        self.assertIn("a.md: WOULD FILE [Task/Bedrock] A", out)
         self.assertIn("milestone Session pending", out)
 
     def test_one_parent_flag_files_the_whole_directory_under_it(self):
