@@ -32,6 +32,7 @@ awsmcp
 backgrounded
 barchart
 bareverb
+bavail
 bindgen
 birdeye
 blockhash
@@ -64,6 +65,7 @@ cooldown
 coproc
 coprocess
 coreutils
+cowork
 cpis
 creat
 crossterm
@@ -115,6 +117,7 @@ fomc
 forex
 frankfurter
 frontmatter
+frsize
 getpid
 ghsa
 gifs
@@ -311,6 +314,7 @@ sqlx
 sslmode
 sslrootcert
 stablecoins
+statvfs
 stdlib
 stoikov
 straitsx

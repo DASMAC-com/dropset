@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 
 import disk_report
 from disk_report import GB, MB, Row
+
+RESOLVED = ("completed", "canceled")  # upkeep.RESOLVED_TYPES, held fixed here
 
 # Embedded fixtures: the probes' own output, as captured on the operator's
 # machine (2026-12-02), trimmed.
@@ -215,7 +218,12 @@ class WorktreeTest(unittest.TestCase):
             mt = {"10": old, "11": old, "12": old, "13": old, "14": fresh}
             status = {11: "completed", 12: "started", 13: "started", 14: "canceled"}
             got = disk_report.suspect_worktrees(
-                sorted(dirs.values()), entries, status, lambda d: mt[d.name], now
+                sorted(dirs.values()),
+                entries,
+                status,
+                lambda d: mt[d.name],
+                now,
+                RESOLVED,
             )
             reasons = {p.name: (why, cmd) for p, why, cmd in got}
         self.assertIn("directory orphan", reasons["10"][0])
@@ -231,9 +239,172 @@ class WorktreeTest(unittest.TestCase):
             d = Path(tmp) / "11"
             d.mkdir()
             got = disk_report.suspect_worktrees(
-                [d], [str(d)], None, lambda _: now - 9 * 86400, now
+                [d], [str(d)], None, lambda _: now - 9 * 86400, now, RESOLVED
             )
         self.assertEqual(got, [])
+
+    def test_failed_git_probe_never_calls_a_live_worktree_an_orphan(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "12"
+            d.mkdir()
+            got = disk_report.suspect_worktrees(
+                [d], None, {12: "started"}, lambda _: now - 9 * 86400, now, RESOLVED
+            )
+        self.assertEqual(got, [])
+
+    def test_symlinked_entry_path_matches_its_directory(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp) / "real"
+            (real / "12").mkdir(parents=True)
+            os.symlink(real, Path(tmp) / "link")
+            got = disk_report.suspect_worktrees(
+                [real / "12"],
+                [str(Path(tmp) / "link" / "12")],
+                {12: "started"},
+                lambda _: now - 9 * 86400,
+                now,
+                RESOLVED,
+            )
+        self.assertEqual(got, [])
+
+
+class FakeRunner:
+    """A ``Runner`` answering from a table keyed by the command's first two
+    words; ``du -sk`` answers from ``sizes`` (bytes) or as timed out."""
+
+    def __init__(self, replies, sizes, slow=()):
+        self.replies, self.sizes, self.slow = replies, sizes, set(slow)
+
+    def __call__(self, cmd, timeout):
+        if cmd[:2] == ["du", "-sk"]:
+            if cmd[2] in self.slow:
+                return disk_report.TIMED_OUT, ""
+            size = self.sizes.get(cmd[2], 0)
+            return 0, f"{size // 1024}\t{cmd[2]}\n"
+        return self.replies.get(tuple(cmd[:2]), (disk_report.NOT_RUN, ""))
+
+
+class GatherTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home, self.repo = root / "home", root / "repos" / "dropset"
+        for rel in (".cache/pre-commit", ".cargo/registry", ".local/share/solana"):
+            (self.home / rel).mkdir(parents=True)
+        claude = self.home / disk_report.APP_SUPPORT / "Claude"
+        for rel in ("Cache", "vm_bundles"):
+            (claude / rel).mkdir(parents=True)
+        wt = self.repo / ".claude" / "worktrees" / "12"
+        wt.mkdir(parents=True)
+        old = time.time() - 9 * 86400  # stale, so only the guards keep it quiet
+        os.utime(wt, (old, old))
+        self.sizes = {
+            str(self.home / ".cache/pre-commit"): 3 * GB,
+            str(self.home / ".cargo/registry"): 9 * GB,
+            str(claude / "Cache"): GB,
+            str(claude / "vm_bundles"): 12 * GB,
+        }
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def gather(self, replies, slow=(), budget=None, show_all=True, board=None):
+        def no_board(numbers):
+            return None, ()
+
+        return disk_report.gather(
+            self.repo,
+            self.home,
+            self.repo.parent,
+            FakeRunner(replies, self.sizes, slow),
+            1.0,
+            show_all,
+            budget=budget,
+            board=board or no_board,
+            volume="/",
+        )
+
+    def test_pool_rows_and_failure_shapes(self):
+        out = self.gather(
+            {
+                ("docker", "system"): (disk_report.TIMED_OUT, ""),
+                ("brew", "cleanup"): (1, ""),  # brew failed: skipped, not unavailable
+                ("git", "-C"): (128, ""),  # failed worktree probe
+            },
+            slow=[str(self.home / ".cache/pre-commit")],
+        )
+        self.assertIn("Claude app Cache", out)
+        self.assertIn("quit the Claude app, then rm -rf", out)
+        self.assertIn("Cowork VM (reset it through the app)", out)
+        self.assertIn("cargo registry", out)
+        self.assertRegex(out, r"pre-commit cache \S+ +unavailable")
+        self.assertRegex(out, r"Docker +unavailable")
+        self.assertNotIn("Homebrew", out)
+        self.assertNotIn("solana/install", out)  # installed software, never probed
+        self.assertNotIn("Suspect worktrees", out)  # the git probe failed
+        self.assertNotIn("rm -rf ~/.cargo/registry", out)  # report-only
+
+    def test_top_five_and_footer(self):
+        out = self.gather({}, show_all=False)
+        self.assertIn("(top five by claimable size; --all for every bucket)", out)
+        self.assertNotIn("--all for every bucket", self.gather({}, show_all=True))
+
+    def test_budget_bounds_a_hung_board_read(self):
+        wt = self.repo / ".claude" / "worktrees" / "12"
+        porcelain = f"worktree {wt}\nHEAD 0\nbranch refs/heads/eng-12\n"
+        release = threading.Event()
+
+        def hung(numbers):
+            release.wait(30)
+            return {12: "completed"}, RESOLVED
+
+        start = time.monotonic()
+        try:
+            out = self.gather({("git", "-C"): (0, porcelain)}, budget=0.5, board=hung)
+        finally:
+            release.set()
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertNotIn("issue completed", out)
+        # The same board answering in time does name it, so the test can bite.
+        out = self.gather(
+            {("git", "-C"): (0, porcelain)},
+            board=lambda n: ({12: "completed"}, RESOLVED),
+        )
+        self.assertIn("issue completed", out)
+
+    def test_headline_low_space(self):
+        class St:
+            f_bavail, f_frsize, f_blocks = 10, GB, 1000
+
+        line = disk_report.headline("/", 0, statvfs=lambda _: St)[0]
+        self.assertIn("— LOW", line)
+        self.assertIn("99% used", line)
+
+
+class MatchAndOverrideTest(unittest.TestCase):
+    def test_bare_channel_is_not_a_dated_toolchain(self):
+        self.assertTrue(disk_report.matches("nightly-aarch64-apple-darwin", "nightly"))
+        self.assertFalse(
+            disk_report.matches("nightly-2025-02-16-aarch64-apple-darwin", "nightly")
+        )
+        self.assertTrue(
+            disk_report.matches(
+                "nightly-2025-02-16-aarch64-apple-darwin", "nightly-2025-02-16"
+            )
+        )
+        self.assertFalse(disk_report.matches("1.86.0-aarch64-apple-darwin", "1.86"))
+
+    def test_overrides_count_as_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp) / "settings.toml"
+            settings.write_text(
+                'default_toolchain = "stable"\n\n[overrides]\n'
+                '"/w/x" = "1.80.0-aarch64-apple-darwin"\n'
+            )
+            got = disk_report.read_overrides(settings)
+        self.assertEqual(got, {"1.80.0-aarch64-apple-darwin": ["override /w/x"]})
 
 
 if __name__ == "__main__":

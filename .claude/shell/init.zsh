@@ -2559,8 +2559,9 @@ plan() {
 
 # Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
 # snapshots, and the five biggest claimable buckets with the command that
-# clears each, printed and never run. Every probe has its own timeout, so it
-# costs the launch about ten seconds at worst, and a failure never stops it.
+# clears each, printed and never run. The probes run at once under one budget
+# (the 10 s probe timeout plus 5 s), so it costs the launch about fifteen
+# seconds at worst, and a failure never stops it.
 _ds_disk_report() {
   python3 "$_DS_REPO/.claude/tools/disk_report.py" --repo "$_DS_REPO" ||
     print -u2 'plan: the disk digest failed; launching anyway.'

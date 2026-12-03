@@ -3307,9 +3307,12 @@ a terminal closed outright, is covered by the next morning's digest.
   payloads named as a pattern), a small `Application Support`
   allow-list, the rustup toolchains (manual, with a pinned-by and
   removal-candidate sub-list) and worktrees, which print only when
-  suspect and untouched for five days. Each probe has its own timeout,
-  so the digest costs about ten seconds at worst; a timed-out probe
-  prints `unavailable`, and a failed digest never stops the launch.
+  suspect and untouched for five days. The probes run at once, each
+  with a 10 s timeout, under one whole-run budget of 15 s (`--budget`),
+  so the digest costs about fifteen seconds at worst; a timed-out probe
+  prints `unavailable`, a failed `git worktree list` reports no
+  worktree rather than guessing, and a failed digest never stops the
+  launch.
 
   Four things it makes deterministic, each of which used to be a
   manual step the operator could forget:

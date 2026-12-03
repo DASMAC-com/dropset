@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
-# cspell:word Cowork
 # cspell:word Wispr
 # cspell:word KMGT
 # cspell:word autoremove
-# cspell:word statvfs
-# cspell:word bavail
-# cspell:word frsize
 # cspell:word tmutil
 # cspell:word thinlocalsnapshots
 # cspell:word deletelocalsnapshots
@@ -23,10 +19,13 @@ then the FIVE biggest buckets ranked by claimable size, then only the notes
 that apply today (Docker, Solana, the rustup sub-list, suspect worktrees).
 ``--all`` prints every bucket over the floor.
 
-Every probe has its own timeout (``--timeout``) and they run in parallel, so
-the report never blocks the launch: a failed or timed-out probe prints
-``unavailable``, a Docker daemon that is not running is a skipped row, and a
-bucket under the floor (500 MB) or absent is omitted, never printed as zero.
+Every probe has its own timeout (``--timeout``, 10 s), they all run at once,
+and the whole run has a budget (``--budget``, the timeout plus 5 s) past which
+nothing is waited on, so the report never blocks the launch: a timed-out probe
+prints ``unavailable``, a tool that is not installed or a Docker daemon that is
+not running is a skipped row, a failed `git worktree list` skips the orphan
+tests, and a bucket under the floor (500 MB) or absent is omitted, never
+printed as zero.
 
 The candidate pool:
 
@@ -77,6 +76,14 @@ TOP = 5
 LOW_FREE = 100 * GB
 LOW_PCT = 90
 STALE_DAYS = 5
+# The whole run's budget past one probe timeout: the suspect-worktree sizes
+# are measured once the classification is in, and they get only this slack.
+BUDGET_SLACK = 5.0
+# Probes beyond this queue; the deadline, not the pool, bounds the run, so a
+# queued probe past it reads `unavailable` rather than holding the launch.
+POOL_WORKERS = 16
+TIMED_OUT = -2  # a probe that ran out of time: its row prints `unavailable`
+NOT_RUN = -1  # a probe whose tool is not installed: its row is skipped
 UNAVAILABLE = "unavailable"
 SPARKLE = "org.sparkle-project.Sparkle/PersistentDownloads"
 QUIT = "quit the app, then "
@@ -86,6 +93,8 @@ TOOL_CACHES = {
     "go-build": "go clean -cache",
     "pip": "pip cache purge",
     "pnpm": "pnpm store prune",
+    # The purge-conversations skill owns this cache, under its age rule.
+    "claude-cli-nodejs": "/purge-conversations (in a Claude session)",
 }
 # (bucket, path under home, claimable word, command; "" = report-only, note)
 DEV_TOOLS = (
@@ -133,6 +142,7 @@ DOCKER_TYPES = {
 UNITS = {"B": 1, "kB": 1000, "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4}
 CHANNEL_RE = re.compile(r'^\s*channel\s*=\s*"([^"]+)"', re.MULTILINE)
 DEFAULT_RE = re.compile(r'^\s*default_toolchain\s*=\s*"([^"]+)"', re.MULTILINE)
+OVERRIDE_RE = re.compile(r'^"([^"]+)"\s*=\s*"([^"]+)"$')
 BREW_RE = re.compile(r"free approximately ([\d.]+\s*[kKMGT]?B)")
 SKIP_WALK = {".git", "target", "node_modules"}
 
@@ -153,12 +163,23 @@ Runner = Callable[[list[str], float], "tuple[int, str]"]
 
 
 def real_run(cmd: list[str], timeout: float) -> tuple[int, str]:
+    """``(rc, stdout)``. A probe that ran out of time is ``TIMED_OUT`` (its row
+    prints ``unavailable``); one that could not start, the tool not installed,
+    is ``NOT_RUN`` (its row is skipped, as for a Docker daemon that is down)."""
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return -1, ""
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT, ""
+    except OSError:
+        return NOT_RUN, ""
     return proc.returncode, proc.stdout
 
 
@@ -196,6 +217,8 @@ def docker_rows(out: str) -> list[Row]:
             item = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(item, dict):
+            continue
         known = DOCKER_TYPES.get(item.get("Type"))
         if not known:
             continue
@@ -214,6 +237,8 @@ def docker_rows(out: str) -> list[Row]:
 
 
 def brew_row(rc: int, out: str) -> Row | None:
+    if rc == TIMED_OUT:
+        return Row("Homebrew", None, 0, "dry run timed out", "brew cleanup -s")
     if rc != 0:
         return None
     m = BREW_RE.search(out)
@@ -297,7 +322,7 @@ def pinned_channels(repos: Path, max_depth: int = 4) -> dict[str, list[str]]:
         for name in ("rust-toolchain.toml", "rust-toolchain"):
             if name in files:
                 try:
-                    text = (Path(root) / name).read_text()
+                    text = (Path(root) / name).read_text(errors="replace")
                 except OSError:
                     continue
                 # The TOML form names a channel; the legacy file is the bare name.
@@ -359,7 +384,13 @@ def rustup_report(
 
 
 def matches(installed: str, channel: str) -> bool:
-    return installed == channel or installed.startswith(channel + "-")
+    """Is ``installed`` (a toolchain directory) the install of ``channel``?
+    Its name is the channel plus the host triple, so a dated toolchain
+    (``nightly-2025-02-16-…``) is never the install of a bare ``nightly``."""
+    if installed == channel:
+        return True
+    rest = installed[len(channel) + 1 :]
+    return installed.startswith(channel + "-") and not rest[:1].isdigit()
 
 
 # --- worktrees ---------------------------------------------------------------
@@ -379,30 +410,37 @@ def newest_mtime(path: Path) -> float:
 
 def suspect_worktrees(
     dirs: list[Path],
-    entries: list[str],
+    entries: list[str] | None,
     status: dict[int, str] | None,
     mtime: Callable[[Path], float],
     now: float,
+    resolved: tuple[str, ...] = (),
 ) -> list[tuple[Path, str, str]]:
-    """``(path, reason, command)`` per suspect worktree. ``status`` is None
-    when the board read failed, which skips only the finished-issue test."""
-    import upkeep  # lazy: its imports are many, and only this test needs it
-
+    """``(path, reason, command)`` per suspect worktree. ``entries`` is None
+    when `git worktree list` failed, which skips both orphan tests (an empty
+    list would call every directory an orphan and print `rm -rf` for a live
+    one); ``status`` is None when the board read failed, which skips only the
+    finished-issue test. Paths compare by realpath on both sides."""
     out = []
-    known = {str(Path(e)) for e in entries}
+    known = {} if entries is None else {os.path.realpath(e): e for e in entries}
     for d in dirs:
         if now - mtime(d) < STALE_DAYS * 86400:
             continue
-        if str(d) not in known:
+        if entries is not None and os.path.realpath(d) not in known:
             out.append(
                 (d, "directory orphan (no git worktree entry)", f"rm -rf {quote(d)}")
             )
             continue
         m = prune_worktrees.ISSUE_DIR_RE.fullmatch(d.name)
         state = status.get(int(m.group(1))) if (m and status is not None) else None
-        if state in upkeep.RESOLVED_TYPES:
+        if state in resolved:
             out.append(
-                (d, f"issue {state}", "python3 .claude/tools/upkeep.py prune --apply")
+                (
+                    d,
+                    f"issue {state}",
+                    "from the base checkout, python3 .claude/tools/upkeep.py"
+                    " prune --apply (prunes every finished worktree)",
+                )
             )
         elif (d / "target").is_dir():
             out.append(
@@ -412,27 +450,30 @@ def suspect_worktrees(
                     f"rm -rf {quote(d / 'target')}",
                 )
             )
-    for e in sorted(known):
+    for e in sorted(known.values()):
         if not Path(e).exists():
             out.append((Path(e), "entry orphan (directory gone)", "git worktree prune"))
     return out
 
 
-def board_status(numbers: list[int]) -> dict[int, str] | None:
+def board_status(numbers: list[int]) -> tuple[dict[int, str] | None, tuple[str, ...]]:
+    """``(status by number, the resolved status types)`` through upkeep's
+    board read. Any failure, an import one included, is ``(None, ())``: the
+    finished-issue test is skipped, never a traceback in the launch tab."""
     try:
-        import upkeep
+        import upkeep  # lazy: its imports are many, and only this test needs it
 
-        return upkeep.linear_lookup(numbers)
+        return upkeep.linear_lookup(numbers), tuple(upkeep.RESOLVED_TYPES)
     except Exception:  # noqa: BLE001 — any board failure degrades to "unknown"
-        return None
+        return None, ()
 
 
 # --- headline ----------------------------------------------------------------
 
 
-def headline(volume: str, snapshots: int) -> list[str]:
+def headline(volume: str, snapshots: int, statvfs=os.statvfs) -> list[str]:
     try:
-        st = os.statvfs(volume)
+        st = statvfs(volume)
     except OSError:
         return [f"Disk: free space {UNAVAILABLE}"]
     free = st.f_bavail * st.f_frsize
@@ -510,9 +551,8 @@ def render(
     if worktrees:
         out.append("Suspect worktrees:")
         for path, reason, cmd in worktrees:
-            out.append(
-                f"  {quote(path)} ({human(sizes.get(str(path)))}): {reason} — {cmd}"
-            )
+            size = human(sizes.get(str(path))) if path.exists() else "gone"
+            out.append(f"  {quote(path)} ({size}): {reason} — {cmd}")
     if not show_all:
         out.append("(top five by claimable size; --all for every bucket)")
     return "\n".join(out)
@@ -522,13 +562,35 @@ def render(
 
 
 def gather(
-    repo: Path, home: Path, repos: Path, run: Runner, timeout: float, show_all: bool
+    repo: Path,
+    home: Path,
+    repos: Path,
+    run: Runner,
+    timeout: float,
+    show_all: bool,
+    budget: float | None = None,
+    board: Callable[[list[int]], tuple] = board_status,
+    volume: str | None = None,
 ) -> str:
+    """Run every probe at once and render the digest. ``budget`` (default
+    ``timeout + BUDGET_SLACK``) bounds the WHOLE run: each wait takes only
+    what is left of it, a probe still running at the deadline reads as
+    timed out, and the pool is abandoned rather than joined, so neither a
+    queued probe, a directory walk nor a hung board read can hold the launch."""
     caches = home / "Library" / "Caches"
     support = home / APP_SUPPORT
     toolchains = home / ".rustup" / "toolchains"
     wt_root = repo / ".claude" / "worktrees"
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    deadline = time.monotonic() + (timeout + BUDGET_SLACK if budget is None else budget)
+
+    def get(future, default):
+        try:
+            return future.result(timeout=max(0.0, deadline - time.monotonic()))
+        except Exception:  # noqa: BLE001 — past the deadline, or a probe bug
+            return default
+
+    pool = ThreadPoolExecutor(max_workers=POOL_WORKERS)
+    try:
         # Commands with their own reports.
         f_docker = pool.submit(
             run, ["docker", "system", "df", "--format", "{{json .}}"], timeout
@@ -565,11 +627,11 @@ def gather(
                 if (m := prune_worktrees.ISSUE_DIR_RE.fullmatch(d.name))
             }
         )
-        f_status = pool.submit(board_status, numbers) if numbers else None
+        f_status = pool.submit(board, numbers) if numbers else None
         f_pins = pool.submit(pinned_channels, repos)
         f_mtime = {str(d): pool.submit(newest_mtime, d) for d in wt_dirs}
 
-        sizes: dict[str, int | None] = {k: f.result() for k, f in f_du.items()}
+        sizes: dict[str, int | None] = {k: get(f, None) for k, f in f_du.items()}
         rows: list[Row] = []
         for bucket, rel, word, cmd, note in DEV_TOOLS:
             p = str(home / rel)
@@ -614,17 +676,27 @@ def gather(
                 rows.append(
                     Row(f"{a} app data", sizes[str(support / a)], 0, "unverified", "")
                 )
-        _, out = f_caches.result()
+        rc, out = get(f_caches, (TIMED_OUT, ""))
+        if rc == TIMED_OUT:
+            rows.append(
+                Row(f"App caches ({quote(caches)})", None, 0, "probe timed out", "")
+            )
         rows += cache_rows(
             du_lines(out), caches, {k: v for k, v in sizes.items() if v is not None}
         )
-        rc, out = f_docker.result()
+        rc, out = get(f_docker, (TIMED_OUT, ""))
         if rc == 0:
             rows += docker_rows(out)
-        if (brew := brew_row(*f_brew.result())) is not None:
+        elif rc == TIMED_OUT:
+            # A daemon that is down answers at once; only a hang reads here.
+            rows.append(Row("Docker", None, 0, "docker system df timed out", ""))
+        if (brew := brew_row(*get(f_brew, (TIMED_OUT, "")))) is not None:
             rows.append(brew)
-        pins = f_pins.result()
-        default = read_default(home / ".rustup" / "settings.toml")
+        pins = get(f_pins, {})
+        settings = home / ".rustup" / "settings.toml"
+        for channel, where in read_overrides(settings).items():
+            pins.setdefault(channel, []).extend(where)
+        default = read_default(settings)
         rustup, rustup_lines = rustup_report(
             toolchains,
             {n: sizes.get(str(toolchains / n)) for n in names},
@@ -634,38 +706,49 @@ def gather(
         if rustup is not None:
             rows.append(rustup)
 
-        rc, porcelain = f_wt.result()
+        rc, porcelain = get(f_wt, (TIMED_OUT, ""))
+        root = os.path.realpath(wt_root)
         entries = (
             [
                 t["path"]
                 for t in prune_worktrees.parse_worktrees(porcelain)
-                if str(Path(t["path"]).parent) == str(wt_root)
+                if os.path.dirname(os.path.realpath(t["path"])) == root
             ]
             if rc == 0
-            else []
+            else None
         )
-        status = None
-        if f_status is not None:
-            try:
-                status = f_status.result(timeout=timeout)
-            except Exception:  # noqa: BLE001 — a slow board read is "unknown"
-                status = None
-        mtimes = {k: f.result() for k, f in f_mtime.items()}
+        status, resolved = (
+            get(f_status, (None, ())) if f_status is not None else (None, ())
+        )
+        # A walk still running at the deadline reads as "just touched", so it
+        # is never reported: silence is the safe side of a suspect list.
+        mtimes = {k: get(f, time.time()) for k, f in f_mtime.items()}
         suspects = suspect_worktrees(
-            wt_dirs, entries, status, lambda d: mtimes.get(str(d), 0.0), time.time()
+            wt_dirs,
+            entries,
+            status,
+            lambda d: mtimes.get(str(d), time.time()),
+            time.time(),
+            resolved,
         )
         if suspects:
-            for path, _, _ in suspects:
-                if str(path) not in sizes and path.exists():
-                    sizes[str(path)] = du(run, path, timeout)
+            f_more = {
+                str(p): pool.submit(du, run, p, timeout)
+                for p, _, _ in suspects
+                if str(p) not in sizes and p.exists()
+            }
+            sizes.update({k: get(f, None) for k, f in f_more.items()})
             total = sum(sizes.get(str(p)) or 0 for p, _, _ in suspects)
             rows.append(
                 Row("Worktrees", total, total, "the suspect ones", "per entry, below")
             )
-    snaps = snapshot_count(f_tm.result()[1]) if f_tm.result()[0] == 0 else 0
-    volume = (
-        "/System/Volumes/Data" if os.path.isdir("/System/Volumes/Data") else str(home)
-    )
+        rc, out = get(f_tm, (TIMED_OUT, ""))
+        snaps = snapshot_count(out) if rc == 0 else 0
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if volume is None:
+        data = "/System/Volumes/Data"
+        volume = data if os.path.isdir(data) else str(home)
     return render(
         headline(volume, snaps), rows, rustup_lines, suspects, sizes, show_all
     )
@@ -673,10 +756,31 @@ def gather(
 
 def read_default(settings: Path) -> str | None:
     try:
-        m = DEFAULT_RE.search(settings.read_text())
+        m = DEFAULT_RE.search(settings.read_text(errors="replace"))
     except OSError:
         return None
     return m.group(1) if m else None
+
+
+def read_overrides(settings: Path) -> dict[str, list[str]]:
+    """``{toolchain: ["override <dir>", ...]}`` from the ``[overrides]`` table
+    of rustup's `settings.toml` (``rustup override set``), so a toolchain used
+    only through a directory override is never a removal candidate."""
+    try:
+        text = settings.read_text(errors="replace")
+    except OSError:
+        return {}
+    out: dict[str, list[str]] = {}
+    section = None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+            continue
+        m = OVERRIDE_RE.match(line)
+        if section == "[overrides]" and m:
+            out.setdefault(m.group(2), []).append(f"override {quote(Path(m.group(1)))}")
+    return out
 
 
 def run_cli(argv: list[str]) -> int:
@@ -690,16 +794,36 @@ def run_cli(argv: list[str]) -> int:
     ap.add_argument(
         "--timeout", type=float, default=10.0, help="seconds per probe (default 10)"
     )
+    ap.add_argument(
+        "--budget",
+        type=float,
+        help=f"seconds for the whole run (default: --timeout + {BUDGET_SLACK:g})",
+    )
     ap.add_argument("--all", action="store_true", help="every bucket over the floor")
     args = ap.parse_args(argv)
     repo = Path(args.repo).resolve()
     repos = Path(args.repos_dir).resolve() if args.repos_dir else repo.parent
-    print(gather(repo, Path.home(), repos, real_run, args.timeout, args.all))
+    print(
+        gather(
+            repo,
+            Path.home(),
+            repos,
+            real_run,
+            args.timeout,
+            args.all,
+            budget=args.budget,
+        )
+    )
     return 0
 
 
 def main() -> int:
-    return run_cli(sys.argv[1:])
+    rc = run_cli(sys.argv[1:])
+    # An abandoned probe thread (a walk or board read past the deadline) would
+    # otherwise be joined at interpreter exit and hold the launch after all.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)
 
 
 if __name__ == "__main__":
