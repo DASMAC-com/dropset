@@ -23,6 +23,15 @@ class SharedRootRefusalTests(unittest.TestCase):
                 reason = shared_root_refusal(out)
                 self.assertIsNotNone(reason)
                 self.assertIn("session-private", reason)
+                self.assertIn(".claude/scratch/", reason)
+
+    def test_the_task_scratch_is_allowed_and_git_ignored(self):
+        """The directory the refusal points at must itself pass the guard,
+        and must never be committed."""
+        self.assertIsNone(shared_root_refusal(".claude/scratch/review-diff.txt"))
+        root = Path(__file__).resolve().parents[3]
+        ignored = (root / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(".claude/scratch/", ignored)
 
     def test_a_session_keyed_subdirectory_is_allowed(self):
         for out in ("/tmp/eng-123/review-diff.txt", "/private/tmp/s/x/brief.md"):

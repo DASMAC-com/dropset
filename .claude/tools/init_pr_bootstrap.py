@@ -47,7 +47,10 @@ state move (``linear_state``) and the spec spill (``spec``). Each reports
 Usage::
 
     python3 .claude/tools/init_pr_bootstrap.py --tag 1386 \
-      --spec-out <scratchpad>/spec.md
+      --spec-out .claude/scratch/spec.md
+
+``.claude/scratch/`` is the worktree's git-ignored task scratch: unlike
+``/private/tmp`` or the harness scratchpad it survives an overnight resume.
 
 Prints JSON::
 
@@ -61,7 +64,7 @@ Prints JSON::
       "notes": ["…"],            // e.g. a missing `notifications` scope
       "facts": {"program_so": "absent", "signing": "external-signer",
                 "signing_deferred": false, …},
-      "spec_path": "<scratchpad>/spec.md"
+      "spec_path": ".claude/scratch/spec.md"
     }
 
 ``status`` is ``ok`` / ``skipped`` (already done, or not needed) / ``failed``

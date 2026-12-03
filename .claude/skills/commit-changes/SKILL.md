@@ -177,8 +177,11 @@ changes here belong to this session.
      trailer got written, not that the scan is
      wrong.
 
-   Write the message to a scratchpad file — the
-   tool below shapes it.
+   Write the message to a file under
+   `.claude/scratch/` (git-ignored, per-worktree,
+   durable across a resume; never `/private/tmp`
+   or the harness scratchpad) — the tool below
+   shapes it.
 
 1. **Commit and push in one call** — stage the
    paths, shape the message, commit, push, cancel
