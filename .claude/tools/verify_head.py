@@ -10,6 +10,7 @@ the whole fall-through inside one Bash call::
     python3 .claude/tools/verify_head.py
     python3 .claude/tools/verify_head.py --pr 656 --timeout 2400
     python3 .claude/tools/verify_head.py --full
+    python3 .claude/tools/verify_head.py --print-doctest-retry <log>
 
 1. **Record HEAD's SHA** and start the local run: ``make lint-abridged``,
    then ``make test-abridged`` — sequential, since both want the cargo pool
