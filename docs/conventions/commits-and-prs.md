@@ -171,7 +171,7 @@ resolves its own conflicts and the operator is never asked to rebase
   mode's permission classifier can refuse the enqueue call even in
   band. The session then asks once through `AskUserQuestion`, so the
   operator's yes is in the transcript, and retries the same call once;
-  a second denial is a decline. It never routes around the refusal
+  a skip or a second denial is a decline. It never routes around the refusal
   and never edits a permission settings file. Switching the session to
   accept-edits mode, the operator's call, cleared it once. An allow-rule for
   the call is the operator's own setting, and whether the classifier
