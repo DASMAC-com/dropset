@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { CLUSTER_PROBE_RETRY_MS } from "../data/timings";
 import { CLUSTER, FALLBACK_RPC_URL } from "../env";
 import { ClusterMismatchError, clusterGate } from "../rpc";
+import { isMobile } from "../ua";
 
 // MetaMask Connect (the relay-based SDK, distinct from the MetaMask browser
 // extension) only becomes discoverable once a dapp initializes it: calling
@@ -77,7 +78,7 @@ export function registerMetaMaskConnect(): Promise<void> {
     if (!(await verifyEndpoint()))
       throw new ClusterMismatchError(FALLBACK_RPC_URL, CLUSTER);
     const { createSolanaClient } = await import("@metamask/connect-solana");
-    await createSolanaClient({
+    const client = await createSolanaClient({
       dapp: {
         name: "Dropset",
         url: window.location.origin,
@@ -96,6 +97,13 @@ export function registerMetaMaskConnect(): Promise<void> {
       // dapp-side connection regressions; cost to us is zero.
       analytics: { enabled: true },
     });
+    // On a desktop with no extension, the SDK's default routes a connect to a
+    // `metamask://` deep link, which a desktop browser cannot open, rather
+    // than to its scannable QR install modal. `createSolanaClient` forwards no
+    // `ui` options, so set it on the shared core it returns. Desktop only: on
+    // a phone the modal is itself just a QR, useless on the device showing it.
+    if (!isMobile())
+      client.core.mergeOptions({ ui: { showInstallModal: true } });
     registrationReady = true;
     notifyRegistrationListeners();
   })().catch((error) => {
