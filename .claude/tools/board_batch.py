@@ -443,7 +443,7 @@ def _page_through(
             if not info and len(page) >= page_size:
                 raise BoardBatchError(
                     f"read returned a full page of {page_size} with no pageInfo "
-                    "— refusing to report a possibly-truncated board as complete"
+                    "— refusing to report a possibly-truncated read as complete"
                 )
             return nodes
         after = info.get("endCursor")
@@ -454,7 +454,7 @@ def _page_through(
             )
     raise BoardBatchError(
         f"read did not terminate within {MAX_PAGES} pages of {page_size} — "
-        "refusing to keep paging; narrow the filter"
+        "refusing to keep paging"
     )
 
 
