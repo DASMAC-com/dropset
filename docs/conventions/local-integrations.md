@@ -587,8 +587,17 @@ recurring, expensive mistake. A `PreToolUse` guard
 when the active checkout is a worktree and a **file-mutating** tool
 (`Edit` / `Write` / `MultiEdit` / `NotebookEdit`) targets a base-repo
 absolute path, it **blocks** and names the worktree-local path to use
-instead. A `Read` of a base path is merely wasteful, not corrupting, so
-it is left alone.
+instead.
+
+A `Read` of a base path is wasteful, not corrupting, so it gets an
+**advisory** tier, never a block: when the worktree holds the same file,
+the guard lets the read run and hands the model a one-line "read the
+worktree copy" note (`additionalContext`). A deliberate read of the base
+copy is sometimes the point. The slip costs both copies: a session that
+read a tool file at the base path, then had its Edit refused there,
+re-read the same regions at the worktree path, and the first copy could
+have diverged from the file it edited. A sibling worktree, a base-only
+file and the base settings files get no note.
 
 Two carve-outs pass through: the base `.claude/settings.json` /
 `settings.local.json` files (which `allowlist.py add` writes on
@@ -624,7 +633,7 @@ self-test —
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read",
         "hooks": [
           {
             "type": "command",
@@ -640,6 +649,9 @@ self-test —
 ```
 
 <!-- markdownlint-enable MD013 -->
+
+The `Read` in the matcher turns on the advisory tier; a wiring without
+it keeps the block and simply never advises.
 
 ## The AI-attribution guard hook
 

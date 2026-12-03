@@ -1,6 +1,6 @@
 ---
 name: purge-conversations
-description: Reclaim disk from Claude Code's local state — old session transcripts (`~/.claude/projects`), the file-history store (`~/.claude/file-history`), and the CLI cache (`~/Library/Caches/claude-cli-nodejs`) — under an age rule with open-PR protection. The deterministic filesystem logic lives in the committed `.claude/tools/prune_conversations.py` (dry-run by default, hard-delete only on `--apply`); this skill drives the GitHub PR lookups over the MCP, hands the tool the worktree branches with an open PR, shows the grouped dry-run manifest, gets one approval via AskUserQuestion, then applies and reports bytes freed. Offered in the analyst's one prune ask; nothing is deleted without an explicit yes.
+description: Reclaim disk from Claude Code's local state — old session transcripts (`~/.claude/projects`), the file-history store (`~/.claude/file-history`), and the CLI cache (`~/Library/Caches/claude-cli-nodejs`) — under an age rule with open-PR protection. The deterministic filesystem logic lives in the committed `.claude/tools/prune_conversations.py` (dry-run by default, hard-delete only on `--apply`); this skill drives the GitHub PR lookups over the MCP, hands the tool the worktree branches with an open PR, shows the grouped dry-run manifest, gets one approval via AskUserQuestion, then applies and reports bytes freed. For a standalone run: the analyst's one destructive ask runs these commands inline; nothing is deleted without an explicit yes.
 disable-model-invocation: false
 user-invocable: true
 ---

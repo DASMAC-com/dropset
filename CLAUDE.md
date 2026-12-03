@@ -423,7 +423,8 @@ revision-scoped search is `show_at_ref.py`), destructive-command
 (best-effort advisory, not a policy boundary) and AI-attribution
 (inspects only message/body *values*) guards above; the **worktree
 edit-path guard** (blocks a file-mutating tool targeting a base-repo
-absolute path from a worktree session); and the **private-key guard**
+absolute path from a worktree session, and advises on a `Read` there);
+and the **private-key guard**
 with its `permissions.deny` rules (no agent session or sub-agent
 touches the mainnet keys or runs a mainnet operation; no escape
 marker). Also the iTerm2 tab-color integration and the shell setup,

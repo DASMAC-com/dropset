@@ -8,7 +8,7 @@ user-invocable: true
 # `analyze`
 
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
-`SendMessage`.
+`SendMessage`, `mcp__github__list_pull_requests`.
 
 The **analyst** runs the mechanical morning. The pre-launch (a
 fresh-day `plan` in the typed tab) ran the AWS gate and the upkeep
@@ -240,9 +240,20 @@ The morning's one destructive question, asked once, here (ruling
 16). Worktrees and branches are no longer in it: step 1 pruned them.
 Gather, each with one call:
 
-- **The transcript purge** — `purge-conversations` steps 1–3 (the
-  open-PR join, then its dry-run manifest), reading every named tag
-  as that skill says.
+- **The transcript purge**, run from these commands, never by
+  invoking `purge-conversations`: that skill's ~14k bytes would stay
+  resident for the rest of the session, and it is reserved for a
+  standalone run. `git worktree list --porcelain` (the
+  `refs/heads/main` worktree is the `--dropset-repo`); per other
+  branch, `mcp__github__list_pull_requests` with
+  `head: "DASMAC-com:<branch>"`, `state: "open"` (an open PR, draft
+  included, protects the branch; a failed lookup is said aloud, never
+  a reason to drop `--protected-branch`); then the dry run,
+  `prune_conversations.py --dropset-repo <path>`, one
+  `--protected-branch` per open-PR branch and one `--completed-slug`
+  per branch whose PR is merged or closed. Read the kept breakout by
+  reason, and check every named `- eng-#### (MB)` tag against the
+  work you know is live: an unfinished one is a no.
 
 - **The upkeep report's other destructive items**, from the
   section in context: allowlist cruft and permission-refresh
@@ -260,8 +271,9 @@ already filed), then "delete only the drops" and "keep all today";
 a per-memory pick is the free-text answer, naming the files to
 spare. Apply only what is ticked:
 
-- **Purge**: `purge-conversations` step 4's apply, this yes its
-  approval, then its step 5 report.
+- **Purge**: the same dry-run command with `--apply` added, this yes
+  its approval, then print its final line (dirs deleted, bytes
+  freed).
 - **Allowlist cruft**: remove the approved entries from
   `<base>/.claude/settings.local.json` with the Edit tool, then an
   exit-code-only parse check.
