@@ -511,12 +511,17 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     (``EXIT_HELD``), naming the exact command, form included, the caller runs
     by hand into the conflict-resolution flow. A rebase that stops on a
     conflict is left in progress for the caller to resolve (``EXIT_STOPPED``),
-    never aborted here; one git refused to start (a dirty tree, a rebase
-    already under way) leaves none, so it is a git failure, exit 1.
+    never aborted here; one git refused to start (a dirty tree) leaves none,
+    so it is a git failure, exit 1, as is a rebase already stopped here,
+    checked before anything else runs.
     """
     target = f"origin/{base}"
     if not result["base_commits"]:
         return 0, {"ran": False, "outcome": "up-to-date"}
+    # Before the probe and the prediction: with a rebase already stopped here,
+    # any `next` command would be refused, so the only answer is to finish it.
+    if rebase_in_progress():
+        return 1, {"ran": False, "outcome": "in-progress"}
     code, line = signing_probe()
     if code == 2:
         return 1, {"ran": False, "outcome": "probe-failed", "probe": line}
@@ -527,12 +532,11 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
         conflicts = predicted_conflicts(target, branch)
         if conflicts:
             block.update(
-                outcome="held", conflicts=conflicts, next=" ".join(cmd) + ", then resolve"
+                outcome="held",
+                conflicts=conflicts,
+                next=" ".join(cmd) + ", then resolve",
             )
             return EXIT_HELD, block
-    if rebase_in_progress():
-        block.update(outcome="refused", detail="a rebase is already in progress")
-        return 1, block
     proc = subprocess.run(
         [*cmd[:2], "-q", *cmd[2:]],
         capture_output=True,
@@ -573,6 +577,8 @@ def rebase_summary(block: dict, base: str) -> str:
         return f"rebase: HELD, predicted conflict in {files}; run {block['next']}"
     if outcome == "probe-failed":
         return "rebase: not run, " + block["probe"]
+    if outcome == "in-progress":
+        return "rebase: not run, a rebase is already stopped here; finish or abort it"
     if outcome == "refused":
         return f"rebase: REFUSED by git, nothing in progress: {block['detail']}"
     form = "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"

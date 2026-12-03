@@ -587,6 +587,36 @@ class FetchModeTests(unittest.TestCase):
         self.assertIn("REFUSED", err)
         self.assertFalse(ro.rebase_in_progress())
 
+    def _conflicting_commit(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("this branch's lock\n")
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+
+    def test_a_conflict_the_prediction_misses_stops_mid_rebase(self):
+        self._conflicting_commit()
+        with mock.patch.object(ro, "predicted_conflicts", return_value=[]):
+            code, block, err, _ = self._rebase()
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        self.assertEqual((code, block["outcome"]), (ro.EXIT_STOPPED, "stopped"))
+        self.assertIn("STOPPED", err)
+        self.assertTrue(ro.rebase_in_progress())
+
+    def test_a_rebase_already_stopped_here_is_refused_before_anything(self):
+        self._conflicting_commit()
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._git(self.clone, "rebase", "origin/main")
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        # The delta still reads 1 commit and a predicted conflict: no HELD.
+        with mock.patch.object(
+            ro, "capture_and_fetch", return_value=(self.fork_point, "origin/main")
+        ):
+            code, block, err, probe = self._rebase()
+        self.assertEqual((code, block["outcome"]), (1, "in-progress"))
+        self.assertIn("already stopped", err)
+        probe.assert_not_called()
+
     def test_rebase_refuses_a_branch_other_than_head(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             ro.run(["rebase_overlap.py", "--base", "main", "--rebase", "--branch", "x"])
