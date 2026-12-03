@@ -12,14 +12,11 @@ Deferred tools, one `ToolSearch` `select:` at entry: `SendMessage`,
 `mcp__linear__get_issue`, `mcp__github__update_pull_request`,
 `mcp__github__pull_request_read`.
 
-Review adversarially before the human does: lint, audit the diff,
-catalogue every issue, fix what is mechanical, mark ready only when
-clean, wait for green CI, print the summary. The issue goes **In
-Progress** on invocation (even from In Review) and **In Review** only
-at the merge-queue handoff. GitHub goes through the MCP bar the `gh`
-exceptions in `docs/conventions/github-mcp.md`. Each rule's provenance
-is in [`history.md`](history.md), indexed by step; never read it on
-invocation.
+Review adversarially before the human does; mark ready only when clean. The
+issue goes **In Progress** on invocation (even from In Review) and **In Review**
+only at the merge-queue handoff. GitHub goes through the MCP bar the `gh`
+exceptions in `docs/conventions/github-mcp.md`. Each rule's provenance is in
+[`history.md`](history.md), indexed by step; never read it on invocation.
 
 <!-- render:begin task-scratch -->
 
@@ -163,7 +160,9 @@ The one `AskUserQuestion` exists only to opt **down**; reached through
      `tsc-sdk`. Commit any rewrite `git status --short` shows.
    - **Spelling pre-flight first** when the diff *adds* comments, doc
      comments or markdown, any extension (`lint_paths.py --prose`); fix
-     the list in one pass (`CLAUDE.md` → "Docs and skills prose").
+     the list in one pass — the US form of a variant, a coined word
+     reworded to plain English, a real term placed per `CLAUDE.md` →
+     "Docs and skills prose".
    - **A formatter invalidates the lines you hold**; read its change
      from the captured diff.
    - **`Lint` also runs `make tools-tests` and `make decks-build`**: a

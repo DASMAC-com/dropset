@@ -35,7 +35,8 @@ Say which one you mean. "It's cheaper inline" is true of total spend
 and false of context pressure, and a decision resting on the
 unqualified claim is resting on nothing. (`review-pr` step 5 is the
 concrete case: its inline-lens fallback was removed, and the cost
-argument was *not* the reason — see that step for why.)
+argument was *not* the reason — see its ledger entry, "Why the inline
+path was removed".)
 
 ## Session length is itself a cost lever
 
