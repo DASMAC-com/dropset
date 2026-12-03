@@ -139,14 +139,15 @@ COMMAND_RE = re.compile(r"<command-name>/([\w:-]+)</command-name>|^/([\w:-]+)\b"
 # The launch verbs, by the first command their bootstrap types. Only these
 # name a verb: a local command (`/model`, `/clear`) or a prompt opening with an
 # absolute path is not a launch. A task session's first command is the
-# bootstrap skill, not the verb's name.
+# bootstrap skill, not the verb's name. An audit runs as an `architect`
+# session, but one that opens on `audit-scope` keeps a label of its own, so
+# audits stay distinguishable inside the architect totals.
 VERB_OF_COMMAND = {
     "init-pr": "task",
     "chore": "chore",
     "plan": "plan",
     "architect": "architect",
-    "explore": "explore",
-    "audit-scope": "explore",
+    "audit-scope": "audit",
 }
 # Records the harness writes around a local command; never the bootstrap.
 LOCAL_COMMAND_MARKERS = ("<local-command-stdout>", "<local-command-caveat>")

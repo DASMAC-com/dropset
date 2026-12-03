@@ -591,8 +591,13 @@ class CreateIssue(_Stubbed):
         self.assertIn("WOULD FILE [Chore/Anthropic] Claude: Do x |", line)
 
     def test_token_input_is_case_insensitive_and_written_canonically(self):
-        line = self._dry(verb="EXPLORE", substrate="Bedrock")
-        self.assertIn("WOULD FILE [Explore/Bedrock] Claude: Do x |", line)
+        line = self._dry(verb="ARCHITECT", substrate="Bedrock")
+        self.assertIn("WOULD FILE [Architect/Bedrock] Claude: Do x |", line)
+
+    def test_the_retired_explore_verb_is_refused(self):
+        with self.assertRaises(li.LinearIssueError) as caught:
+            self._dry(verb="explore", substrate="bedrock")
+        self.assertIn("unknown --verb 'explore'", str(caught.exception))
 
     def test_task_on_anthropic_is_written_since_only_bedrock_is_elided(self):
         line = self._dry(verb="task", substrate="anthropic")

@@ -1379,18 +1379,18 @@ class RetokenTests(unittest.TestCase):
         return rs.retoken_title(title, rs.parse_change(change))
 
     def test_a_partial_change_keeps_every_part_it_does_not_name(self):
-        title = "[Explore/Anthropic] [Operator] Claude: Map the feeds"
+        title = "[Chore/Anthropic] [Operator] Claude: Map the feeds"
         self.assertEqual(
             self._title(title, verb="architect"),
             "[Architect/Anthropic] [Operator] Claude: Map the feeds",
         )
         self.assertEqual(
             self._title(title, substrate="bedrock"),
-            "[Explore/Bedrock] [Operator] Claude: Map the feeds",
+            "[Chore/Bedrock] [Operator] Claude: Map the feeds",
         )
         self.assertEqual(
             self._title(title, claude=False),
-            "[Explore/Anthropic] [Operator] Map the feeds",
+            "[Chore/Anthropic] [Operator] Map the feeds",
         )
         self.assertEqual(
             self._title("Map [it] Claude: now", operator=True),
@@ -1468,7 +1468,7 @@ class RetokenTests(unittest.TestCase):
 
     def test_the_proposal_is_one_checkbox_listing_each_member(self):
         members = {
-            "ENG-1": _inbox(1, title="[Explore/Bedrock] A"),
+            "ENG-1": _inbox(1, title="[Chore/Bedrock] A"),
             "ENG-2": _inbox(2, title="[Architect/Bedrock] B"),
         }
         proposal = {
@@ -1479,7 +1479,7 @@ class RetokenTests(unittest.TestCase):
         self.assertEqual(option["label"], "Retoken ENG-1 +1")
         self.assertEqual(
             option["description"],
-            "ENG-1 [Explore/Bedrock] → [Architect/Bedrock]; ENG-2 already there"
+            "ENG-1 [Chore/Bedrock] → [Architect/Bedrock]; ENG-2 already there"
             " — the verb merge",
         )
         with self.assertRaisesRegex(RatifyError, "retokens an issue twice: ENG-1"):

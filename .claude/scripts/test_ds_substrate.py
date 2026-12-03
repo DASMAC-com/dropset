@@ -302,12 +302,11 @@ class VerbLaunch(SubstrateHarness):
     )
 
     def test_every_launch_path_records_its_session_once(self):
-        # `_ds_session` (plan, architect, explore, chore) and `_ds_task_start`.
+        # `_ds_session` (plan, architect, chore) and `_ds_task_start`.
         for verb, word in (
             ("plan", "bedrock"),
             ("plan anthropic", "anthropic"),
             ("architect 12", "anthropic"),
-            ("explore 12", "bedrock"),
             ("chore 12", "bedrock"),
             ("task 7", "bedrock"),
             ("task anthropic 7", "anthropic"),
@@ -426,214 +425,22 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("MODEL=", out)
         self.assertIn("must be anthropic or bedrock", result.stderr)
 
-    _MARK = (
-        'print -r -- "MARK=$(<$_DS_SUBSTRATE_DIR/{0}) $(<$_DS_SUBSTRATE_DIR/{0}.tier)"'
-    )
-
-    def test_explore_is_bedrock_whatever_the_advisor_config(self):
-        # An audit's sub-agent fan-out is what moved it off the subscription, so the
-        # advisor substrate `plan` and `architect` read must not move it back.
+    def test_task_resume_of_an_advisor_tree_takes_the_generic_path(self):
+        # `fleet` types `task resume <n>`; an advisor tree on Bedrock resumes
+        # by tag, on the advisor model, with the sub-agent tiers pinned as on
+        # every Bedrock launch.
         result, out = self._launch(
-            "explore 12; " + self._MARK.format(12),
-            env={**self._TOKEN, "DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"},
+            'mkdir -p "$_DS_REPO/.claude/worktrees/13"; '
+            "_ds_substrate_write 13 bedrock advisor; "
+            "python3() { :; }; task resume 13",
+            env=self._TOKEN,
         )
         self.assertIn(
-            "MODEL=judge-model[1m] USE=1 SUB=work-model[1m] SONNET=help-model[1m]",
+            "MODEL=judge-model[1m] USE=1 SUB=work-model[1m] SONNET=help-model[1m]"
+            " ARGS=--resume 13 ",
             out,
             result.stderr,
         )
-        self.assertIn("-n 12 --permission-mode auto -w 12", out)
-        self.assertIn("MARK=bedrock advisor", out)
-        # Scoped to the launch: neither outlives it into the tab.
-        result, out = self._launch(
-            'explore 12; print -r -- "LEAK=${CLAUDE_CODE_SUBAGENT_MODEL-unset}'
-            '/${ANTHROPIC_DEFAULT_SONNET_MODEL-unset}"',
-            env=self._TOKEN,
-        )
-        self.assertIn("LEAK=unset/unset", out, result.stderr)
-        # The prefixed spelling names the same issue, worktree and session.
-        result, out = self._launch("explore eng-12", env=self._TOKEN)
-        self.assertIn("-n 12 --permission-mode auto -w 12", out, result.stderr)
-
-    def test_explore_anthropic_is_the_subscription_with_no_tier_exports(self):
-        result, out = self._launch(
-            "explore anthropic 12; " + self._MARK.format(12), env=self._TOKEN
-        )
-        self.assertIn(
-            "MODEL=judge-model[1m] USE=unset SUB=unset SONNET=unset",
-            out,
-            result.stderr,
-        )
-        self.assertIn("MARK=anthropic advisor", out)
-
-    def test_a_bedrock_explore_refuses_an_unset_sub_agent_tier(self):
-        # Unpinned, every sub-agent would silently inherit the advisor model.
-        for var in ("DS_MODEL_EXECUTOR", "DS_MODEL_HELPER"):
-            with self.subTest(var=var):
-                result, out = self._launch("explore 12", env={**self._TOKEN, var: ""})
-                self.assertIn("RC=1", out)
-                self.assertNotIn("MODEL=", out)
-                self.assertIn(f"{var} is unset", result.stderr)
-
-    def _explore_transcript(self, raw):
-        """Write a transcript for `explore <raw>`'s id, so the launch reopens."""
-        return (
-            f"sid=$(_ds_topic_sid explore {raw}); "
-            'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
-            ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
-        )
-
-    def test_an_explore_reopen_keeps_its_recorded_substrate(self):
-        # Unmarked: a session from before the Bedrock default, so the subscription.
-        result, out = self._launch(
-            self._explore_transcript(12) + "explore 12", env=self._TOKEN
-        )
-        self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
-        self.assertIn("ARGS=--resume", out)
-        # Marked bedrock: back on Bedrock, sub-agent pins included.
-        result, out = self._launch(
-            self._explore_transcript(13)
-            + "_ds_substrate_write 13 bedrock advisor; explore 13",
-            env=self._TOKEN,
-        )
-        self.assertIn("USE=1 SUB=work-model[1m]", out, result.stderr)
-
-    def test_an_explore_reopen_refuses_a_word_that_switches_provider(self):
-        result, out = self._launch(
-            self._explore_transcript(12)
-            + "_ds_substrate_write 12 bedrock advisor; explore anthropic 12",
-            env=self._TOKEN,
-        )
-        self.assertIn("RC=1", out)
-        self.assertNotIn("MODEL=", out)
-        self.assertIn("keeps its substrate", result.stderr)
-
-    def test_free_form_explore_is_refused_and_marks_nothing(self):
-        # A worktree is named for its issue, never a word: the retired
-        # `explore <name>` launches nothing and writes no marker.
-        result, out = self._launch(
-            "explore pricing-survey; " + self._MARK.format("exp-pricing-survey"),
-            env=self._TOKEN,
-        )
-        self.assertNotIn("MODEL=", out)
-        self.assertIn("takes a Linear issue number", result.stderr)
-        self.assertFalse(
-            (
-                self.repo / ".claude" / "session-substrate" / "exp-pricing-survey"
-            ).exists()
-        )
-
-    def test_explore_rejects_a_bare_substrate_word(self):
-        for verb, message in (
-            ("explore anthropic", "Usage: explore [anthropic|bedrock] <n>"),
-            ("explore bedrock", "Usage: explore [anthropic|bedrock] <n>"),
-            ("explore anthropic anthropic", "takes a Linear issue number"),
-        ):
-            with self.subTest(verb=verb):
-                result, out = self._launch(verb)
-                self.assertIn("RC=1", out)
-                self.assertIn(message, result.stderr)
-
-    _TREE = 'mkdir -p "$_DS_REPO/.claude/worktrees/{0}"; '
-
-    def test_a_fresh_explore_inherits_another_verbs_marker(self):
-        # `architect 12` on the subscription marked the shared tree: a fresh `explore
-        # 12` must launch there too, or its reopen would switch provider.
-        result, out = self._launch(
-            self._TREE.format(12)
-            + "_ds_substrate_write 12 anthropic advisor; explore 12; explore 12; "
-            + self._MARK.format(12),
-            env=self._TOKEN,
-        )
-        self.assertEqual(out.count("USE=unset SUB=unset"), 2, out + result.stderr)
-        self.assertIn("recorded on anthropic", result.stderr)
-        self.assertIn("MARK=anthropic advisor", out)
-        # A `task` session's bedrock marker: inherited, and left as it was.
-        result, out = self._launch(
-            self._TREE.format(13)
-            + "_ds_substrate_write 13 bedrock; explore 13; "
-            + 'print -r -- "TIER=$(<$_DS_SUBSTRATE_DIR/13.tier)"',
-            env=self._TOKEN,
-        )
-        self.assertIn("USE=1 SUB=work-model[1m]", out, result.stderr)
-        self.assertIn("TIER=\n", out + "\n")
-        # And a word that disagrees with it refuses before launching.
-        result, out = self._launch(
-            self._TREE.format(13)
-            + "_ds_substrate_write 13 bedrock; explore anthropic 13",
-            env=self._TOKEN,
-        )
-        self.assertIn("RC=1", out)
-        self.assertNotIn("MODEL=", out)
-        self.assertIn("a switch means a fresh worktree", result.stderr)
-
-    def test_a_tree_it_may_not_mark_launches_where_its_reopen_will_read(self):
-        # Some other launch made the tree and left no marker; explore may not
-        # mark it, and an absent marker reads anthropic, so it launches there.
-        result, out = self._launch(
-            self._TREE.format(12)
-            + 'explore 12; print -r -- "EXISTS=$([[ -f $_DS_SUBSTRATE_DIR/12 ]] && print y || print n)"',
-            env=self._TOKEN,
-        )
-        self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
-        self.assertIn("EXISTS=n", out)
-
-    def test_a_stale_marker_with_no_tree_or_session_is_rewritten(self):
-        # A pruned tree's leftover marker names no live session, so a fresh
-        # launch takes its own word and records it.
-        result, out = self._launch(
-            "_ds_substrate_write 14 bedrock advisor; "
-            "explore anthropic 14; " + self._MARK.format(14),
-            env=self._TOKEN,
-        )
-        self.assertIn("USE=unset SUB=unset", out, result.stderr)
-        self.assertIn("MARK=anthropic advisor", out)
-
-    def test_task_resume_hands_an_explore_session_back_to_its_own_verb(self):
-        # `fleet` types `task resume <n>`; an explore session comes back through
-        # its own verb, which resumes it by its computed id.
-        setup = (
-            self._TREE.format(13)
-            + self._explore_transcript(13)
-            + "_ds_substrate_write 13 bedrock advisor; "
-        )
-        result, out = self._launch(setup + "task resume 13", env=self._TOKEN)
-        self.assertIn(
-            "USE=1 SUB=work-model[1m] SONNET=help-model[1m] ARGS=--resume",
-            out,
-            result.stderr,
-        )
-        # An architect thread on the same number: which session the resume
-        # reaches is not knowable here, so the generic path stands.
-        architect = (
-            "thread_sid=$(_ds_topic_sid architect 13); "
-            ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$thread_sid.jsonl"; '
-        )
-        result, out = self._launch(
-            setup + architect + "python3() { :; }; task resume 13", env=self._TOKEN
-        )
-        # The generic path resumes by tag, not id — and pins the sub-agent
-        # tiers too, as every Bedrock launch does.
-        self.assertIn(
-            "USE=1 SUB=work-model[1m] SONNET=help-model[1m] ARGS=--resume 13 ",
-            out,
-            result.stderr,
-        )
-
-    def test_an_unmarked_tree_says_why_it_lands_on_the_subscription(self):
-        result, out = self._launch(self._TREE.format(12) + "explore 12")
-        self.assertIn("no marker", result.stderr)
-        self.assertNotIn("recorded on anthropic", result.stderr)
-
-    def test_a_reopen_whose_word_matches_its_record_proceeds(self):
-        result, out = self._launch(
-            self._explore_transcript(12)
-            + "_ds_substrate_write 12 anthropic advisor; explore anthropic 12",
-            env=self._TOKEN,
-        )
-        self.assertIn("RC=0", out, result.stderr)
-        self.assertIn("USE=unset", out)
-        self.assertIn("ARGS=--resume", out)
 
     def test_chore_launches_the_helper_tier_on_bedrock_with_no_worktree(self):
         result, out = self._launch("chore eng-7", env=self._TOKEN)
@@ -991,7 +798,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
     def test_resume_of_an_unmarked_tag_re_pins_the_advisor_tier(self):
-        # The issue-keyed explore case: no marker, so advisor on anthropic,
+        # An advisor tree that wrote no marker: advisor on anthropic,
         # rather than the saved default the old resume path fell back to.
         result, out = self._launch("task resume 9")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
@@ -1051,7 +858,7 @@ class ExitEstimate(SubstrateHarness):
         return [line for line in out.splitlines() if line.startswith("METRICS ")]
 
     def test_every_launch_path_prices_the_session_it_recorded(self):
-        for verb in ("plan", "architect 12", "explore 12", "chore 12", "task 7"):
+        for verb in ("plan", "architect 12", "chore 12", "task 7"):
             with self.subTest(verb=verb):
                 result, out = self._launch(
                     f"rm -rf $_DS_SUBSTRATE_DIR; {self._PY}{verb}; "
@@ -1628,7 +1435,6 @@ class VerbSurface(unittest.TestCase):
     def test_new_verbs_are_defined(self):
         for verb in (
             "task",
-            "explore",
             "chore",
             "plan",
             "architect",
@@ -1640,9 +1446,10 @@ class VerbSurface(unittest.TestCase):
                 self.assertTrue(self._defined(verb), f"{verb} is not defined")
 
     def test_retired_verbs_are_gone(self):
-        # `housekeeping` too: deleted, not aliased, once `plan` absorbed it.
+        # `housekeeping` too: deleted, not aliased, once `plan` absorbed it;
+        # and `explore`, retired into `architect` with no alias or stub.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        for verb in (*retired, "housekeeping"):
+        for verb in (*retired, "housekeeping", "explore"):
             with self.subTest(verb=verb):
                 self.assertFalse(
                     self._defined(verb), f"{verb} still defined; the cut is not clean"

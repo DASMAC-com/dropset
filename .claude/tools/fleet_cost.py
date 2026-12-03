@@ -61,17 +61,18 @@ bucketed by the machine's own day:
     so an older day can meter low where its bill does not. The settled
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
     adds a row under each day: its spend by session verb (``task``,
-    ``chore``, ``explore``, ``architect``, ``plan``, ``curate``, ``analyze``),
-    Bedrock and subscription together at Bedrock rates, read off each session's
-    bootstrap prompt — ``unattributed`` when its head names none.
+    ``chore``, ``architect``, ``plan``, ``curate``, ``analyze``; ``explore``
+    for a session of that retired verb), Bedrock and subscription together at
+    Bedrock rates, read off each session's bootstrap prompt —
+    ``unattributed`` when its head names none.
 
 **Substrate classes.** ``bedrock`` and ``subscription`` come from a marker: the
 session's own record (``sessions/<id>``, written when the launch creates
 it) first, then its worktree's tag marker. A worktree session with **no**
 marker (or an unrecognized one) is ``unattributed`` and is never priced into
 the Bedrock total — that is the share the bill comparison cannot account for,
-reported rather than guessed. ``explore`` landed here until it wrote a marker;
-an older explore worktree still does. A base-repo session with no record reads
+reported rather than guessed. The retired ``explore`` verb landed here until
+it wrote a marker; an older explore worktree still does. A base-repo session with no record reads
 as ``subscription`` — unless its bootstrap prompt names an issue whose tag marker
 carries the ``helper`` tier a ``chore`` launch writes, which then decides. A session launched before the
 record still classifies the old way.
@@ -283,9 +284,10 @@ def verb_of_prompt(text: str) -> str | None:
 
 
 # The bootstrap prompt each session verb types (`.claude/shell/init.zsh`):
-# `task` passes `/init-pr`, `explore` writes its prompt out, and every other
-# verb types its own slash command; the analyst's old `/launch` groups under
-# `analyze` (`RENAMED_VERBS`).
+# `task` passes `/init-pr` and every other verb types its own slash command;
+# the analyst's old `/launch` groups under `analyze` (`RENAMED_VERBS`). The
+# retired `explore` verb wrote its prompt out, still matched so its past
+# sessions keep their attribution.
 _SESSION_COMMANDS = (
     "init-pr|chore|architect|explore|plan|curate|analyze|launch|housekeeping"
 )

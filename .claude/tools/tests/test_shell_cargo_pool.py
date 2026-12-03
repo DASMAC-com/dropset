@@ -135,7 +135,7 @@ class LaunchKeysTest(unittest.TestCase):
         # Its worktree would exist only once the CLI made it, after the keying,
         # so the session would build on the base checkout's slots. Refused, it
         # never reaches `claude` and the tab keeps its own keys.
-        for command in ("_ds_task_start my-thing ''", "explore feeds"):
+        for command in ("_ds_task_start my-thing ''", "architect feeds"):
             with self.subTest(command=command):
                 out = self.launch(command)
                 self.assertNotIn("in", out)
