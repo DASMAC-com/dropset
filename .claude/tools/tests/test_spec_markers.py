@@ -447,6 +447,32 @@ class SnapshotTests(unittest.TestCase):
             os.path.exists(os.path.join(self.tmp.name, "2494-spec.md.snapshot"))
         )
 
+    def test_inside_a_worktree_the_default_store_is_its_scratch(self):
+        # A linked worktree's `.git` is a file; the snapshot goes to the
+        # git-ignored scratch, which a park keeps, not the session scratchpad.
+        with open(os.path.join(self.tmp.name, ".git"), "w", encoding="utf-8"):
+            pass
+        code, out, _ = self.invoke("snapshot", self.path)
+        self.assertEqual(code, 0)
+        scratch = os.path.join(self.tmp.name, ".claude", "scratch")
+        target = os.path.join(scratch, "2494-spec.md.snapshot")
+        self.assertEqual(out, f"spec-markers | snapshot {target}\n")
+        self.write("# Spec\n\nedited\n")
+        code, out, _ = self.invoke("diff", self.path)
+        self.assertEqual(code, 0)
+        self.assertIn("+edited", out)
+        self.assertTrue(os.path.exists(os.path.join(scratch, "2494-spec.md.rounds")))
+
+    def test_a_legacy_snapshot_beside_the_spec_is_still_read(self):
+        # An in-flight session snapshotted under the old default; its resume
+        # must keep that diff base rather than exit on a missing snapshot.
+        self.invoke("snapshot", self.path)
+        os.mkdir(os.path.join(self.tmp.name, ".git"))
+        self.write("# Spec\n\nedited\n")
+        code, out, _ = self.invoke("diff", self.path)
+        self.assertEqual(code, 0)
+        self.assertIn("+edited", out)
+
     def test_a_missing_default_snapshot_names_no_store(self):
         code, _, err = self.invoke("diff", self.path)
         self.assertEqual(code, 2)

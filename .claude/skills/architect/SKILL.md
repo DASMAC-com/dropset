@@ -128,17 +128,15 @@ direction, settled decisions, the vocabulary the operator uses. Arguing
 architecture without it re-derives settled ground.
 
 ```sh
-python3 .claude/tools/planning_doc.py --sections \
-  '^(Current direction|In-session notes|Notes for the next planning session)'
+python3 .claude/tools/planning_doc.py --section '^Current direction$'
+python3 .claude/tools/planning_doc.py --grep '<n>|<parent>' \
+  --within '^(In-session notes|Notes for the next planning session)'
 ```
 
-Never `get_document`, and never the whole body: the board-state
-sections the curator and the upkeep pass maintain —
-`Fleet state and chains`, `Collision clusters`, `Audit state`,
-`Session-metrics state` and the `Upkeep report` — are about two
-fifths of the document, and are deliberately skipped. Should
-a design question turn on one of them, read that one section
-with `--section`.
+The notes sections are read **only by that grep** on the governing
+issue and its parent: read whole they measured 69–89KB and were
+spilled, for three or four lines. Never `get_document` or the whole
+body; a board-state section a design turns on is one `--section`.
 
 The governing issue's **comments** are spilled, never listed. The
 MCP comment list is not used for a governing issue: its whole
@@ -372,11 +370,10 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    The diff never advances the snapshot; fold, then snapshot again.
    A whole read-back measured about 15k a round on a 1,000-line spec.
 
-   **Pass no `--store`** (a store passed to one of snapshot, diff,
-   the check and `reset-rounds` must go to all four). The snapshot
-   then sits beside the spec, untracked at the worktree root, which
-   survives an overnight park; two resumes lost a scratchpad
-   snapshot, one falling back to a 720-line whole read.
+   **Pass no `--store`**: the snapshot then lands in the worktree's
+   git-ignored `.claude/scratch/`, which survives a park, as must the
+   sub-agent brief and any helper script — never the scratchpad,
+   lost at a park by three sessions.
    **On a resume, the first read-back is the same `diff`**, never a
    whole read or a modified-time guess.
 

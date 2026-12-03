@@ -30,6 +30,7 @@ Usage::
     python3 .claude/tools/planning_doc.py --headings
     python3 .claude/tools/planning_doc.py --section 'Audit state'
     python3 .claude/tools/planning_doc.py --grep 'slot duration' --context 2
+    python3 .claude/tools/planning_doc.py --grep '2606|2600' --within '^Notes'
     python3 .claude/tools/planning_doc.py --out <scratchpad>/planning.md
 
 ``--out`` spills the whole content to a file and prints only a heading map, for
@@ -814,7 +815,15 @@ def run(argv: list[str]) -> int:
     parser.add_argument(
         "--context", type=int, default=0, help="context lines for --grep"
     )
+    parser.add_argument(
+        "--within",
+        default=None,
+        metavar="RE",
+        help="scope --grep to the sections whose heading matches RE",
+    )
     args = parser.parse_args(argv[1:])
+    if args.within is not None and args.grep is None:
+        parser.error("--within scopes --grep and takes no other mode")
 
     doc_id = args.id or linear_api.env_var(
         "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
@@ -857,6 +866,17 @@ def run(argv: list[str]) -> int:
         block, count = read_result.sections(lines, args.sections)
         out = block
         summary = f"{title} | {count} section(s), {len(block)} line(s)"
+    elif args.within is not None:
+        # The architect's bootstrap needs only the lines naming its own issue
+        # out of the two notes sections, which grow without bound: a whole
+        # `--sections` read of them measured 69-89KB and was spilled each time.
+        # Line numbers are relative to the concatenated block.
+        block, count = read_result.sections(lines, args.within)
+        out = read_result.grep(block, args.grep, args.context)
+        summary = (
+            f"{title} | {len(out)} matching line(s) of {len(block)} "
+            f"in {count} section(s); line numbers are block-relative"
+        )
     else:
         out = read_result.grep(lines, args.grep, args.context)
         summary = f"{title} | {len(out)} matching line(s) of {len(lines)}"

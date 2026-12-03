@@ -31,7 +31,7 @@ issue):
 
 ```sh
 python3 .claude/tools/close_session.py --state Done --issue ENG-### \
-  --leftovers-file <scratchpad>/leftovers.json
+  --leftovers-file .claude/scratch/leftovers.json
 ```
 
 The session id defaults to `CLAUDE_SESSION_ID`, with no `printenv`
