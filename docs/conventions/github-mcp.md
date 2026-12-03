@@ -298,6 +298,15 @@ which drifted behind it twice:
   pipe, so this stays inside the shell rules and reduces to a
   `Bash(gh api:*)` allow-rule.
 
+- **The Git sync deploy wait** (`deploy_wait.py`) — a
+  `gh workflow run` dispatch, then the polled `gh run list` /
+  `gh run view` reads and one `gh api --jq .sha` branch-tip lookup,
+  all inside the tool's own process beside its AWS sync-status polls.
+  It stays on `gh` for the same reason as the CI wait: a poll loop
+  through the MCP replays a full run object per poll, and the tool
+  prints only one line per phase
+  (`docs/conventions/aws-infra.md` → "Waiting on a Git sync deploy").
+
 **Field-selecting is necessary but not sufficient: a
 collection-valued field reintroduces the payload.** The rules above
 read as "name your fields and the cost goes away", and that is false for

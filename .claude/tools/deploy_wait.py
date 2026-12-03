@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Trigger a Git sync deploy and wait for it to land, one line per phase.
+
+A deploy check through CloudFormation Git sync was a three-call loop run by
+hand: dispatch the workflow that moves the watched branch, watch its run, then
+poll the stack's resource sync status until it settles. One session ran it
+five times (31 sync polls, 9 run watches). This is that loop as one call.
+
+Subcommands:
+
+* ``run --workflow FILE --field k=v ... --stack NAME`` — dispatch the workflow
+  on ``--ref`` (default ``main``), find the run the dispatch started, wait for
+  it to complete, resolve the watched branch's tip (``--branch``, else the
+  ``branch`` field; ``--expect-sha`` skips the lookup), then poll the stack's
+  sync until its latest sync targets that commit and is terminal.
+* ``sync --stack NAME --expect-sha SHA`` — the last phase alone, for a branch
+  moved some other way.
+
+Output is one line per phase (``TRIGGERED``, ``RUN``, ``TARGET``, ``SYNC``);
+polls print nothing. Exit 0 when the sync succeeded, 1 when the run or the
+sync failed, 2 on a timeout, 3 when a command the tool drives failed.
+
+The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and
+``--region``. A session cannot log itself in, so an expired SSO session fails
+the first sync read with exit 3 rather than polling a credential error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+REPO = "DASMAC-com/dropset"
+
+EXIT_OK, EXIT_FAILED, EXIT_TIMEOUT, EXIT_ERROR = 0, 1, 2, 3
+
+#: A run created this long before the dispatch call returned still counts as
+#: the dispatch's, covering clock skew between this machine and GitHub.
+DISPATCH_SKEW_S = 30
+
+#: `ResourceSyncAttempt.Status` values a sync stops at.
+SYNC_TERMINAL = ("SUCCEEDED", "FAILED")
+
+Runner = Callable[[list[str]], "tuple[int, str, str]"]
+
+
+class WaitError(Exception):
+    """A command the tool drives failed; ``code`` is the exit to return."""
+
+    def __init__(self, message: str, code: int = EXIT_ERROR) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _run_command(argv: list[str]) -> tuple[int, str, str]:
+    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _last_line(text: str) -> str:
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    return lines[-1] if lines else "(no output)"
+
+
+def _parse_time(stamp: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def _elapsed(seconds: float) -> str:
+    minutes, secs = divmod(int(seconds), 60)
+    return f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
+
+
+@dataclass
+class Waiter:
+    """The three phases, with the shell, the clock and the sleep injectable."""
+
+    runner: Runner = _run_command
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    now: Callable[[], datetime.datetime] = field(
+        default=lambda: datetime.datetime.now(datetime.timezone.utc)
+    )
+    emit: Callable[[str], None] = print
+    interval: float = 15.0
+    timeout: float = 1800.0
+
+    def _call(self, argv: list[str], what: str) -> str:
+        code, out, err = self.runner(argv)
+        if code != 0:
+            raise WaitError(f"{what} failed (exit {code}): {_last_line(err or out)}")
+        return out
+
+    def _deadline_passed(self, started: float) -> bool:
+        return self.clock() - started >= self.timeout
+
+    # --- phase 1: dispatch -------------------------------------------------
+
+    def dispatch(self, workflow: str, ref: str, fields: list[str]) -> int:
+        """Dispatch ``workflow`` and return the id of the run it started."""
+        dispatched_at = self.now()
+        argv = ["gh", "workflow", "run", workflow, "--repo", REPO, "--ref", ref]
+        # `--raw-field`, not `--field`: the typed form reads an `@path` value
+        # from disk, which no workflow input here means.
+        for pair in fields:
+            argv += ["--raw-field", pair]
+        self._call(argv, "gh workflow run")
+        shown = ", ".join(fields) or "no inputs"
+        self.emit(f"TRIGGERED {workflow} on {ref} ({shown})")
+        floor = dispatched_at - datetime.timedelta(seconds=DISPATCH_SKEW_S)
+        started = self.clock()
+        while True:
+            out = self._call(
+                [
+                    "gh", "run", "list", "--repo", REPO, "--workflow", workflow,
+                    "--event", "workflow_dispatch", "--limit", "10",
+                    "--json", "databaseId,createdAt",
+                ],
+                "gh run list",
+            )  # fmt: skip
+            fresh = [
+                run
+                for run in json.loads(out or "[]")
+                if _parse_time(run["createdAt"]) >= floor
+            ]
+            if fresh:
+                newest = max(fresh, key=lambda run: _parse_time(run["createdAt"]))
+                return int(newest["databaseId"])
+            if self._deadline_passed(started):
+                raise WaitError(
+                    f"RUN none: no {workflow} run appeared after the dispatch",
+                    EXIT_TIMEOUT,
+                )
+            self.sleep(self.interval)
+
+    # --- phase 2: the run --------------------------------------------------
+
+    def wait_run(self, run_id: int) -> None:
+        """Wait for the run to complete; raise unless it concluded success."""
+        started = self.clock()
+        while True:
+            out = self._call(
+                [
+                    "gh", "run", "view", str(run_id), "--repo", REPO,
+                    "--json", "status,conclusion,url",
+                ],
+                "gh run view",
+            )  # fmt: skip
+            run = json.loads(out)
+            if run.get("status") == "completed":
+                conclusion = run.get("conclusion") or "unknown"
+                took = _elapsed(self.clock() - started)
+                line = f"RUN {run_id} {conclusion} ({took}) {run.get('url', '')}"
+                if conclusion != "success":
+                    raise WaitError(line.rstrip(), EXIT_FAILED)
+                self.emit(line.rstrip())
+                return
+            if self._deadline_passed(started):
+                raise WaitError(
+                    f"RUN {run_id} still {run.get('status')} at the timeout",
+                    EXIT_TIMEOUT,
+                )
+            self.sleep(self.interval)
+
+    def branch_tip(self, branch: str) -> str:
+        out = self._call(
+            ["gh", "api", f"repos/{REPO}/commits/{branch}", "--jq", ".sha"],
+            "gh api commits",
+        )
+        sha = out.strip()
+        if not sha:
+            raise WaitError(f"gh api commits returned no sha for {branch}")
+        self.emit(f"TARGET {branch} at {sha[:12]}")
+        return sha
+
+    # --- phase 3: the sync -------------------------------------------------
+
+    def wait_sync(
+        self, stack: str, sha: str, profile: str | None, region: str | None
+    ) -> None:
+        """Poll the stack's sync until its latest sync targets ``sha`` and is
+        terminal; raise unless it succeeded.
+
+        A latest sync at another commit is the previous deploy, so it is
+        polled past rather than read as this one's result, whatever its status.
+        """
+        argv = [
+            "aws", "codeconnections", "get-resource-sync-status",
+            "--resource-name", stack, "--sync-type", "CFN_STACK_SYNC",
+            "--output", "json",
+        ]  # fmt: skip
+        if profile:
+            argv += ["--profile", profile]
+        if region:
+            argv += ["--region", region]
+        started = self.clock()
+        seen = "no sync yet"
+        while True:
+            code, out, err = self.runner(argv)
+            if code != 0 and "Throttling" not in err:
+                raise WaitError(
+                    f"get-resource-sync-status failed (exit {code}): "
+                    f"{_last_line(err or out)}"
+                )
+            # An empty reply with exit 0 is what the CLI prints for a resource
+            # with no sync on record (measured against the live probe), so it
+            # reads as "no sync yet"; anything else unparsable is an error.
+            try:
+                reply = json.loads(out) if code == 0 and out.strip() else {}
+            except json.JSONDecodeError:
+                raise WaitError(
+                    f"get-resource-sync-status printed non-JSON: {_last_line(out)}"
+                ) from None
+            latest = reply.get("LatestSync") or {}
+            target = (latest.get("TargetRevision") or {}).get("Sha") or ""
+            status = latest.get("Status") or "UNKNOWN"
+            if target:
+                seen = f"{status} at {target[:12]}"
+            if target and target.startswith(sha) and status in SYNC_TERMINAL:
+                took = _elapsed(self.clock() - started)
+                line = f"SYNC {stack} {status} at {target[:12]} ({took})"
+                if status != "SUCCEEDED":
+                    events = latest.get("Events") or []
+                    detail = events[-1].get("Event", "") if events else ""
+                    raise WaitError(f"{line}: {detail}".rstrip(": "), EXIT_FAILED)
+                self.emit(line)
+                return
+            if self._deadline_passed(started):
+                raise WaitError(
+                    f"SYNC {stack} timeout: no terminal sync at {sha[:12]} "
+                    f"(latest {seen}; did the move change a watched file?)",
+                    EXIT_TIMEOUT,
+                )
+            self.sleep(self.interval)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--stack", required=True, help="the Git-synced stack")
+        p.add_argument("--profile", default=os.environ.get("DS_AWS_PROFILE"))
+        p.add_argument("--region")
+        p.add_argument("--interval", type=float, default=15.0)
+        p.add_argument("--timeout", type=float, default=1800.0, help="per phase")
+
+    run = sub.add_parser("run", help="dispatch, wait for the run, wait for sync")
+    run.add_argument("--workflow", required=True)
+    run.add_argument("--ref", default="main")
+    run.add_argument("--field", action="append", default=[], metavar="K=V")
+    run.add_argument("--branch", help="watched branch (default: branch field)")
+    run.add_argument("--expect-sha", help="skip the branch-tip lookup")
+    common(run)
+
+    sync = sub.add_parser("sync", help="wait for the sync alone")
+    sync.add_argument("--expect-sha", required=True)
+    common(sync)
+    return parser
+
+
+def main(argv: list[str] | None = None, waiter: Waiter | None = None) -> int:
+    args = _parser().parse_args(argv)
+    waiter = waiter or Waiter()
+    waiter.interval, waiter.timeout = args.interval, args.timeout
+    try:
+        if args.command == "run":
+            for pair in args.field:
+                if "=" not in pair:
+                    raise WaitError(f"--field needs k=v, got {pair!r}")
+            fields = dict(pair.split("=", 1) for pair in args.field)
+            branch = args.branch or fields.get("branch")
+            if not (args.expect_sha or branch):
+                raise WaitError("name the watched branch: --branch or a branch field")
+            run_id = waiter.dispatch(args.workflow, args.ref, args.field)
+            waiter.wait_run(run_id)
+            sha = args.expect_sha or waiter.branch_tip(branch)
+        else:
+            sha = args.expect_sha
+        waiter.wait_sync(args.stack, sha, args.profile, args.region)
+    except WaitError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.code
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())
