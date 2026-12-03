@@ -2103,7 +2103,19 @@ that previews and places them is `board_batch.py inherit`, above.
 
 - **The parent blocks its children.** One edge from the governing
   issue onto each child, so a child is dispatchable only on the
-  parent's Done, when its spec section is the agreed record.
+  parent's Done, when its spec section is the agreed record. That
+  spec is **presumptive**: the best statement at filing time, which
+  the designs beneath it refine. A parent that has filed children
+  is Done and never reopened; one open beside its children is an
+  invalid state. A child never edits the parent's spec text: it
+  appends a `# Findings from child design <n>, <date>` block after
+  the `End of design spec.` line (`linear_issue.py append`), a
+  finding that changes part of the spec included, and a reader
+  takes the spec then every findings block, a finding winning over
+  the spec and a later finding over an earlier one. Findings that
+  outgrow the spec call for a new design, on its own issue, to
+  rewrite it. `linear_issue.py spec` refuses a completed or
+  canceled issue, dry run included, with no override.
 - **Children inherit the parent's blocked set.** Each child blocks
   every open issue the parent blocks, read at filing time. The
   parent's own edges stay and release on its Done.

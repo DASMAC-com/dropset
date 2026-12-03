@@ -405,11 +405,11 @@ missing ruling or section, and on a live ruling no row reads.
    parent blocks, read at filing time), both placed on the
    operator's yes; an implementation task that waits on part of the
    tree takes an ordinary proposed edge from the child design it
-   waits on. A child design writes its agreed changes into its
-   parent's `# Design spec` section, with one dated line in that
-   section's `Amendments` list — the one exception to writing
-   nothing on another issue, limited to an ancestor's spec section,
-   never its state, title or edges (2026-12-02). Mechanism:
+   waits on. A parent's spec is presumptive and a parent that has
+   filed children is Done, never reopened; a child design appends
+   its findings after the parent's spec, never editing its text —
+   the one exception to writing nothing on another issue, never an
+   ancestor's state, title or edges (2026-12-02). Mechanism:
    `docs/conventions/linear-automation.md` → "Spec trees: two
    default edge proposals".
 

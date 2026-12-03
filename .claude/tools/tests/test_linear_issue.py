@@ -189,6 +189,44 @@ class SpecSection(_Stubbed):
         self.assertIn("WOULD SPEC APPENDED", line)
         self.assertEqual(len(recorder.calls), 1)
 
+    @staticmethod
+    def stated(description, state_type):
+        reply = AppendBody.body(description)
+        reply["issue"]["state"] = {"type": state_type}
+        return reply
+
+    def test_a_findings_block_after_the_end_line_survives_a_replace(self):
+        first, _ = li.replace_spec_section(self.BODY, "draft one")
+        findings = (
+            "\n# Findings from child design 12, 2026-12-02\n\n"
+            "- Part 2 changes: x, touching 13.\n"
+        )
+        body, action = li.replace_spec_section(first + findings, "agreed spec")
+        self.assertEqual(action, "REPLACED")
+        self.assertTrue(body.endswith("End of design spec.\n" + findings))
+
+    def test_a_closed_issue_is_refused_first_write_included(self):
+        first, _ = li.replace_spec_section(self.BODY, "draft one")
+        for state_type in ("completed", "canceled"):
+            for stored in (self.BODY, first):
+                with self.subTest(state=state_type, written=stored is first):
+                    recorder = self.install([self.stated(stored, state_type)])
+                    with self.assertRaisesRegex(li.LinearIssueError, "not rewritten"):
+                        li.write_spec("k", "ENG-1", "the spec", dry_run=False)
+                    self.assertEqual(len(recorder.calls), 1)
+
+    def test_an_in_review_issue_is_replaced_as_today(self):
+        first, _ = li.replace_spec_section(self.BODY, "draft one")
+        recorder = self.install([self.stated(first, "started"), AppendBody.ok()])
+        line = li.write_spec("k", "ENG-1", "the spec", dry_run=False)
+        self.assertIn("SPEC REPLACED in ENG-1", line)
+        self.assertEqual(len(recorder.calls), 2)
+
+    def test_dry_run_reports_the_refusal_not_would_spec(self):
+        self.install([self.stated(self.BODY, "completed")])
+        with self.assertRaisesRegex(li.LinearIssueError, "completed"):
+            li.write_spec("k", "ENG-1", "the spec", dry_run=True)
+
 
 class Find(_Stubbed):
     @staticmethod

@@ -248,7 +248,7 @@ is forbidden.
   it (`ratify-staged` steps 1 and 2); no milestone changes beyond its own
   tasks' `Session pending`, no closing beyond its own rejects;
 - **nothing on another issue** — not its state, not its body,
-  except an ancestor design's spec section (see "Spec trees").
+  except findings appended to an ancestor design (see "Spec trees").
 
 The scheduling monopoly stays with the scheduler: two sessions
 scheduling the board recreate the conflicting conclusions it
@@ -460,47 +460,45 @@ meaning "I changed this" hid the ones meaning "I need you here".
 
 ### Spec trees: outline first, break down when due
 
-**Round zero.** A design's first round is an **outline, not a
-spec**: its sections with one paragraph of intent each, a
-proposed **altitude** (one item-level spec, or an overview plus
-named child designs) and the open-items index with inline
-markers, the altitude among them. It is a file at the worktree
-root, about a page; announce its path and stop, with no question
-dialog for the altitude. Item-level drafting starts only once
-the altitude is answered; an unanswered altitude is asked again,
-never assumed. An overview stays at decision level, its task
-list mostly child designs. A survey and an audit are unchanged.
+**Round zero.** A design's first round is an **outline, not a spec**: its
+sections with one paragraph of intent each, a proposed **altitude** (one
+item-level spec, or an overview plus named child designs) and the open-items
+index with inline markers, the altitude among them. It is a file at the worktree
+root, about a page; announce its path and stop, with no question dialog for the
+altitude. Outline rounds edit it in place and are not counted. Once the altitude
+is answered the same file becomes the spec and the count starts
+(`spec_markers.py reset-rounds <spec>`); an unanswered altitude is asked again,
+never assumed. An overview stays at decision level, its task list mostly child
+designs. A survey and an audit are unchanged.
 
 **Break-down.** The marker check reports lines, open items and
 rounds against three runtime knobs (`DS_SPEC_MAX_*`). On
-`BREAK-DOWN DUE`, the next announcement leads with a break-down
-proposal, a `NEEDS-CONFIRM` item at the top of the spec: which
-sections become child designs, and the one-paragraph decision
-each leaves behind. The operator decides. On a yes, cut each to
-its decision paragraph, make its full text a child design's
-brief in the task list, snapshot, and restart the count
-(`spec_markers.py reset-rounds <spec>`). On a no, record one
-line in the spec (declined, the date, the counts) and propose
-again only when a different knob trips. The limits bind every
-level of the tree.
+`BREAK-DOWN DUE`, the next announcement leads with a
+`NEEDS-CONFIRM` break-down proposal atop the spec: which
+sections become child designs, and the decision paragraph each
+leaves behind. On the operator's yes, cut each to that
+paragraph, make its full text a child design's brief in the
+task list, snapshot, and reset the count. On a no, record one
+line (declined, date, counts) and propose again only when a
+different knob trips. The limits bind every level of the tree.
 
-**Reading down.** A child design's bootstrap reads its direct
-parent's `# Design spec` section (`linear_issue.py read --out`,
-then heading, then slice, never the whole body), and no higher
-ancestor unless a question turns on it.
+**Reading down.** A child's bootstrap reads its direct parent's
+`# Design spec` section, then every findings block after it
+(`linear_issue.py read --out`, then slices), no higher ancestor
+unless a question turns on it. A finding beats the spec, a later
+finding an earlier one.
 
-**Writing up.** A child's spec ends with a `Changes to the parent` section
-listing each change to the parent's spec, or saying there is none; a change to a
-higher ancestor is listed the same way, naming it. Once the operator agrees the
-child's spec, write those changes into that `# Design spec` section as anchored
-edits (`linear_patch.py patch`), and add one dated line to an `Amendments` list
-at its foot: which child, what changed, and the sibling designs or filed tasks
-it touches, by number, bodies unread. Name the same numbers in the handoff. This
-is the one exception to writing nothing on another issue: an ancestor's spec
-section only, never its state, title or edges. While the parent is In Progress
-its spec file is the live copy, so message the parent's session instead. A patch
-failing on a changed anchor usually means another child got there first: re-read
-the section and write again.
+**Writing up.** A parent's spec is presumptive; a parent that has filed children
+is Done, never reopened, and a child never edits its spec text. Once the child's
+spec is agreed, `linear_issue.py append --id ENG-<parent> --file <findings>`:
+one block headed `# Findings from child design <n>, <date>`, each finding a line
+or two naming the part of the spec it refines or changes and the sibling designs
+or filed tasks it touches, by number, bodies unread. It lands after
+`End of design spec.`, beyond a `spec` replace, and `spec` refuses a closed
+issue. A higher ancestor's change is appended there the same way; name the
+numbers in the handoff. It is the one write on another issue, never its state,
+title or edges. Findings outgrowing the spec call for a new design that rewrites
+it.
 
 **Freeze.** Frozen is computed, never written, and Done is not
 frozen: `spec_tree.py status ENG-<n>` prints frozen or open.

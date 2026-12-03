@@ -97,14 +97,16 @@ an empty list, the findings comment is posted; an audit,
 is still under `Session pending` or the operator could not be
 reached, offer no Done: say why in one line and end at In Review.
 Otherwise one `AskUserQuestion`, "Handoff complete: mark Done and
-close the worktree?":
+delete the worktree?":
 
 - **Mark Done and close** — nothing is left here: write the
   leftovers ledger and run the close tool ("Lifecycle") as the
   last tool call.
-- **Park, leave In Review** — ask in one line what is left, append
-  it as the issue body's last paragraph, the resume brief
-  (`linear_issue.py append`), and end on
+- **Park, leave In Review** — append what the question named as
+  left, with any note typed on the answer, as the issue body's
+  last paragraph, the resume brief (`linear_issue.py append`); when
+  neither names anything, the brief is one line saying the
+  operator parked it at the close ask. End on
   `close_session.py --park --issue ENG-###`.
 
 Done is first, labeled "(Recommended)", when everything is done; with something
