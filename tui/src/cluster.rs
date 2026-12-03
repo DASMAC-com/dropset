@@ -422,7 +422,7 @@ fn check_same_endpoint(registered: Option<&str>, second: &str) {
 /// `text` with the session's endpoint reduced to its host — the one
 /// redaction every sink that renders text applies (the vault view, the
 /// launch's error exit; the log pane and its file reach it through
-/// [`redact_against`]).
+/// `redact_against`).
 ///
 /// The sinks rather than the error sites, because the sites are many and the
 /// leak is in a dependency's formatting: an HTTP client error commonly prints
