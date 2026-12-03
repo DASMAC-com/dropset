@@ -423,6 +423,15 @@ class BraceGlobTests(unittest.TestCase):
         self.assertEqual(ss.expand_braces("a{b"), ["a{b"])
         self.assertEqual(ss.expand_braces("a{b}c"), ["a{b}c"])
 
+    def test_an_unclosed_brace_falls_back_to_a_plain_split(self):
+        self.assertEqual(
+            ss.accumulate_flag(["foo{,a.py,b.py"]), ("foo{", "a.py", "b.py")
+        )
+
+    def test_options_are_stripped_and_empty_expansions_dropped(self):
+        self.assertEqual(ss.expand_braces("{a, b}.py"), ["a.py", "b.py"])
+        self.assertEqual(ss.expand_glob_braces(("{,}",)), ())
+
     def test_the_comma_split_respects_braces(self):
         self.assertEqual(
             ss.accumulate_flag(["src/{lib,main}.rs,docs/a.md"]),

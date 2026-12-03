@@ -602,6 +602,12 @@ def render_comments(nodes: list) -> str:
     carries its quoted description text as a blockquote, since that anchor is
     usually what makes it an acceptance criterion.
     """
+    blocks = comment_blocks(nodes)
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def comment_blocks(nodes: list) -> list[str]:
+    """One rendered block per comment, oldest first; `render_comments` joins."""
     ordered = sorted(nodes, key=lambda n: str(n.get("createdAt") or ""))
     blocks: list[str] = []
     for index, node in enumerate(ordered, start=1):
@@ -617,7 +623,7 @@ def render_comments(nodes: list) -> str:
             lines += [f"> {q}" for q in quoted.splitlines()] + [""]
         lines.append(str(node.get("body") or "").rstrip("\n"))
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks) + ("\n" if blocks else "")
+    return blocks
 
 
 def spill_comments(
@@ -638,7 +644,7 @@ def spill_comments(
     again.
     """
     if grep is not None:
-        grep_paragraphs("", grep)  # a bad pattern refuses before the fetch
+        grep_paragraphs([], grep)  # a bad pattern refuses before the fetch
     data = _post(api_key, _COMMENTS_QUERY, {"id": identifier, "first": MAX_COMMENTS})
     issue = data.get("issue") or {}
     if not issue.get("identifier"):
@@ -666,7 +672,7 @@ def spill_comments(
     )
     if grep is None:
         return line
-    hits = grep_paragraphs(text, grep)
+    hits = grep_paragraphs(comment_blocks(nodes), grep)
     shown = hits[:MAX_GREP_PARAGRAPHS]
     tail = (
         [f"... {len(hits) - len(shown)} more matching paragraph(s) in {out}"]
@@ -683,27 +689,27 @@ def spill_comments(
 MAX_GREP_PARAGRAPHS = 12
 
 
-def grep_paragraphs(text: str, pattern: str) -> list[str]:
-    """The blank-line-separated paragraphs of ``text`` matching ``pattern``.
+def grep_paragraphs(blocks: list[str], pattern: str) -> list[str]:
+    """The blank-line-separated paragraphs of ``blocks`` matching ``pattern``.
 
-    Case-insensitive. Each hit is prefixed with the ``Comment N`` it sits
-    under, so one line of a long thread is readable without the file; a
-    heading itself is never returned as a paragraph.
+    ``blocks`` is `comment_blocks`' output. Case-insensitive. Each hit is
+    prefixed with its ``Comment N``, so one line of a long thread is readable
+    without the file. The label comes from the block's position, never from
+    re-parsing headings: a body that quotes a spill (``## Comment 9 …``)
+    would otherwise relabel every paragraph after it. A block's own first
+    line, its heading, is never returned.
     """
     try:
         regex = re.compile(pattern, re.IGNORECASE)
     except re.error as exc:
         raise LinearIssueError(f"bad --grep pattern {pattern!r}: {exc}") from exc
     hits: list[str] = []
-    label = ""
-    for para in re.split(r"\n\s*\n", text):
-        para = para.strip("\n")
-        heading = re.match(r"## (Comment \d+)", para)
-        if heading:
-            label = heading.group(1)
-            continue
-        if para and regex.search(para):
-            hits.append(f"[{label}] {para}" if label else para)
+    for index, block in enumerate(blocks, start=1):
+        body = block.split("\n", 1)[1] if "\n" in block else ""
+        for para in re.split(r"\n\s*\n", body):
+            para = para.strip("\n")
+            if para.strip() and regex.search(para):
+                hits.append(f"[Comment {index}] {para}")
     return hits
 
 
@@ -1181,7 +1187,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     read_cmd.add_argument("--out", required=True, help="file to write the body into")
 
     comments_cmd = subs.add_parser(
-        "comments", help="spill the comments to a file; print count and size only"
+        "comments",
+        help="spill the comments to a file; print count and size "
+        "(plus matching paragraphs under --grep)",
     )
     comments_cmd.add_argument("identifier", help="ENG-### identifier")
     comments_cmd.add_argument(

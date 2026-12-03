@@ -210,7 +210,11 @@ def accumulate_flag(values: list[str] | None) -> tuple[str, ...] | None:
 
 
 def _split_top_level_commas(value: str) -> list[str]:
-    """``value`` split on the commas outside any ``{…}`` group."""
+    """``value`` split on the commas outside any ``{…}`` group.
+
+    A ``{`` never closed groups nothing, so it falls back to a plain split:
+    a typo'd ``foo{,a.py,b.py`` must not swallow the two real paths.
+    """
     parts: list[str] = []
     depth = 0
     start = 0
@@ -222,6 +226,8 @@ def _split_top_level_commas(value: str) -> list[str]:
         elif char == "," and not depth:
             parts.append(value[start:index])
             start = index + 1
+    if depth:
+        return value.split(",")
     parts.append(value[start:])
     return parts
 
@@ -246,7 +252,7 @@ def expand_braces(pattern: str) -> list[str]:
             depth -= 1
             if depth == 0:
                 inner = pattern[open_at + 1 : index]
-                options = _split_top_level_commas(inner)
+                options = [o.strip() for o in _split_top_level_commas(inner)]
                 if len(options) < 2:
                     continue
                 head, tail = pattern[:open_at], pattern[index + 1 :]
@@ -260,13 +266,17 @@ def expand_braces(pattern: str) -> list[str]:
 
 
 def expand_glob_braces(globs: tuple[str, ...] | None) -> tuple[str, ...] | None:
-    """`expand_braces` over a flattened ``--glob`` tuple, first-seen order."""
+    """`expand_braces` over a flattened ``--glob`` tuple, first-seen order.
+
+    An empty alternative (``{,}``) is dropped, so a glob that expands to
+    nothing reaches `run`'s "given no patterns" refusal.
+    """
     if globs is None:
         return None
     out: list[str] = []
     for glob in globs:
         for pattern in expand_braces(glob):
-            if pattern not in out:
+            if pattern and pattern not in out:
                 out.append(pattern)
     return tuple(out)
 
@@ -1230,8 +1240,8 @@ def run(argv: list[str]) -> int:
         default=None,
         help="path globs a file must match; comma-separated, and repeatable — "
         "values accumulate. Searches every extension unless --ext/--all-text "
-        "is given. Supports * ? and segment-wise **, but not [classes] or "
-        "{braces}",
+        "is given. Supports * ? segment-wise ** and {a,b} brace groups "
+        "(their commas are not separators), but not [classes]",
     )
     parser.add_argument(
         "--ext",
