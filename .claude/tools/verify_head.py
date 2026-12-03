@@ -45,6 +45,8 @@ the whole fall-through inside one Bash call::
    retry is never silent. Whenever the retry starts, the line also carries
    ``race=lane:<CARGO_TARGET_DIR>,key:<RUSTC_WORKSPACE_WRAPPER>,crate:<name>``,
    so the next instance names the lane, key and missing crate it hit.
+   ``--print-doctest-retry LOG`` prints that retry for a plain
+   ``make test`` log and exits, racing nothing.
 5. **HEAD moving** ends the race (commit, then call again); ``--timeout``
    bounds it; a CI read failing :data:`MAX_CI_ERRORS` times in a row stops
    the polling, and the local side settles alone.
@@ -767,7 +769,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="run the CI-mirror manifest's local targets, not the abridged pair",
     )
+    parser.add_argument(
+        "--print-doctest-retry",
+        metavar="LOG",
+        type=Path,
+        help="print the E0463 doctest retry for a failed test log, then exit",
+    )
     opts = parser.parse_args(argv)
+    if opts.print_doctest_retry is not None:
+        print(*doctest_retry_cmd(opts.print_doctest_retry))
+        return 0
     if opts.interval < 1 or opts.timeout < 1:
         parser.error("--interval and --timeout must be positive")
 
