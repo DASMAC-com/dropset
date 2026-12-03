@@ -83,7 +83,8 @@ in the operator's wording (2026-10-23):
 With the list inline — each task's title with its verb/substrate
 token, one line of scope, its cost band, and the **priority the
 session proposes** with its reason in a word
-(`High — blocks the demo`; `[Operator]` items stay fixed at Urgent)
+(`High — blocks the demo`; `[Operator]` items stay fixed at Urgent,
+and a `Claude:` task is proposed at Urgent)
 — and the **blocking
 edges the session proposes**, as a chain with a one-line reason each
 (shared files, applied grammar). A session that believes no edge is
