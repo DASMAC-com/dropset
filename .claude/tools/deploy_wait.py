@@ -11,8 +11,10 @@ Subcommands:
 * ``run --workflow FILE --field k=v ... --stack NAME`` — dispatch the workflow
   on ``--ref`` (default ``main``), find the run the dispatch started, wait for
   it to complete, resolve the watched branch's tip (``--branch``, else the
-  ``branch`` field; ``--expect-sha`` skips the lookup), then poll the stack's
-  sync until its latest sync targets that commit and is terminal.
+  ``branch`` field; ``--expect-sha`` skips the lookup) and refuse one the run
+  did not move (or, for a sha ``commit`` field, one not at that commit), then
+  poll the stack's sync until its latest sync targets that commit and is
+  terminal.
 * ``sync --stack NAME --expect-sha SHA`` — the last phase alone, for a branch
   moved some other way.
 
@@ -28,22 +30,25 @@ the first sync read with exit 3 rather than polling a credential error.
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 REPO = "DASMAC-com/dropset"
 
 EXIT_OK, EXIT_FAILED, EXIT_TIMEOUT, EXIT_ERROR = 0, 1, 2, 3
 
-#: A run created this long before the dispatch call returned still counts as
-#: the dispatch's, covering clock skew between this machine and GitHub.
-DISPATCH_SKEW_S = 30
+#: Runs listed per read, before and after the dispatch. The dispatch's run is
+#: the one id absent from the snapshot taken before it.
+RUN_LIST_LIMIT = 20
+
+#: The shortest commit prefix accepted as the sync's target: an empty or
+#: one-character prefix would match the previous deploy's sync.
+MIN_SHA_PREFIX = 7
 
 #: `ResourceSyncAttempt.Status` values a sync stops at.
 SYNC_TERMINAL = ("SUCCEEDED", "FAILED")
@@ -69,8 +74,17 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else "(no output)"
 
 
-def _parse_time(stamp: str) -> datetime.datetime:
-    return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+def _parse_json(out: str, what: str):
+    """``out`` as JSON, or a :class:`WaitError` (exit 3) naming ``what`` —
+    never a traceback, whose exit 1 would read as a failed deploy."""
+    try:
+        return json.loads(out)
+    except json.JSONDecodeError:
+        raise WaitError(f"{what} printed non-JSON: {_last_line(out)}") from None
+
+
+def _is_sha_prefix(text: str) -> bool:
+    return len(text) >= MIN_SHA_PREFIX and all(c in "0123456789abcdef" for c in text)
 
 
 def _elapsed(seconds: float) -> str:
@@ -85,9 +99,6 @@ class Waiter:
     runner: Runner = _run_command
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
-    now: Callable[[], datetime.datetime] = field(
-        default=lambda: datetime.datetime.now(datetime.timezone.utc)
-    )
     emit: Callable[[str], None] = print
     interval: float = 15.0
     timeout: float = 1800.0
@@ -103,9 +114,31 @@ class Waiter:
 
     # --- phase 1: dispatch -------------------------------------------------
 
+    def _run_ids(self, workflow: str) -> list[int]:
+        out = self._call(
+            [
+                "gh", "run", "list", "--repo", REPO, "--workflow", workflow,
+                "--event", "workflow_dispatch", "--limit", str(RUN_LIST_LIMIT),
+                "--json", "databaseId",
+            ],
+            "gh run list",
+        )  # fmt: skip
+        runs = _parse_json(out or "[]", "gh run list")
+        try:
+            return [int(run["databaseId"]) for run in runs]
+        except (KeyError, TypeError, ValueError):
+            raise WaitError(f"gh run list returned no run ids: {out[:80]}") from None
+
     def dispatch(self, workflow: str, ref: str, fields: list[str]) -> int:
-        """Dispatch ``workflow`` and return the id of the run it started."""
-        dispatched_at = self.now()
+        """Dispatch ``workflow`` and return the id of the run it started.
+
+        The run is the one id absent from a listing taken just before the
+        dispatch, so a run another session dispatched earlier is never taken
+        for this one (a time window would admit it). A dispatch racing ours
+        after the snapshot is still possible; the tip check in `main` then
+        refuses a branch the run did not move.
+        """
+        before = set(self._run_ids(workflow))
         argv = ["gh", "workflow", "run", workflow, "--repo", REPO, "--ref", ref]
         # `--raw-field`, not `--field`: the typed form reads an `@path` value
         # from disk, which no workflow input here means.
@@ -114,25 +147,12 @@ class Waiter:
         self._call(argv, "gh workflow run")
         shown = ", ".join(fields) or "no inputs"
         self.emit(f"TRIGGERED {workflow} on {ref} ({shown})")
-        floor = dispatched_at - datetime.timedelta(seconds=DISPATCH_SKEW_S)
         started = self.clock()
         while True:
-            out = self._call(
-                [
-                    "gh", "run", "list", "--repo", REPO, "--workflow", workflow,
-                    "--event", "workflow_dispatch", "--limit", "10",
-                    "--json", "databaseId,createdAt",
-                ],
-                "gh run list",
-            )  # fmt: skip
-            fresh = [
-                run
-                for run in json.loads(out or "[]")
-                if _parse_time(run["createdAt"]) >= floor
-            ]
+            fresh = [rid for rid in self._run_ids(workflow) if rid not in before]
             if fresh:
-                newest = max(fresh, key=lambda run: _parse_time(run["createdAt"]))
-                return int(newest["databaseId"])
+                # Run ids ascend, so the lowest new one is the earliest.
+                return min(fresh)
             if self._deadline_passed(started):
                 raise WaitError(
                     f"RUN none: no {workflow} run appeared after the dispatch",
@@ -153,7 +173,7 @@ class Waiter:
                 ],
                 "gh run view",
             )  # fmt: skip
-            run = json.loads(out)
+            run = _parse_json(out, "gh run view")
             if run.get("status") == "completed":
                 conclusion = run.get("conclusion") or "unknown"
                 took = _elapsed(self.clock() - started)
@@ -177,6 +197,33 @@ class Waiter:
         sha = out.strip()
         if not sha:
             raise WaitError(f"gh api commits returned no sha for {branch}")
+        return sha
+
+    def moved_tip(self, branch: str, before: str, commit: str | None) -> str:
+        """The branch's tip after the run, refused unless the run moved it.
+
+        A run can conclude success without moving the branch (already at the
+        commit, a lagging read), and then the latest sync is the previous
+        deploy's: polling it would report that old result as this one. So an
+        unchanged tip fails here, as does a tip that is not the ``commit``
+        input when that input is a sha (a revision name is not compared).
+        """
+        sha = self.branch_tip(branch)
+        if sha == before:
+            raise WaitError(
+                f"TARGET {branch} still at {sha[:12]}: the run did not move it, "
+                "so no new sync will start",
+                EXIT_FAILED,
+            )
+        if (
+            commit
+            and _is_sha_prefix(commit.lower())
+            and not sha.startswith(commit.lower())
+        ):
+            raise WaitError(
+                f"TARGET {branch} at {sha[:12]}, not at commit {commit[:12]}",
+                EXIT_FAILED,
+            )
         self.emit(f"TARGET {branch} at {sha[:12]}")
         return sha
 
@@ -271,19 +318,28 @@ def main(argv: list[str] | None = None, waiter: Waiter | None = None) -> int:
     waiter = waiter or Waiter()
     waiter.interval, waiter.timeout = args.interval, args.timeout
     try:
+        expect = (args.expect_sha or "").lower()
+        if args.expect_sha is not None and not _is_sha_prefix(expect):
+            raise WaitError(
+                f"--expect-sha needs at least {MIN_SHA_PREFIX} hex characters, "
+                f"got {args.expect_sha!r}"
+            )
         if args.command == "run":
             for pair in args.field:
                 if "=" not in pair:
                     raise WaitError(f"--field needs k=v, got {pair!r}")
             fields = dict(pair.split("=", 1) for pair in args.field)
             branch = args.branch or fields.get("branch")
-            if not (args.expect_sha or branch):
+            if not (expect or branch):
                 raise WaitError("name the watched branch: --branch or a branch field")
+            # Read before the dispatch, so `moved_tip` can refuse a run that
+            # left the branch where it was.
+            before = None if expect else waiter.branch_tip(branch)
             run_id = waiter.dispatch(args.workflow, args.ref, args.field)
             waiter.wait_run(run_id)
-            sha = args.expect_sha or waiter.branch_tip(branch)
+            sha = expect or waiter.moved_tip(branch, before, fields.get("commit"))
         else:
-            sha = args.expect_sha
+            sha = expect
         waiter.wait_sync(args.stack, sha, args.profile, args.region)
     except WaitError as exc:
         print(str(exc), file=sys.stderr)

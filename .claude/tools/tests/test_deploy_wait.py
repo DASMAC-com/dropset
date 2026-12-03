@@ -8,7 +8,6 @@ GitHub or AWS.
 
 from __future__ import annotations
 
-import datetime
 import io
 import json
 import os
@@ -20,7 +19,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import deploy_wait as dw  # noqa: E402
 
-DISPATCHED = datetime.datetime(2026, 12, 2, 12, 0, tzinfo=datetime.timezone.utc)
 OLD_SHA = "a" * 40
 NEW_SHA = "b" * 40
 
@@ -71,15 +69,12 @@ def waiter(shell: FakeShell, lines: list[str]) -> dw.Waiter:
         runner=shell,
         sleep=clock.sleep,
         clock=clock,
-        now=lambda: DISPATCHED,
         emit=lines.append,
     )
 
 
-def run_list(*created: str) -> str:
-    return json.dumps(
-        [{"databaseId": 100 + i, "createdAt": c} for i, c in enumerate(created)]
-    )
+def run_list(*ids: int) -> str:
+    return json.dumps([{"databaseId": rid} for rid in ids])
 
 
 RUN_ARGS = [
@@ -104,16 +99,15 @@ def main(shell: FakeShell, argv: list[str]) -> tuple[int, list[str], str]:
 def happy_shell(**overrides: list) -> FakeShell:
     replies = {
         "dispatch": [""],
-        # The first list still shows only yesterday's run; the second has ours.
-        "list": [
-            run_list("2026-12-01T09:00:00Z"),
-            run_list("2026-12-01T09:00:00Z", "2026-12-02T12:00:04Z"),
-        ],
+        # The snapshot before the dispatch and the first poll show only the
+        # earlier run 100; the second poll has ours, 101.
+        "list": [run_list(100), run_list(100), run_list(101, 100)],
         "view": [
             json.dumps({"status": "in_progress"}),
             json.dumps({"status": "completed", "conclusion": "success", "url": "u"}),
         ],
-        "tip": [NEW_SHA + "\n"],
+        # The tip before the dispatch, then the one the run moved it to.
+        "tip": [OLD_SHA + "\n", NEW_SHA + "\n"],
         # The previous deploy's success first, then ours in flight, then done.
         "sync": [
             sync_status(OLD_SHA, "SUCCEEDED"),
@@ -139,7 +133,7 @@ class RunTests(unittest.TestCase):
         self.assertTrue(
             lines[3].startswith(f"SYNC gitsync-probe SUCCEEDED at {'b' * 12}")
         )
-        dispatch = shell.calls[0]
+        dispatch = next(c for c in shell.calls if c[:2] == ["gh", "workflow"])
         self.assertIn("--raw-field", dispatch)
         self.assertNotIn("--field", dispatch)
 
@@ -171,7 +165,7 @@ class RunTests(unittest.TestCase):
         self.assertFalse(any(c[0] == "aws" for c in shell.calls))
 
     def test_no_run_after_the_dispatch_times_out(self):
-        shell = happy_shell(list=[run_list("2026-12-01T09:00:00Z")])
+        shell = happy_shell(list=[run_list(100)])
         code, _, err = main(shell, RUN_ARGS)
         self.assertEqual(code, dw.EXIT_TIMEOUT)
         self.assertIn("no gitsync-branch-move.yml run appeared", err)
@@ -196,6 +190,79 @@ class RunTests(unittest.TestCase):
         code, _, err = main(shell, RUN_ARGS)
         self.assertEqual(code, dw.EXIT_ERROR)
         self.assertIn("non-JSON", err)
+
+    def test_a_run_that_left_the_branch_unmoved_fails_before_the_sync(self):
+        """The false success the tip check closes: the run concluded success
+        but the branch is where it was, so the latest sync is the previous
+        deploy's SUCCEEDED and must never be polled as this one's."""
+        shell = happy_shell(
+            tip=[OLD_SHA + "\n"], sync=[sync_status(OLD_SHA, "SUCCEEDED")]
+        )
+        code, _, err = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_FAILED)
+        self.assertIn("did not move it", err)
+        self.assertFalse(any(c[0] == "aws" for c in shell.calls))
+
+    def test_a_tip_not_at_the_commit_field_fails(self):
+        other = "c" * 40
+        shell = happy_shell(tip=[OLD_SHA + "\n", other + "\n"])
+        code, _, err = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_FAILED)
+        self.assertIn(f"not at commit {'b' * 12}", err)
+
+    def test_a_revision_name_commit_field_is_not_compared(self):
+        argv = [a if a != f"commit={NEW_SHA}" else "commit=main" for a in RUN_ARGS]
+        code, _, _ = main(happy_shell(), argv)
+        self.assertEqual(code, dw.EXIT_OK)
+
+    def test_an_earlier_run_is_never_taken_for_this_dispatch(self):
+        """Run 100 existed before the dispatch, so it is ignored even though
+        it is listed on every poll; the run waited on is the new id."""
+        shell = happy_shell()
+        _, lines, _ = main(shell, RUN_ARGS)
+        self.assertTrue(lines[1].startswith("RUN 101 "))
+        # The snapshot is taken before the dispatch, never after it.
+        prefixes = [c[:3] for c in shell.calls]
+        self.assertLess(
+            prefixes.index(["gh", "run", "list"]),
+            prefixes.index(["gh", "workflow", "run"]),
+        )
+
+    def test_a_run_still_in_progress_at_the_timeout(self):
+        shell = happy_shell(view=[json.dumps({"status": "in_progress"})])
+        code, _, err = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_TIMEOUT)
+        self.assertIn("RUN 101 still in_progress at the timeout", err)
+
+    def test_a_failed_dispatch_is_an_error(self):
+        shell = happy_shell(dispatch=[(1, "", "HTTP 422: Unexpected inputs")])
+        code, _, err = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_ERROR)
+        self.assertIn("gh workflow run failed (exit 1): HTTP 422", err)
+
+    def test_non_json_from_gh_is_an_error_not_a_traceback(self):
+        for family in ("list", "view"):
+            with self.subTest(family=family):
+                shell = happy_shell(**{family: ["not json"]})
+                code, _, err = main(shell, RUN_ARGS)
+                self.assertEqual(code, dw.EXIT_ERROR)
+                self.assertIn("printed non-JSON", err)
+
+    def test_an_empty_branch_tip_is_an_error(self):
+        shell = happy_shell(tip=["\n"])
+        code, _, err = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_ERROR)
+        self.assertIn("returned no sha for gitsync-probe", err)
+
+    def test_a_short_expect_sha_is_refused(self):
+        for bad in ("", "b", "bbbbbb", "zzzzzzz"):
+            with self.subTest(bad=bad):
+                shell = happy_shell()
+                argv = ["sync", "--stack", "s", "--expect-sha", bad]
+                code, _, err = main(shell, argv)
+                self.assertEqual(code, dw.EXIT_ERROR)
+                self.assertIn("--expect-sha needs", err)
+                self.assertEqual(shell.calls, [])
 
     def test_throttling_is_retried(self):
         shell = happy_shell(

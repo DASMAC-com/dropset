@@ -306,6 +306,10 @@ which drifted behind it twice:
   through the MCP replays a full run object per poll, and the tool
   prints only one line per phase
   (`docs/conventions/aws-infra.md` → "Waiting on a Git sync deploy").
+  The dispatch is an **actions write** that moves a deploy branch, the
+  kind `actions_run_trigger` is confirm-on-use for below, and here the
+  Bash prompt on `deploy_wait.py run` is its gate: never pre-approve the
+  `run` subcommand (the read-only `sync` subcommand may be).
 
 **Field-selecting is necessary but not sufficient: a
 collection-valued field reintroduces the payload.** The rules above

@@ -622,6 +622,20 @@ class EdgesTests(unittest.TestCase):
         self.assertEqual(deleted, ["rel-1", "rel-2"])
         self.assertEqual(lines, ["UNLINKED ENG-10 blocks ENG-11 (2 copies)"])
 
+    def test_a_failed_second_delete_names_the_copy_already_removed(self):
+        def fake_post(api_key, query, variables):
+            if "relations" in query:
+                return self._relations("rel-1", "rel-2")
+            ok = variables["id"] == "rel-1"
+            return {"issueRelationDelete": {"success": ok}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            with self.assertRaises(BoardBatchError) as ctx:
+                place_edges(
+                    "k", [{"blocker": 10, "blocked": 11}], self.by_number, remove=True
+                )
+        self.assertIn("1 of 2 copies removed", str(ctx.exception))
+
     def test_an_empty_pair_list_is_refused(self):
         """No discovery mode: an edge nobody decided is the spurious edge the
         human-curated rule exists to prevent."""

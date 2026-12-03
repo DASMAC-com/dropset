@@ -1311,11 +1311,14 @@ def place_edges(
                 # aborting would strand the rest of the batch.
                 line = f"ABSENT {arrow} (no such edge — nothing removed)"
             else:
-                for relation_id in relation_ids:
+                for removed, relation_id in enumerate(relation_ids):
                     data = _post(api_key, _RELATION_DELETE, {"id": relation_id})
                     if not (data.get("issueRelationDelete") or {}).get("success"):
+                        # Name the copies already gone, so a re-run's ABSENT
+                        # or UNLINKED is read against what this run removed.
                         raise BoardBatchError(
-                            f"{arrow}: issueRelationDelete reported failure"
+                            f"{arrow}: issueRelationDelete reported failure "
+                            f"({removed} of {len(relation_ids)} copies removed)"
                         )
                 copies = len(relation_ids)
                 line = f"UNLINKED {arrow}" + (
