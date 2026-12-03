@@ -860,8 +860,9 @@ AMBIGUOUS_GRACE_SECONDS = 120
 # non-required check. The caller's remedy is the plain `gh pr merge <n>`.
 AUTO_MERGE_WAIT_SECONDS = 900
 
-# A queue entry with no merge-group run for this long is `queued_no_group`.
-# Observed dispatch lag behind other branches is about 20 minutes.
+# A queue entry with no merge-group run this long after its enqueue is
+# `queued_no_group`. Observed dispatch lag behind other branches is about 20
+# minutes.
 AWAIT_GROUP_SECONDS = 1200
 
 # How far before the watch's start a removal may sit and still be this
@@ -1146,6 +1147,20 @@ def _group_runs(
     known, every windowed run counts, as before; so does a run with no
     ``created_at``, which the window filter keeps too.
     """
+    floor = _current_enqueue_time(entry, current_enqueue)
+    if floor is None:
+        return runs
+    return [r for r in runs if (_parse_time(r.get("created_at")) or floor) >= floor]
+
+
+def _current_enqueue_time(
+    entry: dict | None, current_enqueue: str | None
+) -> float | None:
+    """The newest enqueue this poll can see, as epoch seconds, else ``None``.
+
+    The live entry's ``enqueuedAt`` and the timeline's unremoved enqueue name
+    the same cycle; the newer wins, since an older one is an earlier cycle's.
+    """
     times = [
         t
         for t in (
@@ -1154,10 +1169,7 @@ def _group_runs(
         )
         if t is not None
     ]
-    if not times:
-        return runs
-    floor = max(times)
-    return [r for r in runs if (_parse_time(r.get("created_at")) or floor) >= floor]
+    return max(times) if times else None
 
 
 def wait_queue(
@@ -1218,7 +1230,10 @@ def wait_queue(
     entry with no run created since its enqueue for ``await_group_seconds`` is
     ``queued_no_group`` (:func:`_group_runs`; an earlier cycle's run inside a
     stale window never counts); ``first_run_seen_at`` records when such a run
-    appeared.
+    appeared. That wait is measured from the enqueue's wall time when a poll
+    sees one, so it survives a restart of the watch: a cron firing that starts
+    after the bound has passed concludes on its first poll. With no enqueue
+    time known it counts from this call's first group-less poll.
     """
     probe = probe or QueueProbe(clock=clock)
     client = getattr(probe, "client", None)
@@ -1371,9 +1386,17 @@ def wait_queue(
                         if first_run_seen_at is None:
                             first_run_seen_at = wall()
                     else:
+                        # The wait counts from the enqueue itself, not only
+                        # from this call's start: a cron firing is a fresh
+                        # call, so a per-call clock alone restarts the bound
+                        # on every firing and never reaches it.
                         if group_since is None:
                             group_since = now
-                        if now - group_since >= await_group_seconds:
+                        waited = now - group_since
+                        enqueued = _current_enqueue_time(entry, current_enqueue)
+                        if enqueued is not None:
+                            waited = max(waited, wall() - enqueued)
+                        if waited >= await_group_seconds:
                             conclusion = "queued_no_group"
                             break
                 elif snap.get("auto") and not failing:
@@ -2975,8 +2998,9 @@ def run(argv: list[str]) -> int:
         "--await-group-seconds",
         type=int,
         default=None,
-        help="with --queue: seconds a queue entry may go without a merge-group "
-        f"run before the watch returns queued_no_group (default {AWAIT_GROUP_SECONDS})",
+        help="with --queue: seconds after its enqueue a queue entry may go "
+        "without a merge-group run before the watch returns queued_no_group "
+        f"(default {AWAIT_GROUP_SECONDS})",
     )
     parser.add_argument(
         "--classic-auto-merge",

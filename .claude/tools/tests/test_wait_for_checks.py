@@ -846,9 +846,11 @@ class QueueWatchTests(unittest.TestCase):
         timeout=7200,
         since=None,
         await_group_seconds=wfc.AWAIT_GROUP_SECONDS,
+        started_after=0,
     ):
         """Feed ``snaps`` one per poll (the last repeats); time advances only
-        through ``sleep``, so elapsed seconds are exact."""
+        through ``sleep``, so elapsed seconds are exact. ``started_after`` is
+        how many seconds after the enqueue the watch starts (a cron firing)."""
         now = [0.0]
         calls = [0]
 
@@ -869,7 +871,7 @@ class QueueWatchTests(unittest.TestCase):
             probe=probe,
             sleep=sleep,
             clock=lambda: now[0],
-            wall=lambda: ENQUEUED_EPOCH + now[0],
+            wall=lambda: ENQUEUED_EPOCH + started_after + now[0],
             since=since,
             await_group_seconds=await_group_seconds,
         )
@@ -988,7 +990,12 @@ class QueueWatchTests(unittest.TestCase):
             now[0] += seconds
 
         v = wfc.wait_queue(
-            285, interval=20, probe=probe, sleep=sleep, clock=lambda: now[0]
+            285,
+            interval=20,
+            probe=probe,
+            sleep=sleep,
+            clock=lambda: now[0],
+            wall=lambda: ENQUEUED_EPOCH + now[0],
         )
         self.assertEqual(v["conclusion"], "merged")
         self.assertEqual(set(sleeps), {wfc.BACKOFF_INTERVAL})
@@ -1184,6 +1191,46 @@ class QueueWatchTests(unittest.TestCase):
         self.assertEqual(v["last"]["entry_state"], "QUEUED")
         self.assertEqual(v["last"]["entry_position"], 3)
         self.assertIsNone(v["first_run_seen_at"])
+
+    def test_a_late_start_past_the_bound_is_queued_no_group_at_once(self):
+        """A cron firing starts long after the enqueue: the bound counts from
+        the entry's ``enqueuedAt``, not this call's start, so it concludes on
+        its first poll rather than restarting the wait."""
+        v = self._watch(
+            [snap(entry=QUEUED)],
+            started_after=wfc.AWAIT_GROUP_SECONDS + 300,
+            timeout=660,
+        )
+        self.assertEqual(v["conclusion"], "queued_no_group")
+        self.assertEqual(v["polls"], 1)
+        self.assertEqual(v["elapsed_seconds"], 0)
+
+    def test_a_late_start_reads_a_timeline_only_enqueue_too(self):
+        """No GraphQL entry: the timeline's unremoved enqueue anchors it."""
+        v = self._watch(
+            [snap(enqueued=ENQUEUED)],
+            started_after=wfc.AWAIT_GROUP_SECONDS + 300,
+            timeout=660,
+        )
+        self.assertEqual(v["conclusion"], "queued_no_group")
+        self.assertEqual(v["polls"], 1)
+
+    def test_a_late_start_inside_the_bound_waits_only_the_remainder(self):
+        v = self._watch(
+            [snap(entry=QUEUED)], started_after=900, await_group_seconds=1200
+        )
+        self.assertEqual(v["conclusion"], "queued_no_group")
+        self.assertGreaterEqual(v["elapsed_seconds"], 300)
+        self.assertLess(v["elapsed_seconds"], 360)
+
+    def test_a_late_start_with_a_group_run_keeps_waiting(self):
+        """Past the bound, but this entry's group is running: not stuck."""
+        group = snap(entry=QUEUED, runs=[queue_run(status="in_progress")])
+        v = self._watch(
+            [group] * 5 + [snap(merged=True)],
+            started_after=wfc.AWAIT_GROUP_SECONDS + 300,
+        )
+        self.assertEqual(v["conclusion"], "merged")
 
     def test_a_group_run_records_when_it_appeared_and_disarms_the_bound(self):
         later = "2026-10-13T12:10:00Z"
