@@ -492,7 +492,7 @@ operator's ratification**.
 The yeses are distinct: the **filing yes** licenses filing and
 the edges it names, never a Todo move; the **review ticks**, with
 no comment left, license the one batch to Todo; the **close yes**
-(see "Lifecycle" below) is what moves the issue to Done.
+(see "The close ask" below) is what moves the issue to Done.
 
 **Never self-mark Done.** That is the measured mistake which
 produced the invalid state described under "This session is
@@ -519,11 +519,10 @@ body and deletes the file — **if there was a file at all**;
 where the design landed as Linear tasks, which is the common
 case, there is nothing to fold and that step is a no-op. Either
 way the worktree can go whenever, since its contents are
-expendable — but it goes **through the close tool**, after
-`ratify-staged`'s close gate reads clear, as the
-session's **last** tool call after an `AskUserQuestion` yes
-ratifying in this tab, so Done lands before the removal (the
-branch is not `eng-###`, so name the issue):
+expendable — but it goes **through the close tool**, on the
+close ask's Done ("Close-out" → "The close ask"), so Done lands
+before the removal (the branch is not `eng-###`, so name the
+issue):
 
 ```sh
 python3 .claude/tools/close_session.py --state Done --issue ENG-### \
@@ -624,9 +623,29 @@ filed, findings on the issue". Planning treats a handoff
 **Move the governing issue to In Review as part of this
 handoff** — that is what the handoff *is* — running
 `/session-metrics`, the shared tail, immediately before that
-write. Then stop: Done is
-the operator's call, and the scheduler executes every
-board consequence.
+write; the scheduler executes every board consequence.
+
+**The close ask** is the last step, never a bare stop. Put it once
+the work is gated: a design or a survey with tasks,
+`ratify_staged.py gate` passes over every filed id; a survey with
+an empty list, the findings comment is posted; an audit,
+`audit-scope`'s close gate has passed. While stage 1 is open, a task
+is still under `Session pending` or the operator could not be
+reached, offer no Done: say why in one line and end at In Review.
+Otherwise one `AskUserQuestion`, "Handoff complete: mark Done and
+close the worktree?":
+
+- **Mark Done and close** — nothing is left here: write the
+  leftovers ledger and run the close tool ("Lifecycle") as the
+  last tool call.
+- **Park, leave In Review** — ask in one line what is left, write
+  it as the resume brief and end on `close_session.py --park`.
+
+Done is first and recommended when everything is done; with
+something left that still allows a close later (an open leftover, a
+follow-up awaiting the operator), park is, and the question names
+what is left. Following the final review answer, it is a second ask
+licensing a different thing.
 
 **And if any part of the outcome belongs in the repo, the note
 must say so as a task**, not as an instruction to a future
