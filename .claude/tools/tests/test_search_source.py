@@ -394,6 +394,51 @@ class DirIsADirectoryTests(unittest.TestCase):
         self.assertIn("no such directory", str(caught.exception))
 
 
+class BraceGlobTests(unittest.TestCase):
+    """A brace glob used to be escaped literally and match nothing, silently.
+
+    Worse, the comma split shredded ``{a,b}.py`` into ``{a`` and ``b}.py``
+    before translation ever saw it.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        for rel in ("src/lib.rs", "src/main.rs", "src/other.rs"):
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fn needle() {}\n", encoding="utf-8")
+
+    def test_expand_braces_multiplies_groups_in_order(self):
+        self.assertEqual(
+            ss.expand_braces("{a,b}/{c,d}.py"),
+            ["a/c.py", "a/d.py", "b/c.py", "b/d.py"],
+        )
+
+    def test_expand_braces_handles_nesting(self):
+        self.assertEqual(ss.expand_braces("x.{t{s,sx},rs}"), ["x.ts", "x.tsx", "x.rs"])
+
+    def test_unbalanced_or_single_option_braces_stay_literal(self):
+        self.assertEqual(ss.expand_braces("a{b"), ["a{b"])
+        self.assertEqual(ss.expand_braces("a{b}c"), ["a{b}c"])
+
+    def test_the_comma_split_respects_braces(self):
+        self.assertEqual(
+            ss.accumulate_flag(["src/{lib,main}.rs,docs/a.md"]),
+            ("src/{lib,main}.rs", "docs/a.md"),
+        )
+
+    def test_a_brace_glob_selects_each_alternative_from_the_cli(self):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["search_source.py", "needle", "--root", str(self.root)]
+        argv += ["--glob", "src/{lib,main}.rs", "--files-only"]
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ss.run(argv)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue().split(), ["src/lib.rs", "src/main.rs"])
+
+
 class GlobFilterTests(unittest.TestCase):
     """``--glob`` picks *files*, where ``--dir`` picks subtrees.
 

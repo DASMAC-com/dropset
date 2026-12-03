@@ -45,6 +45,7 @@ Subcommands::
 
     linear_issue.py read   --out body.md ENG-123   # linear_patch.py's reader
     linear_issue.py comments --out comments.md ENG-123   # count + size only
+    linear_issue.py comments --out c.md --grep 'scope' ENG-123   # + matches
     linear_issue.py state  ENG-123 ENG-124   # state, type, milestone; no body
     linear_issue.py append --id ENG-123 --file notes.md
     linear_issue.py spec   --id ENG-123 --file spec.md   # one section, replaced
@@ -619,8 +620,14 @@ def render_comments(nodes: list) -> str:
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
-def spill_comments(api_key: str, identifier: str, out: str) -> str:
+def spill_comments(
+    api_key: str, identifier: str, out: str, grep: str | None = None
+) -> str:
     """Write an issue's comments to ``out``; return a count-and-size line.
+
+    With ``grep``, the line is followed by the paragraphs matching it (see
+    `grep_paragraphs`), so a session after one scope line of a long thread
+    reads that line and never the file.
 
     The MCP ``list_comments`` returns every comment object whole, and it lands
     early in a session (at ``init-pr``), so it is replayed on every later turn
@@ -630,6 +637,8 @@ def spill_comments(api_key: str, identifier: str, out: str) -> str:
     then, so a later skill (``review-pr``) reuses the spill instead of asking
     again.
     """
+    if grep is not None:
+        grep_paragraphs("", grep)  # a bad pattern refuses before the fetch
     data = _post(api_key, _COMMENTS_QUERY, {"id": identifier, "first": MAX_COMMENTS})
     issue = data.get("issue") or {}
     if not issue.get("identifier"):
@@ -651,10 +660,51 @@ def spill_comments(api_key: str, identifier: str, out: str) -> str:
         else ""
     )
     size = len(text.encode("utf-8"))
-    return (
+    line = (
         f"COMMENTS {issue['identifier']} -> {out}: "
         f"{len(nodes)} comment(s), {size} bytes{more}"
     )
+    if grep is None:
+        return line
+    hits = grep_paragraphs(text, grep)
+    shown = hits[:MAX_GREP_PARAGRAPHS]
+    tail = (
+        [f"... {len(hits) - len(shown)} more matching paragraph(s) in {out}"]
+        if len(hits) > len(shown)
+        else []
+    )
+    head = f"{line}; {len(hits)} paragraph(s) match {grep!r}"
+    return "\n\n".join([head, *shown, *tail])
+
+
+#: Cap on the paragraphs ``comments --grep`` prints. A pattern loose enough to
+#: pass it wants narrowing, not a transcript-sized echo; the rest stay in the
+#: spill file.
+MAX_GREP_PARAGRAPHS = 12
+
+
+def grep_paragraphs(text: str, pattern: str) -> list[str]:
+    """The blank-line-separated paragraphs of ``text`` matching ``pattern``.
+
+    Case-insensitive. Each hit is prefixed with the ``Comment N`` it sits
+    under, so one line of a long thread is readable without the file; a
+    heading itself is never returned as a paragraph.
+    """
+    try:
+        regex = re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise LinearIssueError(f"bad --grep pattern {pattern!r}: {exc}") from exc
+    hits: list[str] = []
+    label = ""
+    for para in re.split(r"\n\s*\n", text):
+        para = para.strip("\n")
+        heading = re.match(r"## (Comment \d+)", para)
+        if heading:
+            label = heading.group(1)
+            continue
+        if para and regex.search(para):
+            hits.append(f"[{label}] {para}" if label else para)
+    return hits
 
 
 def _state_query(count: int) -> str:
@@ -1137,6 +1187,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     comments_cmd.add_argument(
         "--out", required=True, help="file to write the comments into"
     )
+    comments_cmd.add_argument(
+        "--grep",
+        default=None,
+        metavar="PATTERN",
+        help="also print the paragraphs matching PATTERN (a regex, any case)",
+    )
 
     state_cmd = subs.add_parser(
         "state", help="one line of state and milestone per issue, no body"
@@ -1236,7 +1292,7 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.command == "comments":
-        print(spill_comments(api_key, args.identifier, args.out))
+        print(spill_comments(api_key, args.identifier, args.out, args.grep))
         return 0
 
     if args.command == "state":
