@@ -2678,10 +2678,11 @@ The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
 of a configured `DS_OP_*` reference with the value discarded, so it
 prints no secret. `op account list` would not do, since it lists
 configured accounts whether or not they are signed in. On a failed
-read the verb prints one line naming the recoveries — unlock the
-1Password app, check Settings → Developer → "Integrate with 1Password
-CLI", run `op signin`, or, where it helps, launch `<verb> anthropic` —
-and stops. The probe is bounded by `DS_OP_READ_TIMEOUT` like every
+read (other than a timed-out one, below) the verb prints one line
+naming the recoveries — unlock the 1Password app, check Settings →
+Developer → "Integrate with 1Password CLI", run `op signin`, or, where
+it helps, launch `<verb> anthropic` — and stops. The probe is bounded
+by `DS_OP_READ_TIMEOUT` like every
 other launch-time read ("Every launch-time read is bounded", above): one
 whose approval prompt goes unanswered signs the CLI out and refuses
 with the timed-out wording.

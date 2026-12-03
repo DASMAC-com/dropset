@@ -701,19 +701,29 @@ class SignInGate(unittest.TestCase):
                 self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
 
     def test_a_probe_that_never_answers_refuses_within_the_bound(self):
-        start = time.monotonic()
-        proc, calls = self._run("curate", OP_HANG="1", **self._COORDS)
-        self.assertLess(time.monotonic() - start, 10)
-        self.assertEqual(proc.returncode, 1)
-        # The probe is killed at the bound, the CLI signed out, nothing launched.
-        self.assertEqual(calls, ["op read", "op signout"])
-        self.assertIn(
-            "the 1Password read of LINEAR_API_KEY timed out after 0.5s", proc.stderr
-        )
-        self.assertIn("approval prompt was not answered", proc.stderr)
-        self.assertIn("NOT launching", proc.stderr)
-        self.assertNotIn("run `op signin`", proc.stderr)
-        self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
+        # The refusal names the secret whose reference the probe read.
+        for ref, name in (
+            ("DS_OP_LINEAR_REF", "LINEAR_API_KEY"),
+            ("DS_OP_GITHUB_REF", "GITHUB_MCP_PAT"),
+            ("DS_OP_BEDROCK_REF", "AWS_BEARER_TOKEN_BEDROCK"),
+        ):
+            with self.subTest(ref=ref):
+                (self.state / "calls").unlink(missing_ok=True)
+                start = time.monotonic()
+                proc, calls = self._run(
+                    "curate", OP_HANG="1", DS_OP_ACCOUNT="acct", **{ref: "op://v/i/c"}
+                )
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertEqual(proc.returncode, 1)
+                # Killed at the bound, the CLI signed out, nothing launched.
+                self.assertEqual(calls, ["op read", "op signout"])
+                self.assertIn(
+                    f"the 1Password read of {name} timed out after 0.5s", proc.stderr
+                )
+                self.assertIn("approval prompt was not answered", proc.stderr)
+                self.assertIn("NOT launching", proc.stderr)
+                self.assertNotIn("run `op signin`", proc.stderr)
+                self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
 
     def test_anthropic_is_offered_only_when_the_bedrock_token_is_the_read_left(self):
         # The Linear key is still to read, so `anthropic` would refuse too.
