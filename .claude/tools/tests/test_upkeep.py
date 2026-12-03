@@ -200,6 +200,13 @@ class ReportTests(unittest.TestCase):
                 "subscription": 64.46,
                 "by_verb": [{"verb": "task", "dollars": 118.0, "sessions": 15}],
             },
+            {
+                "day": "2026-11-30",
+                "label": "today so far",
+                "billed": None,
+                "metered": 0.0,
+                "subscription": 0.0,
+            },
         ],
         "week": {"billed": 444.53, "metered": 346.05, "subscription": 191.09},
     }
@@ -252,6 +259,10 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(rows[3].split(), ["11-25", "to", "27", "—", "—", "—"])
         self.assertEqual(rows[4].split()[0], "yesterday")
         self.assertEqual(rows[5], "    by verb: task $118.00 (15)")
+        # A named day keeps its own row at zero spend, never folded into a range.
+        self.assertEqual(
+            rows[6].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
+        )
         self.assertEqual(rows[-1], "  drift: no settled day past 15%")
 
     def test_the_cap_cuts_clean_first_and_keeps_needs_a_look(self):

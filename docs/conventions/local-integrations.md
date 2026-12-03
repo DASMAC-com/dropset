@@ -3193,9 +3193,10 @@ a terminal closed outright, is covered by the next morning's digest.
   `clean`, and the blocks run NEEDS A LOOK, DONE (the parked counts always),
   COST (an aligned local-day table and one drift line), then CLEAN, a roll call
   of names — the cap cuts from the bottom. Lines from other pre-launch checks
-  have one place, `_ds_prelaunch_notes`, and print above the first block. The
-  dispatch lines fold into two closing lines: `Opened:` with each tab's tty and
-  the client count, then the wait
+  have one place, `_ds_prelaunch_notes`, and print above the first block. On a
+  clean dispatch the dispatch lines fold into two closing lines (a hold or a
+  driver failure still prints as the tool wrote it): `Opened:` with each tab's
+  tty and the client count, then the wait
   (`Waiting on curate-<day>'s state of play; …`), and the typed tab's prompt
   returns with the log in its scrollback. A tab the machine gate **holds** is
   said out loud and never overridden here. For a tab that neither opened nor was

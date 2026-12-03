@@ -2802,10 +2802,11 @@ _ds_plan_fresh_day() {
 # helper exports as `DS_ANALYZE_SCHEDULER`. What opened is read back from the
 # dispatch's own per-tab lines, failure listing included, and so is what the
 # machine gate HELD: a hold is the gate's refusal, so it is said out loud and
-# never overridden by a fallback here. The per-tab, roll-call and client-count
-# lines fold into two closing lines: `Opened:` with each tab's tty and the
-# client count, then what the morning waits on — once an analyst is up; a held
-# analyst is itself the wait.
+# never overridden by a fallback here. On a clean dispatch the per-tab,
+# roll-call and client-count lines fold into two closing lines (a hold or a
+# driver failure still prints as the tool wrote it): `Opened:` with each tab's
+# tty and the client count, then what the morning waits on — once an analyst is
+# up; a held analyst is itself the wait.
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the analyst as its first act, which finds no `curate-<day>` live.

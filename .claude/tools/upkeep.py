@@ -182,8 +182,7 @@ LIST_CAP = 6
 # did something this run, `clean` did neither and is one name in the roll call.
 ATTENTION, CHANGED, CLEAN = "attention", "changed", "clean"
 # The list keys that are findings: a non-empty one makes a step `attention`
-# unless it names its kind. The rest (skipped, held, ahead, days, rows) are
-# detail.
+# unless it names its kind. The rest (skipped, held, ahead, rows) are detail.
 FINDING_KEYS = (
     "near",
     "flags",
@@ -831,7 +830,8 @@ def step_checks(ctx: Ctx) -> None:
         f"refresh due; {len(candidates)} uncovered shape(s) mined from "
         f"{read} session(s); {stamped}",
         ok=rc == 0,
-        kind=ATTENTION if candidates else CHANGED,
+        # A zero finding count is clean, the stamp included.
+        kind=ATTENTION if candidates else CLEAN,
         candidates=candidates,
     )
 
@@ -1086,7 +1086,8 @@ def step_memory(ctx: Ctx) -> None:
         "memory",
         f"audit ran: {len(findings)} finding(s); {count}{stamp}",
         ok=rc == 0,
-        kind=ATTENTION if findings else CHANGED,
+        # A zero finding count is clean, the audit's run included.
+        kind=ATTENTION if findings else CLEAN,
         findings=findings,
     )
 
@@ -1547,7 +1548,16 @@ def entry_lines(steps: list[dict], doc: bool) -> list[str]:
     return out
 
 
+# Named days keep their own row whatever they spent: the operator reads them by
+# name, and a zero today early in the morning is the usual case.
+NAMED_DAYS = ("yesterday", "today so far")
+
+
 def _is_zero(row: dict) -> bool:
+    """A day that folds into a range row: no spend on any column (an unread
+    billed figure counts as none), and not one of the named days."""
+    if row.get("label") in NAMED_DAYS:
+        return False
     return not (row.get("billed") or row.get("metered") or row.get("subscription"))
 
 
@@ -1575,7 +1585,7 @@ def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
             continue
         flush()
         label = row["label"]
-        if label not in ("yesterday", "today so far"):
+        if label not in NAMED_DAYS:
             label = f"{label} {row['day'][5:]}"
         billed = money(row["billed"]) if row["billed"] is not None else "n/a"
         cells = [billed, money(row["metered"]), money(row["subscription"])]
