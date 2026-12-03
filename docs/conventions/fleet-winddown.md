@@ -210,8 +210,9 @@ to the curator.
 The close-out's **last output** is separate from this block: one
 spoken line, `day_totals.py`'s `Today's progress:` with PRs merged,
 specs drafted and chores completed since local midnight, said after
-the closing message to the curator (`plan`'s `closeout.md` → "The
-last line: today's progress"). It summarizes; the block above lists.
+the closing message to the curator (`schedule`'s `closeout.md` →
+"The last line: today's progress"). It summarizes; the block above
+lists.
 
 ## Failure paths
 

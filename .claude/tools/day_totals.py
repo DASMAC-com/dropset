@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the scheduler close-out's one-line day totals.
 
-The last thing the `plan` close-out says, after its closing message to the
+The last thing the `schedule` close-out says, after its closing message to the
 curator, is today's progress as three counts taken since local midnight::
 
     Today's progress: 7 PRs merged, 2 specs drafted, 3 chores completed.
