@@ -522,14 +522,10 @@ the monopoly reserves. That is a legitimate pre-draft
 
 ### Lifecycle: nothing to close, nothing to clean
 
-There is **no PR to close and no branch to delete**, so the
-cleanup is trivial by construction. When `plan` dispatches the
-work, it folds the ratified spec into the implementing issue's
-body and deletes the file — **if there was a file at all**;
-where the design landed as Linear tasks, which is the common
-case, there is nothing to fold and that step is a no-op. Either
-way the worktree can go whenever, since its contents are
-expendable — but it goes **through the close tool**, on the
+There is **no PR to close and no branch to delete**. When `plan`
+dispatches the work, it folds any ratified spec file into the
+implementing issue's body and deletes the file. The worktree is
+expendable, but it goes **through the close tool**, on the
 close ask's Done ("Close-out" → "The close ask"), so Done lands
 before the removal (the branch is not `eng-###`, so name the
 issue):
@@ -555,9 +551,8 @@ filed tasks hold everything.
 ## Required artifacts
 
 These belong in the **deliverable** — the Linear tasks, the
-spec file, or the findings record — not narrated in the
-conversation and left there. They are what make the session's
-output actionable rather than a transcript. **A design** carries
+spec file, or the findings record — never only in the
+conversation. **A design** carries
 all three below. **A survey** requires its **sources** and its
 **not-found list**, and carries the three below only where it
 recommends something. **An audit** carries what `audit-scope`
@@ -569,9 +564,8 @@ requires.
   goes wrong, not only how it goes right. A design conclusion
   without one is an opinion.
 - **The rejected alternatives, with the reason each was
-  rejected.** This is the half that decays fastest and is
-  worth the most later: the next session to raise the same
-  idea should find it already argued.
+  rejected**, so the next session to raise one finds it
+  already argued.
 
 ## Scope posture
 
@@ -580,25 +574,18 @@ State one, and commit to it, at the top of the conversation:
 what the operator asked for and the board's current direction
 — and say which you took.
 
-Naming the posture is the substantive part. An unstated
-posture defaults to hold by inertia, which is how a design
-conversation quietly becomes a status review.
-
-(Per-issue scope challenge at *staging* time is a different
-thing and belongs to `plan`, where the board is. This is the
-posture for the conversation itself.)
+An unstated posture defaults to hold by inertia, which is how a
+design conversation becomes a status review. (Per-issue scope
+challenge at staging time is `plan`'s.)
 
 ## Close-out: hand off through two channels
 
 Both, not either — they fail differently.
 
 1. **Append to the Planning document**, under the one marked
-   heading `Notes for the next planning session`. Never as a
-   free-floating section: the document grows without bound
-   between close-out rewrites, and post-close notes from
-   sessions other than the scheduler are a named cause of that. Confining
-   them to one heading is what lets the `plan` bootstrap
-   consolidate in a single rewrite. Write it in one zero-echo call,
+   heading `Notes for the next planning session`, never a
+   free-floating section, so the `plan` bootstrap consolidates
+   in one rewrite. Write it in one zero-echo call,
    `planning_doc.py append-under --file <note.md>` (that heading is
    its default), which resolves the heading by text and refuses an
    inline code span, an emphasis span open across a line break or a
@@ -657,10 +644,9 @@ operator), park is first and recommended, and the question names what is left.
 Following the final review answer, it is a second ask licensing a different
 thing.
 
-**And if any part of the outcome belongs in the repo, the note
-must say so as a task**, not as an instruction to a future
-reader. This session cannot commit, so a repo-bound conclusion
-nobody filed is one that will not happen.
+**If any part of the outcome belongs in the repo, the note says
+so as a filed task**: this session cannot commit, so a
+repo-bound conclusion nobody filed will not happen.
 
 **A fleet wind-down message mid-conversation** is a pause: write
 the next step as a resume brief, then stand down by park
