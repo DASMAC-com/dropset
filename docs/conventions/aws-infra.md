@@ -200,9 +200,10 @@ through the credentialed server. The rules:
   an expired session rather than proving `ce:*` is held.
 
   **On a sudden Bedrock access-denied, check the kill switch before
-  credentials.** At 100 percent of the rolling 24-hour spend cap,
-  `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent
-  user, failing every Bedrock session at once.
+  credentials.** At 100 percent of the rolling 24-hour spend cap, the
+  kill switch in `infra/aws/bedrock-agent.yml` (armed by default)
+  attaches a deny policy to the agent user, failing every Bedrock
+  session at once.
 
 - **Discover before acting.** Search the AWS docs (via `aws-docs`) and
   retrieve the relevant skill *before* writing a template or running a

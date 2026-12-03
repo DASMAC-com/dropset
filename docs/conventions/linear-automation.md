@@ -752,7 +752,7 @@ fleet is not resumed while a shared build lock makes every lint wait;
 and every resumed or dispatched session is told to rebase onto current
 main first (2026-10-27).
 
-**Per-tab ratification outranks planning holds**, and **planning never
+**Per-tab ratification outranks planning holds.** **Planning never
 relays per-tab asks**: the scheduler's reports never say which tab needs
 a Done mark, a ratification or an enqueue yes, since the iTerm
 integration colors a waiting tab and the operator attends to those.
@@ -1071,9 +1071,6 @@ Say which kind you mean when you write a rule against "a milestone",
 because the two behave oppositely. The distinction is by **name**, not
 by any field Linear exposes, so it lives here rather than being
 derivable — and the parking names are the closed set.
-**Anything required for launch, or that could result in a program
-update, is never parked**: it sits in the un-parked Backlog at High or
-above for the operator's review (operator direction, 2026-10-23).
 `Audit findings` takes no new filings — audit findings stage under
 `Session pending` like any other advisor session's output — and it retires
 when its legacy contents drain.
@@ -1081,6 +1078,10 @@ when its legacy contents drain.
 neither kind: upkeep no longer counts it, so its residue of open
 levers is disposed of by hand in a scheduler session (folded into one
 inbox batch or closed with reasons), which then closes the milestone.
+
+**Anything required for launch, or that could result in a program
+update, is never parked**: it sits in the un-parked Backlog at High or
+above for the operator's review (operator direction, 2026-10-23).
 
 One place the two kinds *do* behave alike, which is easy to
 misattribute: `board_batch.py list` drops **every** milestoned issue by
