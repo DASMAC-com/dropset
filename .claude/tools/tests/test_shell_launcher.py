@@ -311,7 +311,7 @@ class OpSignoutTest(unittest.TestCase):
             "_ds_op_skipping='the upkeep pass' _ds_secrets", OP_HANG_ON="github"
         )
         self.assertNotEqual(got.returncode, 0)
-        self.assertIn("skipping the upkeep pass — launching anyway", got.stderr)
+        self.assertIn("dropset: skipping the upkeep pass.", got.stderr)
         self.assertNotIn("NOT launching", got.stderr)
 
     def test_a_bedrock_launch_signs_out_once_after_every_read(self) -> None:

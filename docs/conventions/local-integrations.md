@@ -1540,8 +1540,9 @@ Four things about that shape are load-bearing:
   than one 1Password account, and a bare `op read` cannot disambiguate
   between them.
 
-- **An unresolved secret warns in `_ds_secrets`; the launch refuses
-  it one step later.** The warning alone was not enough (below).
+- **An unresolved (empty) secret warns in `_ds_secrets`; the launch
+  refuses it one step later.** The warning alone was not enough
+  (below). A read that times out refuses at once instead (below).
 
 **Every launch proves its secrets work, and refuses otherwise.**
 `_ds_claude` runs `_ds_secrets_gate` before `claude` starts, and the
@@ -1561,27 +1562,25 @@ launching tab, and the remedy is to unlock 1Password and re-run the
 same command. `DS_SECRETS_VERIFY=0` skips the probe; the test suites
 set it, so no launch test reaches the network.
 
-**Every launch-time read is bounded, and a read past its bound refuses
-at once.** A read still waiting on its approval prompt never reaches
-the gate, and with nobody at the machine it used to wait forever. So
-each `op read` in `_ds_secrets` (the Linear key and the GitHub PAT) and
-in `_ds_bedrock_env` (the Bedrock bearer token) goes through
-`_ds_op_read`, which runs it under `.claude/tools/run_bounded.py`: the
-child keeps this shell's standard streams, session and terminal (so it
-keeps the tty 1Password authorizes), its stdout goes straight into the
-shell's variable without passing through the wrapper, and past the
-bound the child is killed and the wrapper exits `124`. The bound is
-`DS_OP_READ_TIMEOUT` seconds, an optional runtime-config knob,
-default 60. A read that times out signs the CLI out, prints
-`timed out after <N>s — its approval prompt was not answered` and
-`NOT launching`, and returns non-zero, so
-the launch stops there, before the secrets gate and before any later
-read waits out its own bound. That wording is deliberately apart from
-an **empty** read's `_ds_secrets: <NAME> unresolved` warning, which
-still goes on to the gate's refusal. The gate's one re-read of a
-rejected value is bounded the same way. The upkeep pass, best-effort
-throughout, words it `skipping the upkeep pass — launching anyway`
-instead. The `plan` sign-in gate's own probe read
+**Every launch-time read is bounded, and a read past its bound refuses at
+once.** A read still waiting on its approval prompt never reaches the gate, and
+with nobody at the machine it used to wait forever. So each `op read` in
+`_ds_secrets` (the Linear key and the GitHub PAT) and in `_ds_bedrock_env` (the
+Bedrock bearer token) goes through `_ds_op_read`, which runs it under
+`.claude/tools/run_bounded.py`: the child keeps this shell's standard streams,
+session and terminal (so it keeps the tty 1Password authorizes), its stdout goes
+straight into the shell's variable without passing through the wrapper, and past
+the bound the child is killed and the wrapper exits `124`. The bound is
+`DS_OP_READ_TIMEOUT` seconds, an optional runtime-config knob, default 60. A
+read that times out signs the CLI out, prints that the 1Password read of
+`<NAME>` timed out after `<N>s` because its approval prompt was not answered,
+then `NOT launching`, and returns non-zero, so the launch stops there, before
+the secrets gate and before any later read waits out its own bound. That wording
+is deliberately apart from an **empty** read's `_ds_secrets: <NAME> unresolved`
+warning, which still goes on to the gate's refusal. The gate's one re-read of a
+rejected value is bounded the same way. The upkeep pass, best-effort throughout,
+words it `skipping the upkeep pass` instead and the pre-launch goes on (its
+tabs' own reads are bounded in turn). The `plan` sign-in gate's own probe read
 ("The 1Password sign-in gate") is not wrapped.
 
 **The operator's hand check, owed once:** no agent may run `op`, so the
@@ -1606,17 +1605,16 @@ verb that never started was most likely still waiting on its prompt
 another tab's `op signout` is not needed to explain it: past the idle
 window, every read prompts regardless.
 
-**A rejected value that is set is re-read once.** The empty-value guard
-keeps an exported key for the tab's life, so a tab that read a token
-before a rotation still holds the old one — the GitHub MCP rejection
-after the 2026-11-30 token rotation. When the probe's reason for a
-value that is *set* is `rejected (…)` and that secret's own `DS_OP_*`
-reference is configured, the gate clears it, runs `_ds_secrets` again
-(a fresh read, so the usual signout follows) and re-probes; on a pass
-it notes `re-read <service> from 1Password` and launches. Nothing else
-is re-read: an **empty** value's read already failed this launch, and a
-second prompt would only hang; an **unreachable** service or another
-HTTP status says nothing about the value, so an outage refuses the
+**A rejected value that is set is re-read once.** The empty-value guard keeps an
+exported key for the tab's life, so a tab that read a token before a rotation
+still holds the old one — the GitHub MCP rejection after the 2026-11-30 token
+rotation. When the probe's reason for a value that is *set* is `rejected (…)`
+and that secret's own `DS_OP_*` reference is configured, the gate clears it,
+runs `_ds_secrets` again (a fresh read, so the usual signout follows) and
+re-probes; on a pass it notes `re-read <service> from 1Password` and launches.
+Nothing else is re-read: an **empty** value's read already failed this launch,
+and a second prompt would only wait out its bound; an **unreachable** service or
+another HTTP status says nothing about the value, so an outage refuses the
 launch without dropping a working key.
 
 **Rotating a session secret**, either one:
@@ -1647,12 +1645,13 @@ refusal inside `_ds_claude`, the secrets gate's included, signs out first; a
 launch that refuses before reaching it (a verb or argument check, or the `plan`
 pre-launch's AWS gate) or never reaches it (the pre-launch itself, whose tabs
 open elsewhere) leaves the tab warm until the next launch signs out or the
-window idles out, and no agent starts on that path. A failed signout warns and
-does not stop the launch. Agents keep using 1Password exactly as before, through
-the make targets that wrap their consumer in `op run`; the first such run in a
-session prompts the operator again — the frontend dev server and the collectors'
-start included, inside the session, by the operator's ruling. Commit signing is
-untouched: it goes through the 1Password SSH agent, not the CLI sign-in.
+terminal session idles out, and no agent starts on that path. A failed signout
+warns and does not stop the launch. Agents keep using 1Password exactly as
+before, through the make targets that wrap their consumer in `op run`; the first
+such run in a session prompts the operator again — the frontend dev server and
+the collectors' start included, inside the session, by the operator's ruling.
+Commit signing is untouched: it goes through the 1Password SSH agent, not the
+CLI sign-in.
 
 **A day-long sign-in was rejected.** Signing the CLI in once each
 morning for the whole day would authorize every process in the login

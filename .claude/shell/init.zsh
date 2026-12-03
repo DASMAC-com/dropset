@@ -513,7 +513,7 @@ _ds_op_read() {
     # A best-effort caller names what it skips in `_ds_op_skipping` (dynamic
     # scope); every other caller is a launch, and refuses.
     if [[ -n "$_ds_op_skipping" ]]; then
-      print -u2 "dropset: skipping $_ds_op_skipping — launching anyway."
+      print -u2 "dropset: skipping $_ds_op_skipping."
     else
       print -u2 'dropset: NOT launching; approve it at the machine by' \
         're-running the same command.'
@@ -2305,7 +2305,7 @@ _ds_upkeep() {
     _ds_iterm_title "upkeep-$(date +%-d)"
     _ds_iterm_role upkeep
   fi
-  # Before the secrets fetch, so a hung `op read` is covered too.
+  # Before the secrets fetch, so Ctrl-C during an `op read` is covered too.
   trap 'interrupted=1' INT
   # Best-effort here as everywhere in the pass: a read past its bound skips
   # the pass (`_ds_op_read` words it so) and the pre-launch goes on.
