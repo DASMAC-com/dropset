@@ -1185,6 +1185,55 @@ class Comments(_Stubbed):
         with self.assertRaises(li.LinearIssueError):
             li.spill_comments("k", "ENG-404", self.out)
 
+    def test_grep_prints_only_the_matching_paragraphs_labelled(self):
+        nodes = [
+            {
+                "body": "Noise paragraph.\n\nTask 3 scope: the tick tool only.",
+                "createdAt": "2026-11-01",
+                "user": {"name": "A"},
+            },
+            {"body": "Unrelated chatter.", "createdAt": "2026-11-02"},
+        ]
+        self.install([self.page(nodes)])
+        out = li.spill_comments("k", "ENG-1", self.out, grep="task 3 SCOPE")
+        self.assertIn("2 comment(s)", out)
+        self.assertIn("1 paragraph(s) match", out)
+        self.assertIn("[Comment 1] Task 3 scope: the tick tool only.", out)
+        self.assertNotIn("Noise", out)
+        self.assertNotIn("Unrelated", out)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertIn("Unrelated chatter.", fh.read())
+
+    def test_grep_never_matches_a_heading_and_caps_the_echo(self):
+        body = "\n\n".join(f"hit {i}" for i in range(li.MAX_GREP_PARAGRAPHS + 3))
+        blocks = li.comment_blocks([{"body": body, "user": {"name": "hit"}}])
+        hits = li.grep_paragraphs(blocks, "hit")
+        self.assertEqual(len(hits), li.MAX_GREP_PARAGRAPHS + 3)
+        self.assertFalse(any("## Comment" in h for h in hits))
+        self.install([self.page([{"body": body}])])
+        out = li.spill_comments("k", "ENG-1", self.out, grep="hit")
+        self.assertIn("... 3 more matching paragraph(s)", out)
+
+    def test_a_body_quoting_a_heading_does_not_relabel_later_hits(self):
+        body = "intro\n\n## Comment 9 quoted\n\nscope line"
+        hits = li.grep_paragraphs(li.comment_blocks([{"body": body}]), "scope|quoted")
+        self.assertEqual(
+            hits, ["[Comment 1] ## Comment 9 quoted", "[Comment 1] scope line"]
+        )
+
+    def test_a_bad_grep_pattern_is_an_error(self):
+        with self.assertRaises(li.LinearIssueError):
+            li.grep_paragraphs(["text"], "(")
+
+    def test_a_bad_grep_pattern_refuses_before_the_fetch(self):
+        # No page installed: a fetch would fail differently, and no file is
+        # written, so the refusal provably came first.
+        self.install([])
+        with self.assertRaises(li.LinearIssueError) as caught:
+            li.spill_comments("k", "ENG-1", self.out, grep="(")
+        self.assertIn("bad --grep pattern", str(caught.exception))
+        self.assertFalse(os.path.exists(self.out))
+
 
 class State(_Stubbed):
     @staticmethod

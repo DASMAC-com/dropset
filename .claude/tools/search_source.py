@@ -71,7 +71,9 @@ Passing one of them *empty* is now refused rather than silently widening the
 search back to the default. ``--dir`` likewise refuses a **file** path: a file
 clears the existence check, becomes a dead walk root, and the run then prints a
 confident ``0 match(es)`` — the same false-negative class, hit twice in one
-session before a third call found what was there all along.
+session before a third call found what was there all along. A ``--glob``
+brace group (``src/{lib,main}.rs``) expands to its alternatives, and its
+commas are not list separators.
 
 ``--context`` is reported on, not just honored. When a context sweep spans more
 than a handful of files, or piles up in a single one, the summary says so: the
@@ -189,17 +191,94 @@ def accumulate_flag(values: list[str] | None) -> tuple[str, ...] | None:
     Returns ``None`` only when the flag was never given, so a caller can still
     distinguish "unset" from "given, but empty" and refuse the latter loudly
     rather than silently widening the search.
+
+    A comma **inside braces** is not a separator: ``--glob '{a,b}.py'`` stays
+    one pattern for `expand_braces`, where a naive split handed the matcher
+    ``{a`` and ``b}.py`` — two patterns that name nothing.
     """
     if values is None:
         return None
     out: list[str] = []
     for value in values:
-        for part in value.split(","):
+        for part in _split_top_level_commas(value):
             part = part.strip()
             # Drop repeats, preserving first-seen order: `--ext ts --ext ts,tsx`
             # is a plausible thing to type and must not search `ts` twice.
             if part and part not in out:
                 out.append(part)
+    return tuple(out)
+
+
+def _split_top_level_commas(value: str) -> list[str]:
+    """``value`` split on the commas outside any ``{…}`` group.
+
+    A ``{`` never closed groups nothing, so the tail from the last top-level
+    comma falls back to a plain split: a typo'd ``foo{,a.py,b.py`` must not
+    swallow the two real paths, nor ``src/{lib,main}.rs,x{`` lose its group.
+    """
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(value):
+        if char == "{":
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+        elif char == "," and not depth:
+            parts.append(value[start:index])
+            start = index + 1
+    if depth:
+        return parts + value[start:].split(",")
+    parts.append(value[start:])
+    return parts
+
+
+def expand_braces(pattern: str) -> list[str]:
+    """Every alternative of a shell-style brace glob, in order.
+
+    ``src/{lib,main}.rs`` is ``src/lib.rs`` and ``src/main.rs``; groups nest
+    and multiply (``{a,b}/{c,d}`` is four). Two sessions spent retries on a
+    brace glob that `_glob_to_regex` escaped literally, so it matched nothing
+    with no hint why. A ``{`` with no matching ``}``, or a group with no
+    top-level comma (``{x}``), is left literal, as Bash leaves it.
+    """
+    depth = 0
+    open_at = -1
+    for index, char in enumerate(pattern):
+        if char == "{":
+            if depth == 0:
+                open_at = index
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0:
+                inner = pattern[open_at + 1 : index]
+                options = [o.strip() for o in _split_top_level_commas(inner)]
+                if len(options) < 2:
+                    continue
+                head, tail = pattern[:open_at], pattern[index + 1 :]
+                expanded: list[str] = []
+                for option in options:
+                    for rest in expand_braces(head + option + tail):
+                        if rest not in expanded:
+                            expanded.append(rest)
+                return expanded
+    return [pattern]
+
+
+def expand_glob_braces(globs: tuple[str, ...] | None) -> tuple[str, ...] | None:
+    """`expand_braces` over a flattened ``--glob`` tuple, first-seen order.
+
+    An empty alternative (``{,}``) is dropped, so a glob that expands to
+    nothing reaches `run`'s "given no patterns" refusal.
+    """
+    if globs is None:
+        return None
+    out: list[str] = []
+    for glob in globs:
+        for pattern in expand_braces(glob):
+            if pattern and pattern not in out:
+                out.append(pattern)
     return tuple(out)
 
 
@@ -346,10 +425,12 @@ def _glob_to_regex(pattern: str) -> str:
     ``globstar``, gitignore, and ``pathlib`` all degrade a non-boundary ``**``
     to a single ``*``, so this does too.
 
-    Character classes (``[ab]``) and brace expansion (``{ts,tsx}``) are **not**
-    supported — their characters are escaped literally. A pattern using them
-    matches nothing, which the caller surfaces as "matched no files" rather
-    than silently returning an empty result.
+    Character classes (``[ab]``) are **not** supported — their characters are
+    escaped literally. A pattern using them matches nothing, which the caller
+    surfaces as "matched no files" rather than silently returning an empty
+    result. Multi-option brace groups (``{ts,tsx}``) never reach here from
+    `run`, which expands them with `expand_braces` first; a single-option or
+    unbalanced brace does, and is escaped literally.
     """
     out: list[str] = []
     i = 0
@@ -1161,8 +1242,8 @@ def run(argv: list[str]) -> int:
         default=None,
         help="path globs a file must match; comma-separated, and repeatable — "
         "values accumulate. Searches every extension unless --ext/--all-text "
-        "is given. Supports * ? and segment-wise **, but not [classes] or "
-        "{braces}",
+        "is given. Supports *, ?, segment-wise ** and {a,b} brace groups "
+        "(their commas are not separators), but not [classes]",
     )
     parser.add_argument(
         "--ext",
@@ -1267,7 +1348,9 @@ def run(argv: list[str]) -> int:
     # Each of these three is repeatable, so flatten every occurrence into one
     # ordered tuple before anything reads it.
     exts = accumulate_flag(args.ext)
-    globs = accumulate_flag(args.glob)
+    # Braces expand here, before any reader: the one-file scope check, the
+    # prose inference and the pruned-path warning all see the alternatives.
+    globs = expand_glob_braces(accumulate_flag(args.glob))
     dirs = accumulate_flag(args.dir)
 
     # Key on `is not None`, NOT on truthiness: `--glob ''` flattens to an empty

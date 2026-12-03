@@ -45,6 +45,7 @@ Subcommands::
 
     linear_issue.py read   --out body.md ENG-123   # linear_patch.py's reader
     linear_issue.py comments --out comments.md ENG-123   # count + size only
+    linear_issue.py comments --out c.md --grep 'scope' ENG-123   # + matches
     linear_issue.py state  ENG-123 ENG-124   # state, type, milestone; no body
     linear_issue.py append --id ENG-123 --file notes.md
     linear_issue.py spec   --id ENG-123 --file spec.md   # one section, replaced
@@ -601,6 +602,12 @@ def render_comments(nodes: list) -> str:
     carries its quoted description text as a blockquote, since that anchor is
     usually what makes it an acceptance criterion.
     """
+    blocks = comment_blocks(nodes)
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def comment_blocks(nodes: list) -> list[str]:
+    """One rendered block per comment, oldest first; `render_comments` joins."""
     ordered = sorted(nodes, key=lambda n: str(n.get("createdAt") or ""))
     blocks: list[str] = []
     for index, node in enumerate(ordered, start=1):
@@ -616,11 +623,17 @@ def render_comments(nodes: list) -> str:
             lines += [f"> {q}" for q in quoted.splitlines()] + [""]
         lines.append(str(node.get("body") or "").rstrip("\n"))
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks) + ("\n" if blocks else "")
+    return blocks
 
 
-def spill_comments(api_key: str, identifier: str, out: str) -> str:
+def spill_comments(
+    api_key: str, identifier: str, out: str, grep: str | None = None
+) -> str:
     """Write an issue's comments to ``out``; return a count-and-size line.
+
+    With ``grep``, the line is followed by the paragraphs matching it (see
+    `grep_paragraphs`), so a session after one scope line of a long thread
+    reads that line and never the file.
 
     The MCP ``list_comments`` returns every comment object whole, and it lands
     early in a session (at ``init-pr``), so it is replayed on every later turn
@@ -630,6 +643,8 @@ def spill_comments(api_key: str, identifier: str, out: str) -> str:
     then, so a later skill (``review-pr``) reuses the spill instead of asking
     again.
     """
+    if grep is not None:
+        grep_paragraphs([], grep)  # a bad pattern refuses before the fetch
     data = _post(api_key, _COMMENTS_QUERY, {"id": identifier, "first": MAX_COMMENTS})
     issue = data.get("issue") or {}
     if not issue.get("identifier"):
@@ -651,10 +666,51 @@ def spill_comments(api_key: str, identifier: str, out: str) -> str:
         else ""
     )
     size = len(text.encode("utf-8"))
-    return (
+    line = (
         f"COMMENTS {issue['identifier']} -> {out}: "
         f"{len(nodes)} comment(s), {size} bytes{more}"
     )
+    if grep is None:
+        return line
+    hits = grep_paragraphs(comment_blocks(nodes), grep)
+    shown = hits[:MAX_GREP_PARAGRAPHS]
+    tail = (
+        [f"... {len(hits) - len(shown)} more matching paragraph(s) in {out}"]
+        if len(hits) > len(shown)
+        else []
+    )
+    head = f"{line}; {len(hits)} paragraph(s) match {grep!r}"
+    return "\n\n".join([head, *shown, *tail])
+
+
+#: Cap on the paragraphs ``comments --grep`` prints. A pattern loose enough to
+#: pass it wants narrowing, not a transcript-sized echo; the rest stay in the
+#: spill file.
+MAX_GREP_PARAGRAPHS = 12
+
+
+def grep_paragraphs(blocks: list[str], pattern: str) -> list[str]:
+    """The blank-line-separated paragraphs of ``blocks`` matching ``pattern``.
+
+    ``blocks`` is `comment_blocks`' output. Case-insensitive. Each hit is
+    prefixed with its ``Comment N``, so one line of a long thread is readable
+    without the file. The label comes from the block's position, never from
+    re-parsing headings: a body that quotes a spill (``## Comment 9 …``)
+    would otherwise relabel every paragraph after it. A block's own first
+    line, its heading, is never returned.
+    """
+    try:
+        regex = re.compile(pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise LinearIssueError(f"bad --grep pattern {pattern!r}: {exc}") from exc
+    hits: list[str] = []
+    for index, block in enumerate(blocks, start=1):
+        body = block.split("\n", 1)[1] if "\n" in block else ""
+        for para in re.split(r"\n\s*\n", body):
+            para = para.strip("\n")
+            if para.strip() and regex.search(para):
+                hits.append(f"[Comment {index}] {para}")
+    return hits
 
 
 def _state_query(count: int) -> str:
@@ -1131,11 +1187,19 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     read_cmd.add_argument("--out", required=True, help="file to write the body into")
 
     comments_cmd = subs.add_parser(
-        "comments", help="spill the comments to a file; print count and size only"
+        "comments",
+        help="spill the comments to a file; print count and size "
+        "(plus matching paragraphs under --grep)",
     )
     comments_cmd.add_argument("identifier", help="ENG-### identifier")
     comments_cmd.add_argument(
         "--out", required=True, help="file to write the comments into"
+    )
+    comments_cmd.add_argument(
+        "--grep",
+        default=None,
+        metavar="PATTERN",
+        help="also print the paragraphs matching PATTERN (a regex, any case)",
     )
 
     state_cmd = subs.add_parser(
@@ -1236,7 +1300,7 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.command == "comments":
-        print(spill_comments(api_key, args.identifier, args.out))
+        print(spill_comments(api_key, args.identifier, args.out, args.grep))
         return 0
 
     if args.command == "state":
