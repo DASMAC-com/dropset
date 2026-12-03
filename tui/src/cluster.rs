@@ -420,22 +420,35 @@ fn check_same_endpoint(registered: Option<&str>, second: &str) {
 }
 
 /// `text` with the session's endpoint reduced to its host — the one
-/// redaction every sink that renders text goes through (the log pane and its
-/// file, the vault view, the launch's error exit).
+/// redaction every sink that renders text applies (the vault view, the
+/// launch's error exit; the log pane and its file reach it through
+/// `redact_against`).
 ///
 /// The sinks rather than the error sites, because the sites are many and the
 /// leak is in a dependency's formatting: an HTTP client error commonly prints
 /// the request URL, and a paid provider's URL carries its key in the path or
 /// query string. Before an endpoint is registered this is the identity.
 pub fn redact(text: &str) -> String {
-    match SESSION_RPC_URL.get() {
+    redact_against(text, registered_rpc_url())
+}
+
+/// The endpoint [`Cluster::rpc_url`] registered, if any — what [`redact`]
+/// strips. The endpoint a sink's production caller passes to
+/// [`redact_against`]; a test passes its own keyed URL instead.
+pub(crate) fn registered_rpc_url() -> Option<&'static str> {
+    SESSION_RPC_URL.get().map(String::as_str)
+}
+
+/// [`redact`] over an explicit endpoint, `None` being the identity: the seam
+/// a sink takes so its redaction is testable.
+pub(crate) fn redact_against(text: &str, rpc_url: Option<&str>) -> String {
+    match rpc_url {
         Some(rpc_url) => redact_with(text, rpc_url),
         None => text.to_string(),
     }
 }
 
-/// [`redact`] over an explicit `rpc_url`, so it is testable without the
-/// process-wide registration.
+/// The `Some` arm of [`redact_against`]: the two-pass strip of one endpoint.
 ///
 /// Two passes, because a client may reformat the URL it prints (a trailing
 /// slash added, a scheme swapped to `wss://`): every URL in `text` whose
@@ -686,6 +699,9 @@ mod tests {
         // The localnet URL is this process's own, so it must classify local —
         // the property `verify_genesis` relies on to skip its check.
         assert!(is_localnet(&url));
+        // Resolving registers: every sink's redaction reads this cell, so a
+        // dropped registration would render a keyed endpoint in full.
+        assert_eq!(registered_rpc_url(), Some(url.as_str()));
     }
 
     #[test]
