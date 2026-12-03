@@ -1800,16 +1800,17 @@ so the session — and every Bash command its agent runs — inherits the pool
   appears in session logs, on a transitive crate or on rustdoc's
   compile of the crate itself with the rlib untouched, and was not
   reproduced. Its one known site, rustdoc compiling `dropset_indexer`
-  under `Doc-tests dropset_indexer`, is removed: that crate holds no
-  doctest, so its manifest sets `doctest = false` (a doctest added
-  there needs the pass back on). The writer is still not found, so
-  another library crate depending on the SDK can fail the same way.
-  `E0463` stays the only form `verify_head.py` retries, by re-running
-  `cargo test --doc`, and its verdict line then records the lane, the
-  key and each missing crate (`race=lane:…,key:…,crate:…`), the
-  evidence for a reproduction spike. A key naming another checkout
-  points at a shared key; one naming its own checkout means the writer
-  is not yet found.
+  under `Doc-tests dropset_indexer`, is off the plain `cargo test` that
+  `make test` runs: that crate holds no doctest, so its manifest sets
+  `doctest = false` (a doctest added there needs the pass back on). An
+  explicit `cargo test --doc` overrides the flag and still compiles it
+  (measured). The writer is still not found, so another library crate
+  depending on the SDK can fail the same way. `E0463` stays the only
+  form `verify_head.py` retries, by re-running `cargo test --doc`, and
+  its verdict line then records the lane, the key and each missing
+  crate (`race=lane:…,key:…,crate:…`), the evidence for a reproduction
+  spike. A key naming another checkout points at a shared key; one
+  naming its own checkout means the writer is not yet found.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below): the hook no longer derives
   it. Exported, it also bounds any cargo outside the lock.
