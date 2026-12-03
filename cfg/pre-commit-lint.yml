@@ -28,13 +28,24 @@ repos:
 # down. Keep the pin in step with CI's version while it stays under the cap;
 # CI cannot move past the cap until a cfn-lint release lifts it, and then the
 # pin can be dropped.
+#
+# A `local` hook installing the PyPI release, not the upstream repo hook at a
+# git tag: the wheel bundles a dated set of resource schemas and the git tree
+# does not, so the tag install downloaded them on every CI run, and a failed
+# download turned every resource into an E3006 (local green, remote red). The
+# entry pins the run to that bundled set, even over a newer per-user cache
+# (.claude/tools/cfn_lint_bundled.py), so the schemas move only with this pin.
 - hooks:
-  - exclude: '\.deploy\.yml$'
+  - additional_dependencies:
+    - 'cfn-lint==1.53.0'
+    entry: 'python .claude/tools/cfn_lint_bundled.py'
+    exclude: '\.deploy\.yml$'
     files: '^infra/aws/.*\.yml$'
     id: 'cfn-lint'
+    language: 'python'
     language_version: 'python3.14'
-  repo: 'https://github.com/aws-cloudformation/cfn-lint'
-  rev: 'v1.53.0'
+    name: 'AWS CloudFormation Linter'
+  repo: 'local'
 - hooks:
   - args:
     - '--config'
