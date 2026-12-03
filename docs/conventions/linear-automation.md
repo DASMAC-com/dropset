@@ -829,8 +829,11 @@ mechanical sweep included: a sweep is **one** proposal naming every member, one
 tick. The proposal is `{"retoken": {"ids": [...], <change>}, "reason": …}` in
 `--proposals`, the change naming any of `verb`, `substrate`, `operator` (true /
 false, the `[Operator]` mark) and `claude` (the `Claude:` prefix); a part not
-named is kept. The ask reads each member's title and renders one checkbox
-listing each as number, old token, new token. On the tick,
+named is kept. A change naming the verb or the substrate writes the explicit
+launch token, a bare title included (`--verb task --substrate bedrock` writes
+`[Task/Bedrock]`), while a mark-only change leaves a bare title bare. The ask
+reads each member's title and renders one checkbox listing each as number, old
+token, new token. On the tick,
 `ratify_staged.py retoken --ids …` with the same parts as flags (`--verb`,
 `--substrate`, `--operator on|off`, `--claude on|off`; `--dry-run` first) writes
 the token run and nothing else, after checking every member: one In Progress, In
@@ -1134,8 +1137,11 @@ same way; the curator's architect spin-off writes its own priority and
 messages the scheduler the id. `[Operator]` items stay fixed
 at Urgent. A `Claude:` issue is proposed at Urgent, so it lands ahead
 of product work rather than piling up into merge conflicts (operator,
-2026-12-01); the curator writes Urgent on one that reaches Todo below
-it, and no edge follows. The review ask shows each task's filed
+2026-12-01); in an advisor session's filing it is the default, which
+`linear_issue.py create --claude-urgent` writes on every `Claude:`
+title with no stated priority (`ratify-staged` step 1). The curator
+writes Urgent on one that reaches Todo below it, and no edge follows.
+The review ask shows each task's filed
 priority, so an inflated proposal is a tick-and-comment away from
 correction.
 
