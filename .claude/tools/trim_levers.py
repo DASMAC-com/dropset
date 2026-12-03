@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe trim-lever fingerprints and compose the fold analyst's batches.
 
-The fold analyst — the ``plan`` bootstrap's sub-agent running ``trim-context``
+The fold analyst — the ``schedule`` bootstrap's sub-agent running ``trim-context``
 — reads the day's session digest, judges which levers deserve a task, and files
 small themed ``Claude:`` batches straight into Backlog. This tool serves the two
 deterministic acts in that loop:

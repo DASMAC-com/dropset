@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `plan` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. Moves only ticked, uncommented tasks to Todo, places only ticked edges, writes priorities under the agreement rule, and messages the scheduler every move. Stops on the scheduler's close message.
+description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `schedule` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. Moves only ticked, uncommented tasks to Todo, places only ticked edges, writes priorities under the agreement rule, and messages the scheduler every move. Stops on the scheduler's close message.
 user-invocable: true
 ---
 
@@ -13,7 +13,7 @@ The **curator** judges and bootstraps: it runs the start-of-day
 bootstrap that writes the state of play, then owns everything
 between Backlog and Todo — what to promote, kill or merge — and
 rules on a rebase whose two intents cannot both stand. The
-**scheduler** (the `plan` session) warm-boots from that write and
+**scheduler** (the `schedule` session) warm-boots from that write and
 owns the live day — dispatch, the direction, the close-out — and
 the Planning document after the bootstrap. **Both hold
 priorities**, under the agreement rule (below). The **analyst**
@@ -34,7 +34,7 @@ batch at the end.
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
 It is advisor tier, **Bedrock** by default; `curate anthropic` is
-the escape. The fresh-day `plan` pre-launch opens it each morning
+the escape. The fresh-day `schedule` pre-launch opens it each morning
 beside the analyst's tab (the analyst dispatches it when that tab
 did not open), or the operator types `curate`. The `curate` shell
 verb pins the
@@ -93,7 +93,7 @@ dispatched verb.
 upkeep report — belongs in the session with the fewest turns after
 it, and the scheduler, which carries the day's messages and every
 dispatch, warm-boots from what this writes. "Start of day" means
-the operator's `plan`, not a clock: its pre-launch opens this tab
+the operator's `schedule`, not a clock: its pre-launch opens this tab
 beside the analyst's, and the bootstrap starts at once. It runs
 **unattended until its write** — no ask before the state of play
 is written, because the scheduler's start trigger waits on it.
@@ -202,7 +202,7 @@ Otherwise, the full bootstrap:
    nothing is dispatched on this session's word.
 
 1. **Write the state of play** — the document rewritten wholesale
-   to `plan`'s ephemeral shape ("The Planning document is the
+   to `schedule`'s ephemeral shape ("The Planning document is the
    living state"), under its composition rules (no inline code
    spans, no emphasis span crossing a newline, no machine-parsed
    field opening with a bare hostname-valid `name.ext`): today's
@@ -231,7 +231,7 @@ Otherwise, the full bootstrap:
    (its cue to open the scheduler's tab) and one to a live
    `schedule-<day>` (an operator who started it by hand). Neither
    live: say `analyst: not live` and tell the operator to type
-   `plan` in a new tab. An analyst that comes up **after** the send
+   `schedule` in a new tab. An analyst that comes up **after** the send
    messages `analyst up`; answer it with `state of play written`
    again, once, so it opens the scheduler. An `analyst up` that
    arrives **before** the write gets no reply: the one send covers
@@ -603,7 +603,7 @@ re-list, never the state. **Never poll** the board between messages.
 
 **Cycling** reuses the scheduler's mechanics: at each idle point,
 `python3 .claude/tools/plan_cycle.py check`, and on `"due": true`
-ask once whether to cycle (`plan` → "Cycling"). Today's
+ask once whether to cycle (`schedule` → "Cycling"). Today's
 `Bootstrap stamp` makes a relaunch warm, and the pool listing is
 the state, so it re-lists and carries on.
 

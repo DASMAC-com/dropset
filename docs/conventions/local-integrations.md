@@ -58,7 +58,7 @@ make hook-wiring
 It names every committed **guard** hook that cannot fire, and **writes
 nothing** — wiring a hook grants it the right to block tool calls,
 which stays the operator's decision. The upkeep pass (`upkeep.py`, run
-by the `plan` launcher) runs it daily so the gap cannot re-open silently.
+by the `schedule` launcher) runs it daily so the gap cannot re-open silently.
 
 Its scope is the **guard** hooks — every `.py` under `.claude/hooks/`.
 The iTerm2 tab-color scripts live in `.claude/scripts/` and their
@@ -1668,16 +1668,16 @@ Bedrock bearer token included — `_ds_claude` runs `op signout --account` once,
 before `claude` starts (`fleet` and the bare `task resume` picker do the same).
 It runs only when a read did, so a key pinned by hand costs no signout. A
 refusal inside `_ds_claude`, the secrets gate's included, signs out first; a
-launch that refuses before reaching it (a verb or argument check, or the `plan`
-pre-launch's AWS gate) or never reaches it (the pre-launch itself, whose tabs
-open elsewhere) leaves the tab warm until the next launch signs out or the
-terminal session idles out, and no agent starts on that path. A failed signout
-warns and does not stop the launch. Agents keep using 1Password exactly as
-before, through the make targets that wrap their consumer in `op run`; the first
-such run in a session prompts the operator again — the frontend dev server and
-the collectors' start included, inside the session, by the operator's ruling.
-Commit signing is untouched: it goes through the 1Password SSH agent, not the
-CLI sign-in.
+launch that refuses before reaching it (a verb or argument check, or the
+`schedule` pre-launch's AWS gate) or never reaches it (the pre-launch itself,
+whose tabs open elsewhere) leaves the tab warm until the next launch signs out
+or the terminal session idles out, and no agent starts on that path. A failed
+signout warns and does not stop the launch. Agents keep using 1Password exactly
+as before, through the make targets that wrap their consumer in `op run`; the
+first such run in a session prompts the operator again — the frontend dev server
+and the collectors' start included, inside the session, by the operator's
+ruling. Commit signing is untouched: it goes through the 1Password SSH agent,
+not the CLI sign-in.
 
 **A day-long sign-in was rejected.** Signing the CLI in once each
 morning for the whole day would authorize every process in the login
@@ -2025,11 +2025,11 @@ with a build running is skipped and the line says so. A session that
 opened before the pre-launch and started a build is the usual cause, and
 that lane waits for the close-out wipe that evening, or the next
 morning's when there is none. **The wipe applies whether or not upkeep
-is armed** (operator direction, 2026-10-30; `plan` ruling 16's
+is armed** (operator direction, 2026-10-30; `schedule` ruling 16's
 carve-out): it is a cache clean, not a destructive item, so
 `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
 table missed fails and reruns; the lane is a cache.
-The `plan` pre-launch runs upkeep, so a bare `plan` triggers the wipe
+The `schedule` pre-launch runs upkeep, so a bare `schedule` triggers the wipe
 each morning. The first build on each lane that day pays a cold
 dependency build of about five minutes, and every later build is
 incremental. The localnet program keypair in the lane's `deploy/` is
@@ -2182,7 +2182,7 @@ names alive was the outcome to avoid.
 | `task [s] <n>`    | same, the substrate typed (must agree)     | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
 | `task resume [n]` | resume by number (bare = the picker)       | as recorded           | re-pinned | as recorded         | —                         |
 | `chore <n>`       | minor non-repo job, base checkout, no PR   | the token's, or `[s]` | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
-| `plan [a]`        | fresh day: pass + role tabs; else schedule | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
+| `schedule [a]`    | fresh day: pass + role tabs; else schedule | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`      | the curator: Backlog→Todo review, no PR    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `analyze [a]`     | the morning analyst, base checkout, no PR  | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
 | `architect <n>`   | design, survey or audit; read-only, temp   | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
@@ -2254,11 +2254,11 @@ replacement. **The tier table itself is in "Model tiers" below.**
 **`explore` is retired into `architect`**, the one read-only advisor
 verb: the issue body sets its shape (design, survey or audit; the
 `architect` skill → "Work shapes"), and the token's substrate covers
-the web-research need. `plan` remains a **base-repo** verb — it
+the web-research need. `schedule` remains a **base-repo** verb — it
 touches the board, not a branch.
 
 **`housekeeping` is retired — deleted, not aliased.** Its upkeep is
-`upkeep.py`, which the `plan` pre-launch runs before the session starts,
+`upkeep.py`, which the `schedule` pre-launch runs before the session starts,
 and its approvals ride the analyst's one ask. An alias would keep a
 name whose meaning changed from a session with a closing gate to a
 script. The 30-minute `/loop` cadence went with it and has no
@@ -2279,7 +2279,7 @@ to the filing ask; the tasks are then filed **Backlog** plus the
 and uncommented and the whole set moves to **Todo** in one batch
 on that answer — never on the session's own judgment — and anything repo-bound
 lands later via a **follow-up worker task**. This is the
-canonical statement of the mechanism; the `architect` and `plan`
+canonical statement of the mechanism; the `architect` and `schedule`
 skills state their own duties and point here rather than
 redescribing it, and so does `audit-scope`, which every audit runs
 through.
@@ -2317,7 +2317,7 @@ keyed the cargo pool, so its session built on the base checkout's
 slots.
 
 The session name is the worktree column (`1843` for a chore).
-The named exceptions: the daily roles `schedule-<day>` (`plan`),
+The named exceptions: the daily roles `schedule-<day>` (`schedule`),
 `curate-<day>` and `analyze-<day>` keep their day-keyed names (they
 have no issue).
 **Git branches keep the `eng-` prefix**, because
@@ -2565,17 +2565,17 @@ Two survey-shape rules, both stated in the `architect` skill →
   reads cost those same sessions 30–90k each, replayed for the rest of the
   session.
 
-**What did not change:** `plan` is still a base-repo verb — the
+**What did not change:** `schedule` is still a base-repo verb — the
 worktree home moved where these sessions run, not which provider
-they run against (`plan`'s own move to Bedrock is the substrate
+they run against (`schedule`'s own move to Bedrock is the substrate
 section's, below).
 
-`plan` additionally **gates its launch on a usable
+`schedule` additionally **gates its launch on a usable
 AWS session** — see "The AWS login gate" below. No other verb does.
 
 #### The AWS login gate
 
-**`plan` refuses to launch without a usable AWS session** — the only
+**`schedule` refuses to launch without a usable AWS session** — the only
 AWS-gated verb, since the retired `housekeeping` verb took its gate with it.
 It reads cost and account data — the upkeep pass it runs first reports
 spend and runs the monthly permission refresh, and the planning
@@ -2683,7 +2683,7 @@ Three deliberate bounds on the gate:
   actually found wanting one.
 
 **One consequence worth knowing: the login blocks on the operator.** That
-is exactly right for a verb the operator types — which `plan` is,
+is exactly right for a verb the operator types — which `schedule` is,
 being the verb that opens the day. It would be
 wrong for a verb typed into a tab by automation, so note that
 `session_dispatch.py` dispatches `task` verbs, which run on Bedrock and
@@ -2697,12 +2697,12 @@ Bedrock launcher's environment rather than the operator's own.
 
 #### The 1Password sign-in gate
 
-**`plan`, `curate` and `analyze` refuse to launch when the 1Password
+**`schedule`, `curate` and `analyze` refuse to launch when the 1Password
 CLI cannot read**, before any marker, session id or transcript of the
 launch exists. Measured 2026-11-29: a macOS update reset the CLI's
 desktop-app integration, the Bedrock token read failed with
 `You are not currently signed in` part-way through a launch, and what
-that launch left behind made every later `plan` read the day as warm,
+that launch left behind made every later `schedule` read the day as warm,
 skipping the pre-launch until the operator moved a transcript by hand.
 
 The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
@@ -2734,11 +2734,11 @@ with the timed-out wording.
   `plan-prelaunch-<day>` marker makes the day warm only once the
   morning **left a session** — a curator or analyst transcript of that
   day, or one still starting — so a pre-launch whose tabs all failed
-  reads as fresh, whatever the upkeep pass stamped, and the next `plan`
+  reads as fresh, whatever the upkeep pass stamped, and the next `schedule`
   is a pre-launch again. "Still starting" is the
   `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
   with its shell's pid, from the verb typed until it returns
-  (`_ds_morning_run`): without it, a `plan` typed while those tabs wait
+  (`_ds_morning_run`): without it, a `schedule` typed while those tabs wait
   on their 1Password prompts would start a second morning. A mark
   whose pid no longer runs (a tab closed outright) is ignored. Of
   `.claude/session-substrate`, only those files and the
@@ -2794,9 +2794,9 @@ Sub-agents are *not* a differentiator:
 Opus-spawning-Opus sub-agents are verified working on Bedrock.
 Survey and audit work left the subscription once an audit's sub-agent
 fan-out (ten at 1.0M–2.3M input each) spent the session window and
-most of the weekly one. `plan`
+most of the weekly one. `schedule`
 left it so a scheduler session is priced: on the subscription it has no dollar
-figure. `plan anthropic` is its way back.
+figure. `schedule anthropic` is its way back.
 
 **What Bedrock actually lacks**, measured 2026-10-23 from a Bedrock
 `task` session's tool listing (the harness's tool set follows the
@@ -2810,11 +2810,11 @@ Bedrock) and was superseded. Who is watching says nothing about which
 tools a session needs, and the verbs that actually broke on Bedrock
 broke on capability.
 
-**The 5-hour subscription window has no verb opening it by default.**
-It was the retired `housekeeping` verb's one non-capability reason to
-stay on the subscription, then `plan`'s; with `plan` on Bedrock, the day's
-first anthropic-substrate session opens it — an `architect`, or any
-verb's `anthropic` escape.
+**The 5-hour subscription window has no verb opening it by default.** It was the
+retired `housekeeping` verb's one non-capability reason to stay on the
+subscription, then `schedule`'s; with `schedule` on Bedrock, the day's first
+anthropic-substrate session opens it — an `architect`, or any verb's `anthropic`
+escape.
 
 **What a Bedrock launch exports:** `CLAUDE_CODE_USE_BEDROCK=1`,
 `AWS_REGION`, `ENABLE_PROMPT_CACHING_1H=1`, and
@@ -2862,12 +2862,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                | Default substrate                   | Unset                |
-| ------------ | ---------------------------------------------------- | ----------------------------------- | -------------------- |
-| `ADVISOR`    | `plan` `architect`                                   | `plan` bedrock; `architect` token's | refuses to launch    |
-| `EXECUTOR`   | `task`, Bedrock sub-agents, the Bedrock `opus` alias | bedrock                             | refuses to launch    |
-| `HELPER`     | `chore`, the Bedrock `sonnet` alias                  | bedrock                             | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                             | follows the session                 | warns (Bedrock only) |
+| Tier         | Verbs                                                | Default substrate                       | Unset                |
+| ------------ | ---------------------------------------------------- | --------------------------------------- | -------------------- |
+| `ADVISOR`    | `schedule` `architect`                               | `schedule` bedrock; `architect` token's | refuses to launch    |
+| `EXECUTOR`   | `task`, Bedrock sub-agents, the Bedrock `opus` alias | bedrock                                 | refuses to launch    |
+| `HELPER`     | `chore`, the Bedrock `sonnet` alias                  | bedrock                                 | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                             | follows the session                     | warns (Bedrock only) |
 
 **The model id lives ONLY in the runtime config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
@@ -2911,7 +2911,7 @@ are decisions rather than omissions:
   must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
-  (`task`, `chore`, `architect`, `plan` alike), scoped to
+  (`task`, `chore`, `architect`, `schedule` alike), scoped to
   the one `claude` command as `ANTHROPIC_MODEL` is:
 
   | Agent `model:` | Slot                             | Tier       |
@@ -2966,26 +2966,23 @@ the operator checks the model there. That is what retires the
 in-skill model guards that used to spend a turn asking which model was
 running.
 
-**The substrate override** is the two substrate names and nothing else,
-as an optional literal word: `task anthropic <n>`, `plan anthropic`,
-`architect bedrock <n>`. `plan` reads no substrate
-variable: Bedrock is its default, `plan anthropic` the subscription override,
-and `plan bedrock` a no-op spelling. A bare `plan` reopen lands on the
-substrate the day's current session recorded; a word that disagrees
-warns and is ignored, and a session with no record reads as anthropic.
-**Retention:** a
-Fable-class model on Bedrock falls under the account's standing AWS
-human-review opt-in, which is a condition of Fable access and cannot be
-narrowed per model (see `infra/aws/README.md`); a model whose allowed
-modes include `none` is not retained under it. The operator accepts
-that as standing for `plan`. An executor
-onto anthropic is rare and exists for one capability reason — web
-search is unavailable on Bedrock (see "What Bedrock actually lacks") —
-so reach for it when a task needs live web research, not by habit.
-An `[Architect/Anthropic]` token is the same escape for an architect
-session. The old `task local` spelling — it
-never meant local inference, only the subscription — is a deprecated
-alias that prints its replacement.
+**The substrate override** is the two substrate names and nothing else, as an
+optional literal word: `task anthropic <n>`, `schedule anthropic`,
+`architect bedrock <n>`. `schedule` reads no substrate variable: Bedrock is its
+default, `schedule anthropic` the subscription override, and `schedule bedrock`
+a no-op spelling. A bare `schedule` reopen lands on the substrate the day's
+current session recorded; a word that disagrees warns and is ignored, and a
+session with no record reads as anthropic. **Retention:** a Fable-class model on
+Bedrock falls under the account's standing AWS human-review opt-in, which is a
+condition of Fable access and cannot be narrowed per model (see
+`infra/aws/README.md`); a model whose allowed modes include `none` is not
+retained under it. The operator accepts that as standing for `schedule`. An
+executor onto anthropic is rare and exists for one capability reason — web
+search is unavailable on Bedrock (see "What Bedrock actually lacks") — so reach
+for it when a task needs live web research, not by habit. An
+`[Architect/Anthropic]` token is the same escape for an architect session. The
+old `task local` spelling — it never meant local inference, only the
+subscription — is a deprecated alias that prints its replacement.
 
 **The Bedrock identity is model-agnostic.** `dropset-bedrock-agent` is
 the shared IAM user, invoke policy and API key every role's Bedrock
@@ -3014,13 +3011,13 @@ The bare `task resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
 **A per-session record sits beside the tag marker.** Every new session
-of every verb — `_ds_session` (`plan`, `curate`, `architect`,
+of every verb — `_ds_session` (`schedule`, `curate`, `architect`,
 `chore`) and `task`'s own launch, which now passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
 is written on create and never on a resume; a create overwrites, since
 it is reached only while no transcript exists, so an earlier record
-belongs to an attempt that never started a session. `plan`'s reopen
+belongs to an attempt that never started a session. `schedule`'s reopen
 reads it, and so do `session_metrics.py` and `fleet_cost.py`, ahead of
 the tag marker — the only record a base-repo session has, and the only
 one a relaunch on the other substrate cannot overwrite. `task resume`
@@ -3032,7 +3029,7 @@ because the alternative is an opaque provider error several turns in,
 long after work has started. A subscription verb **warns and clears**: these
 helpers export into the *calling* shell (they must — a child process could
 not set what `claude` inherits), so a tab that ran `task` is still a
-Bedrock tab afterwards, and the next `plan` in it would silently run on
+Bedrock tab afterwards, and the next `schedule` in it would silently run on
 credits. Warning alone was the ratified
 behavior and is not sufficient on its own, since it announces a slip it
 then permits; the warning is kept beside the correction because a silent
@@ -3063,7 +3060,7 @@ marker sharers and the re-entry paths.
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
-`_ds_session` (`plan`, `curate`, `architect`, `chore`),
+`_ds_session` (`schedule`, `curate`, `architect`, `chore`),
 `task`'s own
 launch and every `task resume <n>` form. The epilogue, `_ds_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
@@ -3192,7 +3189,7 @@ a terminal closed outright, is covered by the next morning's digest.
   `task resume` finds the session through `resolve_session.py` — the
   tag's worktree, then the transcript whose cwd stamps point into it —
   never by the name. `/init-pr` runs the bootstrap without being
-  asked, the same trick `plan` uses.
+  asked, the same trick `schedule` uses.
 
 - **`task anthropic <n>`** — the same thing on the **subscription**,
   for work that needs web search or deep research (`task bedrock <n>`
@@ -3249,19 +3246,19 @@ a terminal closed outright, is covered by the next morning's digest.
   with no word keeps the recorded substrate. See "Architect sessions:
   temporary worktree, no PR" above for the shape.
 
-- **`plan [anthropic|bedrock]`** — start **or resume** the
+- **`schedule [anthropic|bedrock]`** — start **or resume** the
   **scheduler**'s session. It derives the session name
   `schedule-<day-of-month>` from today's date (run on the 14th →
-  `schedule-14`; only the display name is the verb-form word — the
-  launch line, the daily id seed and the cycle counter stay keyed
-  `plan`, so no resume broke), `cd`s to the base repo,
-  and launches Claude Code on the advisor tier with `/plan` as the
+  `schedule-14`; the daily id seed, the cycle counter and markers and
+  the iTerm role stay keyed `plan`, the skill's old name, so no resume
+  broke when the verb was renamed), `cd`s to the base repo,
+  and launches Claude Code on the advisor tier with `/schedule` as the
   initial prompt, on Bedrock. The optional word is the substrate
-  override — `plan anthropic` for the subscription; a reopen keeps the
+  override — `schedule anthropic` for the subscription; a reopen keeps the
   substrate its session recorded. See "Model tiers" for the
   retention line.
 
-  `plan` is **idempotent by design** — if today's latest `schedule-<day>`
+  `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
   it. That collapses
   the new-vs-resume split into one verb, which is the point: a scheduler
@@ -3270,9 +3267,9 @@ a terminal closed outright, is covered by the next morning's digest.
   `rpaps` twin was considered and rejected for that reason.
 
   **It also relaunches a cycled session in place.** When a scheduler
-  session cycles (the `plan` skill's "Cycling"), it closes out, leaves
+  session cycles (the `schedule` skill's "Cycling"), it closes out, leaves
   a `plan-cycle-pending` marker under `.claude/session-substrate/` and
-  ends its own client. `plan` wraps the client in a loop: on an exit
+  ends its own client. `schedule` wraps the client in a loop: on an exit
   with the marker present it bumps the day's `plan-cycle-<YYYYMMDD>`
   counter and relaunches in the **same tab** under a fresh id (the
   daily seed plus `-c<N>`) and the **same** display name, so worker
@@ -3282,10 +3279,10 @@ a terminal closed outright, is covered by the next morning's digest.
   `DS_PLAN_DATE` (the launch day) and `DS_DAILY_KIND` (`plan`) into
   the client, so the session's own tools still compute its id after
   midnight and `plan_cycle.py` knows which daily role it serves. A later
-  bare `plan` resumes the day's latest cycle — and **refuses while a
+  bare `schedule` resumes the day's latest cycle — and **refuses while a
   live client already holds it** (`plan_cycle.py live-name`), naming
   the tab to switch to: a resume by id never checked, and a second
-  `plan` once forked the running scheduler into a second client. The
+  `schedule` once forked the running scheduler into a second client. The
   same guard covers `curate` and `analyze`; a check that cannot answer
   warns and resumes.
 
@@ -3293,32 +3290,32 @@ a terminal closed outright, is covered by the next morning's digest.
   while no scheduler session of that day exists and either no pre-launch has run
   that day (`plan-prelaunch-<YYYYMMDD>` beside the substrate markers) and the
   pass has not stamped it, or the pre-launch that ran left no curator or analyst
-  session. Then `plan` prints `plan: pre-launch`, clears inherited Bedrock
-  exports, runs the 1Password sign-in gate ("The 1Password sign-in gate"), the
-  AWS gate and then `.claude/tools/upkeep.py run --if-stale` in the typed tab:
-  fast-forward, CLI upgrade, the prune of completed or canceled issues'
-  worktrees (a dry run unless the runtime config exports `DS_UPKEEP_ARMED=1`),
-  the dismissal of every merged or closed PR's notifications (always armed — it
-  destroys nothing), the cargo-lane report and wipe (always armed — a cache
-  clean; see "The cargo pool"), the settings checks and the purge dry-run. The
-  pass prints a line to stderr as each step starts (its name, what it does, the
-  timeout bounding its slowest call) and ends (the elapsed seconds, or
-  `crashed`), then a total, so a hung step names itself; Ctrl-C there skips the
-  pass rather than the launch. It then writes the day's marker — holding the
-  scheduler verb, `plan` or `plan anthropic` — and opens **two tabs in one
-  `session_dispatch.py curate + analyze` batch**, in parallel: the curator
-  bootstraps the day and writes the state of play while the analyst folds the
-  levers. The **scheduler opens last**: on the curator's `state of play written`
-  the analyst dispatches the verb `DS_ANALYZE_SCHEDULER` names, which the
-  `analyze` helper reads from the marker. The pass's report is **grouped by what
-  the reader does with a line**: each step records `attention`, `changed` or
-  `clean`, and the blocks run NEEDS A LOOK, DONE (the parked counts always),
-  COST (an aligned local-day table and one drift line), then CLEAN, a roll call
-  of names — the cap cuts from the bottom. Lines from other pre-launch checks
-  have one place, `_ds_prelaunch_notes`, and print above the first block. On a
-  clean dispatch the dispatch lines fold into two closing lines (a hold or a
-  driver failure still prints as the tool wrote it): `Opened:` with each tab's
-  tty and the client count, then the wait
+  session. Then `schedule` prints `schedule: pre-launch`, clears inherited
+  Bedrock exports, runs the 1Password sign-in gate ("The 1Password sign-in
+  gate"), the AWS gate and then `.claude/tools/upkeep.py run --if-stale` in the
+  typed tab: fast-forward, CLI upgrade, the prune of completed or canceled
+  issues' worktrees (a dry run unless the runtime config exports
+  `DS_UPKEEP_ARMED=1`), the dismissal of every merged or closed PR's
+  notifications (always armed — it destroys nothing), the cargo-lane report and
+  wipe (always armed — a cache clean; see "The cargo pool"), the settings checks
+  and the purge dry-run. The pass prints a line to stderr as each step starts
+  (its name, what it does, the timeout bounding its slowest call) and ends (the
+  elapsed seconds, or `crashed`), then a total, so a hung step names itself;
+  Ctrl-C there skips the pass rather than the launch. It then writes the day's
+  marker — holding the scheduler verb, `schedule` or `schedule anthropic` — and
+  opens **two tabs in one `session_dispatch.py curate + analyze` batch**, in
+  parallel: the curator bootstraps the day and writes the state of play while
+  the analyst folds the levers. The **scheduler opens last**: on the curator's
+  `state of play written` the analyst dispatches the verb `DS_ANALYZE_SCHEDULER`
+  names, which the `analyze` helper reads from the marker. The pass's report is
+  **grouped by what the reader does with a line**: each step records
+  `attention`, `changed` or `clean`, and the blocks run NEEDS A LOOK, DONE (the
+  parked counts always), COST (an aligned local-day table and one drift line),
+  then CLEAN, a roll call of names — the cap cuts from the bottom. Lines from
+  other pre-launch checks have one place, `_ds_prelaunch_notes`, and print above
+  the first block. On a clean dispatch the dispatch lines fold into two closing
+  lines (a hold or a driver failure still prints as the tool wrote it):
+  `Opened:` with each tab's tty and the client count, then the wait
   (`Waiting on curate-<day>'s state of play; …`), and the typed tab's prompt
   returns with the log in its scrollback. A tab the machine gate **holds** is
   said out loud and never overridden here. For a tab that neither opened nor was
@@ -3330,17 +3327,17 @@ a terminal closed outright, is covered by the next morning's digest.
   bullets and one line per cost day, which the curator's bootstrap reads; the
   analyst prunes finished worktrees unasked, and the other destructive items
   (allowlist cruft, permission-refresh additions, judged memories, the purge
-  apply) wait for its tab's one `AskUserQuestion`. **Every later `plan` that day
-  is warm** — the one the analyst types into the scheduler's tab first — and
+  apply) wait for its tab's one `AskUserQuestion`. **Every later `schedule` that
+  day is warm** — the one the analyst types into the scheduler's tab first — and
   runs the scheduler in the tab it was typed in, with no pass and no analyst.
   The marker is what stops a pass that failed to stamp from re-running the
-  pre-launch on each `plan`. `DS_SKIP_UPKEEP=1` skips the pass and still opens
-  the tabs; a failed pass warns and the pre-launch proceeds.
+  pre-launch on each `schedule`. `DS_SKIP_UPKEEP=1` skips the pass and still
+  opens the tabs; a failed pass warns and the pre-launch proceeds.
 
-  **Every `plan` prints the disk digest first**
+  **Every `schedule` prints the disk digest first**
   (`.claude/tools/disk_report.py`): after the pass in the pre-launch,
   so a worktree it just pruned is never reported, and before the
-  scheduler on a warm `plan`. It is **advisory** — it prints the
+  scheduler on a warm `schedule`. It is **advisory** — it prints the
   exact command that clears each bucket and runs none. The default is
   a headline (free space on the data volume, a low-space warning, and
   a line when local Time Machine snapshots pin deleted blocks) and
@@ -3363,14 +3360,14 @@ a terminal closed outright, is covered by the next morning's digest.
   - **The model.** Scheduler sessions run the advisor tier
     deliberately — fidelity over tokens — pinned on create and resume
     alike, and refused before launch when the tier does not resolve.
-    Skill frontmatter (`model: fable` on the `plan` skill) covers only
-    a mid-session `/plan`.
+    Skill frontmatter (`model: fable` on the `schedule` skill) covers only
+    a mid-session `/schedule`.
 
   - **The directory.** A scheduler session touches the board, not a
-    branch, so it must run in the base repo. `plan` `cd`s there
+    branch, so it must run in the base repo. `schedule` `cd`s there
     itself rather than trusting the shell's cwd.
 
-  - **The bootstrap.** Passing `/plan` as the initial prompt means the
+  - **The bootstrap.** Passing `/schedule` as the initial prompt means the
     skill's bootstrap read happens without being asked for.
 
   - **The permission mode.** `--permission-mode auto`, on both the
@@ -3414,7 +3411,7 @@ a terminal closed outright, is covered by the next morning's digest.
     program.
 
   This **supersedes** hand-naming a base-repo session `planning-<day>`
-  and resuming it by that name. `plan`, `curate` and `analyze` are the
+  and resuming it by that name. `schedule`, `curate` and `analyze` are the
   daily **base-repo** session verbs; the read-only advisor verb,
   `architect`, runs in its own worktree.
 
@@ -3424,8 +3421,8 @@ a terminal closed outright, is covered by the next morning's digest.
 - **`curate [anthropic|bedrock]`** — start **or resume** the
   **curator**'s daily session: the start-of-day bootstrap that writes
   the state of play, then review between Backlog and Todo — the
-  scheduler's companion, opened by the fresh-day `plan` pre-launch
-  beside the analyst. Built from the same parts as `plan` (one
+  scheduler's companion, opened by the fresh-day `schedule` pre-launch
+  beside the analyst. Built from the same parts as `schedule` (one
   shared `_ds_daily_role` body): the advisor tier, Bedrock by default
   whatever `DS_MODEL_ADVISOR_SUBSTRATE` says, `anthropic` by word, a
   reopen keeping the substrate its session recorded; the base repo, no
@@ -3437,7 +3434,7 @@ a terminal closed outright, is covered by the next morning's digest.
   resolver; lane 0, as the base checkout always is). It runs the
   1Password sign-in gate ("The 1Password sign-in gate") but **no AWS
   gate** (it reads no cost data) and **no upkeep pass** (that is the
-  `plan` pre-launch's). Its tab carries `ds_role=curate` around the
+  `schedule` pre-launch's). Its tab carries `ds_role=curate` around the
   loop, cleared on every way out: `iterm-reorder.py` rests it just
   left of the scheduler's tab, which stays outermost, and
   `session_dispatch.py` opens worker tabs left of both. Sourcing the init
@@ -3445,15 +3442,15 @@ a terminal closed outright, is covered by the next morning's digest.
   `task resume` leave it alone — it names no issue.
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
-  the session the `plan` pre-launch opens beside the curator's tab to run the
-  mechanical morning: the **executor** tier, Bedrock by default, `anthropic` by
-  word, a reopen keeping the substrate its session recorded; the base repo, no
-  worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
+  the session the `schedule` pre-launch opens beside the curator's tab to run
+  the mechanical morning: the **executor** tier, Bedrock by default, `anthropic`
+  by word, a reopen keeping the substrate its session recorded; the base repo,
+  no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
   substrate record is written on create, so the pricing tools meter it as any
   other session, and `fleet_cost.py` groups it under `analyze`. A **free**
   daily-role verb, whose reopen refuses while a live client holds it, as
-  `plan`'s does. It runs the 1Password sign-in gate but no AWS gate and no
+  `schedule`'s does. It runs the 1Password sign-in gate but no AWS gate and no
   upkeep pass (the pre-launch ran both). Its tab carries `ds_role=analyze`:
   `iterm-reorder.py` rests it left of the curator's, and `session_dispatch.py`
   opens worker tabs left of it. What the session does is the `analyze` skill's:
@@ -3465,8 +3462,8 @@ a terminal closed outright, is covered by the next morning's digest.
   transcript purge, the upkeep report's other destructive items (allowlist
   cruft, permission-refresh candidates) and the judged memories, each applied
   only where the operator ticks it. Two acts sit outside the ask: the unasked
-  prune and the daily memory judge, below. The session ends on a stand-down
-  ask, put only once the scheduler's tab is open; a yes signals the tab parked
+  prune and the daily memory judge, below. The session ends on a stand-down ask,
+  put only once the scheduler's tab is open; a yes signals the tab parked
   (`iterm_api.py --signal-parked`), and "Keep it open" leaves it.
 
   **Done means prune.** An issue marked Done or Canceled releases
@@ -3510,7 +3507,7 @@ a terminal closed outright, is covered by the next morning's digest.
 
 - **`architect <n>`** — start **or resume** an **architect** session on
   the design thread governed by issue `<n>`, its only argument: the CEO
-  hat, and the complement to `plan` rather than a variant of it. Same
+  hat, and the complement to `schedule` rather than a variant of it. Same
   tier, same optional substrate word, before the number
   (`architect bedrock <n>`), same
   idempotency; the different halves are the briefing
@@ -3525,7 +3522,7 @@ a terminal closed outright, is covered by the next morning's digest.
   base repo (see "Architect sessions: temporary worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
-  difference from `plan`: a design thread outlives a day, so
+  difference from `schedule`: a design thread outlives a day, so
   `_ds_topic_sid` omits the date from the seed. Putting the date in
   would silently start a fresh conversation each morning and lose the
   thread — the failure the verb exists to prevent. Each issue gets its
@@ -3542,7 +3539,7 @@ a terminal closed outright, is covered by the next morning's digest.
   pushed state.
 
   These verbs share one core, `_ds_session`, which takes
-  an already-computed id — `plan` hands it a daily id,
+  an already-computed id — `schedule` hands it a daily id,
   `architect` a computed one keyed on its argument, the
   issue number. That split is
   deliberate: the operator's stated abstraction is that these launchers
@@ -3630,7 +3627,7 @@ a terminal closed outright, is covered by the next morning's digest.
   started it rather than as another window to find. That is an operator
   ruling of 2026-09-10, made on seeing two resumes arrive as separate
   windows, and it **reverses** an earlier "one iTerm window per session
-  is load-bearing" rule that this doc, the `plan` skill and the tool's
+  is load-bearing" rule that this doc, the `schedule` skill and the tool's
   own docstring all used to state. The reversal retired
   `iterm_api.open_window` outright, since the dispatcher was its only
   caller and the launcher already opened tabs. **A dispatched `fleet`
@@ -3652,7 +3649,7 @@ a terminal closed outright, is covered by the next morning's digest.
   window-per-session rule bought.
 
   **The machine gate replaces the session count.** Before any tab opens
-  the dispatcher classes each verb — `architect`, `plan` and
+  the dispatcher classes each verb — `architect`, `schedule` and
   `fleet` **free**, `task` **building**, a `chore` building only when its
   issue body names a build or deploy command in code (`make`, `cargo`,
   `anchor`, `docker`, or a localnet), unreadable reading as building,
@@ -3724,7 +3721,7 @@ a terminal closed outright, is covered by the next morning's digest.
   per command, in order, gaps preserved — since a short response would
   otherwise shift every tag/tty pairing by one.
 
-#### Why `plan` computes a session id
+#### Why `schedule` computes a session id
 
 The idempotency is **forced, not over-engineered**, and the reasoning is
 worth recording because the obvious implementation is the one that was
@@ -3757,11 +3754,11 @@ time.
 
 The split is deliberate and matches the session kinds: **implementation**
 sessions (`task` / `task resume`) run one deterministic spec to completion and
-are addressed by their Linear number; the **daily standing** session (`plan`)
-runs in the base repo, recurs daily, and is addressed by the day
+are addressed by their Linear number; the **daily standing** session
+(`schedule`) runs in the base repo, recurs daily, and is addressed by the day
 they started. `architect` is a third kind and fits neither row — it takes a
-worktree and is addressed by its Linear number like the first, and is
-idempotent like the second.
+worktree and is addressed by its Linear number like the first, and is idempotent
+like the second.
 
 ### Driving a headless browser — the two paths that are not guessable
 

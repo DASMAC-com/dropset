@@ -46,7 +46,7 @@ signer at the enqueue, or an auto-mode denial of it, still asks). Full detail:
 ## Linear automation
 
 Filing skills (`linear-task`, `audit-scope`,
-`trim-context`, `plan`) resolve team / project /
+`trim-context`, `schedule`) resolve team / project /
 assignee and the Planning document id from **environment variables**
 (`LINEAR_*`), never hard-coded UUIDs — each via its **own** bare
 `printenv` (a combined `printenv A B C` returns only the first on macOS
@@ -65,11 +65,11 @@ confusing the two forms gives a convincing false negative. Detail:
 Board work — staging issues, keeping the Queue honest, placing blocking edges,
 carrying direction across days — happens in a **scheduler session**, the
 complement to a worktree implementation session. It runs in the base repo
-(started and resumed with `plan`, never a worktree), warm-boots from the state
-of play the **curator's** start-of-day bootstrap writes to the "Planning" Linear
-document (`LINEAR_PLANNING_DOC_ID`), owns the live day, and writes every later
-decision back there. The `plan` skill is its method; the document is the state.
-Detail — the env var, and where blocking edges are placed:
+(started and resumed with `schedule`, never a worktree), warm-boots from the
+state of play the **curator's** start-of-day bootstrap writes to the "Planning"
+Linear document (`LINEAR_PLANNING_DOC_ID`), owns the live day, and writes every
+later decision back there. The `schedule` skill is its method; the document is
+the state. Detail — the env var, and where blocking edges are placed:
 `docs/conventions/linear-automation.md`. At close-out it **winds the fleet
 down** (`fleet down`): In Review finishes only while its path to merge is
 linear, the rest pauses, every session stands down, and `fleet go` reopens them
@@ -77,11 +77,11 @@ tomorrow: `docs/conventions/fleet-winddown.md`.
 
 ### The architect session — the CEO hat
 
-Long-horizon **design** conversations run in their own session: `plan`
+Long-horizon **design** conversations run in their own session: `schedule`
 keeps the board coherent, `architect` asks whether the thing on the
 board is the right thing to build. Launched with **`architect <n>`**
 (model-pinned, idempotent, one resumable session per governing issue,
-named `<n>`), it bootstraps from the Planning document and plan's
+named `<n>`), it bootstraps from the Planning document and schedule's
 rulings only, and makes **no scheduling writes**: it files its own
 tasks, moves its own issue to In Review, places only operator-ratified
 edges, re-prioritizes nothing and touches no other issue. It hands
@@ -106,7 +106,7 @@ blocked set**. **Done is not frozen**: frozen means no design beneath is open,
 computed by `spec_tree.py status`. Detail: the `architect` skill → "Spec trees:
 outline first, break down when due";
 `docs/conventions/linear-automation.md` → "Spec trees: two default edge
-proposals"; plan's rulings 12 and 39.
+proposals"; schedule's rulings 12 and 39.
 
 **A spec FILE is optional; ratification is not — nothing filed before
 the operator's yes.** The spec loop is write → edits **in place** →
@@ -172,7 +172,7 @@ fleet resume picks up In Progress **or** In Review. Detail:
 incidental product-code comment fix naming retired agent material —
 carry a leading **`Claude:`** token on their **Linear issue title**
 (capital C, colon, space) so agent-infra work batches apart. Filing
-skills (`linear-task`, `audit-scope`, `plan`) emit it at filing time.
+skills (`linear-task`, `audit-scope`, `schedule`) emit it at filing time.
 It is a **Linear-title signal only — never a PR title** (PR titles keep
 `type(ENG-###): Subject`). Detail:
 `docs/conventions/linear-automation.md`.
@@ -230,7 +230,7 @@ it the leftover to file. Every full bootstrap says each parked count **out
 loud**; a genuinely urgent stray (a broken guard) is promoted on the spot.
 
 **The curator owns review** — `curate`, a daily advisor-tier base-repo
-session the `plan` pre-launch opens. It runs the start-of-day
+session the `schedule` pre-launch opens. It runs the start-of-day
 bootstrap (ending in `state of play written`), rules on irreconcilable
 rebases, walks the operator through the un-parked Backlog
 (`[Operator]` items included) four at a time in ascending issue
@@ -330,7 +330,7 @@ deploys run from the admin login; wiring the MCP to assume it is ruled
 out.
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
-`plan`, the one verb reading cost data, **gates its own launch** on
+`schedule`, the one verb reading cost data, **gates its own launch** on
 credentials that resolve (probe, log in, re-probe, refuse); `architect`
 deliberately does not. The profile is an **optional** `DS_AWS_PROFILE`
 in the untracked runtime config. The gate's `sts:GetCallerIdentity` is
@@ -455,7 +455,7 @@ A session runs on **Bedrock** unless it needs something Bedrock lacks —
 web search or deep research (web fetch works there); sub-agents are not
 a differentiator. An `architect` takes **the token's substrate**
 (`[Architect/Anthropic]` for that need). Every other verb defaults to
-Bedrock, with `anthropic` the escape (`plan anthropic` puts planning
+Bedrock, with `anthropic` the escape (`schedule anthropic` puts planning
 back on the subscription).
 Models are named by
 **role tier** — advisor, executor, helper, background — each set in the

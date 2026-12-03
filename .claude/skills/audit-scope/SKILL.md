@@ -565,7 +565,7 @@ Optional (ask on a scoped run if not provided):
    `Session pending` means the review is unfinished, so ask
    once more. If that ask also goes unanswered (an unattended
    run), stop there: the findings stay staged, the audit issue
-   stays In Progress, and `plan`'s count-and-offer line is the
+   stays In Progress, and `schedule`'s count-and-offer line is the
    backstop. The heartbeat row updates when the audit issue
    completes, as before.
 

@@ -283,7 +283,7 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(subscription["ENG-2042"], 1)
 
     def test_a_session_record_closes_both_blind_spots(self) -> None:
-        # A Bedrock `plan` (base repo, no tag) and a worktree session whose
+        # A Bedrock `schedule` (base repo, no tag) and a worktree session whose
         # tag marker a later anthropic launch rewrote: each session's own
         # record classifies it.
         base = Path(self.tmp.name) / "repo"
@@ -291,7 +291,9 @@ class WalkTest(unittest.TestCase):
         sessions.mkdir()
         (sessions / "s8").write_text("bedrock\n")
         (sessions / "s9").write_text("bedrock\n")
-        self.write(self.projects / "plan" / "s8.jsonl", [record("msg_h", str(base))])
+        self.write(
+            self.projects / "schedule" / "s8.jsonl", [record("msg_h", str(base))]
+        )
         relaunched = f"{base}/.claude/worktrees/1700"
         self.write(self.projects / "loose" / "s9.jsonl", [record("msg_i", relaunched)])
         summary = fc.day_summary(fc.walk(self.projects, [DAY]), DAY)
@@ -310,30 +312,35 @@ class WalkTest(unittest.TestCase):
                 "cwd": str(base),
                 "message": {
                     "role": "user",
-                    "content": "<command-message>plan</command-message>\n"
-                    "<command-name>/plan</command-name>",
+                    "content": "<command-message>schedule</command-message>\n"
+                    "<command-name>/schedule</command-name>",
                 },
             }
         )
         self.write(
-            self.projects / "plan" / "s10.jsonl", [prompt, record("msg_j", str(base))]
+            self.projects / "schedule" / "s10.jsonl",
+            [prompt, record("msg_j", str(base))],
         )
         meter = fc.walk(self.projects, [DAY])
-        self.assertAlmostEqual(dict(fc.issue_costs(meter, [DAY]))["plan"], ONE_MESSAGE)
+        self.assertAlmostEqual(
+            dict(fc.issue_costs(meter, [DAY]))["schedule"], ONE_MESSAGE
+        )
         # And the rendered per-issue line carries it.
         out = io.StringIO()
         with mock.patch.object(fc.sm, "claude_home", return_value=self.home):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(fc.main(["meter", "--day", DAY]), 0)
-        self.assertRegex(out.getvalue(), r"costliest issues: .*\bplan \$")
+        self.assertRegex(out.getvalue(), r"costliest issues: .*\bschedule \$")
         # The subscription base-repo session with no command stays `(no issue)`.
         self.assertIn(
             ("(no issue)", 1), fc.issue_session_counts(meter, [DAY], fc.SUBSCRIPTION)
         )
 
     def test_verb_of_prompt(self) -> None:
-        self.assertEqual(fc.verb_of_prompt("/plan"), "plan")
-        self.assertEqual(fc.verb_of_prompt("/plan anthropic"), "plan")
+        self.assertEqual(fc.verb_of_prompt("/schedule"), "schedule")
+        self.assertEqual(fc.verb_of_prompt("/schedule anthropic"), "schedule")
+        # The scheduler's verb before its rename groups under the new name.
+        self.assertEqual(fc.verb_of_prompt("/plan"), "schedule")
         self.assertEqual(fc.verb_of_prompt("/curate"), "curate")
         self.assertEqual(
             fc.verb_of_prompt("<command-name>/curate</command-name>"), "curate"
@@ -348,7 +355,7 @@ class WalkTest(unittest.TestCase):
             "housekeeping",
         )
         self.assertIsNone(fc.verb_of_prompt("/planning notes"))
-        self.assertIsNone(fc.verb_of_prompt("run /plan later"))
+        self.assertIsNone(fc.verb_of_prompt("run /schedule later"))
         # An issue-keyed launch is the issue regex's, not this one's.
         self.assertIsNone(fc.verb_of_prompt("/chore 2031"))
 
@@ -903,7 +910,8 @@ class ByVerbTest(unittest.TestCase):
             "<command-name>/architect</command-name><command-args>ENG-2358": "architect",
             "/explore 1196": "explore",
             "Bootstrap this explore task from Linear issue ENG-1196. Read": "explore",
-            "/plan anthropic": "plan",
+            "/schedule anthropic": "schedule",
+            "/plan anthropic": "schedule",
             "/curate": "curate",
             "/launch": "analyze",
             "/analyze": "analyze",
@@ -911,7 +919,7 @@ class ByVerbTest(unittest.TestCase):
         for text, verb in cases.items():
             self.assertEqual(fc.session_verb_of_prompt(text), verb, text)
         self.assertIsNone(fc.session_verb_of_prompt("/init-project"))
-        self.assertIsNone(fc.session_verb_of_prompt("please /plan later"))
+        self.assertIsNone(fc.session_verb_of_prompt("please /schedule later"))
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -925,7 +933,10 @@ class ByVerbTest(unittest.TestCase):
         for name, lines in {
             "w/task.jsonl": [prompt("/init-pr", worker), record("m1", worker)],
             "w/task/subagents/a.jsonl": [record("m2", worker)],
-            "b/plan.jsonl": [prompt("/plan", str(base)), record("m3", str(base))],
+            "b/schedule.jsonl": [
+                prompt("/schedule", str(base)),
+                record("m3", str(base)),
+            ],
             # A session resumed past its bootstrap names no verb.
             "b/loose.jsonl": [prompt("carry on", str(base)), record("m4", str(base))],
         }.items():
@@ -950,7 +961,12 @@ class ByVerbTest(unittest.TestCase):
                     "sessions": 1,
                     "unpriced": [],
                 },
-                {"verb": "plan", "dollars": ONE_MESSAGE, "sessions": 1, "unpriced": []},
+                {
+                    "verb": "schedule",
+                    "dollars": ONE_MESSAGE,
+                    "sessions": 1,
+                    "unpriced": [],
+                },
                 {
                     "verb": "unattributed",
                     "dollars": ONE_MESSAGE,
@@ -961,7 +977,7 @@ class ByVerbTest(unittest.TestCase):
         )
         self.assertEqual(
             fc.render_verbs(rows),
-            "by verb: task {} (1) · plan {} (1) · unattributed {} (1)".format(
+            "by verb: task {} (1) · schedule {} (1) · unattributed {} (1)".format(
                 fc.money(2 * ONE_MESSAGE),
                 fc.money(ONE_MESSAGE),
                 fc.money(ONE_MESSAGE),
@@ -972,14 +988,16 @@ class ByVerbTest(unittest.TestCase):
         meter = fc.walk(self.projects, [DAY])
         tokens = sm.Tokens()
         tokens.add(USAGE)
-        meter.by_verb[(DAY, "plan", UNPRICED_MODEL)] = tokens
-        meter.by_verb[(DAY, "plan", "<synthetic>")] = sm.Tokens()
-        plan = next(r for r in fc.verb_breakdown(meter, DAY) if r["verb"] == "plan")
-        self.assertEqual(plan["dollars"], ONE_MESSAGE)
-        self.assertEqual(plan["unpriced"], [UNPRICED_MODEL])
+        meter.by_verb[(DAY, "schedule", UNPRICED_MODEL)] = tokens
+        meter.by_verb[(DAY, "schedule", "<synthetic>")] = sm.Tokens()
+        schedule = next(
+            r for r in fc.verb_breakdown(meter, DAY) if r["verb"] == "schedule"
+        )
+        self.assertEqual(schedule["dollars"], ONE_MESSAGE)
+        self.assertEqual(schedule["unpriced"], [UNPRICED_MODEL])
         self.assertIn(
-            f"plan {fc.money(ONE_MESSAGE)} (1) + unpriced {UNPRICED_MODEL}",
-            fc.render_verbs([plan]),
+            f"schedule {fc.money(ONE_MESSAGE)} (1) + unpriced {UNPRICED_MODEL}",
+            fc.render_verbs([schedule]),
         )
 
     def test_local_prints_the_row_under_each_day_only_when_asked(self) -> None:

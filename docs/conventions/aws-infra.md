@@ -188,7 +188,7 @@ through the credentialed server. The rules:
 
   **Where the SSO session comes from.** A session cannot log in for
   itself — `aws sso login` is interactive — so the one verb that reads
-  cost data, `plan`, **gates its own launch** on credentials that
+  cost data, `schedule`, **gates its own launch** on credentials that
   resolve: it probes, logs in if the probe fails, re-probes, and
   refuses to launch if that still fails (the retired `housekeeping`
   verb was gated the same way). See
@@ -239,7 +239,7 @@ claude mcp add aws-mcp --scope user -- uvx mcp-proxy-for-aws==1.6.3 \
 ```
 
 **Always log in with `--use-device-code --no-browser`**, for every
-profile — the same flags the `plan` login gate runs, against an SSO
+profile — the same flags the `schedule` login gate runs, against an SSO
 profile (one carrying `sso_session`, or the legacy inline
 `sso_start_url`; convert one with `aws configure sso`). The plain flow
 reuses whichever identity the default browser is signed into, so an

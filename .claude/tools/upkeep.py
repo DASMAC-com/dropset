@@ -2,7 +2,7 @@
 # cspell:word defang
 """The model-free morning upkeep pass — what the retired ``housekeeping`` skill
 did, composed from the committed helpers it drove one call at a time. The
-``plan`` pre-launch runs it; its approvals ride the analyst's one prune ask.
+``schedule`` pre-launch runs it; its approvals ride the analyst's one prune ask.
 
 Usage (from the base repo root; a worktree is refused):
 
@@ -62,7 +62,7 @@ refuses the whole pass, since every later step assumes it.
     manifest: one line leading with any missing required row, then the pinned
     and unknown counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
-    previous stamp — the line the ``plan`` bootstrap says;
+    previous stamp — the line the ``schedule`` bootstrap says;
 11. convention-reference check, hook-wiring check, the skill-size watch line
     (``skill_size --utilization``), allowlist cruft, and the
     monthly refresh gate — mining the recent session digests when due and
@@ -125,7 +125,7 @@ against and each completed step's duration (a crashed or skipped step has
 none); it is
 written only when the report reached the document, so a ``--no-doc`` preview or
 a failed write never answers it. ``run --if-stale`` consults that stamp first
-and skips the pass when it already answers yes — the form the ``plan`` launcher
+and skips the pass when it already answers yes — the form the ``schedule`` launcher
 calls, so a same-day relaunch costs no second pass. A refused splice (heading repeated, end line
 gone) is permanent until the section is fixed by hand, and shows in the document
 as a stale run timestamp.

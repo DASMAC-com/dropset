@@ -144,9 +144,9 @@ class Grammar(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "task anthropic"):
             session_dispatch.validate(["task", "local", "1234"])
 
-    def test_plan_and_architect_take_the_pinch_override(self):
+    def test_schedule_and_architect_take_the_pinch_override(self):
         self.assertEqual(
-            session_dispatch.validate(["plan", "bedrock"]), ["plan", "bedrock"]
+            session_dispatch.validate(["schedule", "bedrock"]), ["schedule", "bedrock"]
         )
         for word in ("anthropic", "bedrock"):
             with self.subTest(word=word):
@@ -155,7 +155,7 @@ class Grammar(unittest.TestCase):
                     ["architect", word, "1572"],
                 )
         for argv in (
-            ["plan", "local"],
+            ["schedule", "local"],
             ["architect", "local", "1572"],
             ["architect", "bedrock"],
             ["architect", "bedrock", "0"],
@@ -242,12 +242,12 @@ class Grammar(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 session_dispatch.validate(argv)
 
-    def test_plan_takes_no_other_argument(self):
-        self.assertEqual(session_dispatch.validate(["plan"]), ["plan"])
+    def test_schedule_takes_no_other_argument(self):
+        self.assertEqual(session_dispatch.validate(["schedule"]), ["schedule"])
         with self.assertRaises(ValueError):
-            session_dispatch.validate(["plan", "extra"])
+            session_dispatch.validate(["schedule", "extra"])
 
-    def test_curate_validates_beside_plan(self):
+    def test_curate_validates_beside_schedule(self):
         self.assertEqual(session_dispatch.validate(["curate"]), ["curate"])
         self.assertEqual(
             session_dispatch.validate(["curate", "anthropic"]), ["curate", "anthropic"]
@@ -345,10 +345,12 @@ class DryRun(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = session_dispatch.run(
-                ["--dry-run", "task", "1234", "+", "plan", "+", "fleet", "go"]
+                ["--dry-run", "task", "1234", "+", "schedule", "+", "fleet", "go"]
             )
         self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue().splitlines(), ["task 1234", "plan", "fleet go"])
+        self.assertEqual(
+            out.getvalue().splitlines(), ["task 1234", "schedule", "fleet go"]
+        )
 
     def test_a_bad_verb_exits_two_before_any_dispatch(self):
         err = io.StringIO()
@@ -367,9 +369,9 @@ class SplitVerbs(unittest.TestCase):
     def test_several_verbs_split_on_the_separator(self):
         self.assertEqual(
             session_dispatch.split_verbs(
-                ["task", "anthropic", "1234", "+", "plan", "+", "fleet"]
+                ["task", "anthropic", "1234", "+", "schedule", "+", "fleet"]
             ),
-            [["task", "anthropic", "1234"], ["plan"], ["fleet"]],
+            [["task", "anthropic", "1234"], ["schedule"], ["fleet"]],
         )
 
     def test_nothing_at_all_is_one_empty_group(self):
@@ -382,9 +384,9 @@ class SplitVerbs(unittest.TestCase):
         # A typo, not a request. Dropping the empty group instead would dispatch
         # a batch of a different size than the caller wrote.
         for argv in (
-            ["plan", "+"],
-            ["+", "plan"],
-            ["plan", "+", "+", "fleet"],
+            ["schedule", "+"],
+            ["+", "schedule"],
+            ["schedule", "+", "+", "fleet"],
         ):
             with self.subTest(argv=argv):
                 with self.assertRaises(ValueError):
@@ -441,7 +443,7 @@ class Dispatch(unittest.TestCase):
 
     def test_a_dispatch_opens_a_tab_and_reports_its_tty(self):
         seen = self._stub_tabs(["/dev/ttys005"])
-        self._stub_names(["plan-10", "eng-1194"])
+        self._stub_names(["schedule-10", "eng-1194"])
 
         out = io.StringIO()
         with redirect_stdout(out):
@@ -464,14 +466,14 @@ class Dispatch(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = session_dispatch.run(
-                ["task", "anthropic", "1234", "+", "plan", "+", "architect", "56"]
+                ["task", "anthropic", "1234", "+", "schedule", "+", "architect", "56"]
             )
 
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [["task anthropic 1234", "plan", "architect 56"]])
+        self.assertEqual(seen, [["task anthropic 1234", "schedule", "architect 56"]])
         text = out.getvalue()
         self.assertIn("task anthropic 1234 -> /dev/a", text)
-        self.assertIn("plan (free) -> /dev/b", text)
+        self.assertIn("schedule (free) -> /dev/b", text)
         self.assertIn("architect 56 (free) -> /dev/c", text)
         # Only the daily-role verb's tab carries a role; it alone is placed as one.
         self.assertEqual(self.roles, [[None, "plan", None]])
@@ -491,7 +493,7 @@ class Dispatch(unittest.TestCase):
         seen = self._stub_tabs(["/dev/a"])
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["plan", "+", "task", "not-a-tag"])
+            rc = session_dispatch.run(["schedule", "+", "task", "not-a-tag"])
         self.assertEqual(rc, 2)
         self.assertEqual(seen, [])
         self.assertIn("eng-### tag", err.getvalue())
@@ -501,7 +503,7 @@ class Dispatch(unittest.TestCase):
         self._stub_names([])
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = session_dispatch.run(["plan"])
+            rc = session_dispatch.run(["schedule"])
         self.assertEqual(rc, 0)
         self.assertIn("tty unknown", out.getvalue())
 
@@ -519,7 +521,7 @@ class Dispatch(unittest.TestCase):
 
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = session_dispatch.run(["plan"])
+            rc = session_dispatch.run(["schedule"])
         self.assertEqual(rc, 0)
         self.assertIn("roll-call unavailable", out.getvalue())
 
@@ -557,8 +559,8 @@ class Dispatch(unittest.TestCase):
         self._stub_names([])
         ran = self._stub_fleet(rc=3)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            rc = session_dispatch.run(["plan", "+", "fleet", "go"])
-        self.assertEqual(seen, [["plan"]])
+            rc = session_dispatch.run(["schedule", "+", "fleet", "go"])
+        self.assertEqual(seen, [["schedule"]])
         self.assertEqual(ran, [["fleet", "go"]])
         self.assertEqual(rc, 3)
 
@@ -581,11 +583,11 @@ class Dispatch(unittest.TestCase):
         self.mark_ok = False
         err = io.StringIO()
         with redirect_stdout(io.StringIO()), redirect_stderr(err):
-            rc = session_dispatch.run(["task", "12", "+", "plan"])
+            rc = session_dispatch.run(["task", "12", "+", "schedule"])
         self.assertEqual(rc, 0)
         # A tab with no tty cannot be marked, and is never handed to the script.
         self.assertEqual(self.marked, ["/dev/a"])
-        self.assertIn("could not mark green: task 12, plan", err.getvalue())
+        self.assertIn("could not mark green: task 12, schedule", err.getvalue())
 
 
 class BlockedDispatch(unittest.TestCase):
@@ -629,11 +631,13 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("nope")
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["plan", "+", "task", "1234", "+", "fleet", "go"])
+            rc = session_dispatch.run(
+                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+            )
         text = err.getvalue()
         self.assertEqual(rc, 1)
         self.assertIn("run these by hand", text)
-        for command in ("plan", "task 1234", "fleet go"):
+        for command in ("schedule", "task 1234", "fleet go"):
             self.assertIn(command, text)
 
     def test_a_failure_part_way_through_does_not_offer_sent_verbs_for_rerun(self):
@@ -647,7 +651,9 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("driver broke", ttys=["/dev/a"])
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["plan", "+", "task", "1234", "+", "fleet", "go"])
+            rc = session_dispatch.run(
+                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+            )
         text = err.getvalue()
         self.assertEqual(rc, 1)
 
@@ -656,9 +662,9 @@ class BlockedDispatch(unittest.TestCase):
         self.assertIn("/dev/a", text)
         hand_run = text.split("run these by hand")[1]
         # Anchored on the whole listing line, not the bare word: a substring
-        # test for "plan" silently stops testing anything the moment this block
-        # gains a word that contains it ("planning").
-        self.assertNotIn("\n  plan\n", hand_run)
+        # test for "schedule" silently stops testing anything the moment this block
+        # gains a word that contains it ("scheduler").
+        self.assertNotIn("\n  schedule\n", hand_run)
         for command in ("task 1234", "fleet go"):
             self.assertIn(command, hand_run)
 
@@ -678,16 +684,18 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("driver broke", ttys=["/dev/a", None], untyped=[1])
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["plan", "+", "task", "1234", "+", "fleet", "go"])
+            rc = session_dispatch.run(
+                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+            )
         text = err.getvalue()
         self.assertEqual(rc, 1)
 
-        # Only `plan` really ran, so only it may be in the do-not-re-run block.
+        # Only `schedule` really ran, so only it may be in the do-not-re-run block.
         self.assertIn("1 tab(s) were already opened", text)
         hand_run = text.split("run these by hand")[1]
         for command in ("task 1234", "fleet go"):
             self.assertIn(command, hand_run)
-        self.assertNotIn("\n  plan\n", hand_run)
+        self.assertNotIn("\n  schedule\n", hand_run)
 
     def test_a_failure_that_opened_nothing_still_offers_the_whole_batch(self):
         # The exemption must not swallow the common case: an iTerm that was never
@@ -695,11 +703,11 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("iTerm2 is not running")
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["plan", "+", "task", "1234"])
+            rc = session_dispatch.run(["schedule", "+", "task", "1234"])
         text = err.getvalue()
         self.assertEqual(rc, 1)
         self.assertNotIn("already opened", text)
-        for command in ("plan", "task 1234"):
+        for command in ("schedule", "task 1234"):
             self.assertIn(command, text.split("run these by hand")[1])
 
 
@@ -711,7 +719,7 @@ class VerbClass(unittest.TestCase):
     def test_the_advisor_verbs_are_free_and_task_builds(self):
         for words in (
             ["architect", "1"],
-            ["plan"],
+            ["schedule"],
             ["fleet", "go"],
         ):
             with self.subTest(words=words):
@@ -905,11 +913,11 @@ class Admission(unittest.TestCase):
             free_slots=0,
             free_reasons=["memory", "pressure"],
         )
-        result, _ = gate([slot(["plan"])], red)
+        result, _ = gate([slot(["schedule"])], red)
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  plan (free): memory headroom 3.0 GiB (reserve 8.0); "
+                "held  schedule (free): memory headroom 3.0 GiB (reserve 8.0); "
                 "kernel pressure warn",
                 "would free a slot: memory headroom over the reserve; "
                 "kernel pressure back to normal",
@@ -945,12 +953,12 @@ class Admission(unittest.TestCase):
             free_slots=0,
             free_reasons=["load"],
         )
-        result, _ = gate([slot(["plan"])], red)
+        result, _ = gate([slot(["schedule"])], red)
         self.assertEqual(result.admitted, [])
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  plan (free): load 30.0 (limit 16)",
+                "held  schedule (free): load 30.0 (limit 16)",
                 "would free a slot: load falling under 16",
             ],
         )
@@ -1050,7 +1058,8 @@ class Probe(unittest.TestCase):
             return_value=unittest.mock.Mock(stdout=""),
         ) as run:
             session_dispatch.probe(
-                [slot(["task", "1"]), slot(["plan"]), slot(["task", "2"])], Path("/s")
+                [slot(["task", "1"]), slot(["schedule"]), slot(["task", "2"])],
+                Path("/s"),
             )
         argv = run.call_args.args[0]
         self.assertTrue(argv[1].endswith("machine_load.py"))
@@ -1189,7 +1198,7 @@ class GatedRun(unittest.TestCase):
             ((f"7={path}", "task", "1"), "no task, chore, architect 7"),
             (("1", "task", "1"), "takes <n>=<file>"),
             ((f"1={path}", "task", "resume", "1"), "no task, chore, architect 1"),
-            ((f"1={path}", "plan"), "no task, chore, architect 1"),
+            ((f"1={path}", "schedule"), "no task, chore, architect 1"),
             ((f"1={empty}", "task", "1"), "is empty"),
             (("1=/no/such/file", "task", "1"), "cannot read /no/such/file"),
         )

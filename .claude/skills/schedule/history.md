@@ -1,4 +1,4 @@
-# `plan` history ledger
+# `schedule` history ledger
 
 The measured incidents and retired designs behind rules in
 [`SKILL.md`](SKILL.md), kept here so the entry file states each

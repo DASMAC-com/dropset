@@ -2,7 +2,7 @@
 
 <!-- cspell:word GBPA -->
 
-# `plan` rulings and doctrine
+# `schedule` rulings and doctrine
 
 The operator's standing rulings, the fleet doctrine and the
 standing decisions a scheduler session obeys. They are
@@ -40,20 +40,20 @@ missing ruling or section, and on a live ruling no row reads.
 | --------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                          | Rulings index (beyond the numbered set), Standing decisions                 |
 | curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                      | Rulings index (beyond the numbered set)                                     |
-| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
+| schedule  | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 
 1. **Tier names are advisor / executor / helper / background.** Advisor:
    `architect` on its title token's substrate (the Claude subscription for web
-   search or deep research, else Bedrock with executor-tier sub-agents), `plan`
-   on Bedrock. Executor: task workers on Bedrock, and the analyst (`analyze`),
-   which runs the lever fold in its own tab (`housekeeping`, once the
-   subscription exception here, is retired). Helper: `chore` sessions,
+   search or deep research, else Bedrock with executor-tier sub-agents),
+   `schedule` on Bedrock. Executor: task workers on Bedrock, and the analyst
+   (`analyze`), which runs the lever fold in its own tab (`housekeeping`, once
+   the subscription exception here, is retired). Helper: `chore` sessions,
    Sonnet-class, Bedrock by default, pinned with the 1M suffix in the runtime
    config. Model ids live only in the operator's runtime config; unset refuses
    the launch. Role nouns (2026-10-26; the analyst 2026-10-30): the
-   **scheduler** (`plan`), the **curator** (`curate`) and the **analyst**
+   **scheduler** (`schedule`), the **curator** (`curate`) and the **analyst**
    (`analyze`).
 
 1. **Next means dispatchable right now.** A planning hold is a
@@ -224,7 +224,7 @@ missing ruling or section, and on a live ruling no row reads.
    cache clean, not a destructive item: upkeep applies it unasked,
    armed or not. The ask keeps the transcript purge, allowlist
    cruft and memories (2026-10-30). The disk digest
-   (`disk_report.py`) prints in the launching tab on every `plan`
+   (`disk_report.py`) prints in the launching tab on every `schedule`
    (a cycle relaunch skips it), the pre-launch's after the pass;
    it is advisory, runs no command and asks nothing (2026-12-02).
 
@@ -497,7 +497,7 @@ missing ruling or section, and on a live ruling no row reads.
    in the runtime config. A `task` is a building session, also
    refused while a pool-lock wait is at or past
    `DS_FLEET_BUILD_WAIT_S`. A free session
-   (`plan`, `architect`, a chore with no build in its
+   (`schedule`, `architect`, a chore with no build in its
    body) is refused only on the total, memory, pressure or load —
    never swap. Builds share the pool's
    `DS_CARGO_LANES` lanes, each at most `CARGO_BUILD_JOBS`
@@ -513,13 +513,13 @@ missing ruling or section, and on a live ruling no row reads.
    heartbeat, with the tier question asked first and the
    tool-usage lens.
 1. **Verbs**: `task`, `task anthropic`, `task resume`, `chore`,
-   `chore anthropic`, `plan` (the scheduler), `plan cycle`,
+   `chore anthropic`, `schedule` (the scheduler), `schedule cycle`,
    `curate` (the curator), `analyze` (the analyst), `architect`
    (bare number, idempotent; the one read-only advisor verb, its
    body setting the design, survey or audit shape), and `fleet`
    (`fleet down` the wind-down); a substrate word always precedes
    the number (`architect bedrock <n>`); `housekeeping` is
-   retired, its upkeep run by the `plan` pre-launch, and `explore`
+   retired, its upkeep run by the `schedule` pre-launch, and `explore`
    is retired into `architect`. Audit issues dispatch as
    `architect`.
 1. **A wind-down pauses the fleet**: nothing new starts, In Review

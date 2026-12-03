@@ -150,7 +150,10 @@ COMMAND_RE = re.compile(r"<command-name>/([\w:-]+)</command-name>|^/([\w:-]+)\b"
 VERB_OF_COMMAND = {
     "init-pr": "task",
     "chore": "chore",
-    "plan": "plan",
+    "schedule": "schedule",
+    # The scheduler's verb before its rename, so an older transcript groups
+    # with the newer ones.
+    "plan": "schedule",
     "architect": "architect",
     "audit-scope": "audit",
 }

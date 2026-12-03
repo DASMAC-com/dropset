@@ -69,7 +69,7 @@ from typing import Callable
 import linear_api
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
 
-#: The launch verbs that take an issue number. ``plan`` and ``fleet`` carry
+#: The launch verbs that take an issue number. ``schedule`` and ``fleet`` carry
 #: none, so the launcher never calls this for them.
 LAUNCH_VERBS = ("task", "chore", "architect")
 

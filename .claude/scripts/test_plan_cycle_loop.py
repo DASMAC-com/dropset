@@ -1,9 +1,9 @@
-"""The `plan` launcher's cycle loop, run for real with the client stubbed.
+"""The `schedule` launcher's cycle loop, run for real with the client stubbed.
 
 A cycled planning session leaves `plan-cycle-pending` and ends its client; the
 loop must relaunch in place under a fresh id and the same name, bump the day's
 counter, and refuse when a live session already holds the name. Each case runs
-the real `plan` with `_ds_session` replaced by a recorder.
+the real `schedule` with `_ds_session` replaced by a recorder.
 
 Run with: ``python3 -m unittest discover -s .claude/scripts``
 """
@@ -36,7 +36,7 @@ os.environ["DS_ITERM_DISABLED"] = "1"
 ZSH = shutil.which("zsh")
 _NEEDS_ZSH = "the session helpers are zsh; no zsh on this machine"
 
-#: Everything `plan` touches before the launch, stubbed so a case tests only the
+#: Everything `schedule` touches before the launch, stubbed so a case tests only the
 #: loop. The recorder writes the marker for the first `$CYCLES` launches, the
 #: way a cycling session's `plan_cycle.py cycle` would before its client exits.
 _SCRIPT = """
@@ -66,7 +66,7 @@ _ds_session() {
   # What a child of the launch sees: exported values only.
   zsh -fc 'print -r -- "${DS_FLEET_TOTAL-}|${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
   local n=$(wc -l < "$CALLS")
-  (( n <= CYCLES )) && print -r -- "$1" > "$STATE/$VERB-cycle-pending"
+  (( n <= CYCLES )) && print -r -- "$1" > "$STATE/$KIND-cycle-pending"
   [[ -n "$MIDNIGHT" ]] && : > "$STATE/rolled"
   return ${CLIENT_RC:-0}
 }
@@ -128,7 +128,7 @@ class CycleLoop(unittest.TestCase):
         cycles: int,
         client_rc: int = 0,
         midnight: bool = False,
-        verb: str = "plan",
+        verb: str = "schedule",
         knobs: dict[str, str] | None = None,
         profile: str | None = None,
     ) -> subprocess.CompletedProcess:
@@ -146,6 +146,8 @@ class CycleLoop(unittest.TestCase):
             (self.home / ".zshrc").write_text(profile)
         env |= {
             "VERB": verb,
+            # The scheduler's kind kept its verb's old name; the others match.
+            "KIND": "plan" if verb == "schedule" else verb,
             "CLIENT_RC": str(client_rc),
             "INIT": str(INIT),
             "REPO": str(REPO),
@@ -196,7 +198,7 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(sid0, rs.daily_session_id("plan", self.day, 0))
         self.assertEqual(sid1, rs.daily_session_id("plan", self.day, 1))
         self.assertEqual((name0, name1), (self.name, self.name))
-        self.assertEqual((prompt0, prompt1), ("/plan", "/plan"))
+        self.assertEqual((prompt0, prompt1), ("/schedule", "/schedule"))
         self.assertEqual((date0, date1), (self.day, self.day))
         counter = self.state / f"plan-cycle-{self.day}"
         self.assertEqual(counter.read_text().strip(), "1")
@@ -270,10 +272,10 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(len(self._launches()), 1)
 
     def test_a_reopen_refuses_while_the_session_has_a_live_client(self):
-        # Measured: a second `plan` resumed the live scheduler by id and forked
-        # it into a second client. The scheduler and the analyst both refuse.
+        # Measured: a second `plan` (the verb's old name) resumed the live
+        # scheduler by id and forked it into a second client. The scheduler and the analyst both refuse.
         for verb, kind, name in (
-            ("plan", "plan", self.name),
+            ("schedule", "plan", self.name),
             ("analyze", "analyze", f"analyze-{datetime.now().day}"),
         ):
             with self.subTest(verb=verb):
@@ -319,14 +321,14 @@ class CycleLoop(unittest.TestCase):
         roles = (self.state / "role-calls").read_text().splitlines()
         self.assertEqual(roles, ["role:curate", "role:"])
 
-    def test_plan_marks_its_tab_and_its_kind(self):
+    def test_schedule_marks_its_tab_and_its_kind(self):
         self.assertEqual(self._plan(cycles=0).returncode, 0)
         self.assertEqual(self._launches()[0][4], "plan")
         roles = (self.state / "role-calls").read_text().splitlines()
         self.assertEqual(roles, ["role:plan", "role:"])
 
 
-#: The real `plan` up to its two exits — the pre-launch's dispatch and the warm
+#: The real `schedule` up to its two exits — the pre-launch's dispatch and the warm
 #: day's daily role — with every outward call recorded. `python3` answers the
 #: stamp read from `$RAN` and the dispatch with `$DISPATCH_OUT` / `$DISPATCH_RC`.
 _PRELAUNCH_SCRIPT = """
@@ -348,7 +350,7 @@ python3() {
   fi
   [[ "$*" == *ran-today* ]] && print -r -- "$RAN"
 }
-plan $WORD
+schedule $WORD
 """
 
 
@@ -390,9 +392,9 @@ class PreLaunch(unittest.TestCase):
     def test_a_fresh_day_runs_the_pass_then_opens_curator_and_analyst(self):
         proc, calls = self._plan()
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("plan: pre-launch", proc.stderr)
+        self.assertIn("schedule: pre-launch", proc.stderr)
         self.assertEqual(calls, ["aws", "upkeep", "dispatch curate + analyze"])
-        self.assertEqual(self.marker.read_text().strip(), "plan")
+        self.assertEqual(self.marker.read_text().strip(), "schedule")
 
     def test_the_pre_launch_names_the_tab_it_waits_on(self):
         proc, _ = self._plan()
@@ -424,7 +426,7 @@ class PreLaunch(unittest.TestCase):
         # recorded for the `analyze` helper rather than dispatched here.
         _, calls = self._plan("anthropic")
         self.assertIn("dispatch curate + analyze", calls)
-        self.assertEqual(self.marker.read_text().strip(), "plan anthropic")
+        self.assertEqual(self.marker.read_text().strip(), "schedule anthropic")
 
     def test_a_refused_login_stops_before_the_pass_and_leaves_the_day_fresh(self):
         proc, calls = self._plan(AWS_RC="1")
@@ -442,9 +444,9 @@ class PreLaunch(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1)
         self.assertEqual(calls, ["op read"])
-        # Its new tabs read every key afresh, so `plan anthropic` is no way round.
+        # Its new tabs read every key afresh, so `schedule anthropic` is no way round.
         self.assertIn("run `op signin`.", proc.stderr)
-        self.assertNotIn("plan anthropic", proc.stderr)
+        self.assertNotIn("schedule anthropic", proc.stderr)
         self.assertFalse(self.marker.exists())
 
     def test_a_readable_1password_goes_on_to_the_aws_gate(self):
@@ -458,10 +460,10 @@ class PreLaunch(unittest.TestCase):
 
     def test_a_pre_launch_that_left_no_session_is_fresh_even_when_stamped(self):
         # The 2026-11-29 shape: the pass stamped the day, the morning's tabs
-        # failed, and the next `plan` must be a pre-launch, not a scheduler.
-        self.marker.write_text("plan")
+        # failed, and the next `schedule` must be a pre-launch, not a scheduler.
+        self.marker.write_text("schedule")
         proc, calls = self._plan(RAN='{"ran_today": true}')
-        self.assertIn("plan: pre-launch", proc.stderr)
+        self.assertIn("schedule: pre-launch", proc.stderr)
         self.assertIn("dispatch curate + analyze", calls)
 
     def test_a_pre_launch_that_left_a_session_is_warm(self):
@@ -469,14 +471,14 @@ class PreLaunch(unittest.TestCase):
             with self.subTest(kind=kind):
                 shutil.rmtree(self.home / "projects", ignore_errors=True)
                 (self.state / "calls").unlink(missing_ok=True)
-                self.marker.write_text("plan")
+                self.marker.write_text("schedule")
                 self._transcript(kind)
                 _, calls = self._plan()
                 self.assertEqual(calls, ["role plan schedule "])
 
     def test_a_morning_role_still_starting_keeps_the_day_warm(self):
         # Its tab waits on a 1Password prompt: no transcript yet, shell alive.
-        self.marker.write_text("plan")
+        self.marker.write_text("schedule")
         (self.state / f"analyze-starting-{self.day}").write_text(str(os.getpid()))
         _, calls = self._plan()
         self.assertEqual(calls, ["role plan schedule "])
@@ -485,10 +487,10 @@ class PreLaunch(unittest.TestCase):
         # A tab closed outright leaves its mark; a pid no longer running.
         dead = subprocess.Popen(["true"])
         dead.wait()
-        self.marker.write_text("plan")
+        self.marker.write_text("schedule")
         (self.state / f"curate-starting-{self.day}").write_text(str(dead.pid))
         proc, _ = self._plan()
-        self.assertIn("plan: pre-launch", proc.stderr)
+        self.assertIn("schedule: pre-launch", proc.stderr)
 
     def test_an_analyst_tab_that_did_not_open_runs_here(self):
         proc, calls = self._plan(DISPATCH_OUT="curate (free) -> /dev/a")
@@ -549,9 +551,9 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(calls, ["role plan schedule "])
         self.assertNotIn("pre-launch", proc.stderr)
 
-    def test_after_the_pre_launch_the_scheduler_tabs_plan_is_warm(self):
+    def test_after_the_pre_launch_the_scheduler_tabs_schedule_is_warm(self):
         # The pass failed to stamp, but the day's marker stops a second
-        # pre-launch — the scheduler tab's own `plan`, typed by the running
+        # pre-launch — the scheduler tab's own `schedule`, typed by the running
         # analyst, would otherwise loop.
         self.marker.write_text("")
         self._transcript("analyze")
@@ -607,21 +609,30 @@ class AnalyzeHelper(unittest.TestCase):
         return call.split("|", 1)[1]
 
     def test_the_pre_launch_marker_names_the_scheduler_verb(self):
+        self.marker.write_text("schedule anthropic\n")
+        self.assertEqual(self._scheduler(), "schedule anthropic")
+
+    def test_a_marker_from_before_the_rename_names_the_new_verb(self):
+        # The morning's pre-launch ran the old code; `plan` launches nothing now.
         self.marker.write_text("plan anthropic\n")
-        self.assertEqual(self._scheduler(), "plan anthropic")
+        self.assertEqual(self._scheduler(), "schedule anthropic")
+        (self.state / "calls").unlink()
+        self.marker.write_text("plan\n")
+        self.assertEqual(self._scheduler(), "schedule")
 
     def test_a_callers_verb_wins_over_the_marker(self):
-        self.marker.write_text("plan anthropic\n")
+        self.marker.write_text("schedule anthropic\n")
         self.assertEqual(
-            self._scheduler(DS_ANALYZE_SCHEDULER="plan bedrock"), "plan bedrock"
+            self._scheduler(DS_ANALYZE_SCHEDULER="schedule bedrock"),
+            "schedule bedrock",
         )
 
-    def test_no_marker_or_an_empty_one_defaults_to_plan(self):
-        self.assertEqual(self._scheduler(), "plan")
+    def test_no_marker_or_an_empty_one_defaults_to_schedule(self):
+        self.assertEqual(self._scheduler(), "schedule")
         (self.state / "calls").unlink()
         # A pre-launch from before the marker carried the verb wrote it empty.
         self.marker.write_text("")
-        self.assertEqual(self._scheduler(), "plan")
+        self.assertEqual(self._scheduler(), "schedule")
 
 
 #: The real daily-role verbs up to their client, `op` stubbed (`_OP_BIN`): the sign-in
@@ -636,10 +647,10 @@ _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { rec enter }
 _ds_iterm_role() { : }
 _ds_live_guard() { : }
-# The real AWS gate reads this machine's credentials, so `plan` would pass here
+# The real AWS gate reads this machine's credentials, so `schedule` would pass here
 # and refuse on a runner with an `aws` but no login.
 _ds_aws_login() { : }
-# A warm day, so `plan` reaches its daily role; the pre-launch has its own class.
+# A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
 _ds_plan_fresh_day() { return 1 }
 _ds_session() {
   rec "session $2"
@@ -691,7 +702,7 @@ class SignInGate(unittest.TestCase):
     _COORDS = {"DS_OP_ACCOUNT": "acct", "DS_OP_LINEAR_REF": "op://v/i/c"}
 
     def test_each_daily_role_refuses_on_a_failed_read_before_it_starts(self):
-        for verb in ("curate", "analyze", "plan"):
+        for verb in ("curate", "analyze", "schedule"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
                 proc, calls = self._run(verb, OP_RC="1", **self._COORDS)
@@ -742,7 +753,7 @@ class SignInGate(unittest.TestCase):
                 self.assertEqual(list(self.state.glob("*-starting-*")), [])
         # The scheduler is no morning role, and a refusal clears the mark too.
         (self.state / "calls").unlink()
-        _, calls = self._run("plan")
+        _, calls = self._run("schedule")
         self.assertIn("starting ", calls)
         self._run("curate", OP_RC="1", **self._COORDS)
         self.assertEqual(list(self.state.glob("*-starting-*")), [])

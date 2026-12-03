@@ -31,7 +31,7 @@ reads as live is the stranding this tool exists to prevent, and ``upkeep``
 would never collect it.
 
 ``--park`` ends a session whose reviewed PR is **held** — behind another PR or
-a CI break (``review-pr``'s park, ``plan``'s hold message) — so its fleet slot
+a CI break (``review-pr``'s park, ``schedule``'s hold message) — so its fleet slot
 frees while the PR stays open; it is also the fleet wind-down's stand-down
 (``fleet_winddown.py``), for a pauser with no PR yet as much as a finisher.
 It takes no ``--state`` and writes none (the

@@ -1,4 +1,4 @@
-"""Tests for ``rulings.py`` — the per-verb slicer over the plan rulings."""
+"""Tests for ``rulings.py`` — the per-verb slicer over the schedule skill's rulings."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import rulings
 
 FIXTURE = """\
-# `plan` rulings and doctrine
+# `schedule` rulings and doctrine
 
 Preamble the slice never prints.
 

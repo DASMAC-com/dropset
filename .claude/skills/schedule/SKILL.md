@@ -1,5 +1,5 @@
 ---
-name: plan
+name: schedule
 description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then keeps the board coherent: Todo dispatched as standing authorization once the day is started, blocking edges curated by a human, file collisions reconciled by reading, the inbox kept stocked with staged specs, only three filings (splits, the rulings task, a chore or defect met in the live day) plus amends to house convention, and architect specs folded into their implementing issues. Writes decisions back to the Planning document as it goes and rewrites it at close-out.
 user-invocable: true
 model: fable
@@ -7,7 +7,7 @@ model: fable
 
 <!-- cspell:word startable -->
 
-# `plan`
+# `schedule`
 
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
 `SendMessage`.
@@ -69,11 +69,11 @@ it lands.
 ## Where it runs
 
 The **base repo**, never a worktree. Start or resume with a bare
-`plan` — idempotent; it creates or resumes today's
-`plan-<day-of-month>` on the advisor tier's model, with `/plan`
-as a new session's prompt, on Bedrock; `plan anthropic` is the
+`schedule` — idempotent; it creates or resumes today's
+`schedule-<day-of-month>` on the advisor tier's model, with `/schedule`
+as a new session's prompt, on Bedrock; `schedule anthropic` is the
 Claude subscription override, and a reopen keeps the substrate its session
-recorded. There is no in-session model check: the `plan` helper pins
+recorded. There is no in-session model check: the `schedule` helper pins
 the model and refuses an unresolved tier. Verbs:
 `docs/conventions/local-integrations.md`.
 
@@ -120,7 +120,7 @@ dispatched verb.
 ## Cycling
 
 The hub's prefix only grows, so the session **cycles**: close
-out, exit, and the `plan` helper relaunches it in the same tab
+out, exit, and the `schedule` helper relaunches it in the same tab
 under a fresh id and the same name. Compaction is a manual
 operator lever, never this mechanism.
 
@@ -162,8 +162,8 @@ holds, the parked counts, the audit heartbeat, the first cut of
 the collision clusters and the wholesale rewrite — is the
 **curator's** (`curate` → "Bootstrap: the state of play"; ruling
 2), so this session reads the result and keeps the live day. Read
-the plan slice of [`rulings.md`](rulings.md) first —
-`python3 .claude/tools/rulings.py --verb plan`, the rules this
+the schedule slice of [`rulings.md`](rulings.md) first —
+`python3 .claude/tools/rulings.py --verb schedule`, the rules this
 session obeys, never the whole file. Then read the Planning
 document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`,
@@ -471,7 +471,7 @@ It opens a **tab in this session's own window** (operator ruling,
 separated by a bare `+`:
 
 ```sh
-python3 .claude/tools/session_dispatch.py task 1234 + plan
+python3 .claude/tools/session_dispatch.py task 1234 + schedule
 ```
 
 It prints one `verb -> tty` line each, a `held` line per verb the

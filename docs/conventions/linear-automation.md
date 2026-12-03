@@ -5,7 +5,7 @@
 # Linear automation
 
 Skills that **file** Linear issues (`linear-task`,
-`audit-scope`, `trim-context`, `plan`) resolve the
+`audit-scope`, `trim-context`, `schedule`) resolve the
 filing destination — team, project, assignee — from **environment
 variables**, never hard-coded UUIDs. (Skills that only **update**
 an existing issue by id — `init-pr`, `review-pr` — need no
@@ -16,7 +16,7 @@ shell profile (`~/.zshrc`):
 export LINEAR_TEAM_ID=…
 export LINEAR_PROJECT_ID=…
 export LINEAR_ASSIGNEE_ID=…
-# Used by the plan skill — the "Planning" document the scheduler
+# Used by the schedule skill — the "Planning" document the scheduler
 # bootstraps from and writes its decisions back into:
 export LINEAR_PLANNING_DOC_ID=…
 # NOTE: LINEAR_API_KEY belongs here by rights — it has two
@@ -94,7 +94,7 @@ is only a trim — those are what the digest surfaces. This is what keeps
 a session from spending context on levers other sessions already
 reported.
 
-Every full `plan` bootstrap spawns `trim-context` as a background
+Every full `schedule` bootstrap spawns `trim-context` as a background
 sub-agent — the way `review-pr` spawns its reviewers — gated on
 upkeep's `digest` line having written a digest, its brief a pointer to
 that file; its capped report is the completion notification, and its
@@ -294,7 +294,7 @@ That is the whole field set. `**Fingerprint**:` is the only one.
 
 ### A rate-change task carries its verified prices
 
-When a filing skill (`linear-task`, `plan`, `architect`) files a task
+When a filing skill (`linear-task`, `schedule`, `architect`) files a task
 that adds or changes a model rate, the body states the verified
 first-party list figures and names their source. The worker then
 checks the spec's figures against `HEAD` (`init-pr`'s
@@ -337,7 +337,7 @@ the successor and its coverage is unmeasured. That is an accepted trade
 relations") — not a guarantee of equivalence. Losing the declared-scope
 field widens that gap slightly, since there is no longer a cheap
 cross-check on an issue whose prose quietly outgrew its stated scope.
-Accepted on the same reasoning: the amendment rule (see the `plan`
+Accepted on the same reasoning: the amendment rule (see the `schedule`
 skill, step 4) addresses scope drift at the source, and a field nothing
 reads does not catch it either.
 
@@ -405,7 +405,7 @@ above** — never build a mega-PR past either, incoherent or not.
 meta work folds into **small themed batches of roughly 4–5 parts**, and
 several may be open and worked at once. So `merge-tasks`'
 oversized-survivor warning fires on this class exactly as on any other,
-and the `plan` skill's fold doctrine states the new form: small themed
+and the `schedule` skill's fold doctrine states the new form: small themed
 batches, no edge, **no in-flight gate**.
 
 The retired exemption's reasoning is worth recording, because it
@@ -712,7 +712,7 @@ harder, never to re-park.
 
 Everything between Backlog and Todo belongs to the **curator**, a daily
 advisor-tier session in the base repo (the `curate` skill, opened by the
-fresh-day `plan` pre-launch each morning or by hand with `curate`). It has
+fresh-day `schedule` pre-launch each morning or by hand with `curate`). It has
 no governing issue: it runs every day, named by its date. The division of
 labour, cut for load (2026-10-30):
 
@@ -725,7 +725,7 @@ labour, cut for load (2026-10-30):
   cannot both stand, messaged to the scheduler when it changes an
   in-flight issue's scope; and every task it is handed to file (see
   "Who files what" below).
-- **The scheduler schedules** — the `plan` session warm-boots from that
+- **The scheduler schedules** — the `schedule` session warm-boots from that
   write and owns the live day: dispatch, kick-offs, the direction, the
   wind-down, the Planning document after the bootstrap, and its three
   filings. A question
@@ -1105,9 +1105,9 @@ batches together and can be filtered, staged, and reviewed apart from
 product code on the board.
 
 - **Filing skills emit it.** `linear-task`, `audit-scope`,
-  and `plan` prepend `Claude:` to a title when **every
+  and `schedule` prepend `Claude:` to a title when **every
   path the fix will edit** is on the meta surface above. `/merge-tasks`
-  applies it when every issue it consolidates is meta. (`plan` matters
+  applies it when every issue it consolidates is meta. (`schedule` matters
   here in particular: the scheduler is where most meta-work issues are
   actually filed.)
 - **The judgement is the filer's, not a field's.** This used to be
@@ -1227,7 +1227,7 @@ per issue.
 **Who writes it.** `linear-task` asks for the verb and substrate, and the filer
 writes `[Task/Bedrock]` for a default task; the curator writes
 `[Architect/Bedrock]` on an audit issue (`[Architect/Anthropic]` when the audit
-needs web search); `plan` and the curator write `[Chore/Bedrock]` on
+needs web search); `schedule` and the curator write `[Chore/Bedrock]` on
 operator-attended agent work and `[Operator]` on an item the operator executes;
 `architect` writes it on each task it files. Audit findings, trim batches and
 merge outputs are default tasks, and a filing through `linear_issue.py` gives
@@ -1446,7 +1446,7 @@ the body to a file for slicing with `read_result.py` rather than printing
 it. Anchors carrying an `ENG-###` are refused up front, since Linear
 stores those as mention nodes and the anchor can never match.
 
-Named consumers: the `plan` and `merge-tasks` amendment paths, and any
+Named consumers: the `schedule` and `merge-tasks` amendment paths, and any
 apply-and-cancel flow — the accumulator shapes where the echo compounds
 worst (44 saves for ~153.2k on one scheduler session, its eight largest
 results all echoes of the same growing batch).
@@ -1882,7 +1882,7 @@ match on an issue body, and a checked box stores as an uppercase
 
 A **wholesale** content replacement re-parses the entire body, so it is
 where every rule here bites hardest — the `curate` skill's daily
-state-of-play write is one. The `plan` skill's close-out writes only the
+state-of-play write is one. The `schedule` skill's close-out writes only the
 changed sections (`planning_doc.py replace-sections`), but each section
 it writes still re-parses, so both compose without inline code spans for
 this reason.
@@ -1902,7 +1902,7 @@ as blaming a session for a cost it had no way to avoid.
 
 **The avoidance is a message, not a tighter budget.** The
 scheduler amending an in-flight issue should **tell the worktree session
-directly** — the `plan` skill already has a coordinate-with-in-flight-
+directly** — the `schedule` skill already has a coordinate-with-in-flight-
 sessions step. That turns an invisible amendment into a message and
 removes the wasted round trip entirely.
 
@@ -1910,13 +1910,13 @@ removes the wasted round trip entirely.
 
 **No automated writer files a blocking edge — ever.** Not a filing
 skill (`linear-task`, `audit-scope`, `trim-context`,
-`merge-tasks`, `plan`),
+`merge-tasks`, `schedule`),
 not an autonomous audit rotation. This holds for edges an agent believes are
 genuinely semantic, not just for file-overlap ones.
 
 **Where they *are* placed: the scheduler.** A blocking edge
 expresses semantic rollout ordering, which is a scheduling decision, so
-it is made where somebody is actually deciding the order — the `plan`
+it is made where somebody is actually deciding the order — the `schedule`
 skill's session in the base repo, human-directed, one edge at a time.
 That is the whole of the exception: not "a skill that is allowed to",
 but "the place a human does it". **Two other such places** carry the

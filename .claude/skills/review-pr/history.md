@@ -1115,7 +1115,7 @@ to move and by how much.
   queued, and the queue absorbed it with no work. So a prose-only
   overlap with a `COMPLETE` audit now enqueues unverified too.
 - **Capped file over the cap after a rebase.** A one-paragraph edit
-  to the plan skill first failed its 32,000-byte cap locally (203
+  to the schedule skill first failed its 32,000-byte cap locally (203
   bytes over). After a trim it fit, and the PR went green and was
   queued. A PR merged meanwhile grew the same file, the
   merged result was 63 bytes over, and the queue's Lint dequeued it.

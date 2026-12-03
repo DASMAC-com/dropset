@@ -21,7 +21,7 @@ operator's word.
 
 ## Lifecycle: nothing to close, nothing to clean
 
-There is **no PR to close and no branch to delete**. When `plan`
+There is **no PR to close and no branch to delete**. When `schedule`
 dispatches the work, it folds any ratified spec file into the
 implementing issue's body and deletes the file. The worktree is
 expendable, but it goes **through the close tool**, on the
@@ -53,7 +53,7 @@ Both, not either — they fail differently.
 
 1. **Append to the Planning document**, under the one marked
    heading `Notes for the next planning session`, never a
-   free-floating section, so the `plan` bootstrap consolidates
+   free-floating section, so the `schedule` bootstrap consolidates
    in one rewrite. Write it in one zero-echo call,
    `planning_doc.py append-under --file <note.md>` (that heading is
    its default), which resolves the heading by text and refuses an

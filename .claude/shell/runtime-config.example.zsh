@@ -55,7 +55,7 @@ export DS_CARGO_LANES=2
 export CARGO_BUILD_JOBS=8
 
 # --- Optional knobs and toggles (each at its repo default when unset) -------
-# export DS_AWS_PROFILE='<sso-profile>' # `plan`'s AWS gate; unset: the default
+# export DS_AWS_PROFILE='<sso-profile>' # `schedule`'s AWS gate; unset: the default
 # export DS_FLEET_BUILD_WAIT_S=120 # a pool-lock wait refusing another builder
 # export DS_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # DS_BEDROCK_REGION='us-west-2'
@@ -70,7 +70,7 @@ export CARGO_BUILD_JOBS=8
 # export DS_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
 # export DS_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:
-# DS_SKIP_UPKEEP=1 plan            # skip the morning upkeep pass
+# DS_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
 # DS_BEDROCK_PROBE=1 task <n>      # pay for the Bedrock pre-flight
 # DS_PULL_DEBUG=1 cdds             # say why a fast-forward did not run
 # export DS_ITERM_DISABLED=1       # no iTerm tab driving (tests, headless)

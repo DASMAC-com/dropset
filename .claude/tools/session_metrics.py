@@ -2407,7 +2407,7 @@ def resolve_substrate(
     records ``message.model`` as the plain ``claude-opus-5``, byte-identical to
     what a subscription Opus session records, and no region-prefixed or
     inference-profile form appears in any local transcript. Nor is the model *name* a usable
-    proxy, since the advisor verbs (`plan`, `curate`, `architect`) also run on Opus. The
+    proxy, since the advisor verbs (`schedule`, `curate`, `architect`) also run on Opus. The
     only durable signal is the marker a launch writes, which is exactly what the
     resume verbs already steer by.
 

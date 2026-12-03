@@ -163,7 +163,7 @@ PR read and step 2 are **skipped, not failed**. Git safety shrinks to:
 nothing committed beyond `origin/main`, and any untracked spec already
 captured in Linear. The resting state is **In Review** with the
 durable state on the issue, and the close is unchanged for `architect`.
-A **`chore`** runs in the base checkout, which `plan` and
+A **`chore`** runs in the base checkout, which `schedule` and
 other chores share: git safety is `git status --short` there (dirt
 this session made is an item; other dirt is reported unattributed),
 and a yes is a state write alone, never `close_session.py`, which

@@ -406,7 +406,7 @@ class TheGateActuallyGates(unittest.TestCase):
     """Behavioral, not textual.
 
     `GatedVerbSurface` below greps the file, so it cannot observe the gate being
-    in FORCE: moving the call to the end of `plan()` — after the launch — or
+    in FORCE: moving the call to the end of `schedule()` — after the launch — or
     wrapping it in `if false; then … fi` leaves those assertions green while the
     gate gates nothing. These cases run the real verb with the launcher stubbed
     and assert on whether the launch happened.
@@ -420,7 +420,7 @@ class TheGateActuallyGates(unittest.TestCase):
 
     def _run_verb(self, verb, *, sts_rc, login_rc=0, post_login_sts_rc=0):
         # `_ds_subscription_guard` and the launcher are both stubbed: this case is about
-        # the gate's effect on the launch, and nothing else. `plan` reaches
+        # the gate's effect on the launch, and nothing else. `schedule` reaches
         # `_ds_session` directly (its cycle loop computes the id). The substrate dir is pointed at
         # this case's temp dir, since the cycle loop clears its marker there
         # and must never touch the base checkout's live one.
@@ -463,22 +463,22 @@ class TheGateActuallyGates(unittest.TestCase):
         )
         return result, "LAUNCHED" in self.calls.read_text(encoding="utf-8")
 
-    # `plan anthropic`, not the Bedrock default: the Bedrock gate refuses with no
+    # `schedule anthropic`, not the Bedrock default: the Bedrock gate refuses with no
     # bearer token (CI has none), which would make the refusal case pass for
     # the wrong reason and the launch case fail. The AWS gate is the same on
     # both substrates, and the subscription guard is stubbed above.
     def test_plan_does_not_launch_when_the_gate_refuses(self):
         result, launched = self._run_verb(
-            "plan anthropic", sts_rc=1, post_login_sts_rc=1
+            "schedule anthropic", sts_rc=1, post_login_sts_rc=1
         )
-        self.assertFalse(launched, "plan launched despite an unusable AWS session")
+        self.assertFalse(launched, "schedule launched despite an unusable AWS session")
         self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_plan_launches_when_credentials_are_valid(self):
         # The other half — a gate that refused everything would pass the case
         # above while making the verb useless.
-        _, launched = self._run_verb("plan anthropic", sts_rc=0)
-        self.assertTrue(launched, "plan did not launch on a valid session")
+        _, launched = self._run_verb("schedule anthropic", sts_rc=0)
+        self.assertTrue(launched, "schedule did not launch on a valid session")
 
 
 class GatedVerbSurface(unittest.TestCase):
@@ -489,9 +489,9 @@ class GatedVerbSurface(unittest.TestCase):
         self.source = INIT.read_text(encoding="utf-8")
 
     def test_plan_is_gated(self):
-        # `plan` spells the refusal as an `if !` so it can undo a Bedrock
+        # `schedule` spells the refusal as an `if !` so it can undo a Bedrock
         # launch's exports first.
-        self.assertIn("if ! _ds_aws_login 'plan'; then", self.source)
+        self.assertIn("if ! _ds_aws_login 'schedule'; then", self.source)
 
     def test_the_gate_runs_after_the_subscription_guard(self):
         # Ordering matters: the subscription guard clears an `AWS_REGION` inherited from a
@@ -499,14 +499,14 @@ class GatedVerbSurface(unittest.TestCase):
         # probing first would probe the Bedrock launcher's environment. `plan`
         # reaches the guard through `_ds_substrate_enter` in the shared
         # `_ds_daily_role` body, which also carries its `bedrock` override.
-        guard = self.source.index('_ds_substrate_enter "$substrate" "$kind"')
-        gate = self.source.index("if ! _ds_aws_login 'plan'; then")
-        self.assertLess(guard, gate, "plan probes before clearing the env")
+        guard = self.source.index('_ds_substrate_enter "$substrate" "$verb"')
+        gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
+        self.assertLess(guard, gate, "schedule probes before clearing the env")
         # The pre-launch probes in the operator's own environment too: it
         # clears inherited Bedrock exports before its gate.
         body = self.source.index("_ds_plan_prelaunch() {")
         unset = self.source.index("_ds_substrate_unset", body)
-        early = self.source.index("_ds_aws_login 'plan' || return 1", body)
+        early = self.source.index("_ds_aws_login 'schedule' || return 1", body)
         self.assertLess(unset, early, "the pre-launch probes before clearing")
 
     def test_architect_is_deliberately_not_gated(self):
@@ -521,10 +521,10 @@ class GatedVerbSurface(unittest.TestCase):
         # The shared body's gate call sits INSIDE the scheduler-only guard,
         # before its fi; the only other is the scheduler's own pre-launch.
         guard = self.source.index('if [[ "$kind" == plan ]]; then')
-        gate = self.source.index("if ! _ds_aws_login 'plan'; then")
+        gate = self.source.index("if ! _ds_aws_login 'schedule'; then")
         close = self.source.index("\n  fi\n", guard)
-        self.assertEqual(self.source.count("_ds_aws_login 'plan'"), 2)
-        self.assertIn("_ds_aws_login 'plan' || return 1", self.source)
+        self.assertEqual(self.source.count("_ds_aws_login 'schedule'"), 2)
+        self.assertIn("_ds_aws_login 'schedule' || return 1", self.source)
         self.assertLess(guard, gate)
         self.assertLess(gate, close)
 

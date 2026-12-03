@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: Run the analyst — the executor-tier session that runs the mechanical morning, opened by the fresh-day `plan` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics, its cost and a stand-down ask.
+description: Run the analyst — the executor-tier session that runs the mechanical morning, opened by the fresh-day `schedule` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics, its cost and a stand-down ask.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -11,7 +11,7 @@ user-invocable: true
 `SendMessage`, `mcp__github__list_pull_requests`.
 
 The **analyst** runs the mechanical morning. The pre-launch (a
-fresh-day `plan` in the typed tab) ran the AWS gate and the upkeep
+fresh-day `schedule` in the typed tab) ran the AWS gate and the upkeep
 pass, then opened two tabs in parallel: the curator's and this one
 (`docs/conventions/local-integrations.md` → the verb table). The
 curator bootstraps the board and writes the state of play while
@@ -22,7 +22,7 @@ Three daily roles, three jobs (ruling 2):
 
 - the **curator** (`curate`) bootstraps the day and owns review —
   Backlog to Todo, kills and merges, rebase rulings;
-- the **scheduler** (`plan`) warm-boots from the curator's write
+- the **scheduler** (`schedule`) warm-boots from the curator's write
   and owns the live day and the Planning document after it;
 - the **analyst** files the levers, hands the curator its
   candidates, opens the scheduler's tab, and asks the destructive
@@ -61,7 +61,7 @@ printenv DS_ANALYZE_SCHEDULER
 ```
 
 The `analyze` helper sets it — the caller's value, else the day's
-pre-launch marker, else `plan` — and step 2 dispatches exactly it.
+pre-launch marker, else `schedule` — and step 2 dispatches exactly it.
 
 ## 1. The lever fold
 
@@ -168,11 +168,11 @@ all the same — the scheduler warm-boots from the document, not the
 fold. Dispatch the verb `DS_ANALYZE_SCHEDULER` named:
 
 ```sh
-python3 .claude/tools/session_dispatch.py plan
+python3 .claude/tools/session_dispatch.py schedule
 ```
 
 (with `anthropic` appended when the variable carries it). If a
-`schedule-<day>` is already listed (the operator typed `plan`),
+`schedule-<day>` is already listed (the operator typed `schedule`),
 dispatch nothing and say so. A `held` line is the gate's refusal:
 say it loudly and name the verb for the operator to type. Once the
 scheduler is dispatched, a further `state of play written` is only

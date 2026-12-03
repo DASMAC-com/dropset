@@ -1072,7 +1072,7 @@ class SubstrateDetection(unittest.TestCase):
         (self.markers / "sessions" / session_id).write_text(text, encoding="utf-8")
 
     def test_a_base_repo_session_record_is_read(self):
-        # A Bedrock `plan` is a base-repo session: before the per-session
+        # A Bedrock `schedule` is a base-repo session: before the per-session
         # record it had no marker and read as the subscription, unpriced.
         self._write_session("sid-1", "bedrock\n")
         substrate, reason = sm.resolve_substrate(str(self.base), "sid-1")
@@ -1099,7 +1099,7 @@ class SubstrateDetection(unittest.TestCase):
         self.assertIn(sm.MARKER_TAG, reason)
 
     def test_a_base_repo_session_record_prices_on_the_bedrock_branch(self):
-        # End to end: a Bedrock `plan` transcript in the base checkout gets a
+        # End to end: a Bedrock `schedule` transcript in the base checkout gets a
         # dollar headline once its session record exists.
         self._write_session("sid-plan", "bedrock\n")
         transcript = self.base / "sid-plan.jsonl"
@@ -1163,7 +1163,7 @@ class SubstrateDetection(unittest.TestCase):
         self.assertEqual(from_marker["substrate"], sm.SUBSTRATE_BEDROCK)
 
     def test_the_session_id_reaches_the_lookup_through_aggregate(self):
-        # A Bedrock `plan`: base-repo cwd, so only the session record answers.
+        # A Bedrock `schedule`: base-repo cwd, so only the session record answers.
         # Drop `session_id` from `aggregate`'s `finish` call and this reads as the subscription.
         self._write_session("plan-sid", "bedrock\n")
         transcript = pathlib.Path(self._tmp.name) / "plan-sid.jsonl"

@@ -89,7 +89,7 @@ PER_TAB_TIMEOUT_SECONDS = 10
 #: a malformed `ps` answer cannot loop forever.
 CALLER_TTY_MAX_HOPS = 32
 
-#: The iTerm user variable the `plan`, `curate` and `analyze` launchers set, and
+#: The iTerm user variable the `schedule`, `curate` and `analyze` launchers set, and
 #: their values. Read here to place new tabs left of the daily-role tabs resting at
 #: the right edge; `iterm-reorder.py` reads the same pairs to keep them there.
 #: Outermost first: a tab whose panes carry two reads as the first.

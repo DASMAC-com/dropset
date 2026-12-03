@@ -151,10 +151,10 @@ class Outcomes(unittest.TestCase):
     def test_usage(self):
         for argv in (
             [],
-            ["plan", "bedrock", "1"],
+            ["schedule", "bedrock", "1"],
             ["task", "local", "1"],
             ["--print"],
-            ["--print", "plan", "1"],
+            ["--print", "schedule", "1"],
             ["--print", "chore", "bedrock", "1"],
         ):
             with self.subTest(argv=argv):
