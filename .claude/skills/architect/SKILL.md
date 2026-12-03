@@ -17,8 +17,8 @@ right thing to build — "market-making versus volatility", not
 
 **Same advisor tier, different job.** `plan` is not a weaker
 version of this: its steps are board bookkeeping, with no
-mandate to reopen strategy on every routine pass, so these are
-two sessions, not one skill with a mode toggle.
+mandate to expand or cut scope, so these are two sessions,
+not one skill with a mode toggle.
 
 ## Where it runs
 
@@ -330,8 +330,8 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
 
 **Stage 1, the spec:**
 
-1. **Write the design** — round zero's outline first (see "Spec
-   trees"), then, once its altitude is answered, the spec file or
+1. **Write the design** — for a design, round zero's outline first
+   (see "Spec trees"), then, once its altitude is answered, the spec file or
    the governing issue's spec section (below) — **ending with the
    task list it will file**.
    Say where it is, in plain text, the moment it exists: in
@@ -472,7 +472,7 @@ proposal, a `NEEDS-CONFIRM` item at the top of the spec: which
 sections become child designs, and the one-paragraph decision
 each leaves behind. The operator decides. On a yes, cut each to
 its decision paragraph, make its full text a child design's
-brief in the task list, and restart the count
+brief in the task list, snapshot, and restart the count
 (`spec_markers.py reset-rounds <spec>`). On a no, record one
 line in the spec (declined, the date, the counts) and propose
 again only when a different knob trips. The limits bind every
@@ -493,8 +493,8 @@ it touches, by number, bodies unread. Name the same numbers in the handoff. This
 is the one exception to writing nothing on another issue: an ancestor's spec
 section only, never its state, title or edges. While the parent is In Progress
 its spec file is the live copy, so message the parent's session instead. A patch
-failing on a changed anchor means another child got there first: re-read the
-section and write again.
+failing on a changed anchor usually means another child got there first: re-read
+the section and write again.
 
 **Freeze.** Frozen is computed, never written, and Done is not
 frozen: `spec_tree.py status ENG-<n>` prints frozen or open.
@@ -618,8 +618,8 @@ Both, not either — they fail differently.
 names the **governing issue**, the **Linear tasks** the session
 produced, the spec file's **path** if there is one, and the
 affected track or issue numbers — plus a few lines on what was
-decided, never the decisions, alternatives or failure paths
-themselves, which live in Linear.
+decided, never restating the decisions, alternatives or
+failure paths, which live in Linear.
 
 **Both channels open with the task list** and where it stands —
 filed and moved to Todo in the batch (with the date), still
@@ -669,7 +669,7 @@ number tomorrow.
 
 ## A note on the shared substrate
 
-`plan` and this skill share their machinery — the model tier,
+`plan` and this skill share most machinery — the model tier,
 the document conventions, the write-mangle rules, context
 economy — and differ in the **briefing** (the duty list and
 what each may write) and the **launch directory** (`plan` the
