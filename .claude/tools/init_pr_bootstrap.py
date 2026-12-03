@@ -88,10 +88,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from commit_message import with_skip_trailer
+from scratch_path import default_out
+from commit_push import retry_transient
 from init_pr_branch import normalize_tag
 from signing_probe import TIMEOUT_SECONDS as PROBE_TIMEOUT
 
@@ -169,11 +172,13 @@ class Bootstrap:
         allow_merged: bool,
         run: Runner = default_runner,
         log_dir: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.raw_tag = tag
         self.spec_out = spec_out
         self.allow_merged = allow_merged
         self.run = run
+        self.sleep = sleep
         self.log_dir = Path(log_dir or tempfile.gettempdir()) / "claude-init-pr"
         self.tag: str | None = None
         self.branch: str | None = None
@@ -377,9 +382,15 @@ class Bootstrap:
         return "ok", f"{self.subject} (unsigned)"
 
     def step_push(self) -> tuple[str, str]:
-        code, _, err = self.run(["git", "push", "-u", "origin", self.branch], 120)
+        push = ["git", "push", "-u", "origin", self.branch]
+        # GitHub's intermittent rules rejection gets one retry, said aloud.
+        (code, out, err), retried = retry_transient(
+            lambda: self.run(push, 120),
+            lambda r: (r[2] + r[1]) if r[0] != 0 else None,
+            self.sleep,
+        )
         if code == 0:
-            return "ok", f"origin/{self.branch}"
+            return "ok", f"origin/{self.branch}{retried}"
         # Rejected. On a resumed run the rebase may have replayed an
         # already-pushed bootstrap commit onto a newer main; replace the remote
         # branch only when that commit is ALL it carries, with the lease pinned
@@ -388,7 +399,7 @@ class Bootstrap:
         out = self._ok(["git", "ls-remote", "origin", f"refs/heads/{self.branch}"])
         sha = out.split()[0] if out.strip() else ""
         if not sha:
-            raise Stop(f"push rejected: {_tail(err) or f'exit {code}'}")
+            raise Stop(f"push rejected{retried}: {_tail(err) or f'exit {code}'}")
         self._ok(["git", "fetch", "origin", self.branch])
         theirs = self._ok(["git", "log", "--format=%s", f"origin/main..{sha}"])
         if any(s != self.subject for s in theirs.splitlines()):
@@ -531,7 +542,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--tag", required=True, help="### or eng-###")
     parser.add_argument(
-        "--spec-out", help="write the Linear issue body here (zero-echo read)"
+        "--spec-out",
+        help="write the Linear issue body here (zero-echo read; default: "
+        "spec.md in this worktree's .claude/scratch/)",
     )
     parser.add_argument(
         "--allow-merged",
@@ -540,7 +553,16 @@ def main(argv: list[str] | None = None) -> int:
         "confirmed genuine follow-up scope",
     )
     args = parser.parse_args(argv)
-    result = Bootstrap(args.tag, args.spec_out, args.allow_merged).execute()
+    # The default is this worktree's scratch directory, which a park keeps.
+    # In a base checkout there is no default (`default_out` refuses one), and
+    # the spec step reports itself skipped.
+    spec_out = args.spec_out
+    if not spec_out:
+        try:
+            spec_out = str(default_out("spec.md"))
+        except ValueError:
+            spec_out = None
+    result = Bootstrap(args.tag, spec_out, args.allow_merged).execute()
     print(json.dumps(result, indent=2))
     return 0 if result["stopped_at"] is None else 1
 

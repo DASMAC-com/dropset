@@ -256,6 +256,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("read-only", target.read_text(encoding="utf-8"))
         self.assertIn("0 appended section(s)", err)
 
+    def test_without_out_it_writes_to_the_worktree_scratch(self):
+        code, out, _ = self._capture(
+            ["lens_preamble.py", "--root", str(self.root), "--no-facts"]
+        )
+        self.assertEqual(code, 0)
+        target = self.root / ".claude" / "scratch" / "brief.md"
+        self.assertEqual(Path(out.strip()).resolve(), target.resolve())
+        self.assertIn("read-only", target.read_text(encoding="utf-8"))
+
     def test_it_creates_the_output_directory(self):
         target = self.root / "a" / "b" / "c.md"
         code, _, _ = self._capture(
@@ -448,6 +457,97 @@ class RealDocTests(unittest.TestCase):
                 self.assertNotIn(lp.CAP_PLACEHOLDER, out)
                 self.assertIn("hard stop", out)
                 self.assertIn("Pre-emit gate", out)
+
+    def test_the_committed_brief_composes_without_grep(self):
+        """Every swap anchor still matches the doc, and none of its Grep or
+        Glob mentions survives into a no-Grep brief."""
+        root = Path(__file__).resolve().parents[3]
+        doc = root / lp.BRIEF_DOC
+        if not doc.is_file():  # pragma: no cover
+            self.skipTest(f"{doc} not present")
+        brief = lp.no_grep_brief(doc.read_text(encoding="utf-8"))
+        self.assertNotRegex(brief, r"\bGrep\b|\bGlob\b")
+        self.assertIn("your search tool is", brief)
+        self.assertIn("One bare command per Bash call", brief)
+
+
+NO_GREP_DOC = (
+    f"{lp.BRIEF_MARKER}\n"
+    "\n"
+    "> - To inspect files, prefer the **Read / Grep / Glob** tools over cat.\n"
+    "> - **Searching file *contents* — prefer the Grep tool.**\n"
+    ">   Grep reads any directory.\n"
+    "> - **Reading large files — Grep to the relevant section, then Read.\n"
+    "> - Use Read / Grep / Glob for files and their contents.\n"
+    "> - One bare command per Bash call.\n"
+    "\n"
+    f"{lp.NO_GREP_MARKER}\n"
+    "\n"
+    "> - **Searching file *contents* — use search_source.py.**\n"
+    ">   Scoped to source directories.\n"
+)
+
+
+class NoGrepToolTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.doc = self.root / lp.BRIEF_DOC
+        self.doc.parent.mkdir(parents=True, exist_ok=True)
+        self.doc.write_text(NO_GREP_DOC, encoding="utf-8")
+
+    def test_the_search_bullet_is_swapped_whole(self):
+        brief = lp.no_grep_brief(NO_GREP_DOC)
+        self.assertIn("use search_source.py", brief)
+        self.assertIn("\n  Scoped to source directories.", brief)
+        self.assertNotIn("Grep reads any directory", brief)
+        self.assertIn("- One bare command per Bash call.", brief)
+
+    def test_no_grep_or_glob_mention_survives(self):
+        brief = lp.no_grep_brief(NO_GREP_DOC)
+        self.assertNotRegex(brief, r"\bGrep\b|\bGlob\b")
+        self.assertIn("prefer the **Read** tool and `search_source.py` over", brief)
+
+    def test_a_new_mention_without_a_swap_is_refused(self):
+        text = NO_GREP_DOC.replace(
+            "> - One bare command per Bash call.\n",
+            "> - One bare command per Bash call.\n> - Or ask Grep.\n",
+        )
+        with self.assertRaises(lp.LensPreambleError) as ctx:
+            lp.no_grep_brief(text)
+        self.assertIn("NO_GREP_SWAPS", str(ctx.exception))
+
+    def test_a_reworded_anchor_is_refused(self):
+        text = NO_GREP_DOC.replace("Grep to the relevant", "Search to the relevant")
+        with self.assertRaises(lp.LensPreambleError) as ctx:
+            lp.no_grep_brief(text)
+        self.assertIn("found 0", str(ctx.exception))
+
+    def test_a_missing_no_grep_bullet_is_refused(self):
+        text = NO_GREP_DOC.split(lp.NO_GREP_MARKER)[0]
+        with self.assertRaises(lp.LensPreambleError) as ctx:
+            lp.no_grep_brief(text)
+        self.assertIn("marker", str(ctx.exception))
+
+    def test_compose_leads_with_the_absence_and_swaps_the_first_call(self):
+        lens = self.root / lp.LENS_DIR / "style.md"
+        lens.parent.mkdir(parents=True, exist_ok=True)
+        lens.write_text("## Style\n", encoding="utf-8")
+        standing = self.root / lp.LENS_STANDING
+        standing.write_text("## Standing\n", encoding="utf-8")
+        out = lp.compose(self.root, [], ["A fact."], lens="style", no_grep_tool=True)
+        self.assertLess(
+            out.index("has no Grep or Glob tool"),
+            out.index("## Shell and tool conventions"),
+        )
+        self.assertIn(lp.FIRST_CALL_NO_GREP, out)
+        self.assertNotIn(lp.FIRST_CALL, out)
+
+    def test_the_default_brief_is_unchanged(self):
+        out = lp.compose(self.root, [], ["A fact."])
+        self.assertNotIn("has no Grep or Glob tool", out)
+        self.assertIn("prefer the Grep tool", out)
 
 
 if __name__ == "__main__":

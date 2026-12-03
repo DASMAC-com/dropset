@@ -44,9 +44,10 @@ outlives the issue.
 ## Step 0: run the bootstrap
 
 ```sh
-python3 .claude/tools/init_pr_bootstrap.py --tag <n> \
-  --spec-out .claude/scratch/spec.md
+python3 .claude/tools/init_pr_bootstrap.py --tag <n>
 ```
+
+`--spec-out` defaults to `.claude/scratch/spec.md` in the worktree.
 
 In order: the `gh` credential, the merged-PR pre-check, the branch
 helper (`init_pr_branch.py --link-env` — tag, operator-file symlinks,
@@ -213,7 +214,8 @@ The four rules specific to `init-pr`:
 
    `--no-facts` is required when you hold no verified facts (the tool
    exits 2 with none of `--fact`, `--facts-file`, `--no-facts`); pass
-   facts instead when you have them.
+   facts instead when you have them. Add `--no-grep-tool` when this
+   session has no Grep tool.
 
 1. **An exemplar you imitate once is a slice, not a whole read.**
    Grep for the declaration first, then `Read` with `offset` /

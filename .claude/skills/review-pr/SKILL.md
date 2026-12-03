@@ -428,8 +428,9 @@ migrations or generation inputs, and whether it spans crates.
    overnight resume. Every review artifact (diff, facts, briefs, lens
    material, verdicts) goes in that per-worktree directory, never a
    temp root or the harness scratchpad. `review_diff.py` and
-   `lens_preamble.py` refuse an `--out` directly under a shared root
-   (`scratch_path.py`). One
+   `lens_preamble.py` write there when `--out` is omitted (in a
+   worktree only; a base checkout must pass it) and refuse one directly
+   under a shared root (`scratch_path.py`). One
    `review_diff.py` call does the fetch, range checks and excluded
    diff, and returns one verdict that also **proposes the tier, its
    lenses and the lens gates**:
@@ -487,9 +488,9 @@ migrations or generation inputs, and whether it spans crates.
    The tool **owns** its path lists — the generated-family excludes,
    the mirror of `test.yml`'s `code` filter, the generation inputs, and
    (in `review_tier.py`) the security, freshness, meta and infra
-   surfaces. Change them there, never in prose. `--out` is required
-   (except with `--gate-only`) and refused only when it sits directly
-   in a shared temp root, so substitute the real private path; every
+   surfaces. Change them there, never in prose. `--out` defaults to
+   `review-diff.txt` in the worktree's `.claude/scratch/` and is
+   refused only when it sits directly in a shared temp root; every
    run but `--gate-only` and `--spawn-check` rewrites it, owner-only.
 
    **Echo the tier, or override it with a stated reason.** The tier is
@@ -571,6 +572,9 @@ migrations or generation inputs, and whether it spans crates.
      --out <scratchpad>/brief-<lens>.md --lens <lens> \
      --facts-file <scratchpad>/facts.md
    ```
+
+   **Add `--no-grep-tool` when this session has no Grep tool**, so no
+   lens spends its first call on it (`sub-agent-brief.md`).
 
    **The facts are the highest-leverage input in this step**: they
    cover **what you know isn't there** ("no test harness here", "zero
@@ -1472,19 +1476,19 @@ migrations or generation inputs, and whether it spans crates.
    python3 .claude/tools/close_session.py --park [--no-exit]
    ```
 
-   It writes no state, keeps the worktree and branch, appends the cost
-   line, then **ends this client** (SIGTERM, last of all, after the
-   result prints) so the fleet slot frees; `--no-exit` keeps the tab
-   for a human-driven park, and is the re-run a missing session lock
-   asks for. A stale lock (its pid not running) is released, said,
-   and ends no client. It refuses — naming what is missing — on a
-   dirty or unpushed tree, no brief naming the open PR, or a live
-   worktree lock that does not name this session's `claude` client; a
-   failed cost-line append exits 1 and leaves the client running, since
-   a killed client never reads the result. Its tab is marked green and
-   moved leftmost before the kill. A fresh session
-   resumes from the brief alone at step 2, re-running no lens unless
-   the rebase overlaps.
+   It writes no state, keeps the worktree and branch, appends the cost line,
+   then **ends this client** (SIGTERM, last of all, after the result prints) so
+   the fleet slot frees; `--no-exit` keeps the tab for a human-driven park. With
+   no session lock (a resumed session) the client is the nearest `claude`
+   ancestor running in this worktree; `--no-exit` is the re-run only when
+   there is none. A stale lock
+   (its pid not running) is released, said, and ends no client. It refuses —
+   naming what is missing — on a dirty or unpushed tree, no brief naming the
+   open PR, or a live worktree lock that does not name this session's `claude`
+   client; a failed cost-line append exits 1 and leaves the client running,
+   since a killed client never reads the result. Its tab is marked green and
+   moved leftmost before the kill. A fresh session resumes from the brief alone
+   at step 2, re-running no lens unless the rebase overlaps.
 
    **A fleet wind-down message** replaces the queue watch with the
    linear-path rule: finish only while the path to merge needs no

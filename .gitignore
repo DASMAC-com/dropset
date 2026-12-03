@@ -75,6 +75,7 @@ __pycache__/
 # A task session's scratch (spec, facts, briefs, verdicts, body files), one
 # per worktree: durable across an overnight resume, unlike /private/tmp and
 # the harness scratchpad, and discarded with the worktree by the upkeep prune.
+# The review tools default their out paths here (.claude/tools/scratch_path.py).
 .claude/scratch/
 
 # The local secrets enclave's operator file: which 1Password vault this

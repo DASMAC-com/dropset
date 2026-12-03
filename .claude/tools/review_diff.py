@@ -37,8 +37,7 @@ a hand-kept list cannot learn what changed under it:
 
 Usage::
 
-    python3 .claude/tools/review_diff.py --base main \
-        --out .claude/scratch/review-diff.txt
+    python3 .claude/tools/review_diff.py --base main
     python3 .claude/tools/review_diff.py --base main \
         --out .claude/scratch/review-diff.txt --spawn-check \
         --brief .claude/scratch/brief-correctness.md \
@@ -46,8 +45,9 @@ Usage::
     python3 .claude/tools/review_diff.py --print-grep-excludes
 
 Options: ``--base`` (default ``main``), ``--out`` (where the diff is written —
-required except with ``--gate-only`` or ``--print-grep-excludes``, and refused
-directly under a shared temp root; see ``scratch_path.py``),
+by default ``review-diff.txt`` in this worktree's ``.claude/scratch/``; required
+with ``--spawn-check``, and refused directly under a shared temp root; see
+``scratch_path.py``),
 ``--no-fetch`` (skip the network fetch and read the local ref), ``--gate-only``
 (emit just the verdict fields and write no diff — for a mid-review re-check),
 ``--paths-only`` (print just ``diff_path``, ``diff_lines``, ``fingerprint``,
@@ -182,7 +182,7 @@ import review_tier
 from review_tier import diff_header_path as _diff_header_path
 from review_tier import matches as matches  # re-exported for callers
 from review_tier import matches_any
-from scratch_path import shared_root_refusal
+from scratch_path import default_out, shared_root_refusal
 
 # Generated families excluded from the review diff: machine-authored, reviewed
 # by their regeneration gate (step 9) rather than by eye, and large enough to
@@ -247,6 +247,10 @@ SEARCH_EXCLUDE_DIRS = (
     # A worktree's own session searches its own root, so nothing is lost by
     # pruning the tree here.
     "worktrees",
+    # A session's scratch directory (`.claude/scratch/`, `scratch_path.py`):
+    # the review diff and the lens briefs quote the very patterns a review
+    # searches for, so a prose sweep would match each one again there.
+    "scratch",
 )
 
 # Which kind a changed path is (``slice_for``) — docs, tests or source. Ordered
@@ -2226,7 +2230,10 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="review_diff.py")
     parser.add_argument("--base", default="main", help="base branch (default main)")
     parser.add_argument(
-        "--out", default=None, help="where to write the review diff (required)"
+        "--out",
+        default=None,
+        help="where to write the review diff (default: review-diff.txt in this "
+        "worktree's .claude/scratch/)",
     )
     parser.add_argument(
         "--no-fetch",
@@ -2330,11 +2337,13 @@ def run(argv: list[str]) -> int:
         # it gets a private one that dies with the call.
         with tempfile.TemporaryDirectory() as tmp:
             verdict = run_gate(Path(tmp) / "gate-probe.diff")
-    elif args.out is None:
-        raise ReviewDiffError(
-            "--out is required (except with --gate-only or --print-grep-excludes)"
-        )
     else:
+        if args.out is None:
+            # This worktree's scratch directory, which a multi-day park keeps.
+            try:
+                args.out = str(default_out("review-diff.txt"))
+            except ValueError as e:
+                raise ReviewDiffError(f"--out: {e}") from e
         refusal = shared_root_refusal(args.out)
         if refusal is not None:
             raise ReviewDiffError(refusal)

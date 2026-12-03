@@ -115,6 +115,61 @@ class CheckpointTests(unittest.TestCase):
         # Nothing landed, so nothing it superseded is cancelled.
         self.assertEqual(self.cancels, [])
 
+    def fake_push(self, *failures):
+        """Patch ``_git`` so the first pushes fail with ``failures`` in turn."""
+        real = cp._git
+        queue = list(failures)
+        pushes = []
+
+        def git(*args, timeout=120):
+            if args[0] == "push":
+                pushes.append(args)
+                if queue:
+                    return subprocess.CompletedProcess(args, 1, "", queue.pop(0))
+            return real(*args, timeout=timeout)
+
+        return git, pushes
+
+    RULES = "remote: error: GH013: Repository rule violations: commit_refs_rules"
+
+    def test_a_transient_rules_rejection_is_retried_once_and_said(self):
+        git, pushes = self.fake_push(self.RULES)
+        sleeps = []
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp, "_sleep", sleeps.append),
+        ):
+            line = self.run_checkpoint("a.txt")
+        self.assertIn("(retried once after commit_refs_rules)", line)
+        self.assertEqual(len(pushes), 2)
+        self.assertEqual(sleeps, [cp.PUSH_RETRY_PAUSE_S])
+        self.assertEqual(
+            self.git("rev-parse", "HEAD"), self.git("rev-parse", "origin/eng-1")
+        )
+
+    def test_a_second_rules_rejection_stops_unpushed(self):
+        git, pushes = self.fake_push(self.RULES, self.RULES)
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp, "_sleep", lambda s: None),
+        ):
+            with self.assertRaises(cp.Stop) as caught:
+                self.run_checkpoint("a.txt")
+        self.assertEqual(caught.exception.code, 1)
+        self.assertIn("push failed (retried once", str(caught.exception))
+        self.assertEqual(len(pushes), 2)
+
+    def test_another_push_failure_is_never_retried(self):
+        git, pushes = self.fake_push("! [rejected] (non-fast-forward)")
+        sleeps = []
+        with (
+            mock.patch.object(cp, "_git", git),
+            mock.patch.object(cp, "_sleep", sleeps.append),
+        ):
+            with self.assertRaises(cp.Stop):
+                self.run_checkpoint("a.txt")
+        self.assertEqual((len(pushes), sleeps), (1, []))
+
     def test_a_hung_signer_times_out_and_the_unsigned_retry_commits(self):
         # The signer blocks on its prompt; the overdue git is a failed call,
         # never a traceback, so the unsigned retry runs and commits.

@@ -71,6 +71,7 @@ class FakeRun:
         self.gh_out = None
         self.parents = {1000: 999, 999: SESSION_PID, SESSION_PID: 1}
         self.comms = {SESSION_PID: "/Users/x/.local/bin/claude", 999: "zsh"}
+        self.directories = {SESSION_PID: TREE}
         self.remove_rc = 0
         self.unlock_rc = 0
         self.lock_rc = 0
@@ -89,6 +90,11 @@ class FakeRun:
         if cmd[:3] == ["ps", "-o", "comm="]:
             name = self.comms.get(int(cmd[-1]))
             return (0, f"{name}\n", "") if name else (1, "", "")
+        if cmd[0] == "lsof":
+            cwd = self.directories.get(int(cmd[3]))
+            # `lsof -Fn` output: a pid line, a file-descriptor line, a name line.
+            fields = (f"p{cmd[3]}", "f" + "cwd", f"n{cwd}")
+            return (0, "\n".join(fields) + "\n", "") if cwd else (1, "", "")
         if cmd[:2] == ["ps", "-o"]:
             parent = self.parents.get(int(cmd[-1]))
             return (0, f"{parent}\n", "") if parent else (1, "", "")
@@ -945,12 +951,48 @@ class ParkTests(unittest.TestCase):
         self.assertIsNone(result["client_pid"])
 
     def test_park_refuses_when_the_client_is_unknown(self):
+        # No lock, and no ancestor runs the client.
         unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
-        rc, result, _, writer, appended = self._park(session_id="s", porcelain=unlocked)
+        rc, result, _, writer, appended = self._park(
+            session_id="s", porcelain=unlocked, comms={999: "zsh", SESSION_PID: "login"}
+        )
         self.assertEqual(rc, 1)
         # The refusal names the whole call shape, not just the flag.
         self.assertIn("close_session.py --park --no-exit", result["refused"])
         self.assertEqual((writer.calls, appended), ([], []))
+
+    def test_a_park_after_a_resume_ends_the_client_from_its_own_process(self):
+        # `claude --resume` in an existing worktree writes no lock, so the
+        # client is read from the ancestry: the nearest `claude`, not one
+        # above it that launched a nested session.
+        unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
+        rc, result, runner, writer, appended = self._park(
+            session_id="s",
+            porcelain=unlocked,
+            parents={1000: 999, 999: SESSION_PID, SESSION_PID: 77, 77: 1},
+            comms={SESSION_PID: "/Users/x/.local/bin/claude", 999: "zsh", 77: "claude"},
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["client_pid"], SESSION_PID)
+        notes = " ".join(result["notes"])
+        self.assertIn("no session lock (a resumed session)", notes)
+        self.assertIn(f"ending the client (pid {SESSION_PID})", notes)
+        self.assertEqual(len(appended), 1)
+        self.assert_untouched(runner, writer)
+
+    def test_a_park_with_no_lock_refuses_a_client_running_elsewhere(self):
+        # The nearest `claude` runs in another tree (its shell cd'd here): with
+        # no lock tying it to this worktree, it is never the kill target.
+        unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
+        for directories in ({SESSION_PID: "/repo/dropset"}, {}):
+            with self.subTest(directories=directories):
+                rc, result, _, writer, appended = self._park(
+                    session_id="s", porcelain=unlocked, directories=directories
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn("not this worktree", result["refused"])
+                self.assertIn("--park --no-exit", result["refused"])
+                self.assertEqual((writer.calls, appended), ([], []))
 
     # The lock's pid is neither this process's ancestor nor running.
     STALE = {"parents": {1000: 999, 999: 1}, "alive": lambda _pid: False}
