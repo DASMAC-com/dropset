@@ -1560,7 +1560,8 @@ migrations or generation inputs, and whether it spans crates.
      call once; after the asked handoff that yes is already there,
      so retry once unasked. A skip or a second denial is the decline
      path. Never route around it: no other command, no MCP merge, no
-     permission edit.
+     permission edit. The operator's switch to accept-edits mode
+     cleared one such denial; no allow-rule is verified to.
 
    - **On decline**, leave the PR ready and the issue In Review, and
      note they can merge it (or enable "Merge when ready") themselves.

@@ -505,7 +505,8 @@ The reminders neither states:
    implement phase ran long** (past ~100 turns or a ~200k prefix),
    which asks below with the fresh session first. Auto mode can deny
    the in-band unasked enqueue; review-pr then asks once and retries
-   once.
+   once. The operator's switch to accept-edits mode cleared one such
+   denial; no allow-rule is verified to.
 
    Otherwise ask via `AskUserQuestion` whether to run `/review-pr`
    now. **This question is `review-pr`'s entry gate** — a yes is the
