@@ -173,6 +173,6 @@ resolves its own conflicts and the operator is never asked to rebase
   operator's yes is in the transcript, and retries the same call once;
   a second denial is a decline. It never routes around the refusal
   and never edits a permission settings file. Switching the session to
-  accept-edits mode, the operator's call, also clears it. An allow-rule for
+  accept-edits mode, the operator's call, cleared it once. An allow-rule for
   the call is the operator's own setting, and whether the classifier
   honors one is unverified, so none is documented as working.

@@ -1557,8 +1557,10 @@ migrations or generation inputs, and whether it spans crates.
      via `AskUserQuestion`, both identifiers, "yes, retry the
      enqueue" first and "skip, I'll merge by hand" second, so the
      operator's yes is in the transcript, then retry the **same**
-     call once. A second denial is the decline path. Never route
-     around it: no other command, no MCP merge, no permission edit.
+     call once; after the asked handoff that yes is already there,
+     so retry once unasked. A skip or a second denial is the decline
+     path. Never route around it: no other command, no MCP merge, no
+     permission edit.
 
    - **On decline**, leave the PR ready and the issue In Review, and
      note they can merge it (or enable "Merge when ready") themselves.
