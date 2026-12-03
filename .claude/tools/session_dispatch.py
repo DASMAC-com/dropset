@@ -73,6 +73,13 @@ says why — unless the total itself is unset, which holds the whole batch and
 names the variable. `fleet_resume.py` runs the same gate over its resume list,
 which is why the gate is public here rather than inlined in `run`.
 
+**THE BOARD GATE comes first.** Each issue-keyed verb's blocking edges are
+re-read live (`open_blockers`) just before the machine gate, and a verb with an
+open blocker is printed `held  <verb>: blocked by <ids>` and skipped. A
+listing read earlier is not enough: an edge placed while its message to the
+dispatcher was in flight once launched a blocked issue. `--over-budget` lifts
+the machine gate only, never an edge; an unreadable read admits with a note.
+
 **The knobs are read at call time** from the runtime config (the profile the
 manifest `.claude/shell/runtime-config.manifest.json` describes), not from the
 calling shell, which holds whatever it was launched with: a long-lived
@@ -94,6 +101,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import board_batch
 import iterm_api
 import linear_issue
 import machine_load
@@ -924,6 +932,74 @@ def finished_sessions(names=None, api_key: str | None = None, post=None) -> list
     ]
 
 
+#: Both edge directions, each blocker with its state type, as the board
+#: listing selects them, so `board_batch.blockers_of` reads the reply.
+_BLOCKER_FIELDS = (
+    "relations { nodes { type relatedIssue { identifier state { type } } } } "
+    "inverseRelations { nodes { type issue { identifier state { type } } } }"
+)
+
+
+def _blocker_query(count: int) -> str:
+    """One aliased ``issue(id:)`` edge read per issue, in one round trip."""
+    params = ", ".join(f"$i{n}: String!" for n in range(count))
+    body = "\n".join(
+        f"  i{n}: issue(id: $i{n}) {{ {_BLOCKER_FIELDS} }}" for n in range(count)
+    )
+    return f"query IssueBlockers({params}) {{\n{body}\n}}"
+
+
+def open_blockers(
+    numbers: list[str], api_key: str | None = None, post=None
+) -> tuple[dict[str, list[str]], str | None]:
+    """``{number: [open blocker ids]}`` read live, plus a note when unread.
+
+    Read just before the tabs open, never from a listing: a blocking edge placed
+    seconds earlier (its message to the dispatcher still in flight) once let a
+    blocked issue launch, costing a park, an ask and three messages. An
+    unreadable read admits the batch with a note — a Linear outage must not
+    halt the fleet — so the hold is best effort, like the roll-call.
+    """
+    numbers = [n for n in dict.fromkeys(numbers) if n]
+    if not numbers:
+        return {}, None
+    if api_key is None:
+        api_key = os.environ.get("LINEAR_API_KEY", "").strip()
+    if not api_key:
+        return {}, "blocker check skipped: no LINEAR_API_KEY in this shell"
+    try:
+        post = post or linear_issue._post
+        variables = {f"i{n}": f"ENG-{number}" for n, number in enumerate(numbers)}
+        data = post(api_key, _blocker_query(len(numbers)), variables)
+        found = {
+            number: board_batch.blockers_of(data.get(f"i{n}") or {})
+            for n, number in enumerate(numbers)
+        }
+    except (AttributeError, linear_issue.LinearIssueError, OSError, ValueError) as e:
+        return {}, f"blocker check skipped, Linear unread: {e}"
+    return {number: ids for number, ids in found.items() if ids}, None
+
+
+def hold_blocked(
+    groups: list[list[str]], reader=None
+) -> tuple[list[list[str]], list[str]]:
+    """``groups`` less every verb whose issue has an open blocker, and the
+    ``held`` line for each. ``--over-budget`` never reaches here: it lifts the
+    machine gate, not a blocking edge, which is the board's word."""
+    reader = reader or open_blockers
+    blocked, note = reader([kickoff_number(words) for words in groups])
+    if note:
+        print(f"session-dispatch: {note}", file=sys.stderr)
+    kept, held = [], []
+    for words in groups:
+        ids = blocked.get(kickoff_number(words) or "")
+        if ids:
+            held.append(f"held  {command_line(words)}: blocked by {', '.join(ids)}")
+        else:
+            kept.append(words)
+    return kept, held
+
+
 def _total_binds(result: Gate) -> bool:
     return "any session closing" in result.remedies
 
@@ -1129,6 +1205,12 @@ def _dispatch_tabs(
     # one is valid, so a partial batch is correct HERE: the held lines say
     # which, and re-dispatching them later cannot double an admitted one.
     directory = args.state_dir or state_dir()
+    # The board's gate first, read live: a verb whose issue gained a blocking
+    # edge since the dispatch was decided is held, whatever `--over-budget`.
+    groups, blocked = hold_blocked(groups)
+    if not groups:
+        print("\n".join(blocked))
+        return 0
     slots = [classify(words, args.cls) for words in groups]
     if args.wait:
         gated = wait_for_room(
@@ -1138,7 +1220,7 @@ def _dispatch_tabs(
         gated = gate(slots, directory, over_budget=args.over_budget)
     for note in gated.notes:
         print(f"session-dispatch: {note}", file=sys.stderr)
-    held = held_lines(gated)
+    held = blocked + held_lines(gated)
     if gated.held and _total_binds(gated):
         # The total is held by tabs, not clients' work: name the finished
         # sessions whose tabs closing would free a slot.
