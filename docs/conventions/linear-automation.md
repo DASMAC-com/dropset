@@ -1152,14 +1152,14 @@ substrate, a typed substrate word (`chore anthropic 1234`) must agree
 with it and stands in when Linear is unreachable, and a bare `chore`
 or `architect` refuses a title without one.
 
-- **Written whole, never elided.** The filer writes `[Task/Bedrock]`
-  by default (`linear_issue.py create` with neither `--verb` nor
-  `--substrate`). Every combination is written whole — a role's own
-  default included (`[Architect/Bedrock]`) — because defaults move,
-  and a half-token would silently change meaning when one does. Until
-  the curator's sweep tokens the open titles, the old `task` verb
-  still reads a title with none as `Task` on `Bedrock`; `issue` does
-  not.
+- **Written whole, never elided.** The filer writes `[Task/Bedrock]` by default
+  (`linear_issue.py create` with neither `--verb` nor `--substrate`), unless the
+  title already leads with a whole token or `[Operator]`, which it keeps. Every
+  combination is written whole — a role's own default included
+  (`[Architect/Bedrock]`) — because defaults move, and a half-token would
+  silently change meaning when one does. Until the curator's sweep tokens the
+  open titles, the old `task` verb still reads a title with none as `Task` on
+  `Bedrock`; `issue` does not.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
   agent-infra work.

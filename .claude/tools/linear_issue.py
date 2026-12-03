@@ -185,6 +185,17 @@ def title_token(verb: str | None, substrate: str | None) -> str:
     return f"[{canon_verb}/{canon_sub}]"
 
 
+def leads_with_token(title: str) -> bool:
+    """Does ``title`` open with a whole issue token, or ``[Operator]``?"""
+    match = re.match(r"\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]", title)
+    if match is None:
+        return False
+    verb, half = match.group(1).lower(), (match.group(2) or "").lower()
+    if verb == "operator":
+        return not half
+    return verb in TOKEN_VERBS and half in TOKEN_SUBSTRATES
+
+
 def _post(api_key: str, query: str, variables: dict) -> dict:
     return linear_api.post(api_key, query, variables, error=LinearIssueError)
 
@@ -906,9 +917,10 @@ def create_issue(
         raise LinearIssueError("--title must not be blank")
     if not body.strip():
         raise LinearIssueError("--body-file must not be empty")
-    # A title that already leads with a bracket and names neither flag keeps
-    # its own token, rather than gaining the default ahead of it.
-    if verb is None and substrate is None and title.lstrip().startswith("["):
+    # A title that already leads with a well-formed token and names neither
+    # flag keeps its own, rather than gaining the default ahead of it; any
+    # other leading bracket (`[WIP]`, a half-token) gets the default.
+    if verb is None and substrate is None and leads_with_token(title):
         title = title.strip()
     else:
         title = f"{title_token(verb, substrate)} {title.strip()}"

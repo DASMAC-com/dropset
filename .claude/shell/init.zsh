@@ -2058,11 +2058,12 @@ _ds_subscription_guard() {
 # token"). The typed role the old verbs carry adds nothing the title does not.
 #
 # Idempotent. A launch already recorded for the number — its substrate marker
-# exists, and the session it names resolves — reopens on its recorded tier and
-# substrate with no title read: `task resume <n>`'s routing, so a title edited
-# since is ignored, and a number whose marker another role wrote reopens THAT
-# session rather than starting a second role. A stale marker (the resolver
-# finds no session) falls through to a new launch, never to a picker. Nothing
+# exists, and the session it names is found — reopens on its recorded tier and
+# substrate with no title read: `task resume <n>`'s routing (an architect by
+# its computed id), so a title edited since is ignored, and a number whose
+# marker another role wrote reopens THAT session rather than starting a second
+# role. A stale marker (no session found) falls through to a new launch, never
+# to a picker; a resolver that gives no answer refuses. Nothing
 # recorded: read the title (`verb_check.py <n>`, which refuses a title with no
 # token, `[Operator]`, a malformed bracket, or an unreadable title) and start
 # the role it names through the same internals the old verbs call.
@@ -2089,15 +2090,32 @@ issue() {
     return 1
   fi
   key="$(_ds_marker_key "$tag")"
-  if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]] && _ds_issue_recorded "$tag" "$key"; then
-    case "$(_ds_resume_tier "$key")" in
-      helper) role=chore ;;
-      advisor) role=architect ;;
-      *) role=task ;;
-    esac
-    print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
-    _ds_task_resume "$tag"
-    return
+  if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]]; then
+    local recorded=0
+    _ds_issue_recorded "$tag" "$key" || recorded=$?
+    if (( recorded == 2 )); then
+      print -u2 "issue: could not tell whether $tag's recorded session still" \
+        'exists (the session resolver gave no answer) — not starting another.'
+      return 1
+    fi
+    if (( recorded == 0 )); then
+      case "$(_ds_resume_tier "$key")" in
+        helper) role=chore ;;
+        advisor) role=architect ;;
+        *) role=task ;;
+      esac
+      print -r -- "$tag: $role on $(_ds_substrate_read "$key") (reopen)"
+      # An architect reopens by its computed id, the way a chore does inside
+      # `_ds_task_resume`: its worktree is temporary, and a pruned one would
+      # send the resolver's route to a picker. With no override the start
+      # reads the marker's substrate and, the session existing, no title.
+      if [[ "$role" == architect ]]; then
+        _ds_architect_start "$tag" '' ''
+      else
+        _ds_task_resume "$tag"
+      fi
+      return
+    fi
   fi
   _ds_issue_line "$tag" || return 1
   role="${REPLY% *}" substrate="${REPLY#* }"
@@ -2112,19 +2130,27 @@ issue() {
   "_ds_${role}_start" "$tag" "$substrate" 1
 }
 
-# Internal: does the session marker $2 records for tag $1 still resolve? A
-# chore's session id is computed (`_ds_topic_sid`), so its transcript is
-# looked for directly; every other tier asks the resolver `task resume` uses,
-# whose `picker` verdict means nothing resolved. Zero means reopen.
+# Internal: does the session marker $2 records for tag $1 still exist? A
+# chore's or an architect's session id is computed (`_ds_topic_sid`), so its
+# transcript is looked for directly, worktree or none; a task asks the
+# resolver `task resume` uses, whose `picker` verdict means nothing resolved.
+# 0 reopen, 1 stale (start anew), 2 no answer from the resolver (refuse).
 _ds_issue_recorded() {
-  if [[ "$(_ds_resume_tier "$2")" == helper ]]; then
-    _ds_session_exists "$(_ds_topic_sid chore "$1")"
-    return
-  fi
+  case "$(_ds_resume_tier "$2")" in
+    helper)
+      _ds_session_exists "$(_ds_topic_sid chore "$1")"
+      return
+      ;;
+    advisor)
+      _ds_session_exists "$(_ds_topic_sid architect "$1")"
+      return
+      ;;
+  esac
   local mode
   { read -r mode; } <<< "$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
     --tag "$1" --repo "$_DS_REPO" --format lines)"
-  [[ -n "$mode" && "$mode" != picker ]]
+  [[ -n "$mode" ]] || return 2
+  [[ "$mode" != picker ]]
 }
 
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW

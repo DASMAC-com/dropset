@@ -713,10 +713,12 @@ class IssueVerbTest(unittest.TestCase):
         """The marker wins over the title, whichever role wrote it."""
         title = '_ds_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
         recorded = "_ds_issue_recorded() { return 0; }; "
-        for tier, marker, role in (
-            ("", "bedrock", "task"),
-            ("advisor", "anthropic", "architect"),
-            ("helper", "bedrock", "chore"),
+        # An architect reopens by its computed id, with no override and no
+        # title-read flag, so the start reads the marker's substrate.
+        for tier, marker, role, route in (
+            ("", "bedrock", "task", "resume: [999995]"),
+            ("advisor", "anthropic", "architect", "start: architect 999995  \n"),
+            ("helper", "bedrock", "chore", "resume: [999995]"),
         ):
             with self.subTest(role=role):
                 got = self.issue(
@@ -724,21 +726,58 @@ class IssueVerbTest(unittest.TestCase):
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn(f"999995: {role} on {marker} (reopen)", got.stdout)
-                self.assertIn("resume: [999995]", got.stderr)
+                self.assertIn(route, got.stderr)
                 self.assertNotIn("title read", got.stderr)
-                self.assertNotIn("start:", got.stderr)
+                self.assertEqual(got.stderr.count("start:"), role == "architect")
+
+    #: A transcript for the computed session id of `<role>` on 999995.
+    @staticmethod
+    def transcript(role: str) -> str:
+        return (
+            'mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"; '
+            f': >| "$CLAUDE_CONFIG_DIR/projects/x/$(_ds_topic_sid {role} 999995).jsonl"; '
+        )
+
+    def test_a_live_computed_id_session_reopens(self) -> None:
+        """The real check: a chore's or an architect's transcript under its
+        computed id is a recorded session, whatever its worktree's state."""
+        title = '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+        for tier, role in (("helper", "chore"), ("advisor", "architect")):
+            with self.subTest(role=role):
+                got = self.issue(
+                    title + self.transcript(role) + "issue 999995",
+                    marker="bedrock",
+                    tier=tier,
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn(f"999995: {role} on bedrock (reopen)", got.stdout)
+                self.assertNotIn("title read", got.stderr)
 
     def test_a_stale_marker_falls_through_to_a_new_launch(self) -> None:
-        """No transcript for the chore id, and the real resolver finding no
-        session for a task marker: both read the title, neither picks."""
+        """No transcript for a chore's or an architect's computed id, and the
+        real resolver finding no session for a task marker: each reads the
+        title, none picks."""
         title = '_ds_issue_line() { REPLY="architect bedrock"; }; '
-        for tier in ("helper", ""):
+        for tier in ("helper", "advisor", ""):
             with self.subTest(tier=tier or "executor"):
                 got = self.issue(title + "issue 999995", marker="bedrock", tier=tier)
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn("999995: architect on bedrock\n", got.stdout)
                 self.assertIn("start: architect 999995 bedrock 1", got.stderr)
                 self.assertNotIn("resume:", got.stderr)
+
+    def test_a_resolver_with_no_answer_refuses(self) -> None:
+        """A task marker the resolver could not judge starts nothing."""
+        got = self.issue(
+            '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+            "python3() { return 2; }; issue 999995",
+            marker="bedrock",
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("the session resolver gave no answer", got.stderr)
+        self.assertNotIn("title read", got.stderr)
+        self.assertNotIn("start:", got.stderr)
+        self.assertNotIn("resume:", got.stderr)
 
     def test_an_unreadable_title_refuses_a_new_session(self) -> None:
         """The real guard, with no key to read the title by."""

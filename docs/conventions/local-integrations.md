@@ -2194,12 +2194,15 @@ names alive was the outcome to avoid.
 three until their removal. It types no role and no substrate word:
 the title's issue token names both (`linear-automation.md` → "The
 issue token"). Idempotent — a launch already recorded for the number
-(its substrate marker exists and its session resolves) reopens on its
+(its substrate marker exists and its session is found) reopens on its
 recorded tier and substrate with no title read, `task resume <n>`'s
 routing, so a title edited since is ignored and a marker another role
 wrote reopens that session rather than starting a second role. A
-stale marker the resolver cannot reach falls through to a new launch,
-never to a picker. Nothing recorded: the title is read
+chore or an architect is found by the transcript under its computed
+session id, worktree or none, and an architect reopens by that id; a
+task is found by the session resolver. A stale marker (no session
+found) falls through to a new launch, never to a picker; a resolver
+that gives no answer refuses. Nothing recorded: the title is read
 (`verb_check.py <n>`), and a title with no token, `[Operator]`, a
 malformed bracket or an unreadable title refuses the new session.
 Before it starts, it prints the line it resolved

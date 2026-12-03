@@ -626,6 +626,34 @@ class CreateIssue(_Stubbed):
         self.assertEqual(rec.calls, [])
         self.assertIn("WOULD FILE [Chore/Anthropic] Do x |", line)
 
+    def test_no_flags_prefixes_a_bracket_that_is_not_a_token(self):
+        for title in ("[WIP] Do x", "[Chore] Do x", "[Operator/Bedrock] Do x"):
+            with self.subTest(title=title):
+                rec = self.install([])
+                line = li.create_issue(
+                    "k",
+                    team_id="t",
+                    project_id="p",
+                    title=title,
+                    body="b",
+                    dry_run=True,
+                )
+                self.assertEqual(rec.calls, [])
+                self.assertIn(f"WOULD FILE [Task/Bedrock] {title} |", line)
+
+    def test_leads_with_token(self):
+        for title, want in (
+            ("[Task/Bedrock] x", True),
+            ("  [architect/anthropic] x", True),
+            ("[Operator] x", True),
+            ("[Operator/Bedrock] x", False),
+            ("[Chore] x", False),
+            ("[WIP] x", False),
+            ("Plain x", False),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(li.leads_with_token(title), want)
+
     def test_the_token_reaches_the_creating_call(self):
         rec = self.install([self.CREATED])
         li.create_issue(
