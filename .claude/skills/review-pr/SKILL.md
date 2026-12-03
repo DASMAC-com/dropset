@@ -1586,7 +1586,7 @@ migrations or generation inputs, and whether it spans crates.
    (`read_result.py <output> --field conclusion`, which tolerates that trailer),
    never a grep fallback. Where a background command is unavailable, a
    session-scoped cron runs the same command about every 12 minutes with
-   `--timeout 660`; it needs no `--since`, deletes itself on a terminal verdict,
+   `--timeout 540`; it needs no `--since`, deletes itself on a terminal verdict,
    and stays silent on a `timeout`. A cron firing's own result already holds the
    stdout, so neither read applies there. If the classifier denies the cron, ask
    the operator to approve it here; never hand over the wait. **If your own read

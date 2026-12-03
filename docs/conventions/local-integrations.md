@@ -2233,7 +2233,7 @@ and its approvals ride the analyst's one ask. An alias would keep a
 name whose meaning changed from a session with a closing gate to a
 script. The 30-minute `/loop` cadence went with it and has no
 replacement; the daily pass and `upkeep.py prune --apply` by hand
-cover upkeep, and audits are planning-filed board work.
+cover upkeep, and audits are curator-filed board work.
 
 #### Architect sessions: temporary worktree, no PR
 
@@ -3484,7 +3484,9 @@ a terminal closed outright, is covered by the next morning's digest.
   writes**: it files its own tasks and moves its own governing issue to
   In Review, but places no edge its filing yes did not ratify,
   re-prioritizes nothing, closes nothing beyond its own rejects and
-  edits no other issue — and
+  edits no other issue, except that a child design writes its agreed
+  changes into its parent's (or an ancestor's) `# Design spec`
+  section, never that issue's state, title or edges — and
   **where it runs**, its own temporary worktree `<n>` rather than the
   base repo (see "Architect sessions: temporary worktree, no PR").
 
