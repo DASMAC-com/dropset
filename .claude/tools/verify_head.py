@@ -168,6 +168,13 @@ _ERROR_CODE = re.compile(r"^error\[(E\d+)\]")
 #: The crate an E0463 names; rustc backticks it, a pasted log may not.
 _MISSING_CRATE = re.compile(r"error\[E0463\]: can't find crate for `?(\w+)`?")
 
+#: The ``cargo metadata`` target kinds of a lib whose doctests ``--doc``
+#: compiles: cargo reports a lib's kind as its crate types.
+LIB_KINDS = frozenset({"lib", "rlib", "dylib", "proc-macro"})
+
+#: Seconds the retry waits on ``cargo metadata`` before skipping nothing.
+METADATA_TIMEOUT = 60
+
 #: The scoped test command ``cargo_scope.py`` echoes before running it.
 _SCOPED_TEST = re.compile(r"^cargo_scope: (cargo test\b.*)$")
 
@@ -315,10 +322,12 @@ def workspace_metadata() -> dict | None:
             ["cargo", "metadata", "--format-version", "1", "--no-deps"],
             capture_output=True,
             text=True,
+            timeout=METADATA_TIMEOUT,
         )
-        return json.loads(proc.stdout) if proc.returncode == 0 else None
-    except (OSError, ValueError):
+        found = json.loads(proc.stdout) if proc.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
+    return found if isinstance(found, dict) else None
 
 
 def doc_off_packages(metadata: dict | None) -> set[str]:
@@ -336,7 +345,7 @@ def doc_off_packages(metadata: dict | None) -> set[str]:
         for package in metadata.get("packages", [])
         if package.get("id") in members
         and any(
-            "lib" in target.get("kind", []) and target.get("doctest") is False
+            LIB_KINDS & set(target.get("kind", [])) and target.get("doctest") is False
             for target in package.get("targets", [])
         )
     }

@@ -704,11 +704,16 @@ LANE_ENV = {
 }
 
 #: A trimmed ``cargo metadata``: the indexer's lib sets ``doctest = false``,
-#: the feeds lib does not, a bin's flag is not a lib's, and a non-member's
-#: flag is never read.
+#: the feeds lib does not, a bin's flag is not a lib's, a proc-macro is a
+#: lib, and a non-member's flag is never read.
 DOC_OFF_METADATA = {
-    "workspace_members": ["indexer-id", "feeds-id", "bot-id"],
+    "workspace_members": ["indexer-id", "feeds-id", "bot-id", "macros-id"],
     "packages": [
+        {
+            "id": "macros-id",
+            "name": "dropset-macros",
+            "targets": [{"kind": ["proc-macro"], "doctest": False}],
+        },
         {
             "id": "indexer-id",
             "name": "dropset-indexer",
@@ -839,6 +844,10 @@ class DoctestRaceTest(unittest.TestCase):
         self.addCleanup(setattr, wfc, "log_dir", real)
         wfc.log_dir = lambda: tmp
         vh.log_path_for(SHA, "test").write_text(RACE_LOG)
+        # Keep the live metadata read out of a unit test.
+        patch = mock.patch.object(vh, "workspace_metadata", return_value={})
+        patch.start()
+        self.addCleanup(patch.stop)
         self.assertEqual(
             vh.stage_cmd(vh.DOC_RETRY, SHA)[-3:],
             ["--features", "dropset-feeds/http", "--doc"],
@@ -886,7 +895,10 @@ class DoctestRaceTest(unittest.TestCase):
         )
 
     def test_only_a_member_lib_with_doctests_off_is_skipped(self):
-        self.assertEqual(vh.doc_off_packages(DOC_OFF_METADATA), {"dropset-indexer"})
+        self.assertEqual(
+            vh.doc_off_packages(DOC_OFF_METADATA),
+            {"dropset-indexer", "dropset-macros"},
+        )
         self.assertEqual(vh.doc_off_packages(None), set())
 
     def test_the_workspace_retry_excludes_a_doc_off_crate(self):
@@ -898,9 +910,22 @@ class DoctestRaceTest(unittest.TestCase):
                 "--workspace",
                 "--exclude",
                 "dropset-indexer",
+                "--exclude",
+                "dropset-macros",
                 "--doc",
             ],
         )
+
+    def test_unreadable_metadata_skips_nothing(self):
+        for run in (
+            mock.Mock(side_effect=FileNotFoundError),
+            mock.Mock(side_effect=subprocess.TimeoutExpired("cargo", 60)),
+            mock.Mock(return_value=mock.Mock(returncode=0, stdout="not json")),
+            mock.Mock(return_value=mock.Mock(returncode=0, stdout="[]")),
+            mock.Mock(return_value=mock.Mock(returncode=101, stdout="")),
+        ):
+            with mock.patch.object(vh.subprocess, "run", run):
+                self.assertIsNone(vh.workspace_metadata())
 
     def test_the_scoped_retry_drops_a_doc_off_crate_and_its_features(self):
         log = self.log(
