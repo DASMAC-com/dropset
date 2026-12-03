@@ -66,7 +66,7 @@ The one `AskUserQuestion` exists only to opt **down**; reached through
    (`gh pr view <baseRefName> --json number,state,mergedAt`). On `MERGED`, now
    or mid-review, retarget: `mcp__github__update_pull_request` with
    `base: "main"`, `git rebase --onto origin/main <old-base>`, `main` as
-   `<base>` from then on. Steps 2 and 5 miss this: the base itself is stale.
+   `<base>` from then on.
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes →
    stop; tell the user to commit. Triage the base delta **before** the
@@ -441,8 +441,8 @@ The one `AskUserQuestion` exists only to opt **down**; reached through
    Progress to step 20 (`CLAUDE.md` → "The Linear state tracks the session, not
    the PR"). On a blocker, stay draft, skip the wait, report.
 
-1. **Wait for GitHub CI to pass**, authoritative over every mirror; a
-   later commit goes back through step 17. The standalone re-wait
+1. **Wait for GitHub CI to pass**; a later commit goes back through
+   step 17. The standalone re-wait
    snapshots uncommitted work first (a `snapshot.error` is said):
 
    ```sh
@@ -484,190 +484,78 @@ The one `AskUserQuestion` exists only to opt **down**; reached through
    stops before step 20.
 
 1. **Move the issue to In Review and offer to add the PR to the merge
-   queue.** Only when the CI wait took the **all-checks-green** path
-   (or step 17 held the trigger on `LOCKED`) and the summary is
-   printed; otherwise skip this entirely.
+   queue** — only on the all-checks-green path (or step 17's `LOCKED`
+   hold), summary printed. **An in-band Todo task** (the bootstrap read
+   `[Todo]`; exceptions: `docs/conventions/commits-and-prs.md` → "The
+   PR workflow and skill handoffs") **enqueues unasked**: run every
+   check below, say one line naming both identifiers, take **On
+   approve**. **Otherwise one `AskUserQuestion` authorizes both** the
+   move and the enqueue; never either without one, never plain text.
 
-   **For an in-band Todo task the enqueue is unasked**
-   (`docs/conventions/commits-and-prs.md` → "The PR workflow and
-   skill handoffs"): the issue was dispatched from Todo (the
-   bootstrap's `linear_state` step read `[Todo]`), the diff is over
-   the reduced-tier threshold and at most 1,000 changed lines, no
-   design question is open and the signer answers. That ratification
-   authorizes both the In Review move and the enqueue: run every check
-   below as usual, and where the ask would be, say one line naming
-   both identifiers instead and take the **On approve** path.
-   **Otherwise — a session with no bootstrap `[Todo]` line in context
-   included — the handoff is one `AskUserQuestion`**: it authorizes
-   both. Never advance the issue and enqueue without either, and never
-   substitute a plain-text "shall I enqueue?". The only paths that
-   skip both are the non-happy ones below.
+   - **Re-read mergeability** (`wait_for_checks.py --mergeable <number>`):
+     `blocking` → neither; resolve by step 2 and re-run from there. Only `green`
+     proceeds.
+   - **Re-grade step 3**: a part neither filed nor dropped blocks.
+   - **Re-read each overlap PR step 5 named**
+     (`gh api graphql -F n=<N> -F query=@.claude/tools/queue_state.graphql`):
+     `MERGED` → rebase, re-verify; a `mergeQueueEntry` → park, or
+     enqueue saying a dequeue is likely.
+   - **A new migration checks number collisions**
+     (`migration_collisions.py --others-from-gh`): `collision` and
+     `hold` stop; confirm a probable self-match. The number the shared
+     dev DB applied keeps it; a wrong renumber wedges that database.
+   - **A rebase-only re-run may enqueue unverified** when
+     `rerun.may_enqueue_unverified` holds and the own diff is unchanged
+     since its last green pass: step 17, enqueue, say so.
+   - **`rerun.skill_size`** → `lint_paths.py --changed -- skill-size`
+     on the rebased tree first.
 
-   **First, re-read mergeability** — a PR `MERGEABLE` at the gate can
-   turn `CONFLICTING` while CI ran:
+   **A green PR held behind another is parked, not watched**: issue In Progress,
+   PR pushed and green, a brief appended (`linear_issue.py append`:
+   `**Resume brief**: PR #<N>`, the PR awaited, gates owed), then the last call,
+   `close_session.py --park [--no-exit]`. Resume runs from step 2, re-running no
+   lens unless the rebase overlaps. **A fleet wind-down** finishes only a path
+   needing no local work (`docs/conventions/fleet-winddown.md`).
 
-   ```sh
-   python3 .claude/tools/wait_for_checks.py --mergeable <number>
-   ```
+   **Nothing is enqueued unsigned**: after a `LOCKED` hold the ask is
+   "unlock 1Password and I sign, trigger CI, wait for it and enqueue",
+   its yes re-running step 17's `gate` first (a re-sign keeps the
+   fingerprint).
 
-   With the stakes raised: on `blocking` neither enqueue nor advance
-   the issue — rebase and resolve by step 2's tiers, then re-run from
-   step 2. On `unverified`, say so and hold. Only `green` proceeds.
-
-   **Re-grade step 3's unsatisfied parts**: one neither filed nor
-   dropped on the curator's ruling blocks the handoff.
-
-   **Then re-read each PR step 5's overlap probe named** — one that
-   lands while this PR is queued dequeues it with `merge_conflict`
-   (`history.md` → "Overlap PR landed in the queue"). One read each;
-   free when it named none:
-
-   ```sh
-   gh api graphql -F n=<N> -F query=@.claude/tools/queue_state.graphql
-   ```
-
-   **`MERGED`** → rebase (step 2) and re-verify before enqueueing. **A
-   non-null `mergeQueueEntry`** → park (below) until it lands, or
-   enqueue and say a dequeue is likely. Otherwise proceed.
-
-   **If this branch adds a migration, check for a cross-branch number
-   collision before enqueueing.** The ascend guard and the schema-fence
-   tests see one tree from an empty database, so a duplicate number is
-   invisible until both files meet on the merge-group branch — and an
-   applied migration is **immutable**, so renumbering the **wrong**
-   branch wedges the shared dev Postgres, fixable only by manual
-   surgery or a wipe that destroys collected market data
-   (`history.md` → "Migration collisions"). One call; the tool does
-   the open-PR read itself:
-
-   ```sh
-   python3 .claude/tools/migration_collisions.py --others-from-gh
-   ```
-
-   Its stderr line leads with the verdict: **`clear` proceeds;
-   `collision` and `hold` (it could not answer) stop**, the rest of the
-   line saying why — including how this branch's own PR was excluded,
-   so a collision it flags as a probable self-match is confirmed before
-   anything renumbers. **On a collision, coordinate the renumber: the
-   branch whose number is already applied to the shared dev DB keeps
-   it; the other renumbers.**
-
-   **A rebase-forced re-run may enqueue BEFORE re-verifying.** `main` lands
-   about as often as a full local re-verify takes, so re-running locally after
-   every rebase invites the next one (`history.md` → "Rebase race"). When the
-   **only** reason for a re-run is a rebase, push, sign and trigger (step 17),
-   enqueue, and let the queue verify — it re-runs the whole Rust suite against
-   the merged result, fail-closed. Both required: `rebase_overlap.py`'s
-   `rerun.may_enqueue_unverified` is `true` (no overlap, or a **prose-only**
-   one, either auto-merged cleanly or hand-resolved with a `merge_completeness`
-   audit that read `COMPLETE`; the queue's full run covers any delta), and the
-   branch's own diff is **unchanged** since the last green local pass. Otherwise
-   verify locally. Say in the summary that the re-verify was skipped and why.
-
-   **A capped file in the overlap is re-checked before any enqueue**,
-   skipped re-verify or not. On `rerun.skill_size: true`, run this on
-   the rebased tree:
-
-   ```sh
-   python3 .claude/tools/run_quiet.py -- \
-     python3 .claude/tools/lint_paths.py --changed -- skill-size
-   ```
-
-   Two edits that each fit the cap can merge over it, and the queue's
-   Lint then dequeues (`history.md` → "Capped file over the cap after a
-   rebase").
-
-   **A green PR held behind another PR is parked, not watched.** On a
-   hold (the operator, planning, or the re-check above), leave the
-   issue In Progress with the PR pushed and green, append a resume
-   brief (`linear_issue.py append`, one paragraph opening
-   `**Resume brief**: PR #<N>` — then the PR waited on, gates still
-   owed) and end the session — a
-   resident tail replays the whole review's prefix per rebase
-   (`history.md` → "Held-PR tails"). The ending is one call, the
-   session's last:
-
-   ```sh
-   python3 .claude/tools/close_session.py --park [--no-exit]
-   ```
-
-   It writes no state, keeps the worktree and branch, appends the cost line,
-   then **ends this client** (SIGTERM, last of all, after the result prints) so
-   the fleet slot frees; `--no-exit` keeps the tab for a human-driven park. With
-   no session lock (a resumed session) the client is the nearest `claude`
-   ancestor running in this worktree; `--no-exit` is the re-run only when
-   there is none. A stale lock
-   (its pid not running) is released, said, and ends no client. It refuses —
-   naming what is missing — on a dirty or unpushed tree, no brief naming the
-   open PR, or a live worktree lock that does not name this session's `claude`
-   client; a failed cost-line append exits 1 and leaves the client running,
-   since a killed client never reads the result. Its tab is marked green and
-   moved leftmost before the kill. A fresh session resumes from the brief alone
-   at step 2, re-running no lens unless the rebase overlaps.
-
-   **A fleet wind-down message** replaces the queue watch with the
-   linear-path rule: finish only while the path to merge needs no
-   local work, else stand down at once by this park
-   (`docs/conventions/fleet-winddown.md`).
-
-   **Nothing is enqueued unsigned**: step 17 signed before its
-   trigger, so CI verified the commits that merge. When it held on
-   `LOCKED`, the question below is the one operator turn the deferral
-   costs, "unlock 1Password and I sign, trigger CI, wait for it and
-   enqueue": one yes re-runs step 17's `gate` call (sign, trigger and
-   wait), then the enqueue. A re-sign keeps the reviewed fingerprint.
-
-   Then move the issue (the step-3 tag) to **In Review**, with or just
-   before the prompt (or the in-band line) — skip only if no tag
-   resolved. A state-only write
-   takes the zero-echo path
-   (`docs/conventions/linear-automation.md` → "Field-only writes go
-   through `board_batch.py`, not the MCP"); the session has held the
-   body since step 3:
+   With the ask (or in-band line), move the tag to **In Review** in one
+   write, no retry loop (`docs/conventions/linear-automation.md` →
+   "Field-only writes go through `board_batch.py`, not the MCP"),
+   deferred ticks riding `linear_issue.py tick --state "In Review"`:
 
    ```sh
    python3 .claude/tools/board_batch.py state \
      --id <ENG-###> --state "In Review"
    ```
 
-   With step-3 ticks deferred to here, the same move carries them in
-   one write instead:
-   `linear_issue.py tick --id <ENG-###> --state "In Review" --box …`
-   (or `--box-file`, as in step 3).
+   The ask names both identifiers (`ENG-536`, `#138`): "yes, add it to
+   the merge queue" first, "skip, I'll merge by hand" second; locked,
+   the first reads "unlocked — sign, trigger, wait and enqueue", with
+   the unsigned count.
 
-   **One write, no retry loop**: if it disagrees, verify once, report
-   the discrepancy and move on (`history.md` → "State-write echo").
-
-   When asking, ask with `AskUserQuestion`, printing **both
-   identifiers** — the Linear tag (`ENG-536`) and the PR number
-   (`#138`) — with "yes, add it to the merge queue" **first** and
-   "skip, I'll merge by hand" second. With the signer locked, the
-   first option reads "unlocked — sign, trigger, wait and enqueue",
-   and the unsigned count is in the question.
-
-   - **On approve**, enqueue with one call — the skill's one `gh`
-     **write**, made inside the tool (the MCP's `merge_pull_request`
-     merges immediately, bypassing the queue):
+   - **On approve**, the skill's one `gh` write (the MCP's merge
+     bypasses the queue):
 
      ```sh
      python3 .claude/tools/wait_for_checks.py --enqueue <number> \
        --reviewed-fingerprint <step-17 fingerprint>
      ```
 
-     It refuses before any write when the local HEAD is not the PR's
-     head, or the diff moved since review (`refused`, `error` naming
-     which): run a **scoped re-review of the delta**
-     (`git range-diff <base> <step-17 head> HEAD`), then pass its
-     fingerprint. Otherwise it enqueues the way the base's rules want
-     and probes the queue entry, since `--auto` can exit 0 and never
-     queue (`history.md` → "Exit 0, never queued"). **`queued`,
-     `merged`, `auto_merge_pending` and `probe_failed` (it may have
-     queued) proceed to step 22's watch; `not_queued` re-runs it once;
-     `enqueue_failed` reports `attempts` and holds, as does exit 2
-     (`error:` on stderr, no verdict).**
+     `refused` → re-review `git range-diff <base> <step-17 head> HEAD`
+     and pass its fingerprint. `queued`, `merged`,
+     `auto_merge_pending`, `probe_failed` → step 22; `not_queued`
+     re-runs once; `enqueue_failed` and exit 2 hold. **A permission
+     denial is no verdict**: ask once (both identifiers, "yes, retry
+     the enqueue" first, "skip, I'll merge by hand" second), then retry
+     the **same** call once, after an asked handoff too; a skip or
+     second denial declines. Never route around it (no other command,
+     MCP merge or permission edit).
 
-   - **On decline**, leave the PR ready and the issue In Review, and
-     note they can merge it (or enable "Merge when ready") themselves.
+   - **On decline**, the PR stays ready, the issue In Review.
 
 1. **The close is `/post-merge`'s**: metrics, cost, leftovers and the
    Done question, after a confirmed merge. A path ending unmerged says

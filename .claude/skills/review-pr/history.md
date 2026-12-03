@@ -72,7 +72,8 @@ step's heading is listed under every step whose rules draw on it.
   `--watch` exists · Tail landed in the epilogue · Settled-pending.
 - **Step 20**: Overlap PR landed in the queue · Migration collisions ·
   Rebase race · Capped file over the cap after a rebase · Held-PR
-  tails · State-write echo · Exit 0, never queued · Silent enqueue.
+  tails · State-write echo · Exit 0, never queued · Silent enqueue ·
+  Enqueue refused by the classifier.
 - **Step 21**: Metrics ask retired · firm-perms retired.
 - **Step 22**: Queue wait handed to the operator · Post-merge
   write-back retired · The probe's three traps, now inside the tool ·
