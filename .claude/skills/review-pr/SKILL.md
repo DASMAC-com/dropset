@@ -1060,18 +1060,18 @@ migrations or generation inputs, and whether it spans crates.
    **waited on, never raced**: two builds on one `target/` produced a
    spurious `E0463 can't find crate for dropset_sdk` doctest failure
    (`history.md` → "Raced cargo builds"). Other worktrees sharing the
-   cargo pool can still race it. **Recover with `cargo test --doc`,
-   never a second `make test`**: `verify_head.py` does this itself and
-   says so (`recovered=doctest-e0463`); after a plain `make test`, on
-   an `E0463` doctest failure with zero test failures in the log, run
-   it once, through the quiet runner, and read the pair as the green
-   `make test`. A full re-run
-   only races again, and cargo stops at the first failing doctest
-   crate, so a second full run still never reaches the later crates'
-   doctests:
+   cargo pool can still race it. **Rerun the doctests alone, never a
+   second `make test`**, which only races again and stops at the first
+   failing doctest crate: `verify_head.py` does this
+   (`recovered=doctest-e0463`); after a plain `make test`, on an
+   `E0463` doctest failure with zero test failures in the log, run the
+   retry this prints once, through the quiet runner, and read the pair
+   as the green `make test`:
 
    ```sh
-   python3 .claude/tools/run_quiet.py -- cargo test --doc
+   python3 -c "import sys; sys.path[:0] = ['.claude/tools']; \
+   import verify_head as v; \
+   print(*v.doctest_retry_cmd(v.Path(sys.argv[1])))" <log>
    ```
 
    **Run the suites only once the fix commits have landed**: the build
