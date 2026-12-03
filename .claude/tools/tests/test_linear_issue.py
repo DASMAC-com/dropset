@@ -406,6 +406,51 @@ class CreateIssue(_Stubbed):
         self.assertNotIn("FINDINGS", line)
         self.assertIn("ENG-500", line)
 
+    def _filed_priority(self, title, **kwargs):
+        rec = self.install([self.CREATED])
+        line = li.create_issue(
+            "k", team_id="t", project_id="p", title=title, body="b", **kwargs
+        )
+        return rec.calls[0][1]["input"].get("priority"), line
+
+    def test_a_claude_task_with_no_priority_files_at_urgent(self):
+        for title in ("Claude: Fix the tool", "[Chore/Anthropic] Claude: Fix it"):
+            with self.subTest(title=title):
+                priority, line = self._filed_priority(title, claude_urgent=True)
+                self.assertEqual(priority, li.CLAUDE_PRIORITY)
+                self.assertEqual(priority, 1)
+
+    def test_a_stated_priority_beats_the_claude_default(self):
+        for stated in (2, 0):
+            with self.subTest(stated=stated):
+                priority, _ = self._filed_priority(
+                    "Claude: Fix it", priority=stated, claude_urgent=True
+                )
+                self.assertEqual(priority, stated)
+
+    def test_the_claude_default_needs_the_flag_and_the_mark(self):
+        priority, _ = self._filed_priority("Claude: Fix it")
+        self.assertIsNone(priority, "no flag: no default")
+        priority, _ = self._filed_priority("Fix the Claude: parser", claude_urgent=True)
+        self.assertIsNone(priority, "the mark leads the title, never mid-subject")
+
+    def test_a_dry_run_names_the_claude_default(self):
+        line = li.create_issue(
+            "k",
+            team_id="t",
+            project_id="p",
+            title="Claude: Fix it",
+            body="b",
+            claude_urgent=True,
+            dry_run=True,
+        )
+        self.assertIn("priority 1 (Claude: default)", line)
+
+    def test_the_cli_takes_claude_urgent(self):
+        base = ["prog", "create", "--body-dir", "d"]
+        self.assertFalse(li._parse_args(base).claude_urgent)
+        self.assertTrue(li._parse_args([*base, "--claude-urgent"]).claude_urgent)
+
     PARENT = {"issue": {"id": "uuid-2323", "identifier": "ENG-2323"}}
 
     def test_a_parent_rides_the_one_create_as_parent_id(self):

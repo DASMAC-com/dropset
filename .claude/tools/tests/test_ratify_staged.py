@@ -1402,9 +1402,51 @@ class RetokenTests(unittest.TestCase):
         self.assertEqual(
             self._title("Fix it", substrate="anthropic"), "[Task/Anthropic] Fix it"
         )
-        # The elision stays elided when the change lands on task on Bedrock.
-        self.assertEqual(self._title("Fix it", verb="task"), "Fix it")
+        # A change naming the verb or the substrate writes the explicit token,
+        # task on Bedrock included, so a sweep can retire the elision.
+        self.assertEqual(self._title("Fix it", verb="task"), "[Task/Bedrock] Fix it")
+        self.assertEqual(
+            self._title("Claude: Fix it", verb="task", substrate="bedrock"),
+            "[Task/Bedrock] Claude: Fix it",
+        )
+        # A change to the marks alone adds no launch token: the elision stands.
         self.assertEqual(self._title("[Operator] Fix it", operator=False), "Fix it")
+        self.assertEqual(self._title("Fix it", claude=True), "Claude: Fix it")
+
+    def test_the_explicit_token_sweep_writes_bare_titles_only(self):
+        members = [
+            _inbox(1, title="Fix it"),
+            _inbox(2, title="[Task/Bedrock] Map it"),
+            _inbox(3, title="Claude: Tune it"),
+        ]
+        change = rs.parse_change({"verb": "task", "substrate": "bedrock"})
+        updates, already = rs.plan_retoken(members, change)
+        self.assertEqual(
+            updates,
+            {
+                "ENG-1": {"title": "[Task/Bedrock] Fix it"},
+                "ENG-3": {"title": "[Task/Bedrock] Claude: Tune it"},
+            },
+        )
+        self.assertEqual(already, ["ENG-2"])
+
+    def test_a_mark_only_change_leaves_a_bare_title_bare(self):
+        updates, _ = rs.plan_retoken(
+            [_inbox(1, title="Fix it")], rs.parse_change({"claude": True})
+        )
+        self.assertEqual(updates, {"ENG-1": {"title": "Claude: Fix it"}})
+
+    def test_the_ask_names_a_bare_title_old_token(self):
+        members = {"ENG-1": _inbox(1, title="Fix it")}
+        proposal = {
+            "retoken": {"ids": ["ENG-1"], "verb": "task", "substrate": "bedrock"},
+            "reason": "retire the elision",
+        }
+        (option,) = rs.parse_proposals([proposal], members)
+        self.assertEqual(
+            option["description"],
+            "ENG-1 (no token: task on Bedrock) → [Task/Bedrock] — retire the elision",
+        )
 
     def test_a_change_must_name_a_known_part(self):
         for bad, why in (
