@@ -139,9 +139,33 @@ class EnvDumpTests(unittest.TestCase):
             {"tool_name": "Bash", "tool_input": {"command": "env"}}
         )[1]
         self.assertIn("printenv <NAME>", message)
+        self.assertIn("whole environment", message)
+        self.assertNotIn('test -n "$NAME"', message)
 
     def test_a_named_read_and_a_command_under_env_pass(self):
         for command in ("printenv DS_MODEL_ADVISOR", "env FOO=1 make lint", "set -x"):
+            with self.subTest(command=command):
+                self.assertEqual(_evaluate(command), 0)
+
+    def test_a_named_session_secret_read_denies(self):
+        for secret in sorted(guard.SESSION_SECRETS):
+            for command in (
+                f"printenv {secret}",
+                f'echo "${secret}"',
+                f"printenv {secret} #destructive-ok",
+            ):
+                with self.subTest(command=command):
+                    code, message = guard.evaluate(
+                        {"tool_name": "Bash", "tool_input": {"command": command}}
+                    )
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"session secret `{secret}`", message)
+                    # Only the secret-read message carries this remedy; the
+                    # dump message interpolates the reason too.
+                    self.assertIn('test -n "$NAME"', message)
+
+    def test_a_non_secret_name_still_reads(self):
+        for command in ("printenv LINEAR_TEAM_ID", 'echo "$LINEAR_API_KEY_HINT"'):
             with self.subTest(command=command):
                 self.assertEqual(_evaluate(command), 0)
 
