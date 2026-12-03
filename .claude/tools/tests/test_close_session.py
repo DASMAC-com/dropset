@@ -231,6 +231,32 @@ class PrivateTargetTests(unittest.TestCase):
         self.assertTrue(os.path.isdir(self.private))
         self.assertIsNone(result["private_target"])
 
+    def test_a_failed_removal_is_a_note_and_the_close_still_completes(self):
+        failed = {"path": self.private, "bytes": 8192, "action": "failed: busy"}
+        with mock.patch.object(
+            close_session.cargo_lanes, "remove_private", return_value=failed
+        ):
+            rc, result, _ = self._close(ns())
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["removed"])
+        self.assertIn(
+            f"private target dir {self.private} not removed: failed: busy",
+            result["notes"],
+        )
+        with mock.patch.object(
+            close_session.cargo_lanes, "remove_private", side_effect=OSError("du")
+        ):
+            rc, result, _ = self._close(ns())
+        self.assertEqual(rc, 0, result)
+        self.assertIn("private target dir not checked: du", result["notes"])
+
+    def test_an_issue_number_that_could_name_a_lane_is_never_checked(self):
+        result = {"notes": [], "private_target": None}
+        with mock.patch.object(close_session.cargo_lanes, "remove_private") as rm:
+            close_session.reclaim_private("ENG-7", True, result, Path(self.root))
+        rm.assert_not_called()
+        self.assertEqual(result["notes"], [])
+
     def test_no_private_dir_is_no_note(self):
         shutil.rmtree(self.private)
         rc, result, _ = self._close(ns())

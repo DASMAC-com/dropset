@@ -659,10 +659,15 @@ def reclaim_private(
     keeps the evidence that it existed (``session_digest``'s private-target
     flag). Best-effort: a failure is a note, and its tombstone is a non-lane
     entry the next lane wipe collects."""
+    env = dict(os.environ)
     if root is None:
-        root = cargo_lanes.target_root(dict(os.environ))
+        root = cargo_lanes.target_root(env)
+    number = int(issue.split("-")[1])
+    # A number that could name a lane never has a private dir.
+    if number < max(cargo_lanes.PRIVATE_MIN, cargo_lanes.lane_count(env)):
+        return
     try:
-        out = cargo_lanes.remove_private(root, int(issue.split("-")[1]), apply)
+        out = cargo_lanes.remove_private(root, number, apply)
     except (OSError, ValueError) as e:
         result["notes"].append(f"private target dir not checked: {e}")
         return

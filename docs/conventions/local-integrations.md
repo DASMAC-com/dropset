@@ -1949,9 +1949,10 @@ new, since cargo never removes what it no longer needs. Measured
 under the target root, with its size and whether a cargo build is running
 on it right now. The build-queue read is the load probe's own, each
 cargo root attributed to the entry its `CARGO_TARGET_DIR` names. It
-removes every lane with no build running, and every non-lane entry: the
-stale two-hex-character directories of an older layout, a lane above the
-current count, a `.wipe-` tombstone left by an interrupted wipe. A lane
+removes every lane with no build running, and every non-lane entry but a
+private target directory (below): the stale two-hex-character
+directories of an older layout, a lane above the current count, a
+`.wipe-` tombstone left by an interrupted wipe. A lane
 with a build running is skipped and the line says so. A session that
 opened before the pre-launch and started a build is the usual cause, and
 that lane waits for the close-out wipe that evening, or the next
@@ -1988,11 +1989,14 @@ at the morning wipe only when upkeep is armed. Disarmed, it is a
 worktree and reports the bytes freed. The prune is the backstop for a
 session that never closed through the tool.
 
-**By hand, any time is safe.** The target root holds only the lanes, the private
-directories and the debris listed above, all of it build cache, so the tool with
-`--apply` (or removing the target root while no cargo runs) can be run at any
-time; it costs one cold build per lane. `rm -rf "$CARGO_TARGET_DIR"` while no
-build runs still clears just the current lane.
+**By hand, the tool is safe any time.** The target root holds only the
+lanes, the private directories and the debris listed above, all of it
+build cache, so the tool with `--apply` can be run at any time; it holds
+every private directory and costs one cold build per lane. Removing the
+target root itself while no cargo runs also clears it, but deletes live
+sessions' private directories too, so prefer the tool.
+`rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
+current lane.
 
 **Adopting it, once.** A session launched before the init change does not
 see the variables (see the shell-snapshot note under "Session secrets"), so
@@ -2018,8 +2022,9 @@ worktree's own `target/`): one cold build, no sibling can reach it. Name it
 `$CARGO_HOME/target/dropset-<n>` for the issue number, the name the close
 and the upkeep prune know. Never delete it by hand: the close does it. Its
 existence is itself the signal that the pool misbehaved, so the session
-digest flags every session whose shell pointed cargo at one, and that
-flag outlives the directory.
+digest flags a session whose Bash commands set it (`CARGO_TARGET_DIR=`
+or `--target-dir`), and that flag outlives the directory. Set it that
+way, not through an inherited environment, so the digest sees it.
 
 **The editor is not in the pool yet.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer still checks into each
