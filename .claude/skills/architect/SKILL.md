@@ -326,12 +326,9 @@ will file, and the tasks are filed only on the filing yes, parked
 under `Session pending` so the review inbox never sees them
 before the operator has.
 
-**A task carries every definition it implements, inline.** Sibling
-tasks built against one shared grammar (a token set, an elision
-rule, an order against `Claude:`) each restate it in their own
-body, a few lines; "see sibling task A" is not enough. One worker
-read a governing issue whole, about 9.9k replayed for ~45 turns,
-to learn five verbs and two substrates.
+**A task restates every definition it implements**: siblings sharing
+a token set, elision rule or ordering each carry it inline, never
+"see sibling task A".
 
 When you do write one, it goes at the **worktree root**, never
 under a repo-shaped path (ruling 12), named
