@@ -790,6 +790,30 @@ class Costing(unittest.TestCase):
         self.assertAlmostEqual(report["session_cost"].total(), 27.50, places=6)
         self.assertAlmostEqual(report["subagent_cost"].total(), 22.00, places=6)
 
+    def test_haiku_4_5_prices_whichever_way_its_id_is_spelled(self):
+        # One transcript records the bare dated id, the other the Bedrock
+        # spelling of the same model; both must reach the one rate row, or a
+        # Bedrock Haiku session drops out of the drift check as unrecorded.
+        bare = "claude-haiku-4-5-20251001"
+        for spelling in (bare, f"us.anthropic.{bare}-v1:0"):
+            with self.subTest(spelling=spelling):
+                agg = sm.SessionAggregator()
+                agg.ingest_main_line(
+                    assistant_with_id("m1", '{"output_tokens":1000000}', "", spelling)
+                )
+                report = agg.finish(sm.SUBSTRATE_BEDROCK)
+                self.assertEqual(report["unpriced_models"], [])
+                self.assertEqual(report["priced_models"], [bare])
+                self.assertAlmostEqual(report["total_cost"].total(), 5.50, places=6)
+
+    def test_normalize_model_id_leaves_a_non_bedrock_id_alone(self):
+        for model in ("claude-opus-5-5", "<synthetic>", "claude-x"):
+            self.assertEqual(sm.normalize_model_id(model), model)
+        self.assertEqual(
+            sm.normalize_model_id("global.anthropic.claude-opus-5-5"),
+            "claude-opus-5-5",
+        )
+
     def test_one_unknown_model_withholds_every_figure(self):
         # A partial sum would read as the whole bill, so a single unpriced
         # sub-agent blanks the main session's figure too.

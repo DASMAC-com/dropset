@@ -39,7 +39,8 @@ ids, never a committed token):
   ``review-pr``'s to In Review are one command rather than a JSON file
   composed to carry one enum. Through the MCP those cost ~3.6k each.
 * ``edges --pairs FILE [--remove]`` — add or remove **operator-directed**
-  blocking edges. The **set form** — ``--blocker`` and ``--blocked`` each
+  blocking edges, one line per pair: an existing edge is skipped (``PRESENT``)
+  and a removal deletes every copy Linear holds. The **set form** — ``--blocker`` and ``--blocked`` each
   repeatable or comma-listed, more than one pair in all — places every
   blocker x blocked edge in chunks (or removes it with ``--remove``), skipping
   edges already in the wanted state, and prints one summary line: one blocker
@@ -1238,17 +1239,25 @@ mutation($id: String!) {
 """
 
 
-def find_relation_id(
+def find_relation_ids(
     api_key: str, blocker: dict, blocked: dict, relation_type: str = "blocks"
-) -> str | None:
-    """The id of the ``blocker -> blocked`` relation, or ``None`` if absent."""
+) -> list[str]:
+    """Every id of a ``blocker -> blocked`` relation, empty if absent.
+
+    Every copy, not the first: Linear can hold one pair twice (two sessions
+    placing the same edge minutes apart did), and a removal that deleted only
+    the first match would leave the edge standing while printing that it
+    unlinked.
+    """
     data = _post(api_key, _RELATIONS_QUERY, {"id": blocker["id"]})
     nodes = ((data.get("issue") or {}).get("relations") or {}).get("nodes") or []
-    for node in nodes:
-        related = node.get("relatedIssue") or {}
-        if node.get("type") == relation_type and related.get("id") == blocked["id"]:
-            return node.get("id")
-    return None
+    return [
+        node["id"]
+        for node in nodes
+        if node.get("id")
+        and node.get("type") == relation_type
+        and (node.get("relatedIssue") or {}).get("id") == blocked["id"]
+    ]
 
 
 def place_edges(
@@ -1295,19 +1304,31 @@ def place_edges(
         if dry_run:
             line = f"WOULD {'UNLINK' if remove else 'LINK'} {arrow}"
         elif remove:
-            relation_id = find_relation_id(api_key, blocker, blocked)
-            if relation_id is None:
+            relation_ids = find_relation_ids(api_key, blocker, blocked)
+            if not relation_ids:
                 # Report rather than raise: removing an edge that is already
                 # gone is the operator's intended end state either way, and
                 # aborting would strand the rest of the batch.
                 line = f"ABSENT {arrow} (no such edge — nothing removed)"
             else:
-                data = _post(api_key, _RELATION_DELETE, {"id": relation_id})
-                if not (data.get("issueRelationDelete") or {}).get("success"):
-                    raise BoardBatchError(
-                        f"{arrow}: issueRelationDelete reported failure"
-                    )
-                line = f"UNLINKED {arrow}"
+                for removed, relation_id in enumerate(relation_ids):
+                    data = _post(api_key, _RELATION_DELETE, {"id": relation_id})
+                    if not (data.get("issueRelationDelete") or {}).get("success"):
+                        # Name the copies already gone, so a re-run's ABSENT
+                        # or UNLINKED is read against what this run removed.
+                        raise BoardBatchError(
+                            f"{arrow}: issueRelationDelete reported failure "
+                            f"({removed} of {len(relation_ids)} copies removed)"
+                        )
+                copies = len(relation_ids)
+                line = f"UNLINKED {arrow}" + (
+                    f" ({copies} copies)" if copies > 1 else ""
+                )
+        elif find_relation_ids(api_key, blocker, blocked):
+            # Skip rather than post a second relation: a repeated create is
+            # how one pair comes to be held twice, and the edge is already the
+            # operator's intended end state, as the set form treats it.
+            line = f"PRESENT {arrow} (already linked — nothing posted)"
         else:
             data = _post(
                 api_key,

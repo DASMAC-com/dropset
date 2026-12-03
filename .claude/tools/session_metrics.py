@@ -275,9 +275,31 @@ class Tokens:
         return bool(self.input or self.output or self.cache_creation or self.cache_read)
 
 
+# The Bedrock spelling of a model id: an optional inference-profile region
+# (`us.`, `global.`), the `anthropic.` vendor prefix and a `-v<n>:<n>` version
+# suffix around the bare id (`us.anthropic.claude-haiku-4-5-20251001-v1:0`).
+_BEDROCK_MODEL_ID_RE = re.compile(
+    r"(?:[a-z]+\.)?anthropic\.(?P<bare>claude-[a-z0-9-]+?)(?:-v\d+(?::\d+)?)?"
+)
+
+
+def normalize_model_id(model: str) -> str:
+    """The bare id a transcript model id prices under in `RATES_BY_MODEL`.
+
+    A sub-agent or a Bedrock session can record the Bedrock spelling of the
+    same model the first-party id names, so both must reach one row: the
+    region and vendor prefix and the version suffix are dropped, the dated
+    suffix kept (it is part of the key). Any other id passes through as-is.
+    """
+    match = _BEDROCK_MODEL_ID_RE.fullmatch(model)
+    return match.group("bare") if match else model
+
+
 def _model_of(msg: dict) -> str:
     model = msg.get("model")
-    return model if isinstance(model, str) and model else UNRECORDED_MODEL
+    if not isinstance(model, str) or not model:
+        return UNRECORDED_MODEL
+    return normalize_model_id(model)
 
 
 @dataclass

@@ -108,6 +108,35 @@ position rather than a to-do. Reopening it takes a new decision, and
 the thing to establish first is whether the proxy can set the condition
 keys — not whether the role's policy is correct, which it is.
 
+## Waiting on a Git sync deploy: one call
+
+A deploy through CloudFormation Git sync is a branch move followed by a
+sync, and the check is `deploy_wait.py`, never a hand loop of workflow
+dispatch, run watch and sync-status polls (one session ran that loop
+five times, 31 sync polls and 9 run watches):
+
+```sh
+python3 .claude/tools/deploy_wait.py run \
+  --workflow gitsync-branch-move.yml \
+  --field branch=gitsync-probe --field commit=<sha> \
+  --stack <stack-name>
+```
+
+It dispatches the workflow, waits for the run the dispatch started
+(the one run id absent from a listing taken just before), resolves the
+watched branch's new tip, then polls `get-resource-sync-status` until
+the latest sync **targets that commit** and is terminal: a latest sync
+at the old commit is the previous deploy, whatever its status. A run
+that left the branch where it was, or moved it somewhere other than a
+sha `commit` input, is refused before any poll. It prints one line per
+phase and exits 1 on a failed run or sync (the sync's last event in the
+line) or a refused tip, 2 on a timeout, 3 when a command it drives
+fails — an expired SSO session among them, which it reports rather
+than polls. `--expect-sha` names the commit outright and skips both tip
+checks. `sync --stack <name> --expect-sha <sha>` runs the last phase
+alone. The AWS calls take `--profile` (default `DS_AWS_PROFILE`) and
+`--region`.
+
 ## Agent Toolkit for AWS
 
 CloudFormation authoring, deployment, and troubleshooting are

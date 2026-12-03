@@ -565,11 +565,76 @@ class EdgesTests(unittest.TestCase):
 
         with mock.patch.object(bb, "_post", side_effect=fake_post):
             lines = place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
+        # The first call reads the blocker's relations (none here); the second
+        # is the create.
+        self.assertEqual(calls[0], {"id": "uuid-10"})
         self.assertEqual(
-            calls[0]["input"],
+            calls[1]["input"],
             {"issueId": "uuid-10", "relatedIssueId": "uuid-11", "type": "blocks"},
         )
         self.assertEqual(lines, ["LINKED ENG-10 blocks ENG-11"])
+
+    @staticmethod
+    def _relations(*ids: str) -> dict:
+        """A relations read holding ``ENG-10 blocks ENG-11`` once per id."""
+        return {
+            "issue": {
+                "relations": {
+                    "nodes": [
+                        {
+                            "id": rel,
+                            "type": "blocks",
+                            "relatedIssue": {"id": "uuid-11", "identifier": "ENG-11"},
+                        }
+                        for rel in ids
+                    ]
+                }
+            }
+        }
+
+    def test_a_repeated_create_posts_nothing(self):
+        """A second create of a held pair is how a pair comes to be held
+        twice, so the one-pair path skips it as the set form does."""
+        queries = []
+
+        def fake_post(api_key, query, variables):
+            queries.append(query)
+            return self._relations("rel-1")
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
+        self.assertEqual(lines[0].split(" (")[0], "PRESENT ENG-10 blocks ENG-11")
+        self.assertFalse(any("issueRelationCreate" in q for q in queries))
+
+    def test_remove_deletes_every_copy_of_a_pair_held_twice(self):
+        deleted = []
+
+        def fake_post(api_key, query, variables):
+            if "relations" in query:
+                return self._relations("rel-1", "rel-2")
+            deleted.append(variables["id"])
+            return {"issueRelationDelete": {"success": True}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges(
+                "k", [{"blocker": 10, "blocked": 11}], self.by_number, remove=True
+            )
+        self.assertEqual(deleted, ["rel-1", "rel-2"])
+        self.assertEqual(lines, ["UNLINKED ENG-10 blocks ENG-11 (2 copies)"])
+
+    def test_a_failed_second_delete_names_the_copy_already_removed(self):
+        def fake_post(api_key, query, variables):
+            if "relations" in query:
+                return self._relations("rel-1", "rel-2")
+            ok = variables["id"] == "rel-1"
+            return {"issueRelationDelete": {"success": ok}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            with self.assertRaises(BoardBatchError) as ctx:
+                place_edges(
+                    "k", [{"blocker": 10, "blocked": 11}], self.by_number, remove=True
+                )
+        self.assertIn("1 of 2 copies removed", str(ctx.exception))
 
     def test_an_empty_pair_list_is_refused(self):
         """No discovery mode: an edge nobody decided is the spurious edge the
@@ -1148,7 +1213,8 @@ class CliTests(unittest.TestCase):
         with mock.patch.object(bb, "_post", side_effect=fake_post):
             rc = run(["board_batch.py", "edges", "--pairs", path])
         self.assertEqual(rc, 0)
-        self.assertEqual(calls[0]["input"]["type"], "blocks")
+        # calls[0] is the existing-edge read; the create follows it.
+        self.assertEqual(calls[1]["input"]["type"], "blocks")
 
     def test_edges_rejects_a_non_list_payload(self):
         path = self._write({"blocker": 10})

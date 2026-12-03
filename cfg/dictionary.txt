@@ -57,6 +57,7 @@ clippy
 clob
 cngn
 codama
+codeconnections
 codegen
 cofounder
 coingecko
