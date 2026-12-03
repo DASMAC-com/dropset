@@ -359,6 +359,121 @@ class BlockedMarkerTests(unittest.TestCase):
         self.assertNotIn("description", "\n".join(format_listing([issue])))
 
 
+def _edge(kind, ident, state_type="unstarted"):
+    """One ``inverseRelations`` node: ``ident`` ``kind`` the listed issue."""
+    return {"type": kind, "issue": {"identifier": ident, "state": {"type": state_type}}}
+
+
+class NestedRelationsPagingTests(unittest.TestCase):
+    """An issue whose edges overflow the listing's nested page never lists as
+    unblocked while a live blocker stands on a later page."""
+
+    def _overflowing_listing(self):
+        """A listing of one issue whose inverse edges fill the nested page with
+        non-blocking ``related`` edges and say more exist — the live blocker
+        sits only on the page the completion read returns."""
+        issue = _issue(10)
+        issue["relations"] = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+        issue["inverseRelations"] = {
+            "pageInfo": {"hasNextPage": True, "endCursor": "nested-1"},
+            "nodes": [
+                _edge("related", f"ENG-{n}")
+                for n in range(100, 100 + bb.NESTED_RELATIONS_FIRST)
+            ],
+        }
+        return {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": [issue]}}
+
+    def _fake_post(self, calls):
+        listing = self._overflowing_listing()
+        # The completion read restarts from the first edge, so its pages hold
+        # every edge: the nested page's related edges, then the live blocker.
+        early = listing["issues"]["nodes"][0]["inverseRelations"]["nodes"]
+        pages = {
+            None: {
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                "nodes": early,
+            },
+            "c1": {
+                "pageInfo": {"hasNextPage": False},
+                "nodes": [
+                    _edge("blocks", "ENG-7", "completed"),
+                    _edge("blocks", "ENG-8", "started"),
+                ],
+            },
+        }
+
+        def fake_post(api_key, query, variables):
+            calls.append((query, variables))
+            if "issues(" in query:
+                return listing
+            return {"issue": {"inverseRelations": pages[variables.get("after")]}}
+
+        return fake_post
+
+    def test_the_nested_reads_are_bounded_and_carry_page_info(self):
+        for name in ("_ISSUES_QUERY", "_VIEW_ISSUES_QUERY", "_AGED_QUERY"):
+            query = getattr(bb, name)
+            for key in ("relations", "inverseRelations"):
+                with self.subTest(query=name, key=key):
+                    self.assertIn(f"{key}(first: {bb.NESTED_RELATIONS_FIRST})", query)
+            self.assertEqual(query.count("hasNextPage endCursor"), 3)
+
+    def test_a_blocker_on_the_later_page_is_listed(self):
+        calls = []
+        with mock.patch.object(bb, "_post", side_effect=self._fake_post(calls)):
+            issues = bb.fetch_issues("k", "proj")
+        self.assertEqual(bb.blockers_of(issues[0]), ["ENG-8"])
+        self.assertIn("[blocked by ENG-8]", format_listing(issues)[0])
+        # One listing page, then two completion pages for the one overflowing
+        # connection; the non-overflowing `relations` costs no read.
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[1][1]["id"], "uuid-10")
+        self.assertTrue(all("inverseRelations(" in q for q, _ in calls[1:]))
+
+    def test_the_view_and_aged_reads_complete_too(self):
+        def view_post(calls):
+            inner = self._fake_post(calls)
+
+            def fake(api_key, query, variables):
+                if "customViews(" in query:
+                    return {"customViews": {"nodes": [{"id": "v", "name": "Next"}]}}
+                if "customView(" in query:
+                    return {"customView": inner(api_key, "issues(", variables)}
+                return inner(api_key, query, variables)
+
+            return fake
+
+        calls = []
+        with mock.patch.object(bb, "_post", side_effect=view_post(calls)):
+            issues = bb.fetch_view_issues("k", "Next")
+        self.assertEqual(bb.blockers_of(issues[0]), ["ENG-8"])
+        calls = []
+        with mock.patch.object(bb, "_post", side_effect=self._fake_post(calls)):
+            issues = bb.fetch_todo_with_history("k", "proj")
+        self.assertEqual(bb.blockers_of(issues[0]), ["ENG-8"])
+
+    def test_a_partial_connection_is_refused_never_judged_unblocked(self):
+        # The backstop for a read that skips completion: the nested page holds
+        # no blocker, so judging it would print the issue as available.
+        issue = self._overflowing_listing()["issues"]["nodes"][0]
+        with self.assertRaisesRegex(BoardBatchError, "partial"):
+            bb.blockers_of(issue)
+        with self.assertRaisesRegex(BoardBatchError, "partial"):
+            format_listing([issue])
+
+    def test_an_issue_within_the_nested_page_costs_no_extra_read(self):
+        issue = _issue(10)
+        issue["inverseRelations"] = {
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [_edge("blocks", "ENG-8")],
+        }
+        listing = {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": [issue]}}
+        with mock.patch.object(bb, "_post", return_value=listing) as posted:
+            issues = bb.fetch_issues("k", "proj")
+        self.assertEqual(posted.call_count, 1)
+        self.assertEqual(bb.blockers_of(issues[0]), ["ENG-8"])
+
+
 class ApplyFieldsTests(unittest.TestCase):
     def setUp(self):
         self.by_number = index_by_number([_issue(10), _issue(11)])
