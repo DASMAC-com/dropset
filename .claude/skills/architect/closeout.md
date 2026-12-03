@@ -21,9 +21,9 @@ operator's word.
 
 ## Lifecycle: nothing to close, nothing to clean
 
-There is **no PR to close and no branch to delete**. When `schedule`
-dispatches the work, it folds any ratified spec file into the
-implementing issue's body and deletes the file. The worktree is
+There is **no PR to close and no branch to delete**. When the work
+is dispatched, the curator folds any ratified spec file into the
+implementing issue's body and the file is deleted. The worktree is
 expendable, but it goes **through the close tool**, on the
 close ask's Done ("Close-out" → "The close ask"), so Done lands
 before the removal (the branch is not `eng-###`, so name the

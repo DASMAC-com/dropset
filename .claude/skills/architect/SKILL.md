@@ -341,7 +341,8 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    the governing issue's spec section (below) — **ending with the
    task list it will file**.
    Say where it is, in plain text, the moment it exists: in
-   this tab **and** in a message to the live scheduler, if one is running.
+   this tab **and** in a message to the live scheduler and curator, each
+   if running.
    A task that adds or changes a model rate carries its verified list
    prices and their source (`docs/conventions/linear-automation.md` →
    "A rate-change task carries its verified prices").
