@@ -34,10 +34,13 @@ Templates are checked by both linters, and both gate the PR:
     scalar (`!Sub >-` then the ARN on the next line) so the overflowing
     line is a single unbroken word, which yamllint allows.
 
-Validate locally before committing:
+Validate locally before committing, through the hooks rather than a bare
+`cfn-lint`: the hook pins cfn-lint and the schemas it bundles
+(`docs/ci.md` → "5. Local lint versus CI"), while a globally installed
+`cfn-lint` may read a different, cached schema set and disagree with CI:
 
 ```sh
-cfn-lint infra/aws/network.yml
+python3 .claude/tools/lint_paths.py --files infra/aws/network.yml -- cfn-lint
 yamllint -c cfg/yamllint.yml infra/aws/network.yml
 ```
 

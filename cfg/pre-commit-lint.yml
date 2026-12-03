@@ -34,7 +34,8 @@ repos:
 # does not, so the tag install downloaded them on every CI run, and a failed
 # download turned every resource into an E3006 (local green, remote red). The
 # entry pins the run to that bundled set, even over a newer per-user cache
-# (.claude/tools/cfn_lint_bundled.py), so the schemas move only with this pin.
+# (.claude/tools/cfn_lint_bundled.py), so the schemas move only with the
+# `cfn-lint==` pin below.
 - hooks:
   - additional_dependencies:
     - 'cfn-lint==1.53.0'

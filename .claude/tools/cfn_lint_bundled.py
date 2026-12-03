@@ -47,8 +47,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Callable
 
 PREFIX = "cfn-lint-bundled"
+
+#: The provider file cfn-lint loads first: missing, it downloads the whole
+#: set; present, every region without its own file falls back to it.
+ANCHOR_REGION = "us-east-1.json"
 
 #: The private attributes the pin writes on the schema manager singleton.
 PINNED_ATTRS = ("_providers_dir", "_resources_dir")
@@ -68,16 +73,17 @@ def bundled_dirs(manager_module: ModuleType) -> tuple[Path, Path]:
 def pin(manager_module: ModuleType) -> Path:
     """Point the module's schema manager singleton at the bundled schemas.
 
-    Returns the providers directory. Raises :class:`PinError` when no
-    bundled provider schema exists or the singleton lacks an attribute the
-    pin writes.
+    Returns the providers directory. Raises :class:`PinError` when the
+    bundled set lacks :data:`ANCHOR_REGION` (the file whose absence makes
+    cfn-lint download, and the one every other region falls back to) or the
+    singleton lacks an attribute the pin writes.
     """
     providers, resources = bundled_dirs(manager_module)
-    if not any(providers.glob("*.json")):
+    if not (providers / ANCHOR_REGION).is_file():
         raise PinError(
-            f"no bundled provider schemas under {providers}; this cfn-lint "
-            "would download them at run time. Install it from PyPI (a git-tag "
-            "install bundles none)"
+            f"no bundled {ANCHOR_REGION} under {providers}; this cfn-lint "
+            "would download its schemas at run time. Install it from PyPI (a "
+            "git-tag install bundles none)"
         )
     singleton = getattr(manager_module, "PROVIDER_SCHEMA_MANAGER", None)
     if singleton is None:
@@ -112,12 +118,23 @@ def main(argv: list[str] | None = None) -> int:
     except PinError as e:
         print(f"{PREFIX}: {e}", file=sys.stderr)
         return 2
+    return run(cfn_lint_main, args)
+
+
+def run(entry: Callable[[], object], args: list[str]) -> int:
+    """Call cfn-lint's console entry with ``args`` as its argv and return
+    the exit code it raised, the way ``python -m`` would: an int passes
+    through, ``None`` is 0, and any other value is printed to stderr and is
+    1. An entry that returns instead of exiting is 0."""
     sys.argv = ["cfn-lint", *args]
     try:
-        cfn_lint_main()
+        entry()
     except SystemExit as e:
         code = e.code
-        return code if isinstance(code, int) else (0 if code is None else 1)
+        if code is None or isinstance(code, int):
+            return code or 0
+        print(code, file=sys.stderr)
+        return 1
     return 0
 
 

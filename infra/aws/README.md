@@ -153,10 +153,12 @@ CloudFormation — not the caller — holds the permissions, with
 the `*-agent-provisioning` role grants it (gated to the MCP server),
 whereas `PowerUserAccess` alone does not.
 
-Validate a template without deploying:
+Validate a template without deploying. Run cfn-lint through its hook, which
+pins the release and its bundled schemas; a global `cfn-lint` can read a
+different cached schema set and disagree with CI:
 
 ```sh
-cfn-lint infra/aws/network.yml
+python3 .claude/tools/lint_paths.py --files infra/aws/network.yml -- cfn-lint
 aws cloudformation validate-template \
   --template-body file://infra/aws/network.yml
 ```
