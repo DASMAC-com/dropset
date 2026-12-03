@@ -338,12 +338,14 @@ _ISSUE_NODE = """
       # with more edges than that could list as unblocked while a live blocker
       # stood on a later page. An overflowing connection is completed per issue
       # by `_complete_relations`; `blockers_of` refuses one that was not.
+      # No nested `endCursor`: completion restarts from the first edge, so the
+      # whole connection comes from one consistent read.
       relations(first: %(first)d) {
-        pageInfo { hasNextPage endCursor }
+        pageInfo { hasNextPage }
         nodes { %(relations)s }
       }
       inverseRelations(first: %(first)d) {
-        pageInfo { hasNextPage endCursor }
+        pageInfo { hasNextPage }
         nodes { %(inverseRelations)s }
       }
 """ % {"first": NESTED_RELATIONS_FIRST, **_EDGE_NODES}

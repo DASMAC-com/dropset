@@ -375,7 +375,7 @@ class NestedRelationsPagingTests(unittest.TestCase):
         issue = _issue(10)
         issue["relations"] = {"pageInfo": {"hasNextPage": False}, "nodes": []}
         issue["inverseRelations"] = {
-            "pageInfo": {"hasNextPage": True, "endCursor": "nested-1"},
+            "pageInfo": {"hasNextPage": True},
             "nodes": [
                 _edge("related", f"ENG-{n}")
                 for n in range(100, 100 + bb.NESTED_RELATIONS_FIRST)
@@ -416,7 +416,10 @@ class NestedRelationsPagingTests(unittest.TestCase):
             for key in ("relations", "inverseRelations"):
                 with self.subTest(query=name, key=key):
                     self.assertIn(f"{key}(first: {bb.NESTED_RELATIONS_FIRST})", query)
-            self.assertEqual(query.count("hasNextPage endCursor"), 3)
+            # The outer connection pages by cursor; the two nested ones only
+            # report overflow, since completion restarts from the first edge.
+            self.assertEqual(query.count("hasNextPage endCursor"), 1)
+        self.assertEqual(bb._ISSUE_NODE.count("pageInfo { hasNextPage }"), 2)
 
     def test_a_blocker_on_the_later_page_is_listed(self):
         calls = []
@@ -472,6 +475,43 @@ class NestedRelationsPagingTests(unittest.TestCase):
             issues = bb.fetch_issues("k", "proj")
         self.assertEqual(posted.call_count, 1)
         self.assertEqual(bb.blockers_of(issues[0]), ["ENG-8"])
+
+    def test_a_blocked_by_on_an_overflowing_relations_page_is_listed(self):
+        # The forward connection: its own selection (`relatedIssue`) and its
+        # own blocker type, so its completion read renders a different query.
+        def related(kind, ident, state_type="unstarted"):
+            return {
+                "type": kind,
+                "relatedIssue": {"identifier": ident, "state": {"type": state_type}},
+            }
+
+        early = [
+            related("related", f"ENG-{n}")
+            for n in range(100, 100 + bb.NESTED_RELATIONS_FIRST)
+        ]
+        issue = _issue(10)
+        issue["relations"] = {"pageInfo": {"hasNextPage": True}, "nodes": early}
+        listing = {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": [issue]}}
+        pages = {
+            None: {"pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": early},
+            "c1": {
+                "pageInfo": {"hasNextPage": False},
+                "nodes": [related("blocked_by", "ENG-9", "started")],
+            },
+        }
+        calls = []
+
+        def fake_post(api_key, query, variables):
+            calls.append(query)
+            if "issues(" in query:
+                return listing
+            return {"issue": {"relations": pages[variables.get("after")]}}
+
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            issues = bb.fetch_issues("k", "proj")
+        self.assertEqual(bb.blockers_of(issues[0]), ["ENG-9"])
+        self.assertTrue(all("relatedIssue" in q for q in calls[1:]))
+        self.assertTrue(all("inverseRelations" not in q for q in calls[1:]))
 
 
 class ApplyFieldsTests(unittest.TestCase):
