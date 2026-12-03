@@ -114,7 +114,7 @@ Four duties this skill owns directly:
   `--leftovers-file <path>` (it appends the cost line, the session id
   defaulting to `CLAUDE_SESSION_ID`), per
   the close bullets in `linear-automation.md`, on the Done of the
-  `architect` skill's close ask ("Close-out" → "The close ask"),
+  `architect` close ask (its `closeout.md` → "The close ask"),
   so an audit ends on the same ask.
 - **Read-only toward source.** No source edit, no commit, no
   push, no local state — Linear is the record, so a wiped
