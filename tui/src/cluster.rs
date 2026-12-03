@@ -420,8 +420,9 @@ fn check_same_endpoint(registered: Option<&str>, second: &str) {
 }
 
 /// `text` with the session's endpoint reduced to its host — the one
-/// redaction every sink that renders text goes through (the log pane and its
-/// file, the vault view, the launch's error exit).
+/// redaction every sink that renders text applies (the vault view, the
+/// launch's error exit; the log pane and its file reach it through
+/// [`redact_against`]).
 ///
 /// The sinks rather than the error sites, because the sites are many and the
 /// leak is in a dependency's formatting: an HTTP client error commonly prints
@@ -432,8 +433,8 @@ pub fn redact(text: &str) -> String {
 }
 
 /// The endpoint [`Cluster::rpc_url`] registered, if any — what [`redact`]
-/// strips. A sink that takes its endpoint explicitly reads it here, so a test
-/// can drive the sink with a keyed URL without the process-wide cell.
+/// strips. The endpoint a sink's production caller passes to
+/// [`redact_against`]; a test passes its own keyed URL instead.
 pub(crate) fn registered_rpc_url() -> Option<&'static str> {
     SESSION_RPC_URL.get().map(String::as_str)
 }
@@ -447,8 +448,7 @@ pub(crate) fn redact_against(text: &str, rpc_url: Option<&str>) -> String {
     }
 }
 
-/// [`redact`] over an explicit `rpc_url`, so it is testable without the
-/// process-wide registration.
+/// The `Some` arm of [`redact_against`]: the two-pass strip of one endpoint.
 ///
 /// Two passes, because a client may reformat the URL it prints (a trailing
 /// slash added, a scheme swapped to `wss://`): every URL in `text` whose

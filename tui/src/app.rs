@@ -2475,7 +2475,7 @@ impl App {
     /// renders on its own row.
     ///
     /// The one sink for the pane and its file, so the endpoint redaction
-    /// ([`crate::cluster::redact`]) is applied here rather than at each of
+    /// (the same as [`crate::cluster::redact`]) is applied here rather than at each of
     /// the many sites that format an RPC error.
     fn log(&mut self, kind: LogKind, text: String) {
         append_log(
@@ -2785,8 +2785,9 @@ mod tests {
 
     /// The log sink redacts before either destination: a real client error
     /// from a keyed endpoint, logged through [`append_log`], leaves the key in
-    /// neither the pane's ring nor the on-disk mirror. Dropping the sink's
-    /// `redact` call fails this; the pure function's own tests would not.
+    /// neither the pane's ring nor the on-disk mirror. Dropping
+    /// `append_log`'s `redact_against` call fails this; the pure function's
+    /// own tests would not. (`App::log`'s endpoint argument is not pinned.)
     #[test]
     fn the_log_sink_strips_a_keyed_endpoint_from_the_pane_and_the_file() {
         const KEY: &str = "SUPERSECRET0123";
