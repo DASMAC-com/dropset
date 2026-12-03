@@ -696,7 +696,8 @@ def step_parked(ctx: Ctx) -> None:
             for name in PARKED_MILESTONES
         ),
         # Always under DONE, whatever the direction: every bootstrap says the
-        # parked counts aloud (ruling 21), so they are never one roll-call name.
+        # parked counts aloud (the plan rulings' parked-hygiene rule), so they
+        # are never one roll-call name.
         kind=CHANGED,
     )
 

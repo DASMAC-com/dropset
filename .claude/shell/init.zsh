@@ -2518,7 +2518,8 @@ _ds_upkeep() {
   (( $#unexported )) && config+=("DS_CONFIG_UNEXPORTED=${(j: :)unexported}")
   (( $#config )) && local -x "${config[@]}"
   for note in ${(f)"$(_ds_prelaunch_notes)"}; do
-    notes+=(--note "$note")
+    # One token with `=`, so a line that starts with `-` is never read as a flag.
+    notes+=("--note=$note")
   done
   python3 "$_DS_REPO/.claude/tools/upkeep.py" run --if-stale "${notes[@]}"
   rc=$?

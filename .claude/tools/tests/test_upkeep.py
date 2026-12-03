@@ -1209,6 +1209,23 @@ class PassTests(unittest.TestCase):
         self.assertEqual(kinds["allowlist"], upkeep.ATTENTION)
         self.assertEqual(kinds["memory"], upkeep.ATTENTION)
 
+    def test_an_audit_that_ran_with_zero_findings_is_clean(self):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            tool = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if tool == "memory_scan_gate.py" and "check" in cmd:
+                return 0, json.dumps({"scan": True, "reason": "changed"}), ""
+            if tool == "memory_audit.py":
+                return 0, "memory-audit | 9 memories | 0 finding(s)\n", ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx, ("memory",))
+        # A zero finding count is clean, though the audit did run.
+        self.assertEqual(ctx.steps[0]["line"].split(";")[0], "audit ran: 0 finding(s)")
+        self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
+
     def test_the_memory_line_says_the_index_line_count_due_or_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             memory = Path(tmp) / prune_conversations.slugify(Path(BASE)) / "memory"

@@ -773,7 +773,7 @@ class UpkeepHelper(unittest.TestCase):
     def test_each_pre_launch_line_rides_to_the_pass_as_a_note(self):
         # The one place a pre-launch check adds its line, above the report.
         _, calls = self._upkeep(NOTES="disk: 61% used")
-        self.assertIn("upkeep.py run --if-stale --note disk: 61% used", calls)
+        self.assertIn("upkeep.py run --if-stale --note=disk: 61% used", calls)
         _, calls = self._upkeep()
         self.assertNotIn("--note", calls)
 
