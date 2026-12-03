@@ -703,6 +703,41 @@ LANE_ENV = {
     "RUSTC_WORKSPACE_WRAPPER": "/repo/.claude/worktrees/2382/wrap",
 }
 
+#: A trimmed ``cargo metadata``: the indexer's lib sets ``doctest = false``,
+#: the feeds lib does not, a bin's flag is not a lib's, and a non-member's
+#: flag is never read.
+DOC_OFF_METADATA = {
+    "workspace_members": ["indexer-id", "feeds-id", "bot-id"],
+    "packages": [
+        {
+            "id": "indexer-id",
+            "name": "dropset-indexer",
+            "targets": [
+                {"kind": ["lib"], "doctest": False},
+                {"kind": ["bin"], "doctest": False},
+            ],
+        },
+        {
+            "id": "feeds-id",
+            "name": "dropset-feeds",
+            "targets": [{"kind": ["lib"], "doctest": True}],
+        },
+        {
+            "id": "bot-id",
+            "name": "dropset-maker-bot",
+            "targets": [
+                {"kind": ["lib"], "doctest": True},
+                {"kind": ["bin"], "doctest": False},
+            ],
+        },
+        {
+            "id": "dep-id",
+            "name": "some-dep",
+            "targets": [{"kind": ["lib"], "doctest": False}],
+        },
+    ],
+}
+
 
 class DoctestRaceTest(unittest.TestCase):
     def log(self, text: str) -> Path:
@@ -832,7 +867,7 @@ class DoctestRaceTest(unittest.TestCase):
 
     def test_the_retry_keeps_the_failed_run_scope(self):
         self.assertEqual(
-            vh.doctest_retry_cmd(self.log(RACE_LOG)),
+            vh.doctest_retry_cmd(self.log(RACE_LOG), metadata={}),
             [
                 "cargo",
                 "test",
@@ -846,9 +881,48 @@ class DoctestRaceTest(unittest.TestCase):
 
     def test_the_retry_falls_back_to_the_workspace(self):
         self.assertEqual(
-            vh.doctest_retry_cmd(self.log("no echo here\n")),
+            vh.doctest_retry_cmd(self.log("no echo here\n"), metadata={}),
             ["cargo", "test", "--doc"],
         )
+
+    def test_only_a_member_lib_with_doctests_off_is_skipped(self):
+        self.assertEqual(vh.doc_off_packages(DOC_OFF_METADATA), {"dropset-indexer"})
+        self.assertEqual(vh.doc_off_packages(None), set())
+
+    def test_the_workspace_retry_excludes_a_doc_off_crate(self):
+        self.assertEqual(
+            vh.doctest_retry_cmd(self.log("no echo here\n"), DOC_OFF_METADATA),
+            [
+                "cargo",
+                "test",
+                "--workspace",
+                "--exclude",
+                "dropset-indexer",
+                "--doc",
+            ],
+        )
+
+    def test_the_scoped_retry_drops_a_doc_off_crate_and_its_features(self):
+        log = self.log(
+            "cargo_scope: cargo test -p dropset-feeds -p dropset-indexer"
+            " --features dropset-feeds/http,dropset-indexer/live\n"
+        )
+        self.assertEqual(
+            vh.doctest_retry_cmd(log, DOC_OFF_METADATA),
+            [
+                "cargo",
+                "test",
+                "-p",
+                "dropset-feeds",
+                "--features",
+                "dropset-feeds/http",
+                "--doc",
+            ],
+        )
+
+    def test_a_scope_of_only_doc_off_crates_reruns_nothing(self):
+        log = self.log("cargo_scope: cargo test -p dropset-indexer\n")
+        self.assertEqual(vh.doctest_retry_cmd(log, DOC_OFF_METADATA), ["true"])
 
     def test_the_race_is_retried_once_and_the_retry_settles(self):
         h = Harness(

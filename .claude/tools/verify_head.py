@@ -38,7 +38,9 @@ the whole fall-through inside one Bash call::
    every other test binary green) is taken as the unlocked doctest phase
    racing the cargo pool, not the change. That covers rustdoc failing to
    compile the crate itself before any doctest ran. The doctests alone are
-   rerun once, at the same scope, and that rerun settles the check; the
+   rerun once, at the same scope less every crate whose lib sets
+   ``doctest = false`` (an explicit ``--doc`` overrides the flag), and that
+   rerun settles the check; the
    verdict line carries ``recovered=doctest-e0463`` (before ``ci=``) so the
    retry is never silent. Whenever the retry starts, the line also carries
    ``race=lane:<CARGO_TARGET_DIR>,key:<RUSTC_WORKSPACE_WRAPPER>,crate:<name>``,
@@ -305,22 +307,97 @@ def race_attribution(log: Path, env=None) -> str:
     return f"lane:{lane},key:{key},crate:{'+'.join(crates) or '-'}"
 
 
-def doctest_retry_cmd(log: Path) -> list[str]:
-    """``cargo test --doc`` at the scope the failed run used.
+def workspace_metadata() -> dict | None:
+    """A live ``cargo metadata --no-deps``, or ``None`` when cargo cannot
+    answer (the retry then skips nothing)."""
+    try:
+        proc = subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--no-deps"],
+            capture_output=True,
+            text=True,
+        )
+        return json.loads(proc.stdout) if proc.returncode == 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def doc_off_packages(metadata: dict | None) -> set[str]:
+    """Every workspace member whose lib target sets ``doctest = false``.
+
+    A plain ``cargo test`` honors the flag, but an explicit ``--doc``
+    overrides it and compiles that crate's doctests anyway, so the retry
+    has to leave these crates out by name.
+    """
+    if not metadata:
+        return set()
+    members = set(metadata.get("workspace_members", []))
+    return {
+        package["name"]
+        for package in metadata.get("packages", [])
+        if package.get("id") in members
+        and any(
+            "lib" in target.get("kind", []) and target.get("doctest") is False
+            for target in package.get("targets", [])
+        )
+    }
+
+
+def _drop_packages(cmd: list[str], skip: set[str]) -> list[str]:
+    """``cmd`` without the ``-p`` selections in ``skip`` or their
+    ``--features`` entries."""
+    out: list[str] = []
+    args = iter(cmd)
+    for arg in args:
+        if arg in ("-p", "--package"):
+            name = next(args, "")
+            if name not in skip:
+                out += [arg, name]
+        elif arg == "--features":
+            kept = [
+                feature
+                for feature in next(args, "").split(",")
+                if feature and feature.split("/", 1)[0] not in skip
+            ]
+            if kept:
+                out += [arg, ",".join(kept)]
+        else:
+            out.append(arg)
+    return out
+
+
+def doctest_retry_cmd(log: Path, metadata=None) -> list[str]:
+    """``cargo test --doc`` at the scope the failed run used, less every
+    crate whose doctests are off.
 
     ``cargo_scope.py`` echoes each command it runs, so the last echoed
     ``cargo test`` line is the failed run's exact package and feature set;
-    with none to read, the workspace doctests.
+    with none to read, the workspace doctests. The crates
+    :func:`doc_off_packages` names are dropped from a ``-p`` scope and
+    ``--exclude``-d from a workspace one; when ``metadata`` is ``None`` it is
+    read live.
     """
+    skip = doc_off_packages(workspace_metadata() if metadata is None else metadata)
     try:
         lines = log.read_text(errors="replace").splitlines()
     except OSError:
         lines = []
+    cmd = ["cargo", "test"]
     for text in reversed(lines):
         hit = _SCOPED_TEST.match(text.strip())
         if hit:
-            return [*shlex.split(hit.group(1)), "--doc"]
-    return ["cargo", "test", "--doc"]
+            cmd = shlex.split(hit.group(1))
+            break
+    if any(arg in ("-p", "--package") for arg in cmd):
+        cmd = _drop_packages(cmd, skip)
+        if not any(arg in ("-p", "--package") for arg in cmd):
+            # Every selected crate has its doctests off: nothing to rerun.
+            return ["true"]
+    elif skip:
+        if "--workspace" not in cmd:
+            cmd.append("--workspace")
+        for name in sorted(skip):
+            cmd += ["--exclude", name]
+    return [*cmd, "--doc"]
 
 
 class Stage:
