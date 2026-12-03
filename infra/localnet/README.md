@@ -101,7 +101,11 @@ commit: the `image:` tag on the `explorer` service in
 `explorer.Dockerfile` (the explorer source it is built from). The tag is
 the version identity: CI publishes a tag it has not pushed before, so a
 new source must come with a new tag — changing `EXPLORER_REF` alone,
-without bumping the tag, will not republish.
+without bumping the tag, will not republish. The converse holds too: a
+tag bump alone, `EXPLORER_REF` kept, republishes the same explorer
+source on the current `node:22-bookworm-slim` base, which is how a
+Node security fix reaches the image (`v2` picked up Node 22.23.4's
+removal of the distrusted emSign roots).
 
 Open an account against the localnet at (one line; wrapped here):
 
