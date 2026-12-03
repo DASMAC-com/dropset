@@ -15,16 +15,10 @@ coherent, this one asks whether the thing on the board is the
 right thing to build — "market-making versus volatility", not
 "which of these three issues goes first".
 
-**Same advisor tier, different job.** The framing to discard
-first is that `plan` is a weaker version of this: it is not.
-Its eight steps are board bookkeeping and they are the right
-steps for that work. A bookkeeper has no mandate to expand or
-cut scope, and giving one to the daily board orchestrator
-would mean every routine pass could reopen strategy. So these
-are two sessions, not one skill with a mode toggle.
-
-`plan` stays the daily driver, launched with `plan`,
-unchanged.
+**Same advisor tier, different job.** `plan` is not a weaker
+version of this: its steps are board bookkeeping, with no
+mandate to expand or cut scope, so these are two sessions,
+not one skill with a mode toggle.
 
 ## Where it runs
 
@@ -55,22 +49,15 @@ included — lands via a **follow-up worker task**, not from
 here. The durable record of everything decided is **Linear**.
 
 The failure this guards against is a spec file being the **only
-copy of live work** (a base-repo spec once sat with its issue
-already Done while its read-back loop was open, and nothing
-recognized it as live work). An open PR protecting the file was tried and
-superseded on 2026-09-14: **durable state in Linear** makes the
-worktree expendable. So if you reach for `git commit` or
-`gh pr create`, the answer is a Linear task instead.
+copy of live work**; an open PR protecting it was superseded on
+2026-09-14 by **durable state in Linear**. So if you reach for
+`git commit` or `gh pr create`, the answer is a Linear task.
 
-**Keyed on the issue, the worktree is pruner-eligible.** It
-is kept while the issue is In Progress or In Review and
-becomes eligible once the issue is Done (or canceled).
-The launch records the advisor tier, so the pruner then
-removes it, spec file and all — nothing in it is lost, since
-Linear holds the record; only a commit of its own, or a live
-session's lock, holds it back. A pre-rename
-`ceo-<topic>` worktree is reported rather than deleted and is
-cleaned by hand when its thread closes.
+**Keyed on the issue, the worktree is pruner-eligible** once the
+issue is Done or canceled, kept while In Progress or In Review;
+the pruner removes it, spec file and all, unless a commit of its
+own or a live session's lock holds it. A pre-rename
+`ceo-<topic>` worktree is reported, cleaned by hand.
 
 It runs the **advisor** tier, like `plan`: this session
 argues strategy, so it runs the top tier. Its substrate is the
@@ -79,21 +66,14 @@ search or deep research, `[Architect/Bedrock]` otherwise. If the shell arrived
 carrying Bedrock exports from an earlier `task` in the same
 tab, an anthropic launch clears them and says so.
 
-The issue number is load-bearing, not decoration — each
-long-horizon design thread gets its **own resumable session**,
-so parallel threads never share context and a volatility
-conversation cannot drift into a custody one. Resuming by
-number reaches it like any other session, so `fleet` does
-too.
+The issue number is load-bearing: each design thread gets its
+**own resumable session**, so parallel threads never share
+context, and `fleet` resumes it by number like any other.
 
 **There is no in-session model check.** `architect` pins the
 advisor tier at launch and refuses to start when it does not
 resolve; `architect bedrock <n>` is the credit-pinch
 override, as for `plan`.
-
-For an architect session specifically: doing long-horizon
-design on the executor tier is the cheap-tier slip that
-pin prevents.
 
 <!-- render:begin board-tool-shapes -->
 
@@ -170,14 +150,11 @@ python3 .claude/tools/linear_issue.py comments --out <file> ENG-<n>
 It prints the count and size alone; read the file only when the
 count is non-zero, and then by `Grep` plus a slice.
 
-That is the whole bootstrap. **No Backlog read, no parked
-counts, no audit heartbeat, no folds, no PR checks.** Those
-are bookkeeping duties and they belong to `plan`.
-
-The point is not tidiness. Booting is roughly **twenty times
-cheaper** than `plan`, and every token not spent on board
-state is context available for the actual thinking — which is
-the entire product of this session.
+That is the whole bootstrap, plus a child design's read of its parent's spec
+section (see "Spec trees"). **No Backlog read, no parked counts, no audit
+heartbeat, no folds, no PR checks.** Those are bookkeeping duties and they
+belong to `plan`. Booting is roughly **twenty times cheaper** than `plan`, and
+every token not spent on board state is left for the thinking.
 
 ## Work shapes: design, survey, audit
 
@@ -185,8 +162,9 @@ the entire product of this session.
 word. **State the shape in your first message**, beside the scope
 posture, so a misread is corrected before any work.
 
-1. **Design** — whether to build something, and how. The spec, then
-   the tasks, exactly as the rest of this skill describes.
+1. **Design** — whether to build something, and how. Round zero's
+   outline, the spec, then the tasks, as the rest of this skill
+   describes.
 1. **Survey** — research whose main output is findings, not tasks.
    Stage 1 writes a **findings record** in place of a spec: what
    was asked; what was found, each with its source; what was
@@ -263,15 +241,12 @@ is forbidden.
   on each of its own tasks, written at filing as the filing yes left
   it (`ratify-staged` steps 1 and 2); no milestone changes beyond its own
   tasks' `Session pending`, no closing beyond its own rejects;
-- **nothing on another issue** — not its state, not its body.
+- **nothing on another issue** — not its state, not its body,
+  except an ancestor design's spec section (see "Spec trees").
 
-The scheduling monopoly stays with the scheduler. Two
-sessions scheduling the board recreates exactly the
-conflicting-conclusions problem the monopoly exists to
-prevent — and it would be worse here, because this session's
-conclusions are the ones most likely to be sweeping.
-
-That still forbids the tempting cases: an issue this
+The scheduling monopoly stays with the scheduler: two sessions
+scheduling the board recreate the conflicting conclusions it
+exists to prevent. That still forbids the tempting cases: an issue this
 conversation obviously obsoletes, a priority that is obviously
 wrong, a blocking edge that obviously belongs. Obvious is not
 the test; **ownership** is. Name them in the handoff and let the
@@ -355,9 +330,10 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
 
 **Stage 1, the spec:**
 
-1. **Write the design** — the spec file, or the governing
-   issue's spec section (below) — **ending with the task list it
-   will file**.
+1. **Write the design** — for a design, round zero's outline first
+   (see "Spec trees"), then, once its altitude is answered, the spec file or
+   the governing issue's spec section (below) — **ending with the
+   task list it will file**.
    Say where it is, in plain text, the moment it exists: in
    this tab **and** in a message to the live scheduler, if one is running.
    A task that adds or changes a model rate carries its verified list
@@ -374,8 +350,9 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    Their comments on the issue come through the same zero-echo
    spill as at bootstrap (`linear_issue.py comments --out`), then
    a slice read, never the MCP comment list.
-   Snapshot after every write of your own, so the diff is only
-   their edits:
+   The order is **write, then snapshot, then diff**: snapshot after
+   every write of your own, so the diff is only their edits — a
+   diff before the snapshot counts your own write as a round:
 
    ```sh
    python3 .claude/tools/spec_markers.py snapshot <spec>
@@ -383,14 +360,13 @@ survey's empty list skips stage 2; an audit follows `audit-scope`).
    ```
 
    The diff never advances the snapshot; fold, then snapshot again.
-   A whole read-back measured about 15k a round on a 1,000-line spec,
-   two of five only to learn which version was on disk.
+   A whole read-back measured about 15k a round on a 1,000-line spec.
 
-   **Pass no `--store`.** The snapshot then sits beside the spec
-   (`<spec>.snapshot`, untracked at the worktree root), which
-   survives an overnight park; the scratchpad is cleared and its path
-   moves, and two resumes lost the snapshot there, one falling back
-   to a 720-line whole read. The close tool admits it with the spec.
+   **Pass no `--store`** (a store passed to one of snapshot, diff,
+   the check and `reset-rounds` must go to all four). The snapshot
+   then sits beside the spec, untracked at the worktree root, which
+   survives an overnight park; two resumes lost a scratchpad
+   snapshot, one falling back to a 720-line whole read.
    **On a resume, the first read-back is the same `diff`**, never a
    whole read or a modified-time guess.
 
@@ -431,14 +407,9 @@ be answered before the spec can be drafted at all** — a fork where both
 branches produce entirely different documents. Everything else
 goes in the file as a marked open item, because **the operator
 edits faster than they answer serialized questions**. That is
-the whole reason this process exists, and turning the file back
-into a questionnaire discards the gain.
-
-The other half of the gain is that **turns are the cost here**.
-An advisor session's context grows with every exchange, so a design
-resolved in four file rounds is dramatically cheaper than the
-same design resolved in forty questions — even though the file
-rounds move more text.
+the whole reason this process exists, and **turns are the
+cost**: four file rounds are far cheaper than forty questions.
+The altitude is not such a call: it is round zero's marked item.
 
 ### Mark open items so they are greppable
 
@@ -477,13 +448,56 @@ So **before announcing any draft** — in this tab or by message
 python3 .claude/tools/spec_markers.py <spec-file>
 ```
 
-**The no-marker-on-settled-text rule is the substantive half.**
-The failure this fixes was measured on the first read-back,
-which tagged edited regions rather than open ones: the markers
-read as edit targets, and the operator could not tell where
-their input was actually wanted. A marker that means "I changed
-this" competes with one that means "I need you here", and only
-the second is worth a marker.
+**The no-marker-on-settled-text rule is the substantive half**:
+a first read-back once tagged edited regions, and a marker
+meaning "I changed this" hid the ones meaning "I need you here".
+
+### Spec trees: outline first, break down when due
+
+**Round zero.** A design's first round is an **outline, not a
+spec**: its sections with one paragraph of intent each, a
+proposed **altitude** (one item-level spec, or an overview plus
+named child designs) and the open-items index with inline
+markers, the altitude among them. It is a file at the worktree
+root, about a page; announce its path and stop, with no question
+dialog for the altitude. Item-level drafting starts only once
+the altitude is answered; an unanswered altitude is asked again,
+never assumed. An overview stays at decision level, its task
+list mostly child designs. A survey and an audit are unchanged.
+
+**Break-down.** The marker check reports lines, open items and
+rounds against three runtime knobs (`DS_SPEC_MAX_*`). On
+`BREAK-DOWN DUE`, the next announcement leads with a break-down
+proposal, a `NEEDS-CONFIRM` item at the top of the spec: which
+sections become child designs, and the one-paragraph decision
+each leaves behind. The operator decides. On a yes, cut each to
+its decision paragraph, make its full text a child design's
+brief in the task list, snapshot, and restart the count
+(`spec_markers.py reset-rounds <spec>`). On a no, record one
+line in the spec (declined, the date, the counts) and propose
+again only when a different knob trips. The limits bind every
+level of the tree.
+
+**Reading down.** A child design's bootstrap reads its direct
+parent's `# Design spec` section (`linear_issue.py read --out`,
+then heading, then slice, never the whole body), and no higher
+ancestor unless a question turns on it.
+
+**Writing up.** A child's spec ends with a `Changes to the parent` section
+listing each change to the parent's spec, or saying there is none; a change to a
+higher ancestor is listed the same way, naming it. Once the operator agrees the
+child's spec, write those changes into that `# Design spec` section as anchored
+edits (`linear_patch.py patch`), and add one dated line to an `Amendments` list
+at its foot: which child, what changed, and the sibling designs or filed tasks
+it touches, by number, bodies unread. Name the same numbers in the handoff. This
+is the one exception to writing nothing on another issue: an ancestor's spec
+section only, never its state, title or edges. While the parent is In Progress
+its spec file is the live copy, so message the parent's session instead. A patch
+failing on a changed anchor usually means another child got there first: re-read
+the section and write again.
+
+**Freeze.** Frozen is computed, never written, and Done is not
+frozen: `spec_tree.py status ENG-<n>` prints frozen or open.
 
 ### The governing issue, and its three states
 
@@ -496,32 +510,22 @@ the edges it names, never a Todo move; the **review ticks**, with
 no comment left, license the one batch to Todo; the **close yes**
 (see "The close ask" below) is what moves the issue to Done.
 
-**Never self-mark Done.** That is the measured mistake which
-produced the invalid state described under "This session is
-read-only toward the repo": an issue marked Done while its
-read-back loop was still open, with nothing recognizing the
-work as live. Done is the operator's word, not yours.
+**Never self-mark Done** — an issue once marked Done while its
+read-back loop was open left live work unrecognized. Done is the
+operator's word.
 
-If a spec file is named after an issue and no number governs
-the thread yet, **ask which issue governs** rather than picking
-one. Not because this session cannot file — it files its own
-tasks — but because *which* issue a design thread hangs off is
-the operator's call, and a self-created umbrella is the kind of
-board structure the monopoly above reserves. That is a
-legitimate pre-draft `AskUserQuestion`, and it is avoidable
-anyway: a design written into the governing issue's spec section
-needs no filename at all.
+If no number governs the thread yet, **ask which issue governs**
+rather than picking one: which issue a design hangs off is the
+operator's call, and a self-created umbrella is board structure
+the monopoly reserves. That is a legitimate pre-draft
+`AskUserQuestion`.
 
 ### Lifecycle: nothing to close, nothing to clean
 
-There is **no PR to close and no branch to delete**, so the
-cleanup is trivial by construction. When `plan` dispatches the
-work, it folds the ratified spec into the implementing issue's
-body and deletes the file — **if there was a file at all**;
-where the design landed as Linear tasks, which is the common
-case, there is nothing to fold and that step is a no-op. Either
-way the worktree can go whenever, since its contents are
-expendable — but it goes **through the close tool**, on the
+There is **no PR to close and no branch to delete**. When `plan`
+dispatches the work, it folds any ratified spec file into the
+implementing issue's body and deletes the file. The worktree is
+expendable, but it goes **through the close tool**, on the
 close ask's Done ("Close-out" → "The close ask"), so Done lands
 before the removal (the branch is not `eng-###`, so name the
 issue):
@@ -547,9 +551,8 @@ filed tasks hold everything.
 ## Required artifacts
 
 These belong in the **deliverable** — the Linear tasks, the
-spec file, or the findings record — not narrated in the
-conversation and left there. They are what make the session's
-output actionable rather than a transcript. **A design** carries
+spec file, or the findings record — never only in the
+conversation. **A design** carries
 all three below. **A survey** requires its **sources** and its
 **not-found list**, and carries the three below only where it
 recommends something. **An audit** carries what `audit-scope`
@@ -561,9 +564,8 @@ requires.
   goes wrong, not only how it goes right. A design conclusion
   without one is an opinion.
 - **The rejected alternatives, with the reason each was
-  rejected.** This is the half that decays fastest and is
-  worth the most later: the next session to raise the same
-  idea should find it already argued.
+  rejected**, so the next session to raise one finds it
+  already argued.
 
 ## Scope posture
 
@@ -572,25 +574,18 @@ State one, and commit to it, at the top of the conversation:
 what the operator asked for and the board's current direction
 — and say which you took.
 
-Naming the posture is the substantive part. An unstated
-posture defaults to hold by inertia, which is how a design
-conversation quietly becomes a status review.
-
-(Per-issue scope challenge at *staging* time is a different
-thing and belongs to `plan`, where the board is. This is the
-posture for the conversation itself.)
+An unstated posture defaults to hold by inertia, which is how a
+design conversation becomes a status review. (Per-issue scope
+challenge at staging time is `plan`'s.)
 
 ## Close-out: hand off through two channels
 
 Both, not either — they fail differently.
 
 1. **Append to the Planning document**, under the one marked
-   heading `Notes for the next planning session`. Never as a
-   free-floating section: the document grows without bound
-   between close-out rewrites, and post-close notes from
-   sessions other than the scheduler are a named cause of that. Confining
-   them to one heading is what lets the `plan` bootstrap
-   consolidate in a single rewrite. Write it in one zero-echo call,
+   heading `Notes for the next planning session`, never a
+   free-floating section, so the `plan` bootstrap consolidates
+   in one rewrite. Write it in one zero-echo call,
    `planning_doc.py append-under --file <note.md>` (that heading is
    its default), which resolves the heading by text and refuses an
    inline code span, an emphasis span open across a line break or a
@@ -610,10 +605,8 @@ Both, not either — they fail differently.
 names the **governing issue**, the **Linear tasks** the session
 produced, the spec file's **path** if there is one, and the
 affected track or issue numbers — plus a few lines on what was
-decided. It does not restate the decisions, the rejected
-alternatives or the failure paths: those live in Linear, and
-duplicating them into the Planning document is how the document
-grows without bound between close-out rewrites.
+decided, never restating the decisions, alternatives or
+failure paths, which live in Linear.
 
 **Both channels open with the task list** and where it stands —
 filed and moved to Todo in the batch (with the date), still
@@ -651,10 +644,9 @@ operator), park is first and recommended, and the question names what is left.
 Following the final review answer, it is a second ask licensing a different
 thing.
 
-**And if any part of the outcome belongs in the repo, the note
-must say so as a task**, not as an instruction to a future
-reader. This session cannot commit, so a repo-bound conclusion
-nobody filed is one that will not happen.
+**If any part of the outcome belongs in the repo, the note says
+so as a filed task**: this session cannot commit, so a
+repo-bound conclusion nobody filed will not happen.
 
 **A fleet wind-down message mid-conversation** is a pause: write
 the next step as a resume brief, then stand down by park
@@ -663,18 +655,11 @@ number tomorrow.
 
 ## A note on the shared substrate
 
-`plan` and this skill share most of their machinery — the model
-tier, the document conventions, the write-mangle rules,
-context economy — and differ in the **briefing**: the duty
-list, and what each is allowed to write.
-
-The **launch directory** is not shared: `plan` is a base-repo
-daily-role verb, and this one runs in its own temporary worktree.
-Neither commits anything.
-
-Verbatim overlap is de-duplicated into `make render-skills`
-regions (the model guard above already is one). The launchers are
-likewise one parameterized helper in the committed shell init
+`plan` and this skill share most machinery — the model tier,
+the document conventions, the write-mangle rules, context
+economy — and differ in the **briefing** (the duty list and
+what each may write) and the **launch directory** (`plan` the
+base repo, this a temporary worktree). Verbatim overlap lives
+in `make render-skills` regions; the launchers are one helper
 (`_ds_session`), differing in session name, initial prompt and
-**worktree tag** — that third parameter is what the spec home
-added, and it is empty for the base-repo verbs.
+worktree tag.
