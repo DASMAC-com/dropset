@@ -2001,7 +2001,16 @@ needs *some* tool to execute the operator's decision:
 
 ```sh
 python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --blocker ENG-<a>,ENG-<b> \
+  --blocked ENG-<c>,ENG-<d>
 ```
+
+The second form is the **set form**: every named blocker blocks every
+named blocked issue (each flag repeatable or comma-listed), placed in
+chunks with existing edges skipped and one summary line printed. It
+serves one blocker over many blocked, or a set times a set, without a
+hand-authored pair file — the operator named both sets, so the product
+is their decision, not a derived one.
 
 Add `--remove` to delete the named edges instead — retiring an edge is
 the same human decision in reverse, and it is the other half of what a

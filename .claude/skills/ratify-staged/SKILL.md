@@ -41,6 +41,8 @@ python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py edges --pairs <file>
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a> \
   --blocked ENG-<b> [--remove]
+python3 .claude/tools/board_batch.py edges --blocker ENG-<a>,ENG-<b> \
+  --blocked ENG-<c>,ENG-<d>,ENG-<e> [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
@@ -56,8 +58,11 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
 ```
 
 `--pairs`: a JSON list of `{"blocker": "ENG-<a>", "blocked": …}`.
-`inherit` bare prints the preview line; `--parent-children` places
-the set, every strike flag repeatable. A `--body-dir` file is a
+The set form (`--blocker` / `--blocked` repeatable or comma-listed)
+places every blocker × blocked edge, skips existing ones and prints
+one summary line — no pair file for a mass placement. `inherit` bare
+prints the preview line; `--parent-children` places the set, every
+strike flag repeatable. A `--body-dir` file is a
 `title:` line, optional `state:` /
 `milestone:` / `priority:` / `verb:` / `substrate:` / `parent:`
 lines, a blank line, the body; a priority is 0–4 or a name
