@@ -167,3 +167,12 @@ resolves its own conflicts and the operator is never asked to rebase
   length), or when the signer is locked at the enqueue. Each unasked step is
   announced in one line, not asked. The post-merge Done ratification
   stays the operator's, always asked.
+- **A permission denial of the unasked enqueue gets one ask.** Auto
+  mode's permission classifier can refuse the enqueue call even in
+  band. The session then asks once through `AskUserQuestion`, so the
+  operator's yes is in the transcript, and retries the same call once;
+  a second denial is a decline. It never routes around the refusal
+  and never edits a permission settings file. Switching the session to
+  accept-edits mode, the operator's call, also clears it. An allow-rule for
+  the call is the operator's own setting, and whether the classifier
+  honors one is unverified, so none is documented as working.

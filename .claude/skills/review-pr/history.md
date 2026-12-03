@@ -1151,6 +1151,16 @@ to move and by how much.
   each followed by a full one-at-a-time gate re-run against a 500k+
   prefix. Cost is quadratic in turns, so the tail likely cost more
   than the implementation.
+- **Enqueue refused by the classifier.** In an in-band Todo task's
+  unasked handoff, auto mode's permission classifier denied the
+  `wait_for_checks.py --enqueue` call as undermining oversight, with
+  the PR green and mergeable and the issue already In Review. The
+  operator switched the session to accept-edits mode to get past it
+  and reported the same block in other sessions. An allow-rule was
+  not adopted: whether the classifier honors one is unverified, and a
+  permission rule is the operator's own setting. The fallback is one
+  ask, so the yes sits where the classifier can see it, then one
+  retry of the same call.
 
 ## Step 21: session metrics
 

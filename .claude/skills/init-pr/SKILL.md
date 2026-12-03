@@ -503,7 +503,8 @@ The reminders neither states:
    open. That ratification is the pre-approval, so say one line ("in
    band, entering `/review-pr`") and route straight in — **unless the
    implement phase ran long** (past ~100 turns or a ~200k prefix),
-   which asks below with the fresh session first.
+   which asks below with the fresh session first. Auto mode can deny
+   its unasked enqueue; review-pr then asks once and retries once.
 
    Otherwise ask via `AskUserQuestion` whether to run `/review-pr`
    now. **This question is `review-pr`'s entry gate** — a yes is the
