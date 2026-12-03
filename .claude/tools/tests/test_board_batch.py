@@ -817,8 +817,9 @@ class EdgesTests(unittest.TestCase):
             }
         }
         with mock.patch.object(bb, "_post", return_value=full) as posted:
-            with self.assertRaises(BoardBatchError):
+            with self.assertRaises(BoardBatchError) as ctx:
                 place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
+        self.assertIn("no pageInfo", str(ctx.exception))
         self.assertEqual(posted.call_count, 1)
 
 
