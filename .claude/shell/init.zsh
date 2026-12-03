@@ -2506,7 +2506,8 @@ _ds_plan_cycle() {
 # `schedule-05`.
 #
 # THE PRE-LAUNCH. On a FRESH day (`_ds_plan_fresh_day`) a bare `plan` starts
-# no session in the typed tab: it runs the AWS gate and the upkeep pass there,
+# no session in the typed tab: it runs the AWS gate, the upkeep pass and the
+# disk digest (`_ds_disk_report`; a warm `plan` prints the digest too) there,
 # in the foreground with the pass's progress lines, then opens the curator's
 # and the analyst's tabs; the analyst opens the scheduler's once the curator
 # has written the state of play (`_ds_plan_prelaunch`). The typed tab's prompt
@@ -2552,7 +2553,18 @@ plan() {
     _ds_plan_prelaunch "$day" "$1"
     return
   fi
+  _ds_disk_report
   _ds_daily_role plan schedule "$1"
+}
+
+# Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
+# snapshots, and the five biggest claimable buckets with the command that
+# clears each, printed and never run. Every probe has its own timeout, so it
+# costs the launch about ten seconds at worst, and a failure never stops it.
+_ds_disk_report() {
+  python3 "$_DS_REPO/.claude/tools/disk_report.py" --repo "$_DS_REPO" ||
+    print -u2 'plan: the disk digest failed; launching anyway.'
+  return 0
 }
 
 # Internal: is $1 (YYYYMMDD) a FRESH day for `plan`? Never once a scheduler
@@ -2625,6 +2637,8 @@ _ds_plan_prelaunch() {
   _ds_op_gate --always plan "$word" || return 1
   _ds_aws_login 'plan' || return 1
   _ds_upkeep
+  # After the pass, so a worktree it just pruned is never reported suspect.
+  _ds_disk_report
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "plan${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   # Both streams: a driver that fails part-way lists the tabs it DID open on
