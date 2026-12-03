@@ -53,6 +53,9 @@ fi
 # `:A` resolves it absolutely through symlinks; three `:h` climb
 # .claude/shell/init.zsh back to the repo root.
 _DS_REPO="${${(%):-%x}:A:h:h:h}"
+# The bounded-read wrapper (`_ds_op_read`) beside THIS file, fixed at source
+# time, so the reads never depend on `_DS_REPO` naming a checkout that has it.
+_DS_RUN_BOUNDED="$_DS_REPO/.claude/tools/run_bounded.py"
 
 # Sourcing a WORKTREE's copy would make every helper below treat that worktree
 # as the base repo — `cdds` lands in it, `task resume` looks for worktrees nested
@@ -499,7 +502,7 @@ _ds_secrets() {
 # from `op`'s stdout to this shell's variable; the wrapper never sees it.
 _ds_op_read() {
   local value rc bound="${DS_OP_READ_TIMEOUT:-60}"
-  value="$(command python3 "$_DS_REPO/.claude/tools/run_bounded.py" \
+  value="$(command python3 "$_DS_RUN_BOUNDED" \
     --timeout "$bound" -- op read --account "$DS_OP_ACCOUNT" "${(P)2}")"
   rc=$?
   _DS_OP_READ=1
