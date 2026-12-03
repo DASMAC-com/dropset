@@ -638,7 +638,7 @@ self-test —
           {
             "type": "command",
             "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree_edit_guard.py\" || { echo 'guard script missing: failing open' >&2 ; exit 0 ; } ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree_edit_guard.py\"",
-            "statusMessage": "Checking edit target",
+            "statusMessage": "Checking file target",
             "timeout": 10
           }
         ]

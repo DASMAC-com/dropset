@@ -241,7 +241,7 @@ The morning's one destructive question, asked once, here (ruling
 Gather, each with one call:
 
 - **The transcript purge**, run from these commands, never by
-  invoking `purge-conversations`: that skill's ~14k bytes would stay
+  invoking `purge-conversations`: that skill's ~15k bytes would stay
   resident for the rest of the session, and it is reserved for a
   standalone run. `git worktree list --porcelain` (the
   `refs/heads/main` worktree is the `--dropset-repo`); per other
@@ -251,7 +251,8 @@ Gather, each with one call:
   a reason to drop `--protected-branch`); then the dry run,
   `prune_conversations.py --dropset-repo <path>`, one
   `--protected-branch` per open-PR branch and one `--completed-slug`
-  per branch whose PR is merged or closed. Read the kept breakout by
+  per worktree step 1 pruned (its worktree gone, its issue Done or
+  Canceled; a live worktree is never one). Read the kept breakout by
   reason, and check every named `- eng-#### (MB)` tag against the
   work you know is live: an unfinished one is a no.
 

@@ -10,7 +10,7 @@ the mistake is only caught after a wasted rebuild (the recurring
 worktree edit-path pitfall). This guard catches it at the tool call.
 
 It fires only when the active checkout *is* a worktree (its root contains
-`/.claude/worktrees/`), and only for the file-mutating tools (`Edit`,
+`/.claude/worktrees/`), and blocks only the file-mutating tools (`Edit`,
 `Write`, `MultiEdit`, `NotebookEdit`). On a match it exits 2 with a reason on
 stderr — which Claude Code feeds back to the model — naming the
 worktree-local path to use instead.
@@ -378,7 +378,13 @@ def _self_test():
 
     # The Read advisory tier: never a block, and a note only when the worktree
     # holds the same file. `exists` is injected so no real tree is needed.
-    present = {wt + "/a.rs", wt + "/.claude/settings.local.json"}
+    # The sibling's would-be suggestion is present too, so that case is
+    # silenced by the sibling check alone, not by a missing copy.
+    present = {
+        wt + "/a.rs",
+        wt + "/.claude/settings.local.json",
+        wt + "/.claude/worktrees/eng-1/a.rs",
+    }
 
     def in_worktree(path):
         return path in present
@@ -413,6 +419,24 @@ def _self_test():
     if wt + "/a.rs" not in advice or "\n" in advice:
         failures.append("  Read advice lacks the worktree path or is not one line")
 
+    # Output routing: a block to stderr, advice to stdout as the PreToolUse
+    # `additionalContext` JSON, and a plain allow writes nothing.
+    stream, text = _route(*evaluate(payload("Edit", base + "/a.rs"), wt, {}))
+    if stream != "stderr" or "Blocked" not in text:
+        failures.append("  a block is not routed to stderr")
+    stream, text = _route(0, advice)
+    try:
+        routed = json.loads(text)["hookSpecificOutput"]
+    except (ValueError, KeyError, TypeError):
+        routed = {}
+    if stream != "stdout" or routed != {
+        "hookEventName": "PreToolUse",
+        "additionalContext": advice,
+    }:
+        failures.append("  Read advice is not routed as additionalContext JSON")
+    if _route(0, "") != (None, ""):
+        failures.append("  a plain allow writes output")
+
     if failures:
         sys.stderr.write("self-test FAILED:\n" + "\n".join(failures) + "\n")
         return 1
@@ -431,19 +455,33 @@ def main(argv):
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     code, message = evaluate(payload, project_dir, os.environ)
+    stream, text = _route(code, message)
+    if stream == "stderr":
+        sys.stderr.write(text)
+    elif stream == "stdout":
+        sys.stdout.write(text)
+    return code
+
+
+def _route(code, message):
+    """Return (stream, text) for an `evaluate` result: where the hook writes.
+
+    A block (2) goes to stderr, which Claude Code feeds back on exit 2. An
+    advisory message (0 plus text) goes to stdout as the PreToolUse
+    `additionalContext` JSON, since exit-0 stderr never reaches the model.
+    Anything else writes nothing: `(None, "")`.
+    """
     if code == 2:
-        sys.stderr.write(message + "\n")
-    elif message:
-        # Advisory tier: exit 0 lets the tool run, and `additionalContext` is
-        # the channel that reaches the model (exit-0 stderr does not).
+        return "stderr", message + "\n"
+    if message:
         output = {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "additionalContext": message,
             }
         }
-        sys.stdout.write(json.dumps(output) + "\n")
-    return code
+        return "stdout", json.dumps(output) + "\n"
+    return None, ""
 
 
 if __name__ == "__main__":
