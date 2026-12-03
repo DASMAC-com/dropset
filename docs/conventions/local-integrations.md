@@ -1605,8 +1605,9 @@ is deliberately apart from an **empty** read's `_ds_secrets: <NAME> unresolved`
 warning, which still goes on to the gate's refusal. The gate's one re-read of a
 rejected value is bounded the same way. The upkeep pass, best-effort throughout,
 words it `skipping the upkeep pass` instead and the pre-launch goes on (its
-tabs' own reads are bounded in turn). The `plan` sign-in gate's own probe read
-("The 1Password sign-in gate") is not wrapped.
+tabs' own reads are bounded in turn). The sign-in gate's own probe read ("The
+1Password sign-in gate") runs under the same wrapper and bound, and refuses in
+the same words, so no `op read` in the shell init is unbounded.
 
 **The operator's hand check, owed once:** no agent may run `op`, so the
 suites prove the bound against a stub `op` that never returns, and one
@@ -2679,10 +2680,14 @@ The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
 of a configured `DS_OP_*` reference with the value discarded, so it
 prints no secret. `op account list` would not do, since it lists
 configured accounts whether or not they are signed in. On a failed
-read the verb prints one line naming the recoveries — unlock the
-1Password app, check Settings → Developer → "Integrate with 1Password
-CLI", run `op signin`, or, where it helps, launch `<verb> anthropic` —
-and stops.
+read (other than a timed-out one, below) the verb prints one line
+naming the recoveries — unlock the 1Password app, check Settings →
+Developer → "Integrate with 1Password CLI", run `op signin`, or, where
+it helps, launch `<verb> anthropic` — and stops. The probe is bounded
+by `DS_OP_READ_TIMEOUT` like every
+other launch-time read ("Every launch-time read is bounded", above): one
+whose approval prompt goes unanswered signs the CLI out and refuses
+with the timed-out wording.
 
 - **It probes only when a read is pending**: coordinates set and a
   value they resolve still empty in the shell, so a tab already holding

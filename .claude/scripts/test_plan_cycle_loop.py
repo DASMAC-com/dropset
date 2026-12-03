@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -71,6 +72,31 @@ _ds_session() {
 }
 $VERB
 """
+
+
+#: A stub `op` EXECUTABLE — the sign-in gate's probe runs through
+#: `run_bounded.py`, which execs `op` from PATH, so a shell function would never
+#: be reached. Each call appends `op <subcommand>` to `$STATE/calls`; a read
+#: exits `$OP_RC` (default 0), or never returns on its own under `$OP_HANG`.
+_OP_BIN = """#!/bin/sh
+printf 'op %s\\n' "$1" >> "$STATE/calls"
+if [ "$1" = read ] && [ -n "$OP_HANG" ]; then exec sleep 30; fi
+[ "$1" = read ] && exit "${OP_RC:-0}"
+exit 0
+"""
+
+
+def op_env(root: Path) -> dict[str, str]:
+    """Install the `op` stub under `root` and return the env that reaches it."""
+    bin_dir = root / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "op"
+    stub.write_text(_OP_BIN)
+    stub.chmod(0o755)
+    return {
+        "PATH": f"{bin_dir}:{os.path.dirname(sys.executable)}:{os.environ['PATH']}",
+        "DS_OP_READ_TIMEOUT": "0.5",
+    }
 
 
 #: The fleet and cargo knobs a launch requires (`_ds_fleet_knobs`).
@@ -312,7 +338,8 @@ _ds_aws_login() { rec aws; return ${AWS_RC:-0} }
 _ds_upkeep() { rec upkeep }
 _ds_daily_role() { rec "role $*" }
 analyze() { rec "analyze $* [${DS_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
-op() { rec "op $1"; return ${OP_RC:-0} }
+# `op` is the `_OP_BIN` executable on PATH; the gate's bounded probe reaches
+# the real `python3` through `command`, past this stub.
 python3() {
   if [[ "$*" == *session_dispatch.py* ]]; then
     rec "dispatch ${@[2,-1]}"
@@ -346,6 +373,7 @@ class PreLaunch(unittest.TestCase):
             "STATE": str(self.state),
             "WORD": word,
             "DISPATCH_OUT": "curate (free) -> /dev/a\nanalyze (free) -> /dev/b",
+            **op_env(self.root),
             **extra,
         }
         proc = subprocess.run(
@@ -596,7 +624,7 @@ class AnalyzeHelper(unittest.TestCase):
         self.assertEqual(self._scheduler(), "plan")
 
 
-#: The real daily-role verbs up to their client, `op` stubbed: the sign-in
+#: The real daily-role verbs up to their client, `op` stubbed (`_OP_BIN`): the sign-in
 #: gate must refuse before anything of the launch exists, and a client that
 #: exits having recorded no successful reply (`$TRANSCRIPT` written into the
 #: session's transcript) must leave it set aside.
@@ -613,7 +641,6 @@ _ds_live_guard() { : }
 _ds_aws_login() { : }
 # A warm day, so `plan` reaches its daily role; the pre-launch has its own class.
 _ds_plan_fresh_day() { return 1 }
-op() { rec "op $1"; return ${OP_RC:-0} }
 _ds_session() {
   rec "session $2"
   local -a marks=("$STATE"/*-starting-*(N:t))
@@ -648,6 +675,7 @@ class SignInGate(unittest.TestCase):
             "VERB": verb,
             "WORD": word,
             **_KNOBS,
+            **op_env(self.state.parent),
             **extra,
         }
         proc = subprocess.run(
@@ -670,6 +698,31 @@ class SignInGate(unittest.TestCase):
                 self.assertEqual(proc.returncode, 1)
                 self.assertEqual(calls, ["op read"])
                 self.assertIn("run `op signin`", proc.stderr)
+                self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
+
+    def test_a_probe_that_never_answers_refuses_within_the_bound(self):
+        # The refusal names the secret whose reference the probe read.
+        for ref, name in (
+            ("DS_OP_LINEAR_REF", "LINEAR_API_KEY"),
+            ("DS_OP_GITHUB_REF", "GITHUB_MCP_PAT"),
+            ("DS_OP_BEDROCK_REF", "AWS_BEARER_TOKEN_BEDROCK"),
+        ):
+            with self.subTest(ref=ref):
+                (self.state / "calls").unlink(missing_ok=True)
+                start = time.monotonic()
+                proc, calls = self._run(
+                    "curate", OP_HANG="1", DS_OP_ACCOUNT="acct", **{ref: "op://v/i/c"}
+                )
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertEqual(proc.returncode, 1)
+                # Killed at the bound, the CLI signed out, nothing launched.
+                self.assertEqual(calls, ["op read", "op signout"])
+                self.assertIn(
+                    f"the 1Password read of {name} timed out after 0.5s", proc.stderr
+                )
+                self.assertIn("approval prompt was not answered", proc.stderr)
+                self.assertIn("NOT launching", proc.stderr)
+                self.assertNotIn("run `op signin`", proc.stderr)
                 self.assertEqual(list(self.home.glob("projects/*/*.jsonl")), [])
 
     def test_anthropic_is_offered_only_when_the_bedrock_token_is_the_read_left(self):
