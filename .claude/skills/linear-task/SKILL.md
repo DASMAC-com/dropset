@@ -177,7 +177,8 @@ what to file.
    - **Priority** — the filer's **proposal**, written in
      the creating call: default to 3 (Medium), 2 (High)
      only if the user calls it urgent; an `[Operator]`
-     item stays fixed at 1 (Urgent). After filing,
+     item stays fixed at 1 (Urgent), and a `Claude:`
+     title is proposed at 1 (Urgent). After filing,
      message the live scheduler and curator the id and
      priority with its reason in a word; either confirms
      by silence or rewrites under the agreement rule
@@ -243,7 +244,7 @@ what to file.
      state: "Backlog",  // no milestone (step 1)
      title: "<title>",
      description: "<markdown body>",
-     priority: 3,  // 2 if the user calls it urgent
+     priority: 3,  // 1 for a Claude: title; 2 if the user calls it urgent
      links: [{ url: "<pr-url>", title: "<pr-title>" }],  // omit if no PR
      blockedBy: ["<ENG-###>"],  // ONLY if the user stated it or approved it
      blocks: ["<ENG-###>"]      // ONLY if the user stated it or approved it

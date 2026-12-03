@@ -276,7 +276,13 @@ Then state, in a few lines:
   resulting window.
 
 **Rank the pool.** Priority in Backlog is review order, so the
-Urgent set leads, and meta work follows product work.
+Urgent set leads, and `Claude:` meta work rides in it, ahead of
+product work: it lands first, rather than piling up into merge
+conflicts that slow wave merges (operator, 2026-12-01). The flag is
+the priority field — a `Claude:` issue carries **Urgent**, which
+puts it at the head of the ranking and ahead in dispatch order:
+filers propose Urgent for one, and you write Urgent on one that
+reaches Todo below it. No edge follows from it.
 
 ## The pool
 

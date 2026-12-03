@@ -433,8 +433,9 @@ Optional (ask on a scoped run if not provided):
        --parent <ENG-###>
      ```
 
-     `--priority 2` for a high-severity security finding; each
-     is a proposal, messaged per `ratify-staged` step 2.
+     `--priority 2` for a high-severity security finding and
+     `--priority 1` for any `Claude:`-titled one; each is a proposal,
+     messaged per `ratify-staged` step 2.
      `--parent`: the audit issue; `--rotation` omits it.
      Team, project and assignee default from `LINEAR_*`.
 

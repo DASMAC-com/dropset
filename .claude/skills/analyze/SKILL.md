@@ -229,8 +229,8 @@ python3 .claude/tools/memory_scan_gate.py judge-record <memory-dir>
 ```
 
 The verdicts join step 4's ask. **Memorialize** items are filed
-first as **one** `Claude:` docs task per run (Backlog, no milestone;
-one part per memory with its target and the claim to land), so a
+first as **one** `Claude:` docs task per run (Backlog, no milestone,
+Urgent; one part per memory with its target and the claim to land), so a
 memorialized memory is deleted only once its fact is queued for a
 committed doc.
 
