@@ -10,11 +10,18 @@ the mistake is only caught after a wasted rebuild (the recurring
 worktree edit-path pitfall). This guard catches it at the tool call.
 
 It fires only when the active checkout *is* a worktree (its root contains
-`/.claude/worktrees/`), and only for the file-mutating tools (`Edit`,
-`Write`, `MultiEdit`, `NotebookEdit`). A `Read` of a base path is merely
-wasteful, not corrupting, so it is left alone. On a match it exits 2 with a
-reason on stderr — which Claude Code feeds back to the model — naming the
+`/.claude/worktrees/`), and blocks only the file-mutating tools (`Edit`,
+`Write`, `MultiEdit`, `NotebookEdit`). On a match it exits 2 with a reason on
+stderr — which Claude Code feeds back to the model — naming the
 worktree-local path to use instead.
+
+A `Read` of a base path is wasteful, not corrupting, so it gets an
+**advisory** tier, never a block: when the worktree holds the same file, the
+guard exits 0 and prints a one-line "read the worktree copy" note as the
+hook's `additionalContext`. A deliberate read of the base copy is sometimes
+the point. The slip it catches costs both copies: a session that reads the
+base path and then edits pays for the worktree copy again once the Edit is
+refused, and the first read can silently diverge from the file it edits.
 
 Two carve-outs let the legitimate base writes through:
 
@@ -45,8 +52,12 @@ import os
 import sys
 
 # The tools that write a file — the only ones whose base-path target corrupts
-# the worktree build. Read is deliberately excluded (wasteful, not corrupting).
+# the worktree build, and so the only ones blocked.
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+
+# The tools whose base-path target is wasteful, not corrupting: advised, never
+# blocked.
+ADVISORY_TOOLS = ("Read",)
 
 # Marker in the checkout root that identifies a worktree checkout.
 WORKTREE_MARKER = os.sep + os.path.join(".claude", "worktrees") + os.sep
@@ -96,6 +107,14 @@ SIBLING_DENY_MESSAGE = (
     "`yes` or `on` enable it)."
 )
 
+# One line, so the advice costs less than the read it redirects.
+READ_ADVICE_MESSAGE = (
+    "Note: this Read targets the base-checkout path {target} from a worktree "
+    "session; the worktree copy is {suggested}. Read that one unless the base "
+    "copy is the point: an Edit is refused at the base path, and the base copy "
+    "can differ from the file you edit."
+)
+
 
 def _base_repo_of(worktree_root):
     """Return the base-repo root for a worktree checkout, or None.
@@ -130,15 +149,20 @@ def _is_allowed_base_settings(target, base):
     return target in allowed
 
 
-def evaluate(payload, project_dir, env):
+def evaluate(payload, project_dir, env, exists=os.path.exists):
     """Return (exit_code, message). 2 blocks; 0 allows.
 
-    `project_dir` is the active checkout root (from `$CLAUDE_PROJECT_DIR`,
-    falling back to cwd); `env` is the process environment mapping.
+    A 0 with a non-empty message is the advisory tier: the message is context
+    for the model, not a reason to refuse. `project_dir` is the active
+    checkout root (from `$CLAUDE_PROJECT_DIR`, falling back to cwd); `env` is
+    the process environment mapping; `exists` tests whether the worktree copy
+    of an advised Read's target is there (injected for the self-test).
     """
     if not isinstance(payload, dict):
         return 0, ""
-    if payload.get("tool_name") not in EDIT_TOOLS:
+    tool = payload.get("tool_name")
+    advisory = tool in ADVISORY_TOOLS
+    if tool not in EDIT_TOOLS and not advisory:
         return 0, ""
     if _escape_enabled(env):
         return 0, ""
@@ -192,6 +216,16 @@ def evaluate(payload, project_dir, env):
     if target == base or target.startswith(base + os.sep):
         if _is_allowed_base_settings(target, base):
             return 0, ""
+        if advisory:
+            # Advise only where there is a worktree copy to point at: a sibling
+            # worktree has none, and a base-only file (ignored, untracked) is
+            # read at the base path because that is the only copy.
+            if target.startswith(base + WORKTREE_MARKER):
+                return 0, ""
+            suggested = os.path.join(worktree_root, os.path.relpath(target, base))
+            if not exists(suggested):
+                return 0, ""
+            return 0, READ_ADVICE_MESSAGE.format(target=target, suggested=suggested)
         # A target under base's worktrees dir (but not this worktree, excluded
         # above) is a *sibling* worktree — there is no worktree-local copy of
         # it to point at, so use the suggestion-free message.
@@ -251,7 +285,7 @@ def _self_test():
         (payload("Edit", base + "/a.rs"), wt, {ESCAPE_ENV: ""}, True),
         # Not a worktree checkout (base session) → guard is a no-op.
         (payload("Edit", base + "/a.rs"), base, {}, False),
-        # A Read of a base path is never blocked.
+        # A Read of a base path is never blocked (the advisory tier is below).
         (payload("Read", base + "/a.rs"), wt, {}, False),
         # An unrelated absolute path → allowed.
         (payload("Edit", "/tmp/scratch.txt"), wt, {}, False),
@@ -342,10 +376,71 @@ def _self_test():
     ):
         failures.append("  sibling deny message is wrong or has a bogus suggestion")
 
+    # The Read advisory tier: never a block, and a note only when the worktree
+    # holds the same file. `exists` is injected so no real tree is needed.
+    # The sibling's would-be suggestion is present too, so that case is
+    # silenced by the sibling check alone, not by a missing copy.
+    present = {
+        wt + "/a.rs",
+        wt + "/.claude/settings.local.json",
+        wt + "/.claude/worktrees/eng-1/a.rs",
+    }
+
+    def in_worktree(path):
+        return path in present
+
+    # (path, project_dir, env, should_advise)
+    advisory_cases = [
+        # A base path whose worktree copy exists → advised.
+        (base + "/a.rs", wt, {}, True),
+        # The `../../../` spelling of the same base file → advised.
+        ("../../../a.rs", wt, {}, True),
+        # No worktree copy (an ignored, base-only file) → silent.
+        (base + "/only-in-base.txt", wt, {}, False),
+        # The shared base settings file is read there on purpose → silent.
+        (base + "/.claude/settings.local.json", wt, {}, False),
+        # A sibling worktree has no worktree-local copy → silent.
+        (base + "/.claude/worktrees/eng-1/a.rs", wt, {}, False),
+        # Reading inside this worktree is exactly right → silent.
+        (wt + "/a.rs", wt, {}, False),
+        # A base session has nothing to redirect to → silent.
+        (base + "/a.rs", base, {}, False),
+        # The escape silences the note as it lifts the block.
+        (base + "/a.rs", wt, {ESCAPE_ENV: "1"}, False),
+    ]
+    for spelled, pd, env, should_advise in advisory_cases:
+        code, message = evaluate(payload("Read", spelled), pd, env, in_worktree)
+        if code != 0 or bool(message) != should_advise:
+            failures.append(
+                "  Read %-45s expected advise=%s got code=%s advise=%s"
+                % (spelled, should_advise, code, bool(message))
+            )
+    _, advice = evaluate(payload("Read", base + "/a.rs"), wt, {}, in_worktree)
+    if wt + "/a.rs" not in advice or "\n" in advice:
+        failures.append("  Read advice lacks the worktree path or is not one line")
+
+    # Output routing: a block to stderr, advice to stdout as the PreToolUse
+    # `additionalContext` JSON, and a plain allow writes nothing.
+    stream, text = _route(*evaluate(payload("Edit", base + "/a.rs"), wt, {}))
+    if stream != "stderr" or "Blocked" not in text:
+        failures.append("  a block is not routed to stderr")
+    stream, text = _route(0, advice)
+    try:
+        routed = json.loads(text)["hookSpecificOutput"]
+    except (ValueError, KeyError, TypeError):
+        routed = {}
+    if stream != "stdout" or routed != {
+        "hookEventName": "PreToolUse",
+        "additionalContext": advice,
+    }:
+        failures.append("  Read advice is not routed as additionalContext JSON")
+    if _route(0, "") != (None, ""):
+        failures.append("  a plain allow writes output")
+
     if failures:
         sys.stderr.write("self-test FAILED:\n" + "\n".join(failures) + "\n")
         return 1
-    total = len(cases) + len(tilde_cases) + len(relative_cases)
+    total = len(cases) + len(tilde_cases) + len(relative_cases) + len(advisory_cases)
     sys.stdout.write("self-test OK (%d cases)\n" % total)
     return 0
 
@@ -360,9 +455,33 @@ def main(argv):
         return 0
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     code, message = evaluate(payload, project_dir, os.environ)
-    if message:
-        sys.stderr.write(message + "\n")
+    stream, text = _route(code, message)
+    if stream == "stderr":
+        sys.stderr.write(text)
+    elif stream == "stdout":
+        sys.stdout.write(text)
     return code
+
+
+def _route(code, message):
+    """Return (stream, text) for an `evaluate` result: where the hook writes.
+
+    A block (2) goes to stderr, which Claude Code feeds back on exit 2. An
+    advisory message (0 plus text) goes to stdout as the PreToolUse
+    `additionalContext` JSON, since exit-0 stderr never reaches the model.
+    Anything else writes nothing: `(None, "")`.
+    """
+    if code == 2:
+        return "stderr", message + "\n"
+    if message:
+        output = {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "additionalContext": message,
+            }
+        }
+        return "stdout", json.dumps(output) + "\n"
+    return None, ""
 
 
 if __name__ == "__main__":

@@ -133,6 +133,13 @@ python3 .claude/tools/linear_issue.py spec --id <governing ENG-###> \
 Post no comment and append no copy: the section is the record
 (`architect` → "One durable copy, replaced in place").
 
+**A body carries every definition its task implements, inline.**
+Sibling tasks built against one shared grammar (a token set, an
+elision rule, an order against `Claude:`) each restate it in their
+own body, in a few lines; "see sibling task A" is not enough. One
+worker read a governing issue whole, about 9.9k tokens replayed for
+~45 turns, to learn five verbs and two substrates.
+
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority**, all **in the creating call**,
 with its title token (`docs/conventions/linear-automation.md` → "The
