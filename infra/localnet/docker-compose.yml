@@ -264,7 +264,7 @@ services:
     # in explorer.Dockerfile) in one commit to cut a new version; the workflow
     # publishes it and localnet pulls it instead of building from source. A
     # bump alone, EXPLORER_REF kept, rebuilds on the current node base image
-    # (v2: Node 22.23.4+, which drops the distrusted emSign roots).
+    # (v2: Node 22.23.4+, which distrusts the compromised emSign certs).
     image: 'dasmac/dropset-localnet-explorer:v2'
     # Bind to loopback only — a local dev viewer, not a LAN service. Host port
     # 3100 dodges the frontend's localhost:3000; the container serves 3000.
