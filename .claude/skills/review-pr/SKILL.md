@@ -369,9 +369,7 @@ The one `AskUserQuestion` exists only to opt **down**; reached through
      quietly:
 
      ```sh
-     python3 -c "import sys; sys.path[:0] = ['.claude/tools']; \
-     import verify_head as v; \
-     print(*v.doctest_retry_cmd(v.Path(sys.argv[1])))" <log>
+     python3 .claude/tools/verify_head.py --print-doctest-retry <log>
      ```
 
    - An absent toolchain is **unverified**, said, never green. Only
