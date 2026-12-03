@@ -1661,11 +1661,12 @@ class EdgeSetTests(unittest.TestCase):
 
     def test_remove_deletes_every_copy_of_a_pair_linear_holds_twice(self):
         fake = FakeSetLinear(edges=[("uuid-1", "uuid-3"), ("uuid-1", "uuid-3")])
-        out = self._run(
-            fake, "--blocker", "ENG-1", "--blocked", "ENG-3,ENG-4", "--remove"
-        )
+        argv = ("--blocker", "ENG-1", "--blocked", "ENG-3,ENG-4", "--remove")
+        rehearsal = self._run(fake, *argv, "--dry-run")
+        self.assertIn("would remove 1, skipped 1 absent", rehearsal[0])
+        out = self._run(fake, *argv)
         self.assertEqual(fake.edges, [])
-        self.assertIn("removed 2, skipped 1 absent", out[0])
+        self.assertIn("removed 1 (2 relations), skipped 1 absent", out[0])
 
     def test_blockers_are_read_in_chunks_and_a_short_read_is_refused(self):
         fake = FakeSetLinear()

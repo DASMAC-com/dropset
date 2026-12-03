@@ -1794,16 +1794,19 @@ def place_edge_set(
             for x, y in todo
         ]
         op = "issueRelationCreate"
-    done = _write_in_chunks(
+    _write_in_chunks(
         api_key,
         op,
         values,
         labels,
         lambda n: f"edges stopped with at least {n} of {len(values)} {past}",
-        "if one pair fails every time, drop its issue from the set and place "
-        "that pair with the one-pair form",
+        "if one pair fails every time, drop its issue from the set"
+        + ("" if remove else " and place that pair with the one-pair form"),
     )
-    return f"{head}: {past} {done}, skipped {skipped} {noun}"
+    # Counted in pairs, as the dry run counts, so a rehearsal predicts the
+    # run; a removal that deleted a pair Linear held twice says so beside it.
+    extra = f" ({len(values)} relations)" if len(values) != len(todo) else ""
+    return f"{head}: {past} {len(todo)}{extra}, skipped {skipped} {noun}"
 
 
 def load_json_file(path: str) -> object:
