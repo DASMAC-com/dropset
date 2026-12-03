@@ -116,7 +116,8 @@ items carry greppable **`NEEDS-CONFIRM`** / **`NEEDS-FEEDBACK`**
 markers indexed at the top; **settled text carries no marker**.
 
 State is **In Progress** while running, **In Review** at handoff,
-**Done only on the operator's ratification** — never self-marked. With
+**Done only on the operator's ratification** — never self-marked; once
+gated, the session ends on one close ask (Done and close, or park). With
 durable state in Linear *before* the handoff, the worktree is
 **expendable**: a spec file must never be the only copy of live work.
 Mechanism and naming rule: `docs/conventions/local-integrations.md` →

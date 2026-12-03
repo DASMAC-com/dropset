@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: Run the analyst — the executor-tier session that runs the mechanical morning, opened by the fresh-day `plan` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics and its cost; the tab stays open.
+description: Run the analyst — the executor-tier session that runs the mechanical morning, opened by the fresh-day `plan` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics, its cost and a stand-down ask.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -277,16 +277,34 @@ Nothing to ask in any category: say so in one line and skip the ask.
 In order, unprompted:
 
 1. Session metrics (`session-metrics`).
+
 1. Its own cost, in one line.
+
 1. One line: the curator and the scheduler are up (or which one is
    not, and why — a scheduler still waiting on the curator's write
    says so), and the operator may paste anything from the
    pre-launch log here.
 
-The tab **stays open**. A message after the tail — a pasted log
-line, a late `state of play written`, `launch the scheduler now`,
-`curator up` — is answered like any other, under step 2's
-once-per-day rule.
+1. **The stand-down ask**, the ending: one `AskUserQuestion`, "The
+   analyst's morning is finished. Should I stand down now?", with
+   **"Stand down (Recommended)"** first and **"Keep it open"**
+   second. Print no `CLEAR TO CLOSE` line beside it. Put it only once
+   both of step 2's events are done; while the scheduler's tab still
+   waits on the curator's `state of play written`, say so and hold
+   the ask until that message (or `launch the scheduler now`)
+   arrives and the scheduler is opened; a `schedule-<day>` already
+   listed counts as opened, a held dispatch does not.
+   On a yes the last tool call signals the tab (no call ends the
+   client from the base checkout, which `close_session.py` refuses):
+
+   ```sh
+   python3 .claude/tools/iterm_api.py --signal-parked
+   ```
+
+**"Keep it open"** leaves the tab open, with no second ask. A
+message after the tail — a pasted log line, a late
+`state of play written`, `launch the scheduler now`, `curator up` —
+is answered like any other, under step 2's once-per-day rule.
 
 ## Notes
 
