@@ -327,8 +327,18 @@ class ReplaceSections(unittest.TestCase):
             pd.replace_sections(DOC, pd._file_blocks(AUDIT_NEW), ["Board schema"])
 
 
+def _no_sleep(case):
+    """Stub the read-back backoff for one test case; returns the mock."""
+    patcher = mock.patch.object(pd.time, "sleep")
+    case.addCleanup(patcher.stop)
+    return patcher.start()
+
+
 class ReplaceRun(unittest.TestCase):
-    def _run(self, responses, *extra):
+    def setUp(self):
+        self.sleeps = _no_sleep(self)
+
+    def _run(self, responses, *extra, file_text=AUDIT_NEW):
         calls = []
 
         def post(api_key, query, variables, error):
@@ -337,7 +347,7 @@ class ReplaceRun(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "changed.md")
-            Path(path).write_text(AUDIT_NEW, encoding="utf-8")
+            Path(path).write_text(file_text, encoding="utf-8")
             err = io.StringIO()
             with mock.patch.object(pd.linear_api, "post", side_effect=post):
                 with mock.patch.dict(os.environ, ENV, clear=True):
@@ -374,11 +384,59 @@ class ReplaceRun(unittest.TestCase):
         self.assertNotIn("11-21", out + err)
 
     def test_a_differing_read_back_exits_one_naming_the_line(self):
-        code, _, err, _ = self._run(
-            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(DOC)]
-        )
+        other = DOC.replace("read this first", "someone else's text")
+        reads = [self.doc(other) for _ in range(4)]
+        code, _, err, calls = self._run([self.doc(DOC), self.doc(DOC), self.OK, *reads])
         self.assertEqual(code, 1)
-        self.assertIn("read-back differs from line", err)
+        self.assertIn("read-back differs from line 3", err)
+        # The read-back and one re-read per backoff step, then the report.
+        self.assertEqual(len(calls), 3 + 1 + len(pd.READ_BACK_RETRY_DELAYS))
+
+    def test_a_stale_read_back_settles_on_a_re_read(self):
+        # Measured (12-01): the read-back two seconds after the write returned
+        # the pre-write body, and a verify four seconds later matched.
+        composed, _ = pd.replace_sections(DOC, pd._file_blocks(AUDIT_NEW), [])
+        code, _, err, _ = self._run(
+            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(DOC), self.doc(composed)]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("read-back identical after 1 re-read(s)", err)
+        self.sleeps.assert_called_once_with(pd.READ_BACK_RETRY_DELAYS[0])
+
+    def test_a_read_back_stale_throughout_names_the_pre_write_body(self):
+        composed, _ = pd.replace_sections(DOC, pd._file_blocks(AUDIT_NEW), [])
+        reads = [self.doc(DOC) for _ in range(4)]
+        code, _, err, _ = self._run([self.doc(DOC), self.doc(DOC), self.OK, *reads])
+        self.assertEqual(code, 1)
+        self.assertIn("still return the pre-write body", err)
+        self.assertIn(f"patch --verify {pd.content_hash(composed)}", err)
+
+    def test_the_close_out_stamp_is_written_by_the_tool(self):
+        stored = "Header line.\n\nBootstrap stamp: 2026-12-01\n\n" + DOC
+        composed, _ = pd.replace_sections(stored, pd._file_blocks(AUDIT_NEW), [])
+        today = pd.date.today().isoformat()
+        stamped = pd.set_close_out_stamp(composed, today)
+        code, _, err, calls = self._run(
+            [self.doc(stored), self.doc(stored), self.OK, self.doc(stamped)],
+            "--close-out-stamp",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[2][1]["content"], stamped)
+        self.assertIn(f"Close-out stamp: {today}\n", stamped)
+        self.assertIn(f"Close-out stamp {today}", err)
+
+    def test_without_the_flag_no_stamp_is_written(self):
+        # A cycle's write: the same call, no stamp.
+        composed, _ = pd.replace_sections(DOC, pd._file_blocks(AUDIT_NEW), [])
+        _, _, _, calls = self._run(
+            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(composed)]
+        )
+        self.assertNotIn("Close-out stamp", calls[2][1]["content"])
+
+    def test_a_hand_composed_stamp_is_refused_before_any_read(self):
+        text = "Close-out stamp: 2026-12-01\n\n" + AUDIT_NEW
+        with self.assertRaisesRegex(pd.PlanningDocError, "never the file"):
+            self._run([], file_text=text)
 
     def test_an_edit_landing_before_the_write_is_kept_not_overwritten(self):
         # Linear has no server-side anchored document patch, so the in-process
@@ -473,6 +531,9 @@ class ChangedHeadings(unittest.TestCase):
 class PatchRun(unittest.TestCase):
     OK = {"documentUpdate": {"success": True}}
 
+    def setUp(self):
+        _no_sleep(self)
+
     @staticmethod
     def doc(content):
         return {"document": {"title": "Planning", "content": content}}
@@ -566,8 +627,10 @@ class PatchRun(unittest.TestCase):
         self.assertIn("re-applied over a concurrent edit", err)
 
     def test_a_differing_read_back_exits_one(self):
+        other = DOC.replace("read this first", "someone else's text")
+        reads = [self.doc(other) for _ in range(4)]
         code, _, err, _ = self._run(
-            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(DOC)], "--ops", "@OPS"
+            [self.doc(DOC), self.doc(DOC), self.OK, *reads], "--ops", "@OPS"
         )
         self.assertEqual(code, 1)
         self.assertIn("read-back differs from line", err)
@@ -734,6 +797,9 @@ class CompositionProblems(unittest.TestCase):
 
 class AppendUnderRun(unittest.TestCase):
     OK = {"documentUpdate": {"success": True}}
+
+    def setUp(self):
+        _no_sleep(self)
 
     @staticmethod
     def doc(content):
