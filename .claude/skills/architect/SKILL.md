@@ -150,11 +150,11 @@ python3 .claude/tools/linear_issue.py comments --out <file> ENG-<n>
 It prints the count and size alone; read the file only when the
 count is non-zero, and then by `Grep` plus a slice.
 
-That is the whole bootstrap. **No Backlog read, no parked
-counts, no audit heartbeat, no folds, no PR checks.** Those
-are bookkeeping duties and they belong to `plan`. Booting is
-roughly **twenty times cheaper** than `plan`, and every token
-not spent on board state is left for the thinking.
+That is the whole bootstrap, plus a child design's read of its parent's spec
+section (see "Spec trees"). **No Backlog read, no parked counts, no audit
+heartbeat, no folds, no PR checks.** Those are bookkeeping duties and they
+belong to `plan`. Booting is roughly **twenty times cheaper** than `plan`, and
+every token not spent on board state is left for the thinking.
 
 ## Work shapes: design, survey, audit
 
