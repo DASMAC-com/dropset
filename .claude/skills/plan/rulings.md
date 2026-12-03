@@ -223,7 +223,10 @@ missing ruling or section, and on a live ruling no row reads.
    applied only on a yes (2026-10-28). The cargo-lane wipe is a
    cache clean, not a destructive item: upkeep applies it unasked,
    armed or not. The ask keeps the transcript purge, allowlist
-   cruft and memories (2026-10-30).
+   cruft and memories (2026-10-30). The disk digest
+   (`disk_report.py`) prints in the launching tab on every `plan`
+   (a cycle relaunch skips it), the pre-launch's after the pass;
+   it is advisory, runs no command and asks nothing (2026-12-02).
 
 1. **Dispatch never steals focus, and no notification for
    self-waiting.** A yellow tab is a trigger problem, not a window

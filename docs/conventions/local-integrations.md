@@ -3301,6 +3301,26 @@ a terminal closed outright, is covered by the next morning's digest.
   pre-launch on each `plan`. `DS_SKIP_UPKEEP=1` skips the pass and still opens
   the tabs; a failed pass warns and the pre-launch proceeds.
 
+  **Every `plan` prints the disk digest first**
+  (`.claude/tools/disk_report.py`): after the pass in the pre-launch,
+  so a worktree it just pruned is never reported, and before the
+  scheduler on a warm `plan`. It is **advisory** — it prints the
+  exact command that clears each bucket and runs none. The default is
+  a headline (free space on the data volume, a low-space warning, and
+  a line when local Time Machine snapshots pin deleted blocks) and
+  the **five** biggest buckets by claimable size; `--all` lists every
+  bucket over the 500 MB floor. The pool covers the dev-tool caches,
+  Docker (never `--volumes`), `~/Library/Caches` (Sparkle update
+  payloads named as a pattern), a small `Application Support`
+  allow-list, the rustup toolchains (manual, with a pinned-by and
+  removal-candidate sub-list) and worktrees, which print only when
+  suspect and untouched for five days. The probes run at once, each
+  with a 10 s timeout, under one whole-run budget of 15 s (`--budget`),
+  so the digest costs about fifteen seconds at worst; a timed-out probe
+  prints `unavailable`, a failed `git worktree list` reports no
+  worktree rather than guessing, and a failed digest never stops the
+  launch.
+
   Four things it makes deterministic, each of which used to be a
   manual step the operator could forget:
 
