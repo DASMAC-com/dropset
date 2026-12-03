@@ -98,7 +98,7 @@ once.
 ``DS_UPKEEP_ARMED=1`` is exported from the untracked runtime config. Steps 7
 and 8 are always armed in ``run``: with the board gate gone, every PR's
 threads are dismissible on sight, and a dismissal destroys nothing; the lane
-wipe is a cache clean, not a destructive item (plan ruling 16), and a lane
+wipe is a cache clean, not a destructive item (schedule ruling 16), and a lane
 with a build on it is held by the process table. The open-PR guard holds
 even when armed, and the purge never arms — its apply stays an operator
 approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
@@ -703,7 +703,7 @@ def step_parked(ctx: Ctx) -> None:
             for name in PARKED_MILESTONES
         ),
         # Always under DONE, whatever the direction: every bootstrap says the
-        # parked counts aloud (the plan rulings' parked-hygiene rule), so they
+        # parked counts aloud (the schedule rulings' parked-hygiene rule), so they
         # are never one roll-call name.
         kind=CHANGED,
     )
@@ -1171,7 +1171,7 @@ def step_config(ctx: Ctx) -> None:
 
 def step_lanes(ctx: Ctx) -> None:
     # Always applied, whatever `armed` says: the wipe is a cache clean, not a
-    # destructive item (plan ruling 16) — it costs the day's first build on
+    # destructive item (schedule ruling 16) — it costs the day's first build on
     # each lane a cold dependency build and destroys nothing else, and a lane
     # with a build running on it is held by the tool's own probe.
     #

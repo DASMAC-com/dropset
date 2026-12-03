@@ -2691,7 +2691,7 @@ _ds_plan_cycle() {
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name; the daily id seed, the cycle counter and markers
 # and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# No `schedule` alias remains: a stale name is what the rename removed.
+# No `plan` alias remains: a stale name is what the rename removed.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -3065,7 +3065,7 @@ _ds_analyze() {
   fi
   local scheduler="${DS_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
-  # A marker written before the verb's rename records `schedule`, which no
+  # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
   [[ "${DS_PLAN_TAB_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role analyze

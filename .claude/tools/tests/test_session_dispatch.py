@@ -277,6 +277,13 @@ class Grammar(unittest.TestCase):
         with self.assertRaises(ValueError):
             session_dispatch.validate(["housekeeping"])
 
+    def test_the_renamed_plan_verb_is_unknown(self):
+        # Renamed `schedule` with no alias, so the old word is refused.
+        for argv in (["plan"], ["plan", "anthropic"]):
+            with self.subTest(argv=argv), self.assertRaises(ValueError) as caught:
+                session_dispatch.validate(argv)
+            self.assertIn("unknown verb", str(caught.exception))
+
     def test_fleet_and_fleet_go(self):
         self.assertEqual(session_dispatch.validate(["fleet"]), ["fleet"])
         self.assertEqual(session_dispatch.validate(["fleet", "go"]), ["fleet", "go"])

@@ -496,7 +496,7 @@ class GatedVerbSurface(unittest.TestCase):
     def test_the_gate_runs_after_the_subscription_guard(self):
         # Ordering matters: the subscription guard clears an `AWS_REGION` inherited from a
         # previous `task` in the same tab, and the AWS CLI reads that variable, so
-        # probing first would probe the Bedrock launcher's environment. `plan`
+        # probing first would probe the Bedrock launcher's environment. `schedule`
         # reaches the guard through `_ds_substrate_enter` in the shared
         # `_ds_daily_role` body, which also carries its `bedrock` override.
         guard = self.source.index('_ds_substrate_enter "$substrate" "$verb"')

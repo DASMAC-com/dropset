@@ -2174,21 +2174,21 @@ clean cut with **no aliases** — the family is small and every launcher
 is the operator's own muscle memory, so a half-migration leaving both
 names alive was the outcome to avoid.
 
-| Verb              | Job                                        | Substrate             | Tier      | Sub-agents          | Title token               |
-| ----------------- | ------------------------------------------ | --------------------- | --------- | ------------------- | ------------------------- |
-| `issue <n>`       | the token's role on issue n; reopens       | the token's, recorded | per role  | per role            | required, any role        |
-| `issue resume`    | the resume picker                          | —                     | —         | —                   | —                         |
-| `task <n>`        | worktree session on Linear task n          | the token's, Bedrock  | executor  | the session's       | none (the one elision)    |
-| `task [s] <n>`    | same, the substrate typed (must agree)     | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
-| `task resume [n]` | resume by number (bare = the picker)       | as recorded           | re-pinned | as recorded         | —                         |
-| `chore <n>`       | minor non-repo job, base checkout, no PR   | the token's, or `[s]` | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
-| `schedule [a]`    | fresh day: pass + role tabs; else schedule | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `curate [a]`      | the curator: Backlog→Todo review, no PR    | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `analyze [a]`     | the morning analyst, base checkout, no PR  | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
-| `architect <n>`   | design, survey or audit; read-only, temp   | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
-| `fleet [go]`      | batch resume                               | per-window            | re-pinned | per-window          | —                         |
-| `models [check]`  | print the tier table; `check` it for free  | —                     | —         | —                   | —                         |
-| `cdds [n]`        | not a session verb — navigation            | —                     | —         | —                   | —                         |
+| Verb              | Job                                             | Substrate             | Tier      | Sub-agents          | Title token               |
+| ----------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
+| `issue <n>`       | the token's role on issue n; reopens            | the token's, recorded | per role  | per role            | required, any role        |
+| `issue resume`    | the resume picker                               | —                     | —         | —                   | —                         |
+| `task <n>`        | worktree session on Linear task n               | the token's, Bedrock  | executor  | the session's       | none (the one elision)    |
+| `task [s] <n>`    | same, the substrate typed (must agree)          | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
+| `task resume [n]` | resume by number (bare = the picker)            | as recorded           | re-pinned | as recorded         | —                         |
+| `chore <n>`       | minor non-repo job, base checkout, no PR        | the token's, or `[s]` | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
+| `schedule [a]`    | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
+| `curate [a]`      | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
+| `analyze [a]`     | the morning analyst, base checkout, no PR       | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
+| `architect <n>`   | design, survey or audit; read-only, temp        | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
+| `fleet [go]`      | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
+| `models [check]`  | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
+| `cdds [n]`        | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
 **`issue <n>` is the one issue verb**, beside the old role-typed
 three until their removal. It types no role and no substrate word:

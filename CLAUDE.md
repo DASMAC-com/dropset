@@ -81,7 +81,7 @@ Long-horizon **design** conversations run in their own session: `schedule`
 keeps the board coherent, `architect` asks whether the thing on the
 board is the right thing to build. Launched with **`architect <n>`**
 (model-pinned, idempotent, one resumable session per governing issue,
-named `<n>`), it bootstraps from the Planning document and schedule's
+named `<n>`), it bootstraps from the Planning document and `schedule`'s
 rulings only, and makes **no scheduling writes**: it files its own
 tasks, moves its own issue to In Review, places only operator-ratified
 edges, re-prioritizes nothing and touches no other issue. It hands
@@ -106,7 +106,7 @@ blocked set**. **Done is not frozen**: frozen means no design beneath is open,
 computed by `spec_tree.py status`. Detail: the `architect` skill → "Spec trees:
 outline first, break down when due";
 `docs/conventions/linear-automation.md` → "Spec trees: two default edge
-proposals"; schedule's rulings 12 and 39.
+proposals"; `schedule`'s rulings 12 and 39.
 
 **A spec FILE is optional; ratification is not — nothing filed before
 the operator's yes.** The spec loop is write → edits **in place** →
