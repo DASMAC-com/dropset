@@ -21,6 +21,9 @@ unused-symbol grep once; its result set is in your material.
 ## Severity rules
 
 - **Blocking**: a rule removed from `CLAUDE.md` or a skill entry file
-  that points to neither its ledger entry nor its new home.
+  that points to neither its ledger entry nor its new home. A **kept**
+  rule carries no pointer — its provenance is the ledger's entry under
+  the same step heading — so a kept rule's dropped inline pointer is
+  not a finding.
 - **Blocking**: any raised ceiling in `cfg/skill-size-baseline.json`;
   an added one is a **warning**.

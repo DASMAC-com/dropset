@@ -504,12 +504,15 @@ Two rules keep the cap from turning into deletion:
   text out of an entry file is a saving only if the entry file names the
   moment the sibling is needed. A sibling read on invocation is class B
   again.
-- **Compress, don't erase.** Keep the rule once plus one provenance line.
-  The measurements and incident narrative move to the skill's
-  `history.md` ledger beside its `SKILL.md` (create it if the skill has
-  none); for `CLAUDE.md` they move to the convention doc the section
-  indexes. A removed rule points to its ledger entry or its new home,
-  as provenance — never as an instruction to read the ledger.
+- **Compress, don't erase.** Keep the rule once. The measurements and
+  incident narrative move to the skill's `history.md` ledger beside its
+  `SKILL.md` (create it if the skill has none), filed under the heading
+  of the step or section the rule lives in, and the ledger opens with an
+  index by step; for `CLAUDE.md` they move to the convention doc the
+  section indexes. The ledger heading is the provenance line, so a
+  **kept** rule carries no inline pointer; a **removed** rule points to
+  its ledger entry or its new home, as provenance — never as an
+  instruction to read the ledger.
 
 ## The levers
 

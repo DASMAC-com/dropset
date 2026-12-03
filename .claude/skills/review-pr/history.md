@@ -8,6 +8,77 @@ bytes from July to October across 47 commits with nothing pushing back
 the resident-size gate (`docs/conventions/context-economy.md` →
 "Resident size has a hard cap") was built to stop.
 
+## Index by step
+
+A kept rule in the entry file carries no inline pointer: its provenance
+is the entry named here under its step. An entry filed under another
+step's heading is listed under every step whose rules draw on it.
+
+- **Entry gate**: Fan-out without a yes.
+- **Step 1**: Merged stacked base.
+- **Step 2**: Signer locked mid-rebase · Merge-completeness evidence ·
+  Conflict inspection · WASM binary overlap · Hand-rolled rebase
+  triage · Hot-surface tails · Stale program after rebase · Lint-config
+  base delta · Empty-overlap re-runs · Merge-base, not the tip · Stale
+  node_modules after rebase.
+- **Step 3**: Cross-skill echo budget · Deferred-tick echoes.
+- **Step 4**: Full-sweep loops · Sweep over a half-edited tree · Serial
+  spelling rounds · Formatter re-read loop · Lint workflow beyond the
+  hooks · Log filtering · Config-index reads · Inner-loop checks.
+- **Step 5, the diff**: Diff hygiene · Generated output dominating the
+  diff · Phantom deletion · Slice retirement · Slice size · Re-deriving
+  the sliced diff · Fixed slice names · Slice routing · Overlap
+  invalidation · Sibling diffs read twice · Late amendment.
+- **Step 5, the tier and gates**: Trivial-diff spend · Reduced-fan-out
+  band · Small single-crate escalations · Docs-path crate escalation ·
+  Straggler grep into build
+  output · Reduced tiers that held · Security lens on tooling ·
+  Off-tier security lenses · Freshness lens yield · The prose-heavy
+  gate · Cross-check at every tier.
+- **Step 5, the spawn**: The second spawn question · Why the inline
+  path was removed · Preamble economics · Missing preamble · Worktree
+  deleted under a wait · Yield gating · Resumed lenses · 529 fan-out
+  failures · Duplicate lens nits.
+- **Step 5, the briefs**: Facts-block evidence · Per-lens retries ·
+  Cold-reading held context · Hard-stop wording · Sub-question count ·
+  Checks to run · Exemplar figures · Broad-scan sweeps · Audit-registry
+  inlining · Known negatives · Hoisted sweeps · Consumers never hoisted
+  · Straggler sweeps · Re-deriving compile facts · Speculative findings
+  · Convention by analogy · Healthy while broken · Guard-bypass lens
+  framing.
+- **Step 5, the exemplars**: The cross-check earning an overrun · The
+  zero-cold-read shape, stated as a target · A reduced-tier fan-out staying
+  inside its cap · A four-lens fan-out, every lens under cap · Whole-file Reads
+  that were correct · The excerpt rule delivering · The two-write Linear floor.
+- **Step 6**: Drift during the fan-out · Origin-prefixed base ·
+  Gate-only verdicts · Cross-check cap · Refuted against the fixed text
+  · Cross-check value · Checks-to-run.
+- **Step 7**: Doc fix, new false claim · By-file grouping · Unwrapped
+  cargo runs · Inline-interpreter churn.
+- **Step 8**: Fast-suite frequency.
+- **Step 9**: Partial regeneration · Stale twice · Redundant rebase
+  rebuilds · Per-workflow re-derivation.
+- **Step 10**: Gate in prose only.
+- **Step 11**: Suites before the rebase · Unreachable suites ·
+  Fixture-coupled dequeue · Ignored test reddened CI · Missed trigger ·
+  Half-applied build · Mutation verification · Forward-computed
+  citations · Raced cargo builds · Teardown-feature build.
+- **Step 14**: Harness attribution conflict.
+- **Step 17**: Sign before the trigger · The 10-31 reversal · Two empty
+  lines, not one (PR 771) · Why the trailer beat a label trigger · Why
+  no `if:` gate.
+- **Step 18**: Worktree deleted under a wait · Bare watch cost ·
+  Empty-stdout scan · Registration race · Conflicting `none` ·
+  `--watch` exists · Tail landed in the epilogue · Settled-pending.
+- **Step 20**: Overlap PR landed in the queue · Migration collisions ·
+  Rebase race · Capped file over the cap after a rebase · Held-PR
+  tails · State-write echo · Exit 0, never queued · Silent enqueue.
+- **Step 21**: Metrics ask retired · firm-perms retired.
+- **Step 22**: Queue wait handed to the operator · Post-merge
+  write-back retired · The probe's three traps, now inside the tool ·
+  Diverted tail · Notification list cost · The two sources disagree
+  both ways.
+
 ## The entry gate
 
 - **Fan-out without a yes.** The entry question once approved the run
