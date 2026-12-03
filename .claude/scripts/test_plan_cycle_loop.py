@@ -369,7 +369,27 @@ class PreLaunch(unittest.TestCase):
     def test_the_pre_launch_names_the_tab_it_waits_on(self):
         proc, _ = self._plan()
         day = datetime.now().strftime("%-d")
-        self.assertIn(f"waiting on curate-{day}'s state of play", proc.stderr)
+        self.assertTrue(
+            proc.stderr.rstrip().endswith(
+                f"Waiting on curate-{day}'s state of play; the analyst opens the"
+                " scheduler on it."
+            ),
+            proc.stderr,
+        )
+
+    def test_the_dispatch_lines_fold_into_one_opened_line(self):
+        proc, _ = self._plan(
+            DISPATCH_OUT="curate (free) -> /dev/ttys001\n"
+            "analyze (free) +kick-off -> /dev/ttys002\n"
+            "sessions now open: curate-2, analyze-2\n"
+            "clients 2 of 16 (builders 0, free 2)"
+        )
+        self.assertEqual(
+            proc.stdout.strip().splitlines()[-1],
+            "Opened: curate (ttys001), analyze (ttys002). 2 of 16 clients.",
+        )
+        self.assertNotIn("sessions now open", proc.stdout)
+        self.assertNotIn(" -> ", proc.stdout)
 
     def test_the_substrate_word_rides_the_marker_to_the_analyst(self):
         # The scheduler opens last, from the analyst's tab, so its verb is
@@ -473,7 +493,7 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(calls[-1], "dispatch curate + analyze")
         self.assertIn("held the analyst", proc.stderr)
         # No analyst runs, so nothing will open the scheduler on the curator.
-        self.assertNotIn("waiting on curate-", proc.stderr)
+        self.assertNotIn("Waiting on curate-", proc.stderr)
 
     def test_a_held_analyst_without_its_curator_names_curate_to_type(self):
         proc, calls = self._plan(DISPATCH_OUT="held  analyze (free): load 9.1")
@@ -488,7 +508,7 @@ class PreLaunch(unittest.TestCase):
         self.assertEqual(calls[-1], "dispatch curate + analyze")
         self.assertIn("held the curator", proc.stderr)
         self.assertNotIn("neither tab opened", proc.stderr)
-        self.assertNotIn("waiting on curate-", proc.stderr)
+        self.assertNotIn("Waiting on curate-", proc.stderr)
 
     def test_an_analyst_without_its_curator_dispatches_it_first(self):
         proc, calls = self._plan(DISPATCH_OUT="analyze (free) -> /dev/b")
@@ -710,6 +730,7 @@ _UPKEEP_SCRIPT = """
 source "$INIT" 2>/dev/null
 _DS_REPO="$REPO"
 _ds_secrets() { : }
+[[ -n "$NOTES" ]] && _ds_prelaunch_notes() { print -r -- "$NOTES" }
 python3() {
   print -r -- "$*" >> "$CALLS"
   [[ "$*" == *--names* ]] && { print -l -- DS_PROBE_KNOB DS_PROBE_EXPORTED; return 0 }
@@ -748,6 +769,13 @@ class UpkeepHelper(unittest.TestCase):
         proc, calls = self._upkeep()
         self.assertEqual(proc.returncode, 0)
         self.assertIn("upkeep.py run --if-stale", calls)
+
+    def test_each_pre_launch_line_rides_to_the_pass_as_a_note(self):
+        # The one place a pre-launch check adds its line, above the report.
+        _, calls = self._upkeep(NOTES="disk: 61% used")
+        self.assertIn("upkeep.py run --if-stale --note disk: 61% used", calls)
+        _, calls = self._upkeep()
+        self.assertNotIn("--note", calls)
 
     def test_a_plain_profile_assignment_reaches_the_pass_and_only_the_pass(self):
         # The config step reads its environment; a profile's unexported model

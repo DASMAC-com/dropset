@@ -100,11 +100,17 @@ even when armed, and the purge never arms — its apply stays an operator
 approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
 under ``--apply``; it never runs step 8.
 
-**Report.** One section of the Planning document — from ``REPORT_HEADING``
-through its ``REPORT_END`` line — is replaced wholesale each run, bounded to
-``REPORT_CHAR_CAP``. The same report
-prints to stdout (the standalone interface, and the fallback when Linear is
-unreachable); ``--json`` prints the structured twin instead. Progress — a line
+**Report.** Each step records one of three kinds — ``attention`` (failed, or
+a finding to act on), ``changed`` (it did something this run) or ``clean`` —
+and one renderer groups them into four blocks: NEEDS A LOOK, DONE (the parked
+counts always among them), COST (the local-day table and the drift line), and
+CLEAN, one roll-call line of names. A clean step's detail stays in ``--json``.
+One section of the Planning document — from ``REPORT_HEADING`` through its
+``REPORT_END`` line — is replaced wholesale each run with the same grouping as
+bullets, one line per cost day, bounded to ``REPORT_CHAR_CAP``, which cuts from
+the bottom. The terminal copy prints to stdout (the standalone interface, and
+the fallback when Linear is unreachable), each ``--note`` above its first
+block; ``--json`` prints the structured twin instead. Progress — a line
 as each step starts and ends, then a total — goes to stderr, so neither stdout
 form changes and the pre-launch's terminal shows which wait it is on. Each start
 line names the step's duration last time, and on a tty a step past
@@ -134,6 +140,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 from contextlib import contextmanager
@@ -169,6 +176,34 @@ DEPS_STATE_NAME = ".deps-audit-last.json"
 # every planning bootstrap pays to read it, not just this run's write.
 REPORT_CHAR_CAP = 6000
 LIST_CAP = 6
+
+# The three kinds a step records, which the report groups by what the reader
+# does with a line: `attention` failed or carries a finding to act on, `changed`
+# did something this run, `clean` did neither and is one name in the roll call.
+ATTENTION, CHANGED, CLEAN = "attention", "changed", "clean"
+# The list keys that are findings: a non-empty one makes a step `attention`
+# unless it names its kind. The rest (skipped, held, ahead, days, rows) are
+# detail.
+FINDING_KEYS = (
+    "near",
+    "flags",
+    "unmatched",
+    "dangling",
+    "inert",
+    "closed",
+    "missing",
+    "cruft",
+    "candidates",
+    "findings",
+)
+# The steps the COST block draws as its table and drift line; a failed one is
+# also named under NEEDS A LOOK.
+COST_STEPS = ("local-cost", "fleet-cost")
+# A live advisory at any of these bands makes the deps step `attention`; the
+# rest carry no score.
+UNRATED = ("unrated", "warning")
+# The roll-call line's wrap width in the terminal.
+WRAP = 78
 
 TIMEOUT_GIT = 120
 # Short on purpose: the preflight exists so a signed-out `gh` costs seconds,
@@ -287,8 +322,17 @@ class Ctx:
             [sys.executable, str(TOOLS / name), *args], timeout, str(self.base)
         )
 
-    def record(self, step: str, line: str, ok: bool = True, **extra) -> None:
-        self.steps.append({"step": step, "ok": ok, "line": line, **extra})
+    def record(
+        self, step: str, line: str, ok: bool = True, kind: str | None = None, **extra
+    ) -> None:
+        """One step's record. A failed step is ``attention`` whatever ``kind``
+        it names; with no kind, a non-empty finding list is ``attention`` and
+        anything else ``clean``."""
+        if not ok:
+            kind = ATTENTION
+        elif kind is None:
+            kind = ATTENTION if any(extra.get(k) for k in FINDING_KEYS) else CLEAN
+        self.steps.append({"step": step, "ok": ok, "kind": kind, "line": line, **extra})
 
 
 # --- eligibility -----------------------------------------------------------
@@ -384,12 +428,10 @@ def check_base(run: Runner, cwd: str) -> tuple[Path | None, list[dict], str]:
 def step_pull(ctx: Ctx) -> None:
     rc, out, err = ctx.run(["git", "pull", "--ff-only"], TIMEOUT_GIT, str(ctx.base))
     if rc == 0:
-        line = (
-            "main already current"
-            if "Already up to date" in out
-            else "main fast-forwarded"
-        )
-        ctx.record("pull", line)
+        if "Already up to date" in out:
+            ctx.record("pull", "main already current")
+        else:
+            ctx.record("pull", "main fast-forwarded", kind=CHANGED)
         return
     _, sha, _ = ctx.run(["git", "rev-parse", "--short", "HEAD"], 30, str(ctx.base))
     ctx.record(
@@ -556,7 +598,8 @@ def step_prune(ctx: Ctx) -> None:
         line = "no worktree or branch to clean"
         if held:
             line += f"; {len(held)} held: not yet digested"
-        ctx.record("prune", line, held=held_lines)
+        # A held tree is a deferral this run made, so it is named under DONE.
+        ctx.record("prune", line, kind=CHANGED if held else CLEAN, held=held_lines)
         return
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         f.write("\n".join(targets))
@@ -575,12 +618,17 @@ def step_prune(ctx: Ctx) -> None:
     result = json.loads(out)
     ctx.data["pruned"] = result
     verb = "removed" if ctx.armed else "would remove"
+    removed = len(result["removed"]) + len(result.get("branches_removed", []))
+    # A refusal (a live lock on a resolved issue's tree), an unmatched name or
+    # a disarmed would-remove is the operator's to act on; a removal is done.
+    look = result["skipped"] or result.get("unmatched") or (removed and not ctx.armed)
     ctx.record(
         "prune",
         f"{verb} {len(result['removed'])} worktree(s) and "
         f"{len(result.get('branches_removed', []))} stray branch(es); "
         f"{len(result['skipped'])} held back"
         + (f", {len(held)} held: not yet digested" if held else ""),
+        kind=ATTENTION if look else CHANGED if removed or held else CLEAN,
         skipped=[f"{s['branch']}: {s['reason']}" for s in result["skipped"]],
         held=held_lines,
         ahead=[
@@ -618,6 +666,7 @@ def step_notifications(ctx: Ctx) -> None:
         and not result.get("failed")
         and not result.get("unsubscribe_failed")
         and not result.get("notice"),
+        kind=CHANGED if result.get("dismissed") else CLEAN,
     )
 
 
@@ -642,11 +691,14 @@ def step_parked(ctx: Ctx) -> None:
     ctx.data["parked"] = counts
     ctx.record(
         "parked",
-        ", ".join(
+        "; ".join(
             f"{name} {counts.get(name, 0)} "
             f"({direction(counts.get(name, 0), previous.get(name))})"
             for name in PARKED_MILESTONES
         ),
+        # Always under DONE, whatever the direction: every bootstrap says the
+        # parked counts aloud (ruling 21), so they are never one roll-call name.
+        kind=CHANGED,
     )
 
 
@@ -779,6 +831,7 @@ def step_checks(ctx: Ctx) -> None:
         f"refresh due; {len(candidates)} uncovered shape(s) mined from "
         f"{read} session(s); {stamped}",
         ok=rc == 0,
+        kind=ATTENTION if candidates else CHANGED,
         candidates=candidates,
     )
 
@@ -839,8 +892,8 @@ def step_cost(ctx: Ctx) -> None:
             ok=local.get("billed", "") in ("ok", fleet_cost.HOURLY_OFF)
             and not local.get("unreadable_transcripts"),
             days=rows,
-            # Every day is the table; the list cap would cut the newest.
-            list_cap=len(rows),
+            # The COST block's table is drawn from the structured days.
+            table=local,
         )
     # Exit 1 is a settled day flagged: a finding the report carries, not a
     # failed read. Exit 2 (an AWS error, expired credentials included) is. A
@@ -880,8 +933,34 @@ def step_cost(ctx: Ctx) -> None:
             "fleet-cost",
             line if days else "reconcile reported no day",
             ok=bool(days) and not unreadable,
+            kind=ATTENTION if flagged else CLEAN,
             days=[cost_day_line(d, s) for d, s in days],
+            drift=drift_line(report, days, flagged),
         )
+
+
+def drift_line(report: dict, days: list, flagged: list[str]) -> str:
+    """The COST block's one drift line: the flagged settled days, or the
+    newest day's figure when none is, ``drift: no settled day past 15% (11-29
+    at -12.0%, provisional)``."""
+    tolerance = f"{report.get('tolerance', 0):.0%}"
+    drift = {d: (s.get("reconcile") or {}).get("drift") for d, s in days}
+    if flagged:
+        named = ", ".join(f"{d[5:]} at {fleet_cost.pct(drift[d])}" for d in flagged)
+        text = f"drift: {len(flagged)} settled day(s) past {tolerance} ({named})"
+    elif days:
+        day, summary = days[-1]
+        mark = ", provisional" if summary.get("provisional") else ""
+        text = (
+            f"drift: no settled day past {tolerance} "
+            f"({day[5:]} at {fleet_cost.pct(drift[day])}{mark})"
+        )
+    else:
+        text = "drift: reconcile reported no day"
+    unreadable = report.get("unreadable_transcripts") or 0
+    if unreadable:
+        text += f"; {unreadable} unreadable transcript(s) not metered"
+    return text
 
 
 def digest_calibration(ctx: Ctx) -> dict:
@@ -959,6 +1038,7 @@ def step_digest(ctx: Ctx) -> None:
         f"{summary.get('flagged', 0)} flagged line(s); {path}"
         + ("; CI section skipped (gh auth)" if gh_down else ""),
         ok=bool(summary.get("path")),
+        kind=CHANGED,
     )
 
 
@@ -985,13 +1065,13 @@ def step_memory(ctx: Ctx) -> None:
     if gate is None:
         return
     if not gate.get("scan"):
-        ctx.record("memory", f"memory audit not due ({gate.get('reason')}); {count}")
+        ctx.record("memory", f"audit not due ({gate.get('reason')}); {count}")
         return
     rc, out, err = ctx.tool(
         "memory_audit.py", str(memory_dir), "--repo-root", str(ctx.base)
     )
     if rc != 0:
-        ctx.record("memory", f"memory audit failed: {first_line(err)}", False)
+        ctx.record("memory", f"audit failed: {first_line(err)}", False)
         return
     # The audit closes with its own `memory-audit | …` summary; only the lines
     # above it are findings.
@@ -1004,8 +1084,9 @@ def step_memory(ctx: Ctx) -> None:
     stamp = "" if rc == 0 else f"; gate stamp failed: {first_line(err)}"
     ctx.record(
         "memory",
-        f"memory audit ran: {len(findings)} finding(s); {count}{stamp}",
+        f"audit ran: {len(findings)} finding(s); {count}{stamp}",
         ok=rc == 0,
+        kind=ATTENTION if findings else CHANGED,
         findings=findings,
     )
 
@@ -1025,7 +1106,7 @@ def step_purge(ctx: Ctx) -> None:
             args.append(f"--completed-slug={slug}")
     rc, out, err = ctx.tool("prune_conversations.py", *args)
     if rc != 0:
-        ctx.record("purge", f"purge dry-run failed: {first_line(err)}", False)
+        ctx.record("purge", f"dry run failed: {first_line(err)}", False)
         return
     total = next(
         (
@@ -1035,7 +1116,8 @@ def step_purge(ctx: Ctx) -> None:
         ),
         "nothing",
     )
-    ctx.record("purge", f"purge dry-run: {total} to free (apply is the analyst's ask)")
+    # Clean whatever it would free: the apply is the analyst's ask either way.
+    ctx.record("purge", f"{total} to free (apply is the analyst's ask)")
 
 
 def step_deps(ctx: Ctx) -> None:
@@ -1054,7 +1136,16 @@ def step_deps(ctx: Ctx) -> None:
     )
     if data is None:
         return
-    ctx.record("deps", f"deps-audit: {data['line']}", ok=not data.get("errors"))
+    # A standing advisory nobody can score is noise; a new one, or a live one
+    # with a rating, is the operator's to ignore or fix.
+    new = (data.get("delta") or {}).get("new")
+    rated = [f for f in data.get("findings", []) if f.get("severity") not in UNRATED]
+    ctx.record(
+        "deps",
+        data["line"],
+        ok=not data.get("errors"),
+        kind=ATTENTION if new or rated else CLEAN,
+    )
 
 
 def step_config(ctx: Ctx) -> None:
@@ -1065,7 +1156,8 @@ def step_config(ctx: Ctx) -> None:
     data = _json_tool(ctx, "config", "runtime_config_check.py", "--live", "--json")
     if data is None:
         return
-    ctx.record("config", data["line"], ok=not data["missing"])
+    # The tool's line leads with its own name, which the report's column says.
+    ctx.record("config", data["line"].removeprefix("config: "), ok=not data["missing"])
 
 
 def step_lanes(ctx: Ctx) -> None:
@@ -1084,6 +1176,7 @@ def step_lanes(ctx: Ctx) -> None:
         "lanes",
         cargo_lanes.summary(result),
         ok=result.get("probe") == "ok" and not failed,
+        kind=CHANGED if result.get("freed") else CLEAN,
         rows=cargo_lanes.rows(result),
     )
 
@@ -1391,10 +1484,10 @@ LIST_KEYS = (
     "dangling",
     "inert",
     "closed",
+    "missing",
     "cruft",
     "candidates",
     "findings",
-    "days",
     "rows",
 )
 
@@ -1405,28 +1498,196 @@ def one_line(text: object) -> str:
     return " ".join(str(text).split())
 
 
-def render(result: dict, cap: int = REPORT_CHAR_CAP) -> str:
-    mode = "armed" if result["armed"] else "dry run (disarmed)"
-    took = ""
+def step_kind(step: dict) -> str:
+    """The step's recorded kind; a record from before kinds falls back to the
+    rule :meth:`Ctx.record` applies."""
+    if not step.get("ok", True):
+        return ATTENTION
+    if step.get("kind"):
+        return step["kind"]
+    return ATTENTION if any(step.get(k) for k in FINDING_KEYS) else CLEAN
+
+
+def header_line(result: dict) -> str:
+    """``Upkeep 11-30 07:12, armed, 3m40s (last 3m55s)``, in the machine zone."""
+    when = str(result["ran_at"])
+    try:
+        when = datetime.fromisoformat(when).astimezone().strftime("%m-%d %H:%M")
+    except ValueError:
+        pass
+    parts = [f"Upkeep {when}", "armed" if result["armed"] else "dry run (disarmed)"]
     if result.get("elapsed") is not None:
-        took = f", ran in {clock_text(result['elapsed'])}"
+        took = clock_text(result["elapsed"])
         if result.get("last_elapsed") is not None:
             took += f" (last {clock_text(result['last_elapsed'])})"
-    lines = [f"Run {result['ran_at']}, {mode}{took}.", ""]
-    for s in result["steps"]:
-        mark = "" if s["ok"] else " (failed)"
-        lines.append(f"- {s['step']}{mark}: {one_line(s['line'])}")
-        # A step whose list is a table (the local-cost days) lifts the cap.
-        list_cap = s.get("list_cap", LIST_CAP)
+        parts.append(took)
+    return ", ".join(parts)
+
+
+def entry_lines(steps: list[dict], doc: bool) -> list[str]:
+    """One line per step, its name in an aligned column (a bullet in the
+    document, where Linear collapses the alignment), and its capped lists —
+    but a cost step's line alone, its days being the COST block's."""
+    width = max((len(s["step"]) for s in steps), default=0)
+    out = []
+    for s in steps:
+        mark = "" if s.get("ok", True) else " (failed)"
+        line = one_line(s["line"]) + mark
+        out.append(
+            f"- {s['step']}: {line}" if doc else f"  {s['step']:<{width}}  {line}"
+        )
+        if s["step"] in COST_STEPS:
+            continue
+        lead = "  - " if doc else "      "
         for key in LIST_KEYS:
             items = s.get(key) or []
-            for item in items[:list_cap]:
-                lines.append(f"  - {one_line(item)}")
-            if len(items) > list_cap:
-                lines.append(f"  - and {len(items) - list_cap} more")
-    text = "\n".join(lines)
+            out += [f"{lead}{one_line(item)}" for item in items[:LIST_CAP]]
+            if len(items) > LIST_CAP:
+                out.append(f"{lead}and {len(items) - LIST_CAP} more")
+    return out
+
+
+def _is_zero(row: dict) -> bool:
+    return not (row.get("billed") or row.get("metered") or row.get("subscription"))
+
+
+def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
+    """``(label, cells, row)`` per local day, a run of zero-spend days one
+    range row of dashes; the last row is the seven-day total."""
+    money = fleet_cost.money
+    out: list[tuple[str, list[str], dict]] = []
+    run: list[dict] = []
+
+    def flush():
+        if run:
+            first, last = run[0]["day"], run[-1]["day"]
+            if first == last:
+                label = f"{run[0]['label']} {first[5:]}"
+            else:
+                tail = last[8:] if first[:7] == last[:7] else last[5:]
+                label = f"{first[5:]} to {tail}"
+            out.append((label, ["—"] * 3, {}))
+            run.clear()
+
+    for row in table.get("days", []):
+        if _is_zero(row):
+            run.append(row)
+            continue
+        flush()
+        label = row["label"]
+        if label not in ("yesterday", "today so far"):
+            label = f"{label} {row['day'][5:]}"
+        billed = money(row["billed"]) if row["billed"] is not None else "n/a"
+        cells = [billed, money(row["metered"]), money(row["subscription"])]
+        out.append((label, cells, row))
+    flush()
+    week = table.get("week") or {}
+    billed = money(week["billed"]) if week.get("billed") is not None else "n/a"
+    cells = [
+        billed,
+        money(week.get("metered", 0.0)),
+        money(week.get("subscription", 0.0)),
+    ]
+    out.append((f"{fleet_cost.LOCAL_DAYS} days", cells, {}))
+    return out
+
+
+def cost_caption(table: dict | None) -> str:
+    """The block's title, which says once what the subscription column is."""
+    parts = ["local days"]
+    if table:
+        state = table.get("billed", "")
+        if state == "ok":
+            through = table.get("billed_through")
+            state = f"billed through {through[5:]}" if through else "nothing billed yet"
+        parts = [f"local days, {table.get('zone')}", state]
+    parts.append(f"subscription {fleet_cost.sm.NOT_BILLED}")
+    return f"COST ({'; '.join(parts)})"
+
+
+def cost_lines(steps: list[dict], doc: bool) -> list[str]:
+    """The COST block: the local-day table, then the drift line."""
+    by_name = {s["step"]: s for s in steps if s["step"] in COST_STEPS}
+    if not by_name:
+        return []
+    table = (by_name.get("local-cost") or {}).get("table")
+    lines = [cost_caption(table)]
+    if table:
+        rows = cost_rows(table)
+        heads = ["billed", "metered", "subscription"]
+        label_w = max(len("day"), *(len(r[0]) for r in rows))
+        widths = [
+            max(len(h), *(len(r[1][i]) for r in rows)) for i, h in enumerate(heads)
+        ]
+        if not doc:
+            lines.append(
+                f"  {'day':<{label_w}}  "
+                + "  ".join(f"{h:>{w}}" for h, w in zip(heads, widths))
+            )
+        for label, cells, row in rows:
+            if doc:
+                lines.append(
+                    f"- {label}: " + ", ".join(f"{h} {c}" for h, c in zip(heads, cells))
+                )
+            else:
+                lines.append(
+                    f"  {label:<{label_w}}  "
+                    + "  ".join(f"{c:>{w}}" for c, w in zip(cells, widths))
+                )
+            # Yesterday's by-verb row, the one full day the operator acts on.
+            if row.get("label") == "yesterday" and "by_verb" in row:
+                verbs = fleet_cost.render_verbs(row["by_verb"])
+                lines.append(f"  - {verbs}" if doc else f"    {verbs}")
+    elif "local-cost" in by_name:
+        lines.append(("- " if doc else "  ") + "no local-day table this run")
+    fleet = by_name.get("fleet-cost")
+    if fleet:
+        drift = fleet.get("drift") or f"drift: {one_line(fleet['line'])}"
+        lines.append(("- " if doc else "  ") + drift)
+    return lines
+
+
+def render(
+    result: dict,
+    cap: int = REPORT_CHAR_CAP,
+    doc: bool = False,
+    notes: tuple[str, ...] | list[str] = (),
+) -> str:
+    """The report, grouped by what the reader does with a line: NEEDS A LOOK,
+    DONE, COST, CLEAN. One renderer for both copies; ``doc`` swaps the aligned
+    columns for bullets and the cost table for one line per day, since Linear
+    collapses the alignment. ``notes`` (the pre-launch's own lines) sit above
+    the first block. The cap cuts from the bottom, so the order is the
+    priority."""
+    steps = result["steps"]
+    lines = [header_line(result), ""]
+    if notes:
+        lines += [one_line(n) for n in notes] + [""]
+    look = [s for s in steps if step_kind(s) == ATTENTION]
+    rest = [s for s in steps if s["step"] not in COST_STEPS]
+    done = [s for s in rest if step_kind(s) == CHANGED]
+    clean = [s["step"] for s in rest if step_kind(s) == CLEAN]
+    if look:
+        lines.append(f"NEEDS A LOOK ({len(look)})")
+        lines += entry_lines(look, doc)
+        lines.append("")
+    if done:
+        lines.append(f"DONE ({len(done)})")
+        lines += entry_lines(done, doc)
+        lines.append("")
+    cost = cost_lines(steps, doc)
+    if cost:
+        lines += cost + [""]
+    roll = f"CLEAN ({len(clean)}): " + (", ".join(clean) or "none")
+    if doc:
+        lines.append(roll)
+    else:
+        lines += textwrap.wrap(
+            roll, WRAP, subsequent_indent="  ", break_on_hyphens=False
+        )
+    text = "\n".join(lines).rstrip("\n")
     if len(text) > cap:
-        text = text[: cap - 40].rsplit("\n", 1)[0] + "\n- report truncated at the cap"
+        text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"
     return text
 
 
@@ -1657,6 +1918,12 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="skip the pass when today's run is already stamped",
     )
+    p_run.add_argument(
+        "--note",
+        action="append",
+        default=[],
+        help="a pre-launch line for above the report's first block (repeatable)",
+    )
     sub.add_parser("ran-today", help="did a pass run today? (no network read)")
     p_fold = sub.add_parser(
         "fold-stamp", help="record that the analyst's lever fold ran (no network)"
@@ -1706,6 +1973,9 @@ def run(argv: list[str]) -> int:
     if args.cmd == "run" and args.if_stale:
         seen = ran_today(stamp_path(base), now)
         if seen["ran_today"]:
+            # No report to sit above, so the pre-launch's lines print bare.
+            for note in args.note:
+                print(one_line(note))
             print(f"upkeep: already ran today ({seen['last_run']}); skipped")
             return 0
 
@@ -1752,14 +2022,24 @@ def run(argv: list[str]) -> int:
     ctx.data["previous_run"] = previous_run(stamp_path(base))
     wire_terminal(ctx, base)
     result = run_pass(ctx)
-    report = render(result)
     if not args.no_doc:
         try:
-            write_report(report)
+            write_report(render(result, doc=True, notes=args.note))
             result["doc"] = "written"
         except Exception as e:  # noqa: BLE001 — stdout is the fallback
             result["doc"] = f"not written: {first_line(str(e))}"
-        report += f"\n- planning document: {result['doc']}"
+        # Recorded after the write, so only the terminal copy names it: a
+        # clean write is one roll-call name, a failed one a line to look at.
+        written = result["doc"] == "written"
+        result["steps"].append(
+            {
+                "step": "planning document",
+                "ok": written,
+                "kind": CLEAN if written else ATTENTION,
+                "line": result["doc"],
+            }
+        )
+    report = render(result, notes=args.note)
     # Print before stamping: stdout is the fallback when the document write
     # failed, so nothing after this point may be able to lose it.
     print(json.dumps(result, indent=2) if args.json else report)

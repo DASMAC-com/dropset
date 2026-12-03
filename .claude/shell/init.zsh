@@ -2487,13 +2487,15 @@ explore() {
 # reads that only this hand-over reaches: every other child reads it unset.
 _ds_upkeep() {
   setopt localoptions localtraps
-  local rc name interrupted=''
-  local -a config unexported
+  local rc name note interrupted=''
+  local -a config unexported notes
   if [[ "$DS_SKIP_UPKEEP" == 1 ]]; then
+    _ds_prelaunch_notes
     print -u2 'dropset: DS_SKIP_UPKEEP=1 — skipping the upkeep pass.'
     return 0
   fi
   if ! cd "$_DS_REPO"; then
+    _ds_prelaunch_notes
     print -u2 'dropset: no base checkout to run the upkeep pass in — skipping.'
     return 0
   fi
@@ -2515,7 +2517,10 @@ _ds_upkeep() {
   done
   (( $#unexported )) && config+=("DS_CONFIG_UNEXPORTED=${(j: :)unexported}")
   (( $#config )) && local -x "${config[@]}"
-  python3 "$_DS_REPO/.claude/tools/upkeep.py" run --if-stale
+  for note in ${(f)"$(_ds_prelaunch_notes)"}; do
+    notes+=(--note "$note")
+  done
+  python3 "$_DS_REPO/.claude/tools/upkeep.py" run --if-stale "${notes[@]}"
   rc=$?
   _ds_iterm_attend
   if [[ -n "$interrupted" ]]; then
@@ -2525,6 +2530,15 @@ _ds_upkeep() {
       'DS_SKIP_UPKEEP=1 skips it.'
   fi
   return 0
+}
+
+# Internal: the pre-launch's own lines, one per check, printed above the
+# upkeep report's first block (bare, when the pass is skipped). This is the ONE
+# place a pre-launch check — a disk-usage report, a sign-in probe — adds its
+# line: print it here, one line each, so the morning's tab reads top to bottom
+# as header, these lines, then NEEDS A LOOK. None yet.
+_ds_prelaunch_notes() {
+  :
 }
 
 # Start OR resume a CHORE session — a minor job whose deliverable lands OUTSIDE
@@ -2788,15 +2802,19 @@ _ds_plan_fresh_day() {
 # helper exports as `DS_ANALYZE_SCHEDULER`. What opened is read back from the
 # dispatch's own per-tab lines, failure listing included, and so is what the
 # machine gate HELD: a hold is the gate's refusal, so it is said out loud and
-# never overridden by a fallback here. Once an analyst is up, the last line
-# names the tab the morning waits on; a held analyst is itself the wait.
+# never overridden by a fallback here. The per-tab, roll-call and client-count
+# lines fold into two closing lines: `Opened:` with each tab's tty and the
+# client count, then what the morning waits on — once an analyst is up; a held
+# analyst is itself the wait.
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the analyst as its first act, which finds no `curate-<day>` live.
 _ds_plan_prelaunch() {
   setopt localoptions extendedglob
-  local day="$1" word="$2" out rc line curate_tab='' analyze_tab=''
+  local day="$1" word="$2" out rc line clients='' curate_tab='' analyze_tab=''
   local curator="curate-${${day[7,8]}#0}"
+  local -a opened
+  local wait="Waiting on $curator's state of play; the analyst opens the scheduler on it."
   print -u2 'plan: pre-launch'
   _ds_substrate_unset
   _ds_op_gate --always plan "$word" || return 1
@@ -2809,13 +2827,22 @@ _ds_plan_prelaunch() {
   out="$(python3 "$_DS_REPO/.claude/tools/session_dispatch.py" \
     curate + analyze 2>&1)"
   rc=$?
-  print -r -- "$out"
+  # The per-tab, roll-call and client-count lines fold into the one `Opened:`
+  # line; anything else (a hold, a driver failure) prints as the tool wrote it.
   for line in "${(@f)out}"; do
     [[ "$line" == [[:space:]]#curate(| *)' -> '* ]] && curate_tab=opened
     [[ "$line" == [[:space:]]#analyze(| *)' -> '* ]] && analyze_tab=opened
     [[ "$line" == 'held  curate'(| *)':'* ]] && curate_tab=held
     [[ "$line" == 'held  analyze'(| *)':'* ]] && analyze_tab=held
+    if [[ "$line" == [[:space:]]#(curate|analyze)(| *)' -> '* ]]; then
+      opened+=("${${line## #}%% *} (${${line##* -> }#/dev/})")
+    elif [[ "$line" == 'clients '<->' of '<->* ]]; then
+      clients="${${line#clients }%% \(*}"
+    elif [[ "$line" != 'sessions now open: '* ]]; then
+      print -r -- "$line"
+    fi
   done
+  (( $#opened )) && print -r -- "Opened: ${(j:, :)opened}.${clients:+ $clients clients.}"
   [[ "$curate_tab" == held ]] && print -u2 'plan: the machine gate held the' \
     'curator — type `curate` once a slot frees.'
   [[ "$analyze_tab" == held ]] && print -u2 'plan: the machine gate held the' \
@@ -2828,8 +2855,7 @@ _ds_plan_prelaunch() {
   if [[ "$analyze_tab" == opened ]]; then
     [[ -z "$curate_tab" ]] && print -u2 "plan: the curator's tab did not" \
       "open (dispatch exit $rc) — the analyst dispatches it first."
-    print -u2 "plan: waiting on $curator's state of play — the analyst" \
-      "opens the scheduler's tab on it."
+    print -u2 -r -- "$wait"
     return 0
   fi
   if [[ -n "$curate_tab" ]]; then
@@ -2839,8 +2865,7 @@ _ds_plan_prelaunch() {
     print -u2 "plan: neither tab opened (dispatch exit $rc) — running the" \
       'analyst in this tab; it dispatches the curator first.'
   fi
-  print -u2 "plan: waiting on $curator's state of play — the analyst" \
-    "opens the scheduler's tab on it."
+  print -u2 -r -- "$wait"
   analyze
 }
 
