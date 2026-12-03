@@ -62,18 +62,20 @@ confusing the two forms gives a convincing false negative. Detail:
 
 ### Scheduler sessions
 
-Board work — staging issues, keeping the Queue honest, placing blocking edges,
-carrying direction across days — happens in a **scheduler session**, the
-complement to a worktree implementation session. It runs in the base repo
-(started and resumed with `schedule`, never a worktree), warm-boots from the
-state of play the **curator's** start-of-day bootstrap writes to the "Planning"
-Linear document (`LINEAR_PLANNING_DOC_ID`), owns the live day, and writes every
-later decision back there. The `schedule` skill is its method; the document is
-the state. Detail — the env var, and where blocking edges are placed:
+Dispatch — reading the board, launching the unblocked Todo by priority,
+keeping the fleet moving — happens in a **scheduler session**, the complement
+to a worktree implementation session. It runs in the base repo (started and
+resumed with `plan`, never a worktree), warm-boots from the state of play the
+**curator's** start-of-day bootstrap writes to the "Planning" Linear document
+(`LINEAR_PLANNING_DOC_ID`), and writes its checkpoint notes under the
+document's `In-session notes`. It writes no edge, priority or body: what it
+needs changed on the board it messages to the curator, which keeps the
+document. The `plan` skill is its method; the document is the state. Detail —
+the env var, and where blocking edges are placed:
 `docs/conventions/linear-automation.md`. At close-out it **winds the fleet
 down** (`fleet down`): In Review finishes only while its path to merge is
-linear, the rest pauses, every session stands down, and `fleet go` reopens them
-tomorrow: `docs/conventions/fleet-winddown.md`.
+linear, the rest pauses, every session but the curator stands down, and
+`fleet go` reopens them tomorrow: `docs/conventions/fleet-winddown.md`.
 
 ### The architect session — the CEO hat
 
@@ -237,7 +239,10 @@ rebases, walks the operator through the un-parked Backlog
 order, and moves each ticked, uncommented task to Todo one at a time,
 the tick being the operator's move. It files only what it is handed
 and changes a title token only on a tick (or an `attended chore`
-comment). Detail:
+comment). It is the **one writer** of issues already on the board —
+edges, priorities, Todo bodies — and owns the Planning document,
+morning and evening: the last session of the day, it writes the
+close-out on the scheduler's `closed out, notes written`. Detail:
 `docs/conventions/linear-automation.md` → "The curator owns review".
 
 ### An audit is a board issue, not a directive
@@ -278,10 +283,11 @@ the day's **one destructive question**. Detail:
 ### Blocking relations
 
 **No automated writer files a blocking edge — ever**, semantic ones
-included; a human places them — in the **scheduler**, by a ticked
-curator proposal, or by an advisor session's filing yes.
-The scheduler and curator message each other any change to the other's
-edge; both write priorities under the agreement rule. A spurious edge
+included; a human places them — by a ticked curator proposal, or by an
+advisor session's filing yes on its own new tasks. **The curator is the
+board's one writer**: every edge and priority on an issue already on
+the board is its write; the scheduler proposes by message, writing one
+only in the pinch (`plan` ruling 2). A spurious edge
 (dropping an issue out of
 the available set) costs more than a missing one (a rebase). A filer
 that believes a real dependency exists **proposes** it via

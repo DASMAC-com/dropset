@@ -39,8 +39,8 @@ missing ruling or section, and on a live ruling no row reads.
 | Verb      | Rulings                                                                                                       | Sections                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                          | Rulings index (beyond the numbered set), Standing decisions                 |
-| curate    | 2, 3, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                      | Rulings index (beyond the numbered set)                                     |
-| schedule  | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
+| curate    | 2, 3, 7, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                   | Rulings index (beyond the numbered set)                                     |
+| plan      | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 
@@ -58,67 +58,88 @@ missing ruling or section, and on a live ruling no row reads.
 
 1. **Next means dispatchable right now.** A planning hold is a
    blocking edge the operator can see, never prose-only state.
-   Automated filers never place an edge; the human sources are a
-   planning session, an advisor session's filing yes in the operator's
-   tab (`ratify-staged`), and an edge the operator ticks in the
-   curator's tab (ruling 12). (`SKILL.md` step 2.)
-   **The coordination rule** (2026-10-26, amended 2026-10-28,
-   2026-10-29 and 2026-10-30): three roles, cut for load. The
-   **curator judges and bootstraps**: promote, kill, merge; the
-   start-of-day bootstrap, which rewrites the Planning document to
-   the state of play — its only document write; and the ruling on a
+   Automated filers never place an edge; the human sources are an
+   advisor session's filing yes in the operator's tab
+   (`ratify-staged`) and an edge the operator ticks in the curator's
+   tab (ruling 12).
+   **The coordination rule** (2026-10-26, rewritten 2026-12-02):
+   three roles, cut for load, and **one board writer**. Creators
+   write their own new issues, edges included, on the operator's
+   filing yes; **every write to an issue already on the board is
+   the curator's**. The **curator judges, writes the board and owns
+   the Planning document**: promote, kill, merge; every edge (on
+   the operator's tick, ruling 7's split re-point its one write
+   with no tick), every priority and every Todo body revision; the
+   bootstrap and close-out rewrites of the document; the ruling on a
    rebase whose two intents cannot both stand, messaged to the
    scheduler when it changes an in-flight issue's scope; and every
-   task it is **handed** to file, from ruling 38's three sources,
-   never one on its own judgment (2026-11-30). The
-   **scheduler schedules and owns the live day**: the direction,
-   dispatch and kick-offs, mid-flight splits, the wind-down, and the
-   document after the bootstrap — incremental notes, the close-out
-   rewrite and the day report (PRs merged today, spend since the
-   previous close-out and the close-out lane wipe's line, under
-   `Session-metrics state`). It keeps
-   exactly three filings: ruling 7's splits, the rulings task, and a
-   chore or defect it meets while running the day. The
-   **analyst** runs the mechanical morning in parallel with the
-   curator — the lever fold, the prune, the destructive ask — hands
-   the curator its kill and merge candidates, and opens the
-   scheduler's tab on the curator's `state of play written`. A
-   question in the curator's tab never blocks a dispatch; nothing is
-   dispatched on the curator's word. **Both advisors hold priority
-   authority** (2026-10-29), in Backlog and in Todo alike, under
-   the **agreement rule**: a priority write is messaged to the
-   other session in the same turn with the reason; the other may
-   answer with a counter-write and its reason; a third exchange on
-   one issue goes to the operator through `AskUserQuestion` in the
-   tab that last wrote. The scheduler owns dispatch order as read:
-   it dispatches on the priorities as they stand at the moment of
-   the wave. **Every filer proposes**: the filing ask carries a
-   priority per task, the yes writes it in the creating call, and
-   the filer messages the live scheduler and curator the set in one
-   line; either confirms by silence or rewrites under the agreement
-   rule, and with neither live the proposal stands and is named in
-   the handoff. `[Operator]` items stay fixed at Urgent. **Stale
-   Todo rises by age** (2026-11-24): the curator's bootstrap runs
-   `board_batch.py aged --write` once, raising each un-parked,
-   unblocked, non-operator item below High one level once its clock — the later
-   of its last Todo entry and its last priority change — reaches
-   `DS_TODO_AGE_BUMP_DAYS`; never to Urgent, a lowered item not
-   exempt, the set one batch messaged as reason aged
-   (`docs/conventions/linear-automation.md` → "Priorities: shared
-   authority, the agreement rule"). (Struck
-   2026-10-29: the 2026-10-28 clause "priorities are the
-   scheduler's alone", under which the curator only messaged a
-   priority it believed wrong and waited.) Both write edges
-   anywhere; an edge write touching what the other placed is
-   messaged to it in the same turn with the reason; neither
-   deletes the other's edge without a message; the document
-   records the result at the scheduler's next write-back.
-   **The close** (2026-10-28): on the operator's
-   close-out yes the scheduler messages a live curator "closing
-   for the day", waits for no answer, and reports
-   `curator: not live` otherwise; the curator finishes a batch
-   mid-tick, takes no new one, states the inbox remaining, runs
-   its metrics tail and prints `CLEAR TO CLOSE — close this window`.
+   task it is **handed** to file (ruling 38), never one on its own
+   judgment (2026-11-30). The day's direction is the curator's to
+   hand down, through the state of play or by message. The
+   **scheduler reads the board and dispatches** the unblocked Todo
+   by priority as read. Its whole write list: dispatch (sessions,
+   kick-off files, messages, the wind-down); its incremental notes
+   under the document's `In-session notes` heading; two filings
+   created in Backlog with no edge (the rulings task, and a chore
+   or defect it meets in the live day); and a state write the
+   operator directs first-hand in its tab (a cancel with its
+   reason, a Done). Anything else it wants changed is a message to
+   the curator, in the turn that needs it: an edge proposal (pair,
+   reason), whose row it does not dispatch until the tick or its refusal
+   comes back, a hold's removal likewise; a priority request
+   (issue, level, reason), which the curator applies or declines
+   with a reason, a disputed decline being one question to the
+   operator in the curator's tab; a body change to hand over; and a
+   word of direction the operator gives in its tab, dispatched on
+   once the curator answers that it does not conflict with the
+   board. An ordinary wave waits on no one. The curator messages
+   the scheduler, one message per batch, its Todo moves, Done,
+   cancels, merges, retokens, edges placed or declined, Todo
+   priority writes and hand-overs filed; Backlog priority writes
+   are not messaged. The **analyst** runs the mechanical morning in
+   parallel with the curator — the lever fold, the prune, the
+   destructive ask — hands the curator its kill and merge
+   candidates, and opens the scheduler's tab on the curator's
+   `state of play written`. **Every filer proposes**: the filing ask
+   carries a priority per task, the yes writes it in the creating
+   call, and the filer messages the curator the set and its edges
+   in one line; with no curator live the proposal stands and is
+   named in the handoff. `[Operator]` items stay fixed at Urgent.
+   **Stale Todo rises by age** (2026-11-24): the curator's bootstrap
+   runs `board_batch.py aged --write` once, raising each un-parked,
+   unblocked, non-operator item below High one level once its clock
+   — the later of its last Todo entry and its last priority change
+   — reaches `DS_TODO_AGE_BUMP_DAYS`; never to Urgent, a lowered
+   item not exempt, the set one batch messaged as reason aged
+   (`docs/conventions/linear-automation.md` → "Priorities: the
+   curator writes them"). **The pinch**: the scheduler writes no
+   edge, priority or body, but may make one such write when the
+   curator cannot be reached or reopened, the operator has said the
+   write first-hand in the scheduler's tab, and waiting would launch
+   or strand work; it records the write under `In-session notes` in
+   the same turn and messages the curator when it is back. No tool
+   refuses a scheduler write. **The curator is live whenever the
+   scheduler is**: the scheduler checks at the start trigger and
+   before any proposal, and reopens it through the dispatcher when
+   absent. **The close**: on the operator's close-out yes the
+   scheduler winds the fleet down, runs its metrics tail and lands
+   its last checkpoint under `In-session notes` (the day report's
+   figures — PRs merged, spend, the close-out lane wipe's line — and
+   any proposal unanswered); once
+   every session but the curator has stood down it messages the
+   curator "closed out, notes written". The curator finishes a
+   batch mid-tick, takes no new one, rewrites the document to the
+   close-out shape from the notes and the board, states the inbox
+   remaining, runs its metrics tail and prints
+   `CLEAR TO CLOSE — close this window`; with no curator live the
+   notes stand and the morning bootstrap consolidates them. (Struck
+   2026-12-02: the 2026-10-29 **agreement rule** — both advisors
+   writing priorities, the same-turn message, the counter-write and
+   the third exchange — the two edge writers with their
+   touched-edge messages, the scheduler's direction, splits, body
+   amendments, close-out rewrite and day report written under
+   `Session-metrics state`, and the curator
+   stopping at "closing for the day".)
 
 1. **The necessity kill gate.** A pool member
    that cannot name a concrete recurring cost larger than its
@@ -146,11 +167,14 @@ missing ruling or section, and on a live ruling no row reads.
 
 1. **Mid-flight splits: one task per PR.** A worker that finds
    its issue too large finishes one self-contained PR, messages
-   planning the remainder as pullable units, and ends its
-   session; planning files them and **re-points the blocking
-   edges to the chain's tail**, so ratifying the first issue does
-   not release work that depends on the whole, and messages the
-   curator the filing (2026-10-26). (`SKILL.md` step 5.)
+   the curator the remainder as pullable units, copying the
+   scheduler, and ends its session; the curator files them, chains
+   them and **re-points the dependents' edges to the chain's
+   tail** with no tick, since that preserves edges a human already
+   placed, so ratifying the first issue does not release work that
+   depends on the whole; the scheduler holds the dependents until
+   the curator says the re-point landed (2026-12-02; the
+   scheduler's from 2026-10-26).
 
 1. **Meta stack deliberateness.** Meta work is dispatched
    deliberately, not as a constant stream.
@@ -192,8 +216,10 @@ missing ruling or section, and on a live ruling no row reads.
    uncommented pool member to Todo one at a time, the tick in its
    tab being the operator's move, and executes an edge, kill,
    merge or leading-token change the operator ticks in the same
-   tab, and writes priorities under ruling 2's agreement rule —
-   messaging the scheduler each one. A token change is written only
+   tab, and writes priorities, the one priority writer (ruling 2) —
+   messaging the scheduler each Todo one. Its one edge write with no
+   tick is ruling 7's split re-point, which preserves edges a human
+   already placed (2026-12-02). A token change is written only
    on that tick, never unprompted (a sweep is one proposal, one
    tick; the operator's `attended chore` comment is the one other
    license), and leaves a Todo item in Todo (2026-11-30).
@@ -248,8 +274,9 @@ missing ruling or section, and on a live ruling no row reads.
    with its direction, machine-written by upkeep, `Curator pending`
    included (still inbox, the curator's to clear); the digest's
    levers fold there (ruling 23), Audit findings drains by
-   promotion or kill, and Session pending gets a count-and-offer
-   line (`SKILL.md` step 8). Follow-ups and Claude meta left the
+   promotion or kill in the curator's first ask (2026-12-02), and
+   Session pending gets a count-and-offer line. Follow-ups and
+   Claude meta left the
    rhythm 2026-10-26: filers no longer park.
 
 1. **Alpenglow proof is explicit.** The v3 port closes only with
@@ -370,7 +397,7 @@ missing ruling or section, and on a live ruling no row reads.
    required; the org plan is untouched. This supersedes the 1928
    cancellation ("no change to GitHub Actions concurrency") and
    strikes that line from the standing cuts; the Planning
-   document's Cuts line is the scheduler's to amend. Mechanism:
+   document's Cuts line is the curator's to amend. Mechanism:
    `docs/ci.md` → "8. Local-first remote runs" (operator's
    direction, 2026-10-31).
 
@@ -486,7 +513,8 @@ missing ruling or section, and on a live ruling no row reads.
 1. **Messaging is the event-driven backbone.** When a session owns
    the issue, the message is the amendment, within its ratified
    body (ruling 38); when the owning
-   session is gone, the amendment goes on the body. A peer message
+   session is gone, the amendment is handed to the curator, the
+   body's one reviser (ruling 2). A peer message
    is never the operator's approval.
 1. **A budget, not a ceiling.** The fleet's size is the machine's
    answer, never a board literal: the machine-load probe
@@ -537,7 +565,7 @@ as the scheduler's quick reference only: the named product
 doc owns each, and where the two disagree the doc wins and the
 line here is struck.
 
-- **Board and process**: edges human-curated and planning-placed;
+- **Board and process**: edges human-ticked and curator-placed;
   Linear tags never in PR bodies; AI attribution never in commits
   or PRs; follow-ups to the un-parked Backlog, messaged to the
   curator; no committed

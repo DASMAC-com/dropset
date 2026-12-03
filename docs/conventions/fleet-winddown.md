@@ -147,10 +147,12 @@ The base-checkout sessions the wind-down reaches cannot park
   `python3 .claude/tools/iterm_api.py --signal-parked`, the tab left
   for the operator to close. The same call is the handed-off chore's
   exit tail.
-- **The curator** stands down through its own stop: the scheduler's
-  close-out sends it "closing for the day", and its stop tail ends in
-  `CLEAR TO CLOSE`. It carries no resume brief; tomorrow's curator is
-  a fresh session.
+- **The curator** is never stood down by the listing: it is the last
+  session of the day. Once every other session has stood down, the
+  scheduler messages it "closed out, notes written"; it writes the
+  close-out rewrite of the Planning document and its tail ends in
+  `CLEAR TO CLOSE` (`curate` → `closeout.md`). It carries no resume
+  brief; tomorrow's curator is a fresh session.
 
 ## The morning resume
 
@@ -187,10 +189,11 @@ cargo pool").
 ## The day report
 
 When the last worker has parked and the lanes are wiped, the
-scheduler (the one writer) prints this block as part of its existing
-close-out, beside the metrics cost line and the
-dismissed-notifications summary, and appends it to the Planning
-document under `Session-metrics state`:
+scheduler prints this block as part of its close-out, beside the
+metrics cost line and the dismissed-notifications summary, and lands
+it in its last checkpoint under the Planning document's
+`In-session notes`; the curator's close-out rewrite moves it under
+`Session-metrics state` (ruling 2):
 
 - **PRs merged today**: the count, then each as PR number and issue,
   from the merge tail's existing read;
@@ -201,8 +204,8 @@ document under `Session-metrics state`:
   counts the held entries, then each held entry named from the
   per-entry rows the tool prints beneath it.
 
-Two numbers, a list and a line, not a narrative. Then the close-out
-proper.
+Two numbers, a list and a line, not a narrative. Then the hand-over
+to the curator.
 
 ## Failure paths
 

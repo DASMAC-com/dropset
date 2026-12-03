@@ -168,21 +168,19 @@ python3 .claude/tools/board_batch.py inherit \
   --from <governing ENG-###> --parent-children
 ```
 
-It prints one summary line (placed, skipped as existing, struck); on a
-partial failure, re-run it unchanged. Place any other ratified edge
-beside it with `board_batch.py edges --pairs <file>`, or for a single
-edge `--blocker ENG-### --blocked ENG-###` (rehearse either with
-`--dry-run`). A task that later files its own children runs the same
-call on itself, since its outgoing edges already include the
-inherited ones.
-Then message the live scheduler and curator the set in one line
-(`filed ENG-1 High, ENG-2 Medium — <why>`); either confirms by silence
-or rewrites under the agreement rule
-(`docs/conventions/linear-automation.md` → "Priorities: shared
-authority, the agreement rule"). With neither live, the proposal
-stands and is named in the handoff. Then say, in plain text: "filed
-these N tasks; let me know what you think." The operator reads the
-filed bodies in Linear and comments on any that needs work.
+It prints one summary line (placed, skipped as existing, struck); on a partial
+failure, re-run it unchanged. Place any other ratified edge beside it with
+`board_batch.py edges --pairs <file>`, or for a single edge
+`--blocker ENG-### --blocked ENG-###` (rehearse either with `--dry-run`). A task
+that later files its own children runs the same call on itself, since its
+outgoing edges already include the inherited ones. Then message the live curator
+alone the set in one line, priorities and the edges placed
+(`filed ENG-1 High, ENG-2 Medium; ENG-1 blocks ENG-2 — <why>`); it confirms by
+silence or rewrites, as the board's one priority writer
+(`docs/conventions/linear-automation.md` → "Priorities: the curator writes
+them"). With no curator live, the proposal stands and is named in the handoff.
+Then say, in plain text: "filed these N tasks; let me know what you think." The
+operator reads the filed bodies in Linear and comments on any that needs work.
 
 ## 3. The review ask, in rounds
 

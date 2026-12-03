@@ -8,12 +8,12 @@ Todo item one level, through ``board_batch.py aged``; this module is the rule
 that subcommand applies, kept apart from the board tool so it is testable
 without a transport and so the board tool stays the writer.
 
-The rule (``docs/conventions/linear-automation.md`` → "Priorities: shared
-authority, the agreement rule"):
+The rule (``docs/conventions/linear-automation.md`` → "Priorities: the
+curator writes them"):
 
 * **The clock** runs from the later of two events in the issue's history: its
   last move into Todo, and its last priority change. A bump is a priority
-  change, so it restarts the clock, and so does anyone's counter-write. An
+  change, so it restarts the clock, and so does any later write. An
   issue created straight into Todo has no state entry in its history (Linear
   records none at creation), so a **complete** history with no Todo entry
   dates the entry from the issue's creation — which is then its Todo entry,
