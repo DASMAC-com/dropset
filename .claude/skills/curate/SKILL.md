@@ -282,7 +282,7 @@ slow wave merges (operator, 2026-12-01). The flag is the priority
 field — a `Claude:` issue carries **Urgent**, which puts it at the
 head of the ranking and of dispatch: filing skills propose Urgent
 for one, and you write Urgent on one that reaches Todo below it.
-No edge follows from it (plan's ruling 40).
+No edge follows from it.
 
 ## The pool
 
