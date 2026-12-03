@@ -2977,7 +2977,9 @@ fi
 # The advisor tier like `plan`, for the same reason: this session argues
 # strategy, and fidelity beats tokens. It makes no SCHEDULING writes — it files
 # its own tasks and moves its own governing issue to In Review, but places no
-# edges, re-prioritizes nothing, closes nothing and edits no other issue; see
+# edge its filing yes did not ratify, re-prioritizes nothing, closes nothing
+# beyond its own rejects and edits no other issue, except that a child design
+# writes its agreed changes into an ancestor's `# Design spec` section; see
 # the skill. It takes the same optional substrate word, before the number as
 # on every issue verb (`architect bedrock <n>`), with the same retention line
 # as `plan`.
