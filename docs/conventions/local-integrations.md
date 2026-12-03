@@ -1203,10 +1203,15 @@ attention groups so you can park at position 1 and sweep right:
 
 ```txt
 [ yellow (permission) … ] [ green (reply) … ] [ the rest … ]
-                                    [ launch ] [ curate ] [ plan ]
+                           resting daily roles: [ analyze ] [ curate ] [ plan ]
 ```
 
-**The planning tab is always locatable, by position alone** (no color of
+The bracketed names on the second row are `user.ds_role` **values, not
+verbs**: `analyze` and `curate` match their verbs, while `plan` is the
+scheduler's role, launched by `schedule` (the role kept its old name so no
+resume broke; see the `schedule` verb below).
+
+**The scheduler tab is always locatable, by position alone** (no color of
 its own). While it is resting it sorts last, so `Cmd-9` — which selects
 the last tab even with fewer than nine — always lands on it; a resting
 curator tab sits just left of it and a resting analyst tab left of
