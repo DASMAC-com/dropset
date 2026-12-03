@@ -1630,8 +1630,11 @@ migrations or generation inputs, and whether it spans crates.
      auto-merge, so report the hold and stop instead.
    - **`queued_no_group`** → the entry exists (`last.entry_state`,
      `last.entry_position`) but no merge-group run started within
-     `--await-group-seconds`; report it and restart the watch — a
-     long queue ahead is the usual cause.
+     `--await-group-seconds` of its enqueue (a cron firing included);
+     report it and restart the watch, any cron too, with
+     `--await-group-seconds` at twice the bound that concluded (default
+     1200), since it counts from the enqueue — a long queue ahead is the
+     usual cause.
    - **`conflicting`** (or `dequeue_reason: merge_conflict`) → step 2's
      rebase straight from `dequeue.base_gained`, then re-run; on
      `dequeue.error`, read by hand only what is `null`. A null
