@@ -717,7 +717,12 @@ class IssueVerbTest(unittest.TestCase):
         # with no title-read flag.
         for tier, marker, role, route in (
             ("", "bedrock", "task", "resume: [999995]"),
-            ("advisor", "anthropic", "architect", "start: architect 999995 anthropic \n"),
+            (
+                "advisor",
+                "anthropic",
+                "architect",
+                "start: architect 999995 anthropic \n",
+            ),
             ("helper", "bedrock", "chore", "resume: [999995]"),
         ):
             with self.subTest(role=role):
