@@ -134,7 +134,7 @@ it can never drift from the reasons. Four things block:
   verified-fresh — pass ``--no-fetch`` to accept the local ref deliberately;
 * nothing changed at all;
 * something changed but every changed path is an excluded generated family, so
-  there is no source to review (the step 9/10 gates still apply — this is
+  there is no source to review (the step 9/11 gates still apply — this is
   reported as its own reason rather than as "nothing to review").
 
 ``targets`` is the skip predicates resolved into the suite list step 11 runs
@@ -1984,7 +1984,7 @@ def gate(
     elif diff_empty:
         # Distinct from "nothing changed": every changed path is an excluded
         # generated family, so there is no *source* to fan out over — but the
-        # step 9/10 artifact and suite gates still have real work to do.
+        # step 9/11 artifact and suite gates still have real work to do.
         blockers.append(
             f"the review diff is empty because every changed path is an excluded generated "
             f"family ({', '.join(DIFF_EXCLUDES)}) — no source to review, but the "
