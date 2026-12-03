@@ -778,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     opts = parser.parse_args(argv)
     if opts.print_doctest_retry is not None:
-        print(*doctest_retry_cmd(opts.print_doctest_retry))
+        print(shlex.join(doctest_retry_cmd(opts.print_doctest_retry)))
         return 0
     if opts.interval < 1 or opts.timeout < 1:
         parser.error("--interval and --timeout must be positive")

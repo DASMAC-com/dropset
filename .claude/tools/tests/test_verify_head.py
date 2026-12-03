@@ -892,7 +892,8 @@ class DoctestRaceTest(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch.object(vh, "workspace_metadata", return_value={}),
-            mock.patch.object(vh, "read_head") as head,
+            # A falsy SHA, so a fall-through returns 2 before any stage spawns.
+            mock.patch.object(vh, "read_head", return_value="") as head,
             redirect_stdout(out),
         ):
             code = vh.main(["--print-doctest-retry", str(self.log(RACE_LOG))])
