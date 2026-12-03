@@ -1208,7 +1208,7 @@ attention groups so you can park at position 1 and sweep right:
 
 The bracketed names on the second row are `user.ds_role` **values, not
 verbs**: `analyze` and `curate` match their verbs, while `plan` is the
-scheduler's role, launched by `schedule` (the role kept its old name so no
+scheduler's role, set by `schedule` (the role kept its old name so no
 resume broke; see the `schedule` verb below).
 
 **The scheduler tab is always locatable, by position alone** (no color of
