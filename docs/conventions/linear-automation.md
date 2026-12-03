@@ -1569,7 +1569,7 @@ the body to a file for slicing with `read_result.py` rather than printing
 it. Anchors carrying an `ENG-###` are refused up front, since Linear
 stores those as mention nodes and the anchor can never match.
 
-Named consumers: the `schedule` and `merge-tasks` amendment paths, and any
+Named consumers: the `curate` and `merge-tasks` amendment paths, and any
 apply-and-cancel flow — the accumulator shapes where the echo compounds
 worst (44 saves for ~153.2k on one scheduler session, its eight largest
 results all echoes of the same growing batch).

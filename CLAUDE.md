@@ -287,7 +287,8 @@ the day's **one destructive question**. Detail:
 included; a human places them — by a ticked curator proposal, or by an
 advisor session's filing yes on its own new tasks. **The curator is the
 board's one writer**: every edge and priority on an issue already on
-the board is its write; the scheduler proposes by message, writing one
+the board is its write (a filer's ratified creation-time edge excepted);
+the scheduler proposes by message, writing one
 only in the pinch (`plan` ruling 2). A spurious edge
 (dropping an issue out of
 the available set) costs more than a missing one (a rebase). A filer
