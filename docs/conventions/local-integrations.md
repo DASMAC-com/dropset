@@ -1951,15 +1951,15 @@ on it right now. The build-queue read is the load probe's own, each
 cargo root attributed to the entry its `CARGO_TARGET_DIR` names. It
 removes every lane with no build running, and every non-lane entry: the
 stale two-hex-character directories of an older layout, a lane above the
-current count, any stray per-issue directory, a `.wipe-` tombstone left
-by an interrupted wipe. A lane with a build running is skipped and the
-line says so. A session that opened before the pre-launch and started a
-build is the usual cause, and that lane waits for the close-out wipe
-that evening, or the next morning's when there is none. **The
-wipe applies whether or not upkeep is armed** (operator direction,
-2026-10-30; `plan` ruling 16's carve-out): it is a cache clean, not a
-destructive item, so `DS_UPKEEP_ARMED` gates only the worktree prune. A
-build the process table missed fails and reruns; the lane is a cache.
+current count, a `.wipe-` tombstone left by an interrupted wipe. A lane
+with a build running is skipped and the line says so. A session that
+opened before the pre-launch and started a build is the usual cause, and
+that lane waits for the close-out wipe that evening, or the next
+morning's when there is none. **The wipe applies whether or not upkeep
+is armed** (operator direction, 2026-10-30; `plan` ruling 16's
+carve-out): it is a cache clean, not a destructive item, so
+`DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
+table missed fails and reruns; the lane is a cache.
 The `plan` pre-launch runs upkeep, so a bare `plan` triggers the wipe
 each morning. The first build on each lane that day pays a cold
 dependency build of about five minutes, and every later build is
@@ -1976,12 +1976,23 @@ lane is known idle. The morning wipe still covers a day with no
 close-out, a lane the wind-down held, and anything built by hand
 overnight.
 
-**By hand, any time is safe.** The target root holds only the lanes
-and the debris listed above, all of it build cache, so the tool with
-`--apply` (or removing the target root while no cargo runs) can be run
-at any time; it costs one cold build per lane.
-`rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
-current lane.
+**A private target directory is the one exception to either wipe.** A
+session's private directory (`dropset-<n>` for its issue number; see "A
+false error" below) is held while its issue lives or its status cannot
+be read, so the close-out wipe, which passes no issue status
+(`--closed-issues`), holds every one. An **orphan**, whose issue's status
+type is completed or canceled (the worktree rule, never PR-merged), goes
+at the morning wipe only when upkeep is armed. Disarmed, it is a
+`would remove` row. The closing session's own goes first, at
+`close_session.py`'s Done or Canceled close, which removes it before the
+worktree and reports the bytes freed. The prune is the backstop for a
+session that never closed through the tool.
+
+**By hand, any time is safe.** The target root holds only the lanes, the private
+directories and the debris listed above, all of it build cache, so the tool with
+`--apply` (or removing the target root while no cargo runs) can be run at any
+time; it costs one cold build per lane. `rm -rf "$CARGO_TARGET_DIR"` while no
+build runs still clears just the current lane.
 
 **Adopting it, once.** A session launched before the init change does not
 see the variables (see the shell-snapshot note under "Session secrets"), so
@@ -2003,7 +2014,12 @@ session's cargo and make commands with `RUSTC_WORKSPACE_WRAPPER=<w>` and
 `CLIPPY_CONF_DIR=<worktree>`, `<w>` being the worktree's wrapper path
 above, which compiles into this checkout's own slots. Failing that, give the
 session a private `CARGO_TARGET_DIR` (or `env -u CARGO_TARGET_DIR`, the
-worktree's own `target/`): one cold build, no sibling can reach it.
+worktree's own `target/`): one cold build, no sibling can reach it. Name it
+`$CARGO_HOME/target/dropset-<n>` for the issue number, the name the close
+and the upkeep prune know. Never delete it by hand: the close does it. Its
+existence is itself the signal that the pool misbehaved, so the session
+digest flags every session whose shell pointed cargo at one, and that
+flag outlives the directory.
 
 **The editor is not in the pool yet.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer still checks into each

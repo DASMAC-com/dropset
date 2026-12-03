@@ -113,6 +113,16 @@ no upstream and unpushed work no longer hold it, and the restored lock goes
 stale once this session exits, so the next pass collects it. The exit-2 note
 says so, and how to remove it by hand sooner.
 
+A Done or Canceled close also **removes the session's private cargo target
+directory** — the cargo home's ``target/dropset-<n>`` for the closing issue's
+number, which a session gives itself when the cargo pool misbehaves — when one
+exists, after the state write and before the worktree removal, ``--keep-worktree``
+or not (operator ruling: always done, never offered). It is sized first;
+``private_target`` reports ``{path, bytes, action}`` (``None`` when there is
+none) and a note names the bytes freed. A dry run only sizes it. An In Review
+handoff and a park keep it, since their session is still live. A failed
+removal is a note; its tombstone goes at the next lane wipe.
+
 ``--leftovers-file <path>`` is the **leftover ledger**, and a Done or Canceled
 close requires it: a JSON array with one ``{"item", "disposition", "ref"}``
 object per warning, nit or "left for human review" item the session surfaced
@@ -139,7 +149,7 @@ hand instead.
 
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
-reclaimed, removed, cost_line, client_pid, admitted, notes}`` (``client_pid``
+reclaimed, private_target, removed, cost_line, client_pid, admitted, notes}`` (``client_pid``
 the client a park ends, or on a dry run would; ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
@@ -172,6 +182,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 import board_batch
+import cargo_lanes
 import iterm_api
 import linear_issue
 import pr_notifications
@@ -638,6 +649,37 @@ def reclaim(run: Runner, worktree: str, result: dict) -> None:
         result["notes"].append(f"make clean failed: {first_line(err)}")
 
 
+def reclaim_private(
+    issue: str, apply: bool, result: dict, root: Path | None = None
+) -> None:
+    """Remove the closing issue's private cargo target directory (the cargo
+    home's ``target/dropset-<n>``), when one exists — never offered, always
+    done (operator ruling): a session gives itself one only when the cargo pool
+    misbehaves, it is several GB, and no other session uses it. The digest
+    keeps the evidence that it existed (``session_digest``'s private-target
+    flag). Best-effort: a failure is a note, and its tombstone is a non-lane
+    entry the next lane wipe collects."""
+    if root is None:
+        root = cargo_lanes.target_root(dict(os.environ))
+    try:
+        out = cargo_lanes.remove_private(root, int(issue.split("-")[1]), apply)
+    except (OSError, ValueError) as e:
+        result["notes"].append(f"private target dir not checked: {e}")
+        return
+    result["private_target"] = out
+    if out is None:
+        return
+    size = cargo_lanes.human(out["bytes"])
+    if out["action"] == "removed":
+        result["notes"].append(f"private target dir {out['path']} removed ({size})")
+    elif out["action"] == "would remove":
+        result["notes"].append(f"dry run: would remove {out['path']} ({size})")
+    else:
+        result["notes"].append(
+            f"private target dir {out['path']} not removed: {out['action']}"
+        )
+
+
 def remove(
     run: Runner,
     base: str,
@@ -853,6 +895,7 @@ def close(
     appender: Callable[[str, str], None] = append_line,
     body_reader: Callable[[str], str] = read_body,
     tier_reader: Callable[[str, str], str | None] = prune_worktrees.tier_of,
+    target_root: Path | None = None,
 ) -> tuple[int, dict]:
     park = getattr(args, "park", False)
     result: dict = {
@@ -869,6 +912,7 @@ def close(
         "state_written": False,
         "notifications": None,
         "reclaimed": False,
+        "private_target": None,
         "removed": False,
         "cost_line": None,
         "client_pid": None,
@@ -961,8 +1005,13 @@ def close(
     except Exception as e:  # noqa: BLE001 — any failure must stop the removal
         result["refused"] = f"state write failed or unconfirmed, nothing removed: {e}"
         return 1, result
+    # A closed issue's private target dir goes whether or not the worktree
+    # does; an In Review handoff's session is still live, so it stays.
+    closing = args.state.strip().lower() in REMOVABLE_STATES
     if args.dry_run:
         result["cost_line"] = line
+        if closing:
+            reclaim_private(result["issue"], False, result, target_root)
         result["notes"].append("dry run: gates passed, state name resolved")
         return 0, result
     result["state_written"] = True
@@ -973,6 +1022,8 @@ def close(
         except Exception as e:  # noqa: BLE001 — the state landed; go on
             result["notes"].append(f"cost line not appended: {e}")
     dismiss_threads(run, prs, result)
+    if closing:
+        reclaim_private(result["issue"], True, result, target_root)
 
     if args.keep_worktree:
         result["notes"].append("worktree kept; the operator removes it")

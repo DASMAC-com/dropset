@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -167,6 +168,75 @@ def run_close(args=None, writer=None, alive=lambda _pid: True, **fake):
     writer = writer or Writer()
     rc, result = close(args or ns(), run=runner, writer=writer, pid=1000, alive=alive)
     return rc, result, runner, writer
+
+
+# Every close removes the issue's private cargo target dir; no test may reach
+# the real cargo home's.
+_CARGO_HOME = mock.patch.dict(os.environ, {"CARGO_HOME": "/nonexistent-cargo-home"})
+
+
+def setUpModule():
+    _CARGO_HOME.start()
+
+
+def tearDownModule():
+    _CARGO_HOME.stop()
+
+
+class PrivateTargetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.join(tmp.name, "target")
+        self.private = os.path.join(self.root, "dropset-1669")
+        os.makedirs(os.path.join(self.private, "debug"))
+        with open(os.path.join(self.private, "debug", "lib"), "wb") as f:
+            f.write(b"x" * 8192)
+        # A sibling's private dir and the pool's lane are never touched.
+        os.makedirs(os.path.join(self.root, "dropset-7"))
+        os.makedirs(os.path.join(self.root, "dropset-2200"))
+
+    def _close(self, args):
+        runner = FakeRun()
+        rc, result = close(
+            args, run=runner, writer=Writer(), pid=1000, target_root=Path(self.root)
+        )
+        return rc, result, runner
+
+    def test_a_done_close_removes_it_before_the_worktree(self):
+        rc, result, runner = self._close(ns())
+        self.assertEqual(rc, 0, result)
+        self.assertFalse(os.path.exists(self.private))
+        self.assertEqual(sorted(os.listdir(self.root)), ["dropset-2200", "dropset-7"])
+        out = result["private_target"]
+        self.assertEqual(out["action"], "removed")
+        self.assertGreater(out["bytes"], 0)
+        self.assertTrue(any("removed (" in n for n in result["notes"]), result)
+        self.assertTrue(result["removed"])
+
+    def test_a_kept_worktree_still_loses_it_on_done(self):
+        rc, result, _ = self._close(ns(keep_worktree=True))
+        self.assertEqual(rc, 0, result)
+        self.assertFalse(os.path.exists(self.private))
+
+    def test_a_dry_run_only_sizes_it(self):
+        rc, result, _ = self._close(ns(dry_run=True))
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(os.path.isdir(self.private))
+        self.assertEqual(result["private_target"]["action"], "would remove")
+
+    def test_an_in_review_handoff_keeps_it(self):
+        rc, result, _ = self._close(ns(state="In Review", keep_worktree=True))
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(os.path.isdir(self.private))
+        self.assertIsNone(result["private_target"])
+
+    def test_no_private_dir_is_no_note(self):
+        shutil.rmtree(self.private)
+        rc, result, _ = self._close(ns())
+        self.assertEqual(rc, 0, result)
+        self.assertIsNone(result["private_target"])
+        self.assertFalse(any("private target" in n for n in result["notes"]))
 
 
 class PureTests(unittest.TestCase):
