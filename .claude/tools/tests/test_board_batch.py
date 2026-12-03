@@ -251,6 +251,16 @@ class BlockedMarkerTests(unittest.TestCase):
         self.assertEqual(bb.blockers_of(issue), ["ENG-9"])
         self.assertIn("[blocked by ENG-9]", format_listing([issue])[0])
 
+    def test_the_compact_listing_drops_the_blocker_list(self):
+        issue = _issue(10, "T", 1)
+        issue["relations"] = {
+            "nodes": [{"type": "blocked_by", "relatedIssue": self._blocker("ENG-9")}]
+        }
+        (row,) = format_listing([issue], compact=True)
+        self.assertNotIn("blocked by", row)
+        self.assertEqual(row, format_listing([_issue(10, "T", 1)])[0])
+        self.assertTrue(bb._parse_args(["prog", "list", "--compact"]).compact)
+
     def test_an_inverse_blocks_relation_is_read_too(self):
         issue = _issue(10)
         issue["inverseRelations"] = {
