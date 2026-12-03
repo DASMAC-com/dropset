@@ -65,19 +65,17 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `base: "main"`, `git rebase --onto origin/main <old-base>`, `main` as
    `<base>` from then on.
 
-1. **Clean tree, then rebase onto the base.** Uncommitted changes →
-   stop; tell the user to commit. One call triages the base delta,
-   probes the signer and rebases, here and at every re-rebase (steps
-   5, 6, 11): `rebase_overlap.py --base <base> --rebase`. A `LOCKED`
-   signer never stops it: it rebases `--no-gpg-sign` and step 17 signs
-   once (`docs/conventions/commits-and-prs.md` → "Signing defers to the
-   merge gate"). Exit 1 is git failing; exit 3 is **held**, a conflict
-   `git merge-tree` predicts, nothing moved: run
-   `git rebase origin/<base>` (`--no-gpg-sign` when `signing_probe.py`
-   reads `LOCKED`) into the conflicts below; exit 4 stopped
-   mid-rebase. "Commit signed" below is `commit_push.py`. State the
-   unsigned count at every gate (here, step 12, the CI wait, the
-   handoff): `resign_branch.py count --base <base>`.
+1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; tell
+   the user to commit. One call triages the base delta, probes the signer and
+   rebases, here and at every re-rebase (steps 5, 6, 11):
+   `rebase_overlap.py --base <base> --rebase`. A `LOCKED` signer never stops it:
+   it rebases `--no-gpg-sign` and step 17 signs once
+   (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
+   Exit 1 is git failing or refusing (nothing in progress); exit 3 is **held**,
+   a conflict `git merge-tree` predicts, nothing moved: run its `next` command
+   into the conflicts below; exit 4 stopped mid-rebase. "Commit signed" below is
+   `commit_push.py`. State the unsigned count at every gate (here, step 12, the
+   CI wait, the handoff): `resign_branch.py count --base <base>`.
 
    - **Resolve conflicts here; the operator never rebases.**
      Mechanical (generated, lock, formatting, union-merge files,

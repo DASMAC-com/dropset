@@ -1104,6 +1104,20 @@ class ParkTests(unittest.TestCase):
         self.assertIsNone(result["cost_line"])
         self.assertTrue(any("client left running" in n for n in result["notes"]))
 
+    def test_a_park_carries_the_brief(self):
+        rc, result = close(
+            ns(state=None, park=True, session_id="s", dry_run=True),
+            run=FakeRun(prs=self.OPEN),
+            writer=Writer(),
+            pid=1000,
+            coster=lambda *_: "cost\n",
+            appender=lambda *_: None,
+            body_reader=lambda _issue: self.BRIEF,
+            briefer=lambda sid: f"Session {sid}: $1.\n",
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["brief"], "Session s: $1.\n")
+
 
 class BriefVerdictTests(unittest.TestCase):
     def test_forms_that_name_the_pr(self):

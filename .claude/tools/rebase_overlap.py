@@ -101,6 +101,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 
@@ -502,42 +503,64 @@ def predicted_conflicts(new_base: str, branch: str = "HEAD") -> list[str]:
 def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dict]:
     """Perform the rebase the triage cleared. Returns ``(exit code, block)``.
 
-    Up to date (0 base commits): nothing runs. A non-empty overlap is checked
-    with ``predicted_conflicts``, and a predicted conflict **holds** the rebase
-    (``EXIT_HELD``) so the caller runs it by hand into the conflict-resolution
-    flow. Otherwise the signing probe picks the form — signed, or
-    ``--no-gpg-sign`` on a locked signer, which never stops the run (signing
-    defers to the merge gate); a probe that cannot run at all is git failing,
-    exit 1. A rebase that stops anyway is left in progress for the caller to
-    resolve (``EXIT_STOPPED``), never aborted here.
+    Up to date (0 base commits): nothing runs. Otherwise the signing probe
+    picks the form — signed, or ``--no-gpg-sign`` on a locked signer, which
+    never stops the run (signing defers to the merge gate); a probe that cannot
+    run at all is git failing, exit 1. A non-empty overlap is then checked with
+    ``predicted_conflicts``, and a predicted conflict **holds** the rebase
+    (``EXIT_HELD``), naming the exact command, form included, the caller runs
+    by hand into the conflict-resolution flow. A rebase that stops on a
+    conflict is left in progress for the caller to resolve (``EXIT_STOPPED``),
+    never aborted here; one git refused to start (a dirty tree, a rebase
+    already under way) leaves none, so it is a git failure, exit 1.
     """
     target = f"origin/{base}"
     if not result["base_commits"]:
         return 0, {"ran": False, "outcome": "up-to-date"}
-    if result["overlap"]:
-        conflicts = predicted_conflicts(target, branch)
-        if conflicts:
-            return EXIT_HELD, {
-                "ran": False,
-                "outcome": "held",
-                "conflicts": conflicts,
-                "next": f"git rebase [--no-gpg-sign] {target}, then resolve",
-            }
     code, line = signing_probe()
     if code == 2:
         return 1, {"ran": False, "outcome": "probe-failed", "probe": line}
     signed = code == 0
-    cmd = ["git", "rebase", "-q", *([] if signed else ["--no-gpg-sign"]), target]
+    cmd = ["git", "rebase", *([] if signed else ["--no-gpg-sign"]), target]
+    block = {"ran": False, "signed": signed, "probe": line}
+    if result["overlap"]:
+        conflicts = predicted_conflicts(target, branch)
+        if conflicts:
+            block.update(
+                outcome="held", conflicts=conflicts, next=" ".join(cmd) + ", then resolve"
+            )
+            return EXIT_HELD, block
+    if rebase_in_progress():
+        block.update(outcome="refused", detail="a rebase is already in progress")
+        return 1, block
     proc = subprocess.run(
-        cmd, capture_output=True, text=True, errors="replace", check=False
+        [*cmd[:2], "-q", *cmd[2:]],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
     )
-    block = {"ran": True, "signed": signed, "probe": line}
+    block["ran"] = True
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
-        block.update(outcome="stopped", detail=detail[0] if detail else "")
-        return EXIT_STOPPED, block
+        stopped = rebase_in_progress()
+        block.update(
+            outcome="stopped" if stopped else "refused",
+            detail=detail[0] if detail else "",
+        )
+        return (EXIT_STOPPED if stopped else 1), block
     block["outcome"] = "rebased"
     return 0, block
+
+
+def rebase_in_progress() -> bool:
+    """Whether a rebase is stopped in this worktree (either backend's state
+    directory exists), the difference between a conflict and a refusal."""
+    for name in ("rebase-merge", "rebase-apply"):
+        path = _git(["rev-parse", "--git-path", name]).strip()
+        if os.path.isdir(path):
+            return True
+    return False
 
 
 def rebase_summary(block: dict, base: str) -> str:
@@ -550,6 +573,8 @@ def rebase_summary(block: dict, base: str) -> str:
         return f"rebase: HELD, predicted conflict in {files}; run {block['next']}"
     if outcome == "probe-failed":
         return "rebase: not run, " + block["probe"]
+    if outcome == "refused":
+        return f"rebase: REFUSED by git, nothing in progress: {block['detail']}"
     form = "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"
     if outcome == "stopped":
         return f"rebase: STOPPED mid-rebase ({form}), resolve: {block['detail']}"
@@ -627,6 +652,8 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv[1:])
     if args.rebase and not args.base:
         parser.error("--rebase needs --base: it rebases onto origin/<base>")
+    if args.rebase and args.branch != "HEAD":
+        parser.error("--rebase rebases the checked-out branch; drop --branch")
 
     if args.base:
         if args.new_base is not None:

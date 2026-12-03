@@ -562,18 +562,34 @@ class FetchModeTests(unittest.TestCase):
             self.upstream_tip,
         )
 
-    def test_a_predicted_conflict_holds_the_rebase_before_the_probe(self):
+    def test_a_predicted_conflict_holds_and_names_the_exact_command(self):
         with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
             fh.write("this branch's lock\n")
         self._git(self.clone, "add", "pnpm-lock.yaml")
         self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
         head = self._git(self.clone, "rev-parse", "HEAD")
-        code, block, err, probe = self._rebase()
+        code, block, err, _ = self._rebase()
         self.assertEqual(code, ro.EXIT_HELD)
         self.assertEqual(block["conflicts"], ["pnpm-lock.yaml"])
+        # The locked probe already ran, so the hold names the unsigned form.
+        self.assertEqual(
+            block["next"], "git rebase --no-gpg-sign origin/main, then resolve"
+        )
         self.assertIn("HELD", err)
-        probe.assert_not_called()
         self.assertEqual(self._git(self.clone, "rev-parse", "HEAD"), head)
+        self.assertFalse(ro.rebase_in_progress())
+
+    def test_a_rebase_git_refuses_is_a_failure_not_a_stop(self):
+        with open("mine.md", "w", encoding="utf-8") as fh:
+            fh.write("uncommitted\n")  # a dirty tree: git refuses to start
+        code, block, err, _ = self._rebase()
+        self.assertEqual((code, block["outcome"]), (1, "refused"))
+        self.assertIn("REFUSED", err)
+        self.assertFalse(ro.rebase_in_progress())
+
+    def test_rebase_refuses_a_branch_other_than_head(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--base", "main", "--rebase", "--branch", "x"])
 
     def test_an_overlap_that_merges_cleanly_still_rebases(self):
         with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
