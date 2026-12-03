@@ -26,6 +26,8 @@ Usage::
     python3 .claude/tools/day_totals.py [--date YYYY-MM-DD] [--no-fetch]
 
 ``--date`` takes the counts for another local day (its midnight to the next).
+Its Linear counts read each issue's newest 50 history entries, so a past day
+can count low when an issue moved more than that many times since.
 Exit status: 0 all three counted, 1 a count is unknown, 2 usage.
 """
 
@@ -35,7 +37,7 @@ import argparse
 import re
 import subprocess
 import sys
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 
 import linear_api
 
@@ -75,14 +77,22 @@ class DayTotalsError(Exception):
 
 
 def day_window(
-    day: date | None, now: datetime | None = None
+    day: date | None, now: datetime | None = None, tz: tzinfo | None = None
 ) -> tuple[datetime, datetime]:
     """Local midnight of ``day`` (today when ``None``) and the next midnight,
-    both timezone-aware."""
-    now = now or datetime.now().astimezone()
-    tz = now.tzinfo
-    start = datetime.combine(day or now.date(), time(0), tzinfo=tz)
-    return start, start + timedelta(days=1)
+    both timezone-aware.
+
+    Each midnight takes the offset in force at that instant, never the
+    offset of ``now``: on a daylight-saving change day the window is 23 or
+    25 hours, and a past ``--date`` across a change is not an hour off.
+    ``tz`` is a zone (``None`` is the system's local zone)."""
+    today = day or (now or datetime.now().astimezone()).date()
+
+    def midnight(when: date) -> datetime:
+        naive = datetime.combine(when, time(0))
+        return naive.replace(tzinfo=tz) if tz is not None else naive.astimezone()
+
+    return midnight(today), midnight(today + timedelta(days=1))
 
 
 def count_merges(log: str, start: datetime, end: datetime) -> int:

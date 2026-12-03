@@ -1,10 +1,10 @@
 # `schedule` close-out
 
-The close-out branch of [`SKILL.md`](SKILL.md) step 6, and its
-step 7 tail. Read this file when the close-out is offered; the
-in-session write rules stay in the skill. The close-out
-**rewrite** is the curator's (ruling 2): this session winds the
-day down, lands its last notes and hands over.
+The close-out branch of [`SKILL.md`](SKILL.md) step 6, its step 7
+tail and the closing line. Read this file when the close-out is
+offered; the in-session write rules stay in the skill. The
+close-out **rewrite** is the curator's (ruling 2): this session
+winds the day down, lands its last notes and hands over.
 
 ## Gate the close-out; don't wait to be told
 
