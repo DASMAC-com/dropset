@@ -470,8 +470,6 @@ class LaunchLineGrammarTest(unittest.TestCase):
             env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
             env.update(TIERS)
             for command, line in (
-                ("explore bedrock eng-999991", "explore bedrock 999991"),
-                ("explore anthropic 999991", "explore anthropic 999991"),
                 ("architect bedrock 999992", "architect bedrock 999992"),
                 ("architect anthropic eng-999992", "architect anthropic 999992"),
                 ("chore bedrock 999993", "chore bedrock 999993"),
@@ -498,7 +496,6 @@ class LaunchLineGrammarTest(unittest.TestCase):
             env.update(TIERS)
             for verb, n in (
                 ("task", "999990"),
-                ("explore", "999991"),
                 ("architect", "999992"),
                 ("chore", "999993"),
             ):
@@ -521,7 +518,7 @@ class LaunchLineGrammarTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
             env.update(TIERS)
-            for verb in ("explore", "architect", "chore"):
+            for verb in ("architect", "chore"):
                 with self.subTest(verb=verb):
                     got = run(f"{stub}{verb} 999995", **env)
                     self.assertEqual(got.returncode, 1, got.stderr)
@@ -536,25 +533,12 @@ class LaunchLineGrammarTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
             env.update(TIERS)
-            for verb in ("task", "explore", "architect", "chore"):
+            for verb in ("task", "architect", "chore"):
                 with self.subTest(verb=verb):
                     got = run(f"{stub}{verb} 999994", **env)
                     self.assertEqual(got.returncode, 1, got.stderr)
                     self.assertNotIn("enter:", got.stderr)
                     self.assertNotIn("in", sections(got.stdout))
-
-    def test_explore_refuses_a_word_as_its_name(self) -> None:
-        got = run("explore bedrock")
-        self.assertEqual(got.returncode, 1)
-        self.assertIn("Usage: explore [anthropic|bedrock] <n>", got.stderr)
-        # The free-form `explore <name>` is retired: a worktree is named for its
-        # issue, so every word is refused, a substrate word included.
-        for command in ("explore bedrock anthropic", "explore feeds", "explore 0"):
-            with self.subTest(command=command):
-                got = run(command)
-                self.assertEqual(got.returncode, 1)
-                self.assertIn("explore: takes a Linear issue number", got.stderr)
-                self.assertNotIn("in", sections(got.stdout))
 
     def test_task_refuses_a_worded_tag(self) -> None:
         for command in ("task my-thing", "task bedrock main", "task 0"):

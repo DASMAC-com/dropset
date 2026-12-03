@@ -82,8 +82,8 @@ IN_FLIGHT_TYPE = "started"
 # The shell verb each tab is told to run. `task resume <n>` resolves the number
 # to its worktree — the bare `<n>`, or a pre-rename `eng-` / `ceo-` / `exp-` one
 # — continues that session there, and re-exports the substrate it launched on.
-# One verb serves every session kind: an architect or explore thread writes no
-# substrate marker, which is what makes the resume re-pin the advisor tier.
+# One verb serves every session kind: an architect thread's `.tier` file reads
+# `advisor`, which is what makes the resume re-pin the advisor tier.
 RESUME_VERB = "task resume"
 
 # The tag an iTerm session name IS: the bare number every issue-keyed session

@@ -130,7 +130,11 @@ class TouchesTests(unittest.TestCase):
 
     def test_strip_claude_prefix_skips_a_leading_token(self):
         self.assertEqual(strip_claude_prefix("[Chore/Bedrock] Claude: Do x"), "Do x")
-        self.assertEqual(strip_claude_prefix("[Explore/Anthropic] Do x"), "Do x")
+        self.assertEqual(strip_claude_prefix("[Architect/Anthropic] Do x"), "Do x")
+        # The retired verb's token is no longer one, so it is kept.
+        self.assertEqual(
+            strip_claude_prefix("[Explore/Anthropic] Do x"), "[Explore/Anthropic] Do x"
+        )
         self.assertEqual(strip_claude_prefix("[Operator] Grind keys"), "Grind keys")
 
     def test_a_non_token_bracket_word_is_kept(self):

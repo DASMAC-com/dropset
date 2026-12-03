@@ -2,7 +2,7 @@
 """ratify_staged.py — stage-two ratification of an advisor session's filed tasks.
 
 The machinery behind the ``ratify-staged`` skill. A session on the advisor
-tier (``architect``, ``explore``; audit findings once their own ratification
+tier (``architect``; audit findings once their own ratification
 lands) files its tasks ``Backlog`` plus
 the ``Session pending`` milestone on the operator's filing yes; this tool
 drives the review that follows, so the language and the writes live in one

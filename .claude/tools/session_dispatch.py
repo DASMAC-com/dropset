@@ -157,7 +157,10 @@ def validate(argv: list[str]) -> list[str]:
                 return ["task", "resume"]
             if len(rest) != 1 or not _TAG.match(rest[0]):
                 raise ValueError(f"`task {sub}` takes one eng-### tag or number")
-            # The shell refuses 0 at launch, as it does on `explore` below.
+            # `_TAG` admits `0` and `eng-0`; the shell refuses both at launch,
+            # since 0 is not a Linear issue number. Mirror that here rather
+            # than open a tab whose session LOOKS started and is idle, and
+            # keep the all-or-nothing property: one bad verb dispatches none.
             if sub != "resume" and re.fullmatch(r"(?:eng-)?0+", rest[0], re.ASCII):
                 raise ValueError("`task` needs a real issue number; 0 is not one")
             return ["task", sub, rest[0]]
@@ -167,39 +170,9 @@ def validate(argv: list[str]) -> list[str]:
             raise ValueError("`task` needs a real issue number; 0 is not one")
         return ["task", args[0]]
 
-    if verb == "explore":
-        # An issue number is REQUIRED (it names the worktree) and the `resume`
-        # twin is retired, since `explore <n>` now resumes an existing session
-        # itself — `explore 1196` lands in the `1196` worktree. The free-form
-        # `explore <name>` is retired with it: a worktree is named for its
-        # issue, never a word. Both forms pass: the bare `explore <n>` the
-        # dispatch prose types, whose launcher reads the title's
-        # `[Explore/<Substrate>]` token, and either substrate word in `task`'s
-        # position, the override.
-        word = [args[0]] if args and args[0] in _SUBSTRATES else []
-        args = args[len(word) :]
-        if args and args[0] == "resume":
-            raise ValueError(
-                "`explore resume` is retired — dispatch `explore <n>`, "
-                "which resumes an existing session itself"
-            )
-        if len(args) != 1 or not _TAG.match(args[0]):
-            raise ValueError(
-                "`explore` takes [anthropic|bedrock] and one eng-### tag or number"
-            )
-        # `_TAG` admits `0` and `eng-0`; the shell refuses both, since 0 is not a
-        # Linear issue number. Mirror that here rather than letting the dispatch
-        # succeed: it would open a tab, type the verb, and leave a session that
-        # LOOKS started and is idle — the exact silent failure the issue-keyed
-        # bootstrap prompt exists to remove. It would also break the documented
-        # all-or-nothing property, since one bad verb must dispatch none.
-        if re.fullmatch(r"(?:eng-)?0+", args[0], re.ASCII):
-            raise ValueError("`explore` needs a real issue number; 0 is not one")
-        return ["explore", *word, args[0]]
-
     if verb == "chore":
         # `task`'s substrate words, but no `resume`: `chore <n>` resumes an
-        # existing session itself, as `explore` does.
+        # existing session itself, as `architect` does.
         if args and args[0] in _SUBSTRATES:
             args = args[1:]
         if len(args) != 1 or not _TAG.match(args[0]):
@@ -247,8 +220,8 @@ def validate(argv: list[str]) -> list[str]:
 #:
 #: A separator rather than inference, deliberately. The verb names are a closed
 #: set, so consecutive verbs look as if they could be split apart without one —
-#: but `explore` once took a lowercase name, which matched `plan`, so
-#: `explore plan` was genuinely ambiguous between one verb and two, and any
+#: but a retired verb once took a lowercase name, which matched `plan`, so
+#: `<verb> plan` was genuinely ambiguous between one verb and two, and any
 #: future worded argument would make it so again. On a boundary that types into a
 #: live shell, an explicit separator beats a heuristic that is right most of the
 #: time. `+` is not a legal verb or argument under the grammar above, so it can
@@ -289,7 +262,7 @@ def command_line(words: list[str]) -> str:
 
 FREE, BUILDING = "free", "building"
 
-#: Each verb's class. `architect`, `explore` and the daily-role verbs run no cargo
+#: Each verb's class. `architect` and the daily-role verbs run no cargo
 #: and no Docker and open no PR, so only the machine checks can refuse them; `fleet`
 #: is free because each session it resumes meets this same gate inside
 #: `fleet_resume.py` (and `run` never gates it: it runs in process, no tab).
@@ -299,7 +272,6 @@ FREE, BUILDING = "free", "building"
 VERB_CLASS = {
     "architect": FREE,
     "curate": FREE,
-    "explore": FREE,
     "fleet": FREE,
     "analyze": FREE,
     "plan": FREE,

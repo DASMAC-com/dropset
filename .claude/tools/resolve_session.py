@@ -129,8 +129,8 @@ def slugify(path: Path) -> str:
 
 
 #: The prefixes an issue-keyed worktree was created under before the bare-number
-#: rename — `eng-` for `task` and issue-keyed `explore`, `ceo-` for `architect`,
-#: `exp-` for an older explore. Mirrors `_ds_worktree_of` in
+#: rename — `eng-` for `task` and the retired issue-keyed `explore`, `ceo-`
+#: for `architect`, `exp-` for an older explore. Mirrors `_ds_worktree_of` in
 #: `.claude/shell/init.zsh`.
 LEGACY_PREFIXES = ("eng-", "ceo-", "exp-")
 

@@ -712,6 +712,15 @@ class HeadScanTests(DigestFixture):
         head = self.head([prompt(t, self.worktree, "/Users/x/repo is broken")])
         self.assertIsNone(head.verb)
 
+    def test_an_audit_keeps_a_label_of_its_own(self):
+        # An audit runs as an architect session; its label keeps it
+        # distinguishable inside the architect totals.
+        t = "2026-10-24T08:00:00.000Z"
+        head = self.head(
+            [prompt(t, self.worktree, "<command-name>/audit-scope</command-name>")]
+        )
+        self.assertEqual(head.verb, "audit")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,7 +22,7 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --park
 
 ``--state`` is required (unless ``--park``) and never guessed: an
-implementation session closes to Done, an ``architect`` / ``explore`` session hands off at In Review. The issue
+implementation session closes to Done, an ``architect`` session hands off at In Review. The issue
 is read from an ``eng-###`` or ``worktree-###`` branch; any other branch (a
 pre-rename ``worktree-ceo-…``) must pass ``--issue``. ``--keep-worktree`` is the report-only ending — the same gates
 and state write, with the removal left to the operator. It is **required** for
@@ -84,7 +84,7 @@ Every gate runs **before** any write, and each fails closed:
   more carve-out, in every mode: an **advisor-tier** worktree (its recorded
   ``.tier`` marker, ``prune_worktrees.tier_of``) whose only uncommitted
   changes are untracked files at its root — the spec file a read-only
-  ``architect`` / ``explore`` session never commits — is admitted, the files
+  ``architect`` session never commits — is admitted, the files
   named in ``admitted``, provided the issue says where the spec lives in
   Linear: the resume brief on a park, any body paragraph on any other
   state. A removing (Done / Canceled) close then deletes those files by
@@ -181,7 +181,7 @@ import session_metrics
 REPO = "DASMAC-com/dropset"
 TIMEOUT = 60
 # `eng-<n>` once `init-pr` renamed it, or the `worktree-<n>` a read-only
-# architect / explore session never renames — the same set `upkeep.BRANCH_RE`
+# architect session never renames — the same set `upkeep.BRANCH_RE`
 # ties to an issue.
 ISSUE_BRANCH_RE = re.compile(
     r"^(?:worktree-)?(?:eng-)?(\d+)$", re.IGNORECASE | re.ASCII

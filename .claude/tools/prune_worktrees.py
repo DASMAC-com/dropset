@@ -38,7 +38,7 @@ pre-flight: only a live session's lock holds it (:func:`prune`).
 **The gate is per tier**, read from the launch's substrate marker
 (:func:`tier_of`), never from the branch name. An executor worktree (``task``,
 or any tree whose tier cannot be read) keeps the full refusal below. An
-advisor worktree (``architect``, ``explore``) is read-only toward the repo, so
+advisor worktree (``architect``) is read-only toward the repo, so
 its untracked spec file is expendable once the caller has confirmed its issue
 finished: it is removed with one ``--force``, which still refuses a **locked**
 tree. Only a commit of its own beyond ``origin/main`` holds it back otherwise —
@@ -187,7 +187,7 @@ def unpushed_reason(branch: str, git=_real_git, prefix: list[str] = ()) -> str |
         [*prefix, "rev-list", "--count", f"{branch}@{{upstream}}..{branch}"]
     )
     if rc != 0:
-        # No upstream. A read-only architect or explore worktree never pushes,
+        # No upstream. A read-only architect worktree never pushes,
         # so it never has one — and it is meant to be reclaimed once its issue
         # is Done. It is still safe when every commit on it is already on
         # `origin/main`: there is then nothing unpushed to lose. Anything else
@@ -218,15 +218,15 @@ def tier_of(base: str, tree_path: str) -> str | None:
     the ``.tier`` file's ``advisor`` / ``helper``, else ``executor`` when only
     the marker exists, else ``None``.
 
-    The shell reads an ABSENT marker as advisor (the issue-keyed ``explore``
-    once wrote none), but this is the destructive side, so absent stays
+    The shell reads an ABSENT marker as advisor (the retired ``explore``
+    verb once wrote none), but this is the destructive side, so absent stays
     unknown and gets the executor gate. Keys mirror ``_ds_marker_key``: the
     bare number first, then a pre-rename ``eng-<n>``.
 
     An advisor reading counts only for a tree named by the bare number. The
     marker keys on the NUMBER, so a pre-rename ``eng-<n>`` task tree that an
-    ``explore <n>`` later reused would otherwise inherit that launch's advisor
-    tier and lose its executor gate."""
+    advisor launch on ``<n>`` later reused would otherwise inherit that
+    launch's advisor tier and lose its executor gate."""
     name = Path(tree_path).name
     m = ISSUE_DIR_RE.fullmatch(name)
     keys = [str(int(m.group(1))), f"eng-{int(m.group(1))}"] if m else [name]

@@ -19,6 +19,7 @@ import verb_check
 TITLES = {
     "plain": "Add the verb title guard",
     "chore_anthropic": "[Chore/Anthropic] Rotate the deploy key",
+    # The retired verb's token: no longer a launch token.
     "explore_bedrock": "[Explore/Bedrock] Audit the feeds runner",
     "architect_bedrock": "[Architect/Bedrock] Claude: Linear orchestration",
     "task_anthropic": "[Task/Anthropic] Survey the DFlow docs",
@@ -49,7 +50,6 @@ class Outcomes(unittest.TestCase):
     def test_a_matching_token_launches(self):
         for title, argv in (
             ("chore_anthropic", ["chore", "anthropic", "1234"]),
-            ("explore_bedrock", ["explore", "bedrock", "1234"]),
             ("architect_bedrock", ["architect", "bedrock", "eng-1234"]),
             ("task_anthropic", ["task", "anthropic", "1234"]),
         ):
@@ -70,8 +70,7 @@ class Outcomes(unittest.TestCase):
         # the check must let it through.
         for argv in (
             ["chore", "bedrock", "1234"],
-            ["explore", "anthropic", "1234"],
-            ["architect", "bedrock", "1234"],
+            ["architect", "anthropic", "1234"],
         ):
             with self.subTest(argv=argv):
                 self.assertEqual(_run(argv, TITLES["plain"]), (0, ""))
@@ -83,9 +82,17 @@ class Outcomes(unittest.TestCase):
         code, err = _run(["task", "bedrock", "1234"], TITLES["chore_anthropic"])
         self.assertEqual(code, 1)
         self.assertIn("`chore anthropic 1234`", err)
-        code, err = _run(["explore", "anthropic", "1234"], TITLES["explore_bedrock"])
+        code, err = _run(["chore", "anthropic", "1234"], TITLES["architect_bedrock"])
         self.assertEqual(code, 1)
-        self.assertIn("`explore bedrock 1234`", err)
+        self.assertIn("`architect bedrock 1234`", err)
+
+    def test_the_retired_explore_token_refuses_as_unknown(self):
+        # No alias: an `[Explore/…]` title is an unknown token, and `explore`
+        # is no launch verb, so the guard refuses it on usage.
+        code, err = _run(["architect", "bedrock", "1234"], TITLES["explore_bedrock"])
+        self.assertEqual(code, 1)
+        self.assertIn("[Explore/Bedrock], not a launch token", err)
+        self.assertEqual(_run(["explore", "bedrock", "1234"], TITLES["plain"])[0], 2)
 
     def test_operator_refuses(self):
         for title in ("operator", "operator_after_token"):
@@ -127,7 +134,7 @@ class Outcomes(unittest.TestCase):
 
         with redirect_stderr(io.StringIO()):
             self.assertEqual(
-                verb_check.run(["explore", "bedrock", "feeds"], fetch=fetch), 0
+                verb_check.run(["architect", "bedrock", "feeds"], fetch=fetch), 0
             )
 
     def test_a_padded_number_names_the_issue(self):
@@ -167,7 +174,6 @@ class PrintMode(unittest.TestCase):
     def test_a_token_prints_its_line(self):
         for title, verb, line in (
             ("chore_anthropic", "chore", "chore anthropic\n"),
-            ("explore_bedrock", "explore", "explore bedrock\n"),
             ("architect_bedrock", "architect", "architect bedrock\n"),
             ("task_anthropic", "task", "task anthropic\n"),
         ):
@@ -188,7 +194,6 @@ class PrintMode(unittest.TestCase):
     def test_no_token_refuses_each_other_verb(self):
         for verb, token in (
             ("chore", "[Chore/Bedrock]"),
-            ("explore", "[Explore/Bedrock]"),
             ("architect", "[Architect/Bedrock]"),
         ):
             with self.subTest(verb=verb):
@@ -216,7 +221,7 @@ class PrintMode(unittest.TestCase):
                 self.assertIn(why, err)
 
     def test_an_unreachable_linear_refuses_a_non_task_verb_naming_the_word(self):
-        for verb in ("chore", "explore", "architect"):
+        for verb in ("chore", "architect"):
             with self.subTest(verb=verb):
                 code, out, err = _print([verb, "1234"], error="timed out")
                 self.assertEqual((code, out), (1, ""))
@@ -232,7 +237,7 @@ class PrintMode(unittest.TestCase):
         self.assertEqual(err.count("\n"), 1)
 
     def test_a_name_prints_nothing(self):
-        self.assertEqual(_print(["explore", "feeds"], TITLES["plain"]), (0, "", ""))
+        self.assertEqual(_print(["architect", "feeds"], TITLES["plain"]), (0, "", ""))
 
 
 if __name__ == "__main__":

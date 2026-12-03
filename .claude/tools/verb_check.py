@@ -2,7 +2,7 @@
 """The title guard: read the launch line from the issue's title token.
 
     verb_check.py <verb> <substrate> <n>
-    verb_check.py explore bedrock 2126    # exit 0: launch
+    verb_check.py architect bedrock 2126  # exit 0: launch
     verb_check.py task bedrock feeds      # exit 0: a name, no check
     verb_check.py --print chore 2360      # stdout `chore anthropic`: launch
 
@@ -44,9 +44,9 @@ a name rather than a number                 no check (print: empty stdout)
 word or the task default can stand in, and no force flag**: a wrong title is
 fixed by editing the title, one edit the operator makes in the tab, while a
 launcher that refused every launch whenever Linear blinked would hold the fleet
-hostage to a third party. A bare chore, explore or architect has no default to
-fall open to — the operator wants the title required — so its outage path is
-the typed word, and the refusal says so.
+hostage to a third party. A bare chore or architect has no default to fall
+open to — the operator wants the title required — so its outage path is the
+typed word, and the refusal says so.
 
 Exit status: 0 launch, 1 refuse (one reason on stderr), 2 usage.
 """
@@ -62,7 +62,7 @@ from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
 
 #: The launch verbs that take an issue number. ``plan`` and ``fleet`` carry
 #: none, so the launcher never calls this for them.
-LAUNCH_VERBS = ("task", "chore", "explore", "architect")
+LAUNCH_VERBS = ("task", "chore", "architect")
 
 #: A leading bracket token: ``[Verb/Substrate]`` or a bare ``[Word]``.
 _TOKEN = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
@@ -92,9 +92,7 @@ def launch_line(verb: str, number: str, substrate: str = "") -> str:
     Check mode spells the substrate out. Its launch already carried a
     substrate — typed, or a marker a stale record left — and a bare
     suggestion would read that same marker and refuse again; in ``chore``
-    and ``architect`` a typed word wins over the marker. (An ``explore``
-    into an existing worktree still refuses a switch: a session keeps its
-    substrate.)
+    and ``architect`` a typed word wins over the marker.
     """
     return f"{verb} {substrate} {number}" if substrate else f"{verb} {number}"
 

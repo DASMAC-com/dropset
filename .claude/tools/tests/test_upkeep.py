@@ -92,7 +92,7 @@ class ClassifyTests(unittest.TestCase):
         self.assertIn("scratch: issue unresolvable", flags)
 
     def test_a_never_renamed_worktree_branch_is_tied_to_its_issue(self):
-        # A read-only architect / explore session never runs `init-pr`, so its
+        # A read-only architect session never runs `init-pr`, so its
         # branch stays `worktree-<n>` — and the one rule must still reach it
         # once the issue is Done, while it is In Review it survives.
         eligible, flags = eligible_branches(

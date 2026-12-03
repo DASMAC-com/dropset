@@ -224,7 +224,7 @@ PARKED_MILESTONES = (
 # which every issue-keyed launch now creates, or a pre-scheme spelling — the
 # `worktree-<n>` that `claude -w <n>` named it, and the `worktree-eng-` /
 # `-ceo-` / `-exp-<n>` forms from before the bare-number rename. Tying them all
-# to their issue is what makes an architect or explore worktree eligible once
+# to their issue is what makes an architect worktree eligible once
 # its issue is completed or canceled; the pruner then gates it by tier. A
 # worded name (`worktree-exp-<topic>`) names no issue, so it is reported as
 # unresolvable and cleaned by hand — never guessed at.

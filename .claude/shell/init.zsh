@@ -828,8 +828,8 @@ _ds_daily_sid() {
 # base repo's slug, on the belief that `claude -w <tag>` files its transcript
 # there. Current Claude Code files it under the WORKTREE's slug instead
 # (measured: a `-w` session's transcript sits only under
-# `…-claude-worktrees-<tag>`), so every reopen of a worktree-launched architect
-# or explore session missed, took the create branch, and re-ran the bootstrap
+# `…-claude-worktrees-<tag>`), so every reopen of a worktree-launched advisor
+# session missed, took the create branch, and re-ran the bootstrap
 # prompt on top of the existing history. The id is a UUID we computed, so a
 # glob over every project directory answers "does this session exist" without
 # knowing the filing rule — older sessions filed under the base slug included.
@@ -1035,8 +1035,8 @@ _ds_kickoff() {
 # a bare launch, printing the title's `<verb> <substrate>`. A reopen keeps the
 # session it has, so it is not re-judged against a title edited since. A name
 # is not checked. An unreachable Linear warns and passes a typed word, and a
-# bare `task` (on its configured substrate); a bare chore, explore or
-# architect then refuses. Non-zero means DO NOT LAUNCH.
+# bare `task` (on its configured substrate); a bare chore or architect then
+# refuses. Non-zero means DO NOT LAUNCH.
 _ds_verb_check() {
   [[ "$3" == <-> ]] || return 0
   _ds_secrets
@@ -1297,12 +1297,11 @@ _ds_topic_sid() {
 #
 #   ADVISOR      architect                       default substrate: anthropic
 #                plan                            default substrate: bedrock
-#                explore                         default substrate: bedrock
 #   EXECUTOR     task                            default substrate: bedrock
-#                explore's sub-agents            (Bedrock launches only)
+#                sub-agents                      (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
 #   HELPER       chore                           default substrate: bedrock
-#                explore's `sonnet` alias        (Bedrock launches only)
+#                the `sonnet` alias              (Bedrock launches only)
 #   BACKGROUND   Claude Code's small-model slot  follows the session's substrate
 #
 # The names are capability-per-role on purpose, after the advisor/executor
@@ -1433,8 +1432,8 @@ _ds_launch_dir() {
 }
 
 # Internal: pre-create an issue-keyed worktree on its `eng-<n>` branch, before
-# `claude -w <n>` runs. ONE SCHEME FOR EVERY VERB THAT TAKES A WORKTREE — `task`,
-# `explore` and `architect` alike: the directory is the bare number and the
+# `claude -w <n>` runs. ONE SCHEME FOR EVERY VERB THAT TAKES A WORKTREE — `task`
+# and `architect` alike: the directory is the bare number and the
 # branch is `eng-<n>` (operator ruling, 2026-10-20). The CLI has no flag to
 # choose the branch and names it `worktree-<n>`, which only `init-pr` ever
 # renamed, so a read-only session's branch read differently from a task's. But
@@ -1571,7 +1570,7 @@ _ds_substrate_enter() {
 
 # Record the substrate a session launched on, keyed by worktree tag.
 #
-# Every call site (`task`, `architect`, `explore`, `chore`) passes a worktree
+# Every call site (`task`, `architect`, `chore`) passes a worktree
 # tag. The per-SESSION record beside it is `_ds_session_mark`'s: one tag can
 # hold several sessions on different substrates, and a base-repo session
 # (`plan`) has no tag at all.
@@ -1678,12 +1677,12 @@ _ds_substrate_read() {
 # Which tier a `task resume <n>` re-pins. Prints `executor`, `advisor` or
 # `helper`.
 #
-# A `<key>.tier` file reading `advisor` or `helper` wins: `architect`,
-# `explore` and `chore` write one beside their substrate marker, so
+# A `<key>.tier` file reading `advisor` or `helper` wins: `architect` and
+# `chore` write one beside their substrate marker, so
 # `architect bedrock <n>` resumes on Bedrock AND on the advisor model, and a
 # chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
 # present means an executor session (`task`, which clears any `.tier` it
-# finds), absent means an issue-keyed `explore` from before it wrote one. The
+# finds), absent means an advisor session from before the tier file. The
 # pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
 # unknown: it is the destructive side.
 # The tier lives in its own file because session_metrics.py reads the marker
@@ -2086,7 +2085,7 @@ _ds_task_start() {
 # worktree — or a pre-rename `eng-814` / `ceo-814` / `exp-814` one — and
 # continues its most recent conversation there, on the substrate that session
 # launched with. So `fleet`, which types this verb for every in-flight issue,
-# reaches an architect or explore thread too, not only a task. The number-to-worktree resolution is
+# reaches an architect thread too, not only a task. The number-to-worktree resolution is
 # the whole point — you resume a number, not a UUID.
 #
 # **Where the session actually lives is not guessable from the directory**, which
@@ -2130,7 +2129,7 @@ _ds_task_resume() {
 
   # Re-pin the MODEL from the tier table as well as re-exporting the substrate,
   # BEFORE moving the shell. The tier comes from the marker's presence (see
-  # `_ds_resume_tier`), so an issue-keyed explore session comes back on the
+  # `_ds_resume_tier`), so an architect session comes back on the
   # advisor model rather than the saved default; the substrate is the one the
   # session recorded, not today's config, so a resume never switches provider
   # mid-conversation. Order matters: either step can refuse, and resolving
@@ -2142,17 +2141,6 @@ _ds_task_resume() {
   # it computed, on the recorded substrate, model probe included.
   if [[ "$(_ds_resume_tier "$key")" == helper ]]; then
     chore "$tag"
-    return
-  fi
-  # An explore session goes back through its own verb too, which resumes it by
-  # the id it computed, as a chore's does. Only when no architect thread shares
-  # the number — with both, which one `--continue` reaches is not this
-  # function's to know, and the generic path below stands.
-  if [[ "$tag" == <-> && "$(_ds_resume_tier "$key")" == advisor ]] \
-    && _ds_session_exists "$(_ds_topic_sid explore "$tag")" \
-    && ! _ds_session_exists "$(_ds_topic_sid architect "$tag")"
-  then
-    explore "$tag"
     return
   fi
   substrate="$(_ds_substrate_read "$key")"
@@ -2225,238 +2213,6 @@ _ds_task_resume() {
   [[ "$mode" == resume ]] || sid=''
   _ds_exit_estimate "$sid" "$tag"
   return $rc
-}
-
-# Start OR resume an EXPLORE session — research, audits, and any other task
-# whose deliverable is a spec or a findings document rather than a code change.
-#
-#   explore <n>                 an explore task with a Linear issue: worktree and
-#                               name `<n>`, the advisor tier on Bedrock
-#   explore anthropic <n>       the same, on the Anthropic subscription
-#   explore bedrock <n>         the default spelled out — the form a
-#                               `[Explore/Bedrock]` title token types as
-#
-# There is no form without an issue: the free-form `explore <name>` and its
-# `exp-<name>` worktree are retired (see the refusal below).
-#
-# **It runs in its own worktree, and it is IDEMPOTENT** — both reverse what this
-# verb shipped with, and both are the same operator ruling that moved
-# `architect`. As there, the worktree is **temporary working state** and the
-# session is **read-only toward the repo**: no commits, no PR, durable state in
-# Linear, anything repo-bound deferred to a follow-up worker task. See that
-# verb's comment for the two superseded framings.
-#
-# For an audit this is the whole point: findings land as parked Linear issues,
-# which is durable, so nothing of value is lost when the worktree goes.
-#
-# A NUMBER KEYS THE WORKTREE TO THE ISSUE, deliberately, and this is the
-# substantive naming call. `explore 1196` lands in `1196`, named `1196` — the
-# same bare number `task` uses — so an explore session inherits every mechanism
-# keyed on the issue: `cdds 1196` and `task resume 1196` reach it, and the
-# pruner reclaims it on the issue's status type. Note the rationale is
-# addressability and NOT "protecting the worktree": its contents are expendable
-# by construction, and the convention doc warns against making it sound
-# precious. The role-prefixed display names (`exp-<n>`, `ceo-<n>`) are retired
-# for issue-keyed sessions: the number is what the operator looks up in Linear,
-# so a prefix is screen estate that carries nothing.
-#
-# THE COST OF SHARING THE TAG: `<n>` names a worktree that three session
-# kinds (`task`, `explore`, `architect`) can claim, with different substrates
-# and different tiers, while the
-# substrate marker keys on the tag alone. That is why the marker below is
-# written only for a tree this launch creates, with an advisor `.tier`, and
-# why a launch into any other tree takes the substrate it records. `task
-# resume <n>` (and `fleet`, which types it) hands an explore session back to
-# this verb, so the sub-agent pins ride the resume too; see
-# `_ds_task_resume`.
-#
-# THE `resume` TWIN IS GONE, and dropping it removes a wart rather than a
-# feature. `explore <n>` now creates the session if absent and resumes it if
-# present, so `explore resume <n>` would be a pure synonym — and the old
-# resume branch could not resume deterministically anyway: `-r/--resume` matches
-# on session ID, a name is not one, so a bare name PRE-FILTERED THE INTERACTIVE
-# PICKER. Keying on `_ds_topic_sid` computes an id the way `architect` does,
-# which is what makes the fix possible. A name is now REQUIRED for the same
-# reason `architect` requires an issue number: it names a worktree.
-#
-# This folds two older verbs into one: the unnamed form and the named form were
-# separate launchers with identical bodies bar one flag. The idempotency above
-# folds in the third.
-#
-# **The advisor tier, on Bedrock.** Explore work is thinking-heavy, so it runs
-# the top tier like `plan` and `architect` do — but not on the subscription. An audit
-# fans out sub-agents, and one (1813, 10-22) ran ten at 1.0M–2.3M input each on
-# the subscription and spent the session window and most of the weekly one. So
-# a bare launch takes the substrate the title's `[Explore/<Substrate>]` token
-# names (no token refuses), never `DS_MODEL_ADVISOR_SUBSTRATE` (which only
-# `architect` reads), and `[Explore/Anthropic]` or a typed `explore anthropic`
-# is the web-research escape, in `task`'s position. Its sub-agents default to
-# the executor tier, as on every Bedrock launch.
-#
-# This was once PINNED to anthropic, because a pre-marker explore worktree has
-# no marker and so always resumed on the subscription. Now a launch into an existing
-# session or worktree takes the substrate the marker records (absent reads as
-# anthropic, so an unmarked tree stays on the subscription), and only a launch that
-# creates its worktree chooses — and writes the marker. So the substrate a
-# session starts on is always the one its reopen reads back.
-#
-# The model pin, the permission mode and the start-or-resume probe all come
-# from `_ds_session`, which gets each right on both branches by construction —
-# the old hand-rolled resume branch here dropped the pin on every reopen.
-explore() {
-  local override='' tag name
-  if [[ "$1" == (anthropic|bedrock) ]]; then
-    override="$1"
-    shift
-  fi
-  local raw="$1"
-
-  if [[ "$raw" == 'resume' ]]; then
-    print -u2 'explore: `resume` is retired —' \
-      '`explore <n>` now resumes an existing session itself'
-    return 1
-  fi
-  if [[ -z "$raw" || -n "$2" ]]; then
-    print -u2 'Usage: explore [anthropic|bedrock] <n>   (n is the Linear issue;' \
-      'a session keeps its substrate, so a switch means a fresh worktree)'
-    return 1
-  fi
-
-  # NORMALIZE AN ISSUE REFERENCE TO ITS BARE NUMBER FIRST, through the ONE tag
-  # owner `task` uses. `eng-1196` and `1196` name one issue and must produce
-  # one worktree, one session name and one session id.
-  #
-  # Then refuse anything else. The free-form `explore <name>` form, which made
-  # an `exp-<name>` worktree, is retired with `task`'s worded tag (operator
-  # ruling, 2026-10-30): a worktree is named for its issue, never a word. Its
-  # worktree did not exist until the CLI made it, after `_ds_claude_pooled` had
-  # keyed the cargo pool, so its session built on the base checkout's slots.
-  raw="$(_ds_tag_of "$raw")"
-  if [[ "$raw" != <-> || "$raw" == 0 ]]; then
-    print -u2 'explore: takes a Linear issue number (explore <n>), not a' \
-      'name — file the issue first'
-    return 1
-  fi
-
-  # The issue-keyed explore task.
-  #
-  # THE ISSUE-KEYED FORM CARRIES A BOOTSTRAP PROMPT, and it has to. A session
-  # launched with no initial prompt SITS IDLE until a human types something,
-  # which is silent — it looks started. Measured on the 1196 audit: dispatched
-  # into its own tab, the verb typed correctly, and still idle five minutes
-  # later beside five sessions that were working, because typing the verb is not
-  # the same as giving the session its task. `task <n>` never had this exposure
-  # (it passes `/init-pr`), so the gap was explore-shaped from the start.
-  #
-  # There is no `explore` skill to name here, so the prompt is written out. It
-  # deliberately states the read-only posture rather than assuming the issue
-  # body does: an explore session that commits or opens a PR is the failure this
-  # launch shape exists to prevent.
-  local prompt
-  tag="$raw" name="$raw"
-  prompt="Bootstrap this explore task from Linear issue ENG-$raw. Read that"
-  prompt+=" issue as the spec, mark it In Progress, and verify its claims and"
-  prompt+=" any file:line citations against HEAD before acting on them. Every"
-  prompt+=" state write and the spec read are zero-echo, never save_issue:"
-  prompt+=" python3 .claude/tools/board_batch.py state --id ENG-$raw --state"
-  prompt+=" 'In Progress' (and --state 'In Review' at handoff), and"
-  prompt+=" python3 .claude/tools/linear_patch.py read --out <scratchpad>/spec.md"
-  prompt+=" ENG-$raw for the body."
-  prompt+=" This session is READ-ONLY toward the repo: no commits, no PR."
-  prompt+=" The worktree is temporary working state and its contents are"
-  prompt+=" expendable; Linear is the durable record, so findings go on the"
-  prompt+=" issue and anything repo-bound is filed as a follow-up worker"
-  prompt+=" task. Move the issue to In Review when you hand the deliverable"
-  prompt+=" off; only the operator marks it Done. A survey of more than a few"
-  prompt+=" findings drafts straight into <worktree>/$raw-<slug>.md, the"
-  prompt+=" operator-editable spec file, with the architect skill's NEEDS-"
-  prompt+=" markers and open-items index, never the scratchpad first. A survey"
-  prompt+=" fan-out asks each sub-agent for its full findings in an appendix"
-  prompt+=" file plus a summary of at most ~300 words as its final message,"
-  prompt+=" deduped against the sibling lenses its brief names. The summary is"
-  prompt+=" one line per finding: slug, severity, one-line claim, and the"
-  prompt+=" appendix section heading holding the detail. Build the spec from"
-  prompt+=" the summaries and slice an appendix by that section, never whole."
-  prompt+=" Before announcing any spec"
-  prompt+=" or findings draft, run python3 .claude/tools/spec_markers.py on it and"
-  prompt+=" fix what it names; read operator edits back with its snapshot /"
-  prompt+=" diff pair, per the architect skill. A fleet wind-down message is a pause: stand"
-  prompt+=" down by park, per docs/conventions/fleet-winddown.md. The full"
-  prompt+=" shape is in docs/conventions/local-integrations.md."
-
-  # AN EXISTING SESSION OR WORKTREE KEEPS THE SUBSTRATE ITS MARKER RECORDS —
-  # anthropic where there is none, as `_ds_substrate_read` has it. The marker
-  # keys on the worktree, which `task` and `architect` share, so a fresh
-  # explore session in a tree another verb marked inherits that verb's
-  # substrate; launching anywhere else would leave the marker naming the
-  # wrong provider, and the next reopen would switch mid-conversation. The
-  # same holds for an unmarked tree some other launch made, which this verb
-  # may not mark. An explicit word that disagrees refuses. Only a launch with
-  # no session and no worktree takes the word or the title's token, and it
-  # writes the marker below, over any stale one a pruned tree left.
-  local sid key recorded=''
-  sid="$(_ds_topic_sid explore "$raw")"
-  key="$(_ds_marker_key "$tag")"
-  if _ds_session_exists "$sid" || _ds_worktree_of "$tag" >/dev/null; then
-    recorded="$(_ds_substrate_read "$key")"
-    if [[ -n "$override" && "$override" != "$recorded" ]]; then
-      print -u2 "explore: $name is recorded on $recorded — a session keeps" \
-        'its substrate, so a switch means a fresh worktree.'
-      return 1
-    fi
-    if [[ -z "$override" && "$recorded" == anthropic ]]; then
-      if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]]; then
-        print -u2 "explore: $name is recorded on anthropic — launching there."
-      else
-        print -u2 "explore: $name has a worktree or session but no marker —" \
-          'launching on anthropic, where an unmarked reopen reads; a Bedrock' \
-          'audit wants a fresh worktree.'
-      fi
-    fi
-    override="$recorded"
-  fi
-
-  # A bare launch with nothing recorded reads the title's `[Explore/…]` token,
-  # and refuses a title with none — the record is the title, never a default.
-  local inferred=''
-  if [[ -z "$override" ]] && ! _ds_session_exists "$sid"; then
-    _ds_title_substrate explore "$raw" || return 1
-    override="$REPLY"
-    inferred=1
-  fi
-
-  local model substrate
-  { read -r model; read -r substrate; } <<< \
-    "$(_ds_tier advisor "${override:-bedrock}")"
-  [[ -n "$substrate" ]] || return 1
-
-  # Sub-agents on Bedrock default to the executor tier, as on every Bedrock
-  # launch (`_ds_claude`). The title guard judges a new session only — one
-  # in a tree another verb made included, which is the mismatch it exists for.
-  if [[ -z "$inferred" ]] && ! _ds_session_exists "$sid"; then
-    _ds_verb_check explore "$substrate" "$raw" || return 1
-  fi
-  _ds_substrate_enter "$substrate" 'explore' || return 1
-  # THE MARKER IS WRITTEN ONLY FOR A TREE THIS LAUNCH CREATES. The hazard is
-  # real: the marker is keyed on the WORKTREE TAG ALONE, and `_ds_task_start`
-  # writes that same key, so `task 1196` (bedrock) followed by an
-  # unconditional write from `explore anthropic 1196` would flip it, and the next `task resume 1196` — or `fleet` —
-  # would silently resume the IMPLEMENTATION session on the subscription. An
-  # `architect <n>` thread's marker is left alone for the same reason: the two
-  # share one worktree, and its substrate is the one the thread chose.
-  #
-  # Writing one at all is what the reopen above and the issue-keyed purge
-  # need: the reopen reads the SUBSTRATE back (now that a launch may be on
-  # either), the pruner reads the TIER (`advisor` lifts its executor refusal),
-  # and the fleet cost tool reads the substrate — an unmarked explore worktree
-  # used to meter as unattributed. And only for a worktree this launch creates
-  # — `recorded` is empty exactly then: an unmarked tree some other launch made
-  # may hold its uncommitted work.
-  if [[ -z "$recorded" ]]; then
-    _ds_substrate_write "$tag" "$substrate" advisor
-  fi
-  local _ds_class_key="$tag" _ds_class=free
-  _ds_session "$sid" "$name" "$prompt" "$model" "$(_ds_launch_dir "$tag")"
 }
 
 # Internal: the model-free morning upkeep pass (.claude/tools/upkeep.py), run in
@@ -2537,12 +2293,12 @@ _ds_upkeep() {
 #                         title with no token (a token it contradicts
 #                         refuses), and the path when Linear is down
 #
-# The gap it fills: `task` is the executor tier plus a bootstrap PR, `explore`
-# is the advisor tier on the subscription, and nothing was both cheap and PR-less. The
+# The gap it fills: `task` is the executor tier plus a bootstrap PR,
+# `architect` is the advisor tier, and nothing was both cheap and PR-less. The
 # session is READ-ONLY toward the repo, files anything repo-bound as a
 # follow-up task, and goes to In Review at handoff, Done only on the operator's
-# word; it takes `task`'s argument shapes. Idempotent like `explore`, so there
-# is no `resume` word.
+# word; it takes `task`'s argument shapes. Idempotent like `architect`, so
+# there is no `resume` word.
 #
 # NO WORKTREE: it launches in the base checkout. A chore never produces a PR,
 # so a worktree would protect nothing and cost a checkout, a branch and a prune
@@ -3181,7 +2937,7 @@ architect() {
   # Recorded so `task resume <n>` and `fleet` bring the thread back on its own
   # substrate and the advisor tier. A marker a `task` session wrote on the same
   # number is left alone: clobbering it would resume the IMPLEMENTATION
-  # session on the wrong tier — the hazard `explore` documents.
+  # session on the wrong tier.
   if [[ -n "$executor_owned" ]]; then
     print -u2 "architect: $tag carries a task session's substrate marker —" \
       'leaving it, so a task resume of it re-pins the executor tier.'

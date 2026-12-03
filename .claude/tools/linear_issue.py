@@ -107,7 +107,6 @@ MAX_FIND = 100
 TOKEN_VERBS = {
     "task": "Task",
     "chore": "Chore",
-    "explore": "Explore",
     "architect": "Architect",
     "operator": "Operator",
 }
@@ -1175,7 +1174,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     create.add_argument(
         "--verb",
         default=None,
-        help="title-token verb: task, chore, explore, architect, operator",
+        help="title-token verb: task, chore, architect, operator",
     )
     create.add_argument(
         "--substrate",

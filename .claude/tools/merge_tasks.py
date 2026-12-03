@@ -118,7 +118,7 @@ CLAUDE_PREFIX = "Claude: "
 # writes it. Matched as the closed set, not any bracketed word, so a product
 # title such as ``[SDK] Add y`` keeps its bracket; keep this copy in sync.
 _TITLE_TOKEN_RE = re.compile(
-    r"(\[(?:Task|Chore|Explore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
+    r"(\[(?:Task|Chore|Architect)/(?:Bedrock|Anthropic)\]|\[Operator\]) +"
 )
 
 _NUM_RE = re.compile(r"(\d+)")
