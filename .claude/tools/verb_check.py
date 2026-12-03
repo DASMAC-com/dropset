@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The title guard: read the launch line from the issue's title token.
 
+    verb_check.py <n>
+    verb_check.py 2491                    # stdout `architect anthropic`
     verb_check.py <verb> <substrate> <n>
     verb_check.py architect bedrock 2126  # exit 0: launch
     verb_check.py task bedrock feeds      # exit 0: a name, no check
@@ -9,11 +11,18 @@
 The shell launcher runs this before ``claude`` starts on every issue-keyed
 launch that opens a NEW session (a reopen keeps the session it has). A title's
 leading ``[<Verb>/<Substrate>]`` token IS the launch line (the grammar is in
-``docs/conventions/linear-automation.md`` → "The verb/substrate title token"),
-so the launcher reads the substrate from it rather than asking the operator to
-type it again.
+``docs/conventions/linear-automation.md`` → "The issue token"), so the
+launcher reads the substrate from it rather than asking the operator to type
+it again.
 
-**Two modes.** The print mode (``--print <verb> <n>``) serves a bare launch,
+**The issue mode** (``<n>`` alone) serves the ``issue`` verb, which types no
+role: it prints ``<verb> <substrate>`` from the token and refuses everything
+else — a title with no token (no elision here), an ``[Operator]`` mark, a
+bracket that is not a token, and an unreadable title, since a new session has
+no typed word to fall open to. A name is a usage error.
+
+**Two verb-keyed modes**, kept for the old verbs. The print mode
+(``--print <verb> <n>``) serves a bare launch,
 one with no substrate word typed: it writes ``<verb> <substrate>`` to stdout,
 and the launcher takes that substrate as its override. The check mode (a
 typed word) refuses a word the title contradicts — the word stays the override
@@ -160,6 +169,23 @@ def infer(title: str, verb: str, number: str) -> tuple[str, str] | str:
     return found[:2]
 
 
+def issue_line(title: str) -> tuple[str, str] | str:
+    """Issue mode: the ``(verb, substrate)`` the token names, or the reason.
+
+    No elision: the ``issue`` verb types no role, so a title with no token
+    has nothing to launch and refuses, naming the fix.
+    """
+    found = token(title)
+    if isinstance(found, str):
+        return found
+    if found is None:
+        return (
+            "the title carries no issue token; add one, e.g. `[Task/Bedrock]`, "
+            "and launch again"
+        )
+    return found[:2]
+
+
 def fetch_title(api_key: str, identifier: str) -> str:
     """The issue's title, one GraphQL request; any failure is ``VerbCheckError``."""
     data = linear_api.post(
@@ -175,7 +201,8 @@ def fetch_title(api_key: str, identifier: str) -> str:
 def _usage() -> int:
     verbs = "|".join(LAUNCH_VERBS)
     print(
-        f"usage: verb_check.py {{{verbs}}} {{anthropic|bedrock}} <n>\n"
+        "usage: verb_check.py <n>\n"
+        f"       verb_check.py {{{verbs}}} {{anthropic|bedrock}} <n>\n"
         f"       verb_check.py --print {{{verbs}}} <n>",
         file=sys.stderr,
     )
@@ -232,7 +259,29 @@ def _print_mode(argv: list[str], fetch: Callable[[str, str], str]) -> int:
     return 0
 
 
+def _issue_mode(target: str, fetch: Callable[[str, str], str]) -> int:
+    number = _number(target)
+    if number is None:
+        return _usage()
+    title, why = _title(number, fetch)
+    if title is None:
+        print(
+            f"issue: title not read ({why}) — a new session takes its role and "
+            "substrate from the title; launch again once Linear answers",
+            file=sys.stderr,
+        )
+        return 1
+    line = issue_line(title)
+    if isinstance(line, str):
+        print(f"issue: refusing ENG-{number} — {line}", file=sys.stderr)
+        return 1
+    print(f"{line[0]} {line[1]}")
+    return 0
+
+
 def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> int:
+    if len(argv) == 1 and not argv[0].startswith("-"):
+        return _issue_mode(argv[0], fetch)
     if argv[:1] == ["--print"]:
         return _print_mode(argv[1:], fetch)
     if len(argv) != 3 or argv[0] not in LAUNCH_VERBS or argv[1] not in TOKEN_SUBSTRATES:

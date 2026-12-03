@@ -218,7 +218,7 @@ absolute rule and they are not the same thing.
   `[<Verb>/<Substrate>]` token, before any `Claude:`, omitted
   only for a task on Bedrock; `[Operator]` for an item the
   operator executes by hand (`docs/conventions/linear-automation.md`
-  → "The verb/substrate title token").
+  → "The issue token").
 - **Its own governing issue's state**, In Progress → In Review
   at handoff. Never Done — that is the operator's. This is the
   only state write the session makes on its own judgment.

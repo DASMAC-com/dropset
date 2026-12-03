@@ -645,6 +645,155 @@ class LaunchLineGrammarTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+class IssueVerbTest(unittest.TestCase):
+    """`issue <n>`: a recorded launch reopens, anything else reads the title
+    and starts the role it names through the old verbs' internals."""
+
+    #: Each start internal and the resume route print what they were handed
+    #: and launch nothing.
+    STARTS = (
+        "".join(
+            f'_ds_{role}_start() {{ print -u2 "start: {role} $*"; }}; '
+            for role in ("task", "chore", "architect")
+        )
+        + '_ds_task_resume() { print -u2 "resume: [$*]"; }; '
+    )
+
+    def issue(self, command: str, *, marker: str = "", tier: str = "", **env: str):
+        """Run `command` with the substrate dir and config home in a temp
+        tree; `marker` / `tier` pre-record a launch for 999995."""
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "substrate"
+            state.mkdir()
+            if marker:
+                (state / "999995").write_text(marker + "\n")
+            if tier:
+                (state / "999995.tier").write_text(tier + "\n")
+            return run(
+                f"_DS_SUBSTRATE_DIR={state}; {self.STARTS}{command}",
+                CLAUDE_CONFIG_DIR=d,
+                **env,
+            )
+
+    def test_usage_and_a_word_refuse(self) -> None:
+        for command, why in (
+            ("issue", "Usage: issue <n> | issue resume"),
+            ("issue bedrock 999995", "Usage: issue <n> | issue resume"),
+            ("issue 999995 fresh", "Usage: issue <n> | issue resume"),
+            ("issue resume 999995", "`issue resume` takes no number"),
+            ("issue my-thing", "issue: takes a Linear issue number"),
+        ):
+            with self.subTest(command=command):
+                got = self.issue(command)
+                self.assertEqual(got.returncode, 1)
+                self.assertIn(why, got.stderr)
+                self.assertNotIn("start:", got.stderr)
+                self.assertNotIn("resume:", got.stderr)
+
+    def test_bare_resume_is_the_picker(self) -> None:
+        got = self.issue("issue resume")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("resume: []", got.stderr)
+
+    def test_nothing_recorded_starts_the_titles_role(self) -> None:
+        for line in ("task bedrock", "chore anthropic", "architect anthropic"):
+            role, substrate = line.split()
+            with self.subTest(line=line):
+                got = self.issue(
+                    f'_ds_issue_line() {{ REPLY="{line}"; }}; issue eng-999995'
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn(f"999995: {role} on {substrate}\n", got.stdout)
+                self.assertIn(f"start: {role} 999995 {substrate} 1", got.stderr)
+                self.assertNotIn("resume:", got.stderr)
+
+    def test_a_recorded_launch_reopens_on_its_record_without_a_title_read(
+        self,
+    ) -> None:
+        """The marker wins over the title, whichever role wrote it."""
+        title = '_ds_issue_line() { print -u2 "title read"; REPLY="chore bedrock"; }; '
+        recorded = "_ds_issue_recorded() { return 0; }; "
+        # An architect reopens by its computed id on the recorded substrate,
+        # with no title-read flag.
+        for tier, marker, role, route in (
+            ("", "bedrock", "task", "resume: [999995]"),
+            (
+                "advisor",
+                "anthropic",
+                "architect",
+                "start: architect 999995 anthropic \n",
+            ),
+            ("helper", "bedrock", "chore", "resume: [999995]"),
+        ):
+            with self.subTest(role=role):
+                got = self.issue(
+                    title + recorded + "issue 999995", marker=marker, tier=tier
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn(f"999995: {role} on {marker} (reopen)", got.stdout)
+                self.assertIn(route, got.stderr)
+                self.assertNotIn("title read", got.stderr)
+                self.assertEqual(got.stderr.count("start:"), role == "architect")
+
+    #: A transcript for the computed session id of `<role>` on 999995.
+    @staticmethod
+    def transcript(role: str) -> str:
+        return (
+            'mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"; '
+            f': >| "$CLAUDE_CONFIG_DIR/projects/x/$(_ds_topic_sid {role} 999995).jsonl"; '
+        )
+
+    def test_a_live_computed_id_session_reopens(self) -> None:
+        """The real check: a chore's or an architect's transcript under its
+        computed id is a recorded session, whatever its worktree's state."""
+        title = '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+        for tier, role in (("helper", "chore"), ("advisor", "architect")):
+            with self.subTest(role=role):
+                got = self.issue(
+                    title + self.transcript(role) + "issue 999995",
+                    marker="bedrock",
+                    tier=tier,
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn(f"999995: {role} on bedrock (reopen)", got.stdout)
+                self.assertNotIn("title read", got.stderr)
+
+    def test_a_stale_marker_falls_through_to_a_new_launch(self) -> None:
+        """No transcript for a chore's or an architect's computed id, and the
+        real resolver finding no session for a task marker: each reads the
+        title, none picks."""
+        title = '_ds_issue_line() { REPLY="architect bedrock"; }; '
+        for tier in ("helper", "advisor", ""):
+            with self.subTest(tier=tier or "executor"):
+                got = self.issue(title + "issue 999995", marker="bedrock", tier=tier)
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn("999995: architect on bedrock\n", got.stdout)
+                self.assertIn("start: architect 999995 bedrock 1", got.stderr)
+                self.assertNotIn("resume:", got.stderr)
+
+    def test_a_resolver_with_no_answer_refuses(self) -> None:
+        """A task marker the resolver could not judge starts nothing."""
+        got = self.issue(
+            '_ds_issue_line() { print -u2 "title read"; REPLY="task bedrock"; }; '
+            "python3() { return 2; }; issue 999995",
+            marker="bedrock",
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("the session resolver gave no answer", got.stderr)
+        self.assertNotIn("title read", got.stderr)
+        self.assertNotIn("start:", got.stderr)
+        self.assertNotIn("resume:", got.stderr)
+
+    def test_an_unreadable_title_refuses_a_new_session(self) -> None:
+        """The real guard, with no key to read the title by."""
+        got = self.issue("_ds_secrets() { :; }; issue 999995", LINEAR_API_KEY="")
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("issue: title not read", got.stderr)
+        self.assertNotIn("start:", got.stderr)
+        self.assertNotIn("999995:", got.stdout)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class FleetVerbTest(unittest.TestCase):
     """`fleet` hands each accepted form to the resume tool, and only those."""
 

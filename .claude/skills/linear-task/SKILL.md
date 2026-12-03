@@ -102,7 +102,7 @@ what to file.
      Offer the verb's default substrate unless the to-do
      states a reason to differ (web research, Claude subscription
      budget). Per `docs/conventions/linear-automation.md`
-     → "The verb/substrate title token".
+     → "The issue token".
 
    - **Description** — Markdown. Capture *why* this
      is deferred and enough context to act on it

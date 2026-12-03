@@ -240,5 +240,64 @@ class PrintMode(unittest.TestCase):
         self.assertEqual(_print(["architect", "feeds"], TITLES["plain"]), (0, "", ""))
 
 
+def _issue(target, title=None, **kwargs):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code, err = _run([target], title, **kwargs)
+    return code, out.getvalue(), err
+
+
+class IssueMode(unittest.TestCase):
+    """The verb-less read: the role and substrate both come from the token."""
+
+    def test_each_token_prints_its_line(self):
+        for title, line in (
+            ("chore_anthropic", "chore anthropic\n"),
+            ("architect_bedrock", "architect bedrock\n"),
+            ("task_anthropic", "task anthropic\n"),
+            ("operator_in_prose", "chore anthropic\n"),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(_issue("eng-1234", TITLES[title]), (0, line, ""))
+
+    def test_an_explicit_task_on_bedrock_prints_its_line(self):
+        self.assertEqual(
+            _issue("1234", "[Task/Bedrock] Do x"), (0, "task bedrock\n", "")
+        )
+
+    def test_no_token_refuses_naming_the_fix(self):
+        code, out, err = _issue("1234", TITLES["plain"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("issue: refusing ENG-1234", err)
+        self.assertIn("no issue token; add one, e.g. `[Task/Bedrock]`", err)
+
+    def test_operator_and_malformed_brackets_refuse(self):
+        for title, why in (
+            ("operator", "no agent"),
+            ("operator_after_token", "no agent"),
+            ("half", "not a launch token"),
+            ("foreign", "not a launch token"),
+            ("explore_bedrock", "not a launch token"),
+        ):
+            with self.subTest(title=title):
+                code, out, err = _issue("1234", TITLES[title])
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(why, err)
+
+    def test_an_unreadable_title_refuses(self):
+        for kwargs, why in (
+            ({"error": "timed out"}, "title not read (timed out)"),
+            ({"key": ""}, "LINEAR_API_KEY is unset"),
+        ):
+            with self.subTest(why=why):
+                code, out, err = _issue("1234", **kwargs)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(why, err)
+                self.assertIn("launch again once Linear answers", err)
+
+    def test_a_name_is_a_usage_error(self):
+        self.assertEqual(_issue("feeds", TITLES["plain"])[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

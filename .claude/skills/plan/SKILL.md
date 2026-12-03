@@ -487,7 +487,7 @@ python3 .claude/tools/session_dispatch.py --wait 30 task 1234
 ```
 
 **Type the bare verb the title token names** (`linear-automation.md` →
-"The verb/substrate title token"): `[Chore/Bedrock]` on 1234 is
+"The issue token"): `[Chore/Bedrock]` on 1234 is
 `chore 1234`, and the launcher reads the substrate from the token;
 no token is `task 1234`. **Refuse `task <n>`** on a token naming
 another verb, and dispatch nothing for `[Operator]`, leading or after
