@@ -28,16 +28,17 @@ Two tiers, deliberately:
 * **DENY** — a very small catastrophic set that no marker overrides: a
   recursive delete of `/` or the home directory (force flag or not; for an
   `rm` actually being run, the target anywhere among its operands),
-  a force-push to the default branch, and a **bare environment dump**
-  (see below).
+  a force-push to the default branch, a **bare environment dump** and a
+  **named read of a session secret** (both below).
 
-**The bare environment dump** is the one deny that is not about deleting
-anything: `env`, `printenv`, `export` or `export -p` with no variable named, `set` with
-no arguments, or `declare` / `typeset` with no name. The session environment
-carries secrets, and a dump puts every one of them in the transcript, where
-the only remedy is rotating each. The measured instance read the model tiers
-with a bare `env` and forced three rotations; one `printenv <NAME>` per
-variable reads the same values safely. It is parsed with the shared tokenizer
+**The bare environment dump** is the first of two denies that are not about
+deleting anything: `env`, `printenv`, `export` or `export -p` with no variable
+named, `set` with no arguments, or `declare` / `typeset` with no name. The
+session environment carries secrets, and a dump puts every one of them in the
+transcript, where the only remedy is rotating each. The measured instance read
+the model tiers with a bare `env` and forced three rotations; one
+`printenv <NAME>` per variable reads the same non-secret values safely. It is
+parsed with the shared tokenizer
 (`_shell_tokens.py`), not matched by regex, so a dump after a wrapper
 (`sudo env`, `run_quiet.py --`), in a pipeline (`env | grep X`), in a `-c`
 payload or in a command substitution is still one; a failed import disables
@@ -51,7 +52,7 @@ refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 payloads. `printenv` on every other name still passes; the filing skills read
 the Linear ids that way. The tokenizer strips quotes, so a single-quoted
 literal (`echo '$LINEAR_API_KEY'`) is refused too. A script, a here-string or
-any other indirection gets through.
+a name reached through another variable gets through.
 
 Keying on the dumping builtins' names left every other printer open: a
 2026-11-24 session ran `make -p -n` to read one Makefile variable, and make's
@@ -1762,7 +1763,8 @@ ENV_DUMP_MESSAGE = (
     "them in the transcript — the only remedy is rotating each. Read each "
     "variable you need with its own bare call, one per Bash invocation:\n"
     "  printenv <NAME>\n"
-    "(a combined `printenv A B C` returns only the first on macOS / BSD). "
+    "(a combined `printenv A B C` returns only the first on macOS / BSD; a "
+    "session secret is never printed — test it with `test -n`). "
     "The `{hatch}` marker does NOT bypass this."
 )
 
@@ -2417,6 +2419,7 @@ def _self_test():
         ("echo ${GITHUB_MCP_PAT} | wc -c", True),
         ('printf "%s\\n" "${AWS_BEARER_TOKEN_BEDROCK:-}"', True),
         ('echo "key=$LINEAR_API_KEY."', True),
+        ('print -r -- "$GITHUB_MCP_PAT"', True),
         ("printenv LINEAR_TEAM_ID", False),
         ("printenv LINEAR_API_KEY_HINT", False),
         ('echo "$LINEAR_API_KEY_HINT"', False),
@@ -2564,8 +2567,10 @@ def _self_test():
             failures.append(f"  env dump {command!r}: expected block={blocked}")
         elif blocked and "printenv <NAME>" not in message:
             failures.append(f"  env dump {command!r}: message lacks the remedy")
-        elif blocked and any(s in command for s in SESSION_SECRETS):
-            if "session secret" not in message:
+        elif blocked and (env_dump_reason(command) or "").startswith(
+            SECRET_REASON.split("%")[0]
+        ):
+            if 'test -n "$NAME"' not in message:
                 failures.append(f"  env dump {command!r}: not named a secret read")
 
     if failures:

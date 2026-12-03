@@ -158,6 +158,9 @@ class EnvDumpTests(unittest.TestCase):
                     )
                     self.assertEqual(code, 2)
                     self.assertIn(f"session secret `{secret}`", message)
+                    # Only the secret-read message carries this remedy; the
+                    # dump message interpolates the reason too.
+                    self.assertIn('test -n "$NAME"', message)
 
     def test_a_non_secret_name_still_reads(self):
         for command in ("printenv LINEAR_TEAM_ID", 'echo "$LINEAR_API_KEY_HINT"'):

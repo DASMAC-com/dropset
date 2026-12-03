@@ -423,7 +423,8 @@ tiers**:
 - **DENY** — a very small catastrophic set that **no marker lifts**: a
   recursive delete of `/`, `~`, `$HOME`, or the home directory's
   absolute path (bare, trailing-slash or globbed; force flag or not),
-  and a force-push to the default branch in any of its spellings. An
+  a force-push to the default branch in any of its spellings, and the
+  two environment denies below. An
   `rm` being run — at command position (a line start, a control
   operator, `(` / `$(` / a backtick, a `case` or function `)`, then
   `{`, `!` or `if` / `then` / `do` / `else` / `elif` / `while` /
@@ -444,8 +445,9 @@ tiers**:
   shared tokenizer, so a dump behind a wrapper, in a pipeline
   (`env | grep X`), with an fd redirect (`2>&1`), in a `-c` or `env -S`
   payload, a shell-fed heredoc or a command substitution is still one;
-  `env FOO=1 <cmd>`, a named `printenv NAME` and a prose heredoc body
-  (a commit message line reading `env`) pass. The same deny covers the
+  `env FOO=1 <cmd>`, a named `printenv NAME` (a session secret
+  excepted, below) and a prose heredoc body (a commit message line
+  reading `env`) pass. The same deny covers the
   printers not named for it, since a guard keyed on the builtins alone
   let a `make -p -n` through to dump a session's secrets: `make -p` /
   `--print-data-base` (a `p` in a short-flag cluster ahead of any
@@ -470,7 +472,8 @@ tiers**:
   on every other name passes, since the filing skills read the Linear
   ids that way. Quotes are stripped before the match, so a
   single-quoted literal (`echo '$LINEAR_API_KEY'`) is refused too; a
-  script, a here-string or other indirection is not inspected.
+  script, a here-string or a name reached through another variable is
+  not inspected.
 
 Every git rule matches through git's global options, so
 `git -C <path> push --force origin main` is the same deny as the bare
