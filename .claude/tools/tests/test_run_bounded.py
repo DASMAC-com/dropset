@@ -10,6 +10,7 @@ subprocess, against a tiny ``sh`` command.
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -50,6 +51,20 @@ class RunBoundedTest(unittest.TestCase):
     def test_a_command_killed_by_a_signal_reads_as_128_plus_n(self) -> None:
         got = bounded("--timeout", "5", "--", "sh", "-c", "kill -TERM $$")
         self.assertEqual(got.returncode, 128 + 15)
+
+    def test_an_interrupt_kills_the_child_and_dies_by_sigint(self) -> None:
+        # A shell abandons a launch only when its foreground child dies BY
+        # SIGINT; a plain exit 130 would read as a failed read.
+        proc = subprocess.Popen(
+            [sys.executable, TOOL, "--timeout", "20", "--", "sleep", "20"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(1)
+        start = time.monotonic()
+        proc.send_signal(signal.SIGINT)
+        self.assertEqual(proc.wait(timeout=10), -signal.SIGINT)
+        self.assertLess(time.monotonic() - start, 5)
 
     def test_a_missing_command_names_the_class_alone(self) -> None:
         got = bounded("--timeout", "5", "--", "/nonexistent/op", SECRET)

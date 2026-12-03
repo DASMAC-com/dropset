@@ -15,7 +15,8 @@ authorizes; a new session would detach it from that terminal.
 
 Exit status: the child's own; ``124`` on the bound; ``128 + N`` for a child
 killed by signal N; ``127`` when the command cannot be started (reported by
-the exception's class alone); ``2`` on a usage error.
+the exception's class alone); ``2`` on a usage error. A Ctrl-C (SIGINT to this
+process) kills the child and then this process by SIGINT, not a plain exit.
 
 Usage: ``run_bounded.py --timeout SECONDS -- COMMAND [ARG ...]``
 """
@@ -23,6 +24,8 @@ Usage: ``run_bounded.py --timeout SECONDS -- COMMAND [ARG ...]``
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import subprocess
 import sys
 
@@ -59,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     except subprocess.TimeoutExpired:
         return TIMED_OUT
     except KeyboardInterrupt:
+        # Die BY the signal, as the bare command would have: a shell treats
+        # a foreground child killed by SIGINT as the operator's interrupt and
+        # abandons the launch, while a plain exit 130 would read as a failed
+        # read and walk on to the next prompt.
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGINT)
         return 130
     except OSError as exc:
         print(

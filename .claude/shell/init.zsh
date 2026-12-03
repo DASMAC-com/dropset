@@ -491,9 +491,10 @@ _ds_secrets() {
 # Internal: one BOUNDED 1Password read of the reference named by $2 into the
 # variable named by $1, through `run_bounded.py` (`command python3`, so a
 # function standing in for `python3` never intercepts it). 1Password authorizes
-# one terminal session (tty) at a time and a read in a tab it has not yet
-# authorized waits on an approval prompt; with nobody at the machine it waited
-# forever. The bound is `DS_OP_READ_TIMEOUT` seconds, default 60.
+# per terminal session (tty), and a read in a tab it has not yet authorized
+# waits on an approval prompt; with nobody at the machine it waited forever.
+# The bound is `DS_OP_READ_TIMEOUT` seconds, default 60. A Ctrl-C at the prompt
+# still abandons the launch: the wrapper dies by SIGINT, as `op` alone would.
 #
 # A read that runs out of time signs the CLI out and refuses, naming the
 # secret and saying the approval was not answered — worded apart from an empty
