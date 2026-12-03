@@ -139,6 +139,8 @@ class EnvDumpTests(unittest.TestCase):
             {"tool_name": "Bash", "tool_input": {"command": "env"}}
         )[1]
         self.assertIn("printenv <NAME>", message)
+        self.assertIn("whole environment", message)
+        self.assertNotIn('test -n "$NAME"', message)
 
     def test_a_named_read_and_a_command_under_env_pass(self):
         for command in ("printenv DS_MODEL_ADVISOR", "env FOO=1 make lint", "set -x"):

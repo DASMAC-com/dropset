@@ -1763,8 +1763,8 @@ ENV_DUMP_MESSAGE = (
     "them in the transcript — the only remedy is rotating each. Read each "
     "variable you need with its own bare call, one per Bash invocation:\n"
     "  printenv <NAME>\n"
-    "(a combined `printenv A B C` returns only the first on macOS / BSD; a "
-    "session secret is never printed — test it with `test -n`). "
+    "(a combined `printenv A B C` returns only the first on macOS / BSD; "
+    "never print a session secret — test it with `test -n`). "
     "The `{hatch}` marker does NOT bypass this."
 )
 
@@ -2570,8 +2570,10 @@ def _self_test():
         elif blocked and (env_dump_reason(command) or "").startswith(
             SECRET_REASON.split("%")[0]
         ):
-            if 'test -n "$NAME"' not in message:
+            if 'test -n "$NAME"' not in message or "whole environment" in message:
                 failures.append(f"  env dump {command!r}: not named a secret read")
+        elif blocked and "whole environment" not in message:
+            failures.append(f"  env dump {command!r}: not named a whole dump")
 
     if failures:
         print("self-test FAILED:", file=sys.stderr)
