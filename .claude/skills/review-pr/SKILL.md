@@ -1374,19 +1374,19 @@ migrations or generation inputs, and whether it spans crates.
    printed; otherwise skip this entirely.
 
    **For an in-band Todo task the enqueue is unasked**
-   (`docs/conventions/commits-and-prs.md` → "The PR workflow and
-   skill handoffs"): the issue was dispatched from Todo (the
-   bootstrap's `linear_state` step read `[Todo]`), the diff is over
-   the reduced-tier threshold and at most 1,000 changed lines, no
-   design question is open and the signer answers. That ratification
-   authorizes both the In Review move and the enqueue: run every check
-   below as usual, and where the ask would be, say one line naming
-   both identifiers instead and take the **On approve** path.
-   **Otherwise — a session with no bootstrap `[Todo]` line in context
-   included — the handoff is one `AskUserQuestion`**: it authorizes
-   both. Never advance the issue and enqueue without either, and never
-   substitute a plain-text "shall I enqueue?". The only paths that
-   skip both are the non-happy ones below.
+   (`docs/conventions/commits-and-prs.md` → "The PR workflow and skill
+   handoffs"): the issue was dispatched from Todo (the bootstrap's
+   `linear_state` step read `[Todo]`), the diff is over the reduced-tier
+   threshold and at most 1,000 changed lines, no design question is open and the
+   signer answers. That ratification authorizes both the In Review move and the
+   enqueue: run every check below as usual, and where the ask would be, say one
+   line naming both identifiers instead and take the **On approve** path. Auto
+   mode may still deny the call; that ends in **On approve**'s one ask and one
+   retry. **Otherwise — a session with no bootstrap `[Todo]` line in context
+   included — the handoff is one `AskUserQuestion`**: it authorizes both. Never
+   advance the issue and enqueue without either, and never substitute a
+   plain-text "shall I enqueue?". The only paths that skip both are the
+   non-happy ones below.
 
    **First, re-read mergeability** — a PR `MERGEABLE` at the gate can
    turn `CONFLICTING` while CI ran:
@@ -1550,6 +1550,18 @@ migrations or generation inputs, and whether it spans crates.
      queued) proceed to step 22's watch; `not_queued` re-runs it once;
      `enqueue_failed` reports `attempts` and holds, as does exit 2
      (`error:` on stderr, no verdict).**
+
+     **A permission denial of that call is no verdict: the tool never
+     ran.** Auto mode's classifier can refuse the unasked enqueue
+     (`history.md` → "Enqueue refused by the classifier"). Ask once
+     via `AskUserQuestion`, both identifiers, "yes, retry the
+     enqueue" first and "skip, I'll merge by hand" second, so the
+     operator's yes is in the transcript, then retry the **same**
+     call once, after the asked handoff too: that question never
+     asked about a refusal. A skip or a second denial is the decline
+     path. Never route around it: no other command, no MCP merge, no
+     permission edit. The operator's switch to accept-edits mode
+     cleared one such denial; no allow-rule is verified to.
 
    - **On decline**, leave the PR ready and the issue In Review, and
      note they can merge it (or enable "Merge when ready") themselves.
