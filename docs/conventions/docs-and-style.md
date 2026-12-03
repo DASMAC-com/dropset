@@ -16,6 +16,10 @@ about **prose only** — the env-var-resolved assignee / filing-destination
 ids (`LINEAR_ASSIGNEE_ID`, etc.) are configuration, not prose, and are
 unaffected.
 
+**Docs move with behavior.** A PR that changes behavior the
+architecture or interface docs describe updates those docs in the same
+PR, and every dispatch says so in its kick-off (2026-10-26).
+
 ## No roadmap in the repo
 
 **The repo specifies what exists or is about to be coded, and nothing

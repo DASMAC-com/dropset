@@ -150,6 +150,11 @@ The operative numbers:
 - **1,000 changed lines is the split trigger** — a **chosen** threshold
   rather than a measured inflection: the data jumps 688 → 2,408, so
   1,000 is interpolation inside its largest gap.
+- **The upper figures are ceilings, not targets.** Stage the smallest
+  coherent PR that opens, builds, reviews and merges inside one
+  two-to-three-hour session: PRs that waited over a weekend doubled or
+  tripled in cost. An issue whose files sit in a live collision cluster
+  is sized smaller still, so it lands before its neighbor moves.
 
 **Lines are a PROXY, and it matters which way the proxy fails.** The
 billed driver is **turns replaying the cached prefix**, not line count —
@@ -293,8 +298,7 @@ one issue append two lines; a consumer sums them and says so.
 
 ### The ratified cost posture
 
-Two rulings resting on the same measurement, recorded here so they are
-not re-litigated per session:
+Three rulings, recorded here so they are not re-litigated per session:
 
 - **Sonnet-tier task workers are rejected** (operator, 2026-09-11).
   The ~60% token saving does not pay for the redo risk on a PR. Compact
@@ -308,6 +312,8 @@ not re-litigated per session:
   ~7% was September's Sonnet spend as a share of Opus spend; on Opus 5.5
   the same overhead measures about 8% of the bill (see below), and the
   ruling covers it unchanged.
+- **Lens agents are never a trim lever.** A lever that thins the review
+  fan-out is rejected at filing, as a model downgrade is (2026-10-20).
 
 ### Reconciling against the bill
 
@@ -505,8 +511,9 @@ Two rules keep the cap from turning into deletion:
   text out of an entry file is a saving only if the entry file names the
   moment the sibling is needed. A sibling read on invocation is class B
   again.
-- **Compress, don't erase.** Keep the rule once. The measurements and
-  incident narrative move to the skill's `history.md` ledger beside its
+- **Compress, don't erase.** Compression means **less text**, not
+  denser text. Keep the rule once. The measurements and incident
+  narrative move to the skill's `history.md` ledger beside its
   `SKILL.md` (create it if the skill has none), filed under the heading
   of the step or section the rule lives in, and the ledger opens with an
   index by step; for `CLAUDE.md` they move to the convention doc the

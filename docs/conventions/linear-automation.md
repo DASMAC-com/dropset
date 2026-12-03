@@ -746,6 +746,20 @@ labour, cut for load (2026-10-30):
   order: a leading `[<Verb>/<Substrate>]` token sorts as punctuation,
   ahead of every letter, and `:` precedes `+`.
 
+**A fix that shortens every in-flight PR's path jumps the queue.**
+PR-throughput tasks get held slots ahead of the dispatch queue; the
+fleet is not resumed while a shared build lock makes every lint wait;
+and every resumed or dispatched session is told to rebase onto current
+main first (2026-10-27).
+
+**Per-tab ratification outranks planning holds**: a hold the scheduler
+states never stops a tab's own ratification or gate ask. **Planning never
+relays per-tab asks**: the scheduler's reports never say which tab needs
+a Done mark, a ratification or an enqueue yes, since the iTerm
+integration colors a waiting tab and the operator attends to those.
+They carry only what a tab cannot show — board decisions, edges,
+filings, fleet-wide holds (2026-10-19).
+
 **The pool is the un-parked Backlog**: state Backlog, no milestone,
 `[Operator]` items included. Todo means "should this be done", so an
 operator item is reviewed and ticked like any other, surfaced once in
@@ -777,7 +791,7 @@ are out of the pool.
 four tasks at a time, one checkbox per task with the `ratify-staged`
 ask text, and moves each ticked task with no open thread to Todo **one
 at a time**, as the tick lands. That is the curator's carve-out beside
-ruling 12's batch: an advisor session reviews a fixed set it filed and
+the `ratify-staged` batch: an advisor session reviews a fixed set it filed and
 moves it whole at the end, while the curator's pool is open-ended, so
 waiting for the whole pool would hold every approval behind the
 slowest comment. Either way the move executes the operator's answer,
@@ -817,7 +831,7 @@ in Todo, and the curator messages the scheduler each one in the same turn — a
 launch line has moved under it.
 
 **Who files what.** The curator files a task only when **handed** one, from
-three sources (ruling 38): a session's message handing over a leftover or
+three sources: a session's message handing over a leftover or
 follow-up because it is closing, has merged, or the item is outside its ratified
 body; a mid-flight change, from the worker or relayed by the scheduler; the
 operator's word in the curator's tab. Never on its own judgment: beside the
@@ -828,6 +842,13 @@ is **not handed**: the sender files it itself before its close. The scheduler
 keeps exactly three filings — ruling 7's splits, the rulings task, and a chore
 or defect it meets while running the day; a mid-flight scope change goes to the
 curator. The filing steps are under "The curator's branch procedures".
+
+**No edit outside a ratified body; a merged PR closes its worktree.**
+The scheduler never directs a worker to edit beyond its ratified issue
+body, by message or any other channel; a change that surfaces
+mid-flight goes to the curator, as above. Once a PR merges, nothing is
+added late in its worktree, whoever asks: anything further is another
+task (operator, 2026-10-31).
 
 **The curator marks its batch.** Before each ask the curator stamps
 the batch `Curator pending` in one write
@@ -952,7 +973,7 @@ leads the next ranking); a tick moves it to Todo.
 #### Priorities: shared authority, the agreement rule
 
 **Both advisors hold priority authority** (operator ruling,
-2026-10-29; ruling 2): the curator and the scheduler each write
+2026-10-29): the curator and the scheduler each write
 priorities, in Backlog and in Todo alike, because priorities shift as
 things come in and both sessions hold the context to judge them. The
 **agreement rule** keeps two writers coherent, and every skill that
@@ -971,7 +992,7 @@ writers racing on one issue is last-write-wins; the message rule makes
 the loser visible in the same minute, and the third-exchange rule
 bounds a ping-pong.
 
-**Stale Todo is raised by age** (ruling 2). Dispatching on
+**Stale Todo is raised by age**. Dispatching on
 priorities as read means a Low item under a steady flow of High and
 Urgent work is never reached, so the curator's bootstrap runs
 `board_batch.py aged --write` once and writes the set as one batch:
@@ -1067,6 +1088,11 @@ folded into the Planning document on the review-inbox ratification, and
 the default now exists to separate the inbox and the queue from the
 parked lanes — which it does without implying a delivery milestone parks
 anything. A hand-rolled read that skips the tool does not inherit it.
+
+**Anything required for launch, or that could result in a program
+update, is never left under a parking milestone**: it sits in the
+un-parked Backlog at High or above for the operator's review (operator
+direction, 2026-10-23).
 
 ## The `Claude:` meta-work prefix
 

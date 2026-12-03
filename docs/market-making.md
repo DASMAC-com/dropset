@@ -461,7 +461,7 @@ the market rather than walking the basis to a wrong level.
 #### A designated tape and its corroborator
 
 tGBP composes from GBP per USD and the **observed** tGBP basis — observed,
-not pinned (ruling 22). Its basis leg has two sources of very different kind:
+not pinned. Its basis leg has two sources of very different kind:
 the Coinbase `TGBP-USDC` candle, and the Orca Whirlpool price, a pool of
 about \$220k TVL that anyone can walk past the dispersion band by paying the
 slippage. Offered as two untrusted tapes they have no majority, so any
