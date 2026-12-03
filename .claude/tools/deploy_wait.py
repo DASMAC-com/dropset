@@ -11,16 +11,17 @@ Subcommands:
 * ``run --workflow FILE --field k=v ... --stack NAME`` — dispatch the workflow
   on ``--ref`` (default ``main``), find the run the dispatch started, wait for
   it to complete, resolve the watched branch's tip (``--branch``, else the
-  ``branch`` field; ``--expect-sha`` skips the lookup) and refuse one the run
-  did not move (or, for a sha ``commit`` field, one not at that commit), then
-  poll the stack's sync until its latest sync targets that commit and is
-  terminal.
+  ``branch`` field) and refuse one the run did not move (or, for a sha
+  ``commit`` field, one not at that commit), then poll the stack's sync until
+  its latest sync targets that commit and is terminal. ``--expect-sha`` names
+  the commit outright, skipping the lookup and both tip checks.
 * ``sync --stack NAME --expect-sha SHA`` — the last phase alone, for a branch
   moved some other way.
 
 Output is one line per phase (``TRIGGERED``, ``RUN``, ``TARGET``, ``SYNC``);
 polls print nothing. Exit 0 when the sync succeeded, 1 when the run or the
-sync failed, 2 on a timeout, 3 when a command the tool drives failed.
+sync failed or the tip was refused, 2 on a timeout, 3 when a command the tool
+drives failed.
 
 The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and
 ``--region``. A session cannot log itself in, so an expired SSO session fails
@@ -49,6 +50,10 @@ RUN_LIST_LIMIT = 20
 #: The shortest commit prefix accepted as the sync's target: an empty or
 #: one-character prefix would match the previous deploy's sync.
 MIN_SHA_PREFIX = 7
+
+#: Re-reads of an unchanged branch tip before the run is called a no-op, one
+#: poll interval apart, for a commits read that lags the run's push.
+TIP_REREADS = 2
 
 #: `ResourceSyncAttempt.Status` values a sync stops at.
 SYNC_TERMINAL = ("SUCCEEDED", "FAILED")
@@ -207,8 +212,15 @@ class Waiter:
         deploy's: polling it would report that old result as this one. So an
         unchanged tip fails here, as does a tip that is not the ``commit``
         input when that input is a sha (a revision name is not compared).
+        An unchanged tip is re-read ``TIP_REREADS`` times first, so a commits
+        read lagging the push does not fail a deploy that moved.
         """
         sha = self.branch_tip(branch)
+        for _ in range(TIP_REREADS):
+            if sha != before:
+                break
+            self.sleep(self.interval)
+            sha = self.branch_tip(branch)
         if sha == before:
             raise WaitError(
                 f"TARGET {branch} still at {sha[:12]}: the run did not move it, "

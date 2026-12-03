@@ -203,6 +203,13 @@ class RunTests(unittest.TestCase):
         self.assertIn("did not move it", err)
         self.assertFalse(any(c[0] == "aws" for c in shell.calls))
 
+    def test_a_lagging_tip_read_is_reread_before_refusing(self):
+        # Before-dispatch read, then one stale post-run read, then the moved tip.
+        shell = happy_shell(tip=[OLD_SHA + "\n", OLD_SHA + "\n", NEW_SHA + "\n"])
+        code, lines, _ = main(shell, RUN_ARGS)
+        self.assertEqual(code, dw.EXIT_OK)
+        self.assertIn(f"TARGET gitsync-probe at {'b' * 12}", lines)
+
     def test_a_tip_not_at_the_commit_field_fails(self):
         other = "c" * 40
         shell = happy_shell(tip=[OLD_SHA + "\n", other + "\n"])
