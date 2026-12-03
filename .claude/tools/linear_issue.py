@@ -190,7 +190,7 @@ def _post(api_key: str, query: str, variables: dict) -> dict:
 
 _BODY_QUERY = """
 query IssueBody($id: String!) {
-  issue(id: $id) { id identifier url description }
+  issue(id: $id) { id identifier url description state { type } }
 }
 """
 
@@ -326,8 +326,20 @@ def replace_spec_section(stored: str, spec: str) -> tuple[str, str]:
 
 
 def write_spec(api_key: str, identifier: str, spec: str, *, dry_run: bool) -> str:
-    """Replace (or first write) the issue's spec section, zero echo."""
+    """Replace (or first write) the issue's spec section, zero echo.
+
+    A closed design's spec is never rewritten: its children append findings
+    after the section, and a rewrite is a new design. The refusal holds under
+    a dry run too, and has no override.
+    """
     issue = fetch_issue_body(api_key, identifier)
+    state = (issue.get("state") or {}).get("type")
+    if state in TERMINAL_STATE_TYPES:
+        raise LinearIssueError(
+            f"{issue['identifier']} is {state}: a closed design's spec is not "
+            "rewritten — append findings after it (linear_issue.py append), "
+            "or file a new design to rewrite it"
+        )
     stored = issue.get("description") or ""
     body, action = replace_spec_section(stored, spec)
     if dry_run:
@@ -365,7 +377,8 @@ class _WriteFailed(LinearIssueError):
     """The tick's write failed — the one failure a re-fetch can cure."""
 
 
-#: State types a tick never moves the issue out of.
+#: State types a tick never moves the issue out of, and whose spec section
+#: ``write_spec`` never rewrites.
 TERMINAL_STATE_TYPES = frozenset({"completed", "canceled"})
 
 _BOX = re.compile(r"^(\s*[-*] \[)([ xX])(\] )(.*)$")

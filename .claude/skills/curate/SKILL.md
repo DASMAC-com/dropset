@@ -127,7 +127,7 @@ Otherwise, the full bootstrap:
    a failed `auth` line as the one re-authentication it names, the
    steps it gates skipped, not broken — then the `DONE` lines, the
    `parked` line always among them with each pool's count and
-   direction (ruling 23), `Curator pending` included, then the
+   direction, `Curator pending` included, then the
    cost block's yesterday row and drift line. Say the header's
    duration. A run stamp older than today means the pass did not
    reach the document — say so. The destructive items are the
