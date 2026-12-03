@@ -100,7 +100,8 @@ Four duties this skill owns directly:
   `part-N.md`) are transient input, not
   findings state.
 - **A findings file passes
-  `python3 .claude/tools/spec_markers.py <file>` before any
+  `python3 .claude/tools/spec_markers.py <file>` (markers and
+  the 80-column wrap) before any
   draft of it is announced**, ratification included —
   its open items listed at the top and marked inline, both,
   per the `architect` skill's marker rule.
