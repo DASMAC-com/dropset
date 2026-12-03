@@ -508,21 +508,29 @@ _ds_op_read() {
   rc=$?
   _DS_OP_READ=1
   if (( rc == 124 )); then
-    _ds_op_signout
-    print -u2 "dropset: the 1Password read of $1 timed out after ${bound}s —" \
-      'its approval prompt was not answered.'
-    # A best-effort caller names what it skips in `_ds_op_skipping` (dynamic
-    # scope); every other caller is a launch, and refuses.
-    if [[ -n "$_ds_op_skipping" ]]; then
-      print -u2 "dropset: skipping $_ds_op_skipping."
-    else
-      print -u2 'dropset: NOT launching; approve it at the machine by' \
-        're-running the same command.'
-    fi
+    _ds_op_timed_out "$1" "$bound"
     return 1
   fi
   typeset -g "$1=$value"
   return 0
+}
+
+# Internal: the refusal of a bounded 1Password read of secret $1 that ran out
+# of its $2-second bound — shared by `_ds_op_read` and the sign-in gate's probe
+# so the two word it alike. Signs the CLI out (the caller has set
+# `_DS_OP_READ`), then names the unanswered approval prompt.
+_ds_op_timed_out() {
+  _ds_op_signout
+  print -u2 "dropset: the 1Password read of $1 timed out after ${2}s —" \
+    'its approval prompt was not answered.'
+  # A best-effort caller names what it skips in `_ds_op_skipping` (dynamic
+  # scope); every other caller is a launch, and refuses.
+  if [[ -n "$_ds_op_skipping" ]]; then
+    print -u2 "dropset: skipping $_ds_op_skipping."
+  else
+    print -u2 'dropset: NOT launching; approve it at the machine by' \
+      're-running the same command.'
+  fi
 }
 
 # Internal: refuse a launch whose session secrets do not WORK, naming the
@@ -610,6 +618,8 @@ _ds_op_signout() {
 # tell. A read that passes sets `_DS_OP_READ`, so the next `_ds_claude` sign-out
 # in this tab ends the authorization it opened (the pre-launch, which starts
 # no client here, leaves it to idle out), and the launch's own reads ride it.
+# The probe is bounded like every other read (`_ds_op_read`): past
+# `DS_OP_READ_TIMEOUT` it refuses with the same unanswered-prompt wording.
 #
 # It probes only when a read is pending: coordinates set and a value they
 # resolve still empty in this shell, the Bedrock token counting unless $2 (the
@@ -620,7 +630,7 @@ _ds_op_signout() {
 # the operator's own terminal, never in an agent session (the private-key guard
 # blocks `op` there).
 _ds_op_gate() {
-  local always='' verb word ref
+  local always='' verb word ref name rc bound="${DS_OP_READ_TIMEOUT:-60}"
   [[ "$1" == --always ]] && { always=1; shift; }
   verb="$1" word="$2"
   [[ -n "$DS_OP_ACCOUNT" ]] || return 0
@@ -631,11 +641,25 @@ _ds_op_gate() {
         -z "$AWS_BEARER_TOKEN_BEDROCK" ) ]]; then
     return 0
   fi
-  ref="${DS_OP_LINEAR_REF:-${DS_OP_GITHUB_REF:-$DS_OP_BEDROCK_REF}}"
+  if [[ -n "$DS_OP_LINEAR_REF" ]]; then
+    ref="$DS_OP_LINEAR_REF" name=LINEAR_API_KEY
+  elif [[ -n "$DS_OP_GITHUB_REF" ]]; then
+    ref="$DS_OP_GITHUB_REF" name=GITHUB_MCP_PAT
+  else
+    ref="$DS_OP_BEDROCK_REF" name=AWS_BEARER_TOKEN_BEDROCK
+  fi
   [[ -n "$ref" ]] || return 0
-  if op read --account "$DS_OP_ACCOUNT" "$ref" >/dev/null; then
+  command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
+    op read --account "$DS_OP_ACCOUNT" "$ref" >/dev/null
+  rc=$?
+  if (( rc == 0 )); then
     _DS_OP_READ=1
     return 0
+  fi
+  if (( rc == 124 )); then
+    _DS_OP_READ=1
+    _ds_op_timed_out "$name" "$bound"
+    return 1
   fi
   # `<verb> anthropic` is offered only where it is a way round: this shell
   # already holds the session keys, so the Bedrock token is the one read left.
