@@ -11,15 +11,15 @@ gate this tool adds is the machine's (below), never a second ask.
 
     python3 .claude/tools/session_dispatch.py task 1234
     python3 .claude/tools/session_dispatch.py task anthropic 1234
-    python3 .claude/tools/session_dispatch.py task 1234 + chore 1240 + plan
-    python3 .claude/tools/session_dispatch.py --dry-run plan
+    python3 .claude/tools/session_dispatch.py task 1234 + chore 1240 + schedule
+    python3 .claude/tools/session_dispatch.py --dry-run schedule
 
 **A dispatch opens a TAB in the dispatching session's own window**, never a new
 window: the operator drives the fleet from one window, so a dispatched session
 has to land beside the session that started it rather than as another
 window to hunt for. Operator ruling, 2026-09-10, on seeing two resumes arrive as
 separate windows. This reverses an earlier "one iTerm window per session is
-load-bearing" rationale that used to be stated here, in the `plan` skill's step
+load-bearing" rationale that used to be stated here, in the `schedule` skill's step
 5, and in the local-integrations convention doc.
 
 **A dispatched `fleet` opens no tab at all**: it runs `fleet_resume.py` in
@@ -122,7 +122,7 @@ _SUBSTRATES = ("anthropic", "bedrock")
 #: which places the tab (`iterm_api.insert_index`): the scheduler's rightmost,
 #: the others just left of it. Every other verb's tab is a worker's.
 DAILY_VERBS = {
-    "plan": iterm_api.PLAN_ROLE,
+    "schedule": iterm_api.PLAN_ROLE,
     "curate": iterm_api.CURATE_ROLE,
     "analyze": iterm_api.ANALYZE_ROLE,
 }
@@ -274,7 +274,7 @@ VERB_CLASS = {
     "curate": FREE,
     "fleet": FREE,
     "analyze": FREE,
-    "plan": FREE,
+    "schedule": FREE,
     "task": BUILDING,
 }
 
@@ -1015,7 +1015,7 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     # REMAINDER swallows everything after the first positional, so a trailing
-    # `--dry-run` never registers as the flag — `session_dispatch.py plan
+    # `--dry-run` never registers as the flag — `session_dispatch.py schedule
     # --dry-run` would not dry-run. Today `validate` happens to reject the
     # stray word so nothing is typed, but that is luck rather than design, and
     # dry-run is the look-before-you-type affordance on a boundary that types

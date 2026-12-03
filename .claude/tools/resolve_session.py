@@ -459,7 +459,7 @@ def read_cycle(repo: Path, date: str, kind: str = "plan") -> int:
 def launch_date() -> str:
     """The date a daily session was LAUNCHED on, not today's.
 
-    The `plan` and `curate` launchers export `DS_PLAN_DATE` into the client, so
+    The `schedule` and `curate` launchers export `DS_PLAN_DATE` into the client, so
     a session still running past midnight computes the id it was started under
     rather than the new day's.
     """
@@ -470,7 +470,7 @@ def launch_date() -> str:
 
 
 def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
-    """The session id a daily verb (`plan`, `curate`) computes for itself.
+    """The session id a daily role (kind `plan` or `curate`) computes for itself.
 
     A daily-role session's id is **deterministic**, not discovered: an md5 of
     ``dropset-<kind>-<YYYYMMDD>`` formatted as a UUID. So a session wanting its
@@ -491,7 +491,7 @@ def daily_session_id(kind: str, date: str, cycle: int = 0) -> str:
     disambiguates. An `architect` session deliberately uses a *topic* seed with no
     date, because it is meant to be resumed days later.
 
-    A **cycled** scheduler session (the `plan` skill's "Cycling") appends
+    A **cycled** scheduler session (the `schedule` skill's "Cycling") appends
     ``-c<cycle>`` to the seed: a fresh id under the same display name. Cycle 0
     keeps the bare seed, so every id computed before cycling existed still holds.
 

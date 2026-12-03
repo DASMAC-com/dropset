@@ -66,7 +66,7 @@ So **stage work so that a session stays short** — on the order of
 **4–5 levers or findings per PR**. This binds at *breakdown* time,
 which is the only place it can: a session cannot retroactively shorten
 itself, so the decision belongs to whoever splits the work. The fold
-rules in `docs/conventions/linear-automation.md` and the `plan`,
+rules in `docs/conventions/linear-automation.md` and the `schedule`,
 `merge-tasks` and `trim-context` skills are where it is implemented.
 
 **Turns are the quantity to minimize; lines and result sizes are
@@ -229,7 +229,7 @@ The loop has two durable, machine-parsed legs per issue: a
 **prediction** at staging and a **measured report** at close
 (ratified 2026-10-05).
 
-**At staging** the `plan` skill stamps one line beside the
+**At staging** the `schedule` skill stamps one line beside the
 fingerprint, from the band its declared size falls in:
 
 ```text
@@ -251,10 +251,10 @@ the last row.
 the next rate swap. A band, never a point: the measured spread inside
 one line band ran $39 to $140. Bands bind **Bedrock workers only**. An
 issue bound to the Claude subscription (`[Architect/Anthropic]`,
-`plan anthropic`) states its substrate and token
+`schedule anthropic`) states its substrate and token
 profile instead, because the subscription's internal pricing is opaque
 and a subscription dollar figure would be invented.
-A default `plan` runs on Bedrock and is priced like a worker.
+A default `schedule` runs on Bedrock and is priced like a worker.
 
 **At close** the close tool (`close_session.py`, its session id
 defaulting to `CLAUDE_SESSION_ID`, as `session_metrics.py`'s does)
@@ -345,10 +345,10 @@ all measured 2026-10-14/15 over the Opus 5.5 fleet days 10-08 to 10-13
   worktree's tag marker. A worktree session with neither is reported as
   `unattributed` and kept out of the total; an older worktree of the
   retired explore verb lands there, since it once wrote none. A session launched
-  before the record still classifies the old way. An issue-less `plan`
-  session in the base checkout is keyed `plan`, so each Bedrock
+  before the record still classifies the old way. An issue-less `schedule`
+  session in the base checkout is keyed `schedule`, so each Bedrock
   planning cycle is a priced line of the per-issue table.
-- **It runs daily, unprompted.** The `upkeep` pass the `plan` launcher
+- **It runs daily, unprompted.** The `upkeep` pass the `schedule` launcher
   runs leads its cost section with `fleet_cost.py local --by verb`, the
   last seven days and today by the machine's local midnight: billed from
   Cost Explorer's hourly buckets (it needs the payer account's hourly

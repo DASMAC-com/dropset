@@ -8,7 +8,7 @@
 # cspell:word listlocalsnapshots
 """Advisory disk-usage digest printed before a planning session launches.
 
-The `plan` launcher in `.claude/shell/init.zsh` runs this so the operator sees
+The `schedule` launcher in `.claude/shell/init.zsh` runs this so the operator sees
 where repo-related space has piled up and the exact command that clears each
 bucket. It READS and PRINTS; it never deletes, and every command it prints is
 for the operator to copy.

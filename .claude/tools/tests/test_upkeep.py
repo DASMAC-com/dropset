@@ -863,13 +863,13 @@ class PassTests(unittest.TestCase):
 
     def test_skill_size_lists_only_the_subjects_past_the_watch_line(self):
         out = (
-            "!  96.2%     30,784 /    32,000  skills/plan/SKILL.md\n"
+            "!  96.2%     30,784 /    32,000  skills/schedule/SKILL.md\n"
             "   75.0%     24,000 /    32,000  CLAUDE.md\n"
         )
         step = self._skill_size_step(1, out)
         self.assertTrue(step["ok"])
         self.assertEqual(
-            step["near"], ["96.2%     30,784 /    32,000  skills/plan/SKILL.md"]
+            step["near"], ["96.2%     30,784 /    32,000  skills/schedule/SKILL.md"]
         )
 
     def test_a_skill_size_exit_one_with_no_flagged_row_is_a_failure(self):
@@ -1120,7 +1120,7 @@ class PassTests(unittest.TestCase):
 
         run_pass(make_ctx(run, armed=False))
         run_pass(make_ctx(run, armed=True))
-        # A cache clean, not a destructive item (plan ruling 16). No private
+        # A cache clean, not a destructive item (schedule ruling 16). No private
         # target dir exists, so the closed set is read as empty.
         plain = ["--json", "--apply", "--closed-issues", ""]
         self.assertEqual(calls, [plain, plain])

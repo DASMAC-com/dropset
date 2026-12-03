@@ -727,6 +727,19 @@ class HeadScanTests(DigestFixture):
         self.assertEqual(head.verb, "chore")
         self.assertEqual(head.issue, "ENG-2001")
 
+    def test_the_scheduler_groups_under_schedule_before_and_after_its_rename(self):
+        t = "2026-10-24T08:00:00.000Z"
+        for command in ("/schedule", "/plan"):
+            with self.subTest(command=command):
+                head = self.head(
+                    [
+                        prompt(
+                            t, self.worktree, f"<command-name>{command}</command-name>"
+                        )
+                    ]
+                )
+                self.assertEqual(head.verb, "schedule")
+
     def test_a_prompt_opening_with_a_path_names_no_verb(self):
         t = "2026-10-24T08:00:00.000Z"
         head = self.head([prompt(t, self.worktree, "/Users/x/repo is broken")])

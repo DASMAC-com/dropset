@@ -245,21 +245,21 @@ class VerbLaunch(SubstrateHarness):
     def test_plan_launches_the_advisor_tier_on_bedrock(self):
         # Whatever the advisor config says: that governs `architect` alone.
         result, out = self._launch(
-            "plan", env={**self._TOKEN, "DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
+            "schedule", env={**self._TOKEN, "DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
         )
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
         # No `--model` flag: the environment is the one delivery mechanism.
         self.assertNotIn("--model", out)
         self.assertIn("AFTER=unset", out)
-        result, out = self._launch("plan bedrock", env=self._TOKEN)
+        result, out = self._launch("schedule bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
 
     def test_plan_anthropic_is_the_subscription_override(self):
-        result, out = self._launch("plan anthropic", env=self._TOKEN)
+        result, out = self._launch("schedule anthropic", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
 
     def test_plan_rejects_any_other_word(self):
-        result, out = self._launch("plan local")
+        result, out = self._launch("schedule local")
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
@@ -272,24 +272,28 @@ class VerbLaunch(SubstrateHarness):
         )
 
     def test_a_plan_reopen_lands_on_the_mornings_substrate(self):
-        # The morning's `plan anthropic` recorded the subscription; a bare reopen must
+        # The morning's `schedule anthropic` recorded the subscription; a bare reopen must
         # not drift onto the Bedrock default mid-day.
-        self._launch("plan anthropic")
-        result, out = self._launch(self._plan_transcript() + "plan", env=self._TOKEN)
+        self._launch("schedule anthropic")
+        result, out = self._launch(
+            self._plan_transcript() + "schedule", env=self._TOKEN
+        )
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         self.assertIn("--resume", out)
 
     def test_a_plan_reopen_warns_and_keeps_a_mismatched_word(self):
-        self._launch("plan", env=self._TOKEN)
+        self._launch("schedule", env=self._TOKEN)
         result, out = self._launch(
-            self._plan_transcript() + "plan anthropic", env=self._TOKEN
+            self._plan_transcript() + "schedule anthropic", env=self._TOKEN
         )
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
         self.assertIn("recorded on bedrock", result.stderr)
 
     def test_an_unrecorded_plan_reopen_reads_as_anthropic(self):
         # A session opened before the record existed was a subscription session.
-        result, out = self._launch(self._plan_transcript() + "plan", env=self._TOKEN)
+        result, out = self._launch(
+            self._plan_transcript() + "schedule", env=self._TOKEN
+        )
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         self.assertIn("no substrate record", result.stderr)
 
@@ -302,10 +306,10 @@ class VerbLaunch(SubstrateHarness):
     )
 
     def test_every_launch_path_records_its_session_once(self):
-        # `_ds_session` (plan, architect, chore) and `_ds_task_start`.
+        # `_ds_session` (schedule, architect, chore) and `_ds_task_start`.
         for verb, word in (
-            ("plan", "bedrock"),
-            ("plan anthropic", "anthropic"),
+            ("schedule", "bedrock"),
+            ("schedule anthropic", "anthropic"),
             ("architect 12", "anthropic"),
             ("chore 12", "bedrock"),
             ("task 7", "bedrock"),
@@ -346,18 +350,18 @@ class VerbLaunch(SubstrateHarness):
             self._plan_transcript()
             + 'mkdir -p "$_DS_SUBSTRATE_DIR/sessions"; '
             + 'print -r -- odd >| "$_DS_SUBSTRATE_DIR/sessions/$sid"; '
-            + f"plan; {self._SESSIONS}",
+            + f"schedule; {self._SESSIONS}",
             env=self._TOKEN,
         )
         self.assertIn("--resume", out, result.stderr)
         self.assertIn("SESSIONS=1 odd\n", out)
 
     def test_a_create_that_never_started_does_not_pin_its_substrate(self):
-        # A Bedrock `plan` that died before writing a transcript, then a
-        # `plan anthropic`: the session that ran is the subscription one, so the
+        # A Bedrock `schedule` that died before writing a transcript, then a
+        # `schedule anthropic`: the session that ran is the subscription one, so the
         # record must say so, or every reopen moves it onto Bedrock.
-        self._launch("plan", env=self._TOKEN)
-        result, out = self._launch(f"plan anthropic; {self._SESSIONS}")
+        self._launch("schedule", env=self._TOKEN)
+        result, out = self._launch(f"schedule anthropic; {self._SESSIONS}")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         self.assertIn("SESSIONS=1 anthropic\n", out)
 
@@ -370,7 +374,7 @@ class VerbLaunch(SubstrateHarness):
             "print -r -- anthropic >| $_DS_SUBSTRATE_DIR/sessions/$sid; "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
-            'plan; print -r -- "SID=$sid"',
+            'schedule; print -r -- "SID=$sid"',
             env=self._TOKEN,
         )
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
@@ -386,7 +390,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_plan_after_a_task_in_the_same_tab_is_not_on_bedrock(self):
         # The inherited Bedrock pin must lose to the verb's own tier.
-        result, out = self._launch("task 7; plan anthropic", env=self._TOKEN)
+        result, out = self._launch("task 7; schedule anthropic", env=self._TOKEN)
         lines = [ln for ln in out.splitlines() if ln.startswith("MODEL=")]
         self.assertEqual(len(lines), 2, out)
         self.assertTrue(lines[0].startswith("MODEL=work-model[1m] USE=1"))
@@ -590,7 +594,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_refused_plan_bedrock_login_leaves_no_bedrock_env(self):
         result, out = self._launch(
-            "_ds_aws_login() { return 1; }; plan bedrock; "
+            "_ds_aws_login() { return 1; }; schedule bedrock; "
             'print -r -- "USE=${CLAUDE_CODE_USE_BEDROCK-unset}"',
             env=self._TOKEN,
         )
@@ -858,7 +862,7 @@ class ExitEstimate(SubstrateHarness):
         return [line for line in out.splitlines() if line.startswith("METRICS ")]
 
     def test_every_launch_path_prices_the_session_it_recorded(self):
-        for verb in ("plan", "architect 12", "chore 12", "task 7"):
+        for verb in ("schedule", "architect 12", "chore 12", "task 7"):
             with self.subTest(verb=verb):
                 result, out = self._launch(
                     f"rm -rf $_DS_SUBSTRATE_DIR; {self._PY}{verb}; "
@@ -909,7 +913,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_a_success_keeps_the_exit_status_too(self):
         result, out = self._launch(
-            "claude() { return 4; }; " + self._PY + "plan", env=self._TOKEN
+            "claude() { return 4; }; " + self._PY + "schedule", env=self._TOKEN
         )
         self.assertIn("RC=4", out, result.stderr)
         self.assertNotIn("no session estimate", result.stderr)
@@ -1152,7 +1156,7 @@ class SubscriptionGuard(SubstrateHarness):
     )
 
     def test_the_OWNED_bedrock_exports_are_cleared(self):
-        # The concrete slip: run `task 1234`, quit, then `plan` in the same tab.
+        # The concrete slip: run `task 1234`, quit, then `schedule` in the same tab.
         # Without this the planning session runs on credits with its Fable pin
         # dropped, and nothing anywhere reports it.
         #
@@ -1162,7 +1166,7 @@ class SubscriptionGuard(SubstrateHarness):
         # exports like these — there is no recorded launch to undo. Their real
         # behavior is covered end-to-end by `SharedVariableRoundTrip` below.
         result = self._zsh(
-            f"_ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_subscription_guard schedule; {self._PROBE}",
             env={
                 "CLAUDE_CODE_USE_BEDROCK": "1",
                 "ANTHROPIC_MODEL": "us.anthropic.claude-opus-5[1m]",
@@ -1178,10 +1182,10 @@ class SubscriptionGuard(SubstrateHarness):
     def test_a_subscription_verb_in_a_FRESH_tab_leaves_shared_variables_alone(self):
         # `AWS_REGION` and the token are shared with the operator's own
         # environment. With no launch recorded in this shell they were never
-        # ours, so a plain `plan` in a fresh tab must not destroy an
+        # ours, so a plain `schedule` in a fresh tab must not destroy an
         # `AWS_REGION` the shell profile exported.
         result = self._zsh(
-            f"_ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_subscription_guard schedule; {self._PROBE}",
             env={
                 "AWS_REGION": "eu-central-1",
                 "AWS_BEARER_TOKEN_BEDROCK": "operator-supplied",
@@ -1209,7 +1213,7 @@ class SharedVariableRoundTrip(SubstrateHarness):
 
     def test_an_operator_token_and_region_survive_a_real_launch_and_guard(self):
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
             env={**self._TOKEN_ENV, "AWS_REGION": "eu-central-1"},
         )
         self.assertIn("USE=unset", result.stdout)
@@ -1219,7 +1223,7 @@ class SharedVariableRoundTrip(SubstrateHarness):
     def test_a_region_the_launcher_installed_is_undone(self):
         # No operator region beforehand, so the restore is to "absent".
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
             env=dict(self._TOKEN_ENV),
         )
         self.assertIn("REGION=unset", result.stdout)
@@ -1240,7 +1244,7 @@ class SharedVariableRoundTrip(SubstrateHarness):
         # the FIRST launch's values as "prior", so the restore would put
         # Bedrock's region back instead of the operator's.
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
             env={**self._TOKEN_ENV, "AWS_REGION": "eu-central-1"},
         )
         self.assertIn("REGION=eu-central-1", result.stdout)
@@ -1251,7 +1255,7 @@ class SharedVariableRoundTrip(SubstrateHarness):
         # operator's and stays — the vice-versa of the case above.
         result = self._zsh(
             "_ds_bedrock_env; export AWS_BEARER_TOKEN_BEDROCK=swapped-by-hand; "
-            f"_ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_subscription_guard schedule; {self._PROBE}",
             env=dict(self._TOKEN_ENV),
         )
         self.assertIn("TOKEN=swapped-by-hand", result.stdout)
@@ -1293,7 +1297,7 @@ class LauncherResolvedToken(SubstrateHarness):
 
     def test_a_launcher_resolved_token_does_NOT_outlive_a_subscription_verb(self):
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
             env=self._op_env(),
         )
         self.assertIn("USE=unset", result.stdout)
@@ -1305,7 +1309,7 @@ class LauncherResolvedToken(SubstrateHarness):
         # subscription guard then preserved a launcher-resolved credential in a
         # subscription tab. Two launches, one guard, token must still be gone.
         result = self._zsh(
-            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard plan; {self._PROBE}",
+            f"_ds_bedrock_env; _ds_bedrock_env; _ds_subscription_guard schedule; {self._PROBE}",
             env=self._op_env(),
         )
         self.assertIn("TOKEN=unset", result.stdout)
@@ -1314,13 +1318,13 @@ class LauncherResolvedToken(SubstrateHarness):
         # The warning is kept alongside the correction: a silent fix hides that
         # the tab was in an unexpected state to begin with.
         result = self._zsh(
-            "_ds_subscription_guard plan", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
+            "_ds_subscription_guard schedule", env={"CLAUDE_CODE_USE_BEDROCK": "1"}
         )
-        self.assertIn("plan:", result.stderr)
+        self.assertIn("schedule:", result.stderr)
         self.assertIn("subscription verb", result.stderr)
 
     def test_a_clean_shell_is_silent(self):
-        result = self._zsh(f"_ds_subscription_guard plan; {self._PROBE}")
+        result = self._zsh(f"_ds_subscription_guard schedule; {self._PROBE}")
         self.assertEqual(result.stderr.strip(), "")
         self.assertIn("USE=unset", result.stdout)
 
@@ -1380,7 +1384,7 @@ class BedrockEnvGate(SubstrateHarness):
         self.assertIn("DS_MODEL_BACKGROUND is unset", result.stderr)
 
     def test_the_opus_alias_is_the_executor_and_a_subscription_verb_clears_it(self):
-        # The `plan` skill's lever fold names `model: opus`; on Bedrock that
+        # The `schedule` skill's lever fold names `model: opus`; on Bedrock that
         # must be the executor, not the advisor the session itself runs.
         # The slot is bound for the one `claude` command, not the tab.
         probe = 'print -r -- "OPUS=${ANTHROPIC_DEFAULT_OPUS_MODEL-unset}"'
@@ -1388,7 +1392,7 @@ class BedrockEnvGate(SubstrateHarness):
             'claude() { print -r -- "IN=$(printenv ANTHROPIC_DEFAULT_OPUS_MODEL)"; }; '
         )
         result = self._zsh(
-            f"{stub}_ds_bedrock_env; _ds_claude m; {probe}; _ds_subscription_guard plan; "
+            f"{stub}_ds_bedrock_env; _ds_claude m; {probe}; _ds_subscription_guard schedule; "
             f"{probe}",
             env={**_CONFIG, "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key"},
         )
@@ -1436,7 +1440,7 @@ class VerbSurface(unittest.TestCase):
         for verb in (
             "task",
             "chore",
-            "plan",
+            "schedule",
             "architect",
             "fleet",
             "cdds",
@@ -1446,10 +1450,11 @@ class VerbSurface(unittest.TestCase):
                 self.assertTrue(self._defined(verb), f"{verb} is not defined")
 
     def test_retired_verbs_are_gone(self):
-        # `housekeeping` too: deleted, not aliased, once `plan` absorbed it;
-        # and `explore`, retired into `architect` with no alias or stub.
+        # `housekeeping` too: deleted, not aliased, once the scheduler's verb
+        # absorbed it; `explore`, retired into `architect` with no alias or
+        # stub; and `plan`, renamed `schedule` with no alias.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        for verb in (*retired, "housekeeping", "explore"):
+        for verb in (*retired, "housekeeping", "explore", "plan"):
             with self.subTest(verb=verb):
                 self.assertFalse(
                     self._defined(verb), f"{verb} still defined; the cut is not clean"

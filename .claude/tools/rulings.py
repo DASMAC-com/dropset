@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Print one verb's slice of the plan rulings file, never the whole of it.
+"""Print one verb's slice of the schedule skill's rulings file, never the whole of it.
 
-Measured (2026-11-30): ``.claude/skills/plan/rulings.md`` (28 KB, about 7.5k
+Measured (2026-11-30): ``.claude/skills/schedule/rulings.md`` (28 KB, about 7.5k
 tokens) was read whole at the bootstrap of nine advisor sessions in one day —
 seven architects, the scheduler and the curator — though each needs a handful
 of its rulings. A first-turn payload is replayed on every later turn.
@@ -30,7 +30,7 @@ import re
 import sys
 from pathlib import Path
 
-RULINGS = Path(__file__).resolve().parents[1] / "skills" / "plan" / "rulings.md"
+RULINGS = Path(__file__).resolve().parents[1] / "skills" / "schedule" / "rulings.md"
 NUMBERED = "The numbered rulings"
 TABLE = "Reading by verb"
 

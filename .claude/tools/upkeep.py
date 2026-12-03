@@ -2,7 +2,7 @@
 # cspell:word defang
 """The model-free morning upkeep pass — what the retired ``housekeeping`` skill
 did, composed from the committed helpers it drove one call at a time. The
-``plan`` pre-launch runs it; its approvals ride the analyst's one prune ask.
+``schedule`` pre-launch runs it; its approvals ride the analyst's one prune ask.
 
 Usage (from the base repo root; a worktree is refused):
 
@@ -62,7 +62,7 @@ refuses the whole pass, since every later step assumes it.
     manifest: one line leading with any missing required row, then the pinned
     and unknown counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
-    previous stamp — the line the ``plan`` bootstrap says;
+    previous stamp — the line the ``schedule`` bootstrap says;
 11. convention-reference check, hook-wiring check, the skill-size watch line
     (``skill_size --utilization``), allowlist cruft, and the
     monthly refresh gate — mining the recent session digests when due and
@@ -98,7 +98,7 @@ once.
 ``DS_UPKEEP_ARMED=1`` is exported from the untracked runtime config. Steps 7
 and 8 are always armed in ``run``: with the board gate gone, every PR's
 threads are dismissible on sight, and a dismissal destroys nothing; the lane
-wipe is a cache clean, not a destructive item (plan ruling 16), and a lane
+wipe is a cache clean, not a destructive item (schedule ruling 16), and a lane
 with a build on it is held by the process table. The open-PR guard holds
 even when armed, and the purge never arms — its apply stays an operator
 approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
@@ -125,7 +125,7 @@ against and each completed step's duration (a crashed or skipped step has
 none); it is
 written only when the report reached the document, so a ``--no-doc`` preview or
 a failed write never answers it. ``run --if-stale`` consults that stamp first
-and skips the pass when it already answers yes — the form the ``plan`` launcher
+and skips the pass when it already answers yes — the form the ``schedule`` launcher
 calls, so a same-day relaunch costs no second pass. A refused splice (heading repeated, end line
 gone) is permanent until the section is fixed by hand, and shows in the document
 as a stale run timestamp.
@@ -703,7 +703,7 @@ def step_parked(ctx: Ctx) -> None:
             for name in PARKED_MILESTONES
         ),
         # Always under DONE, whatever the direction: every bootstrap says the
-        # parked counts aloud (the plan rulings' parked-hygiene rule), so they
+        # parked counts aloud (the schedule rulings' parked-hygiene rule), so they
         # are never one roll-call name.
         kind=CHANGED,
     )
@@ -1171,7 +1171,7 @@ def step_config(ctx: Ctx) -> None:
 
 def step_lanes(ctx: Ctx) -> None:
     # Always applied, whatever `armed` says: the wipe is a cache clean, not a
-    # destructive item (plan ruling 16) — it costs the day's first build on
+    # destructive item (schedule ruling 16) — it costs the day's first build on
     # each lane a cold dependency build and destroys nothing else, and a lane
     # with a build running on it is held by the tool's own probe.
     #

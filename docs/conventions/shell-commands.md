@@ -130,7 +130,7 @@ Concrete rules:
     wasted turn, costing wall-clock as well as context. Scope to the
     subdirectory you mean (`.claude/skills`, `.claude/tools`,
     `.claude/hooks`); never sweep the parent bare. It bites hardest in
-    the skill family that runs from the base repo — `plan` and
+    the skill family that runs from the base repo — `schedule` and
     `chore` — which is precisely where the worktrees are.
 
     **Better: don't hand-roll the exclude list.** There is a committed

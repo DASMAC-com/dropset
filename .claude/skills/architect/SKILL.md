@@ -15,7 +15,7 @@ coherent, this one asks whether the thing on the board is the
 right thing to build — "market-making versus volatility", not
 "which of these three issues goes first".
 
-**Same advisor tier, different job.** `plan` is not a weaker
+**Same advisor tier, different job.** `schedule` is not a weaker
 version of this: its steps are board bookkeeping, with no
 mandate to expand or cut scope, so these are two sessions,
 not one skill with a mode toggle.
@@ -59,7 +59,7 @@ the pruner removes it, spec file and all, unless a commit of its
 own or a live session's lock holds it. A pre-rename
 `ceo-<topic>` worktree is reported, cleaned by hand.
 
-It runs the **advisor** tier, like `plan`: this session
+It runs the **advisor** tier, like `schedule`: this session
 argues strategy, so it runs the top tier. Its substrate is the
 title token's: `[Architect/Anthropic]` when the work needs web
 search or deep research, `[Architect/Bedrock]` otherwise. If the shell arrived
@@ -73,7 +73,7 @@ context, and `fleet` resumes it by number like any other.
 **There is no in-session model check.** `architect` pins the
 advisor tier at launch and refuses to start when it does not
 resolve; `architect bedrock <n>` is the credit-pinch
-override, as for `plan`.
+override, as for `schedule`.
 
 <!-- render:begin board-tool-shapes -->
 
@@ -153,8 +153,8 @@ count is non-zero, and then by `Grep` plus a slice.
 That is the whole bootstrap, plus a child design's read of its parent's spec
 section (see "Spec trees"). **No Backlog read, no parked counts, no audit
 heartbeat, no folds, no PR checks.** Those are bookkeeping duties and they
-belong to `plan`. Booting is roughly **twenty times cheaper** than `plan`, and
-every token not spent on board state is left for the thinking.
+belong to `schedule`. Booting is roughly **twenty times cheaper** than
+`schedule`, and every token not spent on board state is left for the thinking.
 
 ## Work shapes: design, survey, audit
 
@@ -531,7 +531,7 @@ what the operator asked for and the board's current direction
 
 An unstated posture defaults to hold by inertia, which is how a
 design conversation becomes a status review. (Per-issue scope
-challenge at staging time is `plan`'s.)
+challenge at staging time is `schedule`'s.)
 
 ## Close-out
 
@@ -541,10 +541,10 @@ self-marked Done), the close tool and the two-channel handoff.
 
 ## A note on the shared substrate
 
-`plan` and this skill share most machinery — the model tier,
+`schedule` and this skill share most machinery — the model tier,
 the document conventions, the write-mangle rules, context
 economy — and differ in the **briefing** (the duty list and
-what each may write) and the **launch directory** (`plan` the
+what each may write) and the **launch directory** (`schedule` the
 base repo, this a temporary worktree). Verbatim overlap lives
 in `make render-skills` regions; the launchers are one helper
 (`_ds_session`), differing in session name, initial prompt and

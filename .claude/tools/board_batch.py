@@ -101,7 +101,7 @@ rewritten.
 **Body edits stay on the MCP ``patch`` path, deliberately.** Linear's API has
 no patch primitive: ``description`` is a whole string, so a Python body-writer
 would have to fetch, apply locally, and write back wholesale — which costs the
-read anyway and reintroduces the round-trip corruption hazard that the ``plan``
+read anyway and reintroduces the round-trip corruption hazard that the ``schedule``
 skill's close-out step documents (code spans coming back mangled). The MCP
 ``patch`` does anchor matching with atomic abort on ambiguity, and that safety
 is load-bearing: it has correctly refused writes whose anchor matched twice
@@ -808,7 +808,7 @@ def format_listing(issues: list[dict], *, show_milestone: bool = False) -> list[
 def drop_milestoned(issues: list[dict]) -> list[dict]:
     """Issues carrying no project milestone.
 
-    A milestone means **parked** (see the `plan` skill's board schema), and
+    A milestone means **parked** (see the `schedule` skill's board schema), and
     Linear's issue-list API has no milestone filter — so the drop is
     client-side, which is exactly why it lives here rather than in a query.
     """

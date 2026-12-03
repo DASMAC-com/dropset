@@ -1,6 +1,6 @@
 <!-- cspell:word backticked -->
 
-# `plan` close-out
+# `schedule` close-out
 
 The close-out branch of [`SKILL.md`](SKILL.md) step 6, and its
 step 7 tail. Read this file when the close-out is offered or
@@ -65,7 +65,7 @@ re-parses on the round trip, so compose it:
 - with **no machine-parsed field starting with a bare
   hostname-valid `name.ext`**.
 
-These rules live in the `plan` skill only (this file); the
+These rules live in the `schedule` skill only (this file); the
 document's one-line header points at the skill rather than
 restating them.
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The daily roles' cycle mechanics — the `plan` skill's "Cycling" section.
+"""The daily roles' cycle mechanics — the `schedule` skill's "Cycling" section.
 
-A daily-role session (the scheduler's `plan`, the curator's `curate`) is a hub,
-so its prefix only grows: every consult, board write and handoff is replayed on
-every later turn, and session cost is roughly quadratic in length
+A daily-role session (the scheduler's `schedule`, the curator's `curate`) is a
+hub, so its prefix only grows: every consult, board write and handoff is
+replayed on every later turn, and session cost is roughly quadratic in length
 (``docs/conventions/context-economy.md``). Cycling bounds that: close out, exit,
 and let the launcher relaunch a fresh session in the same tab under the same
 display name.

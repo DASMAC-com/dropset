@@ -35,7 +35,7 @@
       "name": "DS_AWS_PROFILE",
       "required": false,
       "verbs": [
-        "plan"
+        "schedule"
       ]
     },
     {
@@ -106,7 +106,7 @@
       "name": "DS_CONFIG_UNEXPORTED",
       "required": false,
       "verbs": [
-        "plan"
+        "schedule"
       ]
     },
     {
@@ -116,7 +116,7 @@
       "name": "DS_DAILY_KIND",
       "required": false,
       "verbs": [
-        "plan",
+        "schedule",
         "curate",
         "analyze"
       ]
@@ -232,7 +232,7 @@
       "name": "DS_MODEL_ADVISOR",
       "required": true,
       "verbs": [
-        "plan",
+        "schedule",
         "curate",
         "architect"
       ]
@@ -244,7 +244,7 @@
       "name": "DS_MODEL_ADVISOR_SUBSTRATE",
       "required": false,
       "verbs": [
-        "plan",
+        "schedule",
         "curate",
         "architect"
       ]
@@ -370,7 +370,7 @@
       "name": "DS_PLAN_DATE",
       "required": false,
       "verbs": [
-        "plan",
+        "schedule",
         "curate",
         "analyze"
       ]
@@ -382,7 +382,7 @@
       "name": "DS_PLAN_TAB_RIGHTMOST",
       "required": false,
       "verbs": [
-        "plan",
+        "schedule",
         "analyze"
       ]
     },
@@ -413,7 +413,7 @@
       "name": "DS_SKIP_UPKEEP",
       "required": false,
       "verbs": [
-        "plan"
+        "schedule"
       ]
     },
     {
@@ -486,7 +486,7 @@
         "linear-task",
         "audit-scope",
         "trim-context",
-        "plan"
+        "schedule"
       ]
     },
     {
@@ -496,7 +496,7 @@
       "name": "LINEAR_PLANNING_DOC_ID",
       "required": true,
       "verbs": [
-        "plan",
+        "schedule",
         "curate",
         "analyze",
         "upkeep"
@@ -512,7 +512,7 @@
         "linear-task",
         "audit-scope",
         "trim-context",
-        "plan",
+        "schedule",
         "upkeep"
       ]
     },
@@ -526,7 +526,7 @@
         "linear-task",
         "audit-scope",
         "trim-context",
-        "plan"
+        "schedule"
       ]
     }
   ]

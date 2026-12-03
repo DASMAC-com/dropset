@@ -17,7 +17,7 @@ bucketed by the machine's own day:
     the transcript's model id (a subscription and a Bedrock session record the same
     name). Every session is also keyed to its Linear issue the same way for
     every substrate — the worktree tag, or for a base-checkout ``chore`` its
-    bootstrap prompt, which also keys an issue-less ``plan`` session by its
+    bootstrap prompt, which also keys an issue-less ``schedule`` session by its
     verb: Bedrock issues are priced, subscription ones are priced too but labelled at
     Bedrock rates, not billed (the subscription is those rates subsidized, and
     never enters the Bedrock total), and unattributed ones are listed by
@@ -61,7 +61,7 @@ bucketed by the machine's own day:
     so an older day can meter low where its bill does not. The settled
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
     adds a row under each day: its spend by session verb (``task``,
-    ``chore``, ``architect``, ``plan``, ``curate``, ``analyze``; ``explore``
+    ``chore``, ``architect``, ``schedule``, ``curate``, ``analyze``; ``explore``
     for a session of that retired verb), Bedrock and subscription together at
     Bedrock rates, read off each session's bootstrap prompt —
     ``unattributed`` when its head names none.
@@ -257,19 +257,19 @@ def issue_of_prompt(text: str) -> str | None:
     return f"ENG-{int(match.group(1) or match.group(2))}"
 
 
-# The bootstrap prompt of a launch with no issue at all: the scheduler's `plan`
-# types `/plan` in the base checkout, the curator's `curate` types `/curate`
-# and the morning analyst's `analyze` types `/analyze`, as the retired
-# `housekeeping` typed `/housekeeping` and the analyst's old `launch` verb
-# typed `/launch`.
+# The bootstrap prompt of a launch with no issue at all: the scheduler's
+# `schedule` types `/schedule` in the base checkout, the curator's `curate`
+# types `/curate` and the morning analyst's `analyze` types `/analyze`, as the
+# retired `housekeeping` typed `/housekeeping`, the scheduler's old `plan` verb
+# typed `/plan` and the analyst's old `launch` verb typed `/launch`.
 PROMPT_VERB_RE = re.compile(
-    r"<command-name>/(plan|curate|analyze|launch|housekeeping)</command-name>"
-    r"|^/(plan|curate|analyze|launch|housekeeping)(?:\s|$)",
+    r"<command-name>/(schedule|plan|curate|analyze|launch|housekeeping)</command-name>"
+    r"|^/(schedule|plan|curate|analyze|launch|housekeeping)(?:\s|$)",
     re.IGNORECASE,
 )
 
 # A renamed verb's old prompt, grouped under the verb it became.
-RENAMED_VERBS = {"launch": "analyze"}
+RENAMED_VERBS = {"launch": "analyze", "plan": "schedule"}
 
 
 def verb_of_prompt(text: str) -> str | None:
@@ -285,11 +285,11 @@ def verb_of_prompt(text: str) -> str | None:
 
 # The bootstrap prompt each session verb types (`.claude/shell/init.zsh`):
 # `task` passes `/init-pr` and every other verb types its own slash command;
-# the analyst's old `/launch` groups under `analyze` (`RENAMED_VERBS`). The
-# retired `explore` verb wrote its prompt out, still matched so its past
-# sessions keep their attribution.
+# the analyst's old `/launch` groups under `analyze` and the scheduler's old
+# `/plan` under `schedule` (`RENAMED_VERBS`). The retired `explore` verb wrote
+# its prompt out, still matched so its past sessions keep their attribution.
 _SESSION_COMMANDS = (
-    "init-pr|chore|architect|explore|plan|curate|analyze|launch|housekeeping"
+    "init-pr|chore|architect|explore|schedule|plan|curate|analyze|launch|housekeeping"
 )
 PROMPT_SESSION_VERB_RE = re.compile(
     rf"<command-name>/({_SESSION_COMMANDS})</command-name>"
@@ -479,7 +479,7 @@ def _prompt_text(rec: dict) -> str:
 def _read_head(path: Path) -> tuple[str | None, str | None, str | None]:
     """``(cwd, issue or verb from the bootstrap prompt, session verb)`` — the
     prompt names the issue a base-checkout launch ran for, where no worktree
-    tag does, or the verb of one with no issue (``plan``), and every launch's
+    tag does, or the verb of one with no issue (``schedule``), and every launch's
     session verb (:func:`session_verb_of_prompt`). The first few user records
     are tried, not only the first: a caveat or hook record can precede the
     command."""
@@ -1400,7 +1400,7 @@ def verb_breakdown(meter: Meter, day: str) -> list[dict]:
 
 
 def render_verbs(rows: list[dict]) -> str:
-    """``by verb: task $310 (6) · plan $42 (1)``. Shared with upkeep."""
+    """``by verb: task $310 (6) · schedule $42 (1)``. Shared with upkeep."""
     parts = [
         "{} {} ({}){}".format(
             r["verb"],

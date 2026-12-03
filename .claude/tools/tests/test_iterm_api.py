@@ -215,7 +215,7 @@ class CallContract(DriverStub, unittest.TestCase):
 
     def test_open_tabs_sends_the_daily_roles_positionally(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a", "/dev/b"]}))
-        iterm_api.open_tabs(["plan", "task 1"], roles=["plan", None])
+        iterm_api.open_tabs(["schedule", "task 1"], roles=["plan", None])
         self.assertEqual(self.sent_request()["roles"], ["plan", None])
 
     def test_an_explicit_tty_overrides_the_resolved_one(self):
