@@ -31,6 +31,20 @@ merge-queue handoff.
 probe, and the repeated `gh pr checks` / field-selected `gh pr view`
 reads.
 
+<!-- render:begin task-scratch -->
+
+**Task scratch is `.claude/scratch/` in this worktree** — every
+`<scratchpad>` path below means that directory. It is per-worktree,
+git-ignored and durable across an overnight resume, which
+`/private/tmp` and the harness scratchpad are not: a resumed session
+finds its spec, facts, briefs, verdicts and body files where it left
+them, rather than re-authoring each one. Never write a task artifact
+to a shared temp root or the harness scratchpad. The directory goes
+with the worktree when the upkeep prune removes it, so nothing there
+outlives the issue.
+
+<!-- render:end task-scratch -->
+
 ## The entry gate: one opt-down question
 
 Step 0, and the only interactive gate before the merge-queue handoff.
@@ -406,16 +420,16 @@ migrations or generation inputs, and whether it spans crates.
    scoped run. Whatever still fails is **blocking** (step 7); don't
    mark the PR ready.
 
-1. **Adversarial diff review.** Write the diff to **one file in the
-   session scratchpad** and hand every agent that path, never inlined
+1. **Adversarial diff review.** Write the diff to **one file in
+   `.claude/scratch/`** and hand every agent that path, never inlined
    copies (`CLAUDE.md` → "Context economy"); `/tmp` is shared across
    sessions, so a sibling's stale `review-diff.txt` can sit at the same
-   path (`history.md` → "Diff hygiene"). **When the environment lists
-   no scratchpad**, only the shared temp root, the private directory is
-   `/tmp/eng-<n>/`, keyed by this issue, and every review artifact
-   (diff, facts, briefs, lens material) goes there, never the bare
-   root. `review_diff.py` and `lens_preamble.py` refuse an `--out`
-   directly under a shared root (`scratch_path.py`). One
+   path (`history.md` → "Diff hygiene"), and it does not survive an
+   overnight resume. Every review artifact (diff, facts, briefs, lens
+   material, verdicts) goes in that per-worktree directory, never a
+   temp root or the harness scratchpad. `review_diff.py` and
+   `lens_preamble.py` refuse an `--out` directly under a shared root
+   (`scratch_path.py`). One
    `review_diff.py` call does the fetch, range checks and excluded
    diff, and returns one verdict that also **proposes the tier, its
    lenses and the lens gates**:

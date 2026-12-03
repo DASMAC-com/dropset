@@ -72,6 +72,11 @@ __pycache__/
 # summarize this machine's transcripts.
 .claude/session-metrics/
 
+# A task session's scratch (spec, facts, briefs, verdicts, body files), one
+# per worktree: durable across an overnight resume, unlike /private/tmp and
+# the harness scratchpad, and discarded with the worktree by the upkeep prune.
+.claude/scratch/
+
 # The local secrets enclave's operator file: which 1Password vault this
 # machine resolves credentials from, and the reference per credential
 # (docs/data-feeds.md §12). It holds *references*, never secret values —

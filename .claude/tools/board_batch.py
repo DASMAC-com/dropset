@@ -39,7 +39,11 @@ ids, never a committed token):
   ``review-pr``'s to In Review are one command rather than a JSON file
   composed to carry one enum. Through the MCP those cost ~3.6k each.
 * ``edges --pairs FILE [--remove]`` — add or remove **operator-directed**
-  blocking edges.
+  blocking edges. The **set form** — ``--blocker`` and ``--blocked`` each
+  repeatable or comma-listed, more than one pair in all — places every
+  blocker x blocked edge in chunks (or removes it with ``--remove``), skipping
+  edges already in the wanted state, and prints one summary line: one blocker
+  over many blocked, or a set times a set, without a pair file.
 * ``inherit --from ENG-### [--parent-children]`` — an advisor filing's two
   ratified edge rules: the governing issue blocks each child, and each child
   blocks every open issue the governing issue blocks. Bare, it prints the
@@ -79,8 +83,9 @@ Two constraints that are **policy, not implementation detail**:
 **``edges`` executes a human's decision; it never derives one.** Blocking
 edges are human-curated end to end (``CLAUDE.md`` → "Blocking relations"), and
 this subcommand exists only because there is no MCP path for relations at all.
-So it takes an **explicit pair list**, has **no discovery mode**, and
-**refuses an empty list**. It is never called by automation, and since the
+So it takes an **explicit pair list** (or two explicit sets whose product
+the operator named), has **no discovery mode**, and **refuses an empty
+list**. It is never called by automation, and since the
 automated file-collision machinery retired this tool is the only relation
 writer left in the repo at all. The no-automated-blocking-edges rule is
 unchanged — this tool is how a human's decision gets *executed*.
@@ -121,6 +126,10 @@ Usage:
     python3 .claude/tools/board_batch.py edges --pairs edges.json
     python3 .claude/tools/board_batch.py edges --pairs edges.json --remove
     python3 .claude/tools/board_batch.py edges --blocker ENG-1 --blocked ENG-2
+    python3 .claude/tools/board_batch.py edges --blocker ENG-1 \
+        --blocked ENG-2,ENG-3,ENG-4
+    python3 .claude/tools/board_batch.py edges --blocker ENG-1,ENG-2 \
+        --blocked ENG-3 --blocked ENG-4 --remove
     python3 .claude/tools/board_batch.py inherit --from ENG-1
     python3 .claude/tools/board_batch.py inherit --from ENG-1 --parent-children \
         --strike-child ENG-3 --strike-pair ENG-4 ENG-9
@@ -1327,17 +1336,23 @@ def place_edges(
 # never lists them in its context, and places only what the operator's yes did
 # not strike.
 
-#: Connection page for the governing issue's relations and children. A parent
-#: past it is refused rather than half-read: a truncated read would place a
-#: partial set and report it complete.
+# The three sizes below serve both chunked edge writers: `inherit` and the
+# `edges` set form (`place_edge_set`). They carry the `INHERIT_` name because
+# `inherit` introduced them.
+
+#: Connection page for an issue's relations (and the governing issue's
+#: children). An issue past it is refused rather than half-read: a truncated
+#: read would place a partial set and report it complete.
 INHERIT_FIRST = 100
 
-#: Children per relations read, kept small because each child nests its own
-#: relations connection and Linear scores the product.
+#: Issues per relations read (inherit's children, the set form's blockers),
+#: kept small because each nests its own relations connection and Linear
+#: scores the product.
 INHERIT_READ_CHUNK = 25
 
-#: Edges per write request. A large set never rides on one API call, and a
-#: chunk that fails leaves every earlier chunk placed, which a re-run skips.
+#: Relation writes per request, creates or deletes. A large set never rides on
+#: one API call, and a chunk that fails leaves every earlier chunk written,
+#: which a re-run skips.
 INHERIT_CHUNK = 20
 
 _INHERIT_PARENT_QUERY = """
@@ -1553,13 +1568,55 @@ def plan_inheritance(
     return kept, len(proposed) - len(kept)
 
 
-def _chunk_mutation(size: int) -> str:
-    """One request creating ``size`` relations under aliases ``e0 …``."""
-    decls = ", ".join(f"$i{n}: IssueRelationCreateInput!" for n in range(size))
-    fields = " ".join(
-        f"e{n}: issueRelationCreate(input: $i{n}) {{ success }}" for n in range(size)
-    )
+#: Per relation mutation: the variable's GraphQL type and the argument it binds.
+_CHUNK_SHAPES = {
+    "issueRelationCreate": ("IssueRelationCreateInput!", "input"),
+    "issueRelationDelete": ("String!", "id"),
+}
+
+
+def _chunk_mutation(size: int, op: str = "issueRelationCreate") -> str:
+    """One request running ``op`` ``size`` times under aliases ``e0 …``."""
+    var_type, arg = _CHUNK_SHAPES[op]
+    decls = ", ".join(f"$i{n}: {var_type}" for n in range(size))
+    fields = " ".join(f"e{n}: {op}({arg}: $i{n}) {{ success }}" for n in range(size))
     return f"mutation({decls}) {{ {fields} }}"
+
+
+def _write_in_chunks(
+    api_key: str,
+    op: str,
+    values: list,
+    labels: list[str],
+    stopped,
+    hint: str,
+) -> int:
+    """Run ``op`` once per value, :data:`INHERIT_CHUNK` per request, and return
+    how many landed. A failed chunk raises with ``stopped(done)`` and ``hint``;
+    the caller's re-run resumes, since its read skips what already landed."""
+    done = 0
+    for start in range(0, len(values), INHERIT_CHUNK):
+        chunk = values[start : start + INHERIT_CHUNK]
+        variables = {f"i{n}": value for n, value in enumerate(chunk)}
+        try:
+            data = _post(api_key, _chunk_mutation(len(chunk), op), variables)
+            failed = [
+                labels[start + n]
+                for n in range(len(chunk))
+                if not (data.get(f"e{n}") or {}).get("success")
+            ]
+            if failed:
+                raise BoardBatchError(f"{op} reported failure for " + ", ".join(failed))
+        except BoardBatchError as e:
+            # "At least": the failed chunk is never counted, though some of its
+            # writes may have landed (a raised `_post` discards partial data; a
+            # per-alias failure leaves its siblings written).
+            raise BoardBatchError(
+                f"{stopped(done)}: {e} — re-run the same command (what landed "
+                f"is skipped); {hint}"
+            ) from e
+        done += len(chunk)
+    return done
 
 
 def place_inherited(
@@ -1582,38 +1639,19 @@ def place_inherited(
     skipped = len(pairs) - len(todo)
     placed = 0
     if not dry_run:
-        for start in range(0, len(todo), INHERIT_CHUNK):
-            chunk = todo[start : start + INHERIT_CHUNK]
-            variables = {
-                f"i{n}": {
-                    "issueId": x["id"],
-                    "relatedIssueId": y["id"],
-                    "type": "blocks",
-                }
-                for n, (x, y) in enumerate(chunk)
-            }
-            try:
-                data = _post(api_key, _chunk_mutation(len(chunk)), variables)
-                failed = [
-                    f"{x['identifier']} blocks {y['identifier']}"
-                    for n, (x, y) in enumerate(chunk)
-                    if not (data.get(f"e{n}") or {}).get("success")
-                ]
-                if failed:
-                    raise BoardBatchError(
-                        "issueRelationCreate reported failure for " + ", ".join(failed)
-                    )
-            except BoardBatchError as e:
-                # "At least": the failed chunk is never counted, though some of
-                # its edges may have landed (a raised `_post` discards partial
-                # data; a per-alias failure leaves its siblings placed).
-                raise BoardBatchError(
-                    f"inherit stopped after placing at least {placed} of "
-                    f"{len(todo)} edge(s): {e} — re-run the same command "
-                    "(placed edges are skipped as existing); if one pair fails "
-                    "every time, re-run with --strike-pair for it"
-                ) from e
-            placed += len(chunk)
+        placed = _write_in_chunks(
+            api_key,
+            "issueRelationCreate",
+            [
+                {"issueId": x["id"], "relatedIssueId": y["id"], "type": "blocks"}
+                for x, y in todo
+            ],
+            [f"{x['identifier']} blocks {y['identifier']}" for x, y in todo],
+            lambda done: (
+                f"inherit stopped after placing at least {done} of {len(todo)} edge(s)"
+            ),
+            "if one pair fails every time, re-run with --strike-pair for it",
+        )
     verb = f"would place {len(todo)}" if dry_run else f"placed {placed}"
     # The targets are named, not just counted: this read happens at placement,
     # so a target added since the ask's preview is visible here.
@@ -1624,6 +1662,151 @@ def place_inherited(
         f"({len(snapshot['children'])} open child(ren); "
         f"inherited targets: {targets})"
     )
+
+
+# --- edges set form: every blocker blocks every blocked ----------------------
+#
+# A mass placement used to be a hand-authored pair file or a throwaway script
+# (one curator session wrote four pair files and generated a 435-pair one).
+# The operator names both sets; the product is theirs, not a derived edge.
+
+_SET_RELATIONS_QUERY = """
+query($ids: [ID!], $first: Int!, $relFirst: Int!) {
+  issues(filter: { id: { in: $ids } }, first: $first) {
+    nodes {
+      id
+      relations(first: $relFirst) {
+        pageInfo { hasNextPage }
+        nodes { id type relatedIssue { id } }
+      }
+    }
+  }
+}
+"""
+
+
+def split_refs(values: list[str], flag: str) -> list[str]:
+    """Repeatable, comma-listed references, de-duplicated in order. An empty
+    item (``ENG-1,,ENG-2``) is refused: a typo must not narrow the set."""
+    refs: list[str] = []
+    for value in values:
+        for item in str(value).split(","):
+            item = item.strip()
+            if not item:
+                raise BoardBatchError(f"{flag} {value!r} has an empty item")
+            if item.upper() not in (r.upper() for r in refs):
+                refs.append(item)
+    return refs
+
+
+def _unique_by_id(issues) -> list[dict]:
+    """``issues`` with repeats of one resolved issue dropped, order kept."""
+    seen: set[str] = set()
+    unique = []
+    for issue in issues:
+        if issue["id"] not in seen:
+            seen.add(issue["id"])
+            unique.append(issue)
+    return unique
+
+
+def read_set_edges(api_key: str, blockers: list[dict]) -> dict:
+    """Every ``blocks`` edge leaving ``blockers``, as ``(blocker id, blocked
+    id) -> [relation id, …]`` — a list, since Linear can hold a pair twice and
+    a removal must delete every copy. A truncated or partial read is refused,
+    since a missing edge would be placed twice or reported absent."""
+    edges: dict[tuple[str, str], list[str]] = {}
+    ids = [b["id"] for b in blockers]
+    for start in range(0, len(ids), INHERIT_READ_CHUNK):
+        chunk = ids[start : start + INHERIT_READ_CHUNK]
+        nodes = (
+            _post(
+                api_key,
+                _SET_RELATIONS_QUERY,
+                {"ids": chunk, "first": len(chunk), "relFirst": INHERIT_FIRST},
+            ).get("issues")
+            or {}
+        ).get("nodes") or []
+        if len(nodes) != len(chunk):
+            raise BoardBatchError(
+                f"read {len(nodes)} of {len(chunk)} blockers' relations — "
+                "refusing a partial read"
+            )
+        for node in nodes:
+            for rel in _connection(node, "relations", node.get("id", "a blocker")):
+                related = rel.get("relatedIssue") or {}
+                if rel.get("type") == "blocks" and related.get("id"):
+                    edges.setdefault((node["id"], related["id"]), []).append(
+                        rel.get("id")
+                    )
+    return edges
+
+
+def place_edge_set(
+    api_key: str,
+    blocker_refs: list[str],
+    blocked_refs: list[str],
+    by_number: dict[int, dict],
+    *,
+    dry_run: bool = False,
+    remove: bool = False,
+) -> str:
+    """Add (or, with ``remove``, delete) ``blocker x blocked`` in chunks,
+    skipping edges already in the wanted end state, and return the one summary
+    line. Every reference resolves, and no issue sits in both sets, before
+    anything is read or written."""
+    # De-duplicated by resolved id, not by reference text: `2` and `ENG-2` are
+    # one issue, and a pair named twice would be written (or deleted) twice.
+    blockers = _unique_by_id(
+        resolve_issue(r, by_number, "blocker") for r in blocker_refs
+    )
+    blocked = _unique_by_id(
+        resolve_issue(r, by_number, "blocked") for r in blocked_refs
+    )
+    both = {b["id"] for b in blockers} & {b["id"] for b in blocked}
+    if both:
+        names = " ".join(b["identifier"] for b in blockers if b["id"] in both)
+        raise BoardBatchError(f"{names} in both sets — an issue cannot block itself")
+    product = [(x, y) for x in blockers for y in blocked]
+    existing = read_set_edges(api_key, blockers)
+    present = [(x, y) for x, y in product if (x["id"], y["id"]) in existing]
+    todo = present if remove else [p for p in product if p not in present]
+    skipped = len(product) - len(todo)
+    head = (
+        f"EDGES {' '.join(b['identifier'] for b in blockers)} x "
+        f"{' '.join(b['identifier'] for b in blocked)}"
+    )
+    verb, noun = ("remove", "absent") if remove else ("place", "existing")
+    if dry_run:
+        return f"{head}: would {verb} {len(todo)}, skipped {skipped} {noun}"
+    past = "removed" if remove else "placed"
+    if remove:
+        # Every relation id of each present pair: a pair Linear holds twice is
+        # deleted twice, so the edge is gone rather than reported gone.
+        rels = [(x, y, rel) for x, y in todo for rel in existing[(x["id"], y["id"])]]
+        labels = [f"{x['identifier']} blocks {y['identifier']}" for x, y, _ in rels]
+        values = [rel for _, _, rel in rels]
+        op = "issueRelationDelete"
+    else:
+        labels = [f"{x['identifier']} blocks {y['identifier']}" for x, y in todo]
+        values = [
+            {"issueId": x["id"], "relatedIssueId": y["id"], "type": "blocks"}
+            for x, y in todo
+        ]
+        op = "issueRelationCreate"
+    _write_in_chunks(
+        api_key,
+        op,
+        values,
+        labels,
+        lambda n: f"edges stopped with at least {n} of {len(values)} {past}",
+        "if one pair fails every time, drop its issue from the set"
+        + ("" if remove else " and place that pair with the one-pair form"),
+    )
+    # Counted in pairs, as the dry run counts, so a rehearsal predicts the
+    # run; a removal that deleted a pair Linear held twice says so beside it.
+    extra = f" ({len(values)} relations)" if len(values) != len(todo) else ""
+    return f"{head}: {past} {len(todo)}{extra}, skipped {skipped} {noun}"
 
 
 def load_json_file(path: str) -> object:
@@ -1739,8 +1922,16 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     pair_source = edges.add_mutually_exclusive_group(required=True)
     pair_source.add_argument("--pairs", help="path to the pair-list JSON")
-    pair_source.add_argument("--blocker", help="ENG-### for one inline edge")
-    edges.add_argument("--blocked", help="with --blocker: the ENG-### it blocks")
+    pair_source.add_argument(
+        "--blocker",
+        action="append",
+        help="ENG-### blocker (repeatable or comma-listed: the set form)",
+    )
+    edges.add_argument(
+        "--blocked",
+        action="append",
+        help="with --blocker: the ENG-### it blocks (repeatable or comma-listed)",
+    )
     edges.add_argument(
         "--remove",
         action="store_true",
@@ -1854,11 +2045,12 @@ def inline_updates(args: argparse.Namespace) -> dict:
     return {args.id: fields}
 
 
-def inline_pairs(args: argparse.Namespace) -> list:
-    """``edges`` given ``--blocker``: the one-pair list the file would hold."""
-    if args.blocked is None:
+def inline_sets(args: argparse.Namespace) -> tuple[list[str], list[str]]:
+    """``edges`` given ``--blocker``: the two reference sets, split and
+    de-duplicated. One of each is the one-pair form."""
+    if not args.blocked:
         raise BoardBatchError("edges --blocker needs --blocked")
-    return [{"blocker": args.blocker, "blocked": args.blocked}]
+    return split_refs(args.blocker, "--blocker"), split_refs(args.blocked, "--blocked")
 
 
 def _refuse_stray_inline(args: argparse.Namespace) -> None:
@@ -1985,7 +2177,26 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.blocker is not None:
-        pairs = inline_pairs(args)
+        blockers, blocked = inline_sets(args)
+        if len(blockers) == 1 and len(blocked) == 1:
+            pairs = [{"blocker": blockers[0], "blocked": blocked[0]}]
+        else:
+            by_number = index_by_number(
+                fetch_issues_by_number(
+                    api_key, project_id, referenced_numbers(blockers + blocked)
+                )
+            )
+            print(
+                place_edge_set(
+                    api_key,
+                    blockers,
+                    blocked,
+                    by_number,
+                    dry_run=args.dry_run,
+                    remove=args.remove,
+                )
+            )
+            return 0
     else:
         _refuse_stray_inline(args)
         pairs = load_json_file(args.pairs)

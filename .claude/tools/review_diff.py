@@ -38,10 +38,11 @@ a hand-kept list cannot learn what changed under it:
 Usage::
 
     python3 .claude/tools/review_diff.py --base main \
-        --out /tmp/eng-123/review-diff.txt
+        --out .claude/scratch/review-diff.txt
     python3 .claude/tools/review_diff.py --base main \
-        --out /tmp/eng-123/review-diff.txt --spawn-check \
-        --brief /tmp/eng-123/brief-correctness.md --facts /tmp/eng-123/facts.md
+        --out .claude/scratch/review-diff.txt --spawn-check \
+        --brief .claude/scratch/brief-correctness.md \
+        --facts .claude/scratch/facts.md
     python3 .claude/tools/review_diff.py --print-grep-excludes
 
 Options: ``--base`` (default ``main``), ``--out`` (where the diff is written —
@@ -86,7 +87,7 @@ Prints JSON::
                                    //   generation_input, fixture_readers,
                                    //   disjoint}
       "commits": ["abc1234 Subject", …],
-      "diff_path": "/tmp/review-diff.txt",
+      "diff_path": ".claude/scratch/review-diff.txt",
       "diff_lines": 1234,
       "diff_empty": false,
       "files": [{"path": "…", "changes": 12}],

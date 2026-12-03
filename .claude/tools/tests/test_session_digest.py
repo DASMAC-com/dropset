@@ -620,6 +620,26 @@ class CalibrationTests(unittest.TestCase):
         self.assertIn("unverified): not billed on 2026-10-22", idle_row)
         self.assertEqual(flags, [])
 
+    def test_a_billed_haiku_4_5_day_no_longer_flags(self):
+        """The 12-02 digest flagged Haiku 4.5 billed with no rate row; with
+        the row, the billed service gets a check and an unverified row line."""
+        haiku = "Claude Haiku 4.5 (Amazon Bedrock Edition)"
+        calibration = self.calibration(True, 100.0, 100.0)
+        calibration["rates"]["services"][haiku] = {
+            "check": {
+                "model": sd.fleet_cost.model_for_service(haiku),
+                "priced": 1.0,
+                "billed": 1.0,
+                "matches": True,
+            }
+        }
+        flags: list[str] = []
+        lines = sd.calibration_lines(calibration, flags)
+        self.assertEqual(flags, [])
+        self.assertFalse(any("no rate row" in ln for ln in lines))
+        row = next(ln for ln in lines if "claude-haiku-4-5-20251001" in ln)
+        self.assertIn("(unverified): priced $1.00 vs $1.00 billed", row)
+
     def test_a_row_past_tolerance_is_flagged(self):
         flags: list[str] = []
         lines = sd.calibration_lines(self.calibration(False, 110.0, 100.0), flags)

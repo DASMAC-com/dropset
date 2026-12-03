@@ -193,6 +193,13 @@ RATES_BY_MODEL: dict[str, Rates] = {
     # first-party list price ($0.10 / $0.50, cache read 0.1x and 1h write 2x
     # input), at the up-to-100K-prompt tier, which background calls stay in.
     "claude-haiku-5-5": Rates(0.11, 0.55, 0.011, 0.22, verified=None),
+    # No lane pins it, yet 2026-11-30 billed it (the harness's own small-model
+    # calls and sub-agents), so it is priced rather than left out of the drift
+    # check. Keyed by the dated id a transcript records, which maps to its
+    # Bedrock service. Seeded at the 1.10x premium over the first-party list
+    # price ($1 / $5, cache read 0.1x and 1h write 2x input); only projected
+    # until a settled day reproduces it by usage type (`fleet_cost.py rates`).
+    "claude-haiku-4-5-20251001": Rates(1.10, 5.50, 0.11, 2.20, verified=None),
     # The advisor tier. Seeded at the Opus 5.5 row's 1.10x Bedrock premium over
     # the first-party list price, cache read $0.25 list (0.025x input), 1h
     # write 2x input. The first Bedrock Fable day, 2026-10-22, billed exactly

@@ -8,8 +8,10 @@ them collides with a sibling session's file at the same path: one review's
 ``Write`` reported "updated" on a sibling's lens material and cost about ten
 turns to unpick. So the tools that write review artifacts (``review_diff.py``,
 ``lens_preamble.py``) refuse an ``--out`` whose **parent** is a shared root.
-A session-keyed subdirectory beneath one (``/tmp/eng-123/…``) is fine; that
-is the private directory ``review-pr`` step 5 names.
+A session-keyed subdirectory beneath one (``/tmp/eng-123/…``) passes, but the
+directory a task session should use is ``.claude/scratch/`` in its own
+worktree: git-ignored, never shared, and — unlike any temp root or the harness
+scratchpad — still there after an overnight resume. The refusal names it.
 
 Standard library only; tests live in ``tests/test_scratch_path.py``.
 """
@@ -22,6 +24,9 @@ from pathlib import Path
 # The roots every session shares. `tempfile.gettempdir()` is added at call
 # time, since it reads the environment.
 SHARED_ROOTS = ("/tmp", "/private/tmp", "/var/tmp")
+
+# A task session's own scratch, relative to its worktree root (git-ignored).
+TASK_SCRATCH = ".claude/scratch"
 
 
 def _resolved(path: Path) -> Path:
@@ -48,6 +53,6 @@ def shared_root_refusal(out: str | Path, flag: str = "--out") -> str | None:
     return (
         f"{flag} {out} is directly under the shared temp root {parent}, where a "
         "sibling session's file of the same name is overwritten; write it to a "
-        f"session-private directory instead (e.g. {parent}/eng-<n>/"
-        f"{Path(out).name})"
+        "session-private directory instead — the worktree's own "
+        f"{TASK_SCRATCH}/{Path(out).name}, which also survives a resume"
     )

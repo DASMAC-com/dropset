@@ -520,6 +520,11 @@ class UnitTest(unittest.TestCase):
             fc.model_for_service("Claude Fable 5.2 (Amazon Bedrock Edition)"),
             "claude-fable-5-2",
         )
+        # A billed Haiku 4.5 line has a row to reconcile against.
+        self.assertEqual(
+            fc.model_for_service("Claude Haiku 4.5 (Amazon Bedrock Edition)"),
+            "claude-haiku-4-5-20251001",
+        )
 
     def test_parse_billed_keeps_only_edition_services(self) -> None:
         response = {

@@ -2001,7 +2001,16 @@ needs *some* tool to execute the operator's decision:
 
 ```sh
 python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --blocker ENG-<a>,ENG-<b> \
+  --blocked ENG-<c>,ENG-<d>
 ```
+
+The second form is the **set form**: every named blocker blocks every
+named blocked issue (each flag repeatable or comma-listed), placed in
+chunks with existing edges skipped and one summary line printed. It
+serves one blocker over many blocked, or a set times a set, without a
+hand-authored pair file — the operator named both sets, so the product
+is their decision, not a derived one.
 
 Add `--remove` to delete the named edges instead — retiring an edge is
 the same human decision in reverse, and it is the other half of what a
@@ -2011,9 +2020,10 @@ drops an issue out of the operator's available set, so a wrong one
 costs more than the rehearsal.
 
 Read it as the human's hands, not as a new writer. It takes an
-**explicit pair list**, has **no discovery mode**, and **refuses an
-empty list** — so it cannot originate an edge, only carry one out. It
-is never called by any automated pass. With the collision machinery
+**explicit pair list** (or two explicit sets whose product the
+operator named), has **no discovery mode**, and **refuses an empty
+list** — so it cannot originate an edge, only carry one out. It is
+never called by any automated pass. With the collision machinery
 retired, `board_batch.py` is the **only** relation writer left in the
 repo at all, and `edges` writes nothing it was not handed.
 

@@ -27,11 +27,25 @@ The measured incidents behind the rules below live in
 [`history.md`](history.md) — one provenance line here, the figures
 there.
 
+<!-- render:begin task-scratch -->
+
+**Task scratch is `.claude/scratch/` in this worktree** — every
+`<scratchpad>` path below means that directory. It is per-worktree,
+git-ignored and durable across an overnight resume, which
+`/private/tmp` and the harness scratchpad are not: a resumed session
+finds its spec, facts, briefs, verdicts and body files where it left
+them, rather than re-authoring each one. Never write a task artifact
+to a shared temp root or the harness scratchpad. The directory goes
+with the worktree when the upkeep prune removes it, so nothing there
+outlives the issue.
+
+<!-- render:end task-scratch -->
+
 ## Step 0: run the bootstrap
 
 ```sh
 python3 .claude/tools/init_pr_bootstrap.py --tag <n> \
-  --spec-out <scratchpad>/spec.md
+  --spec-out .claude/scratch/spec.md
 ```
 
 In order: the `gh` credential, the merged-PR pre-check, the branch

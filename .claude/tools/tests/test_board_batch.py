@@ -1513,6 +1513,184 @@ class InlineFormTests(unittest.TestCase):
                 posted.assert_not_called()
 
 
+class FakeSetLinear:
+    """Relations in ``self.rels`` as ``[((blocker, blocked), relation id)]``
+    uuids — a list, so a pair can be held twice; every issue number resolves,
+    and each write lands unless its request number is ``fail_write``.
+    ``short_read`` drops the last node from every relations read."""
+
+    def __init__(self, edges=(), fail_write=None, short_read=False):
+        self.rels = [(pair, f"rel-{n}") for n, pair in enumerate(edges)]
+        self.writes = []
+        self.reads = []
+        self.fail_write = fail_write
+        self.short_read = short_read
+
+    @property
+    def edges(self):
+        return sorted(pair for pair, _ in self.rels)
+
+    def __call__(self, api_key, query, variables):
+        if "issues(filter: $filter" in query:
+            wanted = variables["filter"]["number"]["in"]
+            return {"issues": {"nodes": [_issue(n) for n in wanted]}}
+        if "filter: { id" in query:
+            self.reads.append(list(variables["ids"]))
+            nodes = [
+                {
+                    "id": i,
+                    "relations": {
+                        "pageInfo": {"hasNextPage": False},
+                        "nodes": [
+                            {"id": rel, "type": "blocks", "relatedIssue": {"id": b}}
+                            for (a, b), rel in self.rels
+                            if a == i
+                        ],
+                    },
+                }
+                for i in variables["ids"]
+            ]
+            return {"issues": {"nodes": nodes[:-1] if self.short_read else nodes}}
+        self.writes.append((query, variables))
+        if len(self.writes) == self.fail_write:
+            raise BoardBatchError("HTTP 500")
+        result = {}
+        for n in range(len(variables)):
+            value = variables[f"i{n}"]
+            if "issueRelationDelete" in query:
+                self.rels = [(p, rel) for p, rel in self.rels if rel != value]
+            else:
+                pair = (value["issueId"], value["relatedIssueId"])
+                self.rels.append((pair, f"rel-new-{len(self.rels)}"))
+            result[f"e{n}"] = {"success": True}
+        return result
+
+
+class EdgeSetTests(unittest.TestCase):
+    """The set form: every ``--blocker`` blocks every ``--blocked``, placed in
+    chunks with what already exists skipped, reported in one line."""
+
+    def setUp(self):
+        self.env = mock.patch.dict(
+            os.environ, {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def _run(self, fake, *argv):
+        out = []
+        with (
+            mock.patch.object(bb, "_post", side_effect=fake),
+            mock.patch("builtins.print", side_effect=out.append),
+        ):
+            self.assertEqual(run(["board_batch.py", "edges", *argv]), 0)
+        return out
+
+    def test_one_blocker_over_many_blocked(self):
+        fake = FakeSetLinear()
+        out = self._run(fake, "--blocker", "ENG-1", "--blocked", "ENG-2,ENG-3,ENG-4")
+        self.assertEqual(
+            sorted(fake.edges), [("uuid-1", f"uuid-{n}") for n in (2, 3, 4)]
+        )
+        self.assertEqual(
+            out, ["EDGES ENG-1 x ENG-2 ENG-3 ENG-4: placed 3, skipped 0 existing"]
+        )
+
+    def test_a_set_times_a_set_mixes_repeats_and_commas_in_chunks(self):
+        fake = FakeSetLinear()
+        with mock.patch.object(bb, "INHERIT_CHUNK", 4):
+            out = self._run(
+                fake,
+                "--blocker", "ENG-1,ENG-2",
+                "--blocker", "ENG-3",
+                "--blocked", "ENG-4",
+                "--blocked", "ENG-5, ENG-4",
+            )  # fmt: skip
+        want = [(f"uuid-{a}", f"uuid-{b}") for a in (1, 2, 3) for b in (4, 5)]
+        self.assertEqual(sorted(fake.edges), want)
+        self.assertEqual([len(v) for _, v in fake.writes], [4, 2])
+        self.assertIn("placed 6, skipped 0 existing", out[0])
+
+    def test_existing_edges_are_skipped_and_a_rerun_places_nothing(self):
+        fake = FakeSetLinear(edges=[("uuid-1", "uuid-3")])
+        out = self._run(fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3")
+        self.assertIn("placed 1, skipped 1 existing", out[0])
+        out = self._run(fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3")
+        self.assertIn("placed 0, skipped 2 existing", out[0])
+        self.assertEqual(len(fake.writes), 1)
+
+    def test_remove_deletes_present_edges_and_skips_absent_ones(self):
+        fake = FakeSetLinear(edges=[("uuid-1", "uuid-3"), ("uuid-2", "uuid-4")])
+        out = self._run(
+            fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3,ENG-4", "--remove"
+        )
+        self.assertEqual(fake.edges, [])
+        self.assertIn("issueRelationDelete(id: $i0)", fake.writes[0][0])
+        self.assertEqual(sorted(fake.writes[0][1].values()), ["rel-0", "rel-1"])
+        self.assertIn("removed 2, skipped 2 absent", out[0])
+
+    def test_dry_run_reads_but_writes_nothing(self):
+        fake = FakeSetLinear(edges=[("uuid-1", "uuid-3")])
+        out = self._run(
+            fake, "--blocker", "ENG-1", "--blocked", "ENG-3,ENG-4", "--dry-run"
+        )
+        self.assertEqual(fake.writes, [])
+        self.assertIn("would place 1, skipped 1 existing", out[0])
+
+    def test_an_issue_in_both_sets_or_an_empty_item_is_refused_unwritten(self):
+        for argv, message in (
+            (["--blocker", "ENG-1,ENG-2", "--blocked", "ENG-2,ENG-3"], "ENG-2 in both"),
+            (["--blocker", "ENG-1,,ENG-2", "--blocked", "ENG-3"], "empty item"),
+        ):
+            fake = FakeSetLinear()
+            with (
+                self.subTest(argv=argv),
+                self.assertRaisesRegex(BoardBatchError, message),
+            ):
+                self._run(fake, *argv)
+            self.assertEqual(fake.writes, [])
+
+    def test_a_bare_number_and_its_prefixed_form_are_one_issue(self):
+        """`2` and `ENG-2` resolve to one issue, so the pair is written once."""
+        fake = FakeSetLinear()
+        out = self._run(fake, "--blocker", "1,ENG-1", "--blocked", "2,ENG-2,ENG-3")
+        self.assertEqual(fake.edges, [("uuid-1", "uuid-2"), ("uuid-1", "uuid-3")])
+        self.assertEqual(
+            out, ["EDGES ENG-1 x ENG-2 ENG-3: placed 2, skipped 0 existing"]
+        )
+
+    def test_remove_deletes_every_copy_of_a_pair_linear_holds_twice(self):
+        fake = FakeSetLinear(edges=[("uuid-1", "uuid-3"), ("uuid-1", "uuid-3")])
+        argv = ("--blocker", "ENG-1", "--blocked", "ENG-3,ENG-4", "--remove")
+        rehearsal = self._run(fake, *argv, "--dry-run")
+        self.assertIn("would remove 1, skipped 1 absent", rehearsal[0])
+        out = self._run(fake, *argv)
+        self.assertEqual(fake.edges, [])
+        self.assertIn("removed 1 (2 relations), skipped 1 absent", out[0])
+
+    def test_blockers_are_read_in_chunks_and_a_short_read_is_refused(self):
+        fake = FakeSetLinear()
+        with mock.patch.object(bb, "INHERIT_READ_CHUNK", 2):
+            self._run(fake, "--blocker", "ENG-1,ENG-2,ENG-3", "--blocked", "ENG-4")
+        self.assertEqual(fake.reads, [["uuid-1", "uuid-2"], ["uuid-3"]])
+        fake = FakeSetLinear(short_read=True)
+        with self.assertRaisesRegex(BoardBatchError, "partial read"):
+            self._run(fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-4")
+        self.assertEqual(fake.writes, [])
+
+    def test_a_failed_chunk_reports_what_landed_and_a_rerun_resumes(self):
+        fake = FakeSetLinear(fail_write=2)
+        with (
+            mock.patch.object(bb, "INHERIT_CHUNK", 2),
+            self.assertRaisesRegex(BoardBatchError, "at least 2 of 4 placed"),
+        ):
+            self._run(fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3,ENG-4")
+        fake.fail_write = None
+        out = self._run(fake, "--blocker", "ENG-1,ENG-2", "--blocked", "ENG-3,ENG-4")
+        self.assertIn("placed 2, skipped 2 existing", out[0])
+        self.assertEqual(len(fake.edges), 4)
+
+
 class FakeInheritLinear:
     """A governing issue ENG-1 with open children ENG-2 and ENG-3, a canceled
     child ENG-8, and outgoing ``blocks`` edges onto open ENG-5 and ENG-6 and
