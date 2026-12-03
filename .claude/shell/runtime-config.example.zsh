@@ -59,6 +59,7 @@ export CARGO_BUILD_JOBS=8
 # export DS_FLEET_BUILD_WAIT_S=120 # a pool-lock wait refusing another builder
 # export DS_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # DS_BEDROCK_REGION='us-west-2'
+# DS_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
 # export DS_PR_POLL_S=20           # seconds between every PR / queue poll
 # export DS_CARGO_POOL=0           # turn the cargo pool off
 # DS_PLAN_TAB_RIGHTMOST=0          # leave the scheduler tab where it opens

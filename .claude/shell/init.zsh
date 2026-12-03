@@ -53,6 +53,9 @@ fi
 # `:A` resolves it absolutely through symlinks; three `:h` climb
 # .claude/shell/init.zsh back to the repo root.
 _DS_REPO="${${(%):-%x}:A:h:h:h}"
+# The bounded-read wrapper (`_ds_op_read`) beside THIS file, fixed at source
+# time, so the reads never depend on `_DS_REPO` naming a checkout that has it.
+_DS_RUN_BOUNDED="$_DS_REPO/.claude/tools/run_bounded.py"
 
 # Sourcing a WORKTREE's copy would make every helper below treat that worktree
 # as the base repo — `cdds` lands in it, `task resume` looks for worktrees nested
@@ -456,6 +459,9 @@ _ds_base() {
 #     dispatched tab's read met an approval prompt nobody was there to answer,
 #     printed its warning into a tab nobody watched, and the session's first
 #     symptom was a Linear 401 mid-task.
+#   * Each read is BOUNDED (`_ds_op_read`), and a read that times out refuses
+#     HERE, at once: non-zero, so every caller stops before the gate. An
+#     unanswered approval prompt otherwise held a dispatched tab forever.
 #
 # A read that actually runs sets `_DS_OP_READ`, so `_ds_op_signout` can end
 # the authorization it opened before any agent command starts.
@@ -464,15 +470,13 @@ _ds_secrets() {
   # set without `export` still reaches the session.
   if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_LINEAR_REF" ]]; then
     if [[ -z "$LINEAR_API_KEY" ]]; then
-      LINEAR_API_KEY="$(op read --account "$DS_OP_ACCOUNT" "$DS_OP_LINEAR_REF")"
-      _DS_OP_READ=1
+      _ds_op_read LINEAR_API_KEY DS_OP_LINEAR_REF || return 1
     fi
     export LINEAR_API_KEY
   fi
   if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_GITHUB_REF" ]]; then
     if [[ -z "$GITHUB_MCP_PAT" ]]; then
-      GITHUB_MCP_PAT="$(op read --account "$DS_OP_ACCOUNT" "$DS_OP_GITHUB_REF")"
-      _DS_OP_READ=1
+      _ds_op_read GITHUB_MCP_PAT DS_OP_GITHUB_REF || return 1
     fi
     export GITHUB_MCP_PAT
   fi
@@ -481,6 +485,43 @@ _ds_secrets() {
     print -u2 '_ds_secrets: LINEAR_API_KEY unresolved'
   [[ -z "$GITHUB_MCP_PAT" ]] &&
     print -u2 '_ds_secrets: GITHUB_MCP_PAT unresolved'
+  return 0
+}
+
+# Internal: one BOUNDED 1Password read of the reference named by $2 into the
+# variable named by $1, through `run_bounded.py` (`command python3`, so a
+# function standing in for `python3` never intercepts it). 1Password authorizes
+# per terminal session (tty), and a read in a tab it has not yet authorized
+# waits on an approval prompt; with nobody at the machine it waited forever.
+# The bound is `DS_OP_READ_TIMEOUT` seconds, default 60. A Ctrl-C at the prompt
+# still abandons the launch: the wrapper dies by SIGINT, as `op` alone would.
+#
+# A read that runs out of time signs the CLI out and refuses, naming the
+# secret and saying the approval was not answered — worded apart from an empty
+# read, which leaves the variable empty and returns 0 so `_ds_secrets` warns
+# and the gate refuses as before. Non-zero means DO NOT LAUNCH. The value goes
+# from `op`'s stdout to this shell's variable; the wrapper never sees it.
+_ds_op_read() {
+  local value rc bound="${DS_OP_READ_TIMEOUT:-60}"
+  value="$(command python3 "$_DS_RUN_BOUNDED" \
+    --timeout "$bound" -- op read --account "$DS_OP_ACCOUNT" "${(P)2}")"
+  rc=$?
+  _DS_OP_READ=1
+  if (( rc == 124 )); then
+    _ds_op_signout
+    print -u2 "dropset: the 1Password read of $1 timed out after ${bound}s —" \
+      'its approval prompt was not answered.'
+    # A best-effort caller names what it skips in `_ds_op_skipping` (dynamic
+    # scope); every other caller is a launch, and refuses.
+    if [[ -n "$_ds_op_skipping" ]]; then
+      print -u2 "dropset: skipping $_ds_op_skipping."
+    else
+      print -u2 'dropset: NOT launching; approve it at the machine by' \
+        're-running the same command.'
+    fi
+    return 1
+  fi
+  typeset -g "$1=$value"
   return 0
 }
 
@@ -517,7 +558,8 @@ _ds_secrets_gate() {
     reread+=("$svc")
   done
   if (( ${#reread} )); then
-    _ds_secrets
+    # A re-read that times out has refused already, naming the secret.
+    _ds_secrets || return 1
     if out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py")"; then
       print -u2 "dropset: re-read ${reread[*]} from 1Password — this shell" \
         'held a rejected value (a rotated token).'
@@ -537,8 +579,8 @@ _ds_secrets_gate() {
 # Internal: sign the 1Password CLI out once this launch's own reads are done.
 #
 # The CLI's desktop-app authorization stays warm for ten idle minutes per
-# terminal window (twelve hours hard), and every agent shell under the tab
-# would inherit it. Signing out right after the reads means no agent command
+# terminal session, a tty (twelve hours hard), and every agent shell under the
+# tab would inherit it. Signing out right after the reads means no agent command
 # rides the launcher's authorization; the first `op run` an agent's make target
 # makes prompts the operator again. Commit signing is untouched: it goes
 # through the 1Password SSH agent, not the CLI sign-in.
@@ -1039,7 +1081,7 @@ _ds_kickoff() {
 # refuses. Non-zero means DO NOT LAUNCH.
 _ds_verb_check() {
   [[ "$3" == <-> ]] || return 0
-  _ds_secrets
+  _ds_secrets || return 1
   python3 "$_DS_REPO/.claude/tools/verb_check.py" "$@"
 }
 
@@ -1056,7 +1098,7 @@ _ds_title_substrate() {
   REPLY=''
   # Read the secrets here, in the caller's shell: inside the substitution
   # below they would be read in a subshell and lost, and read again later.
-  _ds_secrets
+  _ds_secrets || return 1
   line="$(_ds_verb_check --print "$1" "$2")" || return 1
   [[ -n "$line" ]] && REPLY="${line#* }"
   return 0
@@ -1079,7 +1121,7 @@ _ds_session() {
   [[ -n "$prompt" ]] && prompt_arg=("$prompt")
 
   _ds_base || return 1
-  _ds_secrets
+  _ds_secrets || return 1
 
   # `(N)` makes a miss an empty array rather than a glob error. The config dir
   # follows `CLAUDE_CONFIG_DIR` the way resolve_session.py's `claude_home` does.
@@ -1750,14 +1792,13 @@ _ds_bedrock_env() {
   unset ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL
   unset ANTHROPIC_DEFAULT_SONNET_MODEL CLAUDE_CODE_SUBAGENT_MODEL
 
-  # Resolved at launch, never held in a long-lived shell — the same lazy shape
-  # and the same empty-value override as `_ds_secrets`, for the same reasons,
-  # read before `_ds_claude` signs the CLI out.
+  # Resolved at launch, never held in a long-lived shell — the same lazy shape,
+  # the same bound and the same empty-value override as `_ds_secrets`, for the
+  # same reasons, read before `_ds_claude` signs the CLI out.
+  local timed_out=''
   if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_BEDROCK_REF" ]]; then
     if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
-      AWS_BEARER_TOKEN_BEDROCK="$(op read --account "$DS_OP_ACCOUNT" \
-        "$DS_OP_BEDROCK_REF")"
-      _DS_OP_READ=1
+      _ds_op_read AWS_BEARER_TOKEN_BEDROCK DS_OP_BEDROCK_REF || timed_out=1
     fi
     export AWS_BEARER_TOKEN_BEDROCK
   fi
@@ -1767,6 +1808,9 @@ _ds_bedrock_env() {
   # left alone.
   _DS_LAUNCHER_REGION="${AWS_REGION-}"
   _DS_LAUNCHER_TOKEN="${AWS_BEARER_TOKEN_BEDROCK-}"
+
+  # The timed-out read has refused already, naming the token.
+  [[ -n "$timed_out" ]] && { _ds_substrate_unset; return 1; }
 
   if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
     print -u2 'dropset: no Bedrock bearer token — cannot start a Bedrock session.'
@@ -2044,7 +2088,7 @@ _ds_task_start() {
   [[ -n "$substrate" ]] || return 1
 
   _ds_base || return 1
-  _ds_secrets
+  _ds_secrets || return 1
   # A task always starts a new session, so the title guard always runs —
   # as the read above for a bare launch, as the check here for a typed word.
   [[ -n "$inferred" ]] || _ds_verb_check task "$substrate" "$tag" || return 1
@@ -2114,7 +2158,7 @@ _ds_task_resume() {
   # than silent.
   if [[ -z "$1" ]]; then
     _ds_subscription_guard 'task resume'
-    _ds_secrets
+    _ds_secrets || return 1
     # The picker skips `_ds_claude`, so it runs the secrets gate itself.
     local secrets_ok=1
     _ds_secrets_gate || secrets_ok=0
@@ -2175,7 +2219,7 @@ _ds_task_resume() {
   # picker, which is worse than every pre-change failure path.
   cd "${run_from:-$_DS_REPO}" || cd "$_DS_REPO" || return 1
   _ds_pull
-  _ds_secrets
+  _ds_secrets || return 1
   # The class the session launched with, read back rather than re-inspected.
   local _ds_class_key="$key" _ds_class=''
 
@@ -2262,9 +2306,12 @@ _ds_upkeep() {
     _ds_iterm_title "upkeep-$(date +%-d)"
     _ds_iterm_role upkeep
   fi
-  # Before the secrets fetch, so a hung `op read` is covered too.
+  # Before the secrets fetch, so Ctrl-C during an `op read` is covered too.
   trap 'interrupted=1' INT
-  _ds_secrets
+  # Best-effort here as everywhere in the pass: a read past its bound skips
+  # the pass (`_ds_op_read` words it so) and the pre-launch goes on.
+  local _ds_op_skipping='the upkeep pass'
+  _ds_secrets || { _ds_iterm_attend; return 0; }
   for name in ${(f)"$(python3 "$_DS_REPO/.claude/tools/runtime_config_check.py" \
     --names 2>/dev/null)"}; do
     (( ${+parameters[$name]} )) || continue
@@ -3002,7 +3049,7 @@ architect() {
 # Read-only; see docs/conventions/fleet-winddown.md.
 fleet() {
   _ds_base || return 1
-  _ds_secrets
+  _ds_secrets || return 1
   # The tool needs only the exported key, and each tab it opens is a launch
   # that signs out on its own.
   _ds_op_signout

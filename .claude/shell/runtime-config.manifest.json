@@ -202,6 +202,16 @@
       ]
     },
     {
+      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "default": "60",
+      "kind": "knob",
+      "name": "DS_OP_READ_TIMEOUT",
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
       "anchor": "docs/conventions/local-integrations.md \u2192 iTerm2 tab-color integration",
       "default": "5",
       "kind": "knob",

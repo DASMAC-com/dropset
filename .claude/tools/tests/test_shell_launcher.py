@@ -8,8 +8,10 @@ and nothing is launched. Skipped where ``zsh`` is absent.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,13 +55,16 @@ FLEET = {
 }
 
 
+BASE_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+
+
 def run(command: str, **env: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["zsh", "-fc", SCRIPT, "zsh", str(INIT), command],
         capture_output=True,
         text=True,
         env={
-            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+            "PATH": BASE_PATH,
             # No launch here reaches the network; `SecretsGateTest` turns the
             # probe back on with a stub in its place.
             "DS_SECRETS_VERIFY": "0",
@@ -212,14 +217,40 @@ class SharedLauncherTest(unittest.TestCase):
         self.assertEqual(off.returncode, 0, off.stderr)
 
 
-#: A stub `op` and `claude` that append each call to `$OP_LOG`, in order; the
-#: reads run in a `$(…)` substitution, so a file is the one shared record.
+#: A stub `op` EXECUTABLE — the reads run through `run_bounded.py`, which execs
+#: `op` from PATH, so a shell function would never be reached. Each call is
+#: appended to `$OP_LOG`; a read prints `$OP_VALUE` (default `secret`), and one
+#: whose reference contains `$OP_HANG_ON` never returns on its own.
+OP_BIN = """#!/bin/sh
+for last; do :; done
+printf 'op %s %s\\n' "$1" "$last" >> "$OP_LOG"
+case "$1" in
+  read)
+    if [ -n "$OP_HANG_ON" ]; then
+      case "$last" in *"$OP_HANG_ON"*) exec sleep 30 ;; esac
+    fi
+    printf '%s\\n' "${OP_VALUE-secret}" ;;
+  signout) [ -z "$OP_SIGNOUT_FAILS" ] ;;
+esac
+"""
+
+
+def op_env(tmp: str) -> dict[str, str]:
+    """Install the `op` stub under `tmp` and return the env that reaches it."""
+    bin_dir = Path(tmp) / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "op"
+    stub.write_text(OP_BIN)
+    stub.chmod(0o755)
+    log = Path(tmp) / "op.log"
+    log.touch()
+    path = f"{bin_dir}:{os.path.dirname(sys.executable)}:{BASE_PATH}"
+    return {"PATH": path, "OP_LOG": str(log), "DS_OP_READ_TIMEOUT": "0.5"}
+
+
+#: A stub `claude` that appends to `$OP_LOG` beside the `op` calls; the reads
+#: run in a `$(…)` substitution, so a file is the one shared record.
 OP_STUBS = """
-op() {
-  print -r -- "op $1 ${@[-1]}" >> "$OP_LOG"
-  [[ "$1" == read ]] && print -r -- secret
-  [[ "$1" != signout || -z "$OP_SIGNOUT_FAILS" ]]
-}
 claude() { print -r -- claude >> "$OP_LOG"; }
 """
 
@@ -237,10 +268,51 @@ class OpSignoutTest(unittest.TestCase):
         self, command: str, **env: str
     ) -> tuple[subprocess.CompletedProcess, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "op.log"
-            log.touch()
-            got = run(OP_STUBS + command, OP_LOG=str(log), **OP_REFS, **TIERS, **env)
-            return got, log.read_text().splitlines()
+            stub = op_env(tmp)
+            got = run(OP_STUBS + command, **stub, **OP_REFS, **TIERS, **env)
+            return got, Path(stub["OP_LOG"]).read_text().splitlines()
+
+    def test_a_timed_out_read_refuses_at_once_and_signs_out(self) -> None:
+        got, calls = self.launch(
+            '_ds_secrets && _ds_claude "claude-adv-1[1m]"', OP_HANG_ON="linear"
+        )
+        self.assertEqual(got.returncode, 1)
+        # No second read waits out its own bound, and nothing launches.
+        self.assertEqual(
+            calls,
+            ["op read op://vault/linear/credential", "op signout acct.example.com"],
+        )
+        self.assertIn(
+            "the 1Password read of LINEAR_API_KEY timed out after 0.5s", got.stderr
+        )
+        self.assertIn("approval prompt was not answered", got.stderr)
+        self.assertIn("NOT launching", got.stderr)
+        self.assertNotIn("unresolved", got.stderr)
+
+    def test_an_empty_read_reads_differently_from_a_timed_out_one(self) -> None:
+        got, calls = self.launch("_ds_secrets", OP_VALUE="")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("_ds_secrets: LINEAR_API_KEY unresolved", got.stderr)
+        self.assertNotIn("timed out", got.stderr)
+
+    def test_a_timed_out_bedrock_read_refuses_and_undoes_the_substrate(self) -> None:
+        got, calls = self.launch(
+            '_ds_bedrock_env; print -r -- "rc=$? USE=${CLAUDE_CODE_USE_BEDROCK-unset}"',
+            OP_HANG_ON="bedrock",
+        )
+        self.assertIn("rc=1 USE=unset", got.stdout)
+        self.assertIn("read of AWS_BEARER_TOKEN_BEDROCK timed out", got.stderr)
+        self.assertNotIn("no Bedrock bearer token", got.stderr)
+        self.assertEqual(calls[-1], "op signout acct.example.com")
+
+    def test_a_best_effort_caller_skips_rather_than_refusing(self) -> None:
+        got, _ = self.launch(
+            "_ds_op_skipping='the upkeep pass' _ds_secrets", OP_HANG_ON="github"
+        )
+        self.assertNotEqual(got.returncode, 0)
+        self.assertIn("dropset: skipping the upkeep pass.", got.stderr)
+        self.assertNotIn("NOT launching", got.stderr)
 
     def test_a_bedrock_launch_signs_out_once_after_every_read(self) -> None:
         # Chained helpers re-run `_ds_secrets`; the reads still happen once.
@@ -308,14 +380,11 @@ class OpSignoutTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
-#: `op` reads return `$OP_VALUE` (default `good`); the probe stub passes a
-#: service whose value starts with `good`, and logs each call to `$OP_LOG`.
+#: `op` reads return `$OP_VALUE` (default `good`, through the `OP_BIN` stub);
+#: the probe stub passes a service whose value starts with `good`, and logs
+#: each call to `$OP_LOG`. The bounded read runs `command python3`, so this
+#: function stands in for the probe alone.
 GATE_STUBS = """
-op() {
-  print -r -- "op $1 ${@[-1]}" >> "$OP_LOG"
-  [[ "$1" == read ]] && print -r -- "${OP_VALUE-good}"
-  return 0
-}
 python3() {
   print -r -- probe >> "$OP_LOG"
   local rc=0
@@ -335,14 +404,40 @@ class SecretsGateTest(unittest.TestCase):
         self, command: str, refs: bool = True, **env: str
     ) -> tuple[subprocess.CompletedProcess, list[str]]:
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "op.log"
-            log.touch()
+            stub = op_env(tmp)
             got = run(
                 GATE_STUBS + command,
-                OP_LOG=str(log),
-                **{"DS_SECRETS_VERIFY": "1", **(OP_REFS if refs else {}), **env},
+                **stub,
+                **{
+                    "DS_SECRETS_VERIFY": "1",
+                    "OP_VALUE": "good",
+                    **(OP_REFS if refs else {}),
+                    **env,
+                },
             )
-            return got, log.read_text().splitlines()
+            return got, Path(stub["OP_LOG"]).read_text().splitlines()
+
+    def test_a_re_read_that_times_out_refuses_naming_the_secret(self) -> None:
+        # Unattended, the gate's one re-read of a rotated value meets the same
+        # unanswered prompt; it refuses at once, not with the gate's verdict.
+        got, calls = self.launch(
+            "_ds_claude m",
+            LINEAR_API_KEY="good",
+            GITHUB_MCP_PAT="old-token",
+            OP_HANG_ON="github",
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertEqual(
+            calls,
+            [
+                "probe",
+                "op read op://vault/github/credential",
+                "op signout acct.example.com",
+            ],
+        )
+        self.assertIn("read of GITHUB_MCP_PAT timed out", got.stderr)
+        self.assertNotIn("did not verify", got.stderr)
+        self.assertNotIn("old-token", got.stdout + got.stderr)
 
     def test_working_secrets_launch(self) -> None:
         got, calls = self.launch("_ds_secrets; _ds_claude m")
