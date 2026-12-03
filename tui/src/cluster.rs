@@ -428,7 +428,20 @@ fn check_same_endpoint(registered: Option<&str>, second: &str) {
 /// the request URL, and a paid provider's URL carries its key in the path or
 /// query string. Before an endpoint is registered this is the identity.
 pub fn redact(text: &str) -> String {
-    match SESSION_RPC_URL.get() {
+    redact_against(text, registered_rpc_url())
+}
+
+/// The endpoint [`Cluster::rpc_url`] registered, if any — what [`redact`]
+/// strips. A sink that takes its endpoint explicitly reads it here, so a test
+/// can drive the sink with a keyed URL without the process-wide cell.
+pub(crate) fn registered_rpc_url() -> Option<&'static str> {
+    SESSION_RPC_URL.get().map(String::as_str)
+}
+
+/// [`redact`] over an explicit endpoint, `None` being the identity: the seam
+/// a sink takes so its redaction is testable.
+pub(crate) fn redact_against(text: &str, rpc_url: Option<&str>) -> String {
+    match rpc_url {
         Some(rpc_url) => redact_with(text, rpc_url),
         None => text.to_string(),
     }
@@ -686,6 +699,9 @@ mod tests {
         // The localnet URL is this process's own, so it must classify local —
         // the property `verify_genesis` relies on to skip its check.
         assert!(is_localnet(&url));
+        // Resolving registers: every sink's redaction reads this cell, so a
+        // dropped registration would render a keyed endpoint in full.
+        assert_eq!(registered_rpc_url(), Some(url.as_str()));
     }
 
     #[test]

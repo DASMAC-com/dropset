@@ -2478,16 +2478,36 @@ impl App {
     /// ([`crate::cluster::redact`]) is applied here rather than at each of
     /// the many sites that format an RPC error.
     fn log(&mut self, kind: LogKind, text: String) {
-        let text = crate::cluster::redact(&text);
-        if let Some(file) = self.log_file.as_mut() {
-            let _ = writeln!(file, "{text}");
-        }
-        for line in text.split('\n') {
-            self.log.push_back((kind, line.to_string()));
-        }
-        while self.log.len() > LOG_CAPACITY {
-            self.log.pop_front();
-        }
+        append_log(
+            &mut self.log,
+            self.log_file.as_mut(),
+            crate::cluster::registered_rpc_url(),
+            kind,
+            &text,
+        );
+    }
+}
+
+/// The body of [`App::log`] over an explicit `rpc_url` and file, so the
+/// sink's redaction is testable without a whole [`App`] or the process-wide
+/// endpoint registration: `text` is redacted against `rpc_url` before it
+/// reaches either the file or the `ring`.
+fn append_log<W: Write>(
+    ring: &mut VecDeque<(LogKind, String)>,
+    file: Option<&mut W>,
+    rpc_url: Option<&str>,
+    kind: LogKind,
+    text: &str,
+) {
+    let text = crate::cluster::redact_against(text, rpc_url);
+    if let Some(file) = file {
+        let _ = writeln!(file, "{text}");
+    }
+    for line in text.split('\n') {
+        ring.push_back((kind, line.to_string()));
+    }
+    while ring.len() > LOG_CAPACITY {
+        ring.pop_front();
     }
 }
 
@@ -2750,9 +2770,9 @@ mod poll_gate_tests {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_basis_line, classify_quit, hit_target, is_confirmation, parse_positive_amount,
-        swap_side_label, Action, BasisNote, QuitEvent, QuitGuard, SwapSide, QUIT_HOLD_OFF,
-        QUIT_REPEAT_GAP,
+        append_log, classify_basis_line, classify_quit, hit_target, is_confirmation,
+        parse_positive_amount, swap_side_label, Action, BasisNote, LogKind, QuitEvent, QuitGuard,
+        SwapSide, QUIT_HOLD_OFF, QUIT_REPEAT_GAP,
     };
     use crossterm::event::{
         Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
@@ -2760,7 +2780,47 @@ mod tests {
     };
     use ratatui::layout::Rect;
     use solana_pubkey::Pubkey;
+    use std::collections::VecDeque;
     use std::time::{Duration, Instant};
+
+    /// The log sink redacts before either destination: a real client error
+    /// from a keyed endpoint, logged through [`append_log`], leaves the key in
+    /// neither the pane's ring nor the on-disk mirror. Dropping the sink's
+    /// `redact` call fails this; the pure function's own tests would not.
+    #[test]
+    fn the_log_sink_strips_a_keyed_endpoint_from_the_pane_and_the_file() {
+        const KEY: &str = "SUPERSECRET0123";
+        let keyed = format!("http://127.0.0.1:1/?api-key={KEY}");
+        // Port 1 refuses, so the HTTP layer formats the request URL itself.
+        let err = crate::chain::rpc(&keyed).get_genesis_hash().unwrap_err();
+        let text = format!("poll — {:#}\nsecond line", anyhow::anyhow!(err));
+        assert!(
+            text.contains(KEY),
+            "the error no longer carries the key: {text}"
+        );
+
+        let mut ring = VecDeque::new();
+        let mut file = Vec::new();
+        append_log(
+            &mut ring,
+            Some(&mut file),
+            Some(&keyed),
+            LogKind::Err,
+            &text,
+        );
+
+        let file = String::from_utf8(file).unwrap();
+        assert!(file.contains("127.0.0.1"), "dropped the host: {file}");
+        assert!(!file.contains(KEY), "the file leaked the key: {file}");
+        assert!(ring.len() >= 2, "multi-line text is one row per line");
+        for (_, line) in &ring {
+            assert!(!line.contains(KEY), "the pane leaked the key: {line}");
+            assert!(
+                !line.contains("api-key"),
+                "the pane leaked the query: {line}"
+            );
+        }
+    }
 
     /// A warned quit is held once, the next quit exits without reading the
     /// warning again, and any key between re-arms it.
