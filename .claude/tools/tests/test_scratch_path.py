@@ -64,6 +64,27 @@ class ScratchDirTests(unittest.TestCase):
             default_out("spec.md", self.root), self.root / SCRATCH_DIR / "spec.md"
         )
 
+    def git(self, *args, cwd):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    def test_a_base_checkout_gets_no_default_and_a_linked_worktree_does(self):
+        # Concurrent sessions share a base checkout, so one default file there
+        # would be each other's to overwrite.
+        base = self.root / "base"
+        self.git("init", "-q", str(base), cwd=self.root)
+        self.git(
+            "-c", "user.name=T", "-c", "user.email=t@example.com",
+            "commit", "-q", "--allow-empty", "-m", "root",
+            cwd=base,
+        )  # fmt: skip
+        self.git("worktree", "add", "-q", str(self.root / "wt"), cwd=base)
+        with self.assertRaisesRegex(ValueError, "base checkout"):
+            default_out("brief.md", base)
+        self.assertEqual(
+            default_out("brief.md", self.root / "wt"),
+            self.root / "wt" / SCRATCH_DIR / "brief.md",
+        )
+
     def test_the_default_is_never_refused_as_a_shared_root(self):
         self.assertIsNone(shared_root_refusal(default_out("brief.md", self.root)))
 

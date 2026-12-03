@@ -428,8 +428,9 @@ migrations or generation inputs, and whether it spans crates.
    overnight resume. Every review artifact (diff, facts, briefs, lens
    material, verdicts) goes in that per-worktree directory, never a
    temp root or the harness scratchpad. `review_diff.py` and
-   `lens_preamble.py` write there when `--out` is omitted and refuse
-   one directly under a shared root (`scratch_path.py`). One
+   `lens_preamble.py` write there when `--out` is omitted (in a
+   worktree only; a base checkout must pass it) and refuse one directly
+   under a shared root (`scratch_path.py`). One
    `review_diff.py` call does the fetch, range checks and excluded
    diff, and returns one verdict that also **proposes the tier, its
    lenses and the lens gates**:

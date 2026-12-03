@@ -554,7 +554,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     # The default is this worktree's scratch directory, which a park keeps.
-    spec_out = args.spec_out or str(default_out("spec.md"))
+    # In a base checkout there is no default (`default_out` refuses one), and
+    # the spec step reports itself skipped.
+    spec_out = args.spec_out
+    if not spec_out:
+        try:
+            spec_out = str(default_out("spec.md"))
+        except ValueError:
+            spec_out = None
     result = Bootstrap(args.tag, spec_out, args.allow_merged).execute()
     print(json.dumps(result, indent=2))
     return 0 if result["stopped_at"] is None else 1

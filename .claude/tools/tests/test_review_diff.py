@@ -1269,13 +1269,29 @@ class GateTests(unittest.TestCase):
         self.assertFalse(parsed["diff_empty"])
 
     def test_a_full_run_without_out_writes_to_the_worktree_scratch(self):
-        # Not /tmp, which a multi-day park can clear before the resume.
+        # Not /tmp, which a multi-day park can clear before the resume. The
+        # fixture repo is a base checkout, so the run goes from a linked
+        # worktree of it.
         self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
+        linked = self.root / "linked"
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "-b", "linked", str(linked)],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+        )
+        os.chdir(linked)
         with redirect_stdout(io.StringIO()):
             code = rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
         self.assertEqual(code, 0)
-        written = self.repo.resolve() / ".claude" / "scratch" / "review-diff.txt"
+        written = linked.resolve() / ".claude" / "scratch" / "review-diff.txt"
         self.assertIn("tui/src/ui.rs", written.read_text(encoding="utf-8"))
+
+    def test_a_base_checkout_run_without_out_is_refused(self):
+        # Concurrent base-checkout sessions would share one default file.
+        self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
+        with self.assertRaisesRegex(rd.ReviewDiffError, "base checkout"):
+            rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
 
     def targets_by_name(self, verdict):
         return {t["target"]: t for t in verdict["targets"]}

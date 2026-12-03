@@ -2340,7 +2340,10 @@ def run(argv: list[str]) -> int:
     else:
         if args.out is None:
             # This worktree's scratch directory, which a multi-day park keeps.
-            args.out = str(default_out("review-diff.txt"))
+            try:
+                args.out = str(default_out("review-diff.txt"))
+            except ValueError as e:
+                raise ReviewDiffError(f"--out: {e}") from e
         refusal = shared_root_refusal(args.out)
         if refusal is not None:
             raise ReviewDiffError(refusal)

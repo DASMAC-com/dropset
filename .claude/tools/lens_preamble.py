@@ -520,7 +520,10 @@ def run(argv: list[str]) -> int:
     if args.out is None:
         # This worktree's scratch directory, which a multi-day park keeps.
         name = f"brief-{args.lens}.md" if args.lens else "brief.md"
-        args.out = str(default_out(name, root))
+        try:
+            args.out = str(default_out(name, root))
+        except ValueError as e:
+            raise LensPreambleError(f"--out: {e}") from e
     refusal = shared_root_refusal(args.out)
     if refusal is not None:
         raise LensPreambleError(refusal)
