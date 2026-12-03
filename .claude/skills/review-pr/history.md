@@ -354,7 +354,7 @@ the resident-size gate (`docs/conventions/context-economy.md` →
   shared-risk and verified-guard rules: three lenses of one review
   re-derived the same state-transition finding, about 1.24M summed
   input. In another, three lenses spent findings correcting one
-  inferred, never-run fact ("const asserts make a shifted index a
+  inferred, unverified fact ("const asserts make a shifted index a
   build failure").
 - **Missing preamble.** All four lenses of one review independently
   reported `lens-preamble.md` missing, and nothing in the skill
@@ -1115,8 +1115,9 @@ to move and by how much.
   queued, and the queue absorbed it with no work. So a prose-only
   overlap with a `COMPLETE` audit now enqueues unverified too.
 - **Capped file over the cap after a rebase.** A one-paragraph edit
-  to the plan skill fit its 32,000-byte cap locally, and the PR went
-  green and was queued. A PR merged meanwhile grew the same file, the
+  to the plan skill first failed its 32,000-byte cap locally (203
+  bytes over). After a trim it fit, and the PR went green and was
+  queued. A PR merged meanwhile grew the same file, the
   merged result was 63 bytes over, and the queue's Lint dequeued it.
   That cost a rebase, a trim, a re-enqueue and a second queue wait,
   about 10 turns. The triage had reported the file as overlapping,

@@ -140,7 +140,13 @@ def is_capped(path: str) -> bool:
 
 
 def is_prose(path: str) -> bool:
-    """A markdown file: a merge of one changes no code a suite runs."""
+    """A markdown file: a merge of one changes no compiled or executed code.
+
+    Markdown is still an input to some checks (the lint hooks, ``make
+    render-check``, a tool that reads a lens file), so a bad merge can still
+    fail the queue's fail-closed run. The worst case is a dequeue, never a bad
+    merge.
+    """
     return path.endswith(".md")
 
 
@@ -286,11 +292,12 @@ def rerun_verdicts(result: dict) -> dict:
       enqueue and let the queue verify, when the overlap is empty: the queue
       runs the whole suite against the merged result whatever the paths, so it
       covers any delta ("Rebase race"). A **prose-only** overlap (every
-      overlapping file markdown) may too, provided the hand resolution's
-      ``merge_completeness`` audit read ``COMPLETE``: a merged paragraph
-      changes no code a suite runs. The other condition — the branch's own
-      diff unchanged since its last green local pass — is the caller's to
-      check; the tool cannot see it.
+      overlapping file markdown) may too, provided any hand resolution's
+      ``merge_completeness`` audit read ``COMPLETE`` (a clean auto-merge has
+      none to read): a merged paragraph changes no compiled code, and the
+      queue's run, Lint included, still checks it. The other condition — the
+      branch's own diff unchanged since its last green local pass — is the
+      caller's to check; the tool cannot see it.
     """
     base_files = result["base_files"]
     overlap = result["overlap"]
@@ -360,7 +367,8 @@ def rerun_verdicts(result: dict) -> dict:
         enqueue = _verdict(
             True,
             f"overlap is prose only ({len(overlap)} markdown file(s)) — provided "
-            f"the resolution's merge_completeness audit is COMPLETE and {unchanged}",
+            "any hand resolution's merge_completeness audit is COMPLETE (a clean "
+            f"auto-merge needs none) and {unchanged}",
         )
     else:
         enqueue = _verdict(False, "overlap includes non-prose files — verify locally")

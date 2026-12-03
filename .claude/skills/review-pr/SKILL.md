@@ -1418,19 +1418,17 @@ migrations or generation inputs, and whether it spans crates.
    branch whose number is already applied to the shared dev DB keeps
    it; the other renumbers.**
 
-   **A rebase-forced re-run may enqueue BEFORE re-verifying.** `main`
-   lands about as often as a full local re-verify takes, so re-running
-   locally after every rebase invites the next one (`history.md` →
-   "Rebase race"). When the **only** reason for a re-run is a rebase,
-   push, sign and trigger (step 17), enqueue, and let the queue
-   verify — it re-runs the whole Rust suite against the merged result,
-   fail-closed. Both required:
-   `rebase_overlap.py`'s `rerun.may_enqueue_unverified` is `true` (no
-   overlap, or a **prose-only** one whose hand resolution's
-   `merge_completeness` audit read `COMPLETE`; the queue's full run
-   covers any delta), and the branch's own diff is **unchanged** since
-   the last green local pass. Otherwise verify locally. Say in the
-   summary that the re-verify was skipped and why.
+   **A rebase-forced re-run may enqueue BEFORE re-verifying.** `main` lands
+   about as often as a full local re-verify takes, so re-running locally after
+   every rebase invites the next one (`history.md` → "Rebase race"). When the
+   **only** reason for a re-run is a rebase, push, sign and trigger (step 17),
+   enqueue, and let the queue verify — it re-runs the whole Rust suite against
+   the merged result, fail-closed. Both required: `rebase_overlap.py`'s
+   `rerun.may_enqueue_unverified` is `true` (no overlap, or a **prose-only**
+   one, either auto-merged cleanly or hand-resolved with a `merge_completeness`
+   audit that read `COMPLETE`; the queue's full run covers any delta), and the
+   branch's own diff is **unchanged** since the last green local pass. Otherwise
+   verify locally. Say in the summary that the re-verify was skipped and why.
 
    **A capped file in the overlap is re-checked before any enqueue**,
    skipped re-verify or not. On `rerun.skill_size: true`, run this on

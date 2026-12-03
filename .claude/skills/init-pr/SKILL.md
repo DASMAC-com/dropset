@@ -281,7 +281,9 @@ The reminders neither states:
 - **Don't re-derive a diff.** Read a diff `review_diff.py` captured
   from that file; reach for `git diff` only for a change you have not
   read (a rebase, a hook autofix, a sibling session), and take
-  `--stat` first when the question is which files moved. **A
+  `--stat` first when the question is which files moved. A sibling
+  branch's change to one file is read **once**, sliced through
+  `show_at_ref.py` or `review_diff.py --only`. **A
   generated artifact gets `--stat` and nothing more** — the families
   `review_diff.py`'s `DIFF_EXCLUDES` names (lock files,
   `sdk/*/src/generated`, the IDL, `sdk/conformance`, the Grafana SQL

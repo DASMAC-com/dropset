@@ -158,11 +158,11 @@ is not repeated here.
   rebases (one re-running both full Rust suites), and every lens
   hand-off, CI wait and rebase turn replayed ≈66k of implement-phase
   file slices a fresh session would not have carried. The offer once
-  waited for a ~250k prefix. Four later accounts showed the review
-  gate as the day's top wait cause (12.8h over 24 sessions), with
-  overnight tails where most of the session's dollars came after the
-  question: a 20h gap with 63% after it, an 18.8h stall with 84% of
-  tokens after it. So it now opens past ~100 turns or a ~200k
+  waited for a ~250k prefix. The review gate later ranked as the
+  day's top wait cause (12.8h over 24 sessions). Four accounts showed
+  its overnight tail, with most of the session's cost after the
+  question: a 20h gap with 63% of dollars after it, an 18.8h stall
+  with 84% of tokens after it. So it now opens past ~100 turns or a ~200k
   prefix. One more account spent 7 of its 15 operator-wait minutes on
   the scope-band ask for a test-heavy overage, which now settles
   without asking.
