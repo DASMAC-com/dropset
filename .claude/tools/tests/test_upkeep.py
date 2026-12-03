@@ -155,7 +155,153 @@ class ReportTests(unittest.TestCase):
         )
         capped = render(many, cap=2000)
         self.assertLessEqual(len(capped), 2000)
-        self.assertTrue(capped.endswith("report truncated at the cap"))
+        self.assertTrue(capped.endswith("(report truncated at the cap)"))
+
+    # One step of each kind, a cost table with a run of zero-spend days, and a
+    # crashed step — the fixture every grouping test below renders.
+    TABLE = {
+        "zone": "PST",
+        "billed": "ok",
+        "billed_through": "2026-11-29 19:00",
+        "days": [
+            {
+                "day": "2026-11-23",
+                "label": "Mon",
+                "billed": 281.28,
+                "metered": 190.59,
+                "subscription": 126.63,
+            },
+            {
+                "day": "2026-11-25",
+                "label": "Wed",
+                "billed": 0.0,
+                "metered": 0.0,
+                "subscription": 0.0,
+            },
+            {
+                "day": "2026-11-26",
+                "label": "Thu",
+                "billed": 0.0,
+                "metered": 0.0,
+                "subscription": 0.0,
+            },
+            {
+                "day": "2026-11-27",
+                "label": "Fri",
+                "billed": None,
+                "metered": 0.0,
+                "subscription": 0.0,
+            },
+            {
+                "day": "2026-11-29",
+                "label": "yesterday",
+                "billed": 163.25,
+                "metered": 155.46,
+                "subscription": 64.46,
+                "by_verb": [{"verb": "task", "dollars": 118.0, "sessions": 15}],
+            },
+            {
+                "day": "2026-11-30",
+                "label": "today so far",
+                "billed": None,
+                "metered": 0.0,
+                "subscription": 0.0,
+            },
+        ],
+        "week": {"billed": 444.53, "metered": 346.05, "subscription": 191.09},
+    }
+
+    def _grouped(self, **extra):
+        ctx = make_ctx(FakeRun())
+        ctx.record("skill-size", "1 resident file(s) near", near=["curate 97.8%"])
+        ctx.record("notifications", "42 dismissed", kind=upkeep.CHANGED)
+        ctx.record("parked", "Session pending 0 (down 2)", kind=upkeep.CHANGED)
+        ctx.record("prs", "30 terminal PR(s), 4 open")
+        ctx.record("cli", "step crashed: RuntimeError: brew wedged", False)
+        ctx.record("local-cost", "legend", days=["x"], table=self.TABLE)
+        ctx.record("fleet-cost", "0 flagged", drift="drift: no settled day past 15%")
+        return {
+            "ran_at": "2026-11-30T15:12:00+00:00",
+            "armed": True,
+            "steps": ctx.steps,
+            **extra,
+        }
+
+    def test_each_kind_lands_in_its_own_block_in_order(self):
+        text = render(self._grouped())
+        order = [
+            text.index(h)
+            for h in ("NEEDS A LOOK (2)", "DONE (2)", "COST (", "CLEAN (1)")
+        ]
+        self.assertEqual(order, sorted(order))
+        look = text.split("NEEDS A LOOK (2)\n")[1].split("\n\n")[0]
+        # A finding, then the crashed step with its exception line.
+        self.assertIn("skill-size  1 resident file(s) near", look)
+        self.assertIn("      curate 97.8%", look)
+        self.assertIn(
+            "cli         step crashed: RuntimeError: brew wedged (failed)", look
+        )
+        done = text.split("DONE (2)\n")[1].split("\n\n")[0]
+        self.assertIn("notifications  42 dismissed", done)
+        # A clean step is one name in the roll call, its line kept for --json.
+        self.assertTrue(text.endswith("CLEAN (1): prs"))
+        self.assertNotIn("30 terminal", text)
+
+    def test_zero_spend_days_collapse_into_one_range_row(self):
+        block = render(self._grouped()).split("\nCOST (")[1].split("\n\n")[0]
+        rows = block.splitlines()
+        self.assertTrue(
+            rows[0].startswith("local days, PST; billed through 11-29 19:00")
+        )
+        self.assertEqual(
+            rows[2].split(), ["Mon", "11-23", "$281.28", "$190.59", "$126.63"]
+        )
+        self.assertEqual(rows[3].split(), ["11-25", "to", "27", "—", "—", "—"])
+        self.assertEqual(rows[4].split()[0], "yesterday")
+        self.assertEqual(rows[5], "    by verb: task $118.00 (15)")
+        # A named day keeps its own row at zero spend, never folded into a range.
+        self.assertEqual(
+            rows[6].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
+        )
+        self.assertEqual(rows[-1], "  drift: no settled day past 15%")
+
+    def test_the_cap_cuts_clean_first_and_keeps_needs_a_look(self):
+        result = self._grouped()
+        full = render(result)
+        capped = render(result, cap=len(full) - 1)
+        self.assertNotIn("CLEAN (", capped)
+        self.assertIn("NEEDS A LOOK (2)", capped)
+        self.assertTrue(capped.endswith("(report truncated at the cap)"))
+
+    def test_the_document_copy_takes_the_same_grouping_as_bullets(self):
+        text = render(self._grouped(), doc=True)
+        self.assertIn(
+            "NEEDS A LOOK (2)\n- skill-size: 1 resident file(s) near\n  - curate", text
+        )
+        # One line per day, since Linear collapses the alignment; no fence.
+        self.assertIn(
+            "- Mon 11-23: billed $281.28, metered $190.59, subscription $126.63", text
+        )
+        self.assertIn("- 11-25 to 27: billed —, metered —, subscription —", text)
+        self.assertNotIn("```", text)
+        self.assertNotIn("  day  ", text)
+
+    def test_notes_sit_above_the_first_block(self):
+        text = render(self._grouped(), notes=["disk: 61% used"])
+        lines = text.splitlines()
+        self.assertTrue(lines[0].startswith("Upkeep 11-30 "))
+        self.assertEqual(lines[2], "disk: 61% used")
+        self.assertEqual(lines[4], "NEEDS A LOOK (2)")
+
+    def test_a_record_with_no_kind_reads_by_the_record_rule(self):
+        # A step that names no kind: a finding list is attention, else clean.
+        self.assertEqual(
+            upkeep.step_kind({"ok": True, "flags": ["x"]}), upkeep.ATTENTION
+        )
+        self.assertEqual(upkeep.step_kind({"ok": True, "held": ["x"]}), upkeep.CLEAN)
+        self.assertEqual(
+            upkeep.step_kind({"ok": False, "kind": "clean"}), upkeep.ATTENTION
+        )
 
     def test_splice_appends_with_its_end_line_when_absent(self):
         out = splice_section("# Planning\n\nintro\n", "Upkeep", "new", end="End.")
@@ -539,7 +685,9 @@ class PassTests(unittest.TestCase):
         written = datetime(2026, 10, 8, 9, tzinfo=timezone.utc)
         _, step = self._held_pass("2026-10-08T08:00:00", written)
         text = render({"ran_at": "t", "armed": True, "steps": [step]})
-        self.assertIn("  - eng-10: held: not yet digested", text)
+        # A deferral this run made, so named under DONE with its list.
+        self.assertIn("DONE (1)\n  prune  ", text)
+        self.assertIn("\n      eng-10: held: not yet digested", text)
 
     def _tree_project(self, tmp: str, suffix: str = "") -> Path:
         tree = f"{BASE}/.claude/worktrees/eng-10"
@@ -662,10 +810,16 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(
             step["line"],
-            "Audit findings 0 (down 2), Session pending 2 (up 1), "
+            "Audit findings 0 (down 2); Session pending 2 (up 1); "
             "Curator pending 1 (unchanged)",
         )
         self.assertEqual(result["parked"], PARKED)
+        # Shown under DONE whatever the direction, unchanged included.
+        self.assertEqual(step["kind"], upkeep.CHANGED)
+        same = {"Audit findings": 0, "Session pending": 2, "Curator pending": 1}
+        step, result = self._parked_step(previous=same)
+        done = render(result).split("DONE (")[1].split("\n\n")[0]
+        self.assertIn("parked  Audit findings 0 (unchanged)", done)
 
     def test_the_first_pass_has_no_previous_count(self):
         step, _ = self._parked_step()
@@ -808,9 +962,27 @@ class PassTests(unittest.TestCase):
                 "10-07: $100.00 billed, drift n/a (provisional)",
             ],
         )
-        # The local-day table leads the cost section.
-        self.assertLess(
-            self.report.index("local-cost"), self.report.index("fleet-cost")
+        # A flagged settled day is a line to look at; the COST block says the
+        # drift once, below the local-day table.
+        self.assertEqual(cost["kind"], upkeep.ATTENTION)
+        self.assertEqual(
+            cost["drift"], "drift: 1 settled day(s) past 15% (10-06 at +20.0%)"
+        )
+        block = self.report.split("\nCOST (")[1]
+        self.assertLess(block.index("7 days"), block.index(cost["drift"]))
+        look = self.report.split("NEEDS A LOOK")[1].split("\n\n")[0]
+        self.assertIn("fleet-cost", look)
+        # Its days are the COST block's, never listed under NEEDS A LOOK.
+        self.assertNotIn("10-06: $100.00 billed", look)
+
+    def test_the_drift_line_names_the_newest_day_when_none_is_flagged(self):
+        days = [
+            ("2026-10-06", {"reconcile": {"drift": 0.02}}),
+            ("2026-10-07", {"provisional": True, "reconcile": {"drift": -0.12}}),
+        ]
+        self.assertEqual(
+            upkeep.drift_line({"tolerance": 0.15}, days, []),
+            "drift: no settled day past 15% (10-07 at -12.0%, provisional)",
         )
 
     def test_the_local_view_prints_every_day_past_the_list_cap(self):
@@ -835,10 +1007,21 @@ class PassTests(unittest.TestCase):
         self.assertEqual(verb_rows, ["  by verb: task $80.00 (3) · plan $20.00 (2)"])
         at = local["days"].index(verb_rows[0])
         self.assertTrue(local["days"][at - 1].startswith("2026-10-07 yesterday:"))
-        # Seven days, today and the week: none cut by the cap.
-        self.assertGreater(len(local["days"]), upkeep.LIST_CAP)
-        self.assertIn("  - last 7 days: billed $560.00", self.report)
-        self.assertNotIn("more", self.report.split("local-cost")[1].split("\n- ")[0])
+        # The COST block is an aligned table with no session counts, every day
+        # in it past the list cap, yesterday's by-verb row under its line.
+        block = self.report.split("\nCOST (")[1].split("\n\n")[0].splitlines()
+        self.assertTrue(block[0].endswith("subscription at Bedrock rates, not billed)"))
+        self.assertEqual(block[1].split(), ["day", "billed", "metered", "subscription"])
+        self.assertEqual(
+            block[2].split(), ["Thu", "10-01", "$80.00", "$90.00", "$10.00"]
+        )
+        self.assertEqual(block[8].split()[0], "yesterday")
+        self.assertEqual(block[9], "    by verb: task $80.00 (3) · plan $20.00 (2)")
+        self.assertEqual(
+            block[11].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
+        )
+        self.assertEqual(len({len(row) for row in block[1:9]}), 1)
+        self.assertNotIn("(4)", "\n".join(block[:9]))
 
     def test_hourly_granularity_off_is_a_state_and_a_failed_billed_read_is_not(self):
         off = (0, self.local_out(billed="hourly granularity off"), "")
@@ -972,7 +1155,8 @@ class PassTests(unittest.TestCase):
             1, {"line": line, "missing": ["DS_CARGO_LANES"], "rows": [], "unknown": []}
         )
         self.assertFalse(step["ok"])
-        self.assertEqual(step["line"], line)
+        # The report's name column says `config`; the line does not repeat it.
+        self.assertEqual(step["line"], line.removeprefix("config: "))
 
     def test_a_complete_config_is_a_passing_line_ahead_of_the_cost_table(self):
         line = "config: 30 of 30 rows set or defaulted; 1 pinned"
@@ -1016,10 +1200,31 @@ class PassTests(unittest.TestCase):
         ctx = make_ctx(run)
         run_pass(ctx)
         lines = {s["step"]: s["line"] for s in ctx.steps}
+        kinds = {s["step"]: s["kind"] for s in ctx.steps}
         self.assertEqual(lines["allowlist"], "1 cruft entry(ies) of 376 rule(s)")
         self.assertEqual(
-            lines["memory"], "memory audit ran: 1 finding(s); MEMORY.md unreadable"
+            lines["memory"], "audit ran: 1 finding(s); MEMORY.md unreadable"
         )
+        # A non-zero finding count is a line to look at.
+        self.assertEqual(kinds["allowlist"], upkeep.ATTENTION)
+        self.assertEqual(kinds["memory"], upkeep.ATTENTION)
+
+    def test_an_audit_that_ran_with_zero_findings_is_clean(self):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            tool = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if tool == "memory_scan_gate.py" and "check" in cmd:
+                return 0, json.dumps({"scan": True, "reason": "changed"}), ""
+            if tool == "memory_audit.py":
+                return 0, "memory-audit | 9 memories | 0 finding(s)\n", ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx, ("memory",))
+        # A zero finding count is clean, though the audit did run.
+        self.assertEqual(ctx.steps[0]["line"].split(";")[0], "audit ran: 0 finding(s)")
+        self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
 
     def test_the_memory_line_says_the_index_line_count_due_or_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1030,9 +1235,9 @@ class PassTests(unittest.TestCase):
             ctx.projects = Path(tmp)
             run_pass(ctx, ("memory",))
         self.assertEqual(
-            ctx.steps[0]["line"],
-            "memory audit not due (unchanged); MEMORY.md 2 line(s)",
+            ctx.steps[0]["line"], "audit not due (unchanged); MEMORY.md 2 line(s)"
         )
+        self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
 
     def test_missing_deny_rules_get_their_own_line(self):
         base_run = FakeRun()
@@ -1323,9 +1528,25 @@ class PassTests(unittest.TestCase):
         )
         calls, step = self._deps_step(1, {"line": line, "errors": []})
         self.assertTrue(step["ok"])
-        self.assertEqual(step["line"], f"deps-audit: {line}")
+        self.assertEqual(step["line"], line)
         state = calls[0][calls[0].index("--state") + 1]
         self.assertEqual(state, str(Path(BASE) / ".claude" / upkeep.DEPS_STATE_NAME))
+
+    def test_deps_is_attention_only_on_a_new_or_a_rated_advisory(self):
+        unrated = [
+            {"id": "a", "severity": "unrated"},
+            {"id": "b", "severity": "warning"},
+        ]
+        old = {"new": [], "resolved": []}
+        cases = [
+            ({"findings": unrated, "delta": old}, upkeep.CLEAN),
+            ({"findings": unrated, "delta": {"new": ["a"]}}, upkeep.ATTENTION),
+            ({"findings": [{"id": "c", "severity": "moderate"}]}, upkeep.ATTENTION),
+            ({"findings": [], "delta": None}, upkeep.CLEAN),
+        ]
+        for payload, kind in cases:
+            _calls, step = self._deps_step(1, {"line": "x", "errors": [], **payload})
+            self.assertEqual(step["kind"], kind, payload)
 
     def test_deps_step_marks_a_failed_scanner(self):
         _calls, step = self._deps_step(
@@ -1413,7 +1634,7 @@ class ProgressTests(unittest.TestCase):
         # The crashed step records no duration for the next pass.
         self.assertEqual(result["durations"], {"pull": 2.0})
         self.assertEqual((result["elapsed"], result["last_elapsed"]), (10.0, 230.0))
-        self.assertIn("ran in 10s (last 3m50s).", render(result))
+        self.assertIn(", 10s (last 3m50s)\n", render(result))
 
     def test_the_bar_fills_against_last_time_and_stays_full_past_it(self):
         self.assertEqual(
@@ -1772,7 +1993,9 @@ class CliTests(unittest.TestCase):
             upkeep.write_report = boom
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 upkeep.run(["upkeep.py", "run"])
-            self.assertIn("planning document: not written: Linear down", out.getvalue())
+            # A failed write is a line to look at, not a roll-call name.
+            look = out.getvalue().split("NEEDS A LOOK (1)\n")[1].split("\n")[0]
+            self.assertIn("planning document  not written: Linear down", look)
             self.assertFalse(upkeep.stamp_path(base).exists())
 
     def test_if_stale_skips_a_pass_already_stamped_today(self):

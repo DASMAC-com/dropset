@@ -119,18 +119,17 @@ Otherwise, the full bootstrap:
 1. **Say the upkeep report's highlights, with the parked counts.**
    The pre-launch ran `.claude/tools/upkeep.py` and spliced its
    report under the document's `Upkeep report` heading, so the
-   spill holds it; never re-run the pass. Say its `parked` line —
-   each pool's count and direction (ruling 23), `Curator pending`
-   among them — what was pruned and dismissed (or would have been,
-   unarmed), each refusal (a live session lock, an open PR —
-   reported, never retried) and each pruned name's ahead count, any
-   inert guard, dangling reference or file near its size cap, and
-   the `fleet-cost` day lines, any flagged day first. Say the run
-   line's duration and a failed `auth` line as the one
-   re-authentication it names — the steps it gates were skipped,
-   not broken. A run stamp older than today means
-   the pass did not reach the document — say so. The destructive
-   items are the analyst's one ask, never asked here.
+   spill holds it; never re-run the pass. Read its first two
+   blocks and its `COST` block, never the `CLEAN` roll call. Say
+   every `NEEDS A LOOK` line — a refusal reported, never retried;
+   a failed `auth` line as the one re-authentication it names, the
+   steps it gates skipped, not broken — then the `DONE` lines, the
+   `parked` line always among them with each pool's count and
+   direction (ruling 23), `Curator pending` included, then the
+   cost block's yesterday row and drift line. Say the header's
+   duration. A run stamp older than today means the pass did not
+   reach the document — say so. The destructive items are the
+   analyst's one ask, never asked here.
 
 1. **Read the board**, two calls; `list` defaults to Backlog,
    milestoned issues dropped:

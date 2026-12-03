@@ -3188,24 +3188,32 @@ a terminal closed outright, is covered by the next morning's digest.
   bootstraps the day and writes the state of play while the analyst folds the
   levers. The **scheduler opens last**: on the curator's `state of play written`
   the analyst dispatches the verb `DS_ANALYZE_SCHEDULER` names, which the
-  `analyze` helper reads from the marker. The pre-launch's last line names the
-  tab the morning waits on (`plan: waiting on curate-<day>'s state of play`),
-  and the typed tab's prompt returns with the log in its scrollback. A tab the
-  machine gate **holds** is said out loud and never overridden here. For a tab
-  that neither opened nor was held: an analyst runs in the typed tab instead,
-  and an analyst that finds no `curate-<day>` live dispatches the curator as its
-  first act. A morning that left no curator or analyst session reads as fresh
-  again despite the marker ("The 1Password sign-in gate"), so a retry is a
-  pre-launch. The report lands under the Planning document's upkeep heading,
-  which the curator's bootstrap reads; the analyst prunes finished worktrees
-  unasked, and the other destructive items (allowlist cruft, permission-refresh
-  additions, judged memories, the purge apply) wait for its tab's one
-  `AskUserQuestion`. **Every later `plan` that day is warm** — the one the
-  analyst types into the scheduler's tab first — and runs the scheduler in the
-  tab it was typed in, with no pass and no analyst. The marker is what stops a
-  pass that failed to stamp from re-running the pre-launch on each `plan`.
-  `DS_SKIP_UPKEEP=1` skips the pass and still opens the tabs; a failed pass
-  warns and the pre-launch proceeds.
+  `analyze` helper reads from the marker. The pass's report is **grouped by what
+  the reader does with a line**: each step records `attention`, `changed` or
+  `clean`, and the blocks run NEEDS A LOOK, DONE (the parked counts always),
+  COST (an aligned local-day table and one drift line), then CLEAN, a roll call
+  of names — the cap cuts from the bottom. Lines from other pre-launch checks
+  have one place, `_ds_prelaunch_notes`, and print above the first block. On a
+  clean dispatch the dispatch lines fold into two closing lines (a hold or a
+  driver failure still prints as the tool wrote it): `Opened:` with each tab's
+  tty and the client count, then the wait
+  (`Waiting on curate-<day>'s state of play; …`), and the typed tab's prompt
+  returns with the log in its scrollback. A tab the machine gate **holds** is
+  said out loud and never overridden here. For a tab that neither opened nor was
+  held: an analyst runs in the typed tab instead, and an analyst that finds no
+  `curate-<day>` live dispatches the curator as its first act. A morning that
+  left no curator or analyst session reads as fresh again despite the marker
+  ("The 1Password sign-in gate"), so a retry is a pre-launch. The report lands
+  under the Planning document's upkeep heading with the same grouping, as
+  bullets and one line per cost day, which the curator's bootstrap reads; the
+  analyst prunes finished worktrees unasked, and the other destructive items
+  (allowlist cruft, permission-refresh additions, judged memories, the purge
+  apply) wait for its tab's one `AskUserQuestion`. **Every later `plan` that day
+  is warm** — the one the analyst types into the scheduler's tab first — and
+  runs the scheduler in the tab it was typed in, with no pass and no analyst.
+  The marker is what stops a pass that failed to stamp from re-running the
+  pre-launch on each `plan`. `DS_SKIP_UPKEEP=1` skips the pass and still opens
+  the tabs; a failed pass warns and the pre-launch proceeds.
 
   Four things it makes deterministic, each of which used to be a
   manual step the operator could forget:
