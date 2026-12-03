@@ -1169,10 +1169,6 @@ class GateTests(unittest.TestCase):
         self.assertIn("generated", parsed["exclude_dirs"])
         self.assertIn("--exclude-dir=target", parsed["grep_args"])
 
-    def test_cli_requires_out_otherwise(self):
-        with self.assertRaises(rd.ReviewDiffError):
-            rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
-
     def test_gate_only_keeps_the_verdict_and_drops_the_inventory(self):
         self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
         buf = io.StringIO()
@@ -1272,9 +1268,14 @@ class GateTests(unittest.TestCase):
         # The gating still saw a real diff, not an empty stand-in.
         self.assertFalse(parsed["diff_empty"])
 
-    def test_a_full_run_still_requires_out(self):
-        with self.assertRaisesRegex(rd.ReviewDiffError, "--out is required"):
-            rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
+    def test_a_full_run_without_out_writes_to_the_worktree_scratch(self):
+        # Not /tmp, which a multi-day park can clear before the resume.
+        self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
+        with redirect_stdout(io.StringIO()):
+            code = rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
+        self.assertEqual(code, 0)
+        written = self.repo.resolve() / ".claude" / "scratch" / "review-diff.txt"
+        self.assertIn("tui/src/ui.rs", written.read_text(encoding="utf-8"))
 
     def targets_by_name(self, verdict):
         return {t["target"]: t for t in verdict["targets"]}

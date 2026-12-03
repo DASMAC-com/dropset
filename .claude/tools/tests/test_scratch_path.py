@@ -1,6 +1,7 @@
 """Stdlib ``unittest`` tests for the shared-temp-root guard."""
 
 import io
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import lens_preamble
 import review_diff
-from scratch_path import shared_root_refusal
+from scratch_path import SCRATCH_DIR, default_out, scratch_dir, shared_root_refusal
 
 
 class SharedRootRefusalTests(unittest.TestCase):
@@ -40,6 +41,42 @@ class SharedRootRefusalTests(unittest.TestCase):
 
     def test_a_path_outside_any_temp_root_is_allowed(self):
         self.assertIsNone(shared_root_refusal("/Users/someone/scratch/brief.md"))
+
+
+class ScratchDirTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_it_is_under_the_checkouts_top_level_from_any_subdirectory(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        sub = self.root / "a" / "b"
+        sub.mkdir(parents=True)
+        path = scratch_dir(sub)
+        self.assertEqual(path, self.root / SCRATCH_DIR)
+        self.assertTrue(path.is_dir())
+        # Owner-only: a sibling user must not read a session's review files.
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+
+    def test_outside_a_git_tree_it_is_under_the_given_directory(self):
+        self.assertEqual(
+            default_out("spec.md", self.root), self.root / SCRATCH_DIR / "spec.md"
+        )
+
+    def test_the_default_is_never_refused_as_a_shared_root(self):
+        self.assertIsNone(shared_root_refusal(default_out("brief.md", self.root)))
+
+    def test_the_scratch_directory_is_git_ignored(self):
+        repo = Path(__file__).resolve().parents[3]
+        if not (repo / ".gitignore").is_file():  # pragma: no cover
+            self.skipTest(".gitignore not present")
+        done = subprocess.run(
+            ["git", "check-ignore", "-q", str(SCRATCH_DIR / "review-diff.txt")],
+            cwd=repo,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0)
 
 
 class ToolWiringTests(unittest.TestCase):

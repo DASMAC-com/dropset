@@ -182,7 +182,7 @@ import review_tier
 from review_tier import diff_header_path as _diff_header_path
 from review_tier import matches as matches  # re-exported for callers
 from review_tier import matches_any
-from scratch_path import shared_root_refusal
+from scratch_path import default_out, shared_root_refusal
 
 # Generated families excluded from the review diff: machine-authored, reviewed
 # by their regeneration gate (step 9) rather than by eye, and large enough to
@@ -2226,7 +2226,10 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="review_diff.py")
     parser.add_argument("--base", default="main", help="base branch (default main)")
     parser.add_argument(
-        "--out", default=None, help="where to write the review diff (required)"
+        "--out",
+        default=None,
+        help="where to write the review diff (default: review-diff.txt in this "
+        "worktree's .claude/scratch/)",
     )
     parser.add_argument(
         "--no-fetch",
@@ -2330,11 +2333,10 @@ def run(argv: list[str]) -> int:
         # it gets a private one that dies with the call.
         with tempfile.TemporaryDirectory() as tmp:
             verdict = run_gate(Path(tmp) / "gate-probe.diff")
-    elif args.out is None:
-        raise ReviewDiffError(
-            "--out is required (except with --gate-only or --print-grep-excludes)"
-        )
     else:
+        if args.out is None:
+            # This worktree's scratch directory, which a multi-day park keeps.
+            args.out = str(default_out("review-diff.txt"))
         refusal = shared_root_refusal(args.out)
         if refusal is not None:
             raise ReviewDiffError(refusal)

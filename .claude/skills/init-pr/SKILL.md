@@ -44,9 +44,10 @@ outlives the issue.
 ## Step 0: run the bootstrap
 
 ```sh
-python3 .claude/tools/init_pr_bootstrap.py --tag <n> \
-  --spec-out .claude/scratch/spec.md
+python3 .claude/tools/init_pr_bootstrap.py --tag <n>
 ```
+
+`--spec-out` defaults to `.claude/scratch/spec.md` in the worktree.
 
 In order: the `gh` credential, the merged-PR pre-check, the branch
 helper (`init_pr_branch.py --link-env` — tag, operator-file symlinks,

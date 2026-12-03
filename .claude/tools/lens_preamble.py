@@ -86,7 +86,7 @@ import re
 import sys
 from pathlib import Path
 
-from scratch_path import shared_root_refusal
+from scratch_path import default_out, shared_root_refusal
 
 # The convention doc that owns the canonical wording. Resolved relative to the
 # repo root so the tool works from a worktree or the base checkout alike.
@@ -433,7 +433,12 @@ def compose(
 
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="lens_preamble.py")
-    parser.add_argument("--out", required=True, help="path to write the preamble to")
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="path to write the preamble to (default: brief.md, or "
+        "brief-<lens>.md, in this worktree's .claude/scratch/)",
+    )
     parser.add_argument("--root", default=".", help="repo root (default cwd)")
     parser.add_argument(
         "--append",
@@ -512,6 +517,10 @@ def run(argv: list[str]) -> int:
         no_grep_tool=args.no_grep_tool,
     )
 
+    if args.out is None:
+        # This worktree's scratch directory, which a multi-day park keeps.
+        name = f"brief-{args.lens}.md" if args.lens else "brief.md"
+        args.out = str(default_out(name, root))
     refusal = shared_root_refusal(args.out)
     if refusal is not None:
         raise LensPreambleError(refusal)

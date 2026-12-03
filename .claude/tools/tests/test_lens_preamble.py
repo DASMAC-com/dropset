@@ -256,6 +256,15 @@ class CliTests(unittest.TestCase):
         self.assertIn("read-only", target.read_text(encoding="utf-8"))
         self.assertIn("0 appended section(s)", err)
 
+    def test_without_out_it_writes_to_the_worktree_scratch(self):
+        code, out, _ = self._capture(
+            ["lens_preamble.py", "--root", str(self.root), "--no-facts"]
+        )
+        self.assertEqual(code, 0)
+        target = self.root / ".claude" / "scratch" / "brief.md"
+        self.assertEqual(Path(out.strip()).resolve(), target.resolve())
+        self.assertIn("read-only", target.read_text(encoding="utf-8"))
+
     def test_it_creates_the_output_directory(self):
         target = self.root / "a" / "b" / "c.md"
         code, _, _ = self._capture(

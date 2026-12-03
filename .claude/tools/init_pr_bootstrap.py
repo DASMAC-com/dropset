@@ -93,6 +93,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from commit_message import with_skip_trailer
+from scratch_path import default_out
 from commit_push import (
     PUSH_RETRY_PAUSE_S,
     TRANSIENT_PUSH_ERROR,
@@ -546,7 +547,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--tag", required=True, help="### or eng-###")
     parser.add_argument(
-        "--spec-out", help="write the Linear issue body here (zero-echo read)"
+        "--spec-out",
+        help="write the Linear issue body here (zero-echo read; default: "
+        "spec.md in this worktree's .claude/scratch/)",
     )
     parser.add_argument(
         "--allow-merged",
@@ -555,7 +558,9 @@ def main(argv: list[str] | None = None) -> int:
         "confirmed genuine follow-up scope",
     )
     args = parser.parse_args(argv)
-    result = Bootstrap(args.tag, args.spec_out, args.allow_merged).execute()
+    # The default is this worktree's scratch directory, which a park keeps.
+    spec_out = args.spec_out or str(default_out("spec.md"))
+    result = Bootstrap(args.tag, spec_out, args.allow_merged).execute()
     print(json.dumps(result, indent=2))
     return 0 if result["stopped_at"] is None else 1
 

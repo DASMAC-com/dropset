@@ -428,8 +428,8 @@ migrations or generation inputs, and whether it spans crates.
    overnight resume. Every review artifact (diff, facts, briefs, lens
    material, verdicts) goes in that per-worktree directory, never a
    temp root or the harness scratchpad. `review_diff.py` and
-   `lens_preamble.py` refuse an `--out` directly under a shared root
-   (`scratch_path.py`). One
+   `lens_preamble.py` write there when `--out` is omitted and refuse
+   one directly under a shared root (`scratch_path.py`). One
    `review_diff.py` call does the fetch, range checks and excluded
    diff, and returns one verdict that also **proposes the tier, its
    lenses and the lens gates**:
@@ -487,9 +487,9 @@ migrations or generation inputs, and whether it spans crates.
    The tool **owns** its path lists — the generated-family excludes,
    the mirror of `test.yml`'s `code` filter, the generation inputs, and
    (in `review_tier.py`) the security, freshness, meta and infra
-   surfaces. Change them there, never in prose. `--out` is required
-   (except with `--gate-only`) and refused only when it sits directly
-   in a shared temp root, so substitute the real private path; every
+   surfaces. Change them there, never in prose. `--out` defaults to
+   `review-diff.txt` in the worktree's `.claude/scratch/` and is
+   refused only when it sits directly in a shared temp root; every
    run but `--gate-only` and `--spawn-check` rewrites it, owner-only.
 
    **Echo the tier, or override it with a stated reason.** The tier is
