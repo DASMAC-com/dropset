@@ -483,7 +483,7 @@ ASK_PATTERNS = (
         # push aborts if the remote moved unexpectedly, so it cannot clobber
         # another session's work. It is also the form this repo's flow produces
         # on essentially every branch that outlives one main commit — rebase is
-        # mandatory at `init-pr` step 5, at `review-pr` step 2, and again at the
+        # mandatory at `init-pr`'s bootstrap, at `review-pr` step 2, and again at the
         # handoff whenever main moves mid-run (one session's ask fired after
         # main moved twice during a single lint run). An ask that fires on every
         # push of the normal workflow trains the operator to approve without
