@@ -84,7 +84,9 @@ def pin(manager_module: ModuleType) -> Path:
         missing = ["PROVIDER_SCHEMA_MANAGER"]
     else:
         wanted = (*PINNED_ATTRS, "reset")
-        missing = [f"PROVIDER_SCHEMA_MANAGER.{a}" for a in wanted if not hasattr(singleton, a)]
+        missing = [
+            f"PROVIDER_SCHEMA_MANAGER.{a}" for a in wanted if not hasattr(singleton, a)
+        ]
     if missing:
         names = ", ".join(missing)
         raise PinError(

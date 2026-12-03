@@ -565,12 +565,14 @@ branch protection — the branch-protection REST endpoint returns 404, so
 read them with `gh api repos/{owner}/{repo}/rulesets/{id}`):
 
 `Semantic PR`, `Lint`, `Lint (clippy)`, `Lint (rustdoc)`,
-`Detect changes`, `Tests`, `Tests (no teardown)`, `Tests (asm parity)`,
-`Tests (Postgres)`, `SDK`, `Frontend`.
+`Lint (tools-tests)`, `Detect changes`, `Tests`, `Tests (no teardown)`,
+`Tests (asm parity)`, `Tests (Postgres)`, `SDK`, `Frontend`.
 
 `Lint (clippy)` and `Lint (rustdoc)` are the two legs of `lint.yml`'s
 `lint-rust` matrix job, split out of `Lint` so the cargo-backed hooks
-run beside the rest instead of after them.
+run beside the rest instead of after them. `Lint (tools-tests)` is its
+`lint-tools` job, `make tools-tests` split out of `Lint` for the same
+reason.
 
 Note these are **job** names, not step names. A workflow can therefore
 add or remove a *step* inside a required job with no ruleset change at

@@ -24,8 +24,9 @@ the whole fall-through inside one Bash call::
    ``gh pr checks --json`` read, believed only while the PR's head is this
    SHA. Otherwise the run is local only and the verdict says why.
 3. **Each check settles on whichever side finishes first.** Every ``Lint*``
-   check green (``Lint``, ``Lint (clippy)``, ``Lint (rustdoc)``) kills the
-   local lint; every ``Tests*`` check green — which is how
+   check green (``Lint``, ``Lint (clippy)``, ``Lint (rustdoc)``,
+   ``Lint (tools-tests)``) kills the local lint; every ``Tests*`` check
+   green — which is how
    CI's ``code`` filter reports a PR no test can see — kills or skips the
    local test. A ``skipping`` job verified nothing (its ``Detect changes``
    failed), so it never settles a check. A
@@ -58,8 +59,8 @@ the whole fall-through inside one Bash call::
 
 **``--full`` is the merge gate's run.** The stages become the CI-mirror
 manifest's distinct local targets (``cfg/ci-mirror.json``, read by
-``ci_mirror.py``) in manifest order: ``lint`` first, then ``tools-tests``,
-``decks-build``, ``test`` and the rest, each its own process group as
+``ci_mirror.py``) in manifest order: ``lint`` first, then ``decks-build``,
+``tools-tests``, ``test`` and the rest, each its own process group as
 above, the E0463 recovery kept for the ``test`` stage. A target mirroring
 only ``test.yml`` jobs is skipped when no file in the merge-base diff (plus
 the uncommitted tree) passes that workflow's ``code`` path filter, as CI
@@ -81,7 +82,7 @@ Prints one verdict line, then appends the machine-load probe's ``--sample``
 line to the fleet log (best-effort)::
 
     verify-head: GREEN sha=0123456789ab \
-lint=ci:green[Lint,Lint (clippy),Lint (rustdoc)] \
+lint=ci:green[Lint,Lint (clippy),Lint (rustdoc),Lint (tools-tests)] \
 test=local:green[/…/verify-head-0123456789ab-test.log] wall=212s \
 killed=lint ci=consulted
 
@@ -128,8 +129,9 @@ CI_TEST = re.compile(r"^Tests\b")
 
 #: The jobs that must all have registered before a check reads green, so a
 #: subset that registered (and passed) first cannot settle it early. The
-#: cargo-backed hooks run in their own jobs, so ``Lint`` alone is not lint.
-LINT_JOBS = frozenset({"Lint", "Lint (clippy)", "Lint (rustdoc)"})
+#: cargo-backed hooks and the tools tests run in their own jobs, so ``Lint``
+#: alone is not lint.
+LINT_JOBS = frozenset({"Lint", "Lint (clippy)", "Lint (rustdoc)", "Lint (tools-tests)"})
 TEST_JOBS = frozenset(
     {"Tests", "Tests (no teardown)", "Tests (asm parity)", "Tests (Postgres)"}
 )
