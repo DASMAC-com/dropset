@@ -238,7 +238,7 @@ committed doc.
 
 The morning's one destructive question, asked once, here (ruling
 16). Worktrees and branches are no longer in it: step 1 pruned them.
-Gather, each with one call:
+Gather, each in as few calls as it needs:
 
 - **The transcript purge**, run from these commands, never by
   invoking `purge-conversations`: that skill's ~15k bytes would stay
@@ -252,9 +252,10 @@ Gather, each with one call:
   `prune_conversations.py --dropset-repo <path>`, one
   `--protected-branch` per open-PR branch and one `--completed-slug`
   per worktree step 1 pruned (its worktree gone, its issue Done or
-  Canceled; a live worktree is never one). Read the kept breakout by
-  reason, and check every named `- eng-#### (MB)` tag against the
-  work you know is live: an unfinished one is a no.
+  Canceled; a live worktree is never one), the slug being that
+  worktree's path with every `/` and `.` turned into `-`. Read the
+  kept breakout by reason, and check every named `- eng-#### (MB)`
+  tag against the work you know is live: an unfinished one is a no.
 
 - **The upkeep report's other destructive items**, from the
   section in context: allowlist cruft and permission-refresh
