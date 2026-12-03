@@ -311,6 +311,35 @@ class RerunVerdictTests(unittest.TestCase):
             self._rerun(["README.md"], ci=False)["may_enqueue_unverified"]["run"]
         )
 
+    def test_a_prose_only_overlap_may_enqueue_on_a_complete_audit(self):
+        docs = ["docs/a.md", ".claude/skills/plan/SKILL.md"]
+        ok = self._rerun(docs, overlap=docs, ci=False)["may_enqueue_unverified"]
+        self.assertTrue(ok["run"])
+        # The audit the tool cannot see is named as the condition.
+        self.assertIn("merge_completeness audit is COMPLETE", ok["reason"])
+        self.assertIn("unchanged since its last green", ok["reason"])
+        mixed = ["docs/a.md", "a.rs"]
+        no = self._rerun(mixed, overlap=mixed, ci=True)["may_enqueue_unverified"]
+        self.assertFalse(no["run"])
+
+    def test_a_capped_overlap_names_the_skill_size_hook(self):
+        for path in ("CLAUDE.md", ".claude/skills/plan/SKILL.md"):
+            v = self._rerun([path], overlap=[path])["skill_size"]
+            self.assertTrue(v["run"], path)
+            self.assertIn("-- skill-size", v["reason"])
+            self.assertIn(path, v["reason"])
+
+    def test_an_uncapped_or_base_only_file_skips_the_skill_size_check(self):
+        for path in (
+            ".claude/skills/plan/history.md",
+            "docs/CLAUDE.md",
+            ".claude/skills/plan/sub/SKILL.md",
+        ):
+            self.assertFalse(self._rerun([path], overlap=[path])["skill_size"]["run"])
+        # The base growing a capped file this branch never touched is the base's
+        # own lint result, not a merge this branch can push over the cap.
+        self.assertFalse(self._rerun(["CLAUDE.md"])["skill_size"]["run"])
+
     def test_a_dictionary_change_re_runs_lint(self):
         # A word dropped upstream fails cspell on a file the delta never touched.
         self.assertTrue(self._rerun(["cfg/dictionary.txt"])["lint"]["run"])

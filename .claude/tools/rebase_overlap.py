@@ -32,9 +32,9 @@ Plus the two predicates that say whether a gate can be skipped, delegated to
 
 And a ``rerun`` block that turns those facts into the per-gate verdicts the
 caller used to derive by hand from the file lists — re-lint, rebuild the
-program, reinstall frontend dependencies, re-run the artifact gates, and whether
-a rebase-only re-run may enqueue before re-verifying — each a ``run`` boolean
-with its ``reason``.
+program, reinstall frontend dependencies, re-run the artifact gates, re-check
+a capped skill file's size on the merged tree, and whether a rebase-only re-run
+may enqueue before re-verifying — each a ``run`` boolean with its ``reason``.
 
 Usage::
 
@@ -104,6 +104,7 @@ from review_diff import (
     touches_ci_code,
     touches_generation_input,
 )
+from skill_size import ENTRY_NAME, PROJECT_FILE, SKILLS_DIR
 
 
 # A base change to any of these changes WHICH checks run or what they accept —
@@ -121,6 +122,32 @@ LINT_CONFIG = frozenset(
 # The committed optimized WASM binary: every interface-crate change rebuilds
 # it, so on a hot SDK surface it overlaps on every base move.
 WASM_BINARY = "sdk/ts/src/wasm/dropset_interface_bg.wasm"
+
+
+def is_capped(path: str) -> bool:
+    """A file the ``skill-size`` hook caps: ``CLAUDE.md`` or a skill's entry
+    file, ``.claude/skills/<name>/SKILL.md`` (a sibling is uncapped).
+
+    Two edits that each fit the cap can merge to a result that does not, so an
+    overlap here is checked on the merged tree before the enqueue ("Capped
+    file over the cap after a rebase").
+    """
+    if path == PROJECT_FILE:
+        return True
+    head, _, name = path.rpartition("/")
+    parent, _, _ = head.rpartition("/")
+    return name == ENTRY_NAME and parent == SKILLS_DIR
+
+
+def is_prose(path: str) -> bool:
+    """A markdown file: a merge of one changes no compiled or executed code.
+
+    Markdown is still an input to some checks (the lint hooks, ``make
+    render-check``, a tool that reads a lens file), so a bad merge can still
+    fail the queue's fail-closed run. The worst case is a dequeue, never a bad
+    merge.
+    """
+    return path.endswith(".md")
 
 
 def is_frontend_dep(path: str) -> bool:
@@ -256,12 +283,21 @@ def rerun_verdicts(result: dict) -> dict:
     * ``artifact_gates`` — ``runs_artifact_gates``, restated as a verdict;
       an overlap on the committed WASM binary names the drop → rebase →
       regenerate sequence instead ("WASM binary overlap").
+    * ``skill_size`` — an overlap on a capped file (``is_capped``) runs the
+      ``skill-size`` hook on the merged tree before the enqueue, whatever the
+      enqueue permission says: two edits that each fit can merge over the cap,
+      and the queue's Lint then dequeues ("Capped file over the cap after a
+      rebase").
     * ``may_enqueue_unverified`` — a re-run forced only by a rebase may push and
       enqueue and let the queue verify, when the overlap is empty: the queue
       runs the whole suite against the merged result whatever the paths, so it
-      covers any delta ("Rebase race"). The other condition — the branch's own
-      diff unchanged since its last green local pass — is the caller's to
-      check; the tool cannot see it.
+      covers any delta ("Rebase race"). A **prose-only** overlap (every
+      overlapping file markdown) may too, provided any hand resolution's
+      ``merge_completeness`` audit read ``COMPLETE`` (a clean auto-merge has
+      none to read): a merged paragraph changes no compiled code, and the
+      queue's run, Lint included, still checks it. The other condition — the
+      branch's own diff unchanged since its last green local pass — is the
+      caller's to check; the tool cannot see it.
     """
     base_files = result["base_files"]
     overlap = result["overlap"]
@@ -310,20 +346,39 @@ def rerun_verdicts(result: dict) -> dict:
     else:
         gates = _verdict(False, "base delta touched no generation input")
 
-    if overlap:
-        enqueue = _verdict(False, "overlap non-empty — verify locally")
+    capped = [f for f in overlap if is_capped(f)]
+    if capped:
+        skill_size = _verdict(
+            True,
+            f"capped file(s) overlap: {', '.join(capped)} — run "
+            "`lint_paths.py --changed -- skill-size` on the rebased tree "
+            "before the enqueue",
+        )
     else:
+        skill_size = _verdict(False, "no capped file overlaps")
+
+    unchanged = "the branch's own diff is unchanged since its last green local pass"
+    if not overlap:
         enqueue = _verdict(
             True,
-            "overlap empty and the queue re-runs the whole suite — provided the "
-            "branch's own diff is unchanged since its last green local pass",
+            f"overlap empty and the queue re-runs the whole suite — provided {unchanged}",
         )
+    elif all(is_prose(f) for f in overlap):
+        enqueue = _verdict(
+            True,
+            f"overlap is prose only ({len(overlap)} markdown file(s)) — provided "
+            "any hand resolution's merge_completeness audit is COMPLETE (a clean "
+            f"auto-merge needs none) and {unchanged}",
+        )
+    else:
+        enqueue = _verdict(False, "overlap includes non-prose files — verify locally")
 
     return {
         "lint": lint,
         "program": program,
         "frontend_install": frontend,
         "artifact_gates": gates,
+        "skill_size": skill_size,
         "may_enqueue_unverified": enqueue,
     }
 

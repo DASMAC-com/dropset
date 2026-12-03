@@ -281,7 +281,9 @@ The reminders neither states:
 - **Don't re-derive a diff.** Read a diff `review_diff.py` captured
   from that file; reach for `git diff` only for a change you have not
   read (a rebase, a hook autofix, a sibling session), and take
-  `--stat` first when the question is which files moved. **A
+  `--stat` first when the question is which files moved. A sibling
+  branch's change to one file is read **once**, sliced through
+  `show_at_ref.py` or `review_diff.py --only`. **A
   generated artifact gets `--stat` and nothing more** — the families
   `review_diff.py`'s `DIFF_EXCLUDES` names (lock files,
   `sdk/*/src/generated`, the IDL, `sdk/conformance`, the Grafana SQL
@@ -411,12 +413,13 @@ The reminders neither states:
 
    - **Check the declared parts against the scope band** (4–5 parts,
      300–800 lines, split at 1,000;
-     `docs/conventions/context-economy.md`). Over it, ask via
-     `AskUserQuestion` before implementing: message the live
-     scheduler session the split now, or keep one PR — only for a
-     test-heavy or prose-deletion overage, where a split would ship
-     inert code. **Never a second PR on this
-     issue** later (`docs/conventions/commits-and-prs.md`).
+     `docs/conventions/context-economy.md`). A **test-heavy or
+     prose-deletion** overage settles without asking: keep one PR,
+     since a split would ship inert code, and say so in passing. Any
+     other overage asks via `AskUserQuestion` before implementing:
+     message the live scheduler session the split now, or keep one
+     PR. **Never a second PR on this issue** later
+     (`docs/conventions/commits-and-prs.md`).
 
      **Size honestly, and from the parts.** Estimate new Rust at
      formatted size, about 1.4× a hand count. For an enum-dispatched
@@ -483,8 +486,8 @@ The reminders neither states:
    below and at most 1,000 changed lines, and no design question is
    open. That ratification is the pre-approval, so say one line ("in
    band, entering `/review-pr`") and route straight in — **unless the
-   implement phase has carried the prefix past ~250k**, which asks
-   below with the fresh session first.
+   implement phase ran long** (past ~100 turns or a ~200k prefix),
+   which asks below with the fresh session first.
 
    Otherwise ask via `AskUserQuestion` whether to run `/review-pr`
    now. **This question is `review-pr`'s entry gate** — a yes is the
@@ -492,8 +495,9 @@ The reminders neither states:
    reduced-tier option is its abridged-tier opt-down (see its "The
    entry gate" section):
 
-   - **"Yes — in a fresh session"** — offered only past the ~250k
-     prefix, and then first and recommended. Commit and push
+   - **"Yes — in a fresh session"** — offered only after a long
+     implement phase, and then first and recommended: close here,
+     run `/review-pr` fresh. Commit and push
      everything, run `/session-metrics` (the successor records only
      its own cost), print the worktree path and the `/review-pr` line
      to type there, then stop. The new session's entry gate re-asks
@@ -503,8 +507,8 @@ The reminders neither states:
      implement phase's reads, which every lens hand-off, CI wait and
      rebase turn would otherwise replay ([`history.md`](history.md) →
      "Review on a long prefix").
-   - **"Yes — full adversarial suite"** — first, recommended, below
-     the ~250k prefix.
+   - **"Yes — full adversarial suite"** — first, recommended, after a
+     shorter implement phase.
    - **"Yes — reduced tier"** — *only* under `review-pr`'s small-diff
      threshold (≤ 5 files, ≤ 60 changed lines, no program / SDK /
      migration / generation-input path, single crate), naming the
