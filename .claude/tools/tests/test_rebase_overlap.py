@@ -540,6 +540,65 @@ class FetchModeTests(unittest.TestCase):
         self.assertIn(f"--from {self.fork_point} --to origin/main", printed["warning"])
         self.assertIn("WARNING", err.getvalue())
 
+    def _rebase(self, probe=(1, "signing-probe | LOCKED | unlock")):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(ro, "signing_probe", return_value=probe) as called,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(["rebase_overlap.py", "--base", "main", "--rebase"])
+        return code, json.loads(out.getvalue())["rebase"], err.getvalue(), called
+
+    def test_rebase_replays_a_disjoint_branch_unsigned_on_a_locked_signer(self):
+        code, block, err, _ = self._rebase()
+        self.assertEqual(code, 0)
+        self.assertEqual(block["outcome"], "rebased")
+        self.assertFalse(block["signed"])
+        self.assertIn("UNSIGNED", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertEqual(
+            self._git(self.clone, "merge-base", "HEAD", "origin/main"),
+            self.upstream_tip,
+        )
+
+    def test_a_predicted_conflict_holds_the_rebase_before_the_probe(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("this branch's lock\n")
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        head = self._git(self.clone, "rev-parse", "HEAD")
+        code, block, err, probe = self._rebase()
+        self.assertEqual(code, ro.EXIT_HELD)
+        self.assertEqual(block["conflicts"], ["pnpm-lock.yaml"])
+        self.assertIn("HELD", err)
+        probe.assert_not_called()
+        self.assertEqual(self._git(self.clone, "rev-parse", "HEAD"), head)
+
+    def test_an_overlap_that_merges_cleanly_still_rebases(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("pnpm-lock.yaml\n")  # the same bytes main added
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        code, block, _, _ = self._rebase()
+        self.assertEqual(code, 0)
+        self.assertEqual(block["outcome"], "rebased")
+
+    def test_an_up_to_date_branch_runs_nothing(self):
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        self._git(self.clone, "rebase", "-q", "origin/main")
+        code, block, _, probe = self._rebase()
+        self.assertEqual((code, block["outcome"]), (0, "up-to-date"))
+        probe.assert_not_called()
+
+    def test_a_probe_that_cannot_run_stops_before_the_rebase(self):
+        code, block, _, _ = self._rebase(probe=(2, "signing-probe | cannot run: x"))
+        self.assertEqual((code, block["outcome"]), (1, "probe-failed"))
+
+    def test_rebase_needs_base(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--from", "x", "--rebase"])
+
 
 if __name__ == "__main__":
     unittest.main()

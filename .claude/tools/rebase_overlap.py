@@ -43,6 +43,11 @@ Usage::
     python3 .claude/tools/rebase_overlap.py --base main
     git rebase origin/main
 
+    # Or one call that also rebases: triage, predict conflicts, probe the
+    # signer, then `git rebase [--no-gpg-sign] origin/<base>` on a clean
+    # prediction (`rebase_onto` names the held and stopped shapes).
+    python3 .claude/tools/rebase_overlap.py --base main --rebase
+
     # Explicit range, when the merge-base was captured by hand:
     python3 .claude/tools/rebase_overlap.py --from <prev> --to origin/main
 
@@ -82,8 +87,9 @@ why neither can be left to the reader to notice: this one is refused outright,
 with the correct merge-base named in the error.
 
 Prints JSON on stdout and a one-line human summary on stderr. Read-only apart
-from ``--base``'s ``git fetch``: otherwise it runs only ``git merge-base``,
-``git log`` and ``git diff --name-only``, and writes nothing.
+from ``--base``'s ``git fetch`` and ``--rebase``'s rebase: otherwise it runs
+only ``git merge-base``, ``git log``, ``git diff --name-only`` and (under
+``--rebase``) ``git merge-tree``, and writes nothing.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -95,6 +101,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 
 from review_diff import (
@@ -104,7 +111,14 @@ from review_diff import (
     touches_ci_code,
     touches_generation_input,
 )
+from signing_probe import probe as signing_probe
 from skill_size import ENTRY_NAME, PROJECT_FILE, SKILLS_DIR
+
+# `--rebase`'s exit codes beside 0 (rebased, or already up to date) and 1 (a
+# git or probe failure): the rebase was withheld on a predicted conflict, or it
+# ran and stopped on one the prediction missed — the worktree is mid-rebase.
+EXIT_HELD = 3
+EXIT_STOPPED = 4
 
 
 # A base change to any of these changes WHICH checks run or what they accept —
@@ -452,6 +466,96 @@ def just_rebased_warning(result: dict, base: str, branch: str = "HEAD") -> str |
     )
 
 
+def predicted_conflicts(new_base: str, branch: str = "HEAD") -> list[str]:
+    """The files a merge of ``branch`` and ``new_base`` would conflict on.
+
+    ``git merge-tree --write-tree`` merges in the object store only — no
+    worktree, index or ref moves — and exits 1 on a conflict, listing the
+    conflicted paths after the tree id. A merge is a proxy for the rebase,
+    which replays commit by commit and can stop on an intermediate conflict a
+    merge never sees, so ``rebase_onto`` still reports a rebase that stops.
+    """
+    proc = subprocess.run(
+        [
+            "git",
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            "--no-messages",
+            branch,
+            new_base,
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode == 0:
+        return []
+    if proc.returncode != 1:
+        detail = (proc.stderr or "").strip() or f"exit {proc.returncode}"
+        raise ReviewDiffError(f"git merge-tree failed: {detail}")
+    # Line 1 is the (partial) tree id; the conflicted paths follow.
+    return sorted({p for p in proc.stdout.splitlines()[1:] if p.strip()})
+
+
+def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dict]:
+    """Perform the rebase the triage cleared. Returns ``(exit code, block)``.
+
+    Up to date (0 base commits): nothing runs. A non-empty overlap is checked
+    with ``predicted_conflicts``, and a predicted conflict **holds** the rebase
+    (``EXIT_HELD``) so the caller runs it by hand into the conflict-resolution
+    flow. Otherwise the signing probe picks the form — signed, or
+    ``--no-gpg-sign`` on a locked signer, which never stops the run (signing
+    defers to the merge gate); a probe that cannot run at all is git failing,
+    exit 1. A rebase that stops anyway is left in progress for the caller to
+    resolve (``EXIT_STOPPED``), never aborted here.
+    """
+    target = f"origin/{base}"
+    if not result["base_commits"]:
+        return 0, {"ran": False, "outcome": "up-to-date"}
+    if result["overlap"]:
+        conflicts = predicted_conflicts(target, branch)
+        if conflicts:
+            return EXIT_HELD, {
+                "ran": False,
+                "outcome": "held",
+                "conflicts": conflicts,
+                "next": f"git rebase [--no-gpg-sign] {target}, then resolve",
+            }
+    code, line = signing_probe()
+    if code == 2:
+        return 1, {"ran": False, "outcome": "probe-failed", "probe": line}
+    signed = code == 0
+    cmd = ["git", "rebase", "-q", *([] if signed else ["--no-gpg-sign"]), target]
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, errors="replace", check=False
+    )
+    block = {"ran": True, "signed": signed, "probe": line}
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        block.update(outcome="stopped", detail=detail[0] if detail else "")
+        return EXIT_STOPPED, block
+    block["outcome"] = "rebased"
+    return 0, block
+
+
+def rebase_summary(block: dict, base: str) -> str:
+    """The ``rebase:`` segment of the one summary line."""
+    outcome = block["outcome"]
+    if outcome == "up-to-date":
+        return f"rebase: already on origin/{base}"
+    if outcome == "held":
+        files = ", ".join(block["conflicts"])
+        return f"rebase: HELD, predicted conflict in {files}; run {block['next']}"
+    if outcome == "probe-failed":
+        return "rebase: not run, " + block["probe"]
+    form = "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"
+    if outcome == "stopped":
+        return f"rebase: STOPPED mid-rebase ({form}), resolve: {block['detail']}"
+    return f"rebase: onto origin/{base} ({form})"
+
+
 def summarize(result: dict) -> str:
     """One human line: what moved, what it can stale, and where it collides."""
     parts = [
@@ -514,7 +618,15 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="include the full base_files / branch_files / commit lists",
     )
+    parser.add_argument(
+        "--rebase",
+        action="store_true",
+        help="with --base: also probe the signer and rebase onto origin/<base> "
+        "unless a conflict is predicted",
+    )
     args = parser.parse_args(argv[1:])
+    if args.rebase and not args.base:
+        parser.error("--rebase needs --base: it rebases onto origin/<base>")
 
     if args.base:
         if args.new_base is not None:
@@ -529,10 +641,14 @@ def run(argv: list[str]) -> int:
         if warning:
             result["warning"] = warning
             print(f"rebase-overlap: WARNING: {warning}", file=sys.stderr)
+    code, line = 0, summarize(result)
+    if args.rebase:
+        code, result["rebase"] = rebase_onto(result, args.base, args.branch)
+        line += " | " + rebase_summary(result["rebase"], args.base)
     json.dump(result if args.full else compact(result), sys.stdout, indent=2)
     print()
-    print(summarize(result), file=sys.stderr)
-    return 0
+    print(line, file=sys.stderr)
+    return code
 
 
 def main() -> int:
