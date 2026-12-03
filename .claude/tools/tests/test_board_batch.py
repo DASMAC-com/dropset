@@ -567,7 +567,9 @@ class EdgesTests(unittest.TestCase):
             lines = place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
         # The first call reads the blocker's relations (none here); the second
         # is the create.
-        self.assertEqual(calls[0], {"id": "uuid-10"})
+        self.assertEqual(
+            calls[0], {"id": "uuid-10", "first": bb.INHERIT_FIRST, "after": None}
+        )
         self.assertEqual(
             calls[1]["input"],
             {"issueId": "uuid-10", "relatedIssueId": "uuid-11", "type": "blocks"},
@@ -746,6 +748,78 @@ class EdgesTests(unittest.TestCase):
                 "k", [{"blocker": 10, "blocked": 11}], self.by_number, remove=True
             )
         self.assertTrue(lines[0].startswith("ABSENT"))
+
+    @staticmethod
+    def _paged_relations(edge_ids: tuple[str, ...]):
+        """A fake ``_post`` whose blocker holds a full first page of unrelated
+        ``blocks`` edges and ``ENG-10 blocks ENG-11`` (once per id) only on the
+        second page, past where an unpaged read stopped."""
+        first = {
+            "pageInfo": {"hasNextPage": True, "endCursor": "cursor-1"},
+            "nodes": [
+                {
+                    "id": f"rel-other-{n}",
+                    "type": "blocks",
+                    "relatedIssue": {"id": f"uuid-{1000 + n}"},
+                }
+                for n in range(bb.INHERIT_FIRST)
+            ],
+        }
+        second = {
+            "pageInfo": {"hasNextPage": False, "endCursor": "cursor-2"},
+            "nodes": [
+                {"id": rel, "type": "blocks", "relatedIssue": {"id": "uuid-11"}}
+                for rel in edge_ids
+            ],
+        }
+        calls = []
+
+        def fake_post(api_key, query, variables):
+            calls.append((query, variables))
+            if "relations" in query:
+                page = second if variables.get("after") == "cursor-1" else first
+                return {"issue": {"relations": page}}
+            if "issueRelationDelete" in query:
+                return {"issueRelationDelete": {"success": True}}
+            return {"issueRelationCreate": {"success": True}}
+
+        return fake_post, calls
+
+    def test_place_finds_an_edge_on_a_later_relations_page(self):
+        fake_post, calls = self._paged_relations(("rel-late",))
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
+        self.assertEqual(lines[0].split(" (")[0], "PRESENT ENG-10 blocks ENG-11")
+        self.assertFalse(any("issueRelationCreate" in q for q, _ in calls))
+        self.assertEqual([v.get("after") for _, v in calls], [None, "cursor-1"])
+
+    def test_remove_finds_every_copy_on_a_later_relations_page(self):
+        fake_post, calls = self._paged_relations(("rel-late-1", "rel-late-2"))
+        with mock.patch.object(bb, "_post", side_effect=fake_post):
+            lines = place_edges(
+                "k", [{"blocker": 10, "blocked": 11}], self.by_number, remove=True
+            )
+        deleted = [v["id"] for q, v in calls if "issueRelationDelete" in q]
+        self.assertEqual(deleted, ["rel-late-1", "rel-late-2"])
+        self.assertEqual(lines, ["UNLINKED ENG-10 blocks ENG-11 (2 copies)"])
+
+    def test_a_full_relations_page_without_page_info_is_refused(self):
+        """No ``pageInfo`` on a full page cannot be told from a truncated read,
+        so the one-pair path refuses it rather than create a duplicate."""
+        full = {
+            "issue": {
+                "relations": {
+                    "nodes": [
+                        {"id": f"r{n}", "type": "blocks", "relatedIssue": {"id": "x"}}
+                        for n in range(bb.INHERIT_FIRST)
+                    ]
+                }
+            }
+        }
+        with mock.patch.object(bb, "_post", return_value=full) as posted:
+            with self.assertRaises(BoardBatchError):
+                place_edges("k", [{"blocker": 10, "blocked": 11}], self.by_number)
+        self.assertEqual(posted.call_count, 1)
 
 
 class PaginationTests(unittest.TestCase):

@@ -418,8 +418,9 @@ def _page_through(
     api_key: str, query: str, variables: dict, connection, page_size: int = PAGE_SIZE
 ) -> list[dict]:
     """Every node of the connection ``connection(data)`` selects, following the
-    cursor to the end. Shared by the project listing and the custom-view read so
-    both keep the same truncation refusals."""
+    cursor to the end. Shared by the project listing, the custom-view read, the
+    ``aged`` read and the one-pair relations read so all keep the same
+    truncation refusals."""
     nodes: list[dict] = []
     after: str | None = None
     for _ in range(MAX_PAGES):
@@ -1221,11 +1222,15 @@ mutation($input: IssueRelationCreateInput!) {
 
 # Removal needs the relation's own id, which the pair does not carry — so the
 # edge is looked up on the blocker first. Selecting only what identifies the
-# relation keeps this as cheap as the rest of the tool.
+# relation keeps this as cheap as the rest of the tool. The read pages: an
+# unbounded `relations` took Linear's default page, so on a blocker with more
+# edges than that an existing edge could be missed — a duplicate create on a
+# place, a copy left standing on a removal.
 _RELATIONS_QUERY = """
-query($id: String!) {
+query($id: String!, $first: Int!, $after: String) {
   issue(id: $id) {
-    relations {
+    relations(first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
       nodes { id type relatedIssue { id identifier } }
     }
   }
@@ -1249,8 +1254,13 @@ def find_relation_ids(
     the first match would leave the edge standing while printing that it
     unlinked.
     """
-    data = _post(api_key, _RELATIONS_QUERY, {"id": blocker["id"]})
-    nodes = ((data.get("issue") or {}).get("relations") or {}).get("nodes") or []
+    nodes = _page_through(
+        api_key,
+        _RELATIONS_QUERY,
+        {"id": blocker["id"]},
+        lambda data: (data.get("issue") or {}).get("relations") or {},
+        page_size=INHERIT_FIRST,
+    )
     return [
         node["id"]
         for node in nodes
@@ -1363,7 +1373,9 @@ def place_edges(
 
 #: Connection page for an issue's relations (and the governing issue's
 #: children). An issue past it is refused rather than half-read: a truncated
-#: read would place a partial set and report it complete.
+#: read would place a partial set and report it complete. The one-pair
+#: `edges` read (`find_relation_ids`) pages at this size instead, since it
+#: reads one blocker and nests nothing.
 INHERIT_FIRST = 100
 
 #: Issues per relations read (inherit's children, the set form's blockers),
