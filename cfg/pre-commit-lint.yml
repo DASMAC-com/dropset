@@ -275,6 +275,7 @@ repos:
     language: 'system'
     name: 'Closed files being emptied never grow past their ceiling'
     pass_filenames: false
+    verbose: true
   repo: 'local'
 # Runtime-config drift: every DS_* / LINEAR_* / CARGO_* variable the shell init
 # or a tool reads is a row of .claude/shell/runtime-config.manifest.json, every
