@@ -15,10 +15,13 @@ This doc covers the **user-local Claude Code configuration** the repo
 git-grep guard hook, the worktree edit-path guard hook, the
 destructive-command guard hook, the AI-attribution guard hook, the
 private-key guard hook and its permission deny rules, the iTerm2
-tab-color integration, and the shell setup they lean on. None of it is
-enforced on a checkout.
+tab-color integration, the shell setup they lean on, the session
+secrets, the cargo pool, and driving a headless browser — each its own
+`##` section below. None of it is enforced on a checkout.
 
-**One exception, and it is new:** the **session helpers** are
+**One exception, and it is new:** the **session helpers** (their own
+`##` section: the verb table, architect sessions, the login gates,
+substrate, the model tiers and the rest of the verb family) are
 *committed*, at `.claude/shell/init.zsh` — the shell profile keeps only
 a one-line `source` of them, and only their 1Password coordinates stay
 untracked. See "Session helpers" below for why that half moved into the
@@ -1307,7 +1310,127 @@ takes `$CLAUDE_PROJECT_DIR` (above), and the user file takes absolute
 Hook changes only take effect in a **new session** — edit the file, then
 start a fresh Claude Code session to pick them up.
 
-### Shell setup (`~/.zshrc`)
+### iTerm2 manual setup (can't be committed)
+
+Some of this lives only in iTerm2's own preferences:
+
+- **The attend shortcut.** Prefs → Keys → Key Bindings → add a binding whose
+  action is **Run Coprocess…**, pointing at the **absolute path** of
+  `iterm-attend.sh` in your deployed scripts dir (e.g.
+  `~/.claude/scripts/iterm-attend.sh`). (A coprocess inherits
+  `$ITERM_SESSION_ID`, which is why the attend script can resolve its tty from
+  the registration in "Shell setup" below.) **This binding is a stored absolute
+  path, so renaming or moving the script silently breaks it** — a coprocess
+  aimed at a missing file throws an error on the keypress. If you migrated from
+  an earlier script family (see "Deploying to `~/.claude`" below), **repoint
+  this binding** to the new `iterm-attend.sh`; it is not updated by copying the
+  new scripts in.
+- **Drop the job-name title suffix.** Profiles → General → Title →
+  uncheck **Job Name**, so the tab title stops showing the `(python)`
+  suffix of the running process.
+- **iTerm2 only.** The integration uses iTerm2's proprietary `SetColors`
+  and `RequestAttention` escape sequences; they silently no-op in other
+  terminals, so the coloring simply does nothing elsewhere (it doesn't
+  break anything).
+- **Bright tints are intentional.** iTerm mutes the color of an inactive
+  tab and offers no setting to disable that, so the palette is picked
+  bright enough to read while muted.
+
+### Deploying to `~/.claude` (and migrating the script family)
+
+The wiring above uses `$CLAUDE_PROJECT_DIR`, which resolves to the active
+checkout — convenient, but it only colors sessions *inside a checkout
+that has these scripts*. To get the coloring in **every** Claude Code
+session regardless of directory, deploy the integration **globally**:
+wire the hooks in `~/.claude/settings.json` using **absolute**
+`~/.claude/scripts/…` paths instead of `$CLAUDE_PROJECT_DIR`, and make
+those paths **symlinks into the base checkout**, never copies:
+
+```sh
+python3 .claude/tools/iterm_deploy.py          # report; exit 1 if not linked
+python3 .claude/tools/iterm_deploy.py --apply  # link, then restart monitors
+```
+
+**The deploy is a pointer, the same shape as `init.zsh`.** The local
+config holds only a link and the code is whatever the base checkout's
+`main` has, so a fast-forward (which the upkeep pass does) *is* the deploy.
+This used to say "copy", and a copy is the measured failure: a deploy
+made once by hand ran three months and several merged fixes behind
+`main`, so the operator kept seeing flicker a merged fix had already
+removed. `--apply` moves each copy into a timestamped
+`.pre-symlink-<stamp>/` backup beside it rather than deleting it. It
+links `iterm-reorder.py` into iTerm2's `AutoLaunch/` folder too, where
+that folder exists (the reorderer needs iTerm2's **Python Runtime** —
+Scripts → Manage → Install Python Runtime — and the API enabled; it
+finds the palette through the link, since it resolves its own path).
+The reorderer runs **through the link** whether started from Scripts →
+AutoLaunch (verified 2026-10-14) or auto-launched by iTerm2 at startup
+(verified 2026-11-24: after an iTerm restart the reorderer started one
+second after iTerm2 itself, from the AutoLaunch path, which resolves into
+the checkout). So no launcher stub is needed, and a restart brings it
+back unattended. Never fall back to a copy — that is the drift
+`make hook-wiring` reports.
+Where the deploy directory is itself a link into the checkout, every
+target reads `is-source` and is left untouched, since it already runs the
+committed code.
+
+Two long-lived processes keep running the code they started with, which
+is why a link alone is not the whole deploy. `--apply` stops the per-tty
+**monitors**. That is safe because the painter restarts a missing monitor on
+its session's next hook (`ensure_monitor`), and it has to, since only a
+monitor promotes a debounced yellow. It also stops the **reorderer**, which
+iTerm does not relaunch, so start it again from Scripts → AutoLaunch. A
+later fast-forward that changes either one needs the same restart, which
+`iterm_deploy.py --restart` does without relinking anything; the hooks
+themselves re-read the scripts on every event. `iterm-start.sh` skips its
+reseed on a `compact` SessionStart, which is the same session carrying on.
+
+Migrating from an **older, differently-named** script family (a rename,
+e.g. an `iterm-bg-*` set) has four gotchas, none of which a plain
+file-copy handles:
+
+1. **Remove the old scripts** — a leftover family just confuses.
+1. **Rewire `settings.json`** to the current single-painter shape (one
+   `PreToolUse` `matcher: "*"` → `iterm-paint.sh`), not the old
+   multi-matcher wiring — the painter derives the color from the event,
+   so parallel matchers are a race (see "How the color is chosen").
+1. **Hook changes load only in a new session** — the running session
+   keeps the old wiring until you start a fresh one.
+1. **Repoint the attend key binding.** The Cmd-Shift-A "Run Coprocess"
+   binding stores an **absolute script path** in iTerm2's prefs; a
+   rename leaves it aimed at the deleted script, so the keypress throws
+   a coprocess error until you repoint it (see "The attend shortcut"
+   above). Copying the new scripts does **not** fix it.
+
+### Recovery
+
+The monitor is long-lived and used to cache the palette; it now re-reads
+`iterm-colors.sh` on each state change, so drift is rare. When it still
+happens:
+
+- `iterm-restart-monitors.sh` — stop every running monitor and drop its
+  pid file. Each session's next hook starts a fresh one and repaints.
+- `iterm-reset-windows.sh` — clear our coloring back to the profile
+  default on every TTY with a leftover state file (e.g. a session that
+  exited without its SessionEnd hook firing).
+
+### Why bash, not Python
+
+Skill *helpers* are Python under `.claude/tools/` (see
+[skill-tooling](skill-tooling.md)). These scripts are **not** skill
+helpers — they are user shell-integration glue that runs from shell
+hooks and an iTerm coprocess, where bash is the natural fit. So bash is
+the deliberate call here, kept consistent by `shfmt` (format) and
+`shellcheck` (lint), both wired into `cfg/pre-commit-lint.yml` scoped to
+`.claude/scripts/`.
+
+The one exception is `iterm-reorder.py`: tab reordering is only exposed
+through iTerm2's **Python** API, so that file has to be Python. It is
+linted by `ruff` like the rest of the repo's Python, and its ordering
+logic is unit-tested under `make tools-tests` (the `.claude/scripts/`
+discovery root).
+
+## Shell setup (`~/.zshrc`)
 
 The attend toggle needs a stable session→tty map, and the Linear
 automation needs its ids in the environment. Put all of it in one place:
@@ -1336,7 +1459,7 @@ automation needs its ids in the environment. Put all of it in one place:
 - **`DISABLE_AUTO_TITLE=true`** — stops the shell from re-titling the
   tab out from under the integration.
 
-### Session secrets
+## Session secrets
 
 **Prerequisite: the 1Password CLI.** This whole mechanism is `op read`
 under the hood, so on a new machine it needs, in order:
@@ -1741,7 +1864,7 @@ here because this section is exactly where someone looks when a
 variable fails to appear, and it once cost a wrong instruction to the
 operator ("re-source your profile and retry", which cannot work).
 
-#### The frontend's server-side API keys
+### The frontend's server-side API keys
 
 The frontend's route handlers read two server-only keys,
 `DFLOW_API_KEY` and `JUPITER_API_KEY`, which lift the per-IP limits a
@@ -1769,7 +1892,7 @@ developer endpoint. The
 placeholders, the selector's rules and the Vercel variables live in
 `frontend/.env.example`.
 
-#### The cockpit's mainnet RPC URL
+### The cockpit's mainnet RPC URL
 
 A paid provider's mainnet endpoint carries its API key in the URL, so
 it is never typed: a typed export puts the key in shell history,
@@ -1829,7 +1952,7 @@ anything but the cockpit does not apply to it. An `op` planted earlier
 on `PATH` is **not** defended against: a process that can plant one
 already runs as the operator.
 
-### The cargo pool
+## The cargo pool
 
 `.claude/shell/init.zsh` exports four variables (`_ds_cargo_pool`) whenever
 the shell is inside a dropset checkout, so every cargo there pools its
@@ -1923,7 +2046,7 @@ point, and its session would keep the base keys — one reason `issue` and
 every role's start refuse a word at launch (see "Architect sessions:
 temporary worktree, no PR").
 
-#### Lanes
+### Lanes
 
 One pool serializes every build through cargo's lock, and one build
 cannot fill the machine: its tail is serial (the last large crate, the
@@ -2028,7 +2151,7 @@ vanished" failure). The worktree pruner frees no build artifacts, so the
 lanes are where disk accumulates, and the daily wipe below is what bounds
 them.
 
-#### Where a lane lives, why it grows, and the daily wipe
+### Where a lane lives, why it grows, and the daily wipe
 
 A lane is a plain directory under the cargo home's `target/`:
 `$CARGO_HOME/target/dropset` for lane 0, `…/dropset-<i>` for lane `i`.
@@ -2133,7 +2256,7 @@ worktree's `target/` with an unbounded job count. A follow-up task hands it
 the same values and bounds its checks. Until that lands, the pool is not
 complete.
 
-### Session helpers (`.claude/shell/init.zsh`)
+## Session helpers (`.claude/shell/init.zsh`)
 
 The function family that starts and resumes Claude Code sessions is
 **committed**, at `.claude/shell/init.zsh`. The shell profile's whole
@@ -2199,7 +2322,7 @@ That is JSON read by the harness, not shell read by zsh, so sourcing
 this changes nothing about it — `make hook-wiring` remains the answer
 there.
 
-#### The verb table
+### The verb table
 
 Every verb says the job. This replaced an
 `aps`/`raps`/`naps`/`rnaps`/`paps`/`haps`/`caps`/`faps` family in a
@@ -2279,7 +2402,7 @@ script. The 30-minute `/loop` cadence went with it and has no
 replacement; the daily pass and `upkeep.py prune --apply` by hand
 cover upkeep, and audits are curator-filed board work.
 
-#### Architect sessions: temporary worktree, no PR
+### Architect sessions: temporary worktree, no PR
 
 **Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
 and audits included — runs in its own worktree, but that worktree is TEMPORARY
@@ -2507,10 +2630,10 @@ actually carries it:**
 1. **The state machine keeps the board honest.** **In Progress**
    while the session runs, **In Review** when the deliverable is
    handed off, **Done only on the operator's ratification** —
-   never self-marked. (For an *implementation* worktree this also
-   gates pruning; for these sessions it does not, per the note
-   above — they have no PR, so they are never prune candidates in
-   the first place.)
+   never self-marked. (This also gates pruning, as it does for an
+   *implementation* worktree: per the table above, the worktree is
+   protected while the issue is In Progress or In Review and
+   eligible once it is Done or canceled.)
 1. **Durable state reaches Linear BEFORE the handoff**, so the
    worktree's contents are expendable *by construction* at any
    moment the state could lie. This is the half that actually
@@ -2581,7 +2704,7 @@ section's, below).
 `schedule` additionally **gates its launch on a usable
 AWS session** — see "The AWS login gate" below. No other verb does.
 
-#### The AWS login gate
+### The AWS login gate
 
 **`schedule` refuses to launch without a usable AWS session** — the only
 AWS-gated verb, since the retired `housekeeping` verb took its gate with it.
@@ -2703,7 +2826,7 @@ It runs **after** `_ds_subscription_guard`, which matters: the guard clears an
 AWS CLI reads that variable, so probing first would probe under the
 Bedrock launcher's environment rather than the operator's own.
 
-#### The 1Password sign-in gate
+### The 1Password sign-in gate
 
 **`schedule`, `curate` and `analyze` refuse to launch when the 1Password
 CLI cannot read**, before any marker, session id or transcript of the
@@ -2761,7 +2884,7 @@ with the timed-out wording.
   nothing read is written to a file or exported beyond what the launch
   already resolves.
 
-##### "AWS changes take a while to get picked up" — the two mechanisms
+#### "AWS changes take a while to get picked up" — the two mechanisms
 
 The observation is real, but it names **two** different things. It is
 worth asking which of the two has a number worth designing around;
@@ -2791,7 +2914,7 @@ data point, and an unbounded mechanism does not become bounded by
 sampling it once, which is precisely why this stayed unmeasured rather
 than being turned into a constant.
 
-#### Substrate: which provider a session runs against
+### Substrate: which provider a session runs against
 
 **The rule is capability, not attendance.** A session runs on Bedrock
 unless it needs something Bedrock lacks — web search or deep research
@@ -2856,7 +2979,7 @@ a subscription verb in a tab that never launched (leave them alone), a second
 `task` in one tab (the first launch's record wins), and a value the
 operator swapped by hand afterwards (recognized as theirs, kept).
 
-#### Model tiers: the role → model table
+### Model tiers: the role → model table
 
 **Models are named by the capability a role needs, never by model
 family and never by substrate**, because the models get renamed out
@@ -2870,12 +2993,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                | Default substrate                       | Unset                |
-| ------------ | ---------------------------------------------------- | --------------------------------------- | -------------------- |
-| `ADVISOR`    | `schedule` `architect`                               | `schedule` bedrock; `architect` token's | refuses to launch    |
-| `EXECUTOR`   | `task`, Bedrock sub-agents, the Bedrock `opus` alias | bedrock                                 | refuses to launch    |
-| `HELPER`     | `chore`, the Bedrock `sonnet` alias                  | bedrock                                 | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                             | follows the session                     | warns (Bedrock only) |
+| Tier         | Verbs                                                                     | Default substrate                                  | Unset                |
+| ------------ | ------------------------------------------------------------------------- | -------------------------------------------------- | -------------------- |
+| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                                | `schedule` `curate` bedrock; architect token's     | refuses to launch    |
+| `EXECUTOR`   | `issue <n>` task, `analyze`, Bedrock sub-agents, the Bedrock `opus` alias | task token's; `analyze`, sub-agents, alias bedrock | refuses to launch    |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                             | chore token's; the alias bedrock                   | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                                  | follows the session                                | warns (Bedrock only) |
 
 **The model id lives ONLY in the runtime config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap
@@ -3062,7 +3185,7 @@ needs the new export or pin too. Search for the verb's tests in
 review fix cycles, all four lenses finding the same two gaps: the
 marker sharers and the re-entry paths.
 
-#### The exit estimate
+### The exit estimate
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
@@ -3100,10 +3223,12 @@ is never shown, its default budget is 1.5 seconds, and whether it fires
 on a killed process is undocumented. The one case the epilogue misses,
 a terminal closed outright, is covered by the next morning's digest.
 
-#### The family, one line each
+### The family, one line each
 
-(`init-pr` names `task` when it explains why a branch arrives as
-`worktree-eng-###`.)
+(A task worktree arrives on its `eng-<n>` branch, which
+`_ds_worktree_ensure` pre-creates before `claude -w` reuses it; only a
+failed pre-create leaves the CLI's `worktree-<n>`, which `init-pr`
+renames — see "Architect sessions" for the naming table.)
 
 - **`_ds_pull`** (internal) — fast-forward the **base** checkout's
   `main`. Everything below inherits it, via `cdds` or via the internal
@@ -3730,7 +3855,7 @@ a terminal closed outright, is covered by the next morning's digest.
   per command, in order, gaps preserved — since a short response would
   otherwise shift every tag/tty pairing by one.
 
-#### Why `schedule` computes a session id
+### Why `schedule` computes a session id
 
 The idempotency is **forced, not over-engineered**, and the reasoning is
 worth recording because the obvious implementation is the one that was
@@ -3769,7 +3894,7 @@ they started. `architect` is a third kind and fits neither row — it takes a
 worktree and is addressed by its Linear number like the first, and is idempotent
 like the second.
 
-### Driving a headless browser — the two paths that are not guessable
+## Driving a headless browser — the two paths that are not guessable
 
 Browser verification is a standing need rather than an accident of one PR,
 and reaching a browser here costs three failed module resolutions before
@@ -3810,125 +3935,5 @@ human's call, so it is recorded here rather than decided.
 
 Note the honest cost label: the dominant cost is **failed round trips and
 wall-clock**, not payload. A fold should not score this as a token saving.
-
-### iTerm2 manual setup (can't be committed)
-
-Some of this lives only in iTerm2's own preferences:
-
-- **The attend shortcut.** Prefs → Keys → Key Bindings → add a binding
-  whose action is **Run Coprocess…**, pointing at the **absolute path**
-  of `iterm-attend.sh` in your deployed scripts dir (e.g.
-  `~/.claude/scripts/iterm-attend.sh`). (A coprocess inherits
-  `$ITERM_SESSION_ID`, which is why the attend script can resolve its tty
-  from the registration above.) **This binding is a stored absolute path,
-  so renaming or moving the script silently breaks it** — a coprocess
-  aimed at a missing file throws an error on the keypress. If you
-  migrated from an earlier script family (see "Deploying to `~/.claude`"
-  below), **repoint this binding** to the new `iterm-attend.sh`; it is
-  not updated by copying the new scripts in.
-- **Drop the job-name title suffix.** Profiles → General → Title →
-  uncheck **Job Name**, so the tab title stops showing the `(python)`
-  suffix of the running process.
-- **iTerm2 only.** The integration uses iTerm2's proprietary `SetColors`
-  and `RequestAttention` escape sequences; they silently no-op in other
-  terminals, so the coloring simply does nothing elsewhere (it doesn't
-  break anything).
-- **Bright tints are intentional.** iTerm mutes the color of an inactive
-  tab and offers no setting to disable that, so the palette is picked
-  bright enough to read while muted.
-
-### Deploying to `~/.claude` (and migrating the script family)
-
-The wiring above uses `$CLAUDE_PROJECT_DIR`, which resolves to the active
-checkout — convenient, but it only colors sessions *inside a checkout
-that has these scripts*. To get the coloring in **every** Claude Code
-session regardless of directory, deploy the integration **globally**:
-wire the hooks in `~/.claude/settings.json` using **absolute**
-`~/.claude/scripts/…` paths instead of `$CLAUDE_PROJECT_DIR`, and make
-those paths **symlinks into the base checkout**, never copies:
-
-```sh
-python3 .claude/tools/iterm_deploy.py          # report; exit 1 if not linked
-python3 .claude/tools/iterm_deploy.py --apply  # link, then restart monitors
-```
-
-**The deploy is a pointer, the same shape as `init.zsh`.** The local
-config holds only a link and the code is whatever the base checkout's
-`main` has, so a fast-forward (which the upkeep pass does) *is* the deploy.
-This used to say "copy", and a copy is the measured failure: a deploy
-made once by hand ran three months and several merged fixes behind
-`main`, so the operator kept seeing flicker a merged fix had already
-removed. `--apply` moves each copy into a timestamped
-`.pre-symlink-<stamp>/` backup beside it rather than deleting it. It
-links `iterm-reorder.py` into iTerm2's `AutoLaunch/` folder too, where
-that folder exists (the reorderer needs iTerm2's **Python Runtime** —
-Scripts → Manage → Install Python Runtime — and the API enabled; it
-finds the palette through the link, since it resolves its own path).
-The reorderer runs **through the link** whether started from Scripts →
-AutoLaunch (verified 2026-10-14) or auto-launched by iTerm2 at startup
-(verified 2026-11-24: after an iTerm restart the reorderer started one
-second after iTerm2 itself, from the AutoLaunch path, which resolves into
-the checkout). So no launcher stub is needed, and a restart brings it
-back unattended. Never fall back to a copy — that is the drift
-`make hook-wiring` reports.
-Where the deploy directory is itself a link into the checkout, every
-target reads `is-source` and is left untouched, since it already runs the
-committed code.
-
-Two long-lived processes keep running the code they started with, which
-is why a link alone is not the whole deploy. `--apply` stops the per-tty
-**monitors**. That is safe because the painter restarts a missing monitor on
-its session's next hook (`ensure_monitor`), and it has to, since only a
-monitor promotes a debounced yellow. It also stops the **reorderer**, which
-iTerm does not relaunch, so start it again from Scripts → AutoLaunch. A
-later fast-forward that changes either one needs the same restart, which
-`iterm_deploy.py --restart` does without relinking anything; the hooks
-themselves re-read the scripts on every event. `iterm-start.sh` skips its
-reseed on a `compact` SessionStart, which is the same session carrying on.
-
-Migrating from an **older, differently-named** script family (a rename,
-e.g. an `iterm-bg-*` set) has four gotchas, none of which a plain
-file-copy handles:
-
-1. **Remove the old scripts** — a leftover family just confuses.
-1. **Rewire `settings.json`** to the current single-painter shape (one
-   `PreToolUse` `matcher: "*"` → `iterm-paint.sh`), not the old
-   multi-matcher wiring — the painter derives the color from the event,
-   so parallel matchers are a race (see "How the color is chosen").
-1. **Hook changes load only in a new session** — the running session
-   keeps the old wiring until you start a fresh one.
-1. **Repoint the attend key binding.** The Cmd-Shift-A "Run Coprocess"
-   binding stores an **absolute script path** in iTerm2's prefs; a
-   rename leaves it aimed at the deleted script, so the keypress throws
-   a coprocess error until you repoint it (see "The attend shortcut"
-   above). Copying the new scripts does **not** fix it.
-
-### Recovery
-
-The monitor is long-lived and used to cache the palette; it now re-reads
-`iterm-colors.sh` on each state change, so drift is rare. When it still
-happens:
-
-- `iterm-restart-monitors.sh` — stop every running monitor and drop its
-  pid file. Each session's next hook starts a fresh one and repaints.
-- `iterm-reset-windows.sh` — clear our coloring back to the profile
-  default on every TTY with a leftover state file (e.g. a session that
-  exited without its SessionEnd hook firing).
-
-### Why bash, not Python
-
-Skill *helpers* are Python under `.claude/tools/` (see
-[skill-tooling](skill-tooling.md)). These scripts are **not** skill
-helpers — they are user shell-integration glue that runs from shell
-hooks and an iTerm coprocess, where bash is the natural fit. So bash is
-the deliberate call here, kept consistent by `shfmt` (format) and
-`shellcheck` (lint), both wired into `cfg/pre-commit-lint.yml` scoped to
-`.claude/scripts/`.
-
-The one exception is `iterm-reorder.py`: tab reordering is only exposed
-through iTerm2's **Python** API, so that file has to be Python. It is
-linted by `ruff` like the rest of the repo's Python, and its ordering
-logic is unit-tested under `make tools-tests` (the `.claude/scripts/`
-discovery root).
 
 [iam-consistency]: https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot.html

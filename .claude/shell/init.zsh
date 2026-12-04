@@ -1330,12 +1330,13 @@ _ds_topic_sid() {
 # ---------------------------------------------------------------------------
 # Model tiers: which model a verb launches, named by ROLE, never by model.
 #
-#   ADVISOR      architect                       default substrate: anthropic
-#                schedule                        default substrate: bedrock
-#   EXECUTOR     task                            default substrate: bedrock
+#   ADVISOR      issue <n>, architect            substrate: the token's
+#                schedule, curate                default substrate: bedrock
+#   EXECUTOR     issue <n>, task                 substrate: the token's
+#                analyze                         default substrate: bedrock
 #                sub-agents                      (Bedrock launches only)
 #                the `opus` alias                (Bedrock launches only)
-#   HELPER       chore                           default substrate: bedrock
+#   HELPER       issue <n>, chore                substrate: the token's
 #                the `sonnet` alias              (Bedrock launches only)
 #   BACKGROUND   Claude Code's small-model slot  follows the session's substrate
 #

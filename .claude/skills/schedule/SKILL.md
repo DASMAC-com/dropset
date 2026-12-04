@@ -75,7 +75,7 @@ Claude subscription override, and a reopen keeps its recorded substrate.
 **Read-only toward the repo**: Linear state only, bar a base
 fast-forward, runtime-config edits on the operator's word and memory
 notes. Verbs:
-`docs/conventions/local-integrations.md`.
+`docs/conventions/local-integrations.md` → "The verb table".
 
 <!-- render:begin board-tool-shapes -->
 

@@ -13,7 +13,7 @@ user-invocable: true
 The **analyst** runs the mechanical morning. The pre-launch (a
 fresh-day `schedule` in the typed tab) ran the AWS gate and the upkeep
 pass, then opened two tabs in parallel: the curator's and this one
-(`docs/conventions/local-integrations.md` → the verb table). The
+(`docs/conventions/local-integrations.md` → "The verb table"). The
 curator bootstraps the board and writes the state of play while
 this tab folds the levers; the scheduler opens last, from here, on
 the curator's `state of play written`.
@@ -191,8 +191,8 @@ write itself.
 ## 3. The memory judge
 
 The memory store is a **daily-expiring scratch store**
-(`docs/conventions/local-integrations.md`, the `analyze` verb's
-entry): nothing in it is kept, `feedback` memories
+(`docs/conventions/local-integrations.md` → "The family, one line
+each", the `analyze` entry): nothing in it is kept, `feedback` memories
 included — a how-to-work rule that matters is a skill or convention
 line the fleet can see. The upkeep report's `memory` line carries
 `memory_audit.py`'s mechanical findings and the `MEMORY.md` line
