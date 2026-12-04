@@ -25,14 +25,18 @@ python3 .claude/tools/session_metrics.py --brief
 
 The id defaults to `CLAUDE_SESSION_ID`, which every launch verb
 exports, and the tool names it on stderr as
-`session id: <uuid> (via env)` — that is the line to print.
+`session id: <uuid> (via env)` — that is the line to print. After a
+`--continue` or picker resume the variable is empty, so the tool falls
+back to the one transcript the cwd's project wrote in the last few
+minutes, the running session's own, and names it
+`session id: <uuid> (via newest)`.
 
 **A close through `close_session.py` skips this call**: its result
 carries the same paragraph as `brief`, and `post-merge`'s dry run
 prints that field instead, then goes to step 3.
 
-**2. Only on its `no session id` refusal** (a `--continue` or picker
-resume names no id, so the variable is empty there), derive the id by
+**2. Only on its `no session id` refusal** (the variable is empty and
+the fallback found no fresh transcript, or more than one), derive the id by
 the first path that answers, never listing the projects directory,
 and re-run with `--session-id <uuid>`, naming the path:
 

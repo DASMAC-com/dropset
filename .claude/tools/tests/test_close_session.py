@@ -652,7 +652,16 @@ class LeftoverTests(unittest.TestCase):
         self.assertEqual(close_session.parse_args(argv, env).session_id, "sid-env")
         flagged = [*argv, "--session-id", "sid-flag"]
         self.assertEqual(close_session.parse_args(flagged, env).session_id, "sid-flag")
-        self.assertIsNone(close_session.parse_args(argv, {}).session_id)
+        # With neither, the shared newest-transcript fallback answers.
+        sm = close_session.session_metrics
+        for fallback, expected in (
+            (("sid-live", "newest"), "sid-live"),
+            ((None, "ambiguous"), None),
+        ):
+            with mock.patch.object(sm, "newest_transcript_id", lambda: fallback):
+                self.assertEqual(
+                    close_session.parse_args(argv, {}).session_id, expected
+                )
 
 
 class CostLineTests(unittest.TestCase):
