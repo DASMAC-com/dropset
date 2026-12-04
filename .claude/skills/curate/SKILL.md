@@ -219,8 +219,8 @@ Otherwise, the full bootstrap:
    audit table with the heartbeat's decision, the upkeep report
    verbatim through its `End of upkeep report.` line, every
    foreign or unconsolidated note swept into its section, and each
-   dated ruling note whose task has not merged kept, those past 14
-   days listed for the first batch. **Compose
+   ruling note still owed kept, those past 14 days listed for the
+   first batch. **Compose
    it in a file — preamble first, then every section — and write it
    in one call**:
    `planning_doc.py replace-sections --file <path>` (text before the
@@ -395,7 +395,6 @@ simply writes (below). A **token change** rides here only, as
 A ticked
 proposal is executed after the ticks (below). An unticked one is
 **not executed and not re-asked** unless its evidence changes.
-A ticked edge is ruling 2's human-placed form.
 
 ## The fifth box: one operator item
 
@@ -553,16 +552,14 @@ one message per turn that needs it:
 - **A body change or spec file to hand over** (ruling 38).
 - **A word of direction** from its tab — answer whether it
   conflicts with the board, or make it fit (a priority on judgment,
-  an edge only on a tick). The day's
-  direction is yours to hand down.
+  an edge only on a tick).
 - **A mid-flight split**, from the worker, the scheduler copied:
   file and chain the units, re-point the dependents' edges to the
   tail **with no tick** (ruling 7), then message the scheduler it
   landed. Steps: `linear-automation.md` → "The curator's branch
   procedures".
-- **A ruling or finding**, from any session: a dated note, then a
-  task to its home (`linear-automation.md` → "Where a ruling or
-  finding goes").
+- **A ruling or finding**: a dated note, then a task to its home
+  (`linear-automation.md` → "Where a ruling or finding goes").
 
 **What the curator never writes:**
 
@@ -576,7 +573,7 @@ one message per turn that needs it:
 - a chore's dispatch: a chore-token item in Todo is the
   scheduler's;
 - the Planning document, outside the bootstrap and close-out
-  rewrites and its dated ruling notes.
+  rewrites and its ruling notes.
 
 **It files only what it is handed** (ruling 38's three sources) — no yes first,
 Backlog, no edge, the sender acknowledged with the number (the convention's "Who
@@ -589,8 +586,8 @@ An executor rebasing onto main can meet two intents that cannot
 both stand, and messages this session both with its proposed
 resolution. **Rule on it in the same turn**, the batch in flight
 notwithstanding: read the `Collision clusters` section and the two
-bodies, rule (accepting the proposal is a ruling), reply to the
-executor, and **message the scheduler** when the ruling changes an
+bodies, rule, reply to the executor, and **message the
+scheduler** when the ruling changes an
 in-flight issue's scope. The ruling is never a body write. The
 steps: `docs/conventions/linear-automation.md` → "The curator's
 branch procedures".
@@ -605,9 +602,9 @@ marked `NEEDS-CONFIRM` / `NEEDS-FEEDBACK`, a proposed priority,
 Urgent by default), file it `[Architect/Bedrock]` in Backlog with
 no milestone, message the scheduler the id and priority in the
 same turn, ask once whether to launch it, and leave the displaced
-spec in the pool as "awaiting design". The steps and the call
-shapes: `docs/conventions/linear-automation.md` → "The curator's
-branch procedures".
+spec in the pool as "awaiting design". Steps and call shapes:
+`docs/conventions/linear-automation.md` → "The curator's branch
+procedures".
 
 ## Lifecycle
 
