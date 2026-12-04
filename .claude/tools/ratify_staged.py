@@ -81,9 +81,14 @@ drives through the same machinery:
 tick of a ``retoken`` proposal; a sweep is one proposal naming every member.
 The change names any of ``verb`` and ``substrate`` (the launch token's
 halves) and the ``operator`` and ``claude`` marks (true / false); a part not
-named is kept, and the rest of the title is kept byte for byte. The ask reads
-each member's title and renders one checkbox listing each as number, old
-token, new token. ``retoken --ids … [--verb V] [--substrate S]
+named is kept, and the rest of the title is kept byte for byte. A change
+naming the verb or the substrate writes the explicit launch token on every
+member, a bare title included (``--verb task --substrate bedrock`` turns a
+bare title into ``[Task/Bedrock]``); a change to the marks alone leaves a bare
+title bare, the elision standing. The ask reads each member's title and
+renders one checkbox listing each as number, old token, new token, a bare
+title's old token shown as ``(no token: task on Bedrock)``.
+``retoken --ids … [--verb V] [--substrate S]
 [--operator on|off] [--claude on|off] [--dry-run]`` writes the ticked change,
 the token run and nothing else (the state stays: a Todo item stays in
 Todo), and checks every member first: one In Progress, In Review or closed,
@@ -525,8 +530,10 @@ def _token_key(title: str) -> tuple:
 def retoken_title(title: str, change: dict) -> str:
     """``title`` with ``change`` applied to its leading token run and the
     subject kept byte for byte; the run is rebuilt launch token, mark, any
-    other bracket, ``Claude:``. A token-less title is task on Bedrock, the
-    one elision, and stays token-less when the change leaves it there. A
+    other bracket, ``Claude:``. A token-less title reads as task on Bedrock,
+    the one elision. A change naming the verb or the substrate always writes
+    the explicit launch token, ``[Task/Bedrock]`` included, so a sweep can
+    retire the elision; a change to the marks alone adds no launch token. A
     kept half outside the token vocabulary is refused, never guessed."""
     launch, mark, others, claude, rest = _token_parts(title)
     if "verb" in change or "substrate" in change:
@@ -538,8 +545,7 @@ def retoken_title(title: str, change: dict) -> str:
                 f"the launch token {launch} is not one to keep half of — name "
                 "both the verb and the substrate"
             )
-        if launch is not None or (verb, substrate) != ("task", "bedrock"):
-            launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
+        launch = f"[{TOKEN_VERBS[verb]}/{TOKEN_SUBSTRATES[substrate]}]"
     mark = (mark or "[Operator]") if change.get("operator", mark is not None) else None
     claude = change.get("claude", claude)
     head = [t for t in (launch, mark) if t] + others + (["Claude:"] if claude else [])
@@ -585,8 +591,13 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
     return updates, already
 
 
+#: How the ask shows a token-less title's run: the elision it stands for.
+NO_TOKEN_RUN = "(no token: task on Bedrock)"
+
+
 def token_run(title: str) -> str:
-    return " ".join(board_batch.title_token(title)) or "(none)"
+    """``title``'s leading token run as the retoken ask shows it."""
+    return " ".join(board_batch.title_token(title)) or NO_TOKEN_RUN
 
 
 def deferrals(comments: list[dict]) -> list[datetime.date]:

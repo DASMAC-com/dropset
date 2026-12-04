@@ -50,7 +50,8 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
   [--grep '<re>']
 python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
-  --state Backlog --milestone 'Session pending' [--parent ENG-<n>]
+  --state Backlog --milestone 'Session pending' [--parent ENG-<n>] \
+  [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
@@ -86,12 +87,19 @@ in the operator's wording (2026-10-23):
 With the list inline — each task's title with its verb/substrate
 token, one line of scope, its cost band, and the **priority the
 session proposes** with its reason in a word
-(`High — blocks the demo`; `[Operator]` items stay fixed at Urgent,
-and a `Claude:` task is proposed at Urgent)
+(`High — blocks the demo`; `[Operator]` items stay fixed at Urgent)
 — and the **blocking
 edges the session proposes**, as a chain with a one-line reason each
 (shared files, applied grammar). A session that believes no edge is
 needed says so.
+
+**A `Claude:` task defaults to Urgent**: Claude work merges ahead of
+other work (the operator's standing direction), so the ask shows each
+one as `Urgent — Claude: default` rather than a priority of the
+session's own. The default is not a refusal: a priority the answer
+names for a task wins, and is written in its body file's `priority:`
+line. Step 2's `--claude-urgent` applies the default to every
+`Claude:` title whose file states no priority.
 
 Two default edge rules ride every ask, each open to a strike:
 
@@ -145,7 +153,8 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 ~45 turns, to learn five verbs and two substrates.
 
 Then file every task `Backlog` plus the **`Session pending`**
-milestone and its **proposed priority**, all **in the creating call**,
+milestone and its **proposed priority** (none stated for a `Claude:`
+task the answer left at its default), all **in the creating call**,
 with its title token (`docs/conventions/linear-automation.md` → "The issue
 token"), from **one body directory** in **one**
 run, every task a **sub-issue of the governing issue**. Write each body
@@ -155,7 +164,8 @@ and a blank line, then:
 
 ```sh
 python3 .claude/tools/linear_issue.py create --body-dir <scratchpad>/file \
-  --parent <governing ENG-###> --state Backlog --milestone 'Session pending'
+  --parent <governing ENG-###> --state Backlog --milestone 'Session pending' \
+  --claude-urgent
 ```
 
 It parses every file before filing any, prints one line per issue, and

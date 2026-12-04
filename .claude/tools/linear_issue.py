@@ -72,6 +72,10 @@ A ``--body-dir`` file opens with a header block, ended by a blank line::
 
 ``priority`` (header or ``--priority``) is Linear's 0-4 or its name —
 ``none``, ``urgent``, ``high``, ``medium``, ``low``, any case.
+``--claude-urgent`` files a title carrying the ``Claude:`` mark at Urgent
+when no priority is stated for it: Claude work merges ahead of other work. A
+stated priority, header or flag, still wins. The ``ratify-staged`` filing
+step passes it.
 
 ``create`` is the filer for the **bulk** callers, whose bodies are long by
 design because the fold convention asks for a part and a fingerprint per
@@ -183,6 +187,18 @@ def title_token(verb: str | None, substrate: str | None) -> str:
             "--verb and --substrate go together: a token is always whole"
         )
     return f"[{canon_verb}/{canon_sub}]"
+
+
+#: The priority ``--claude-urgent`` gives a ``Claude:`` title with none
+#: stated: Linear's 1, Urgent.
+CLAUDE_PRIORITY = 1
+#: The ``Claude:`` mark, after any leading bracket tokens.
+_CLAUDE_MARK = re.compile(r"^\s*(?:\[[^\]]*\]\s*)*Claude:")
+
+
+def carries_claude_mark(title: str) -> bool:
+    """Does ``title``'s leading token run end in the ``Claude:`` mark?"""
+    return _CLAUDE_MARK.match(title) is not None
 
 
 def leads_with_token(title: str) -> bool:
@@ -889,6 +905,7 @@ def create_issue(
     verb: str | None = None,
     substrate: str | None = None,
     parent: str | None = None,
+    claude_urgent: bool = False,
     dry_run: bool = False,
 ) -> str:
     """File one issue in a single zero-echo call, and return one line.
@@ -925,6 +942,10 @@ def create_issue(
     ``parent`` files the issue as a sub-issue of its governing issue, the
     ``parentId`` riding the one ``issueCreate`` so an advisor session's filing
     costs no second write. It is resolved even on a dry run (`resolve_parent`).
+
+    ``claude_urgent`` gives a title carrying the ``Claude:`` mark
+    `CLAUDE_PRIORITY` (Urgent) when ``priority`` is ``None``; a stated
+    priority is kept. The plan line names the default when it applies.
     """
     if not title.strip():
         raise LinearIssueError("--title must not be blank")
@@ -946,7 +967,10 @@ def create_issue(
         plan.append(f"state {state}")
     if milestone:
         plan.append(f"milestone {milestone}")
-    if priority is not None:
+    if priority is None and claude_urgent and carries_claude_mark(title):
+        priority = CLAUDE_PRIORITY
+        plan.append(f"priority {priority} (Claude: default)")
+    elif priority is not None:
         plan.append(f"priority {priority}")
     if dry_run:
         return f"WOULD FILE {title} | {', '.join(plan)}"
@@ -1280,6 +1304,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="governing issue ENG-###: file as its sub-issue (refuses if unresolved)",
     )
+    create.add_argument(
+        "--claude-urgent",
+        action="store_true",
+        help="file a 'Claude:' title with no stated priority at Urgent",
+    )
 
     find_cmd = subs.add_parser("find", help="title-only search")
     find_cmd.add_argument(
@@ -1373,6 +1402,7 @@ def run(argv: list[str]) -> int:
                 "verb": args.verb,
                 "substrate": args.substrate,
                 "parent": args.parent,
+                "claude_urgent": args.claude_urgent,
                 "dry_run": args.dry_run,
             }
             filed = create_many(api_key, entries, defaults=defaults)
@@ -1393,6 +1423,7 @@ def run(argv: list[str]) -> int:
                 verb=args.verb,
                 substrate=args.substrate,
                 parent=args.parent,
+                claude_urgent=args.claude_urgent,
                 dry_run=args.dry_run,
             )
         )
