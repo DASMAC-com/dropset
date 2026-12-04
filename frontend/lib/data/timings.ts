@@ -27,6 +27,14 @@ export const DFLOW_REFILL_PER_SEC = 1;
 export const DFLOW_PROXY_QUOTE_LIMIT = { capacity: 30, refillPerSec: 1 };
 export const DFLOW_PROXY_ORDER_LIMIT = { capacity: 5, refillPerSec: 0.1 };
 
+// Per-caller limits on the keyed /api/rpc route, the same buckets. A loaded
+// tab settles at about 0.07 calls a second, so a 2/s refill carries many tabs
+// from one address and the capacity carries a page load's burst. Sends spend
+// their own bucket: five back to back and one per 5 s after, a person's pace
+// with room for a retry.
+export const RPC_PROXY_READ_LIMIT = { capacity: 60, refillPerSec: 2 };
+export const RPC_PROXY_SEND_LIMIT = { capacity: 5, refillPerSec: 0.2 };
+
 // Defensive floor for projected `remaining` tokens. Drop below this and
 // the timer defers another cycle rather than risk a 429.
 export const MIN_TOKENS_TO_FETCH = 3;

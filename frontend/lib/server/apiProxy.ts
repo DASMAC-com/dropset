@@ -113,7 +113,7 @@ const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 // A failure of the proxy's own: a `{ msg }` body, the shape DFlow's errors
 // take.
-const fail = (
+export const fail = (
   status: number,
   msg: string,
   headers: Record<string, string> = {},
@@ -188,12 +188,19 @@ export async function forward(
   try {
     res = await fetch(url, { headers, redirect: "error", signal: req.signal });
   } catch {
-    return fail(
-      502,
-      `Network error or refused redirect reaching ${url.hostname}`,
-    );
+    return unreachable(url.hostname);
   }
+  return relay(res, url.hostname);
+}
 
+// The 502 for an upstream that could not be reached, naming its host only.
+export const unreachable = (host: string): Response =>
+  fail(502, `Network error or refused redirect reaching ${host}`);
+
+// The upstream's answer as the route's own: its status and JSON body as they
+// are, the `FORWARDED_HEADERS` it sent, always JSON with nosniff. `host`
+// names the upstream in a replaced body, never its URL.
+export async function relay(res: Response, host: string): Promise<Response> {
   const out = new Headers({
     "content-type": "application/json",
     "x-content-type-options": "nosniff",
@@ -214,7 +221,7 @@ export async function forward(
     await res.body?.cancel().catch(() => {});
     return new Response(
       JSON.stringify({
-        msg: `${url.hostname} answered ${res.status} with a non-JSON body`,
+        msg: `${host} answered ${res.status} with a non-JSON body`,
       }),
       { status: res.ok ? 502 : res.status, headers: out },
     );
@@ -275,18 +282,91 @@ export function dflowEndpoint(env: Env = process.env): DflowEndpoint {
   return "production";
 }
 
+// The keyed RPC provider behind `POST /api/rpc` (lib/server/rpcProxy.ts). The
+// provider (Helius) takes its key only as an `?api-key=` query parameter, so
+// each URL is the secret whole: it is read only here and by the route, and
+// every message names the variable, never the value. `origin` is the site's
+// production origin, sent upstream as `Origin` so the provider's domain rule
+// admits the server's calls.
+export const RPC_PROVIDER_URL_VAR = "RPC_PROVIDER_URL";
+export const RPC_PROVIDER_WS_URL_VAR = "RPC_PROVIDER_WS_URL";
+export const RPC_PROVIDER_ORIGIN_VAR = "RPC_PROVIDER_ORIGIN";
+
+// The browser-visible pair this replaces, refused at build time: either one
+// would put the key in the bundle.
+const RETIRED_RPC_VARS: Record<string, string> = {
+  NEXT_PUBLIC_PRIMARY_RPC_URL: RPC_PROVIDER_URL_VAR,
+  NEXT_PUBLIC_PRIMARY_WS_URL: RPC_PROVIDER_WS_URL_VAR,
+};
+
+export type RpcProvider = { url: URL; wsUrl: URL; origin: string };
+
+const parsed = (name: string, value: string, schemes: string[]): URL => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${name} is not a URL`);
+  }
+  if (!schemes.includes(url.protocol)) {
+    throw new Error(`${name} must be a ${schemes.join(" or ")} URL`);
+  }
+  return url;
+};
+
+// The provider, or null when neither URL is set. Throws on one URL alone, on
+// the pair without the origin, on an unresolved reference and on a value that
+// does not parse, naming the variable and never its value.
+export function rpcProvider(env: Env = process.env): RpcProvider | null {
+  const url = serverKey(RPC_PROVIDER_URL_VAR, env);
+  const wsUrl = serverKey(RPC_PROVIDER_WS_URL_VAR, env);
+  if (url === null && wsUrl === null) return null;
+  if (url === null || wsUrl === null) {
+    throw new Error(
+      `Set ${RPC_PROVIDER_URL_VAR} and ${RPC_PROVIDER_WS_URL_VAR} together, or neither`,
+    );
+  }
+  const origin = serverKey(RPC_PROVIDER_ORIGIN_VAR, env);
+  if (origin === null) {
+    throw new Error(
+      `${RPC_PROVIDER_URL_VAR} requires ${RPC_PROVIDER_ORIGIN_VAR}, the site's origin sent upstream`,
+    );
+  }
+  return {
+    url: parsed(RPC_PROVIDER_URL_VAR, url, ["https:", "http:"]),
+    wsUrl: parsed(RPC_PROVIDER_WS_URL_VAR, wsUrl, ["wss:", "ws:"]),
+    origin: parsed(RPC_PROVIDER_ORIGIN_VAR, origin, ["https:", "http:"]).origin,
+  };
+}
+
 // The build-time switches next.config.ts bakes into the browser bundle: "1"
 // when the browser should call the keyed route, "" when it should keep calling
 // the public endpoint directly. DFlow's follows `dflowEndpoint`, Jupiter's the
-// presence of its key. Keyless traffic stays in the browser on purpose:
-// through the proxy every user would share the server's one IP and its one
-// per-IP quota. Throws (failing the build or dev start) on an unresolved
-// reference or a refused DFlow selection, and logs each upstream's mode by
-// hostname on every config load (Next loads the config more than once).
+// presence of its key, the RPC's the provider pair. Keyless traffic stays in
+// the browser on purpose: through the proxy every user would share the
+// server's one IP and its one per-IP quota. Throws (failing the build or dev
+// start) on an unresolved reference, a refused DFlow selection, a refused
+// provider configuration or a retired browser-visible RPC variable, and logs
+// each upstream's mode by hostname on every config load (Next loads the
+// config more than once).
 export function proxyFlags(env: Env = process.env): {
   NEXT_PUBLIC_DFLOW_PROXY: string;
   NEXT_PUBLIC_JUPITER_PROXY: string;
+  NEXT_PUBLIC_RPC_PROXY: string;
 } {
+  for (const [name, replacement] of Object.entries(RETIRED_RPC_VARS)) {
+    if (env[name]?.trim()) {
+      throw new Error(
+        `${name} is retired: it shipped the provider's key in the browser bundle. Unset it and set the server-only ${replacement} instead`,
+      );
+    }
+  }
+  const provider = rpcProvider(env);
+  console.log(
+    provider
+      ? `RPC: keyed, via the route handler to ${provider.url.hostname}`
+      : "RPC: no keyed provider, browser direct to the public endpoint",
+  );
   const flag = (label: string, urls: UpstreamUrls, keyed: boolean): string => {
     const host = new URL(keyed ? urls.keyed : urls.keyless).hostname;
     console.log(
@@ -305,5 +385,6 @@ export function proxyFlags(env: Env = process.env): {
       JUPITER_SEARCH_URLS,
       serverKey(JUPITER_SEARCH_UPSTREAM.keyVar, env) !== null,
     ),
+    NEXT_PUBLIC_RPC_PROXY: provider ? "1" : "",
   };
 }

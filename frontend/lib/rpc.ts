@@ -8,12 +8,12 @@ import {
 import { createBackoff, isLoopbackUrl } from "./backoff";
 import { BACKOFF_BASE_MS, CLUSTER_CHECK_TIMEOUT_MS } from "./data/timings";
 import {
+  absoluteUrl,
   CLUSTER,
   type Cluster,
   FALLBACK_RPC_URL,
   FALLBACK_WS_URL,
-  PRIMARY_RPC_URL,
-  PRIMARY_WS_URL,
+  RPC_PROXY,
 } from "./env";
 import {
   appBackoffCapMs,
@@ -23,6 +23,7 @@ import {
   RpcPausedError,
   setAppEndpoints,
 } from "./rpcBreaker";
+import { RPC_PROXY_METHODS, RPC_PROXY_ROUTE } from "./rpcMethods";
 
 // Solana mainnet-beta's genesis hash, the chain's permanent identity. Mirrors
 // the TUI's `MAINNET_GENESIS_HASH` (tui/src/cluster.rs).
@@ -79,52 +80,76 @@ export function createFailoverTransport(
 export const endpointTransport = (url: string): RpcTransport =>
   breakerTransport(url, createDefaultRpcTransport({ url }));
 
-// The app's RPC transport, built once per page: the keyed primary when one is
-// configured, with the standing endpoint behind it, else the standing
-// endpoint alone, each as failover(gate(breaker(transport))). A primary
-// serving another chain is refused and the call fails over to the fallback;
-// a fallback serving another chain is refused outright. The breakers and the
-// gate are module scope already, so one stack serves every client the page
-// builds and the in-flight handle below.
+// Send a call whose method is in `methods` through `listed`, and any other
+// straight to `unlisted`. The keyed route refuses a method off its list, so
+// a library that starts calling a new one keeps working on the public
+// endpoint rather than failing at the route.
+export function createMethodRouter(
+  listed: RpcTransport,
+  unlisted: RpcTransport,
+  methods: ReadonlySet<string> = RPC_PROXY_METHODS,
+): RpcTransport {
+  return ((config: Parameters<RpcTransport>[0]) =>
+    methods.has((config.payload as { method?: string } | null)?.method ?? "")
+      ? listed(config)
+      : unlisted(config)) as RpcTransport;
+}
+
+// The keyed route's absolute URL on this page's origin, or null when the
+// route is off or there is no page (a server render, which sends no RPC).
+const primaryUrl = (): string | null =>
+  RPC_PROXY && typeof window !== "undefined"
+    ? absoluteUrl(RPC_PROXY_ROUTE)
+    : null;
+
+// The app's RPC transport, built once per page. With the keyed route on, a
+// listed method goes to the route with the standing endpoint behind it, an
+// unlisted one to the standing endpoint alone (`createMethodRouter`); with it
+// off, every call goes to the standing endpoint. Each endpoint is
+// gate(breaker(transport)), the route one endpoint like any other: a route
+// whose provider serves another chain is refused and the call fails over to
+// the fallback; a fallback serving another chain is refused outright. The
+// breakers and the gate are module scope already, so one stack serves every
+// client the page builds and the in-flight handle below.
 let appTransport: RpcTransport | undefined;
 const getAppTransport = (): RpcTransport => {
   if (appTransport) return appTransport;
-  const primary = PRIMARY_RPC_URL;
+  const primary = primaryUrl();
   setAppEndpoints(primary ? [primary, FALLBACK_RPC_URL] : [FALLBACK_RPC_URL]);
   const fallback = clusterGate.guard(
     FALLBACK_RPC_URL,
     endpointTransport(FALLBACK_RPC_URL),
   );
   appTransport = primary
-    ? createFailoverTransport(
-        clusterGate.guard(primary, endpointTransport(primary)),
+    ? createMethodRouter(
+        createFailoverTransport(
+          clusterGate.guard(primary, endpointTransport(primary)),
+          fallback,
+          {
+            onFailover: (error) =>
+              console.warn(
+                `[rpc] the keyed route failed; using ${endpointHost(FALLBACK_RPC_URL)}`,
+                error,
+              ),
+          },
+        ),
         fallback,
-        {
-          onFailover: (error) =>
-            console.warn(
-              `[rpc] ${endpointHost(primary)} failed; using ${endpointHost(FALLBACK_RPC_URL)}`,
-              error,
-            ),
-        },
       )
     : fallback;
   return appTransport;
 };
 
-// The app's RPC runtime over that transport.
-// Subscriptions take the primary's websocket when there is one; they do not
-// fail over, but the one consumer (the trades tape) already re-subscribes
-// after a drop. The websocket cannot be asked its genesis, so the tape waits
-// on the verdict of the RPC endpoint from the same provider
-// (`SUBSCRIPTIONS_RPC_URL`).
+// The app's RPC runtime over that transport. Subscriptions take the standing
+// endpoint's websocket; they do not fail over, but the one consumer (the
+// trades tape) already re-subscribes after a drop. The websocket cannot be
+// asked its genesis, so the tape waits on the verdict of the RPC endpoint
+// from the same provider (`SUBSCRIPTIONS_RPC_URL`).
 export function createAppRuntime(): SolanaClientRuntime {
   return {
     rpc: createSolanaRpcFromTransport(
       getAppTransport(),
     ) as SolanaClientRuntime["rpc"],
-    rpcSubscriptions: createSolanaRpcSubscriptions(
-      PRIMARY_WS_URL ?? FALLBACK_WS_URL,
-    ),
+    rpcSubscriptions: createSolanaRpcSubscriptions(FALLBACK_WS_URL),
   };
 }
 
@@ -142,16 +167,16 @@ export const getInFlightRpc = (): SolanaClientRuntime["rpc"] => {
   return inFlightRpc;
 };
 
-// The RPC endpoint whose provider serves the subscriptions' websocket (env.ts
-// requires the primary's RPC and WS URLs together).
-export const SUBSCRIPTIONS_RPC_URL = PRIMARY_RPC_URL ?? FALLBACK_RPC_URL;
+// The RPC endpoint whose provider serves the subscriptions' websocket.
+export const SUBSCRIPTIONS_RPC_URL = FALLBACK_RPC_URL;
 
 // The one-line note naming the live provider, so a post-event deploy still
-// pointed at the paid endpoint is visible in any browser console.
+// pointed at the paid endpoint is visible in any browser console. The route
+// hides the keyed provider's host from the browser by design.
 export function providerNote(): string {
   const fallback = endpointHost(FALLBACK_RPC_URL);
-  return PRIMARY_RPC_URL
-    ? `[rpc] ${CLUSTER}: primary ${endpointHost(PRIMARY_RPC_URL)}, fallback ${fallback}`
+  return RPC_PROXY
+    ? `[rpc] ${CLUSTER}: primary the keyed route (${RPC_PROXY_ROUTE}), fallback ${fallback}`
     : `[rpc] ${CLUSTER}: ${fallback} (no primary configured)`;
 }
 
