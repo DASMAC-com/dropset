@@ -28,10 +28,6 @@ export LINEAR_PLANNING_DOC_ID=…
 # bare form 401s there. It is NOT set here, though: it is a
 # secret, so it is resolved from 1Password at session launch.
 # See local-integrations.md, "Session secrets".
-#
-# RETIRED: LINEAR_SESSION_METRICS_DOC_ID. The "Session Metrics"
-# inbox document is gone — the fold analyst reads the daily
-# session digest now. See the trim-lever pipeline below.
 ```
 
 Skills read these at run time with a bare `printenv`, **one variable
@@ -82,9 +78,8 @@ writes a fold stamp the scheduler's bootstrap says
 curator's pool like any other un-parked Backlog task. A candidate
 rejected on judgment is filed `Canceled` with its reason, which
 suppresses it permanently. The coherence floor still governs audit
-findings and product filings; the meta-work fold's **no-size-bound
-exemption is retired** (operator rule, 2026-09-11), because session
-cost is roughly quadratic in session length — see
+findings and product filings, and the meta-work fold is **size-bound
+too**, because session cost is roughly quadratic in session length — see
 `docs/conventions/context-economy.md` → "Session length is itself a
 cost lever".
 
@@ -100,9 +95,10 @@ upkeep's `digest` line having written a digest, its brief a pointer to
 that file; its capped report is the completion notification, and its
 reads never enter the planning prefix. It also runs standalone.
 
-The `Trim levers` milestone and its writer (`file`, `append-evidence`,
-`list`) are **retired**; `trim_levers.py` keeps only `probe` and
-`compose`, and filing goes through `linear_issue.py`.
+`trim_levers.py` has three subcommands: `probe` (the fingerprint
+dedup), `compose` (batch bodies from a parts file) and `skill-size`
+(the cap-flagged files, as lever candidates). Filing goes through
+`linear_issue.py`.
 
 The `session-metrics` skill drives its measurement tool via
 `make session-metrics`, which reduces to a
@@ -110,26 +106,12 @@ The `session-metrics` skill drives its measurement tool via
 `LINEAR_API_KEY` — it only parses the local transcript and makes no
 network call.
 
-*Retired:* a single "Session Metrics" inbox **document** that the
-producer appended to and the consumer mined. It outgrew the harness's
-tool-result cap between mining passes (67.0k characters at the last
-one), so each pass spilled it to disk and mined it with a throwaway
-script — structural at roughly ten parallel sessions a day, not a
-tidiness problem.
-
-*Retired:* the **automated file-collision machinery** — a
-`sync-blockers` skill and its `sync_blockers.py` core, which read the
-open Backlog's `**Touches**:` globs and filed a `related` relation for
-every glob overlap it found. Nothing files a collision link any more,
-at filing time or on a sweep. The mechanical overlap web added little
-over what a scheduler session already knows: that session reads the
-implementation specs into context anyway, so it judges overlap on
-content rather than on exact glob matching. **Reconciling overlap is
-scheduler work**, done from the ordinary board read — including
-the merge-group proposals and the scheduling smells the tool used to
-report. The `**Touches**:` field it consumed went with it — see
-"Structured filing fields" below. Relations already on the board are
-left alone as inert history: nothing deletes a relation.
+**Nothing files a collision link**, at filing time or on a sweep. A
+scheduler session reads the implementation specs into context anyway,
+so it judges overlap on content. **Reconciling overlap is scheduler
+work**, done from the ordinary board read, merge-group proposals
+included. Relations already on the board stay as inert history:
+nothing deletes a relation.
 
 ## Two ways to reach Linear's MCP, and the credential each takes
 
@@ -224,9 +206,9 @@ neither claude.ai connector, which is the same split the spike measured.
 ## Structured filing fields
 
 Every filed issue carries one machine-readable field the automation
-reads back, on top of the human prose — `**Fingerprint**:`. It was two
-until `**Touches**:` was retired (see below). Keep the field **name**
-stable: the filing skills emit it and the dedup probes match on it.
+reads back, on top of the human prose — `**Fingerprint**:`. Keep the
+field **name** stable: the filing skills emit it and the dedup probes
+match on it.
 
 - `**Fingerprint**: <domain-token>:<slug>` — the dedup key `audit-scope`
   matches on so a finding is never refiled. Mandatory on audit
@@ -292,6 +274,14 @@ stable: the filing skills emit it and the dedup probes match on it.
 
 That is the whole field set. `**Fingerprint**:` is the only one.
 
+**No `**Touches**:` field.** No filing emits a path-glob scope line; do
+not reintroduce one or the collision machinery that consumed it. An old body's
+`**Touches**:` line stays as inert history: `merge_tasks.py` carries it
+through a fold (emitting the union only when given globs) and tolerates
+its absence. Content-based judgement in a scheduler session
+reconciles overlap; its coverage is unmeasured, an accepted trade since
+a spurious edge costs more than a missing one.
+
 ### A rate-change task carries its verified prices
 
 When a filing skill (`linear-task`, `schedule`, `architect`) files a task
@@ -306,41 +296,6 @@ resident for 78 turns, ≈3.2M token-turns and about a tenth of the
 session's cost, for one table and one sentence. This is a body
 convention, not a machine-read field.
 
-### Retired: `**Touches**:`
-
-A filed issue used to carry `**Touches**: <glob>[, <glob>…]`, the path
-globs the fix would edit. **Nothing emits it any more.** It was the
-input to the automated collision machinery (see the retired-machinery
-note above), and once that was deleted nothing read it: composing a
-glob list became filing overhead paid for a field with no consumer, and
-the operator's ruling was to drop it rather than keep it on the chance
-that something might want it later.
-
-**Do not reintroduce it, and do not reintroduce what consumed it.** The
-direction is content-based judgement in a scheduler session — that
-session is holding each issue's actual prose, which is strictly more
-than a glob list tells it — not exact glob matching. If a future pass
-wants declared scope back, that is a decision to take deliberately, not
-a habit to drift into one filing at a time.
-
-**Existing lines stay, and the fold tools still carry them.** Bodies
-filed under the old convention keep their `**Touches**:` line as inert
-history, exactly like the relations. `merge_tasks.py` emits a line only
-when given globs and tolerates its absence by construction, so folding
-an old issue preserves
-whatever it declared without requiring a new one to declare anything.
-
-**Be honest about what the whole retirement costs.** Automated collision
-recording was **dropped**, not replaced: a scheduler session's read is
-the successor and its coverage is unmeasured. That is an accepted trade
-— a spurious edge costs more than a missing one (see "Blocking
-relations") — not a guarantee of equivalence. Losing the declared-scope
-field widens that gap slightly, since there is no longer a cheap
-cross-check on an issue whose prose quietly outgrew its stated scope.
-Accepted on the same reasoning: a re-scope reaching the whole body (the
-curator's, as the body's one reviser) addresses scope drift at the
-source, and a field nothing reads does not catch it either.
-
 ### Overlap is a cluster, never an ordering
 
 When a scheduler session judges that two issues will edit the same code,
@@ -351,18 +306,13 @@ step consumes (the curator also uses it to pick the parallelizable batch
 when promoting the legacy `Audit findings` pool).
 
 Group **per shared area, not by connected component.** Coupling chains
-through shared files, so the transitive reading is worthless: when the
-retired tool computed it that way it collapsed 25 of 27 open issues into
-one cluster, which proposes nothing. Clusters therefore overlap — an
-issue appears under every area it touches.
+through shared files, so the transitive reading is worthless (computed
+that way, it once collapsed 25 of 27 open issues into one cluster).
+Clusters therefore overlap — an issue appears under every area it
+touches.
 
-And a cluster is **not** a chain of edges. An earlier design turned each
-collision into a `blocks` edge, and paid for it: because `**Touches**`
-globs are coarse (crate-level), the orientation was arbitrary (lower
-number blocks higher), and block semantics are binary, the board grew
-giant serial chains — a day-1 mainnet param-channel issue sat behind
-**eight** overlap blockers, and a docs-only pair was block-linked
-because both touched `docs/market-making.md` in unrelated sections. A
+And a cluster is **not** a chain of edges: overlap turned into `blocks`
+edges grows giant serial chains with an arbitrary orientation. A
 cluster carries the same information without asserting an order nobody
 decided.
 
@@ -400,27 +350,15 @@ Fold *within* a coherent PR boundary; never across one. "Aggressive"
 means minimize PR count up to that floor **and up to the session bound
 above** — never build a mega-PR past either, incoherent or not.
 
-**The `Claude:` meta class is size-bound too — operator rule,
-2026-09-11, retiring the 2026-08-24 no-size-bound exemption.** Claude
-meta work folds into **small themed batches of roughly 4–5 parts**, and
-several may be open and worked at once. So `merge-tasks`'
-oversized-survivor warning fires on this class exactly as on any other,
-and the `schedule` skill's fold doctrine states the new form: small themed
-batches, no edge, **no in-flight gate**.
-
-The retired exemption's reasoning is worth recording, because it
-inverted rather than expired. It ran: at most one meta task ever runs in
-flight (they contend on the same skill files), so a second meta issue
-buys no parallelism and costs a merge conflict, and churn speed through
-the self-improvement loop matters more than per-issue readability. The
-contention is real — what changed is its **price relative to the
-alternative**. Session cost is roughly quadratic in session length
-(`docs/conventions/context-economy.md` → "Session length is itself a
-cost lever"), so serializing meta work into one unbounded batch buys
-that quadratic in order to avoid a **rebase** that costs cents in a
-short session. Measured counterexample: the ENG-1194 batch carried the
-whole parked pool and was worked in a **19-hour, \$409** run. Churn speed
-still matters most; small batches are how it is now bought.
+**The `Claude:` meta class is size-bound too** (operator rule,
+2026-09-11). Claude meta work folds into **small themed batches of
+roughly 4–5 parts**, and several may be open and worked at once. So
+`merge-tasks`' oversized-survivor warning fires on this class exactly as
+on any other, and the `schedule` skill's fold doctrine states the form:
+small themed batches, no edge, **no in-flight gate**. Meta batches
+contend on the same skill files, but serializing them into one
+unbounded batch buys the quadratic session cost to avoid a rebase that
+costs cents in a short session.
 
 The **coherence floor** is untouched and still binds: meta work never
 folds together with product code, and a set that must land as one PR is
@@ -470,32 +408,16 @@ its follow-up tail and moves to Done only on an explicit
 - **The fleet-resume launcher resumes In Progress *or* In Review**, so a
   merged-but-unfinished session reopens on machine start.
 
-This replaced a **write-back**. The integration used to auto-transition
-to Done on merge, and `review-pr` observed that and wrote the issue back
-to In Review. Moving the rule into the team setting retired that write,
-which cost a full-body Linear echo in every implementation session to
-restore a state nothing should have moved. It also closed the gap the
-write-back carried: a session dying before its outcome watch ran used to
-leave the issue auto-Done with nobody to re-mark it. Nothing sets Done
-now except an explicit approval.
+Nothing writes a state back on merge, and nothing sets Done except an
+explicit approval.
 
 ## An audit is a board issue, not a directive
 
 Auditing is **curator-filed board work**. It is not a step in any
 automated pass, and no skill reads an audit directive from the Planning
-document — that path is retired, along with the `housekeeping` skill
-that once read it.
-
-**Why the directive path went.** An audit is a real capacity spend, and
-routing it through a document made it an invisible daily tax: three
-handoffs across two skills and a document, plus a built-in staleness
-window between writing the directive and firing it. It also failed
-quietly in a way nothing could see — the skill that claimed to read the
-directive never resolved `LINEAR_PLANNING_DOC_ID` anywhere, so an
-unresolved document id was indistinguishable from a legitimate
-"directive says none" and reported clean. And the audits that matter
-keep turning out to be **issue-shaped**: they carry scope, rationale,
-sequencing, and accreted operator scope the way real work does.
+document. An audit is a real capacity spend, and the audits that matter
+are **issue-shaped**: they carry scope, rationale, sequencing, and
+accreted operator scope the way real work does.
 
 **The audit issue.** A first-class **Backlog** task carrying:
 
@@ -591,8 +513,8 @@ approval with no reaction read. **Withdrawal** is the reverse move. A
 **fold into a Todo body drops it back to Backlog**, because the body the
 operator approved is no longer the body on the issue.
 
-**The dispatch gate is two checks: state Todo, and unblocked** — the
-retired thumbs-up reaction plays no part. An
+**The dispatch gate is two checks: state Todo, and unblocked**; no
+reaction plays a part. An
 unresolved comment thread on a Todo issue is *not* a refusal, since only
 the operator may make that move (operator, 2026-10-21). The **fold
 protocol**: fold the comment into the body, **reply in that comment's
@@ -960,9 +882,9 @@ changed it sends the curator, **one message per turn that needs it**:
   question to the operator in the curator's tab.
 - **A body change to hand over** — a mid-flight change that must persist,
   or a ratified spec file to copy into an implementing issue (ruling 38's
-  mid-flight source). The scheduler's append-only note on a Todo body is
-  retired: context for a session not yet launched goes in its kick-off
-  file, context for a live one is a message.
+  mid-flight source). The scheduler appends no note to a Todo body:
+  context for a session not yet launched goes in its kick-off file,
+  context for a live one is a message.
 - **A word of direction** the operator gave in the scheduler's tab ("this
   before that") — messaged in that turn; the scheduler dispatches on it
   once the curator answers that it does not conflict with the board, or
@@ -1113,12 +1035,6 @@ item, since that changes dispatch order as read; Backlog priority
 writes are not messaged. The scheduler dispatches on the priorities as
 they stand at the moment of the wave.
 
-(Struck 2026-12-02: the 2026-10-29 **agreement rule**, under which both
-advisors wrote priorities, each write was messaged to the other in the
-same turn, the other could answer with a counter-write, and a third
-exchange went to the operator. With one writer there is nothing to
-race, so no counter-write and no exchange count.)
-
 **Stale Todo is raised by age**. Dispatching on
 priorities as read means a Low item under a steady flow of High and
 Urgent work is never reached, so the curator's bootstrap runs
@@ -1177,12 +1093,6 @@ The review ask shows each task's filed
 priority, so an inflated proposal is a tick-and-comment away from
 correction.
 
-(Struck 2026-10-29: the 2026-10-28 rule that "priorities are the
-scheduler's alone", under which the curator wrote none beyond the
-architect task's fixed Urgent and messaged a priority it believed
-wrong, waiting while no scheduler was live. That rule's reverse is now
-in force: see the 2026-12-02 strike above.)
-
 ### Which milestones park, and which do not
 
 The project's milestones split into two kinds, and only one kind parks.
@@ -1192,8 +1102,8 @@ carrying one is read as parked by every rule above, with one exception:
 `Curator pending` marks the curator's own batch **under** review, so
 its issues stay in the curator's pool. It keeps the parked rhythm:
 it is counted out loud at every bootstrap, and only the curator's own
-tick or sweep clears it, never the scheduler. ~~`Follow-ups`~~
-(into which `Claude meta` already merged) is struck: filers land in
+tick or sweep clears it, never the scheduler. `Follow-ups` is struck:
+filers land in
 Backlog and message the curator, and the milestone is deleted once what
 it still holds is cleared. The rest —
 `Integrations`, `UX features`, `Hardening`, `Mechanisms` — are ordinary
@@ -1212,14 +1122,12 @@ neither kind: upkeep no longer counts it, so its residue of open
 levers is disposed of by hand in the curator's session (folded into one
 inbox batch or closed with reasons), which then closes the milestone.
 
-One place the two kinds *do* behave alike, which is easy to
-misattribute: `board_batch.py list` drops **every** milestoned issue by
-default, delivery milestones included (`--include-milestoned` opts back
-in). That default once kept a Todo *umbrella* tier clean; the umbrellas
-folded into the Planning document on the review-inbox ratification, and
-the default now exists to separate the inbox and the queue from the
-parked lanes — which it does without implying a delivery milestone parks
-anything. A hand-rolled read that skips the tool does not inherit it.
+One place the two kinds *do* behave alike, which is easy to misattribute:
+`board_batch.py list` drops **every** milestoned issue by default, delivery
+milestones included (`--include-milestoned` opts back in). The default separates
+the inbox and the queue from the parked lanes, without implying a delivery
+milestone parks anything. A hand-rolled read that skips the tool does not
+inherit it.
 
 **Anything required for launch, or that could result in a program
 update, is never left under a parking milestone**: it sits in the
@@ -1271,13 +1179,9 @@ product code on the board.
   path the fix will edit** is on the meta surface above. `/merge-tasks`
   applies it when every issue it consolidates is meta, and the curator
   when it files a handed task.
-- **The judgement is the filer's, not a field's.** This used to be
-  derived mechanically from the issue's `**Touches**:` globs; that field
-  is retired (see "Structured filing fields" above), so the filer
-  decides from what it already knows it is about to change. That is not
-  a loosening: a filer composing an issue knows the surface it is
-  describing, and the glob list was only ever that same knowledge
-  written down one step earlier.
+- **The judgement is the filer's, not a field's.** The filer decides
+  from what it already knows it is about to change: a filer composing
+  an issue knows the surface it is describing.
 - **It batches meta-work on the board.** The prefix is the signal a
   human filters and groups by in Linear to see all agent-infra work at
   once, apart from product code. It is applied at **filing time**, so
@@ -1558,18 +1462,13 @@ below.
 The rule above — body edits go through the MCP `patch` path — governs
 **interactive filing and planning flows**, where a human is reading along
 and the echo is the confirmation that the write landed as intended. It is
-deliberately not a claim that the echo is unavoidable, and stating only
-the rule left the trim-lever pipeline in contradiction with it.
+not a claim that the echo is unavoidable.
 
 For a pipeline that writes many small bodies unattended, the echo is pure
 waste, and the lever is a raw-GraphQL tool that prints one line per
-write. The trim-lever pipeline was the first such path: a per-lever
-`append-evidence` that did its read-modify-write **inside the tool
-process**, so a growing accumulator body never entered a transcript —
-the compounding cost the section above measures at ≈53k over five
-touches. That lane is retired (the analyst reads the digest); its
-fingerprint `probe` survives in `.claude/tools/trim_levers.py`, and the
-analyst files through `linear_issue.py create` / `append`.
+write, doing its read-modify-write **inside the tool process** so a
+growing body never enters a transcript. The analyst files through
+`linear_issue.py create` / `append` this way.
 
 Two conditions on using this carve-out: the write must be **automated and
 repeated** (a one-off interactive edit stays on the MCP path, where the
@@ -1577,10 +1476,8 @@ echo is worth its cost), and the tool must **print enough to confirm the
 write** — identifier and url — so the saving is in the body, not in the
 audit trail.
 
-**The general writer: `.claude/tools/linear_patch.py`.** The trim-lever
-tool solved this for one pipeline; every skill that accumulates
-structured findings paid the echo until it was generalized. This one
-works against **any** issue:
+**The general writer: `.claude/tools/linear_patch.py`** works against
+**any** issue:
 
 ```sh
 python3 .claude/tools/linear_patch.py read  ENG-942 --out <scratch>/body.md
@@ -1623,17 +1520,11 @@ fields; they are a separate mutation pair, so adding or removing a
 blocking edge is the `edges` subcommand below, not `fields`. Passing a
 relation key to `fields` is rejected.)
 
-**`title` is on that list and did not used to be**, which mattered more
-than it sounds: with `linear_issue.py` offering only `append` and
-`find`, retitling had exactly one route — an MCP `save_issue` that
-echoes the **entire stored body** back in order to write a short string.
-That is structurally worst on precisely the issues most likely to need
-it. Retitling the whole-pool fold task returned **116,512 characters**
-and overflowed the tool-result cap, because a fold body is proportional
-to the whole parked pool and the title is the field that needs
-correcting once the body has outgrown the scope the original title
-described — then cost a second call to verify, since a spilled echo is
-not worth reading to confirm one string. Two notes on its shape: the
+**`title` is on that list**, so a retitle never takes an MCP
+`save_issue`, which echoes the **entire stored body** back to write a
+short string — worst on a fold body, the issue most likely to need a
+retitle (one such echo overflowed the tool-result cap at 116,512
+characters). Two notes on its shape: the
 id-shaped refusal does **not** apply (a title is prose, so the
 whitespace heuristic that protects `milestone` and `assignee` would
 reject every real value), and unlike a milestone a title **cannot be
@@ -1691,9 +1582,8 @@ something that had just arrived from another session, so deferring one
 risked losing it to a restart.
 
 Reach for the tool once a session's appends to one issue exceed two.
-The retired trim-lever writer first solved this for one issue family by
-doing the read-modify-write inside its own process; `linear_issue.py` is that
-mechanism over an arbitrary issue, and its `find` subcommand is the
+`linear_issue.py` does the read-modify-write inside its own process for
+an arbitrary issue, and its `find` subcommand is the
 title-only projection the MCP does not offer — a compliant dedup probe
 with `limit: 5` still returns five whole issue objects (~1.9k) to answer
 a question the five titles answer alone.
@@ -2099,10 +1989,6 @@ edge write with no tick is a mid-flight split's re-point to the chain's tail
 (ruling 7), which preserves the meaning of edges a human already placed.
 The scheduler writes no edge, save the pinch: it **proposes** one by
 message ("The curator owns review" → "The scheduler's proposals").
-(Struck 2026-12-02: the two edge writers — the scheduler and the curator
-both writing edges anywhere on the board, a write touching the other's
-edge messaged in the same turn, neither deleting the other's edge
-without a message.)
 
 **A dispatch hold is an edge too** (operator ruling, 2026-10-08). The
 operator's Next view means *dispatchable right now*, so an unblocked
@@ -2118,27 +2004,12 @@ places it on the operator's tick, and removing one goes the same way: a
 completed blocker stops blocking on its own, so removal is needed only
 on a re-sequence.
 
-**There is no standing edge class any more — the meta batch's edge is
-retired, and so is the goal it served.** The edge existed to keep
-exactly one meta issue unblocked at a time, so agent-infra work landed
-one batch at a time rather than several sessions rewriting the same
-skills at once. That goal was **abandoned** on 2026-09-11, not merely
-re-implemented: several small meta batches may now be unblocked and in
-flight together.
-
-The reason is a cost measurement rather than a change of mind about
-contention. Session cost is roughly quadratic in session length
-(`docs/conventions/context-economy.md` → "Session length is itself a
-cost lever"), so serializing meta work into one long-running batch buys
-that quadratic in exchange for avoiding a **rebase** on the shared skill
-files — and a rebase inside a short session costs cents. The contention
-is real; it is simply the cheaper of the two costs.
-
-What matters for *this* section is that neither the edge nor its
-stand-in survives. **No relation** is placed on a batch, and nothing
-gates one on another meta issue being In Progress or In Review. Meta
-filings wait in the curator's pool, and Backlog alone keeps them out of
-the pull queue without an edge.
+**There is no standing edge class.** Several small meta batches may be
+unblocked and in flight together (see "Fold coupled findings into one
+issue"): **no relation** is placed on a batch, and nothing gates one on
+another meta issue being In Progress or In Review. Meta filings wait in
+the curator's pool, and Backlog alone keeps them out of the pull queue
+without an edge.
 
 **Where both states still matter is the fold, not a gate.** An In
 Review meta issue is a session that has merged its code but still owes
@@ -2146,17 +2017,7 @@ follow-up, and the fleet-resume launcher treats it as live (it resumes on
 state type `started`, which covers both). So a fold still declines to
 swallow an issue in either state — the "never fold a live spec" rule.
 
-*Superseded three times, and the direction is worth noting.* The serial
-chain (2026-08-18) kept every open meta issue blocking the next, an edge
-per issue and a long chain to maintain. The batch form (2026-08-20)
-reached the same property with one edge. The parked-milestone form
-(2026-09-02) reached it with **none**, using an assembly precondition
-instead. The small-batch form (2026-09-11) drops the property itself, so
-there is nothing left to reach — each step removed machinery rather than
-adding it, which is the right direction for a mechanism whose whole risk
-is a spurious edge dropping an issue out of the available set.
-
-So this section now has **no** exception to state: a human still places
+So this section has **no** exception to state: a human places
 every edge — through the curator's tick or an advisor session's
 filing ask — and **no automated
 writer places one at all**. A filing skill that notices a new meta issue
@@ -2191,9 +2052,9 @@ Read it as the human's hands, not as a new writer. It takes an
 **explicit pair list** (or two explicit sets whose product the
 operator named), has **no discovery mode**, and **refuses an empty
 list** — so it cannot originate an edge, only carry one out. It is
-never called by any automated pass. With the collision machinery
-retired, `board_batch.py` is the **only** relation writer left in the
-repo at all, and `edges` writes nothing it was not handed.
+never called by any automated pass. `board_batch.py` is the **only**
+relation writer in the repo, and `edges` writes nothing it was not
+handed.
 
 **`board_batch.py inherit` is the one rule-derived form**, and it too places
 only what the operator ratified. An advisor filing ask carries two default
@@ -2225,18 +2086,11 @@ dependency is recorded as prose in the issue body instead, so the
 reasoning is never lost.
 
 **Human-placed edges are authoritative.** The automation never
-rewrites, redirects, or removes one — with **no** exception. There was
-one, and it is worth recording why it is gone: the retired collision
-tool carried a `--demote` mode, a one-time migration that converted
-pre-existing auto-filed `blocks` edges to `related` under explicit
-confirmation. It ran on 2026-08-10, was **spent**, and was removed
-before the tool itself was. Every candidate it could still have found
-was a false positive: the legitimate hand-placed blocking edges collide
-on files too, and no mechanical rule distinguishes them from artifacts,
-so a second run would have deleted the intended blocking graph in one
-command. Blocking-edge changes happen only where they always should
-have: in the curator's tab or an advisor's filing ask, human-directed,
-one at a time.
+rewrites, redirects, or removes one — with **no** exception. Hand-placed
+blocking edges collide on files too, and no mechanical rule
+distinguishes them from artifacts. Blocking-edge changes happen only in
+the curator's tab or an advisor's filing ask, human-directed, one at a
+time.
 
 The mechanics, for when a human does ask for an edge: `save_issue`
 takes `blockedBy` (the `ENG-###`s that must land first) and `blocks`
@@ -2250,8 +2104,8 @@ Two things that are **not** blocking edges:
 
 - **File overlap.** Two issues that will edit the same code are
   reconciled by the scheduler and recorded as a cluster (see
-  "Overlap is a cluster, never an ordering"); the automated
-  related-linking is retired. Overlap becomes an edge only when a
+  "Overlap is a cluster, never an ordering"). Overlap becomes an edge
+  only when a
   *hold* of one issue behind the other is proposed and ticked, as
   above — the decision is the edge, not the overlap.
 - **Coupling that belongs in one PR.** That is handled by combining
