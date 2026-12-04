@@ -1975,9 +1975,9 @@ had landed, because the `save_document` response kept returning a stale
 timestamp. An in-session edit goes through `planning_doc.py patch --ops <file>`:
 it applies these same ops in process, reads the write back itself (re-reading
 after a short backoff while Linear still serves the pre-write body, as it did
-for 2 s after one bootstrap write), and prints only the body's hash and the
-changed headings. `patch --verify <hash>` later confirms the stored body is
-still that one, and `patch --verify-file <path>` checks a wholesale write
+two seconds after one replace-sections write), and prints only the body's hash
+and the changed headings. `patch --verify <hash>` later confirms the stored body
+is still that one, and `patch --verify-file <path>` checks a wholesale write
 against the file it came from. Neither prints the body. Another session's
 handoff note goes through `planning_doc.py append-under --file <note>`: it
 matches the heading (by default `Notes for the next planning session`) by its

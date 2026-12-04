@@ -434,9 +434,17 @@ class ReplaceRun(unittest.TestCase):
         self.assertNotIn("Close-out stamp", calls[2][1]["content"])
 
     def test_a_hand_composed_stamp_is_refused_before_any_read(self):
-        text = "Close-out stamp: 2026-12-01\n\n" + AUDIT_NEW
-        with self.assertRaisesRegex(pd.PlanningDocError, "never the file"):
-            self._run([], file_text=text)
+        for line in ("Close-out stamp: 2026-12-01", "  Close-out stamp: 2026-12-01"):
+            with self.subTest(line=line):
+                with self.assertRaisesRegex(pd.PlanningDocError, "never the file"):
+                    self._run([], file_text=f"{line}\n\n{AUDIT_NEW}")
+
+    def test_a_dry_run_names_the_stamp_it_would_write(self):
+        code, _, err, calls = self._run(
+            [self.doc(DOC)], "--close-out-stamp", "--dry-run"
+        )
+        self.assertEqual((code, len(calls)), (0, 1))
+        self.assertIn(f"Close-out stamp {pd.date.today().isoformat()}", err)
 
     def test_an_edit_landing_before_the_write_is_kept_not_overwritten(self):
         # Linear has no server-side anchored document patch, so the in-process
@@ -517,6 +525,20 @@ class StampVerdicts(unittest.TestCase):
         self.assertEqual(stamped.count("Close-out stamp:"), 1)
         self.assertEqual(self.verdict(stamped), "closed")
         self.assertTrue(stamped.endswith(DOC))
+
+    def test_an_indented_stored_stamp_is_replaced_not_kept_first(self):
+        # The reader strips leading spaces; the setter must drop what it reads.
+        doc = _preamble("Bootstrap stamp: 2026-12-02", "  Close-out stamp: 2026-11-01")
+        stamped = pd.set_close_out_stamp(doc, "2026-12-02")
+        self.assertEqual(stamped.count("Close-out stamp:"), 1)
+        self.assertEqual(pd.stamps(stamped)["close-out"], "2026-12-02")
+
+    def test_a_mid_preamble_stamp_leaves_no_double_blank(self):
+        doc = _preamble("Close-out stamp: 2026-12-01", "Bootstrap stamp: 2026-12-02")
+        stamped = pd.set_close_out_stamp(doc, "2026-12-02")
+        head = stamped.split("# ", 1)[0]
+        self.assertNotIn("\n\n\n", head)
+        self.assertTrue(head.startswith("Header line.\n\nBootstrap stamp: 2026-12-02"))
 
     def test_set_close_out_stamp_on_a_doc_with_no_preamble(self):
         stamped = pd.set_close_out_stamp(DOC, "2026-12-02")
@@ -688,6 +710,16 @@ class PatchRun(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("read-back differs from line", err)
+
+    def test_a_stale_read_back_settles_on_a_re_read(self):
+        composed = pd.linear_patch.apply_ops(DOC, OPS)
+        code, _, err, _ = self._run(
+            [self.doc(DOC), self.doc(DOC), self.OK, self.doc(DOC), self.doc(composed)],
+            "--ops",
+            "@OPS",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("read-back identical after 1 re-read(s)", err)
 
     def test_a_whitespace_only_read_back_succeeds_and_names_it(self):
         # Measured (2026-11-30): a curator write mismatched its read-back on

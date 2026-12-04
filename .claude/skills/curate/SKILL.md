@@ -211,8 +211,8 @@ Otherwise, the full bootstrap:
    ("The Planning document is the living state"), under its
    composition rules (no inline code spans, no emphasis span
    crossing a newline, no machine-parsed field opening with a bare
-   hostname-valid `name.ext`). The file's preamble is today's
-   `Bootstrap stamp`, the `Close-out stamp` dropped. Every read
+   hostname-valid `name.ext`). The file's preamble: the header,
+   today's `Bootstrap stamp`, no `Close-out stamp`. Every read
    above runs either way; `planning_doc.py stamps` picks the write:
 
    - **`closed`**: a **delta** — the preamble plus only the

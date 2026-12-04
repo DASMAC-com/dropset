@@ -351,6 +351,13 @@ def stamp_verdict(found: dict[str, str | None]) -> str:
     return "closed" if boot and close and close >= boot else "open"
 
 
+def _is_close_out_line(line: str) -> bool:
+    """Whether ``line`` is a close-out stamp line, matched as ``stamps`` reads
+    it (leading whitespace ignored), so the setter, the refusal and the
+    reader agree on an indented one."""
+    return line.strip().startswith(f"{CLOSE_OUT_STAMP}:")
+
+
 def set_close_out_stamp(content: str, day: str) -> str:
     """``content`` with its preamble's close-out stamp set to ``day``.
 
@@ -359,7 +366,16 @@ def set_close_out_stamp(content: str, day: str) -> str:
     """
     lines = content.splitlines(keepends=True)
     end = _preamble_end(lines)
-    head = [ln for ln in lines[:end] if not ln.startswith(f"{CLOSE_OUT_STAMP}:")]
+    head: list[str] = []
+    dropped = False
+    for ln in lines[:end]:
+        if _is_close_out_line(ln):
+            dropped = True
+            continue
+        if dropped and not ln.strip() and (not head or not head[-1].strip()):
+            continue  # the blank line the removed stamp's paragraph left
+        dropped = False
+        head.append(ln)
     while head and not head[-1].strip():
         head.pop()
     text = "".join(head)
@@ -448,7 +464,7 @@ def run_replace(argv: list[str]) -> int:
     except OSError as exc:
         raise PlanningDocError(f"cannot read {args.file}: {exc}") from exc
     if any(
-        line.startswith(f"{CLOSE_OUT_STAMP}:")
+        _is_close_out_line(line)
         for depth, _, text in blocks
         if depth == 0
         for line in text.splitlines()
@@ -473,7 +489,11 @@ def run_replace(argv: list[str]) -> int:
     composed, count = compose(stored)
     if composed == stored:
         raise PlanningDocError("the sections match what is stored — nothing to write")
-    summary = f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars"
+    stamp_note = f", {CLOSE_OUT_STAMP} {today}" if args.close_out_stamp else ""
+    summary = (
+        f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars"
+        f"{stamp_note}"
+    )
     if args.dry_run:
         print(f"planning-doc | WOULD REPLACE {summary}", file=sys.stderr)
         return 0
@@ -494,10 +514,8 @@ def run_replace(argv: list[str]) -> int:
         stored = fresh
         summary = (
             f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars "
-            "(re-spliced over a concurrent edit)"
+            f"(re-spliced over a concurrent edit){stamp_note}"
         )
-    if args.close_out_stamp:
-        summary += f", {CLOSE_OUT_STAMP} {today}"
     return _write_and_read_back(
         api_key, doc_id, composed, "REPLACED", summary, before=stored
     )

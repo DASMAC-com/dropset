@@ -67,9 +67,9 @@ put each changed top-level section in one file and run
 makes the tool write the preamble's `Close-out stamp: <today>` line
 — never compose it; a file carrying one is refused — and it is
 what the next bootstrap's `stamps` reads as `closed`, its delta
-write. Pass it on this write alone: it is the day's last document
-write, so a close-out that stops before it leaves the stamp absent
-and the morning `open`, the wholesale rewrite. A section owns its
+write. Pass it on this write alone. Each bootstrap drops the stamp,
+so a close-out that stops before this write leaves it absent and
+the morning `open`, the wholesale rewrite. A section owns its
 subsections: re-supply each one changed, `--keep` one carried
 unchanged (always the machine-written upkeep report, so the live
 copy is written, never a stale paste), or `--drop` it, else the
