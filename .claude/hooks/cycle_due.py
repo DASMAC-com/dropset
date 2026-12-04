@@ -6,19 +6,21 @@ the skills ran that check only at an idle point. A curator that went batch to
 batch all day reached none, so the check never ran and the harness compacted
 the session instead. A hook cannot be skipped by a session that never idles:
 
-* **`PreToolUse` on `AskUserQuestion`** withholds the first ask after a
-  crossing, its reason the busy-path cycle line, so no batch ask reaches the
-  operator ahead of the cycle ask, even when the crossing call is the ask.
+* **`PreToolUse` on `AskUserQuestion`** withholds every ask while the session
+  is due and has recorded no hold of its own (`plan_cycle.ask_gate`), its
+  reason the busy-path cycle line, so no batch ask reaches the operator ahead
+  of the cycle ask, whichever call first saw the crossing.
 * **`PostToolUse`** (every tool) and **`UserPromptSubmit`** (every operator
   turn and arriving message) hand the model the same line as context, so the
   filings and dispatches after a crossing come after it. `plan_cycle.nudge`
-  dedups: one line per crossing across all three events.
+  dedups: one line per crossing.
 * **`PreCompact`** records its trigger, and **`SessionStart`** with `source:
   compact` hands the model the defect line on an `auto` one: a cycling verb
   that compacted says so to the operator in that turn. A `manual` compaction
   is the operator's lever, so it gets no line.
-* **`SessionStart`** on `startup` / `resume` with senders on hold (the
-  replacement's first boot) hands the model the release line.
+* **`SessionStart`** on `startup` / `resume` with senders held by another
+  session (the replacement's first boot) hands the model the release line; a
+  resume of the holding session itself is still due, so it gets none.
 
 A sub-agent's tool call (a payload carrying `agent_id`) is skipped, so a lens
 never uses up the main session's crossing. It acts only when `$DS_DAILY_KIND`
@@ -42,7 +44,9 @@ ADVISED_EVENTS = ("PostToolUse", "UserPromptSubmit")
 ASK_TOOL = "AskUserQuestion"
 
 
-def evaluate(payload: dict, env, nudge=None, repo=None) -> tuple[str, str] | None:
+def evaluate(
+    payload: dict, env, nudge=None, repo=None, gate=None
+) -> tuple[str, str] | None:
     """``(event, line)`` to hand the model, or ``None`` to write nothing."""
     import plan_cycle as pc
 
@@ -61,14 +65,17 @@ def evaluate(payload: dict, env, nudge=None, repo=None) -> tuple[str, str] | Non
             if pc.take_compact(repo, kind) == "manual":
                 return None
             return event, pc.COMPACTED.format(kind=kind)
-        if source in ("startup", "resume") and pc.held_count(repo, date, kind):
+        if source in ("startup", "resume") and pc.pending_release(repo, date, kind):
             return event, pc.RELEASE.format(kind=kind)
         return None
-    if event == "PreToolUse" and payload.get("tool_name") != ASK_TOOL:
+    if event == "PreToolUse":
+        if payload.get("tool_name") != ASK_TOOL:
+            return None
+        line = (gate or pc.ask_gate)(repo, date, kind)
+    elif event in ADVISED_EVENTS:
+        line = (nudge or pc.nudge)(repo, date, kind)
+    else:
         return None
-    if event != "PreToolUse" and event not in ADVISED_EVENTS:
-        return None
-    line = (nudge or pc.nudge)(repo, date, kind)
     return (event, line) if line else None
 
 
@@ -118,7 +125,7 @@ def _self_test() -> int:
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         for n, (env, payload, nudge, want) in enumerate(cases):
-            got = evaluate(payload, env, nudge, repo=Path(tmp))
+            got = evaluate(payload, env, nudge, repo=Path(tmp), gate=nudge)
             if (got[0] if got else None) != want:
                 failures.append(f"  case {n}: wanted {want}, got {got}")
     if failures:

@@ -128,22 +128,19 @@ operator lever, never this mechanism: an automatic one is a defect.
 - **The operator types `cycle`** → the hold, then the procedure,
   no ask.
 
-- **The trigger is a hook, not an idle point.**
-  `.claude/hooks/cycle_due.py` runs the busy-path check
-  (`plan_cycle.nudge`) after every tool call and arriving message,
-  and withholds the first ask after a crossing; its `cycle due`
-  line comes once per crossing, and whatever is mid-flight, the
-  hold and the ask come next. `due` fires on dollars (250k at the
-  advisor read rate; tokens if unpriced). Unwired
-  (`make hook-wiring`), run `plan_cycle.py check` by hand before
-  every ask, filing and dispatch.
+- **The trigger is a hook, not an idle point.** `.claude/hooks/cycle_due.py`
+  runs the busy-path check (`plan_cycle.nudge`) after every tool call and
+  arriving message, and withholds every ask while due until the hold is
+  recorded; its `cycle due` line comes once per crossing, and whatever is
+  mid-flight, the hold and the ask come next. `due` fires on dollars (250k at
+  the advisor read rate; tokens if unpriced). Unwired (`make hook-wiring`), run
+  `plan_cycle.py check` by hand before every ask, filing and dispatch.
 
-- **The hold, then the ask.** Message each live sender the hold
-  line the `cycle due` line quotes, and
-  `plan_cycle.py hold NAME...`. Senders: here the curator and
-  every live worker; for `curate` the scheduler, the analyst and
-  any session that handed it a filing today. Then ask once: cycle
-  now? — yes recommended. On no, `plan_cycle.py snooze`, then the
+- **The hold, then the ask.** Message each live sender the hold line the
+  `cycle due` line quotes, and `plan_cycle.py hold NAME...` (bare when none is
+  live). Senders: here the curator and every live worker; for `curate` the
+  scheduler, the analyst and any session that handed it a filing today. Then ask
+  once: cycle now? — yes recommended. On no, `plan_cycle.py snooze`, then the
   release.
 
 - **The procedure.** Step 6's checkpoint, every buffered decision

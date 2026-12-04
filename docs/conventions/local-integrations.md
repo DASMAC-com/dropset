@@ -699,20 +699,25 @@ reading its skill at that moment. The hook:
   when the prefix falls back under the threshold (a compaction keeps
   the session id). Every filing and dispatch after the crossing comes
   after the line.
-- **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds the
-  first ask after a crossing, the same line its reason. The transcript
-  only shows a crossing once the call that crossed has run, so when
-  that call *is* the batch ask, context alone would land a call late;
-  the withheld ask cannot. The dedup is shared, so the cycle ask that
-  follows goes through.
+- **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds
+  every ask while the session is due and has recorded no hold of its
+  own (`plan_cycle.ask_gate`), the same line its reason. Context alone
+  is not enough: the line can be spent on an earlier call, and the
+  transcript only shows a crossing once the call that crossed has run,
+  so a crossing call that *is* the batch ask would land a call late.
+  The hold (`hold` bare when no sender is live) opens the gate for the
+  cycle ask, and a snooze ends the due.
 - On a **compacted start** (`SessionStart`, `source: compact`), hands
   the model the defect line: a cycling verb that compacted says so to
   the operator in that turn, then cycles. `SessionStart` does not say
   which kind of compaction it was, so `PreCompact` records its
   `trigger` for the start to read: a `manual` one is the operator's
   lever and gets no line, an `auto` one is the defect.
-- On a **fresh start** (`startup` / `resume`) with senders on hold —
-  the replacement's first boot — hands the model the release line.
+- On a **fresh start** (`startup` / `resume`) with senders held by
+  another session — the replacement's first boot — hands the model the
+  release line. The hold records the holding session's id, so a resume
+  of that session itself (a crash before `cycle`, a refused relaunch)
+  is still due and gets no release.
 
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens
 never spends the main session's crossing. It acts only when
@@ -725,7 +730,8 @@ the session messages each live sender "Hold your messages. I'm not
 ready. I need to cycle. Keep any hand-over and re-send it when my
 replacement says ready." and records them with
 `plan_cycle.py hold NAME...` (session names only; a day-keyed list under
-`.claude/session-substrate/`, which survives the cycle). The replacement
+`.claude/session-substrate/` with the holding session's id, which
+survives the cycle). The replacement
 runs `plan_cycle.py release` at its first start and sends each name it
 prints "Ready: re-send what you held."; a "No" to the ask does the same
 at once. A sender on a hold keeps the hand-over and re-sends it to the

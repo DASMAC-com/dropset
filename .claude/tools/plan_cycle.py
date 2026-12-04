@@ -39,14 +39,16 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
   values by ``SNOOZE_USD`` / ``SNOOZE_TOKENS``.
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
   client. Run it only after the scheduler's checkpoint has verified.
-* ``hold NAME...`` records the live senders a due session told to hold their
-  messages (session names only); ``release`` prints them and clears the list,
-  run by the replacement session once it is up (or after a "No"), which sends
-  each one ``READY_LINE``.
-* ``nudge``, ``held_count`` and the compaction-trigger pair (no subcommand:
-  ``.claude/hooks/cycle_due.py`` calls them) are the busy path — ``check``
-  without the session price, returning a due line once per crossing, so a
-  session that never idles still meets the ask.
+* ``hold [NAME...]`` records the live senders a due session told to hold
+  their messages (session names only; bare when none is live) and the holding
+  session, which opens its ask gate; ``release`` prints them and clears the
+  list, run by the replacement session once it is up (or after a "No"), which
+  sends each one ``READY_LINE``.
+* ``nudge``, ``ask_gate``, ``pending_release`` and the compaction-trigger pair
+  (no subcommand: ``.claude/hooks/cycle_due.py`` calls them) are the busy path
+  — ``check`` without the session price: a due line once per crossing, and
+  every ask withheld until the hold, so a session that never idles still
+  meets the cycle ask first.
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.
@@ -308,7 +310,8 @@ NUDGE = (
     "cycle due ({figure} against {threshold}): before any other ask or "
     'filing, run the busy-path cycle (`schedule` → "Cycling"): send each '
     'live sender "' + HOLD_LINE + '", record them with `plan_cycle.py hold '
-    "NAME...`, then ask once: cycle now?"
+    "NAME...` (a bare `hold` when none is live), then ask once: cycle now? "
+    "Every ask is withheld until the hold is recorded."
 )
 
 COMPACTED = (
@@ -365,14 +368,7 @@ def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
         # a stale key would swallow the re-crossing once it grows back.
         path.unlink(missing_ok=True)
         return None
-    if status["replay_usd"] is None:
-        past, step = status["prefix_tokens"] - status["token_threshold"], SNOOZE_TOKENS
-        figure = f"{status['prefix_tokens']} tokens"
-        threshold = f"{status['token_threshold']}"
-    else:
-        past, step = status["replay_usd"] - status["usd_threshold"], SNOOZE_USD
-        figure = f"${status['replay_usd']:.3f} replay"
-        threshold = f"${status['usd_threshold']:.3f}"
+    past, step, line = _due_line(status)
     key = {
         "sid": status["sid"],
         "threshold": status["usd_threshold"],
@@ -386,36 +382,84 @@ def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(key) + "\n")
-    return NUDGE.format(figure=figure, threshold=threshold)
+    return line
+
+
+def _due_line(status: dict) -> tuple[float, float, str]:
+    """How far past the threshold a due status stands, its step, and its line."""
+    if status["replay_usd"] is None:
+        past = status["prefix_tokens"] - status["token_threshold"]
+        figure = f"{status['prefix_tokens']} tokens"
+        threshold = f"{status['token_threshold']}"
+        step: float = SNOOZE_TOKENS
+    else:
+        past = status["replay_usd"] - status["usd_threshold"]
+        figure = f"${status['replay_usd']:.3f} replay"
+        threshold = f"${status['usd_threshold']:.3f}"
+        step = SNOOZE_USD
+    return past, step, NUDGE.format(figure=figure, threshold=threshold)
+
+
+def ask_gate(repo: Path, date: str, kind: str = "plan") -> str | None:
+    """The reason to withhold an ask, or ``None`` to let it through.
+
+    Not deduped: while the session is due and has recorded no hold of its own,
+    **every** ask is withheld, so no batch ask reaches the operator ahead of
+    the cycle ask whichever call first saw the crossing. The hold (a bare
+    ``hold`` when no sender is live) opens the gate for the cycle ask; a
+    snooze ends the due.
+    """
+    status = check(repo, date, kind, price_session=False)
+    if not status["due"] or _hold_record(repo, date, kind)["sid"] == status["sid"]:
+        return None
+    return _due_line(status)[2]
 
 
 def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:
-    """Record the senders told to hold, merged with any already held today.
+    """Record the senders told to hold, merged with any already held today,
+    and the holding session, whose ask gate the record opens.
 
     The file outlives the cycle, so the replacement session's `release` finds
     whom to tell it is up. A list from another day reads as empty.
     """
     names = list(dict.fromkeys(names))
     held = [n for n in _held(repo, date, kind) if n not in names] + names
+    saved = {"date": date, "sid": session_id(repo, date, kind), "names": held}
     path = repo / rs.STATE_DIR / held_name(kind)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"date": date, "names": held}) + "\n")
+    path.write_text(json.dumps(saved) + "\n")
     return held
 
 
-def _held(repo: Path, date: str, kind: str) -> list[str]:
+def _hold_record(repo: Path, date: str, kind: str) -> dict:
+    """Today's hold as ``{"sid", "names"}``; an absent, stale or corrupt file
+    reads as no hold."""
+    record: dict = {"sid": None, "names": []}
     try:
         saved = json.loads((repo / rs.STATE_DIR / held_name(kind)).read_text())
-        names = saved["names"] if saved.get("date") == date else []
+        if saved.get("date") != date:
+            return record
+        names = saved.get("names")
         if isinstance(names, list):
-            return [n for n in names if isinstance(n, str) and NAME_RE.fullmatch(n)]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            record["names"] = [
+                n for n in names if isinstance(n, str) and NAME_RE.fullmatch(n)
+            ]
+        if isinstance(saved.get("sid"), str):
+            record["sid"] = saved["sid"]
+    except (OSError, ValueError, TypeError, AttributeError):
         pass
-    return []
+    return record
 
 
-def held_count(repo: Path, date: str, kind: str) -> int:
-    return len(_held(repo, date, kind))
+def _held(repo: Path, date: str, kind: str) -> list[str]:
+    return _hold_record(repo, date, kind)["names"]
+
+
+def pending_release(repo: Path, date: str, kind: str) -> bool:
+    """Senders are held by **another** session — the one this replaced. A
+    resume of the holding session itself is still due, so it gets no release."""
+    record = _hold_record(repo, date, kind)
+    return bool(record["names"]) and record["sid"] != session_id(repo, date, kind)
 
 
 def release(repo: Path, date: str, kind: str) -> list[str]:
@@ -628,7 +672,7 @@ def run(argv: list[str]) -> int:
     live.add_argument("name")
     sub.add_parser("knobs", help="print the relaunch knobs the runtime config sets now")
     held = sub.add_parser("hold", help="record the senders told to hold their messages")
-    held.add_argument("names", nargs="+", metavar="NAME", type=session_name)
+    held.add_argument("names", nargs="*", metavar="NAME", type=session_name)
     sub.add_parser("release", help="print the held senders to tell 'ready', and clear")
     args = parser.parse_args(argv[1:])
 
@@ -656,7 +700,8 @@ def run(argv: list[str]) -> int:
     elif args.command == "snooze":
         print(json.dumps(snooze(repo, date, kind)))
     elif args.command == "hold":
-        print(f"holding: {' '.join(hold(repo, date, kind, args.names))}")
+        held = hold(repo, date, kind, args.names)
+        print(f"holding: {' '.join(held)}" if held else "holding: none live")
     elif args.command == "release":
         names = release(repo, date, kind)
         print(f"release: {' '.join(names)}" if names else "release: none held")

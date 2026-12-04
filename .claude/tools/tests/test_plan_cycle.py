@@ -605,6 +605,29 @@ class NudgeTests(unittest.TestCase):
         self.assertIsNone(again)
         self.assertIsNotNone(later)
 
+    def test_the_ask_gate_holds_every_ask_until_the_hold(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            # The nudge spent the crossing; the gate still withholds the ask.
+            self.assertIsNotNone(pc.nudge(fx.repo, DATE))
+            self.assertIn("cycle due", pc.ask_gate(fx.repo, DATE))
+            self.assertIsNotNone(pc.ask_gate(fx.repo, DATE))
+            pc.hold(fx.repo, DATE, "plan", [])  # no sender live
+            self.assertIsNone(pc.ask_gate(fx.repo, DATE))
+
+    def test_the_ask_gate_is_open_when_not_due(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD - 1, 0, ADVISOR)])
+            self.assertIsNone(pc.ask_gate(fx.repo, DATE))
+
+    def test_another_sessions_hold_does_not_open_the_gate(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            pc.hold(fx.repo, DATE, "plan", ["curate-2"])
+            fx.set_cycle(1)
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)], cycle=1)
+            self.assertIsNotNone(pc.ask_gate(fx.repo, DATE))
+            self.assertTrue(pc.pending_release(fx.repo, DATE, "plan"))
+
     def test_a_compaction_re_arms_the_same_crossing(self):
         # Same sid and threshold; the prefix drops under it, then grows back.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
@@ -691,11 +714,13 @@ class HookTests(unittest.TestCase):
         self.hook = cycle_due
 
     def test_due_line_routes_as_additional_context(self):
-        got = self.hook.evaluate(
-            {"hook_event_name": "PostToolUse"},
-            {pc.KIND_ENV: "curate"},
-            lambda repo, date, kind: f"due for {kind}",
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self.hook.evaluate(
+                {"hook_event_name": "PostToolUse"},
+                {pc.KIND_ENV: "curate"},
+                lambda repo, date, kind: f"due for {kind}",
+                repo=Path(tmp),
+            )
         output = json.loads(self.hook.render(got))["hookSpecificOutput"]
         self.assertEqual(
             output,
@@ -732,20 +757,30 @@ class HookTests(unittest.TestCase):
             # The trigger is taken once: an unrecorded compaction is flagged.
             self.assertIn("defect", self._start(repo, "compact", "curate")[1])
 
-    def test_a_start_with_senders_held_names_the_release(self):
-        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
-            os.environ["DS_PLAN_DATE"] = DATE
+    def test_the_replacements_start_names_the_release(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            Fixture(tmp) as fx,
+            mock.patch.dict(os.environ, {"DS_PLAN_DATE": DATE}),
+        ):
             self.assertIsNone(self._start(fx.repo, "startup"))
             pc.hold(fx.repo, DATE, "plan", ["curate-2"])
+            # A resume of the holding session itself is still due: no release.
+            self.assertIsNone(self._start(fx.repo, "resume"))
+            fx.set_cycle(1)
             got = self._start(fx.repo, "startup")
         self.assertIn("plan_cycle.py release", got[1])
         self.assertIn(pc.READY_LINE, got[1])
 
-    def test_a_due_ask_is_withheld_once(self):
+    def test_a_due_ask_is_withheld(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion"}
-        got = self.hook.evaluate(
-            payload, {pc.KIND_ENV: "curate"}, lambda r, d, k: "cycle due"
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self.hook.evaluate(
+                payload,
+                {pc.KIND_ENV: "curate"},
+                repo=Path(tmp),
+                gate=lambda r, d, k: "cycle due",
+            )
         output = json.loads(self.hook.render(got))["hookSpecificOutput"]
         self.assertEqual(output["permissionDecision"], "deny")
         self.assertEqual(output["permissionDecisionReason"], "cycle due")
