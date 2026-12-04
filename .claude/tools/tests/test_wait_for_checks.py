@@ -3215,7 +3215,9 @@ class HeadEvidenceTests(unittest.TestCase):
         self.assertIn("gh run list --commit", v["hint"]["do"])
 
     def test_a_running_actions_suite_retries(self):
-        v, _ = self._wait("fix: Thing\n", [suite(status="in_progress", conclusion=None)])
+        v, _ = self._wait(
+            "fix: Thing\n", [suite(status="in_progress", conclusion=None)]
+        )
         self.assertEqual(v["hint"]["gate"], "retry")
 
     def test_an_actions_suite_with_no_run_is_not_evidence(self):

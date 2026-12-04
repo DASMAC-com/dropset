@@ -2004,7 +2004,8 @@ def _none_head_hint(head: dict | None, evidence: str) -> dict:
                 "an Actions check on the head failed though gh pr checks "
                 f"listed none; read it with gh run list --commit {sha}"
             ),
-            "evidence": evidence + ", failed: "
+            "evidence": evidence
+            + ", failed: "
             + ", ".join(str(s.get("conclusion")) for s in failed),
         }
     if running:

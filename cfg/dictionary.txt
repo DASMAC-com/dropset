@@ -380,6 +380,7 @@ usdg
 userinfo
 usize
 vchf
+vercel
 vertible
 vgbp
 vwap
