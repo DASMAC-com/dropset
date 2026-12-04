@@ -1417,6 +1417,9 @@ class LiveBlockers(unittest.TestCase):
 
     def test_the_read_is_bounded_and_paged(self):
         query = session_dispatch._blocker_query(1)
+        # `id` is what the completion pages by: without it every overflow
+        # raises and is admitted, failing open on the rows this read guards.
+        self.assertIn("{ id relations(", query)
         first = session_dispatch.board_batch.NESTED_RELATIONS_FIRST
         for key in ("relations", "inverseRelations"):
             self.assertIn(f"{key}(first: {first}) {{ pageInfo {{ hasNextPage }}", query)
@@ -1439,6 +1442,25 @@ class LiveBlockers(unittest.TestCase):
             )
         self.assertEqual((got, note), ({"1": ["ENG-9"]}, None))
         self.assertEqual(page.call_args.args[2]["id"], "uuid-1")
+
+    def test_an_overflowed_forward_page_is_read_to_the_end(self):
+        later = {"type": "blocked_by", "relatedIssue": {"identifier": "ENG-7"}}
+        rest = {
+            "issue": {
+                "relations": {"pageInfo": {"hasNextPage": False}, "nodes": [later]}
+            }
+        }
+        issue = {
+            "id": "uuid-2",
+            "relations": {"pageInfo": {"hasNextPage": True}, "nodes": []},
+        }
+        with unittest.mock.patch.object(
+            session_dispatch.board_batch, "_post", return_value=rest
+        ):
+            got, note = session_dispatch.open_blockers(
+                ["2"], api_key="k", post=lambda *_a: {"i0": issue}
+            )
+        self.assertEqual((got, note), ({"2": ["ENG-7"]}, None))
 
     def test_a_failed_completion_admits_with_a_note(self):
         err = session_dispatch.board_batch.BoardBatchError("rest down")
