@@ -265,6 +265,17 @@ repos:
     name: 'Skill entry files, descriptions and CLAUDE.md stay under byte caps'
     pass_filenames: false
   repo: 'local'
+# Closed-file gate: a file being emptied and deleted may shrink but never grow
+# past its ceiling in cfg/closed-files.json, so an unrelated PR cannot add to it
+# meanwhile. Whole-set and committed-files-only, like skill-size above.
+- hooks:
+  - always_run: true
+    entry: 'python3 .claude/tools/closed_files.py --check'
+    id: 'closed-files'
+    language: 'system'
+    name: 'Closed files being emptied never grow past their ceiling'
+    pass_filenames: false
+  repo: 'local'
 # Runtime-config drift: every DS_* / LINEAR_* / CARGO_* variable the shell init
 # or a tool reads is a row of .claude/shell/runtime-config.manifest.json, every
 # row is read somewhere, a knob's default matches the code's, and the example

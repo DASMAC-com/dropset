@@ -4,25 +4,13 @@
 
 # `schedule` rulings and doctrine
 
-The operator's standing rulings, the fleet doctrine and the
-standing decisions a scheduler session obeys. They are
-**instruction, not state**, so they live here, committed and
-reviewed, rather than in the Planning document. A bootstrap reads
-its slice of this file **before** the document (`SKILL.md` step 1);
-the entry file states the method and is never a copy of this.
-
-The numbering is stable — issues and messages cite "ruling 7" —
-so a retired ruling keeps its number with a strike note rather
-than being renumbered away. Live instances of a ruling (which
-issues a freeze names, which chain a split re-pointed) are
-**state**, and live in the document; a ruling here states only
-the rule.
-
-**A new ruling is messaged to the curator**, which notes it
-dated and files a task writing it into the skill or doc it
-governs, never this file (`linear-automation.md` → "Where a
-ruling or finding goes"). Never park a ruling in the document's
-state sections.
+**This file is closed to additions.** It is being emptied and
+then deleted (ENG-2630), and the `closed-files` lint hook fails
+any change that makes it larger. A new ruling is messaged to the
+curator, which files a task writing it into the skill or doc it
+governs, never here (`linear-automation.md` → "Where a ruling or
+finding goes"); ruling numbers stay stable until the file is
+gone.
 
 ## Reading by verb
 
