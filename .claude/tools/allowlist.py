@@ -731,11 +731,20 @@ def _interpreter_program(command: str) -> str | None:
     return None if lead is None else lead[0]
 
 
-def _shape(command: str, prog: str) -> tuple[str, str | None]:
+def _shape(command: str) -> tuple[str, str | None]:
     """``(shape, rule)`` for an uncovered command: the allowed-form rule that
-    would cover it, or a coarse shape key and ``None`` when none may."""
+    would cover it, or a coarse shape key and ``None`` when none may.
+
+    A suggested rule keeps the command's own lead (any ``NAME=value``
+    prefix and the program word exactly as typed, ``/usr/bin/python3`` or
+    ``python3.12``), since a rule matches the command text as written.
+    """
     words = command.split()
-    second = words[1] if len(words) > 1 else ""
+    name, args = firm_core.interpreter_class(words) or (words[0], words[1:])
+    head = " ".join(words[: len(words) - len(args)])
+    second = args[0] if args else ""
+    if name in firm_core._COMMAND_RUNNERS:
+        return f"{name} <child command>", None
     # A script in a committed code directory is covered by the directory
     # rule, so one rule stands for every tool rather than a rule per script.
     # Slash-star, not `:*`: the latter needs a space after the `/` and so
@@ -743,23 +752,21 @@ def _shape(command: str, prog: str) -> tuple[str, str | None]:
     for directory in firm_core.COMMITTED_CODE_DIRS:
         cut = second.find(directory)
         if cut == 0 or (cut > 0 and second[cut - 1] == "/"):
-            rule = f"Bash({prog} {second[: cut + len(directory)]}*)"
+            rule = f"Bash({head} {second[: cut + len(directory)]}*)"
             if _over_broad_reason(rule) is None:
                 return rule, rule
-    rule = firm_core.generalize_bash(command)
-    if rule is None and second.startswith("-"):
-        rule = f"Bash({prog} {second}:*)"  # `zsh -n` / `--version` may stand
-    if rule is not None and _over_broad_reason(rule) is None:
-        return rule, rule
-    if prog in firm_core._COMMAND_RUNNERS:
-        return f"{prog} <child command>", None
-    if any(firm_core.is_temp_path(w) for w in words[1:]):
-        return f"{prog} <temp-root script>", None
+    if second and not firm_core._has_compound(command):
+        # An exact script, or a flag that may stand (`zsh -n`, `--version`).
+        rule = f"Bash({head} {second}:*)"
+        if _over_broad_reason(rule) is None:
+            return rule, rule
+    if any(firm_core.is_temp_path(w) for w in args):
+        return f"{name} <temp-root script>", None
     if second.startswith("-"):
-        return f"{prog} {second}", None
+        return f"{name} {second}", None
     if not second:
-        return f"{prog} (bare)", None
-    return f"{prog} <script> (compound, no single rule)", None
+        return f"{name} (bare)", None
+    return f"{name} <script> (compound, no single rule)", None
 
 
 def would_prompt(
@@ -790,7 +797,7 @@ def would_prompt(
         replayed += 1
         if any(rule_matches(r, command) for r in live):
             continue
-        shape, rule = _shape(command, prog)
+        shape, rule = _shape(command)
         slot = shapes.setdefault(
             shape,
             {

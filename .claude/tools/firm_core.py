@@ -431,6 +431,21 @@ def is_dead_glob(rule: str) -> bool:
     return inner.endswith(":*") and "*" in inner[:-2]
 
 
+def _bash_glob_covers(pattern: str, inner: str, new_prefix: str) -> bool:
+    """Whether a Bash glob rule (a ``*`` the trailing-wildcard strip left in
+    place, as in ``python3 .claude/tools/*``) grants every command ``inner``
+    does. A ``*`` there matches any text, spaces included (Claude Code's
+    permissions docs), so a pattern ending in ``*`` absorbs the candidate's
+    trailing arguments too; any other pattern covers only a literal
+    candidate it matches whole."""
+    regex = re.compile(
+        ".*".join(re.escape(part) for part in pattern.split("*")), re.DOTALL
+    )
+    if pattern.endswith("*"):
+        return regex.fullmatch(new_prefix) is not None
+    return "*" not in inner and regex.fullmatch(inner) is not None
+
+
 def is_covered(rule: str, allow_rules: list[str]) -> bool:
     """Whether ``rule`` is already granted by ``allow_rules`` — by an exact
     match, or by a broader existing rule that subsumes it.
@@ -470,6 +485,8 @@ def is_covered(rule: str, allow_rules: list[str]) -> bool:
                 continue
             ex_prefix = _bash_prefix(ex[1])
             if new_prefix == ex_prefix or new_prefix.startswith(ex_prefix + " "):
+                return True
+            if "*" in ex_prefix and _bash_glob_covers(ex_prefix, inner, new_prefix):
                 return True
         return False
 
@@ -588,7 +605,22 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
     if parsed is None or parsed[0] != "Bash":
         return None
     inner = parsed[1].strip()
-    lead = interpreter_class(inner.split())
+    words = inner.split()
+    # A `*` before the script word is checked before the class lookup: it can
+    # stand for an interpreter (`pyth*n3`, `/*/python3`) or for a whole
+    # command (`FOO=* python3 x.py` matches `FOO=1 python3 -c '…' python3
+    # x.py`), so the first word alone cannot place the rule outside the class.
+    i = 0
+    while i < len(words) and _ENV_ASSIGNMENT_RE.match(words[i]):
+        if "*" in words[i]:
+            return "wildcard in a leading assignment — can stand for any command"
+        i += 1
+    if i < len(words):
+        program = words[i][:-2] if words[i].endswith(":*") else words[i]
+        program = program.rstrip("*")
+        if not program or "*" in program:
+            return "wildcard in the program word — can match an interpreter"
+    lead = interpreter_class(words)
     if lead is None:
         return None
     prog, rest = lead

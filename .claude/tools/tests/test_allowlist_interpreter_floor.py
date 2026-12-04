@@ -75,6 +75,12 @@ class ClassifierTests(unittest.TestCase):
             "Bash(/usr/bin/python3:*)": "bare interpreter",
             "Bash(FOO=1 python3:*)": "bare interpreter",
             "Bash(FOO=1 node -e:*)": "flag-led",
+            "Bash(FOO=* python3 x.py)": "leading assignment",
+            "Bash(FOO=1:*)": "leading assignment",
+            "Bash(/*/python3 x.py)": "program word",
+            "Bash(pyth*n3 x)": "program word",
+            "Bash(*3 -c *)": "program word",
+            "Bash(FOO=1 *)": "program word",
         }
         for rule, needle in cases.items():
             with self.subTest(rule=rule):
@@ -161,6 +167,22 @@ class FloorReachTests(unittest.TestCase):
         self.assertEqual(
             allowlist.covers("Bash(git status:*)", allow)["shadowed_by"], []
         )
+
+    def test_the_slash_star_directory_rule_is_coverage(self):
+        allow = ["Bash(python3 .claude/tools/*)"]
+        out = allowlist.covers("Bash(python3 .claude/tools/x.py:*)", allow)
+        self.assertTrue(out["covered"])
+        self.assertEqual(out["shadowed_by"], [])
+        # A glob that does not end in `*` covers only a literal it matches.
+        glob = ["Bash(gh api repos/*/pulls)"]
+        self.assertTrue(firm_core.is_covered("Bash(gh api repos/o/r/pulls)", glob))
+        self.assertFalse(firm_core.is_covered("Bash(gh api repos/o/r/pulls:*)", glob))
+        # And cruft reports the per-script rule beneath it as dead weight.
+        both = ["Bash(python3 .claude/tools/*)", "Bash(python3 .claude/tools/a.py:*)"]
+        categories = {
+            f["rule"]: f["category"] for f in allowlist.cruft(both)["flagged"]
+        }
+        self.assertEqual(categories, {both[1]: "subsumed"})
 
     def test_add_writes_a_narrow_rule_under_a_blanket(self):
         with tempfile.TemporaryDirectory() as d:
@@ -375,11 +397,34 @@ class WouldPromptTests(unittest.TestCase):
         self.assertEqual(len(outputs[True]["shapes"]), 20)
 
     def test_versioned_and_env_led_commands_are_replayed(self):
-        commands = ["python3.12 -c 1", "FOO=1 python3 -c 2"]
+        commands = [
+            "python3.12 -c 1",
+            "FOO=1 python3 -c 2",
+            "/usr/bin/python3 .claude/tools/a.py",
+            "python3.12 scripts/gen.py --x",
+        ]
         with tempfile.TemporaryDirectory() as d:
             projects = self._projects(d, commands)
             out = allowlist.would_prompt([], projects, 7, now=self.NOW)
-        self.assertEqual(out["replayed"], 2)
+        self.assertEqual(out["replayed"], 4)
+        by_shape = {s["shape"]: s for s in out["shapes"]}
+        # Inline code is labeled as such, whatever leads it.
+        self.assertEqual(by_shape["python -c"]["count"], 1)
+        self.assertEqual(by_shape["python3 -c"]["count"], 1)
+        # A suggestion keeps the program word as typed, so it matches.
+        for rule in (
+            "Bash(/usr/bin/python3 .claude/tools/*)",
+            "Bash(python3.12 scripts/gen.py:*)",
+        ):
+            self.assertEqual(by_shape[rule]["rule"], rule)
+        self.assertTrue(
+            allowlist.rule_matches(
+                "Bash(/usr/bin/python3 .claude/tools/*)", commands[2]
+            )
+        )
+        self.assertTrue(
+            allowlist.rule_matches("Bash(python3.12 scripts/gen.py:*)", commands[3])
+        )
 
     def test_cli_dispatch(self):
         with tempfile.TemporaryDirectory() as d:

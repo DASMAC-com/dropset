@@ -317,7 +317,9 @@ Concrete rules:
   flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another
   directory, any script under `/tmp`, `/private/tmp`, `/var/folders`
   (or its `/private` real path) or a scratchpad, a runner with a
-  trailing wildcard — is refused. **There is no ratified-exception
+  trailing wildcard, a `*` in the program word or a leading assignment
+  (`pyth*n3`, `FOO=* python3`, either of which can stand for an
+  interpreter) — is refused. **There is no ratified-exception
   mechanism for this class.** A blanket rule is not coverage either:
   `covers` reports a script rule under one as `covered: false`, naming
   the blanket in `shadowed_by`, and `add` writes it, so a narrow rule
