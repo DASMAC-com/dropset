@@ -335,8 +335,6 @@ class SkillSizeTests(unittest.TestCase):
             (skill / "SKILL.md").write_text(
                 "---\ndescription: short\n---\n" + "x" * size
             )
-        (root / "cfg").mkdir()
-        (root / "cfg" / "skill-size-baseline.json").write_text("{}")
         return root
 
     def test_only_subjects_past_the_watch_percent_are_candidates(self):

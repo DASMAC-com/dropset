@@ -25,5 +25,3 @@ unused-symbol grep once; its result set is in your material.
   no pointer — its provenance is the ledger index's listing for its step,
   cross-filed entries included — so a kept rule's dropped inline pointer is not
   a finding.
-- **Blocking**: any raised ceiling in `cfg/skill-size-baseline.json`;
-  an added one is a **warning**.

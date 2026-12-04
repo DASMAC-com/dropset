@@ -251,12 +251,11 @@ repos:
     pass_filenames: false
   repo: 'local'
 # Resident-size gate: skill entry files, skill descriptions and CLAUDE.md are
-# loaded into every session that reaches them, so each carries a hard byte cap,
-# with today's over-cap files frozen at their size in
-# cfg/skill-size-baseline.json. `always_run` with
-# `pass_filenames: false` because the check is over the whole skill set and a
-# baseline edit alone must re-run it; it reads only committed files, so CI's
-# lint workflow enforces it too.
+# loaded into every session that reaches them, so each carries a hard byte cap
+# with no exception mechanism. `always_run` with `pass_filenames: false`
+# because the check is over the whole skill set; it reads only committed
+# files, so CI's lint workflow enforces it too. `verbose` so the watch's note
+# on a subject above 95 percent of its cap shows on a passing run.
 - hooks:
   - always_run: true
     entry: 'python3 .claude/tools/skill_size.py --check'
@@ -264,6 +263,7 @@ repos:
     language: 'system'
     name: 'Skill entry files, descriptions and CLAUDE.md stay under byte caps'
     pass_filenames: false
+    verbose: true
   repo: 'local'
 # Closed-file gate: a file being emptied and deleted may shrink but never grow
 # past its ceiling in cfg/closed-files.json, so an unrelated PR cannot add to it

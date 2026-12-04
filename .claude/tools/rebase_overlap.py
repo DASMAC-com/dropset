@@ -130,7 +130,6 @@ LINT_CONFIG = frozenset(
         "cfg/pre-commit-lint.yml",
         ".pre-commit-config.yaml",
         "cfg/dictionary.txt",
-        "cfg/skill-size-baseline.json",
     }
 )
 
