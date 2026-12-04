@@ -99,6 +99,27 @@ class ScopedReads(_Stubbed):
         self.assertIn("| seam | 09-01 | 8 |", out)
         self.assertNotIn("never hardcode", out)
 
+    def test_within_scopes_grep_to_the_named_sections(self):
+        """The architect bootstrap's bounded read, with `Standing decisions`
+        standing in for the notes sections: matches inside the scoped
+        sections only, never one elsewhere in the body."""
+        code, out, err = self._run(
+            "--grep", "seam|slot|rule", "--within", "^Standing decisions$"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("never hardcode slot duration", out)
+        # The nested subsection rides with its parent block.
+        self.assertIn("no-level-price-bound rule", out)
+        # A match outside the scoped sections stays out.
+        self.assertNotIn("| seam |", out)
+        self.assertIn("1 section(s)", err)
+
+    def test_within_without_grep_is_refused(self):
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    pd.run(["planning_doc.py", "--headings", "--within", "Audit"])
+
     def test_an_unknown_section_is_a_clean_error_naming_the_map(self):
         with mock.patch.dict(os.environ, ENV, clear=True):
             with redirect_stderr(io.StringIO()):

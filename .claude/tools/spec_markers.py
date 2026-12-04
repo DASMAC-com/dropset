@@ -67,11 +67,13 @@ copy, which is the operator's edits since, or one ``unchanged`` line. It never
 advances the snapshot: fold the edits, then ``snapshot`` again. Exit 2 is an
 unreadable spec or a missing snapshot.
 
-``--store`` defaults to the spec's own directory, so the snapshot sits beside
-the spec and lives exactly as long as it does. A session scratchpad is cleared,
-and its path changes, across an overnight park, which left the first resume
-with nothing to diff against; the worktree root survives the park, and the
-close tool admits an advisor tree's untracked root files.
+``--store`` defaults to the enclosing worktree's ``.claude/scratch/``
+(git-ignored, kept with the worktree), else the spec's own directory outside
+any worktree. A session scratchpad is cleared, and its path changes, across an
+overnight park, which left the first resume with nothing to diff against
+(three architect sessions rebuilt a lost snapshot); the worktree's scratch
+survives the park. A snapshot the earlier beside-the-spec default wrote is
+still read while no scratch one exists.
 
 **Size limits.** A spec that keeps growing is due to be broken down, so the
 check's result also reports three counts against three runtime-config knobs
@@ -635,7 +637,7 @@ def add_store(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "the directory holding the snapshot and the round counter "
-            "(default: the spec's own)"
+            "(default: the worktree's .claude/scratch/, else the spec's own)"
         ),
     )
 
@@ -656,9 +658,52 @@ def build_snapshot_parser(command: str) -> argparse.ArgumentParser:
     return parser
 
 
+SCRATCH = os.path.join(".claude", "scratch")
+
+
+def _worktree_root(start: str) -> str | None:
+    """The nearest ancestor of ``start`` holding a ``.git`` entry, else None.
+
+    A linked worktree's ``.git`` is a file, the main checkout's a directory;
+    either marks the root.
+    """
+    here = start
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
 def store_of(spec: str, store: str | None) -> str:
-    """The snapshot directory: ``store`` when given, else the spec's own."""
-    return store if store else os.path.dirname(os.path.abspath(spec))
+    """The snapshot directory: ``store`` when given, else the default.
+
+    The default is the enclosing worktree's ``.claude/scratch/`` — git-ignored
+    and kept with the worktree across a park — or the spec's own directory
+    outside any worktree. A snapshot an earlier default left beside the spec
+    still wins while the scratch one is absent, so an in-flight session's
+    resume keeps its diff base — and, since its re-snapshots land there too,
+    that spec stays on the old store for good.
+
+    The scratch store keys the snapshot and the round counter by basename
+    alone, so two same-named specs in different directories of one worktree
+    would share them; specs are issue-prefixed and sit at the worktree root,
+    so this is a known limit, not a guard.
+    """
+    if store:
+        return store
+    beside = os.path.dirname(os.path.abspath(spec))
+    root = _worktree_root(beside)
+    if root is None:
+        return beside
+    scratch = os.path.join(root, SCRATCH)
+    if not os.path.exists(snapshot_path(spec, scratch)) and os.path.exists(
+        snapshot_path(spec, beside)
+    ):
+        return beside
+    return scratch
 
 
 def snapshot_path(spec: str, store: str) -> str:
