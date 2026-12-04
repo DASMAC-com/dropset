@@ -733,7 +733,7 @@ labour, cut for load (2026-10-30), with **one board writer**
   warm-boots from that write and dispatches the unblocked Todo by
   priority as read: sessions, kick-offs, messages, the wind-down. Its
   other writes are its checkpoint notes under the document's
-  `In-session notes`, its two filings, and a cancel or Done the operator
+  `In-session notes`, its one filing, and a cancel or Done the operator
   directs first-hand in its tab. Everything else it needs changed is a
   message to the curator ("The scheduler's proposals" below). An
   ordinary wave waits on no one.
@@ -847,13 +847,14 @@ three sources: a session's message handing over a leftover or follow-up because
 it is closing, has merged, or the item is outside its ratified body; a
 mid-flight change, from the worker or relayed by the scheduler; the operator's
 word in the curator's tab. Never on its own judgment: beside the handed filings
-it files only the bootstrap's audit issue and the architect task. A live session
-with the context to write a full body may still file its own, and the curator
-does not send a hand-over back. A hand-over with no acknowledgement is **not
-handed**: the sender files it itself before its close. The scheduler keeps
-exactly two filings, created in Backlog with no milestone or edge — the rulings
-task, and a chore, defect or `[Operator]` item it meets while running the day,
-whose number it messages the curator for review with the operator; a mid-flight
+it files only the bootstrap's audit issue, the architect task and a ruling
+note's task ("Where a ruling or finding goes"). A live session with the context
+to write a full body may still file its own, and the curator does not send a
+hand-over back. A hand-over with no acknowledgement is **not handed**: the
+sender files it itself before its close. The scheduler keeps exactly one filing,
+created in Backlog with no milestone or edge — a chore, defect or `[Operator]`
+item it meets while running the day, whose number it messages the curator for
+review with the operator (a ruling goes to the curator, as below); a mid-flight
 scope change and a mid-flight split go to the curator. The filing steps are
 under "The curator's branch procedures".
 
@@ -907,6 +908,37 @@ notes stand, and the morning bootstrap's rewrite consolidates them. (The
 order before 2026-12-02 ran the other way: the scheduler sent "closing
 for the day", the curator stopped, and the scheduler wrote the close-out
 rewrite and the day report.)
+
+#### Where a ruling or finding goes
+
+The Planning document is temporary memory, and the curator's: anything lasting
+is written into the skill or convention doc it governs, by an ordinary task, and
+the document never accumulates (operator, 2026-12-02). A central rulings file
+failed this way: its rulings task, owed from 2026-11-21, was never filed, and
+eleven days of rulings sat in the document. So a ruling or finding takes one
+path:
+
+1. A session that hears a ruling from the operator, or meets a finding worth
+   keeping, **messages the curator that day**.
+1. The curator **notes it in the Planning document, dated**, under
+   `In-session notes`.
+1. The curator works out with the operator **where it belongs in the repo** —
+   the skill or convention doc it governs, never a central rulings file — and
+   files a task that writes it there. The note carries that task's number.
+1. The note is **removed when the task merges**. A note that needs no home in
+   the repo is dropped, not kept.
+1. A **practice note** — a session's reading of the operator's words, not yet
+   confirmed — takes the same path, and is raised with the operator as a plain
+   question in the curator's tab.
+1. At each bootstrap the curator asks the operator in its tab about **every
+   note older than 14 days**; on the operator's answer each is given a task,
+   re-dated or dropped. No note ages past 14 days unseen. Both asks are plain
+   questions, never a batch checkbox: the ratify tool has no proposal kind for a
+   note (operator, 2026-12-03).
+
+A dated direction for the day or week (which work goes first, a fleet size) is
+state, not a ruling: it stays in the document's direction section under that
+section's rules.
 
 #### The scheduler's proposals
 

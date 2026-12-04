@@ -1,6 +1,6 @@
 ---
 name: schedule
-description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message; only two filings (the rulings task, a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
+description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message; only one filing (a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
 user-invocable: true
 model: fable
 ---
@@ -49,22 +49,21 @@ exactly these headings, in this order, and nothing else:
 1. **Audit state** — the bounded table, the curator's heartbeat
    (`curate` → "Bootstrap: the state of play").
 1. **Session-metrics state** (step 7).
-1. **In-session notes** — this session's checkpoint notes, its
-   one document write (step 6); after a close-out, only the
-   rulings not yet landed in `rulings.md`.
+1. **In-session notes** — this session's checkpoint notes, its one document
+   write (step 6), beside the curator's dated notes whose task has not merged;
+   after a close-out, only those notes.
 1. **Notes for the next planning session** — the only heading
    other sessions write under. The upkeep tool's machine-written
    report is its level-2 subsection, carried verbatim.
 
 Above them, a header of one line — which also states the
-ownership: the curator's bootstrap and close-out rewrites, and
-the scheduler's checkpoint notes under `In-session notes` — plus
+ownership: the curator's bootstrap and close-out rewrites and
+dated notes, and the scheduler's checkpoint notes under
+`In-session notes` — plus
 the `Bootstrap stamp`.
 
-**A new ruling is a reviewed change**, never a document edit:
-file a `Claude:` issue carrying its text, which a worker lands as
-a PR to `rulings.md`, and carry it under `In-session notes` until
-it lands.
+**A new ruling or finding is messaged to the curator that day**
+(`linear-automation.md` → "Where a ruling or finding goes").
 
 ## Where it runs
 
@@ -96,7 +95,8 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
   [--grep '<re>']
 python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
-  --state Backlog [--parent ENG-<n>] [--claude-urgent]
+  --state Backlog [--milestone 'Session pending'] \
+  [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
@@ -335,13 +335,14 @@ collision cluster — it costs a rebase, not an ordering);
 **coupling that belongs in one PR** (a merge proposal); **a
 suspicion** (an unsure edge costs more than a missing one).
 
-**4. File the two filings to house convention.** This session
-files exactly two kinds of issue, created in Backlog with no
-milestone or edge (ruling 2): the rulings task, and a chore, defect
-or `[Operator]` item met in the live day, its number sent to the
-curator. A write to an issue on the board — a fold, a re-scope, a
-retired framing swept, a split — is the curator's. Every rule
-binding a filing skill binds the two:
+**4. File the one filing to house convention.** This session
+files exactly one kind of issue, created in Backlog with no
+milestone or edge (ruling 2): a chore, defect or `[Operator]` item
+met in the live day, its number sent to the curator; a ruling goes
+to the curator (step 1 of "Where a ruling or finding goes"). A
+write to an issue on the board — a fold, a re-scope, a retired
+framing swept, a split — is the curator's. Every rule binding a
+filing skill binds it:
 
 - **Dedup first** — search the open Backlog by title with
   `linear_issue.py find <words>` (zero echo). The parked listing

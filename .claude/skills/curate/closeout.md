@@ -44,16 +44,15 @@ rewrite consolidates them.
 
 ## The deliverable: the whole document, section-patched
 
-**The close-out deliverable is the whole document, brought** to
-the ephemeral shape `schedule` → "The Planning document is the living
-state" names and nothing else: superseded phases, dated addenda and
-the scheduler's notes disappear into their sections (it is still no
-append log: `In-session notes` is swept, keeping only the rulings
-not yet landed in `rulings.md`), and no ruling, doctrine or method
-text survives outside `In-session notes`. A decision the scheduler
-did not checkpoint is not in the notes and is lost; write only what
-the notes and the board show. Carry no operator-actions list: an
-open operator action is an `[Operator]` issue, never document text.
+**The close-out deliverable is the whole document, brought** to the ephemeral
+shape `schedule` → "The Planning document is the living state" names and nothing
+else: superseded phases, dated addenda and the scheduler's notes disappear into
+their sections (it is still no append log: `In-session notes` is swept, keeping
+only the dated notes whose task has not merged), and no ruling, doctrine or
+method text survives outside `In-session notes`. A decision the scheduler did
+not checkpoint is not in the notes and is lost; write only what the notes and
+the board show. Carry no operator-actions list: an open operator action is an
+`[Operator]` issue, never document text.
 
 **The day report** goes under `Session-metrics state`, carried from
 the scheduler's last checkpoint: the PRs merged today, the spend
