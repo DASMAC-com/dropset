@@ -71,9 +71,9 @@ critical paths against the prior week's median, per-job growth,
 entries not all-green, and queue waiting apart from running, so a
 `ci-infra` audit issue is not needed for queue timing; the latest
 digest twin's `ci` object is the evidence, and an `error` key there,
-or a null `ci`, means the day went unmeasured. The digest measures
-only queue timing, so a `ci-infra` audit stays available for the
-**content** of every
+or a null `ci`, means the day went unmeasured, leaving that day's
+queue timing without evidence. The digest measures only queue timing,
+so a `ci-infra` audit stays available for the **content** of every
 `ci-infra` root — workflow config, `keys/**`, `cfg/**`, `infra/**`,
 the Makefile and the toolchain pins.
 

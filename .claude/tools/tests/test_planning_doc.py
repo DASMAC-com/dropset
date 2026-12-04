@@ -268,7 +268,7 @@ class ReplaceSections(unittest.TestCase):
 
     def test_a_heading_must_match_exactly_not_by_prefix(self):
         with self.assertRaises(pd.PlanningDocError) as ctx:
-            pd.replace_sections(DOC, pd._file_blocks("# Audit\n\nx\n"), [])
+            pd.replace_sections(DOC, pd._file_blocks("# Metrics\n\nx\n"), [])
         self.assertIn("0 stored heading(s)", str(ctx.exception))
 
     def test_a_heading_matching_twice_is_refused(self):

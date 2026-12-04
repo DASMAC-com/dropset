@@ -416,9 +416,10 @@ explicit approval.
 Auditing is **hand-filed board work**. It is not a step in any
 automated pass, and no skill reads an audit directive from the Planning
 document. An audit runs only when someone files an audit issue; the
-curator's daily audit heartbeat that once filed them was retired on
-2026-12-03 as little used. An audit is a real capacity spend, and the
-audits that matter are **issue-shaped**: they carry scope, rationale,
+curator's daily audit heartbeat that once filed them was retired by the
+operator's ruling of 2026-12-03 as little used. An audit is a real
+capacity spend, and the audits that matter are **issue-shaped**: they
+carry scope, rationale,
 sequencing, and accreted operator scope the way real work does.
 
 **The audit issue.** A first-class **Backlog** task carrying:
@@ -438,7 +439,7 @@ In Progress audit is live, not stalled.
 The session that pulls it runs **one scoped `audit-scope`** pass
 against that target. Pulling and invoking it **is** the authorization
 for the adversarial sub-agent fan-out. Its findings file **parked**,
-exactly as before — see the next section.
+exactly as before — see "Which milestones park, and which do not".
 
 **Because a filed audit is a snapshot, re-verify before running it.**
 An audit issue pulled weeks after filing states a premise about code
@@ -465,7 +466,7 @@ Two rules, in order:
 
    ```sh
    python3 .claude/tools/planning_doc.py --headings
-   python3 .claude/tools/planning_doc.py --section 'Board schema'
+   python3 .claude/tools/planning_doc.py --section 'Collision clusters'
    ```
 
    It fetches in its own process and prints only what was asked for,
@@ -761,8 +762,8 @@ three sources: a session's message handing over a leftover or follow-up because
 it is closing, has merged, or the item is outside its ratified body; a
 mid-flight change, from the worker or relayed by the scheduler; the operator's
 word in the curator's tab. Never on its own judgment: beside the handed filings
-it files only the bootstrap's audit issue, the architect task and a ruling
-note's task ("Where a ruling or finding goes"). A live session with the context
+it files only the architect task and a ruling note's task ("Where a ruling or
+finding goes"). A live session with the context
 to write a full body may still file its own, and the curator does not send a
 hand-over back. A hand-over with no acknowledgement is **not handed**: the
 sender files it itself before its close. The scheduler keeps exactly one filing,

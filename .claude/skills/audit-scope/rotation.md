@@ -17,7 +17,7 @@ rotations to run back to back; each samples afresh.
 
 **An ad-hoc invocation, never a default.** No skill runs it:
 the upkeep pass runs no audit, and auditing reaches the board as a
-curator-filed audit issue naming one target, run as a scoped
+hand-filed audit issue naming one target, run as a scoped
 `audit-scope`. The reason is **targeting, not cost** — a random rotation
 in a heavy-feature phase audits code about to be rewritten, and one pass
 filed fifteen parked findings, several against files open Backlog issues
