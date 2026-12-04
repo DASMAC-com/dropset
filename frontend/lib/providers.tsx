@@ -11,6 +11,7 @@ import {
 import { SolanaProvider } from "@solana/react-hooks";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { WARMUP_SKIPPED, withoutWarmupRead } from "./clientWarmup";
 import {
   CLUSTER,
   FALLBACK_RPC_URL,
@@ -40,6 +41,9 @@ const SILENCED_CONNECT_REASONS = new Set([
 // above entirely and keep any other connection failure off console.error (so
 // Next's dev error overlay doesn't flag an outcome already shown in the UI).
 const logger: ClientLogger = ({ level, message, data }) => {
+  // The warm-up read each client build drops on purpose (clientWarmup.ts).
+  if (message === "cluster warmup failed" && data?.message === WARMUP_SKIPPED)
+    return;
   if (message === "wallet connection failed") {
     const reason = typeof data?.message === "string" ? data.message : "";
     if (SILENCED_CONNECT_REASONS.has(reason)) return;
@@ -76,14 +80,17 @@ if (typeof window !== "undefined") {
 }
 
 const makeClient = (connectors: readonly WalletConnector[]): SolanaClient => {
-  // The standing endpoint here serves only createClient's own warm-up read,
-  // which runs before the runtime below replaces it.
-  const client = createClient({
-    endpoint: FALLBACK_RPC_URL,
-    websocketEndpoint: FALLBACK_WS_URL,
-    walletConnectors: connectors,
-    logger,
-  });
+  // The standing endpoint here would serve only createClient's own warm-up
+  // read, which runs before the runtime below replaces it and is dropped
+  // (clientWarmup.ts), so the build sends nothing outside the app transport.
+  const client = withoutWarmupRead(() =>
+    createClient({
+      endpoint: FALLBACK_RPC_URL,
+      websocketEndpoint: FALLBACK_WS_URL,
+      walletConnectors: connectors,
+      logger,
+    }),
+  );
   // Install the failover runtime over the single-endpoint one. Passing it as
   // `rpcClient` is not enough: createClient's own initial `setCluster` swaps
   // `runtime.rpc` for a fresh single-endpoint client before returning. Every
