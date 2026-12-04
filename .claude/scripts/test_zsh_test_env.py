@@ -98,6 +98,10 @@ class DuGuard(unittest.TestCase):
             proc = self.du("-k", "-d", "1", inside, "/")
         self.assertEqual(proc.returncode, 2)
 
+    def test_no_operand_is_the_working_directory_and_refused(self):
+        # The child inherits this process's cwd, the repo, outside the root.
+        self.assertEqual(self.du("-sk").returncode, 2)
+
     def test_a_temp_path_runs_the_real_du(self):
         with tempfile.TemporaryDirectory() as inside:
             proc = self.du("-k", "-d", "1", inside)

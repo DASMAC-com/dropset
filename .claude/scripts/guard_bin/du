@@ -11,7 +11,10 @@ A launcher a case forgets to stub can run the real disk digest, whose dozen
 concurrent `du` probes walk the operator's home: a load of 44 from two
 concurrent `make tools-tests` runs. This refuses any path outside
 `DS_DU_GUARD_ROOT`, the temp root, before it is walked, and names it on
-stderr; a path inside the root runs the real `du`.
+stderr; a path inside the root runs the real `du`. A backstop for `du`
+alone: the digest also walks directories in Python, so the protection is
+each suite's `_ds_disk_report` stub, and this only catches a missed one's
+`du` probes.
 """
 
 import os
@@ -28,6 +31,8 @@ for arg in args:
         next(args, None)
     elif not arg.startswith("-"):
         paths.append(arg)
+# No operand walks the working directory, which is the repo for these suites.
+paths = paths or ["."]
 outside = [p for p in paths if os.path.commonpath([root, os.path.realpath(p)]) != root]
 if outside:
     sys.stderr.write(
