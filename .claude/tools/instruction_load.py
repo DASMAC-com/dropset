@@ -62,15 +62,28 @@ _BOUNDED_RES = (
     re.compile(r"(?:^|/)\.claude/skills/[^/]+/(?:.+/)?[^/]+\.md$"),
     re.compile(r"(?:^|/)\.claude/shared/[^/]+\.md$"),
 )
-PLANNING_DOC_TOOL = "planning_doc.py"
+_SKILL_ENTRY_RE = re.compile(r"(?:^|/)\.claude/skills/[^/]+/SKILL\.md$")
+# A run of `planning_doc.py`: the script as the interpreter's argument (any
+# wrapper in front, `run_quiet.py --` included) or as the command itself.
+# A command that only names the file — a diff of it, its tests, a search for
+# it — is not a read of the document.
+_PLANNING_RUN_RE = re.compile(
+    r"(?:^|[;&|]\s*|\bpython3?(?:\s+-\S+)*\s+)(?:\S*/)?planning_doc\.py(?=\s|$)"
+)
 
 
 def is_bounded(path: str) -> bool:
-    """Whether ``path`` is a bounded file. A skill's ``SKILL.md`` is resident
-    prose already, measured as the injected entry file, so it is excluded."""
-    if path.endswith("/SKILL.md") and "/.claude/skills/" in f"/{path}":
+    """Whether ``path`` is a bounded file. A skill's entry ``SKILL.md`` is
+    resident prose already, measured as the injected entry file, so it is
+    excluded; a nested one is not injected, so it is not."""
+    if _SKILL_ENTRY_RE.search(path):
         return False
     return any(r.search(path) for r in _BOUNDED_RES)
+
+
+def is_planning_doc_run(command: str) -> bool:
+    """Whether a Bash command runs `planning_doc.py`, not merely names it."""
+    return bool(_PLANNING_RUN_RE.search(command))
 
 
 def _has_cold_marker(lines: list[str]) -> bool:
@@ -189,7 +202,7 @@ class Tracker:
                 self._pending[tool_use_id] = _Pending("read", path, whole)
         elif name == "Bash":
             command = input_obj.get("command")
-            if isinstance(command, str) and PLANNING_DOC_TOOL in command:
+            if isinstance(command, str) and is_planning_doc_run(command):
                 self._pending[tool_use_id] = _Pending("planning")
 
     def observe_tool_result(self, tool_use_id: str, byte_len: int, text) -> None:

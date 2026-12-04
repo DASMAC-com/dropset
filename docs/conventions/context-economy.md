@@ -358,12 +358,12 @@ dollars, flagged lines, and the path.
   the prefix replay one tool run in their place would save — the top
   five (`--flows-full` lists every one), each with a
   `flow:<first>-to-<last>-<n>-<hash>` fingerprint (`flow_shapes.py`).
-- **A `## Instruction load` section follows the flows section**: one
-  row per verb (see "The instruction-load meter" below).
+- **A `## Instruction load` section follows the flows section** (when
+  present): one row per verb (see "The instruction-load meter" below).
 - **One block per session.** Each block gives the session's per-UTC-day
   slices and its cumulative cost, the exit-time estimate when the session
-  left one, its sinks and hardening candidates, and its own
-  `Session account` block (or "no account"). A session still running is
+  left one, its sinks, instruction load and hardening candidates, and
+  its own `Session account` block (or "no account"). A session still running is
   marked `live` and digested again the next day. A session resumed
   across days shows up in each day's digest with only that window's
   slice, so no message is counted twice. The first request of each later
@@ -402,8 +402,8 @@ counted in this version). It sums three terms:
 Two side counts ride beside it, each naming the files behind it. A
 **whole read** is a `Read` of a bounded file with no offset or limit
 whose result is over 8,000 bytes. A **cold read** is any `Read` of a
-**cold file**: a file no session is told to read, declared by a
-`<!-- cold-file -->` comment in its first five lines.
+**cold file**: a markdown file no session is told to read, declared
+by a `<!-- cold-file -->` comment in its first five lines.
 
 **Where it shows.** `session_metrics.py --brief` prints the figure,
 with any nonzero side count and its files, in its closing paragraph;

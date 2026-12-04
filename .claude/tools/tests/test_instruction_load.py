@@ -95,6 +95,25 @@ class Classification(unittest.TestCase):
             f"{ROOT}/.claude/shared/sub/x.md",
         ):
             self.assertFalse(il.is_bounded(path), path)
+        # A nested SKILL.md is not an injected entry file, so it is bounded.
+        self.assertTrue(il.is_bounded(f"{ROOT}/.claude/skills/x/sub/SKILL.md"))
+
+    def test_a_planning_doc_run_is_not_a_mention(self):
+        for command in (
+            "python3 .claude/tools/planning_doc.py --headings",
+            "python3 -I .claude/tools/planning_doc.py --section Notes",
+            "python3 .claude/tools/run_quiet.py -- python3 "
+            ".claude/tools/planning_doc.py --out x.md",
+            ".claude/tools/planning_doc.py --headings",
+        ):
+            self.assertTrue(il.is_planning_doc_run(command), command)
+        for command in (
+            "git diff -- .claude/tools/planning_doc.py",
+            "python3 -m unittest .claude/tools/tests/test_planning_doc.py",
+            "make tools-test T=test_planning_doc",
+            "python3 .claude/tools/search_source.py 'planning_doc.py'",
+        ):
+            self.assertFalse(il.is_planning_doc_run(command), command)
 
     def test_cold_marker_on_disk_within_five_lines(self):
         with tempfile.TemporaryDirectory() as tmp:
