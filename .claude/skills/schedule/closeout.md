@@ -1,89 +1,50 @@
-<!-- cspell:word backticked -->
-
 # `schedule` close-out
 
 The close-out branch of [`SKILL.md`](SKILL.md) step 6, and its
-step 7 tail. Read this file when the close-out is offered or
-`cycle` runs it; the in-session write rules stay in the skill.
+step 7 tail. Read this file when the close-out is offered; the
+in-session write rules stay in the skill. The close-out
+**rewrite** is the curator's (ruling 2): this session winds the
+day down, lands its last notes and hands over.
 
 ## Gate the close-out; don't wait to be told
 
 When the operator signals wrap-up, or the conversation lulls after
 significant decisions, offer via `AskUserQuestion` — "close out
-now? (brings the Planning doc to the current state of play)" —
-recommended first.
+now? (winds the fleet down and hands the curator the Planning
+doc)" — recommended first.
 
-**On the yes, stop the curator first.** `ListAgents`; a live
-curator gets one `SendMessage`, "closing for the day", and its
-`curate` stop tail ends in `CLEAR TO CLOSE`. Do not wait for an
-answer. None live: report `curator: not live`.
+**On the yes, wind the fleet down**
+(`docs/conventions/fleet-winddown.md`): run `fleet down`, send each
+open-tab session but the curator its one-line message verbatim from
+the listing (its finish-or-pause verdict and a pointer to the doc's
+stand-down section, which it reads itself; never paste the rule),
+and count the stand-down replies (re-running the listing on each)
+until every session messaged has stood down or gone unreachable.
+The curator is never stood down here: it is the last session of the
+day.
 
-**Then wind the fleet down** (`docs/conventions/fleet-winddown.md`):
-run `fleet down`, send each open-tab session its one-line message
-verbatim from the listing (its finish-or-pause verdict and a pointer
-to the doc's stand-down section, which it reads itself; never paste
-the rule), and count the stand-down replies (re-running the listing
-on each) until every session messaged has stood down or gone
-unreachable; dismiss every PR's notifications (below); then, with
-the roll-call complete, wipe the cargo lanes unasked
+**Then dismiss every PR's notifications** (below); then, with the
+roll-call complete, wipe the cargo lanes unasked
 (`python3 .claude/tools/cargo_lanes.py --apply`, a cache clean whose
-build probe holds any busy lane); then print the day report, its
-third line the wipe's one-line summary plus each held entry named
-from the tool's per-entry rows, and append it under
-`Session-metrics state`; then the close-out proper.
+build probe holds any busy lane); then run step 7's tail, and land
+the **last checkpoint** under `In-session notes`
+(`planning_doc.py patch --ops <path>`): the day report's figures —
+PRs merged today, spend since the previous close-out from the tail's
+cost line, and the wipe's one-line summary plus each held entry
+named from the tool's per-entry rows — every proposal still
+unanswered, and every decision not yet in a checkpoint. The curator
+writes the close-out from these notes and the board, so what is not
+here is lost.
 
-**A `cycle` skips this gate, the curator stop and the wind-down** — the day goes
-on under the relaunched session — and runs only the section-patched write below.
+**Then hand over.** With every session but the curator stood down,
+one `SendMessage` to `curate-<day>`: "closed out, notes written".
+The brief is the notes section, not the message, so it survives
+either session dying. No curator live: report `curator: not live`
+— the notes stand and the morning bootstrap consolidates them.
 
-## The deliverable: the whole document, section-patched
-
-**The close-out deliverable is the whole document, brought** to
-the ephemeral shape the skill's "The Planning document is the
-living state" section names and nothing else: superseded
-phases, dated addenda and the session's incremental notes
-disappear (it is still no append log: `In-session notes` is
-swept), and no ruling, doctrine or method text survives outside
-`In-session notes`. Carry no operator-actions list: an open
-operator action is an
-`[Operator]` issue, never document text. **Write only the
-sections that changed**, never the whole body: put each changed
-top-level section in one file and run
-`planning_doc.py replace-sections --file <path>` (`--drop '# <heading>'`
-deletes one; `--dry-run` first). A section owns its
-subsections: re-supply each one changed, `--keep` one carried
-unchanged (always the machine-written upkeep report, so the live
-copy is written, never a stale paste), or `--drop` it, else the
-write is refused.
-Unchanged sections are carried byte for byte, any heading not
-matching exactly once refuses the whole write, and the tool
-reads the document back itself — exit 1 names the first
-differing line, so slice it. A section written this way still
-re-parses on the round trip, so compose it:
-
-- **without inline code spans** — plain names, not backticked;
-- with **no emphasis span crossing a newline**;
-- with **no machine-parsed field starting with a bare
-  hostname-valid `name.ext`**.
-
-These rules live in the `schedule` skill only (this file); the
-document's one-line header points at the skill rather than
-restating them.
-
-## The audit-state table and the upkeep report
-
-**The close-out carries the audit-state table forward — and
-writes no directive** (why: [`history.md`](history.md)). The
-table is state-shaped: a row is **replaced** when its unit is
-audited again, so its size is bounded by the registry, and the
-board holds the history. A table growing rows per audit has
-become the log it exists to avoid. **Update the rows for
-whatever landed this cycle** — an audit issue pulled and
-completed sets its unit's date, count and pointer; one filed but
-unpulled changes nothing, since the row records what was
-audited, not scheduled. **Carry the upkeep report forward
-verbatim** — its heading through its `End of upkeep report.`
-line: the tool splices only between the two and refuses a
-section whose end line is gone.
+**A `cycle` skips the gate, the wind-down and the hand-over** —
+the day goes on under the relaunched session — and lands only the
+checkpoint (`SKILL.md` → "Cycling").
 
 ## Dismiss every PR's notifications
 
@@ -102,9 +63,10 @@ report. A failure is that line, never a blocker.
 
 ## Step 7: `/session-metrics`
 
-Run `/session-metrics`, the shared tail, before the final
-document write. Its id comes from
+Run `/session-metrics`, the shared tail, before the last
+checkpoint. Its id comes from
 `resolve_session.py --daily-id plan` (`--date YYYYMMDD`,
 `--cycle N` for an earlier one; [`history.md`](history.md)), and
-the rewrite carries its `session_metrics.py --cost-line` output
-as one line under `Session-metrics state`.
+the checkpoint carries its `session_metrics.py --cost-line` output
+as one line, which the curator's rewrite moves under
+`Session-metrics state`.

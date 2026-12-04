@@ -80,8 +80,9 @@ That is the whole skill.
 - **A chore** has no close tool: print
   `session_metrics.py --cost-line`, `Write` the line into the handoff
   note, and append that with `linear_issue.py append`.
-- **A scheduler session** has no issue: its close-out rewrite carries
-  the line under `Session-metrics state`.
+- **A scheduler session** has no issue: its last checkpoint carries
+  the line under `In-session notes`, and the curator's close-out
+  rewrite moves it under `Session-metrics state`.
 
 The line is `**Cost actual**: $<usd> estimate` on Bedrock (or
 `withheld, no Bedrock rate for <model>` when a model is unpriced) and a

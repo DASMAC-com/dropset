@@ -179,13 +179,14 @@ what to file.
      only if the user calls it urgent; an `[Operator]`
      item stays fixed at 1 (Urgent), and a `Claude:`
      title is proposed at 1 (Urgent). After filing,
-     message the live scheduler and curator the id and
-     priority with its reason in a word; either confirms
-     by silence or rewrites under the agreement rule
+     message the live curator alone the id, the priority
+     with its reason in a word, and any edge the yes
+     placed; it confirms by silence or rewrites, as the
+     board's one priority writer
      (`docs/conventions/linear-automation.md` →
-     "Priorities: shared authority, the agreement rule").
-     With neither live, the proposal stands and the
-     report names it.
+     "Priorities: the curator writes them"). With no
+     curator live, the proposal stands and the report
+     names it.
 
 1. **Check the Backlog for a duplicate first — cheaply.**
    This step exists because its absence filed a real

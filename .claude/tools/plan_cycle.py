@@ -36,7 +36,7 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 * ``snooze`` is the "No" answer: it moves both thresholds past the current
   values by ``SNOOZE_USD`` / ``SNOOZE_TOKENS``.
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
-  client. Run it only after the close-out rewrite has verified.
+  client. Run it only after the scheduler's checkpoint has verified.
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.

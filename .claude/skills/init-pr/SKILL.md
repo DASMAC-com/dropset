@@ -433,8 +433,8 @@ The reminders neither states:
      prose-deletion** overage settles without asking: keep one PR,
      since a split would ship inert code, and say so in passing. Any
      other overage asks via `AskUserQuestion` before implementing:
-     message the live scheduler session the split now, or keep one
-     PR. **Never a second PR on this issue** later
+     message the live curator the split now (the scheduler copied),
+     or keep one PR. **Never a second PR on this issue** later
      (`docs/conventions/commits-and-prs.md`).
 
      **Size honestly, and from the parts.** Estimate new Rust at
@@ -445,7 +445,7 @@ The reminders neither states:
      estimate, sum its parts list and flag a mismatch now. Then
      re-ask the split question at the **first commit checkpoint**,
      while a split is still cheap: this PR finishes its
-     self-contained half, and the remainder goes to the scheduler as
+     self-contained half, and the remainder goes to the curator as
      pullable units, never a second PR here.
 
    Present the description and checklist as the plan of work, then

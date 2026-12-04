@@ -2547,8 +2547,8 @@ irreplaceable at any point.
 
 **Two exits, and only one involves a fold:**
 
-- **A spec** is folded by the scheduler at dispatch:
-  copy it into the implementing issue's body, delete the file.
+- **A spec** is handed to the curator, the body's one reviser, which
+  copies it into the implementing issue's body; delete the file.
 - **Audit findings** are already durable as staged Linear
   issues, so there is nothing to fold — the session runs
   `ratify-staged`, closes, and the worktree is simply expendable.

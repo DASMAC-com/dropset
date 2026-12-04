@@ -21,9 +21,9 @@ operator's word.
 
 ## Lifecycle: nothing to close, nothing to clean
 
-There is **no PR to close and no branch to delete**. When `schedule`
-dispatches the work, it folds any ratified spec file into the
-implementing issue's body and deletes the file. The worktree is
+There is **no PR to close and no branch to delete**. When the work
+is dispatched, the curator folds any ratified spec file into the
+implementing issue's body and the file is deleted. The worktree is
 expendable, but it goes **through the close tool**, on the
 close ask's Done ("Close-out" → "The close ask"), so Done lands
 before the removal (the branch is not `eng-###`, so name the
@@ -63,9 +63,10 @@ Both, not either — they fail differently.
    This channel is **durable across session death**, which is
    why it is not optional.
 
-1. **Message the live scheduler, if one is running** (`ListAgents`, then
-   `SendMessage`), so integration does not wait for the next
-   bootstrap.
+1. **Message the live scheduler and curator, each if running**
+   (`ListAgents`, then `SendMessage`), so integration does not wait
+   for the next bootstrap: the scheduler dispatches, the curator
+   executes any board consequence.
 
    This channel is **fast but not durable** — the message is
    lost if that session ends without acting. Hence both.
@@ -87,7 +88,8 @@ filed, findings on the issue". Planning treats a handoff
 **Move the governing issue to In Review as part of this
 handoff** — that is what the handoff *is* — running
 `/session-metrics`, the shared tail, immediately before that
-write; the scheduler executes every board consequence.
+write; the curator executes every board consequence (`schedule`
+ruling 2).
 
 **The close ask** is the last step, never a bare stop. Put it once
 the work is gated: a design or a survey with tasks,

@@ -235,8 +235,10 @@ The loop has two durable, machine-parsed legs per issue: a
 **prediction** at staging and a **measured report** at close
 (ratified 2026-10-05).
 
-**At staging** the `schedule` skill stamps one line beside the
-fingerprint, from the band its declared size falls in:
+**At staging** whoever files the issue (a filing skill, the
+curator's hand-over or split, the scheduler's two filings) stamps
+one line beside the fingerprint, from the band its declared size
+falls in:
 
 ```text
 **Cost band**: $50–100, 300–800 lines, Bedrock

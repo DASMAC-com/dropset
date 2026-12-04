@@ -1,6 +1,6 @@
 ---
 name: curate
-description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `schedule` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. Moves only ticked, uncommented tasks to Todo, places only ticked edges, writes priorities under the agreement rule, and messages the scheduler every move. Stops on the scheduler's close message.
+description: Run the curator — the daily advisor-tier session that runs the start-of-day bootstrap and owns everything between Backlog and Todo, in the base repo with no worktree, branch or PR. Opened by the fresh-day `schedule` pre-launch beside the analyst, or typed as `curate` (`curate anthropic` is the escape). Owns the bootstrap's rewrite of the Planning document to the state of play, ending in `state of play written`; rulings on irreconcilable rebases; and the operator's Backlog review, four tasks at a time, with proposed edges and the analyst's kill and merge candidates. The board's one writer: moves only ticked, uncommented tasks to Todo, places only ticked edges, writes every priority, takes the scheduler's proposals by message, and messages it every move. Owns the Planning document; the last session of the day, it writes the close-out on the scheduler's `closed out, notes written`.
 user-invocable: true
 ---
 
@@ -9,14 +9,15 @@ user-invocable: true
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
 `SendMessage`.
 
-The **curator** judges and bootstraps: it runs the start-of-day
-bootstrap that writes the state of play, then owns everything
-between Backlog and Todo — what to promote, kill or merge — and
-rules on a rebase whose two intents cannot both stand. The
-**scheduler** (the `schedule` session) warm-boots from that write and
-owns the live day — dispatch, the direction, the close-out — and
-the Planning document after the bootstrap. **Both hold
-priorities**, under the agreement rule (below). The **analyst**
+The **curator** judges and writes the board: it runs the
+start-of-day bootstrap that writes the state of play, owns
+everything between Backlog and Todo — what to promote, kill or
+merge — rules on a rebase whose two intents cannot both stand, and
+is the one session that writes an issue already on the board
+(ruling 2). It owns the Planning document, morning and evening. The
+**scheduler** (the `schedule` session) warm-boots from that write,
+reads the board and dispatches, and sends here what it needs
+changed (below). The **analyst**
 runs the mechanical morning beside this tab: the lever fold, whose
 kill and merge candidates it hands here, and the scheduler's tab,
 opened on this session's `state of play written`. Todo means
@@ -150,7 +151,7 @@ Otherwise, the full bootstrap:
 
 1. **Bump stale Todo**, once, beside that read — one atomic
    batch, no per-item tick (the rule: `linear-automation.md` →
-   "Priorities: shared authority, the agreement rule"):
+   "Priorities: the curator writes them"):
 
    ```sh
    python3 .claude/tools/board_batch.py aged --write
@@ -168,7 +169,9 @@ Otherwise, the full bootstrap:
    question 2 as an edge proposal; the state of play records it as
    pending until the tick. Look for the two scheduling smells too —
    an edge whose blocker is already closed, an unblocked Urgent
-   issue sitting behind one — and record each for the scheduler.
+   issue sitting behind one — and propose each fix in the first
+   ask. The legacy `Audit findings` drain rides that ask too
+   (`linear-automation.md` → "The curator's branch procedures").
 
 1. **Run the audit heartbeat — every full bootstrap, unprompted.**
    The document carries a bounded **audit-state table**, one row
@@ -198,16 +201,15 @@ Otherwise, the full bootstrap:
    cluster, never an ordering": per shared area, as prose, judged
    from the titles and any prose already held — a body only where
    the overlap turns on it. It is a
-   **first cut**: the scheduler revises it as it dispatches, and
-   nothing is dispatched on this session's word.
+   **first cut**: the scheduler's revisions arrive in its notes.
 
 1. **Write the state of play** — the document rewritten wholesale
    to `schedule`'s ephemeral shape ("The Planning document is the
    living state"), under its composition rules (no inline code
    spans, no emphasis span crossing a newline, no machine-parsed
    field opening with a bare hostname-valid `name.ext`): today's
-   `Bootstrap stamp`, no `Fleet start:` line (the scheduler writes
-   today's), the direction carried forward, the fleet state and
+   `Bootstrap stamp`, no `Fleet start:` line (the scheduler's notes
+   carry today's), the direction carried forward, the fleet state and
    parked counts from the reads above, the clusters, the
    audit table with the heartbeat's decision, the upkeep report
    verbatim through its `End of upkeep report.` line, and every
@@ -222,9 +224,8 @@ Otherwise, the full bootstrap:
    `planning_doc.py patch --verify-file <path>` prints `VERIFIED`
    or the first differing line, never the body (a write against a
    stale snapshot saves the stale base, which shows as a
-   mismatch). This is the curator's **only** document write; the
-   incremental notes, the close-out and the day report are the
-   scheduler's.
+   mismatch). The close-out rewrite is the curator's other write
+   ("Lifecycle"); the scheduler's is its notes alone.
 
 1. **Send `state of play written`**, exactly, once, in one turn:
    `ListAgents`, then one `SendMessage` to the live `analyze-<day>`
@@ -299,10 +300,10 @@ box walks (below). An unticked one carries like any unticked task.
 
 Out of the pool, never shown:
 
-| Milestone         | Why                                               |
-| ----------------- | ------------------------------------------------- |
-| `Session pending` | another session's review, in its own tab          |
-| `Audit findings`  | the scheduler promotes them while the lane drains |
+| Milestone         | Why                                      |
+| ----------------- | ---------------------------------------- |
+| `Session pending` | another session's review, in its own tab |
+| `Audit findings`  | a legacy pool, drained in the first ask  |
 
 The listing is the **state**. Re-list before every batch, so an
 arrival joins and a lost message costs latency, not work.
@@ -509,7 +510,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 
 - **An edge**: `edges --pairs` (above), `--dry-run` first.
 - **A priority**: `board_batch.py priorities --updates <file>`,
-  `--dry-run` first, under the agreement rule.
+  `--dry-run` first.
 - **A retoken**: `ratify_staged.py retoken`, `--dry-run` first.
 - **The kills and merges**: every kill cancelled in one guarded
   `approve --cancel` call, then every reason in one `fields` call
@@ -523,52 +524,49 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
 then `SendMessage`), sent in the turn the writes land: every Todo
 move, every operator Done, every item handed over as a chore (now
 the scheduler's to dispatch), every cancel, merge and retoken, every
-edge placed, every priority written with its reason, and any kill
-or merge handed over. No live scheduler: the moves are on the
-board — except a change to an edge **the scheduler placed**, or a
-handed-over kill or merge, which waits until a scheduler is live
-to receive the message.
+edge placed or declined, every Todo priority written with its
+reason, and every hand-over filed with its number. No live
+scheduler: the moves are on the board and nothing waits.
 
-## The coordination rule
+## One writer
 
-**Priorities have two writers.** The curator and the scheduler
-each write them, in Backlog and in Todo alike, under the
-**agreement rule** (`docs/conventions/linear-automation.md` →
-"Priorities: shared authority, the agreement rule"), which governs
-the messaging, the counter-write and the escalation to the
-operator; follow it there. A filer's one-line priority message is
-confirmed by silence or rewritten under the same rule. Write
-priorities with
-`board_batch.py priorities --updates <file>`.
+**Every write to an issue already on the board is the curator's**
+(ruling 2); creators write their own new issues, edges included, on
+the operator's filing yes, and message here their priorities and
+edges. The scheduler writes none of it save the pinch, and sends,
+one message per turn that needs it:
 
-**Edges have two writers.** The scheduler and the curator both
-write them, anywhere on the board — each sees what the other
-lacks. So:
-
-- A write that **places, changes or removes** an edge the
-  scheduler placed is messaged to it **in the same turn**, with
-  the reason.
-- Neither session deletes the other's edge without that message.
-- The Planning document records the result at the scheduler's next
-  write-back — the curator does not write it there.
-
-**The document has one write each.** The curator's is the
-bootstrap rewrite; everything after it — incremental notes, the
-close-out rewrite, the day report — is the scheduler's, and the
-document's header line says so.
+- **An edge proposal** (pair, reason), its row held — it rides the
+  next ask's question 2; message the answer back. A hold's
+  removal goes the same way.
+- **A priority request** (issue, level, reason) — apply it or
+  decline with a reason; a disputed decline is one question to the
+  operator here. You are the one priority writer, on judgment or a
+  tick (`board_batch.py priorities`); Backlog writes are not messaged.
+- **A body change or spec file to hand over** (ruling 38).
+- **A word of direction** from its tab — answer whether it
+  conflicts with the board, or make it fit (a priority on judgment,
+  an edge only on a tick). The day's
+  direction is yours to hand down.
+- **A mid-flight split**, from the worker, the scheduler copied:
+  file and chain the units, re-point the dependents' edges to the
+  tail **with no tick** (ruling 7), then message the scheduler it
+  landed. Steps: `linear-automation.md` → "The curator's branch
+  procedures".
 
 **What the curator never writes:**
 
-- a priority without the same-turn message to the scheduler;
-- an edge, kill or merge the operator did not tick;
+- an edge, kill or merge the operator did not tick, bar the split
+  re-point;
 - a milestone, except its own `Curator pending` mark;
 - a token change the operator did not tick, bar `attended chore`;
-- any other issue's state or body beyond the fold, a ticked kill
-  or merge, the ticked task's Todo move or cancel, and the fifth
-  box's Done, cancel or deferral reply;
+- any other issue's state or body beyond the fold, a hand-over, a
+  ticked kill or merge, the ticked task's Todo move or cancel, and
+  the fifth box's Done, cancel or deferral reply;
 - a chore's dispatch: a chore-token item in Todo is the
   scheduler's;
-- the Planning document, outside the bootstrap rewrite.
+- the Planning document, outside the bootstrap and close-out
+  rewrites.
 
 **It files only what it is handed** (ruling 38's three sources) —
 no yes first, Backlog, no edge, the sender acknowledged with the
@@ -613,38 +611,16 @@ ask once whether to cycle (`schedule` → "Cycling"). Today's
 `Bootstrap stamp` makes a relaunch warm, and the pool listing is
 the state, so it re-lists and carries on.
 
-**The stop.** The scheduler's close-out sends the line "closing
-for the day" (the curator's fleet wind-down stand-down: no park,
-`docs/conventions/fleet-winddown.md`). On it:
+**Live whenever the scheduler is.** The scheduler reopens this
+session through the dispatcher when it finds it absent; a reopen
+is warm (above). The fleet wind-down never stands it down: it is
+the **last session of the day**.
 
-1. Take **no new batch**; finish a batch that is mid-tick — its
-   writes and its message to the scheduler.
-
-1. **The close sweep**: clear every remaining `Curator pending`
-   mark, so a count left on the board means a curator stopped
-   without closing:
-
-   ```sh
-   python3 .claude/tools/ratify_staged.py unmark --all
-   ```
-
-1. State the **inbox remaining** and the **operator items
-   remaining**: each count and its ids — ids only, never the
-   actions restated.
-
-1. Session metrics, unprompted (`session-metrics`), and the day's
-   cost in one line.
-
-1. Print one line, so the tab goes yellow once:
-
-   ```text
-   CLEAR TO CLOSE — close this window
-   ```
-
-No board write accompanies the stop beyond the sweep, no issue
-state (there is no
-governing issue), and no Planning-document note: the scheduler,
-which owns the document, is rewriting it as this runs, and the
-board holds any move its rewrite missed. A close the operator starts by hand
-runs the same tail; with no live scheduler, the inbox line is the
-day's record and the board holds the rest.
+**The close.** The scheduler, once every other session has stood
+down, sends "closed out, notes written". On it, read
+[`closeout.md`](closeout.md) and run it: finish a batch that is
+mid-tick and take no new one, the close sweep, the close-out
+rewrite from the scheduler's notes and the board, the inbox
+remaining, the metrics tail and `CLEAR TO CLOSE`. A close the
+operator starts by hand, with no scheduler message, runs the same
+file: the notes already in the document are the brief.
