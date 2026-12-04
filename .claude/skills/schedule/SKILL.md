@@ -99,7 +99,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] task <n>
+  [--kickoff <n>=<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -114,10 +114,9 @@ strike flag repeatable. A `--body-dir` file is a
 lines, a blank line, the body; a priority is 0–4 or a name
 (`urgent`, `high`, `medium`, `low`, `none`). `comments` spills the
 whole thread and prints a count line, plus the matching paragraphs
-under `--grep`. `--kickoff` boots that
-issue's `task` / `chore` / `architect` with the file's text, one flag
-per verb. Every write takes `--dry-run`; every flag precedes a
-dispatched verb.
+under `--grep`. `--kickoff` boots that `issue <n>` with the file's
+text, one flag per issue. Every write takes `--dry-run`; every flag
+precedes a dispatched verb.
 
 <!-- render:end board-tool-shapes -->
 
@@ -415,7 +414,7 @@ collision clusters, overlap paid as a rebase, with no per-dispatch ask. Moving
 an issue back to Backlog is the operator's "not now".
 
 ```sh
-python3 .claude/tools/session_dispatch.py task 1234
+python3 .claude/tools/session_dispatch.py issue 1234
 ```
 
 It opens a **tab in this session's own window** (operator ruling,
@@ -423,7 +422,7 @@ It opens a **tab in this session's own window** (operator ruling,
 separated by a bare `+`:
 
 ```sh
-python3 .claude/tools/session_dispatch.py task 1234 + schedule
+python3 .claude/tools/session_dispatch.py issue 1234 + schedule
 ```
 
 It prints one `verb -> tty` line each, a `held` line per verb the
@@ -435,19 +434,19 @@ verb by hand**: re-dispatch it once in the wait form, with
 minutes run out, and exits on its own:
 
 ```sh
-python3 .claude/tools/session_dispatch.py --wait 30 task 1234
+python3 .claude/tools/session_dispatch.py --wait 30 issue 1234
 ```
 
-**Type the bare verb the title token names** (`linear-automation.md` →
-"The issue token"): `[Chore/Bedrock]` on 1234 is
-`chore 1234`, and the launcher reads the substrate from the token;
-no token is `task 1234`. **Refuse `task <n>`** on a token naming
-another verb, and dispatch nothing for `[Operator]`, leading or after
-a launch token — the session helpers' title guard refuses each of
-these too, and a bare chore or architect on a token-less
-title. Until the title sweep, judge a token-less legacy issue by its
-body, and fix its title before dispatching anything but `task <n>`.
-File operator-attended agent work (a key file, a local deploy)
+**Dispatch the number, never a role** (`linear-automation.md` → "The
+issue token"): `issue 1234` on a `[Chore/Bedrock]` title launches a
+chore on Bedrock, the role and substrate read from the token. The
+dispatcher reads that token before it admits (a task builds, an
+architect is free, a chore is as its body says), and **refuses the
+batch** on a title with no token, an `[Operator]` mark (leading or
+after a launch token), or one Linear cannot read — a reopen of a
+recorded session excepted, which reads no title. A bare title is
+the curator's to retoken, never this session's. File
+operator-attended agent work (a key file, a local deploy)
 `[Chore/Bedrock]` — helper tier, no PR, In Review at handoff — and
 an item the operator executes by hand `[Operator]`.
 

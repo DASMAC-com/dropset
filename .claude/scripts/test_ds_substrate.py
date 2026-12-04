@@ -145,7 +145,7 @@ class TierResolution(SubstrateHarness):
         self.assertEqual(lines, ["next-model[1m]", "anthropic"])
 
     def test_the_override_beats_the_configured_substrate(self):
-        # `architect <n> bedrock`: one word, no config edit.
+        # An `[Architect/Bedrock]` token beats the config: no config edit.
         result, lines = self._tier(
             "advisor", "bedrock", env={"DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
         )
@@ -226,8 +226,6 @@ class VerbLaunch(SubstrateHarness):
         # A warm day: these cases test the scheduler's own launch, not the
         # morning pre-launch (`test_plan_cycle_loop.PreLaunch`).
         "_ds_plan_fresh_day() { return 1; }; "
-        # The title guard reads Linear; its outcomes are `test_verb_check.py`'s.
-        "_ds_verb_check() { :; }; "
         # The model probe's transport: argv and stdin logged apart, so a case
         # can tell where the token went; the reply is the env's to choose.
         'curl() { print -r -- "ARGV=$* STDIN=$(cat)" >> "$_DS_REPO/curl.log"; '
@@ -310,10 +308,10 @@ class VerbLaunch(SubstrateHarness):
         for verb, word in (
             ("schedule", "bedrock"),
             ("schedule anthropic", "anthropic"),
-            ("architect 12", "anthropic"),
-            ("chore 12", "bedrock"),
-            ("task 7", "bedrock"),
-            ("task anthropic 7", "anthropic"),
+            ("_ds_architect_start 12 anthropic", "anthropic"),
+            ("_ds_chore_start 12 bedrock", "bedrock"),
+            ("_ds_task_start 7 bedrock", "bedrock"),
+            ("_ds_task_start 7 anthropic", "anthropic"),
         ):
             with self.subTest(verb=verb):
                 result, out = self._launch(
@@ -324,7 +322,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_task_session_id_is_passed_and_recorded(self):
         result, out = self._launch(
-            "task 7; ls $_DS_SUBSTRATE_DIR/sessions", env=self._TOKEN
+            "_ds_task_start 7 bedrock; ls $_DS_SUBSTRATE_DIR/sessions", env=self._TOKEN
         )
         sid = out.splitlines()[-3]
         self.assertRegex(sid, r"^[0-9a-f-]{36}$")
@@ -332,7 +330,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_task_with_no_id_source_launches_nothing(self):
         result, out = self._launch(
-            "_ds_new_sid() { :; }; task 7; "
+            "_ds_new_sid() { :; }; _ds_task_start 7 bedrock; "
             'print -r -- "TASK_RC=$? USE=${CLAUDE_CODE_USE_BEDROCK-unset}"; '
             # A refusal must not flip an earlier session's tag marker.
             "[[ -e $_DS_SUBSTRATE_DIR/7 ]] && print -r -- MARKED",
@@ -390,53 +388,49 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_plan_after_a_task_in_the_same_tab_is_not_on_bedrock(self):
         # The inherited Bedrock pin must lose to the verb's own tier.
-        result, out = self._launch("task 7; schedule anthropic", env=self._TOKEN)
+        result, out = self._launch(
+            "_ds_task_start 7 bedrock; schedule anthropic", env=self._TOKEN
+        )
         lines = [ln for ln in out.splitlines() if ln.startswith("MODEL=")]
         self.assertEqual(len(lines), 2, out)
         self.assertTrue(lines[0].startswith("MODEL=work-model[1m] USE=1"))
         self.assertTrue(lines[1].startswith("MODEL=judge-model[1m] USE=unset"))
 
     def test_task_launches_the_executor_tier_on_bedrock(self):
-        result, out = self._launch("task 7", env=self._TOKEN)
+        result, out = self._launch("_ds_task_start 7 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
         # The bare number names the worktree and the session alike.
         self.assertIn("-w 7 -n 7", out)
 
-    def test_task_anthropic_and_the_retired_local_alias(self):
+    def test_an_anthropic_task_records_its_substrate(self):
         # The marker the launch writes is read raw: `_ds_substrate_read` would
         # map a stale `seat` to anthropic too, so it cannot tell them apart.
         marker = 'print -r -- "MARK=$(<$_DS_SUBSTRATE_DIR/7)"'
-        result, out = self._launch(f"task anthropic 7; {marker}")
+        result, out = self._launch(f"_ds_task_start 7 anthropic; {marker}")
         self.assertIn("MODEL=work-model[1m] USE=unset", out, result.stderr)
         self.assertIn("MARK=anthropic", out)
-        result, out = self._launch("task local 7")
-        self.assertIn("MODEL=work-model[1m] USE=unset", out)
-        self.assertIn("`local` is retired", result.stderr)
 
-    def test_task_bedrock_overrides_an_anthropic_executor_config(self):
+    def test_a_task_takes_the_substrate_it_is_handed_over_the_config(self):
         result, out = self._launch(
-            "task bedrock 7",
+            "_ds_task_start 7 bedrock",
             env={**self._TOKEN, "DS_MODEL_EXECUTOR_SUBSTRATE": "anthropic"},
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
-    def test_a_bad_config_launches_nothing(self):
+    def test_a_bad_substrate_launches_nothing(self):
         # With a token, so a missing-token refusal cannot satisfy it instead.
-        result, out = self._launch(
-            "task 7", env={**self._TOKEN, "DS_MODEL_EXECUTOR_SUBSTRATE": "seat"}
-        )
+        result, out = self._launch("_ds_task_start 7 seat", env=self._TOKEN)
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
-        self.assertIn("must be anthropic or bedrock", result.stderr)
 
-    def test_task_resume_of_an_advisor_tree_takes_the_generic_path(self):
-        # `fleet` types `task resume <n>`; an advisor tree on Bedrock resumes
+    def test_the_resume_internal_takes_an_advisor_tree_by_the_generic_path(self):
+        # `fleet` types `issue <n>`; an advisor tree on Bedrock resumes
         # by tag, on the advisor model, with the sub-agent tiers pinned as on
         # every Bedrock launch.
         result, out = self._launch(
             'mkdir -p "$_DS_REPO/.claude/worktrees/13"; '
             "_ds_substrate_write 13 bedrock advisor; "
-            "python3() { :; }; task resume 13",
+            "python3() { :; }; _ds_task_resume 13",
             env=self._TOKEN,
         )
         self.assertIn(
@@ -447,7 +441,7 @@ class VerbLaunch(SubstrateHarness):
         )
 
     def test_chore_launches_the_helper_tier_on_bedrock_with_no_worktree(self):
-        result, out = self._launch("chore eng-7", env=self._TOKEN)
+        result, out = self._launch("_ds_chore_start eng-7 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         # The skill is the whole prompt, and nothing creates a worktree.
         self.assertIn("-n 7 --permission-mode auto /chore 7", out)
@@ -464,7 +458,10 @@ class VerbLaunch(SubstrateHarness):
         return (self.repo / ".claude/session-substrate/7.kickoff.md").exists()
 
     def test_a_kickoff_rides_the_boot_prompt_once(self):
-        for verb, prompt in (("task 7", "/init-pr"), ("chore 7", "/chore 7")):
+        for verb, prompt in (
+            ("_ds_task_start 7 bedrock", "/init-pr"),
+            ("_ds_chore_start 7 bedrock", "/chore 7"),
+        ):
             with self.subTest(verb=verb):
                 result, out = self._launch(self._KICKOFF + verb, env=self._TOKEN)
                 self.assertIn(
@@ -478,14 +475,16 @@ class VerbLaunch(SubstrateHarness):
                 self.assertNotIn("Kick-off", out, result.stderr)
 
     def test_a_reopen_takes_the_kickoff_as_its_next_message(self):
-        # `architect <n>` is idempotent and a chore relaunch common, so a
+        # `issue <n>` is idempotent and a chore relaunch common, so a
         # kick-off to an existing session must not be dropped or left behind.
         reopen = (
             "sid=$(_ds_topic_sid chore 7); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
-        result, out = self._launch(self._KICKOFF + reopen + "chore 7", env=self._TOKEN)
+        result, out = self._launch(
+            self._KICKOFF + reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+        )
         self.assertIn("ARGS=--resume", out, result.stderr)
         self.assertIn(
             "--permission-mode auto Kick-off from the dispatcher:\n\nrebase first",
@@ -494,7 +493,9 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("/chore 7", out)
         self.assertFalse(self._kickoff_left())
         # And a reopen with no kick-off passes no prompt at all.
-        result, out = self._launch(reopen + "chore 7", env=self._TOKEN)
+        result, out = self._launch(
+            reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+        )
         self.assertNotIn("Kick-off", out, result.stderr)
 
     #: A first-party-shaped placeholder, so the probe maps it to a profile
@@ -506,7 +507,9 @@ class VerbLaunch(SubstrateHarness):
         return log.read_text() if log.exists() else ""
 
     def test_a_bedrock_chore_probes_the_model_before_launching(self):
-        result, out = self._launch("chore 7", env={**self._TOKEN, **self._PROBED})
+        result, out = self._launch(
+            "_ds_chore_start 7 bedrock", env={**self._TOKEN, **self._PROBED}
+        )
         self.assertIn("MODEL=claude-help-model[1m] USE=1", out, result.stderr)
         log = self._curl_log()
         # The Bedrock profile, window suffix dropped, asked for one token.
@@ -521,7 +524,7 @@ class VerbLaunch(SubstrateHarness):
         # The 1843 failure: a tab that 403s on every turn.
         denied = "Model access is denied due to aws-marketplace:Subscribe"
         result, out = self._launch(
-            "chore 7 || print -r -- REFUSED; "
+            "_ds_chore_start 7 bedrock || print -r -- REFUSED; "
             'print -r -- "USE_AFTER=${CLAUDE_CODE_USE_BEDROCK-unset}"',
             env={
                 **self._TOKEN,
@@ -540,57 +543,45 @@ class VerbLaunch(SubstrateHarness):
             self.assertFalse((self.repo / ".claude/session-substrate" / name).exists())
 
     def test_an_anthropic_chore_and_an_alias_are_not_probed(self):
-        result, out = self._launch("chore anthropic 7", env=self._PROBED)
+        result, out = self._launch("_ds_chore_start 7 anthropic", env=self._PROBED)
         self.assertIn("MODEL=claude-help-model[1m] USE=unset", out, result.stderr)
-        result, out = self._launch("chore 8", env=self._TOKEN)
+        result, out = self._launch("_ds_chore_start 8 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
         self.assertIn("is an alias, so it cannot be probed", result.stderr)
         self.assertEqual(self._curl_log(), "")
 
-    def test_task_resume_hands_a_chore_back_to_its_own_verb(self):
-        # `fleet` types `task resume <n>`; a chore has no worktree to resolve,
+    def test_a_task_resume_hands_a_chore_back_to_its_own_start(self):
+        # `fleet` types `issue <n>`; a chore has no worktree to resolve,
         # so it must reopen by the chore's own id, not the picker.
-        self._launch("chore anthropic 7")
-        result, out = self._launch("task resume 7")
+        self._launch("_ds_chore_start 7 anthropic")
+        result, out = self._launch("_ds_task_resume 7")
         self.assertIn("/chore 7", out, result.stderr)
         self.assertNotIn("--resume 7", out)
         # On the substrate it recorded, not the helper tier's Bedrock default.
         self.assertIn("MODEL=help-model[1m] USE=unset", out)
 
-    def test_chore_takes_task_s_substrate_words(self):
-        result, out = self._launch("chore anthropic 7")
-        self.assertIn("MODEL=help-model[1m] USE=unset", out, result.stderr)
+    def test_a_chore_takes_the_substrate_it_is_handed_over_the_config(self):
         result, out = self._launch(
-            "chore bedrock 7",
+            "_ds_chore_start 7 bedrock",
             env={**self._TOKEN, "DS_MODEL_HELPER_SUBSTRATE": "anthropic"},
         )
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
 
+    #: A live transcript for issue 7's chore, so `issue 7` reopens it.
+    _CHORE_LIVE = (
+        "sid=$(_ds_topic_sid chore 7); "
+        'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
+        ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
+    )
+
     def test_chore_anthropic_survives_every_resume_path(self):
-        self._launch("chore anthropic 7")
-        for verb in ("chore 7", "task resume 7"):
+        # `issue <n>` (what `fleet go` types) reopens on the recorded
+        # substrate, never the helper tier's Bedrock default.
+        self._launch("_ds_chore_start 7 anthropic")
+        for verb in (self._CHORE_LIVE + "issue 7", "_ds_task_resume 7"):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertIn("MODEL=help-model[1m] USE=unset", out, result.stderr)
-
-    def test_chore_leaves_a_task_sessions_marker_alone(self):
-        # A mistyped `chore <live-task>` must not re-pin the task's resume
-        # onto the helper model.
-        marker = 'print -r -- "MARK=$(<$_DS_SUBSTRATE_DIR/12)"'
-        result, out = self._launch(
-            f"_ds_substrate_write 12 bedrock; chore anthropic 12; {marker}"
-        )
-        self.assertIn("MARK=bedrock", out, result.stderr)
-        self.assertIn("task session's substrate marker", result.stderr)
-        result, out = self._launch("task resume 12", env=self._TOKEN)
-        self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
-
-    def test_chore_refuses_a_name_zero_and_extra_words(self):
-        for verb in ("chore", "chore pricing", "chore 0", "chore 7 8", "chore local 7"):
-            with self.subTest(verb=verb):
-                result, out = self._launch(verb, env=self._TOKEN)
-                self.assertIn("RC=1", out)
-                self.assertNotIn("MODEL=", out)
 
     def test_a_refused_plan_bedrock_login_leaves_no_bedrock_env(self):
         result, out = self._launch(
@@ -601,53 +592,37 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("MODEL=", out)
         self.assertIn("USE=unset", out)
 
-    def test_architect_takes_the_override_before_the_number(self):
-        result, out = self._launch("architect 12")
+    def test_architect_launches_on_the_substrate_it_is_handed(self):
+        result, out = self._launch("_ds_architect_start 12 anthropic")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
         # Session, worktree and governing issue all come from the one number.
         self.assertIn("-n 12 --permission-mode auto -w 12 /architect ENG-12", out)
-        result, out = self._launch("architect bedrock 12", env=self._TOKEN)
+        result, out = self._launch("_ds_architect_start 12 bedrock", env=self._TOKEN)
         self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
-        for verb in ("architect local 12", "architect 12 local"):
-            with self.subTest(verb=verb):
-                result, out = self._launch(verb)
-                self.assertIn("RC=1", out)
-                self.assertNotIn("MODEL=", out)
-        # The retired order launches nothing: a plain usage error.
-        result, out = self._launch("architect 12 bedrock", env=self._TOKEN)
-        self.assertIn("RC=1", out)
-        self.assertNotIn("MODEL=", out)
-        self.assertIn("Usage: architect [anthropic|bedrock] <n>", result.stderr)
 
     def test_architect_bedrock_survives_every_resume_path(self):
-        # The third defect: the override wrote no marker, so a resume came back
+        # The third defect: the launch wrote no marker, so a resume came back
         # on the anthropic advisor tier.
-        self._launch("architect bedrock 12", env=self._TOKEN)
-        for verb in ("architect 12", "task resume 12"):
+        live = (
+            "sid=$(_ds_topic_sid architect 12); "
+            'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
+            ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
+        )
+        self._launch("_ds_architect_start 12 bedrock", env=self._TOKEN)
+        for verb in (live + "issue 12", "_ds_task_resume 12"):
             with self.subTest(verb=verb):
                 result, out = self._launch(verb, env=self._TOKEN)
                 self.assertIn("MODEL=judge-model[1m] USE=1", out, result.stderr)
-        # An explicit word still wins.
-        result, out = self._launch("architect anthropic 12")
-        self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
-
-    def test_architect_leaves_a_task_sessions_marker_alone(self):
-        marker = 'print -r -- "MARK=$(<$_DS_SUBSTRATE_DIR/12)"'
-        result, out = self._launch(
-            f"_ds_substrate_write 12 bedrock; architect anthropic 12; {marker}"
-        )
-        self.assertIn("MARK=bedrock", out, result.stderr)
-        self.assertIn("task session's substrate marker", result.stderr)
-        result, out = self._launch("task resume 12", env=self._TOKEN)
-        self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
     def test_a_task_launch_takes_the_tier_back(self):
-        self._launch("architect 12")
-        result, out = self._launch("task 12; task resume 12", env=self._TOKEN)
+        self._launch("_ds_architect_start 12 anthropic")
+        result, out = self._launch(
+            "_ds_task_start 12 bedrock; _ds_task_resume 12", env=self._TOKEN
+        )
         self.assertEqual(out.count("MODEL=work-model[1m] USE=1"), 2, out)
 
     def _transcript(self, slug_of):
-        """Write a transcript for `architect 12`'s id under `slug_of`'s slug."""
+        """Write a transcript for the architect on 12's id under `slug_of`'s slug."""
         return (
             "sid=$(_ds_topic_sid architect 12); "
             f'slug="${{{slug_of}//[\\/.]/-}}"; '
@@ -658,7 +633,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_reopen_under_the_base_slug_resumes_with_no_prompt(self):
         result, out = self._launch(
-            f'cd "$_DS_REPO"; {self._transcript("PWD")}architect 12'
+            f'cd "$_DS_REPO"; {self._transcript("PWD")}_ds_architect_start 12 anthropic'
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"ARGS=--resume {sid} --permission-mode auto", out)
@@ -674,7 +649,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; cd "$_DS_REPO"; '
             'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('wt')}architect 12"
+            f"{self._transcript('wt')}_ds_architect_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
@@ -689,7 +664,7 @@ class VerbLaunch(SubstrateHarness):
         (self.repo / ".claude" / "worktrees" / "ceo-12").mkdir(parents=True)
         result, out = self._launch(
             self._CWD_STUB + 'wt="$PWD/.claude/worktrees/ceo-12"; '
-            f"{self._transcript('PWD')}{self._transcript('wt')}architect 12"
+            f"{self._transcript('PWD')}{self._transcript('wt')}_ds_architect_start 12 anthropic"
         )
         self.assertIn("/worktrees/ceo-12 ARGS=--resume", out, result.stderr)
 
@@ -709,7 +684,8 @@ class VerbLaunch(SubstrateHarness):
         wt = self.repo / ".claude" / "worktrees" / "ceo-12"
         wt.mkdir(parents=True)
         result, out = self._launch(
-            self._CWD_STUB + f"{self._transcript('PWD')}architect 12"
+            self._CWD_STUB
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
@@ -726,7 +702,9 @@ class VerbLaunch(SubstrateHarness):
             "print refused; return 1; }; "
         )
         result, out = self._launch(
-            self._CWD_STUB + refuse + f"{self._transcript('PWD')}architect 12"
+            self._CWD_STUB
+            + refuse
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -735,7 +713,8 @@ class VerbLaunch(SubstrateHarness):
     def test_a_pruned_worktree_still_resumes_in_the_base_with_its_warning(self):
         # No worktree directory: nothing to adopt into, so the old fallback.
         result, out = self._launch(
-            self._CWD_STUB + f"{self._transcript('PWD')}architect 12"
+            self._CWD_STUB
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         line = next(ln for ln in out.splitlines() if ln.startswith("CWD="))
         self.assertNotIn("/worktrees/", line, result.stderr)
@@ -749,7 +728,7 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             'python3() { print -u2 -r -- "RESOLVER $*"; print refuse; '
             "print sid-9; print -r -- $_DS_REPO; }; "
-            "task resume 9"
+            "_ds_task_resume 9"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -765,31 +744,23 @@ class VerbLaunch(SubstrateHarness):
         result, out = self._launch(
             'claude() { print -r -- "CWD=$PWD ARGS=$*"; }; '
             f"python3() {{ print resume; print sid-9; print -r -- {wt}; }}; "
-            "task resume 9"
+            "_ds_task_resume 9"
         )
         self.assertIn(f"CWD={wt} ARGS=--resume sid-9", out, result.stderr)
-
-    def test_architect_refuses_a_topic_and_zero(self):
-        for verb in ("architect pricing", "architect 0"):
-            with self.subTest(verb=verb):
-                result, out = self._launch(verb)
-                self.assertIn("RC=1", out)
-                self.assertNotIn("MODEL=", out)
-                self.assertIn("governing issue number", result.stderr)
 
     def test_a_pre_rename_worktree_is_reused_not_shadowed(self):
         # A bare `<n>` created beside a live `eng-<n>` / `ceo-<n>` would win
         # every later resume and orphan the old thread.
         for name in ("eng-7", "ceo-12"):
             (self.repo / ".claude" / "worktrees" / name).mkdir(parents=True)
-        result, out = self._launch("task 7", env=self._TOKEN)
+        result, out = self._launch("_ds_task_start 7 bedrock", env=self._TOKEN)
         self.assertIn("-w eng-7 -n 7", out, result.stderr)
-        result, out = self._launch("architect 12")
+        result, out = self._launch("_ds_architect_start 12 anthropic")
         self.assertIn("-n 12 --permission-mode auto -w ceo-12", out, result.stderr)
 
     def test_resume_re_pins_a_task_session_on_its_recorded_substrate(self):
         result, out = self._launch(
-            "_ds_substrate_write 8 bedrock; task resume 8", env=self._TOKEN
+            "_ds_substrate_write 8 bedrock; _ds_task_resume 8", env=self._TOKEN
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
@@ -797,34 +768,34 @@ class VerbLaunch(SubstrateHarness):
         # A Bedrock session launched before the rename recorded under `eng-8`;
         # losing it would silently resume that session on the subscription.
         result, out = self._launch(
-            "_ds_substrate_write eng-8 bedrock; task resume eng-8", env=self._TOKEN
+            "_ds_substrate_write eng-8 bedrock; _ds_task_resume eng-8", env=self._TOKEN
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
 
     def test_resume_of_an_unmarked_tag_re_pins_the_advisor_tier(self):
         # An advisor tree that wrote no marker: advisor on anthropic,
         # rather than the saved default the old resume path fell back to.
-        result, out = self._launch("task resume 9")
+        result, out = self._launch("_ds_task_resume 9")
         self.assertIn("MODEL=judge-model[1m] USE=unset", out, result.stderr)
 
     def test_every_resume_form_keeps_the_permission_mode(self):
         # Omitting it on a resume silently drops to the saved default on every
-        # reopen, and `fleet` types `task resume` for every worker session.
+        # reopen, and `fleet` types `issue <n>` for every worker session.
         # `python3` is stubbed to stand in for `resolve_session.py`, the only
         # `python3` call on this path, so each of its modes is reached.
         resolved = "python3() { print -r -- %s; print -r -- sid-9; print; }; "
         cases = (
-            ("task resume", "ARGS=--resume --permission-mode auto"),
+            ("issue resume", "ARGS=--resume --permission-mode auto"),
             (
-                resolved % "continue" + "task resume 9",
+                resolved % "continue" + "_ds_task_resume 9",
                 "ARGS=--continue --permission-mode auto",
             ),
             (
-                resolved % "resume" + "task resume 9",
+                resolved % "resume" + "_ds_task_resume 9",
                 "ARGS=--resume sid-9 --permission-mode auto",
             ),
             (
-                resolved % "none" + "task resume 9",
+                resolved % "none" + "_ds_task_resume 9",
                 "ARGS=--resume 9 --permission-mode auto",
             ),
         )
@@ -862,7 +833,12 @@ class ExitEstimate(SubstrateHarness):
         return [line for line in out.splitlines() if line.startswith("METRICS ")]
 
     def test_every_launch_path_prices_the_session_it_recorded(self):
-        for verb in ("schedule", "architect 12", "chore 12", "task 7"):
+        for verb in (
+            "schedule",
+            "_ds_architect_start 12 anthropic",
+            "_ds_chore_start 12 bedrock",
+            "_ds_task_start 7 bedrock",
+        ):
             with self.subTest(verb=verb):
                 result, out = self._launch(
                     f"rm -rf $_DS_SUBSTRATE_DIR; {self._PY}{verb}; "
@@ -880,7 +856,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_a_failed_estimate_warns_once_and_keeps_the_exit_status(self):
         result, out = self._launch(
-            "claude() { return 3; }; " + self._PY + "task 7",
+            "claude() { return 3; }; " + self._PY + "_ds_task_start 7 bedrock",
             env={**self._TOKEN, "METRICS_RC": "1"},
         )
         self.assertIn("RC=3", out)
@@ -919,7 +895,7 @@ class ExitEstimate(SubstrateHarness):
         self.assertNotIn("no session estimate", result.stderr)
 
     def test_a_continue_resume_resolves_the_session_by_tag_after_exit(self):
-        result, out = self._launch(self._PY + "task resume 9")
+        result, out = self._launch(self._PY + "_ds_task_resume 9")
         self.assertIn("ARGS=--continue", out, result.stderr)
         metrics = self._metrics_lines(out)
         self.assertEqual(len(metrics), 1, result.stderr)
@@ -933,7 +909,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_a_resume_by_id_prices_the_id_it_launched_without_resolving_again(self):
         result, out = self._launch(
-            self._PY + "task resume 9", env={"RESOLVED_MODE": "resume"}
+            self._PY + "_ds_task_resume 9", env={"RESOLVED_MODE": "resume"}
         )
         self.assertIn("ARGS=--resume sid-9", out, result.stderr)
         self.assertIn("--brief --session-id sid-9 ", self._metrics_lines(out)[0])
@@ -941,7 +917,7 @@ class ExitEstimate(SubstrateHarness):
 
     def test_an_unresolved_session_warns_and_prices_nothing(self):
         result, out = self._launch(
-            self._PY + "task resume 9",
+            self._PY + "_ds_task_resume 9",
             env={"RESOLVED_MODE": "picker", "RESOLVED_SID": ""},
         )
         self.assertIn("ARGS=--resume 9", out, result.stderr)
@@ -1156,7 +1132,7 @@ class SubscriptionGuard(SubstrateHarness):
     )
 
     def test_the_OWNED_bedrock_exports_are_cleared(self):
-        # The concrete slip: run `task 1234`, quit, then `schedule` in the same tab.
+        # The concrete slip: run a Bedrock task, quit, then `schedule` in the same tab.
         # Without this the planning session runs on credits with its Fable pin
         # dropped, and nothing anywhere reports it.
         #
@@ -1438,10 +1414,8 @@ class VerbSurface(unittest.TestCase):
 
     def test_new_verbs_are_defined(self):
         for verb in (
-            "task",
-            "chore",
+            "issue",
             "schedule",
-            "architect",
             "fleet",
             "cdds",
             "models",
@@ -1452,9 +1426,11 @@ class VerbSurface(unittest.TestCase):
     def test_retired_verbs_are_gone(self):
         # `housekeeping` too: deleted, not aliased, once the scheduler's verb
         # absorbed it; `explore`, retired into `architect` with no alias or
-        # stub; and `plan`, renamed `schedule` with no alias.
+        # stub; `plan`, renamed `schedule` with no alias; and `task`, `chore`
+        # and `architect`, which `issue <n>` replaced outright.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        for verb in (*retired, "housekeeping", "explore", "plan"):
+        old = ("housekeeping", "explore", "plan", "task", "chore", "architect")
+        for verb in (*retired, *old):
             with self.subTest(verb=verb):
                 self.assertFalse(
                     self._defined(verb), f"{verb} still defined; the cut is not clean"

@@ -8,14 +8,15 @@ Repetitive, error-prone, and dependent on a Linear round trip the operator has
 to make by hand.
 
 This does all of it. For each in-flight issue with no live session it opens a
-tab, types ``task resume <n>``, **presses Enter**, and applies the green attend
+tab, types ``issue <n>``, **presses Enter**, and applies the green attend
 mark — so the loaded window is a to-attend list and every session is genuinely
 resumed, not merely queued for a keystroke. Nothing is left for the operator to
 type.
 
-``task resume`` reads that session's own substrate marker, so a mixed fleet of
-Bedrock and Claude subscription sessions comes back on the right provider per session and this
-tool needs no substrate knowledge of its own.
+``issue <n>`` reopens a recorded session from its own substrate marker, so a
+mixed fleet of Bedrock and Claude subscription sessions comes back on the right
+provider and tier per session, and this tool needs no substrate or role
+knowledge of its own.
 
 **What counts as in-flight: state TYPE** ``started``, not the state *names*.
 That covers **In Progress and In Review**, which is the set that means "a
@@ -28,10 +29,10 @@ safe either way: this only ever *opens* a tab, so an over-wide match costs a tab
 and an under-wide one costs a resumed session.
 
 **Skipping a live session** keys on the iTerm session's **name**, which carries
-the tag because ``task`` passes ``-n <tag>`` at launch. That is not a
+the tag because every ``issue`` launch passes ``-n <tag>``. That is not a
 coincidence to rely on loosely — it is the same parity fix that made the
-committed launcher match the operative one, so the two are coupled: if ``task``
-ever stops setting a display name, this stops recognizing live sessions and
+committed launcher match the operative one, so the two are coupled: if the
+launch ever stops setting a display name, this stops recognizing live sessions and
 starts double-resuming.
 
 **Read-only by default.** A bare run prints the plan and touches nothing;
@@ -79,12 +80,13 @@ ENDPOINT = linear_api.ENDPOINT
 # triage / backlog / unstarted / started / completed / canceled.
 IN_FLIGHT_TYPE = "started"
 
-# The shell verb each tab is told to run. `task resume <n>` resolves the number
-# to its worktree — the bare `<n>`, or a pre-rename `eng-` / `ceo-` / `exp-` one
-# — continues that session there, and re-exports the substrate it launched on.
-# One verb serves every session kind: an architect thread's `.tier` file reads
-# `advisor`, which is what makes the resume re-pin the advisor tier.
-RESUME_VERB = "task resume"
+# The shell verb each tab is told to run. `issue <n>` with a launch recorded
+# resolves the number to its worktree — the bare `<n>`, or a pre-rename `eng-` /
+# `ceo-` / `exp-` one — continues that session there, and re-exports the
+# substrate it launched on. One verb serves every session kind: an architect
+# thread's `.tier` file reads `advisor`, which re-pins the advisor tier and
+# reopens it by its computed id, so a pruned worktree still reaches it.
+RESUME_VERB = "issue"
 
 # The tag an iTerm session name IS: the bare number every issue-keyed session
 # is named by now ("◐ 914"), or a pre-rename "eng-914" / "ceo-914" / "exp-914",
@@ -261,7 +263,7 @@ def in_flight(api_key: str, project_id: str) -> list[dict]:
 
 
 def tag_of(identifier: str) -> str | None:
-    """``ENG-889`` → ``889``, the argument ``task resume`` takes.
+    """``ENG-889`` → ``889``, the argument ``issue`` takes.
 
     Returns ``None`` for anything that is not an ``ENG-###`` identifier, so a
     differently-shaped one is skipped rather than turned into a bad command.

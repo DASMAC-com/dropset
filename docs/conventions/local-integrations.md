@@ -1485,16 +1485,14 @@ retry. A hold on the total names the **finished** sessions — an idle tab
 finished session keeps its tab, and its slot, until the tab closes.
 
 A **kick-off travels with the launch**, not as a message after it:
-`session_dispatch.py --kickoff <n>=<file>` (one per `task <n>`,
-`chore <n>` or `architect <n>` launch in the batch, never `task resume`)
-writes the text to `<n>.kickoff.md` beside the class record, and the
-launcher's `_ds_kickoff` removes the file once read, so it is delivered
-once: a new session gets it after the boot skill's prompt, and a
-reopened one (an idempotent `architect <n>`, a chore relaunch) as the
-`claude --resume` prompt, its next message. A just-launched session is
-unreachable for minutes, which made a post-launch message bounce and be
-re-sent whole. A held verb gets no file, and only a write the dispatcher
-reports failed falls back to a message.
+`session_dispatch.py --kickoff <n>=<file>` (one per `issue <n>` launch in the
+batch, never `issue resume`) writes the text to `<n>.kickoff.md` beside the
+class record, and the launcher's `_ds_kickoff` removes the file once read, so it
+is delivered once: a new session gets it after the boot skill's prompt, and a
+reopened one (an idempotent `issue <n>` reopen) as the `claude --resume` prompt,
+its next message. A just-launched session is unreachable for minutes, which made
+a post-launch message bounce and be re-sent whole. A held verb gets no file, and
+only a write the dispatcher reports failed falls back to a message.
 
 **A peer's message is never approval.** Sessions message each other as
 the fleet's event backbone, but a message from another session never
@@ -1594,7 +1592,7 @@ Four things about that shape are load-bearing:
 
 **Every launch proves its secrets work, and refuses otherwise.**
 `_ds_claude` runs `_ds_secrets_gate` before `claude` starts, and the
-bare `task resume` picker, the one launch that bypasses `_ds_claude`,
+bare `issue resume` picker, the one launch that bypasses `_ds_claude`,
 runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
 call per service — Linear's GraphQL `viewer { id }` with the key bare,
@@ -1688,7 +1686,7 @@ integration security page, `www.1password.dev/cli/app-integration-security`,
 read 2026-12-02, which names no setting to lengthen either), and every agent
 shell under the tab would inherit it. So once the launch's reads are done — the
 Bedrock bearer token included — `_ds_claude` runs `op signout --account` once,
-before `claude` starts (`fleet` and the bare `task resume` picker do the same).
+before `claude` starts (`fleet` and the bare `issue resume` picker do the same).
 It runs only when a read did, so a key pinned by hand costs no signout. A
 refusal inside `_ds_claude`, the secrets gate's included, signs out first; a
 launch that refuses before reaching it (a verb or argument check, or the
@@ -1909,8 +1907,8 @@ about to start (`_ds_cargo_pool <dir>`, when that directory exists) and
 re-evaluates for the tab's own directory once the session exits, however
 it exits. A fresh `task` once bypassed it and launched on the base keys.
 A worded tag's worktree would be created by the CLI itself, after that
-point, and its session would keep the base keys — one reason `task` and
-`architect` refuse a word at launch (see "Architect sessions:
+point, and its session would keep the base keys — one reason `issue` and
+every role's start refuse a word at launch (see "Architect sessions:
 temporary worktree, no PR").
 
 #### Lanes
@@ -2197,82 +2195,63 @@ clean cut with **no aliases** — the family is small and every launcher
 is the operator's own muscle memory, so a half-migration leaving both
 names alive was the outcome to avoid.
 
-| Verb              | Job                                             | Substrate             | Tier      | Sub-agents          | Title token               |
-| ----------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
-| `issue <n>`       | the token's role on issue n; reopens            | the token's, recorded | per role  | per role            | required, any role        |
-| `issue resume`    | the resume picker                               | —                     | —         | —                   | —                         |
-| `task <n>`        | worktree session on Linear task n               | the token's, Bedrock  | executor  | the session's       | none (the one elision)    |
-| `task [s] <n>`    | same, the substrate typed (must agree)          | `[s]`                 | executor  | the session's       | `[Task/Anthropic]`, none  |
-| `task resume [n]` | resume by number (bare = the picker)            | as recorded           | re-pinned | as recorded         | —                         |
-| `chore <n>`       | minor non-repo job, base checkout, no PR        | the token's, or `[s]` | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
-| `schedule [a]`    | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `curate [a]`      | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `analyze [a]`     | the morning analyst, base checkout, no PR       | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
-| `architect <n>`   | design, survey or audit; read-only, temp        | the token's, or `[s]` | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
-| `fleet [go]`      | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
-| `models [check]`  | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
-| `cdds [n]`        | not a session verb — navigation                 | —                     | —         | —                   | —                         |
+| Verb                   | Job                                             | Substrate             | Tier      | Sub-agents          | Issue token               |
+| ---------------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
+| `issue <n>`, task      | worktree session on Linear task n               | the token's, recorded | executor  | the session's       | `[Task/<Substrate>]`      |
+| `issue <n>`, chore     | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
+| `issue <n>`, architect | design, survey or audit; read-only, temp        | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
+| `issue resume`         | the resume picker                               | as picked             | —         | —                   | —                         |
+| `schedule [a]`         | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
+| `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
+| `analyze [a]`          | the morning analyst, base checkout, no PR       | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
+| `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
+| `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
+| `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
-**`issue <n>` is the one issue verb**, beside the old role-typed
-three until their removal. It types no role and no substrate word:
-the title's issue token names both (`linear-automation.md` → "The
-issue token"). Idempotent — a launch already recorded for the number
-(its substrate marker exists and its session is found) reopens on its
-recorded tier and substrate with no title read, `task resume <n>`'s
-routing, so a title edited since is ignored and a marker another role
-wrote reopens that session rather than starting a second role. A
-chore or an architect is found by the transcript under its computed
-session id, worktree or none, and an architect reopens by that id; a
-task is found by the session resolver. A stale marker (no session
-found) falls through to a new launch, never to a picker; a resolver
-that gives no answer refuses. Nothing recorded: the title is read
+**`issue <n>` is the one issue verb.** It types no role and no
+substrate word: the title's issue token names both
+(`linear-automation.md` → "The issue token"), and **every launchable
+title carries one**, a task's included. `task`, `chore` and
+`architect` were removed as typed verbs outright — no alias, no
+deprecation line, no refusal stub — and a reload of the helpers in an
+open shell drops them there too. Idempotent — a launch already recorded
+for the number (its substrate marker exists and its session is found)
+reopens on its recorded tier and substrate with no title read, so a
+title edited since is ignored, a marker another role wrote reopens that
+session rather than starting a second role, and **an unreachable Linear
+never blocks a reopen**. A chore or an architect is found by the
+transcript under its computed session id, worktree or none, and reopens
+by that id, so a pruned architect worktree still reopens; a task is
+found by the session resolver. A stale marker (no session found) falls
+through to a new launch, never to a picker; a resolver that gives no
+answer refuses. Nothing recorded: the title is read
 (`verb_check.py <n>`), and a title with no token, `[Operator]`, a
-malformed bracket or an unreadable title refuses the new session.
-Before it starts, it prints the line it resolved
+malformed bracket or an unreadable title **refuses the new session**,
+naming the fix. Before it starts, it prints the line it resolved
 (`2491: architect on anthropic`, or `… (reopen)`), then calls the
-role's start internal
-(`_ds_task_start`, `_ds_chore_start`, `_ds_architect_start`), the same
-ones the old verbs call, so tier, worktree, initial prompt, session-id
-seed and admission class are unchanged. There is no substrate word,
-`resume <n>` or `fresh`: a session keeps its substrate for life.
-`issue resume` is bare `task resume`'s picker, secrets gate and
-subscription guard included.
+role's start internal (`_ds_task_start`, `_ds_chore_start`,
+`_ds_architect_start`, each taking the number and the substrate), so
+tier, worktree, initial prompt, session-id seed and admission class
+follow the role. There is no substrate word, `resume <n>` or `fresh`:
+a session keeps its substrate for life, and the credit-pinch override
+is an edit to the token before the first launch. `issue resume` is the
+picker, secrets gate and subscription guard included, and still
+reaches a session whose worktree was pruned.
 
-`[s]` is the optional `anthropic` / `bedrock` word, typed before the
-number (`chore anthropic 1234`); `[a]` is `anthropic` alone, the
-web-research escape. **The bare form is the launch line**: the
-launcher reads the substrate from the title token, so `[Chore/Anthropic]`
-on 1234 launches as `chore 1234` (the grammar is in
-`linear-automation.md` → "The issue token"). The token
-stays required: with none, `task <n>` launches on Bedrock (the one
-elision) and the other two refuse, naming the token to add or the
-word to type. A typed word must agree with a token the title carries;
-it stands in where the title has none, over a stale marker, and as
-the only path for those two when Linear is unreachable; a bare
-`task` then falls back to its configured substrate. The old
-`architect <n> bedrock` order is
-refused as a plain usage error.
-**The title guard** (`.claude/tools/verb_check.py`) is that read: its
-issue mode (`<n>` alone) prints `issue`'s `<role> <substrate>` and
-refuses everything else, with no elision and no fall-open; its
-print mode (`--print <verb> <n>`) gives a bare launch its substrate,
-and its check mode refuses a typed word the token contradicts — a
-typed `task anthropic` on a token-less title, another verb or
-substrate (it prints the line to type, substrate spelled out, since a
-stale marker would refuse the bare line again). Both refuse `[Operator]`,
-leading or after a launch token, and an unrecognized bracket. A
-mismatch fails closed with no force flag (fix the title); with a typed
-word, an unreachable Linear or a missing key warns and launches, as
-does any other Linear failure (a number with no issue included); a
-reopen and a name are not checked.
-Every Bedrock launch pins its sub-agents to tiers (see "Model tiers"
-below); on the subscription a sub-agent naming no model inherits the
-session's, and a named alias runs Claude Code's own table. A launch into
-an existing session or worktree keeps the substrate its marker
-records — a switch means a fresh worktree.
-The table names verbs and tiers only, never a model class or id.
-`task local <n>` still works for now, printing a line naming its
-replacement. **The tier table itself is in "Model tiers" below.**
+`[a]` is `anthropic` alone, a daily verb's web-research escape.
+**The title guard** (`.claude/tools/verb_check.py`) is the title read:
+given a number, it prints `<role> <substrate>` from the token and
+refuses everything else, with no elision and no fall-open — an
+unreachable Linear or a missing key refuses a new session, since its
+boot skill could not read the issue anyway. The dispatcher imports the
+same guard (`verb_check.resolve`) to class an `issue <n>` before it
+admits it. Every Bedrock launch pins its sub-agents to tiers (see
+"Model tiers" below); on the subscription a sub-agent naming no model
+inherits the session's, and a named alias runs Claude Code's own
+table. A launch into an existing session or worktree keeps the
+substrate its marker records — a switch means a fresh worktree. The
+table names verbs and tiers only, never a model class or id. **The tier
+table itself is in "Model tiers" below.**
 
 **`explore` is retired into `architect`**, the one read-only advisor
 verb: the issue body sets its shape (design, survey or audit; the
@@ -2290,22 +2269,19 @@ cover upkeep, and audits are curator-filed board work.
 
 #### Architect sessions: temporary worktree, no PR
 
-**Every `architect <n>` session — surveys and audits
-included — runs in its own worktree, but that worktree is
-TEMPORARY WORKING STATE and the session is READ-ONLY toward the
-repo: no commits, no PR.** Durable state is captured in
-**Linear**; a spec file is **optional** but the operator's
-ratification is not — nothing is filed before the operator's yes
-to the filing ask; the tasks are then filed **Backlog** plus the
-**`Session pending`** milestone and reviewed in the tab through
-`ratify-staged`, one checkbox per task, until every one is ticked
-and uncommented and the whole set moves to **Todo** in one batch
-on that answer — never on the session's own judgment — and anything repo-bound
-lands later via a **follow-up worker task**. This is the
-canonical statement of the mechanism; the `architect` and `schedule`
-skills state their own duties and point here rather than
-redescribing it, and so does `audit-scope`, which every audit runs
-through.
+**Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
+and audits included — runs in its own worktree, but that worktree is TEMPORARY
+WORKING STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
+Durable state is captured in **Linear**; a spec file is **optional** but the
+operator's ratification is not — nothing is filed before the operator's yes to
+the filing ask; the tasks are then filed **Backlog** plus the
+**`Session pending`** milestone and reviewed in the tab through `ratify-staged`,
+one checkbox per task, until every one is ticked and uncommented and the whole
+set moves to **Todo** in one batch on that answer — never on the session's own
+judgment — and anything repo-bound lands later via a **follow-up worker task**.
+This is the canonical statement of the mechanism; the `architect` and `schedule`
+skills state their own duties and point here rather than redescribing it, and so
+does `audit-scope`, which every audit runs through.
 
 Operator ruling, **2026-09-14**, superseding the 09-11 shape
 recorded on ENG-1367.
@@ -2314,7 +2290,7 @@ recorded on ENG-1367.
 issue-keyed session, its tab and its worktree directory are named
 by the number alone (operator rulings 2026-09-16 and 2026-10-05:
 the prefix is dead screen estate, and the number is what the
-operator looks up in Linear). `architect` takes the governing
+operator looks up in Linear). `issue` takes the governing
 issue as its **only** argument — there is no topic form, so a
 design thread with no issue files or names one first.
 
@@ -2324,16 +2300,16 @@ worktree, branch and purge read the same whatever the verb. This
 table is the canonical statement; the `architect` section points
 here.
 
-| Launch           | Worktree    | Branch     | Tier     | Pruned when, and how                                   |
-| ---------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
-| `task 1196`      | `1196`      | `eng-1196` | executor | issue Done/canceled, no open PR; clean and pushed only |
-| `architect 1572` | `1572`      | `eng-1572` | advisor  | issue Done/canceled; spec file discarded               |
-| `chore 1843`     | none (base) | none       | helper   | nothing to prune                                       |
+| Launch                  | Worktree    | Branch     | Tier     | Pruned when, and how                                   |
+| ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
+| `issue 1196`, task      | `1196`      | `eng-1196` | executor | issue Done/canceled, no open PR; clean and pushed only |
+| `issue 1572`, architect | `1572`      | `eng-1572` | advisor  | issue Done/canceled; spec file discarded               |
+| `issue 1843`, chore     | none (base) | none       | helper   | nothing to prune                                       |
 
 **A worktree is named for its issue, never a word** (operator
-ruling, 2026-10-30): `task` refuses a worded tag at launch, as
-`architect` refuses a topic, and the dispatcher's grammar refuses one
-too. A retired free-form launch once made an `exp-<name>` worktree;
+ruling, 2026-10-30): `issue` refuses a worded tag at launch, as
+every role's start internal does, and the dispatcher's grammar refuses
+one too. A retired free-form launch once made an `exp-<name>` worktree;
 nothing needed it, and a worded worktree only
 came into existence inside the CLI, after `_ds_claude_pooled` had
 keyed the cargo pool, so its session built on the base checkout's
@@ -2359,7 +2335,7 @@ and `normalize_tag` in `resolve_session.py` both map `1196`,
 **Pre-rename worktrees are grandfathered, not moved.** A live
 transcript stamps its cwd into the old path, so renaming an
 `eng-<n>` / `ceo-<n>` / `exp-<n>` directory would orphan its
-conversation. `cdds`, `task resume` (and so `fleet`) and
+conversation. `cdds`, `issue` and `issue resume` (and so `fleet`) and
 `resolve_session.py` look for the bare directory first and then
 each old spelling, which is the compatibility seam; a substrate
 marker written under `eng-<n>` is still read. Before this, `fleet`
@@ -2408,8 +2384,8 @@ lifted as above), and so does a commit of its own beyond
 `origin/main`, since a read-only session never makes one. The table's
 tier column is each verb's own; the gate follows the marker
 actually on disk, so a pre-marker worktree of the retired explore
-verb, a number whose marker a `task <n>` wrote first, a tree some
-other launch made before `architect` reached it (it records no tier
+verb, a number whose marker a task launch wrote first, a tree some
+other launch made before the architect start reached it (it records no tier
 on a tree it did not create), and a
 pre-rename-named directory all get the executor gate under
 `--merged`. A worded worktree left from before the refusal
@@ -2418,34 +2394,33 @@ unresolvable, never removed. A
 canceled issue whose PR is still open is always flagged, never
 pruned.
 
-**Two costs of sharing the number with `task <n>`, both worth
+**Two costs of sharing the number across roles, both worth
 knowing before relying on the inheritance:**
 
-- **`fleet` reaches such a session through `task resume <n>`**,
-  which re-pins the tier as well as the substrate: an untagged
-  worktree — no marker — resumes on the **advisor** tier. An
-  architect session gets there through its `<n>.tier` file,
-  and keeps its recorded substrate; a `helper` `.tier` hands the
-  resume to `chore <n>`, since a chore has no worktree to resolve.
-  (This closed the first part of ENG-1402.)
+- **`fleet` reaches such a session through `issue <n>`**, which
+  re-pins the tier its marker records as well as the substrate: an
+  `advisor` `.tier` reopens the architect session, a `helper` one
+  the chore (which has no worktree to resolve), and none the task.
+  A worktree with no marker is no recorded launch, so `issue <n>`
+  reads its title and starts the token's role there. (This closed
+  the first part of ENG-1402.)
 - **An architect session writes its marker only on a worktree it creates** (or
   one whose `.tier` already says advisor) and leaves any other tree's marker
-  untouched. Its substrate is its own: a typed word, else on a reopen the
-  advisor substrate it recorded, else its title token's on a fresh session (a
-  reopen with nothing recorded takes the configured advisor default) — never a
-  `task` marker's. The marker keys on the **worktree tag alone**, which
-  `task <n>` also writes — so an unconditional write would let
-  `architect anthropic 1196` flip a `bedrock` marker and make the next
-  `task resume 1196` resume the *implementation* session on the subscription,
-  silently. Writing one at all (its substrate, advisor `.tier`) is what lets a
-  reopen keep its provider, the pruner lift the executor gate, and the fleet
-  cost tool meter the session rather than leave it unattributed.
+  untouched. Its substrate is its own: on a reopen the advisor substrate it
+  recorded, else its title token's on a fresh session — never a task marker's.
+  The marker keys on the **worktree tag alone**, which a task launch also writes
+  — so an unconditional write by an anthropic architect start on 1196 would flip
+  a `bedrock` marker and make the next `issue 1196` resume the *implementation*
+  session on the subscription, silently. Writing one at all (its substrate,
+  advisor `.tier`) is what lets a reopen keep its provider, the pruner lift the
+  executor gate, and the fleet cost tool meter the session rather than leave it
+  unattributed.
 
 Both are the same root: `<n>` is not a single-owner namespace. It
 names a worktree several session kinds can claim, with different
 substrates and different pins.
 
-**`chore <n>` is the cheap member of the family** — a minor job
+**A chore is the cheap member of the family** — a minor job
 whose deliverable lands outside the repo (a key file, a local
 deploy, a one-off probe), on the **helper** tier, on the substrate
 its `[Chore/<Substrate>]` title token names (`[Chore/Anthropic]` is
@@ -2471,14 +2446,14 @@ lacks), so it is accepted once from the admin SSO login. That is not a
 credential failure, and widening the agent's policy is not the fix. The
 launch writes a substrate
 marker with a `helper` `.tier` beside it, so
-`task resume <n>` — and so `fleet` — hands back to `chore <n>`,
-which resumes by its computed id on the recorded substrate. A chore
+`issue <n>` — and so `fleet` — reopens the chore by its computed id
+on the recorded substrate. A chore
 and a task are
 separate Linear issues (operator ruling, 2026-10-14), so they should
 never share a number; since that is discipline rather than a
-guarantee, a `task` session's marker is left alone, exactly as
-`architect` leaves it. It is idempotent like
-`architect`, so it takes no `resume` word.
+guarantee, `issue <n>` reopens whichever role the number's marker
+records rather than starting a second one. Like every `issue <n>`
+launch it is idempotent, so there is no `resume` word.
 
 There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
 the table above), as any git worktree must carry one; these sessions simply
@@ -2707,7 +2682,7 @@ Three deliberate bounds on the gate:
 is exactly right for a verb the operator types — which `schedule` is,
 being the verb that opens the day. It would be
 wrong for a verb typed into a tab by automation, so note that
-`session_dispatch.py` dispatches `task` verbs, which run on Bedrock and
+`session_dispatch.py` dispatches `issue <n>` verbs, which run on Bedrock and
 are deliberately **not** gated. Keep it that way: gating a dispatched
 verb would hang a tab nobody is watching, waiting on a device code.
 
@@ -2932,7 +2907,7 @@ are decisions rather than omissions:
   must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
-  (`task`, `chore`, `architect`, `schedule` alike), scoped to
+  (a task, chore, architect or `schedule` launch alike), scoped to
   the one `claude` command as `ANTHROPIC_MODEL` is:
 
   | Agent `model:` | Slot                             | Tier       |
@@ -2988,8 +2963,9 @@ in-skill model guards that used to spend a turn asking which model was
 running.
 
 **The substrate override** is the two substrate names and nothing else, as an
-optional literal word: `task anthropic <n>`, `schedule anthropic`,
-`architect bedrock <n>`. `schedule` reads no substrate variable: Bedrock is its
+optional literal word on a daily verb: `schedule anthropic`, `curate anthropic`,
+`analyze anthropic`. An issue-keyed session takes no word: its issue token
+names the substrate. `schedule` reads no substrate variable: Bedrock is its
 default, `schedule anthropic` the subscription override, and `schedule bedrock`
 a no-op spelling. A bare `schedule` reopen lands on the substrate the day's
 current session recorded; a word that disagrees warns and is ignored, and a
@@ -3001,9 +2977,7 @@ retained under it. The operator accepts that as standing for `schedule`. An
 executor onto anthropic is rare and exists for one capability reason — web
 search is unavailable on Bedrock (see "What Bedrock actually lacks") — so reach
 for it when a task needs live web research, not by habit. An
-`[Architect/Anthropic]` token is the same escape for an architect session. The
-old `task local` spelling — it never meant local inference, only the
-subscription — is a deprecated alias that prints its replacement.
+`[Architect/Anthropic]` token is the same escape for an architect session.
 
 **The Bedrock identity is model-agnostic.** `dropset-bedrock-agent` is
 the shared IAM user, invoke policy and API key every role's Bedrock
@@ -3020,20 +2994,19 @@ window, and a subscription session resumed onto Bedrock quietly spends credits
 on attended work. Neither errors. **An absent marker reads as
 `anthropic`**, the conservative default, which is also correct for
 every session predating markers (the retired `seat` value reads the
-same). `task`, `architect` and `chore` write a marker, and
+same). Every role's start writes a marker, and
 a marker's **presence** is the tier record unless a `<key>.tier` file
-sits beside it (`advisor` from `architect`, `helper` from `chore`):
-present resumes the executor tier, absent the advisor tier — which is
-what lets `task resume <n>` bring a pre-marker advisor session back on
-the right model. Those two write that `.tier` file,
-and a `task` launch removes it; the tier is a separate
+sits beside it (`advisor` from an architect, `helper` from a chore):
+present with no `.tier` reopens the executor tier, which is how
+`issue <n>` reads a recorded task. The architect and chore starts write
+that `.tier` file, and a task launch removes it; the tier is a separate
 file because `session_metrics.py` reads the marker as one bare word.
-The bare `task resume` picker cannot know
+The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
 **A per-session record sits beside the tag marker.** Every new session
-of every verb — `_ds_session` (`schedule`, `curate`, `architect`,
-`chore`) and `task`'s own launch, which now passes a fresh
+of every verb — `_ds_session` (`schedule`, `curate`, an architect,
+a chore) and a task's own launch, which now passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
 is written on create and never on a resume; a create overwrites, since
@@ -3041,20 +3014,19 @@ it is reached only while no transcript exists, so an earlier record
 belongs to an attempt that never started a session. `schedule`'s reopen
 reads it, and so do `session_metrics.py` and `fleet_cost.py`, ahead of
 the tag marker — the only record a base-repo session has, and the only
-one a relaunch on the other substrate cannot overwrite. `task resume`
+one a relaunch on the other substrate cannot overwrite. A task reopen
 does not read it.
 
-**Two guards, pointing opposite ways.** A Bedrock launch **hard-gates**
-on the environment being present — no bearer token means no launch,
-because the alternative is an opaque provider error several turns in,
-long after work has started. A subscription verb **warns and clears**: these
-helpers export into the *calling* shell (they must — a child process could
-not set what `claude` inherits), so a tab that ran `task` is still a
-Bedrock tab afterwards, and the next `schedule` in it would silently run on
-credits. Warning alone was the ratified
-behavior and is not sufficient on its own, since it announces a slip it
-then permits; the warning is kept beside the correction because a silent
-fix would hide that the tab was in an unexpected state.
+**Two guards, pointing opposite ways.** A Bedrock launch **hard-gates** on the
+environment being present — no bearer token means no launch, because the
+alternative is an opaque provider error several turns in, long after work has
+started. A subscription verb **warns and clears**: these helpers export into the
+*calling* shell (they must — a child process could not set what `claude`
+inherits), so a tab that ran a Bedrock `issue <n>` is still a Bedrock tab
+afterwards, and the next `schedule` in it would silently run on credits. Warning
+alone was the ratified behavior and is not sufficient on its own, since it
+announces a slip it then permits; the warning is kept beside the correction
+because a silent fix would hide that the tab was in an unexpected state.
 
 The gate does **not** call the provider. A live probe would cost a round
 trip on every launch to answer what the session's own first turn answers
@@ -3067,9 +3039,10 @@ drives the real zsh functions.
 
 **Before editing a verb, map its states once.** A change to one verb's
 launch is half the change: list every verb that writes a marker keyed
-the same way, by tag (`task`, `architect` and `chore`), and
+the same way, by tag (the task, architect and chore starts), and
 every path that re-enters its sessions without running the launch —
-`task resume`, `fleet`, and `session_dispatch.py`'s grammar. Each
+an `issue <n>` reopen, `issue resume`, `fleet`, and
+`session_dispatch.py`'s grammar. Each
 needs the new export or pin too. Search for the verb's tests in
 `.claude/scripts/test_ds_substrate.py`, which sits outside the
 `.claude/tools/tests` tree a scoped search reaches, and run the full
@@ -3081,20 +3054,20 @@ marker sharers and the re-entry paths.
 
 **Every launch prints its session's cost estimate when `claude`
 returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
-`_ds_session` (`schedule`, `curate`, `architect`, `chore`),
-`task`'s own
-launch and every `task resume <n>` form. The epilogue, `_ds_exit_estimate`,
+`_ds_session` (`schedule`, `curate`, an architect, a chore),
+a task's own
+launch and every task reopen. The epilogue, `_ds_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
 one-paragraph figure, priced at Bedrock rates on either substrate (a
 subscription session's says not billed). A resumed session prints its
 cumulative figure, since the transcript is the whole session.
 
-The verbs that compute their id pass it, and so does a `task resume`
+The verbs that compute their id pass it, and so does a task reopen
 that resumed by id. One that reached its session by `--continue`
 resolves the id through `resolve_session.py` by tag after exit, when
 the newest transcript is the one just used. The tag picker, used when
 the worktree is gone, gets no id from that and prints the one warning
-line. The bare `task resume` picker prints nothing. In both cases
+line. The bare `issue resume` picker prints nothing. In both cases
 nothing names the session that was picked.
 
 **The sidecar.** The same call writes `sessions/<sid>.estimate` beside
@@ -3182,17 +3155,15 @@ a terminal closed outright, is covered by the next morning's digest.
   the worktree gets fresh `origin` refs through the shared object store
   without its work branch being touched.
 
-- **`task <n>`** — start a **worktree** session:
+- **`issue <n>` on a `[Task/…]` title** — start a **worktree** session:
   `claude -w <tag> -n <tag> --permission-mode auto /init-pr`.
-  This is what creates the `eng-###` worktree directory whose branch
-  arrives named `worktree-eng-###`; there is no CLI flag to drop the
-  prefix, so `init-pr` renames it. This is the implementation-session
-  entry point. A **bare number** is given the `eng-` prefix, so
-  `task 882` and `task eng-882` agree and the start / resume pair
-  composes; a deliberate non-`eng` name passes through untouched.
+  This is what creates the `<n>` worktree, pre-created on its
+  `eng-<n>` branch (the naming table under "Architect sessions"). This
+  is the implementation-session entry point. `issue 882` and
+  `issue eng-882` agree, and a worded tag refuses.
 
   **`-w <tag>` on a worktree that already exists reuses it** — routine
-  now that `architect` and `task` can target the same tag. Measured
+  now that an architect and a task can target the same tag. Measured
   2026-10-15 with three `-p` launches on one scratch tag: every one
   opened the same `.claude/worktrees/<tag>` on the same
   `worktree-<tag>` branch, an untracked file written by the second
@@ -3207,26 +3178,22 @@ a terminal closed outright, is covered by the next morning's digest.
   `-n <tag>` names the session in the prompt box, the `/resume` picker
   and the terminal title, and it is **load-bearing for `fleet`**, whose
   already-open check matches that name (see `fleet` below).
-  `task resume` finds the session through `resolve_session.py` — the
+  A task reopen finds the session through `resolve_session.py` — the
   tag's worktree, then the transcript whose cwd stamps point into it —
   never by the name. `/init-pr` runs the bootstrap without being
   asked, the same trick `schedule` uses.
 
-- **`task anthropic <n>`** — the same thing on the **subscription**,
-  for work that needs web search or deep research (`task bedrock <n>`
-  the other way). A bare `task <n>` already launches where the
-  title's `[Task/Anthropic]` token says, so the typed word must agree
-  with the title, and is the path when Linear is unreachable. The
-  substrate is a literal first word rather than a flag: these helpers do no flag
-  parsing, and the word reads better at the call site.
+  A `[Task/Anthropic]` token launches it on the **subscription**, for
+  work that needs web search or deep research. There is no typed
+  substrate word, so a new launch with Linear unreachable refuses.
 
-- **`task resume <n>`** — resume a worktree session by number: takes a
-  bare `<n>`, resolves it to the `<n>` worktree (or a pre-rename
+- **A task reopen** — `issue <n>` on a recorded task resolves the
+  number to the `<n>` worktree (or a pre-rename
   `eng-<n>` / `ceo-<n>` / `exp-<n>` one), and resumes that
   session's most recent conversation there, **on the substrate it
   launched with and its tier's model**. The number-to-worktree
-  resolution is the whole point — you resume `task resume 814`, not a
-  UUID. A bare `task resume` opens
+  resolution is the whole point — you type `issue 814`, not a
+  UUID. **`issue resume`**, with no number, opens
   the picker, which is the one form that still reaches a session whose
   worktree has already been pruned.
 
@@ -3236,8 +3203,8 @@ a terminal closed outright, is covered by the next morning's digest.
   11-24 ones did not, on one client version). Reopened in the base,
   such a session has every relative path in its history, and the
   worktree edit-path guard, pointed at the wrong tree. So both resume
-  paths (`task resume` through `resolve_session.py --adopt`, and the
-  `architect` reopen through `--adopt-session`) first
+  paths (a task reopen through `resolve_session.py --adopt`, and an
+  architect reopen through `--adopt-session`) first
   **hard-link** the transcript under the worktree's slug (its `<id>/`
   sub-agent sidecar symlinked beside it, so cost readers see every
   sub-agent), then resume it by id from inside the worktree. The daily
@@ -3247,10 +3214,10 @@ a terminal closed outright, is covered by the next morning's digest.
   is read live. A link that fails **refuses** and prints the instruction
   that works: resume from the base checkout, then ask the session to
   call `EnterWorktree` with the worktree's path. Only a **pruned**
-  worktree (with its warning on the `architect` path) or a
+  worktree (with its warning on the architect path) or a
   tag nothing resolves (the picker) still opens in the base.
 
-- **`explore` is RETIRED into `architect <n>`** — its research and
+- **`explore` is RETIRED into the architect role** — its research and
   audit work are the `architect` skill's survey and audit shapes,
   chosen by the issue body, and its web-research escape is the
   `[Architect/Anthropic]` token (see "Architect sessions: temporary
@@ -3259,12 +3226,12 @@ a terminal closed outright, is covered by the next morning's digest.
   the 1196 audit), which is why every issue verb passes its skill as
   the prompt.
 
-- **`chore [anthropic|bedrock] <n>`** — start **or resume** a chore
+- **`issue <n>` on a `[Chore/…]` title** — start **or resume** a chore
   session on issue `n`, on the **helper** tier: the base checkout and
-  no worktree, a computed id like `architect`'s, `/chore <n>` in place
+  no worktree, a computed id like an architect's, `/chore <n>` in place
   of `/init-pr`, a model probe before a Bedrock launch, and a `helper`
   substrate marker so a resume keeps both model and provider. A reopen
-  with no word keeps the recorded substrate. See "Architect sessions:
+  keeps the recorded substrate. See "Architect sessions:
   temporary worktree, no PR" above for the shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the
@@ -3460,7 +3427,7 @@ a terminal closed outright, is covered by the next morning's digest.
   left of the scheduler's tab, which stays outermost, and
   `session_dispatch.py` opens worker tabs left of both. Sourcing the init
   warns once if a `curate` command on `PATH` is shadowed. `fleet` and
-  `task resume` leave it alone — it names no issue.
+  `issue <n>` leave it alone — it names no issue.
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
@@ -3526,21 +3493,18 @@ a terminal closed outright, is covered by the next morning's digest.
   that it did not matter; a failed judge carries no memory section,
   and the store grows one more day.
 
-- **`architect <n>`** — start **or resume** an **architect** session on
-  the design thread governed by issue `<n>`, its only argument: the CEO
-  hat, and the complement to `schedule` rather than a variant of it. Same
-  tier, same optional substrate word, before the number
-  (`architect bedrock <n>`), same
-  idempotency; the different halves are the briefing
-  (`/architect ENG-<n>`), what it may write — **no scheduling
-  writes**: it files its own tasks and moves its own governing issue to
-  In Review, but places no edge its filing yes did not ratify,
-  re-prioritizes nothing, closes nothing beyond its own rejects and
-  edits no other issue, except that a child design writes its agreed
-  changes into its parent's (or an ancestor's) `# Design spec`
-  section, never that issue's state, title or edges — and
-  **where it runs**, its own temporary worktree `<n>` rather than the
-  base repo (see "Architect sessions: temporary worktree, no PR").
+- **`issue <n>` on an `[Architect/…]` title** — start **or resume** an
+  **architect** session on the design thread governed by issue `<n>`: the CEO
+  hat, and the complement to `schedule` rather than a variant of it. Same tier
+  and same idempotency, its substrate the token's; the different halves are the
+  briefing (`/architect ENG-<n>`), what it may write — **no scheduling writes**:
+  it files its own tasks and moves its own governing issue to In Review, but
+  places no edge its filing yes did not ratify, re-prioritizes nothing, closes
+  nothing beyond its own rejects and edits no other issue, except that a child
+  design writes its agreed changes into its parent's (or an ancestor's)
+  `# Design spec` section, never that issue's state, title or edges — and
+  **where it runs**, its own temporary worktree `<n>` rather than the base repo
+  (see "Architect sessions: temporary worktree, no PR").
 
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
@@ -3548,8 +3512,8 @@ a terminal closed outright, is covered by the next morning's digest.
   would silently start a fresh conversation each morning and lose the
   thread — the failure the verb exists to prevent. Each issue gets its
   own resumable session, so parallel threads never share context, and a
-  pre-rename `architect 1572` thread keeps its id, since its topic seed
-  was that same string.
+  thread first launched as `architect 1572` keeps its id, since its
+  topic seed is that same string.
 
   The session, tab and worktree are all the bare number, like every
   issue-keyed session; a topic is refused with a pointer to file or
@@ -3561,8 +3525,7 @@ a terminal closed outright, is covered by the next morning's digest.
 
   These verbs share one core, `_ds_session`, which takes
   an already-computed id — `schedule` hands it a daily id,
-  `architect` a computed one keyed on its argument, the
-  issue number. That split is
+  an architect a computed one keyed on the issue number. That split is
   deliberate: the operator's stated abstraction is that these launchers
   differ **only in the briefing**.
 
@@ -3576,11 +3539,11 @@ a terminal closed outright, is covered by the next morning's digest.
   A slug-built probe missed the former and re-ran the bootstrap prompt
   on every reopen. A worktree-slug hit resumes from inside the worktree.
 
-  `architect` records its substrate in the marker **and** an `advisor`
-  tier beside it (`<n>.tier`), so a Bedrock `architect` comes back on
-  Bedrock and the advisor model through `task resume`, `fleet`, and a
-  bare `architect <n>` reopen alike. It never overwrites a marker a
-  `task` session wrote on the same number.
+  An architect start records its substrate in the marker **and** an
+  `advisor` tier beside it (`<n>.tier`), so a Bedrock architect comes
+  back on Bedrock and the advisor model through `issue <n>` and `fleet`
+  alike. It never overwrites a marker a task session wrote on the same
+  number.
 
 - **`fleet down`** — the evening's wind-down listing
   (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes,
@@ -3589,12 +3552,12 @@ a terminal closed outright, is covered by the next morning's digest.
   protocol is `fleet-winddown.md`.
 
 - **`fleet [go]`** — resume the whole **fleet**: one iTerm tab per
-  in-flight Linear issue, each with `task resume <n>` typed **and Enter
+  in-flight Linear issue, each with `issue <n>` typed **and Enter
   pressed**, and each flagged green for attention. The batch counterpart
-  to `task resume`, for after a machine restart — the loaded window
+  to `issue <n>`, for after a machine restart — the loaded window
   becomes a to-attend list with nothing left to type.
 
-  Because each tab types `task resume`, which reads that session's own
+  Because each tab types `issue <n>`, which reads that session's own
   substrate marker, a **mixed fleet** of Bedrock and subscription sessions comes
   back on the right provider per session — and `fleet` itself needs no
   substrate knowledge at all.
@@ -3670,11 +3633,13 @@ a terminal closed outright, is covered by the next morning's digest.
   window-per-session rule bought.
 
   **The machine gate replaces the session count.** Before any tab opens
-  the dispatcher classes each verb — `architect`, `schedule` and
-  `fleet` **free**, `task` **building**, a `chore` building only when its
-  issue body names a build or deploy command in code (`make`, `cargo`,
-  `anchor`, `docker`, or a localnet), unreadable reading as building,
-  `--class` overriding — and reads `machine_load.py` once for the batch.
+  the dispatcher classes each verb, an `issue <n>` by the role its
+  marker records or else its title token names — an architect,
+  `schedule` and `fleet` **free**, a task **building**, a chore building
+  only when its issue body names a build or deploy command in code
+  (`make`, `cargo`, `anchor`, `docker`, or a localnet), unreadable
+  reading as building, `--class` overriding — and reads
+  `machine_load.py` once for the batch.
   It admits what fits and prints each other verb as `held` with the
   number that refused it, plus what would free a slot; unlike a typo, a
   held verb is valid, so a partial batch is correct here. A refusal on
@@ -3785,7 +3750,7 @@ this one would have been caught at filing time rather than at wiring
 time.
 
 The split is deliberate and matches the session kinds: **implementation**
-sessions (`task` / `task resume`) run one deterministic spec to completion and
+sessions (`issue <n>` on a task) run one deterministic spec to completion and
 are addressed by their Linear number; the **daily standing** session
 (`schedule`) runs in the base repo, recurs daily, and is addressed by the day
 they started. `architect` is a third kind and fits neither row — it takes a

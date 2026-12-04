@@ -1,6 +1,6 @@
 ---
 name: chore
-description: Bootstrap a chore session from its Linear issue — the `chore <n>` verb's prompt. Reads the issue as the whole spec, restates the deliverable and where it lands, marks the issue In Progress, does the work READ-ONLY toward the repo (the session runs in the base checkout with no worktree, branch or PR), files anything repo-bound as a follow-up task, and ends by moving the issue to In Review, then asking once in the tab whether to mark it Done. Never runs init-pr; Done lands only on the operator's yes.
+description: Bootstrap a chore session from its Linear issue — the prompt `issue <n>` types for a `[Chore/…]` title. Reads the issue as the whole spec, restates the deliverable and where it lands, marks the issue In Progress, does the work READ-ONLY toward the repo (the session runs in the base checkout with no worktree, branch or PR), files anything repo-bound as a follow-up task, and ends by moving the issue to In Review, then asking once in the tab whether to mark it Done. Never runs init-pr; Done lands only on the operator's yes.
 user-invocable: true
 ---
 
@@ -8,12 +8,12 @@ user-invocable: true
 
 The bootstrap for a **chore** — a minor job whose deliverable lands
 **outside the repo** (a key file, a local deploy, a one-off probe) or
-on the issue itself. The `chore <n>` verb launches the helper tier
-with `/chore <n>` as its only prompt; the Linear issue is the whole
-brief, and this skill only kicks it off. The verb's shape — substrate,
-marker, the model probe — is the `chore <n>` paragraph of
-`docs/conventions/local-integrations.md` → "Architect sessions:
-temporary worktree, no PR".
+on the issue itself. `issue <n>` on a `[Chore/<Substrate>]` title
+launches the helper tier with `/chore <n>` as its only prompt; the
+Linear issue is the whole brief, and this skill only kicks it off.
+The launch's shape — substrate, marker, the model probe — is the
+chore paragraph of `docs/conventions/local-integrations.md` →
+"Architect sessions: temporary worktree, no PR".
 
 ## The posture
 

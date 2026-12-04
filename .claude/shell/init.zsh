@@ -2,6 +2,7 @@
 # cspell:word extendedglob
 # cspell:word localoptions
 # cspell:word localtraps
+# cspell:word unfunction
 # cspell:word ncpu
 # cspell:word uuidgen
 #
@@ -58,7 +59,7 @@ _DS_REPO="${${(%):-%x}:A:h:h:h}"
 _DS_RUN_BOUNDED="$_DS_REPO/.claude/tools/run_bounded.py"
 
 # Sourcing a WORKTREE's copy would make every helper below treat that worktree
-# as the base repo — `cdds` lands in it, `task resume` looks for worktrees nested
+# as the base repo — `cdds` lands in it, `issue <n>` looks for worktrees nested
 # inside it. It fails quietly and plausibly, which is the worst way to fail, so
 # say it out loud. (The file is identical in every checkout; only which copy
 # gets sourced matters.)
@@ -388,7 +389,7 @@ _ds_pull_impl() {
 # base repo, which is the worst way to fail: every later edit then targets the
 # base copy the worktree build never sees, the exact slip the worktree
 # edit-path guard exists to catch downstream. Accepts `1077` or `eng-1077`,
-# matching `task resume`, and reaches a pre-rename `eng-` / `ceo-` / `exp-`
+# matching `issue`, and reaches a pre-rename `eng-` / `ceo-` / `exp-`
 # directory through `_ds_worktree_of`.
 cdds() {
   cd "$_DS_REPO" || return 1
@@ -916,7 +917,7 @@ _ds_daily_sid() {
 # Every 1Password read a launch makes is done by now, the Bedrock bearer token
 # included, so the CLI is signed out here (`_ds_op_signout`), right after the
 # secrets gate, whose re-read of a rejected value is a read too. A secret that
-# does not verify refuses here; the bare `task resume` picker, the one launch
+# does not verify refuses here; the `issue resume` picker, the one launch
 # that bypasses this function, runs the same gate itself.
 _ds_claude() {
   local secrets_ok=1
@@ -1096,38 +1097,6 @@ _ds_kickoff() {
   return 0
 }
 
-# Internal: the title guard (`verb_check.py`) for a launch that starts a NEW
-# session — $1 verb, $2 substrate, $3 tag; or `--print`, $2 verb, $3 tag, for
-# a bare launch, printing the title's `<verb> <substrate>`. A reopen keeps the
-# session it has, so it is not re-judged against a title edited since. A name
-# is not checked. An unreachable Linear warns and passes a typed word, and a
-# bare `task` (on its configured substrate); a bare chore or architect then
-# refuses. Non-zero means DO NOT LAUNCH.
-_ds_verb_check() {
-  [[ "$3" == <-> ]] || return 0
-  _ds_secrets || return 1
-  python3 "$_DS_REPO/.claude/tools/verb_check.py" "$@"
-}
-
-# Internal: the substrate a bare `$1 <$2>` launch reads from the title's
-# launch-line token, so the operator never retypes what the title records —
-# set in REPLY, not printed, so the caller runs this in its own shell rather
-# than a substitution. Empty when there is none to read (a name, or `task`
-# with Linear unreachable, where the tier's configured substrate stands);
-# non-zero refuses — no token on a non-task verb, a token for another verb,
-# `[Operator]`, or an unreachable Linear where only a typed word can stand
-# in. Run for a NEW session only, after any recorded substrate a reopen keeps.
-_ds_title_substrate() {
-  local line
-  REPLY=''
-  # Read the secrets here, in the caller's shell: inside the substitution
-  # below they would be read in a subshell and lost, and read again later.
-  _ds_secrets || return 1
-  line="$(_ds_verb_check --print "$1" "$2")" || return 1
-  [[ -n "$line" ]] && REPLY="${line#* }"
-  return 0
-}
-
 _ds_session() {
   local sid="$1" name="$2" prompt="$3" model="$4" worktree="$5"
 
@@ -1191,7 +1160,7 @@ _ds_session() {
     # same one its class record stamps.
     _ds_load_record "$sid" "$(_ds_class_resolve "$_ds_class_key" "$_ds_class")"
     # A kick-off dispatched to an issue whose session already exists is its
-    # next message, so `architect <n>`'s idempotent relaunch loses nothing.
+    # next message, so `issue <n>`'s idempotent relaunch loses nothing.
     _ds_kickoff "$_ds_class_key" ''
     [[ -n "$REPLY" ]] && prompt_arg=("$REPLY") || prompt_arg=()
     # Keyed for the worktree even without the `cd` (a pruned worktree resumes
@@ -1442,7 +1411,7 @@ _DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
 # directory is named by the number alone (operator ruling: the prefix is dead
 # screen estate, and the number is what the operator looks up). Anything else
 # passes through lowercased: the launch verbs refuse it, and `cdds` and
-# `task resume` use it to reach an existing worktree. Git
+# `issue` use it to reach an existing worktree. Git
 # BRANCHES are the one place the `eng-` prefix survives, for every verb that
 # takes a worktree (`_ds_worktree_ensure`), because Linear's GitHub integration
 # links on that form.
@@ -1451,8 +1420,8 @@ _DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
 #
 # ONE owner, because the start and resume sides MUST agree. They did not: the
 # start side let a non-`eng` name through literally while the resume side did
-# `eng-${1#eng-}`, which force-prefixes. So `task my-thing` recorded its
-# substrate under `my-thing` and `task resume my-thing` looked for
+# `eng-${1#eng-}`, which force-prefixes. So a launch on `my-thing` recorded its
+# substrate under `my-thing` and its resume looked for
 # `eng-my-thing`, missed, and silently resumed on the subscription — a miss in exactly
 # the direction the design calls silent. Deriving both from here makes the
 # agreement structural rather than something two call sites have to remember.
@@ -1636,7 +1605,7 @@ _ds_substrate_enter() {
 
 # Record the substrate a session launched on, keyed by worktree tag.
 #
-# Every call site (`task`, `architect`, `chore`) passes a worktree
+# Every call site (the task, architect and chore starts) passes a worktree
 # tag. The per-SESSION record beside it is `_ds_session_mark`'s: one tag can
 # hold several sessions on different substrates, and a base-repo session
 # (`schedule`) has no tag at all.
@@ -1740,14 +1709,14 @@ _ds_substrate_read() {
   fi
 }
 
-# Which tier a `task resume <n>` re-pins. Prints `executor`, `advisor` or
+# Which tier an `issue <n>` reopen re-pins. Prints `executor`, `advisor` or
 # `helper`.
 #
-# A `<key>.tier` file reading `advisor` or `helper` wins: `architect` and
-# `chore` write one beside their substrate marker, so
-# `architect bedrock <n>` resumes on Bedrock AND on the advisor model, and a
-# chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
-# present means an executor session (`task`, which clears any `.tier` it
+# A `<key>.tier` file reading `advisor` or `helper` wins: the architect and
+# chore launches write one beside their substrate marker, so an
+# `[Architect/Bedrock]` thread reopens on Bedrock AND on the advisor model, and
+# a chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
+# present means an executor session (a task launch, which clears any `.tier` it
 # finds), absent means an advisor session that wrote no marker (an older
 # advisor launch, or an architect in a tree it may not mark). The pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
 # unknown: it is the destructive side.
@@ -1915,7 +1884,7 @@ _ds_model_probe() {
 # THIS IS NOT TIDINESS, IT IS THE SUBSCRIPTION PIN. These helpers export into the
 # CALLING shell — they have to, since a child process could not set the
 # environment `claude` inherits — so the variables outlive the session that set
-# them. Run `task 1234`, quit it, and that tab is still a Bedrock tab: the next
+# them. Run a Bedrock `issue 1234`, quit it, and that tab is still a Bedrock tab: the next
 # `schedule` in it would silently run against credits on the executor's model.
 # The absence of `CLAUDE_CODE_USE_BEDROCK` IS how an anthropic launch is
 # expressed, so such a launch has to make that absence true rather than merely
@@ -1998,24 +1967,14 @@ _ds_subscription_guard() {
   _ds_substrate_unset
 }
 
-# Start a WORKTREE session on one Linear task. THE implementation entry point.
+# THE TASK LAUNCH: a WORKTREE session on one Linear task, the implementation
+# entry point, reached only through `issue <n>` (below) on a title whose issue
+# token is `[Task/<Substrate>]`. The token's substrate is the only source:
+# `[Task/Anthropic]` exists for ONE capability reason — web search is
+# unavailable on Bedrock — so a title carries it when the task needs live web
+# research, not by habit.
 #
-#   task <n>             the executor tier on the substrate the title's
-#                        `[Task/<Substrate>]` token names, Bedrock with none
-#                        (the configured one when Linear cannot be read)
-#   task anthropic <n>   the executor tier on the Anthropic subscription
-#   task bedrock <n>     the executor tier on Bedrock, whatever the config says
-#   task resume <n>      resume by number, on the substrate and tier it had
-#
-# THE OVERRIDE VOCABULARY IS THE TWO SUBSTRATE NAMES AND NOTHING ELSE, the same
-# literal first word on every verb that takes one. Putting an executor on
-# `anthropic` exists for ONE capability reason — web search and web fetch are
-# unavailable on Bedrock — so reach for it when the task needs live web
-# research, not by habit. `local` was the old spelling; it never meant local
-# inference, only the subscription, so it is retired and kept briefly as an
-# alias that says so.
-#
-# Creates the bare-number worktree directory (`task 882` → `882`) on branch
+# Creates the bare-number worktree directory (`issue 882` → `882`) on branch
 # `eng-882`, the form Linear's GitHub integration links — pre-created by
 # `_ds_worktree_ensure`, since the CLI cannot choose the branch. Should that
 # fail, the CLI's `worktree-882` arrives and `init-pr` renames it.
@@ -2047,29 +2006,39 @@ _ds_subscription_guard() {
 #   * `-n "$tag"` — a display name, so the session is identifiable in the
 #     prompt box, the `/resume` picker, and the terminal title — and it is
 #     load-bearing for `fleet`, whose already-open check matches the iTerm
-#     session name, so dropping it makes fleet double-resume. `task resume`
-#     finds the session through `resolve_session.py` — the tag's worktree, then
-#     the transcript whose cwd stamps point into it — never by the name.
+#     session name, so dropping it makes fleet double-resume. A reopen finds
+#     the session through `resolve_session.py` — the tag's worktree, then the
+#     transcript whose cwd stamps point into it — never by the name.
 #   * `/init-pr` as the initial prompt, so the bootstrap runs without being
 #     asked for — the same trick `schedule` uses for its own skill.
+
+# The removed typed verbs, dropped from a shell that sourced an older copy and
+# re-sources this one (`_ds_reload_init`): left defined, a stale `chore bedrock
+# <n>` would reach the internal start with no title read.
+unfunction task chore architect 2>/dev/null
+
 # THE ONE ISSUE VERB: `issue <n>` launches or reopens the session for issue
 # <n>, its role and substrate read from the title's issue token
 # (`[<Verb>/<Substrate>]`, docs/conventions/linear-automation.md → "The issue
-# token"). The typed role the old verbs carry adds nothing the title does not.
+# token"). It is the only typed verb for an issue-keyed session: the task,
+# chore and architect launches are the internal `_ds_<role>_start` functions it
+# calls, and `fleet go` and the dispatcher type `issue <n>` too.
 #
 # Idempotent. A launch already recorded for the number — its substrate marker
 # exists, and the session it names is found — reopens on its recorded tier and
-# substrate with no title read: `task resume <n>`'s routing (an architect by
-# its computed id), so a title edited since is ignored, and a number whose
-# marker another role wrote reopens THAT session rather than starting a second
-# role. A stale marker (no session found) falls through to a new launch, never
-# to a picker; a resolver that gives no answer refuses. Nothing
-# recorded: read the title (`verb_check.py <n>`, which refuses a title with no
-# token, `[Operator]`, a malformed bracket, or an unreadable title) and start
-# the role it names through the same internals the old verbs call.
+# substrate with no title read (an architect and a chore by their computed id,
+# a task through the resolver), so a title edited since is ignored, a number
+# whose marker another role wrote reopens THAT session rather than starting a
+# second role, and an unreachable Linear never blocks a reopen. A stale marker
+# (no session found) falls through to a new launch, never to a picker; a
+# resolver that gives no answer refuses. Nothing recorded: read the title
+# (`verb_check.py <n>`, which refuses a title with no token, `[Operator]`, a
+# malformed bracket, or an unreadable title, naming the fix) and start the
+# role it names.
 #
 # No substrate word, no `fresh`: a session keeps its substrate for life.
-# `issue resume` with no number is the resume picker.
+# `issue resume` with no number is the resume picker, which still reaches a
+# session whose worktree was pruned.
 issue() {
   if [[ "$1" == resume ]]; then
     if [[ -n "$2" ]]; then
@@ -2112,7 +2081,7 @@ issue() {
       # included), so the line printed is the one entered; the session
       # existing, the start reads no title and runs no check.
       if [[ "$role" == architect ]]; then
-        _ds_architect_start "$tag" "$(_ds_substrate_read "$key")" ''
+        _ds_architect_start "$tag" "$(_ds_substrate_read "$key")"
       else
         _ds_task_resume "$tag"
       fi
@@ -2125,17 +2094,19 @@ issue() {
     task|chore|architect) ;;
     *)
       print -ru2 -- "issue: the title guard named no launch role ('$REPLY')"
+      _ds_op_signout
       return 1
       ;;
   esac
   print -r -- "$tag: $role on $substrate"
-  "_ds_${role}_start" "$tag" "$substrate" 1
+  "_ds_${role}_start" "$tag" "$substrate"
 }
 
 # Internal: does the session marker $2 records for tag $1 still exist? A
 # chore's or an architect's session id is computed (`_ds_topic_sid`), so its
 # transcript is looked for directly, worktree or none; a task asks the
-# resolver `task resume` uses, whose `picker` verdict means nothing resolved.
+# resolver `_ds_task_resume` uses, whose `picker` verdict means nothing
+# resolved.
 # 0 reopen, 1 stale (start anew), 2 no answer from the resolver (refuse).
 _ds_issue_recorded() {
   case "$(_ds_resume_tier "$2")" in
@@ -2156,83 +2127,44 @@ _ds_issue_recorded() {
 }
 
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW
-# `issue` launch, set in REPLY (read in the caller's shell, like
-# `_ds_title_substrate`). Non-zero refuses, the guard's reason on stderr.
+# `issue` launch, set in REPLY (read in the caller's shell, so the secrets it
+# reads are not lost in a subshell). Non-zero refuses, the guard's reason on
+# stderr; a refusal signs the 1Password CLI out first, since no launch follows
+# to do it.
 _ds_issue_line() {
   local line
   REPLY=''
-  _ds_secrets
-  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")" || return 1
-  [[ -n "$line" ]] || return 1
+  # A timed-out read has already said NOT launching and signed out.
+  _ds_secrets || return 1
+  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")"
+  if [[ $? -ne 0 || -z "$line" ]]; then
+    _ds_op_signout
+    return 1
+  fi
   REPLY="$line"
 }
 
-task() {
-  case "$1" in
-    local)
-      print -u2 'task: `local` is retired — use `task anthropic <n>`.'
-      shift
-      _ds_task_start "$1" anthropic
-      ;;
-    anthropic|bedrock)
-      local substrate="$1"
-      shift
-      _ds_task_start "$1" "$substrate"
-      ;;
-    resume)
-      shift
-      _ds_task_resume "$1"
-      ;;
-    '')
-      print -u2 'Usage: task <n> | task anthropic|bedrock <n> | task resume [n]'
-      return 1
-      ;;
-    *)
-      _ds_task_start "$1" ''
-      ;;
-  esac
-}
-
-# Internal: the worktree launch itself. $1 tag-or-number, $2 substrate override
-# or "" for the executor tier's configured one, $3 non-empty when the caller
-# already read the title (`issue`), so the guard does not run twice.
+# Internal: the worktree launch itself. $1 the issue number, $2 the substrate
+# the title's token named — `issue` has already read the title, the guard.
 _ds_task_start() {
-  local tag="$1" override="$2" model substrate
-
-  if [[ -z "$tag" ]]; then
-    print -u2 'Usage: task <n> | task anthropic|bedrock <n>'
-    return 1
-  fi
-
+  local tag model substrate
   # Shared with the resume side, which is the whole point — see `_ds_tag_of`.
-  tag="$(_ds_tag_of "$tag")"
+  tag="$(_ds_tag_of "$1")"
   # A WORKTREE IS NAMED FOR ITS ISSUE, NEVER A WORD (operator ruling,
   # 2026-10-30). A worded tag's worktree did not exist until the CLI made it,
   # after `_ds_claude_pooled` had keyed the cargo pool, so its session built on
   # the base checkout's slots; and nothing legitimate launched one.
-  if [[ "$tag" != <-> || "$tag" == 0 ]]; then
-    print -u2 'task: takes a Linear issue number (task <n>), not a word —' \
-      'file the issue first'
+  if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
+    print -u2 'issue: a task launch takes an issue number and the substrate' \
+      "its title names — launch it with \`issue <n>\`"
     return 1
   fi
-
-  # A bare launch reads its substrate from the title; that read IS the title
-  # guard, so a typed word is the only launch the check below re-judges.
-  local inferred="$3"
-  if [[ -z "$override" ]]; then
-    _ds_title_substrate task "$tag" || return 1
-    override="$REPLY"
-    inferred=1
-  fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier executor "$override")"
+  { read -r model; read -r substrate; } <<< "$(_ds_tier executor "$2")"
   [[ -n "$substrate" ]] || return 1
 
   _ds_base || return 1
   _ds_secrets || return 1
-  # A task always starts a new session, so the title guard always runs —
-  # as the read above for a bare launch, as the check here for a typed word.
-  [[ -n "$inferred" ]] || _ds_verb_check task "$substrate" "$tag" || return 1
-  _ds_substrate_enter "$substrate" 'task' || return 1
+  _ds_substrate_enter "$substrate" 'issue' || return 1
 
   # A task always starts a NEW session, so it gets a fresh id to key the
   # per-session record on; the tag marker below is what its resume reads.
@@ -2240,7 +2172,7 @@ _ds_task_start() {
   local sid
   sid="$(_ds_new_sid)"
   if [[ -z "$sid" ]]; then
-    print -u2 'task: could not generate a session id (no uuidgen or' \
+    print -u2 'issue: could not generate a session id (no uuidgen or' \
       '/proc uuid) — refusing to launch.'
     _ds_substrate_unset
     return 1
@@ -2265,12 +2197,13 @@ _ds_task_start() {
   return $rc
 }
 
-# Resume a worktree session by number: `task resume 814` resolves to the `814`
-# worktree — or a pre-rename `eng-814` / `ceo-814` / `exp-814` one — and
-# continues its most recent conversation there, on the substrate that session
-# launched with. So `fleet`, which types this verb for every in-flight issue,
-# reaches an architect thread too, not only a task. The number-to-worktree resolution is
-# the whole point — you resume a number, not a UUID.
+# Internal: reopen a recorded session by number — `issue 814` with a marker
+# recorded resolves to the `814` worktree, or a pre-rename `eng-814` /
+# `ceo-814` / `exp-814` one, and continues its most recent conversation there,
+# on the substrate that session launched with; a chore's helper tier hands
+# back to `_ds_chore_start`, which reopens by its computed id. With no number
+# it is `issue resume`, the picker. The number-to-worktree resolution is the
+# whole point — you resume a number, not a UUID.
 #
 # **Where the session actually lives is not guessable from the directory**, which
 # is why this delegates. Older Claude Code filed a `claude -w <tag>` session's
@@ -2282,7 +2215,7 @@ _ds_task_start() {
 # so the resolver handles both — and resumes either inside a live worktree.
 #
 # `resolve_session.py` decides which of the three addressing forms reaches the
-# session; this verb only launches. `fleet` types `task resume`, so fleet
+# session; this function only launches. `fleet` types `issue <n>`, so fleet
 # resume inherits the fix.
 _ds_task_resume() {
   # No number: the picker, from wherever the shell already is. The operator's
@@ -2291,13 +2224,13 @@ _ds_task_resume() {
   #
   # The picker cannot know which session will be chosen, so it cannot re-export
   # the right substrate — but it must not leave the tab's CURRENT one in place
-  # either, or picking a subscription session in a tab that last ran `task` resumes it
-  # on Bedrock. Clearing makes the residual leak one-directional and matches the
-  # standing "absent marker = subscription" default: the worst case becomes a Bedrock
-  # session resumed on the subscription, which is loud (the model banner changes) rather
-  # than silent.
+  # either, or picking a subscription session in a tab that last ran a Bedrock
+  # task resumes it on Bedrock. Clearing makes the residual leak
+  # one-directional and matches the standing "absent marker = subscription"
+  # default: the worst case becomes a Bedrock session resumed on the
+  # subscription, which is loud (the model banner changes) rather than silent.
   if [[ -z "$1" ]]; then
-    _ds_subscription_guard 'task resume'
+    _ds_subscription_guard 'issue resume'
     _ds_secrets || return 1
     # The picker skips `_ds_claude`, so it runs the secrets gate itself.
     local secrets_ok=1
@@ -2321,17 +2254,17 @@ _ds_task_resume() {
   # with no session and no explanation of the move.
   local key
   key="$(_ds_marker_key "$tag")"
-  # A chore has no worktree to resolve, so its own verb resumes it — by the id
-  # it computed, on the recorded substrate, model probe included.
+  # A chore has no worktree to resolve, so its own start reopens it — by the
+  # id it computed, on the recorded substrate, model probe included.
   if [[ "$(_ds_resume_tier "$key")" == helper ]]; then
-    chore "$tag"
+    _ds_chore_start "$tag" "$(_ds_substrate_read "$key")"
     return
   fi
   substrate="$(_ds_substrate_read "$key")"
   { read -r model; read -r substrate; } <<< \
     "$(_ds_tier "$(_ds_resume_tier "$key")" "$substrate")"
   [[ -n "$substrate" ]] || return 1
-  _ds_substrate_enter "$substrate" 'task resume' || return 1
+  _ds_substrate_enter "$substrate" 'issue' || return 1
 
   local mode sid run_from
   {
@@ -2485,22 +2418,16 @@ _ds_prelaunch_notes() {
   :
 }
 
-# Start OR resume a CHORE session — a minor job whose deliverable lands OUTSIDE
-# the repo (a key file for 1Password, a local deploy, a one-off probe).
+# THE CHORE LAUNCH, start OR reopen — a minor job whose deliverable lands
+# OUTSIDE the repo (a key file for 1Password, a local deploy, a one-off probe),
+# reached through `issue <n>` on a `[Chore/<Substrate>]` title, on the helper
+# tier.
 #
-#   chore <n>             the helper tier on the substrate the title's
-#                         `[Chore/<Substrate>]` token names; no token refuses
-#   chore anthropic <n>   the helper tier on the subscription — for web search
-#   chore bedrock <n>     the helper tier on Bedrock — the override for a
-#                         title with no token (a token it contradicts
-#                         refuses), and the path when Linear is down
-#
-# The gap it fills: `task` is the executor tier plus a bootstrap PR,
-# `architect` is the advisor tier, and nothing was both cheap and PR-less. The
+# The gap it fills: a task is the executor tier plus a bootstrap PR, an
+# architect is the advisor tier, and nothing was both cheap and PR-less. The
 # session is READ-ONLY toward the repo, files anything repo-bound as a
 # follow-up task, and goes to In Review at handoff, Done only on the operator's
-# word; it takes `task`'s argument shapes. Idempotent like `architect`, so
-# there is no `resume` word.
+# word.
 #
 # NO WORKTREE: it launches in the base checkout. A chore never produces a PR,
 # so a worktree would protect nothing and cost a checkout, a branch and a prune
@@ -2512,67 +2439,29 @@ _ds_prelaunch_notes() {
 # Bedrock cannot resolve, is skipped with a note): a tab that fails every turn
 # is worse than no tab.
 #
-# A chore and a task are separate Linear issues (operator ruling), so they
-# should never share a number — but that is discipline, not a guarantee, so a
-# `task` session's marker is left alone exactly as `architect` leaves it:
-# clobbering it would resume a PR-bearing task on the helper model, silently.
+# The marker carries a `helper` tier, so `issue <n>` — and `fleet go`, which
+# types it — reopens by the computed id on the recorded substrate. `issue`
+# reaches a new chore launch only when no live session is recorded for the
+# number, so the marker is this launch's to write.
 #
-# The marker carries a `helper` tier, so `task resume <n>` — and `fleet`, which
-# types it — hands back to this verb, which resumes by its computed id. A
-# reopen with no substrate word keeps the recorded substrate, as `architect`
-# does.
-chore() {
-  local override=''
-  if [[ "$1" == (anthropic|bedrock) ]]; then
-    override="$1"
-    shift
-  fi
-  if [[ -z "$1" || -n "$2" ]]; then
-    print -u2 'Usage: chore <n> | chore anthropic|bedrock <n>'
-    return 1
-  fi
-  _ds_chore_start "$1" "$override" ''
-}
-
-# Internal: the chore launch itself. $1 tag-or-number, $2 substrate override
-# or "", $3 non-empty when the caller already read the title (`issue`), so
-# neither the title read nor the check below runs again.
+# Internal: $1 the issue number, $2 the substrate — the title's on a new
+# launch, the recorded one on a reopen.
 _ds_chore_start() {
-  local override="$2" tag model substrate
+  local tag model substrate
   tag="$(_ds_tag_of "$1")"
-  if [[ "$tag" != <-> || "$tag" == 0 ]]; then
-    print -u2 'chore: takes a Linear issue number — file the issue first'
+  if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
+    print -u2 'issue: a chore launch takes an issue number and its substrate' \
+      "— launch it with \`issue <n>\`"
     return 1
   fi
-  if [[ -z "$override" && "$(_ds_resume_tier "$tag")" == helper ]]; then
-    override="$(_ds_substrate_read "$tag")"
-  fi
-  # A bare launch with nothing recorded reads the title's `[Chore/…]` token,
-  # and refuses a title with none — that read is the title guard.
-  local inferred="$3"
-  if [[ -z "$override" ]] && ! _ds_session_exists "$(_ds_topic_sid chore "$tag")"
-  then
-    _ds_title_substrate chore "$tag" || return 1
-    override="$REPLY"
-    inferred=1
-  fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier helper "$override")"
+  { read -r model; read -r substrate; } <<< "$(_ds_tier helper "$2")"
   [[ -n "$substrate" ]] || return 1
-  if [[ -z "$inferred" ]] && ! _ds_session_exists "$(_ds_topic_sid chore "$tag")"
-  then
-    _ds_verb_check chore "$substrate" "$tag" || return 1
-  fi
-  _ds_substrate_enter "$substrate" 'chore' || return 1
+  _ds_substrate_enter "$substrate" 'issue' || return 1
   if [[ "$substrate" == bedrock ]] && ! _ds_model_probe "$model"; then
     _ds_substrate_unset
     return 1
   fi
-  if [[ "$(_ds_resume_tier "$tag")" == executor ]]; then
-    print -u2 "chore: $tag carries a task session's substrate marker —" \
-      'leaving it, so a task resume of it re-pins the executor tier.'
-  else
-    _ds_substrate_write "$tag" "$substrate" helper
-  fi
+  _ds_substrate_write "$tag" "$substrate" helper
   # A chore's class is the one the dispatcher recorded from its body.
   local _ds_class_key="$tag" _ds_class=''
   _ds_session "$(_ds_topic_sid chore "$tag")" "$tag" "/chore $tag" "$model" ''
@@ -2600,7 +2489,7 @@ _ds_plan_cycle() {
 #
 # A REOPEN KEEPS THE SUBSTRATE ITS SESSION RECORDED (`_ds_session_mark`), read
 # from today's current cycle before anything is entered. A word that disagrees
-# warns and is ignored, as `architect <n>` keeps a thread on its own provider;
+# warns and is ignored, as `issue <n>` keeps a thread on its own provider;
 # a session with no record (one opened before the record existed) reads as
 # anthropic, as an unmarked reopen does everywhere.
 #
@@ -3085,15 +2974,13 @@ if (( $+commands[analyze] )); then
   print -u2 "dropset: the analyze helper shadows $commands[analyze]."
 fi
 
-# Start OR resume an ARCHITECT session on one design thread — the CEO hat. Same
-# tier as `schedule` and the same idempotency; a different job.
+# THE ARCHITECT LAUNCH, start OR reopen, on one design thread — the CEO hat,
+# reached through `issue <n>` on an `[Architect/<Substrate>]` title. Same tier
+# as `schedule` and the same idempotency; a different job.
 #
-# Takes the thread's GOVERNING ISSUE NUMBER as its only argument (operator
-# direction — there is no topic argument), and keys the session on it, so each
-# long-horizon thread gets its own resumable session and parallel threads never
-# share context:
-#
-#   architect 1572
+# Keyed on the thread's GOVERNING ISSUE NUMBER (operator direction — there is
+# no topic argument), so each long-horizon thread gets its own resumable
+# session and parallel threads never share context.
 #
 # A design thread is a board-tracked task like any other that happens to do
 # read-only spec work, so it is named like one: the session, the tab and the
@@ -3111,9 +2998,7 @@ fi
 # edge its filing yes did not ratify, re-prioritizes nothing, closes nothing
 # beyond its own rejects and edits no other issue, except that a child design
 # writes its agreed changes into an ancestor's `# Design spec` section; see
-# the skill. It takes the same optional substrate word, before the number as
-# on every issue verb (`architect bedrock <n>`), with the same retention line
-# as `schedule`.
+# the skill. Its substrate is the token's, kept for the thread's life.
 #
 # **It runs in its own worktree, named `<n>`, and that worktree is
 # TEMPORARY WORKING STATE** — somewhere to iterate a spec or plan file with the
@@ -3138,67 +3023,29 @@ fi
 # completed or canceled — never while it is In Review. The advisor `.tier` this
 # verb records lifts the pruner's executor refusal, so an untracked spec file
 # no longer holds the worktree back; only a commit of its own does.
-architect() {
-  local override=''
-  if [[ "$1" == (anthropic|bedrock) ]]; then
-    override="$1"
-    shift
-  fi
-  if [[ -z "$1" || -n "$2" ]]; then
-    print -u2 'Usage: architect [anthropic|bedrock] <n>' \
-      '  (n is the governing Linear issue, e.g. architect 1572)'
-    return 1
-  fi
-  _ds_architect_start "$1" "$override" ''
-}
-
-# Internal: the architect launch itself. $1 tag-or-number, $2 substrate
-# override or "", $3 non-empty when the caller already read the title
-# (`issue`), so neither the title read nor the check below runs again.
+#
+# Internal: $1 the issue number, $2 the substrate — the title's on a new
+# launch, the recorded one on a reopen (`issue` reopens an architect here, by
+# its computed id, so a pruned worktree never sends it to a picker).
 _ds_architect_start() {
-  local tag model substrate override="$2"
+  local tag model substrate
   tag="$(_ds_tag_of "$1")"
-  if [[ "$tag" != <-> || "$tag" == 0 ]]; then
-    print -u2 'architect: takes the governing issue number, not a topic —' \
-      'file or name the issue first'
+  if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
+    print -u2 'issue: an architect launch takes the governing issue number' \
+      "and its substrate — launch it with \`issue <n>\`"
     return 1
   fi
-  # A reopen with no substrate word keeps the one this thread recorded, so
-  # `architect bedrock <n>` followed by a bare `architect <n>` does not switch
-  # provider mid-conversation. An explicit word still wins and is re-recorded.
-  local executor_owned=''
-  if [[ -z "$override" \
-    && "$(_ds_resume_tier "$tag")" == advisor && -f "$_DS_SUBSTRATE_DIR/$tag" ]]
-  then
-    override="$(_ds_substrate_read "$tag")"
-  fi
-  [[ "$(_ds_resume_tier "$tag")" == executor ]] && executor_owned=1
-  # A bare launch with nothing recorded reads the title's `[Architect/…]`
-  # token, and refuses a title with none — that read is the title guard.
-  local inferred="$3" sid
-  sid="$(_ds_topic_sid architect "$tag")"
-  if [[ -z "$override" ]] && ! _ds_session_exists "$sid"; then
-    _ds_title_substrate architect "$tag" || return 1
-    override="$REPLY"
-    inferred=1
-  fi
-  { read -r model; read -r substrate; } <<< "$(_ds_tier advisor "$override")"
+  { read -r model; read -r substrate; } <<< "$(_ds_tier advisor "$2")"
   [[ -n "$substrate" ]] || return 1
-  if [[ -z "$inferred" ]] && ! _ds_session_exists "$sid"; then
-    _ds_verb_check architect "$substrate" "$tag" || return 1
-  fi
-  _ds_substrate_enter "$substrate" 'architect' || return 1
-  # Recorded so `task resume <n>` and `fleet` bring the thread back on its own
-  # substrate and the advisor tier. A marker a `task` session wrote on the same
-  # number is left alone: clobbering it would resume the IMPLEMENTATION
-  # session on the wrong tier.
-  if [[ -n "$executor_owned" ]]; then
-    print -u2 "architect: $tag carries a task session's substrate marker —" \
-      'leaving it, so a task resume of it re-pins the executor tier.'
-  elif _ds_advisor_may_mark "$tag"; then
+  _ds_substrate_enter "$substrate" 'issue' || return 1
+  # Recorded so `issue <n>` and `fleet go` bring the thread back on its own
+  # substrate and the advisor tier — unless a worktree another launch made
+  # holds the number with no advisor marker, whose executor gate the advisor
+  # `.tier` would lift.
+  if _ds_advisor_may_mark "$tag"; then
     _ds_substrate_write "$tag" "$substrate" advisor
   else
-    print -u2 "architect: worktree $tag was made by another launch with no" \
+    print -u2 "issue: worktree $tag was made by another launch with no" \
       'marker — leaving it unmarked, so the pruner keeps its executor gate.'
   fi
   local _ds_class_key="$tag" _ds_class=free
@@ -3208,7 +3055,7 @@ _ds_architect_start() {
 
 # Resume the whole FLEET: one iTerm tab per in-flight Linear issue, each with
 # its session resumed and flagged green for attention. The batch counterpart to
-# `task resume`, for after a machine restart.
+# `issue <n>`, for after a machine restart.
 #
 # `fleet` prints the plan and opens nothing; `fleet go` applies it. The default
 # is read-only deliberately — this one verb can open many tabs and resume many
@@ -3220,7 +3067,7 @@ _ds_architect_start() {
 # already-live check, the window driving — lives in the committed tool; this is
 # the thin verb over it, per the skill-tooling convention.
 #
-# Each tab it opens types `task resume <n>`, which reads that session's own
+# Each tab it opens types `issue <n>`, which reads that session's own
 # substrate marker — so a mixed fleet of Bedrock and subscription sessions comes back
 # on the right provider per session, with no substrate knowledge here.
 #

@@ -239,7 +239,7 @@ def issue_of(cwd: str | None) -> str | None:
 
 
 # The bootstrap prompt of an issue-keyed launch with no worktree to name it —
-# `chore <n>` types `/chore <n>` in the base checkout — as the transcript
+# a chore's `issue <n>` types `/chore <n>` in the base checkout — as the transcript
 # records a slash command, or as typed.
 PROMPT_ISSUE_RE = re.compile(
     r"<command-name>/(?:chore|architect|explore)</command-name>\s*"

@@ -69,7 +69,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] task <n>
+  [--kickoff <n>=<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -84,10 +84,9 @@ strike flag repeatable. A `--body-dir` file is a
 lines, a blank line, the body; a priority is 0–4 or a name
 (`urgent`, `high`, `medium`, `low`, `none`). `comments` spills the
 whole thread and prints a count line, plus the matching paragraphs
-under `--grep`. `--kickoff` boots that
-issue's `task` / `chore` / `architect` with the file's text, one flag
-per verb. Every write takes `--dry-run`; every flag precedes a
-dispatched verb.
+under `--grep`. `--kickoff` boots that `issue <n>` with the file's
+text, one flag per issue. Every write takes `--dry-run`; every flag
+precedes a dispatched verb.
 
 <!-- render:end board-tool-shapes -->
 

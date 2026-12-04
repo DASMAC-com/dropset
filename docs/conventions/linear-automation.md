@@ -839,8 +839,8 @@ the token run and nothing else, after checking every member: one In Progress, In
 Review or closed, or whose result `verb_check.py`'s title check would refuse,
 refuses the whole sweep, and one already at the result is reported `ALREADY` and
 skipped, so a partly failed sweep re-runs cleanly. A retoken leaves a Todo item
-in Todo, and the curator messages the scheduler each one in the same turn — a
-launch line has moved under it.
+in Todo, and the curator messages the scheduler each one in the same turn — an
+issue token has moved under it.
 
 **Who files what.** The curator files a task only when **handed** one, from
 three sources: a session's message handing over a leftover or follow-up because
@@ -1003,8 +1003,8 @@ operator reviews it in the pool like any spec. For each hand-over:
 1. Check the fingerprints and the Backlog titles first; a near-match is
    folded into that issue as a new part rather than filed beside it.
 1. File it with a `**Fingerprint**:`, the source and the handed text
-   verbatim in the body's first lines, and its launch line (its title
-   token), in Backlog with no milestone and **no edge**.
+   verbatim in the body's first lines, and its issue token, in Backlog
+   with no milestone and **no edge**.
 1. Acknowledge the sender with the new number, in the same turn.
 1. Write its priority in the creating call — the curator's own, a
    Backlog write, so not messaged.
@@ -1084,9 +1084,9 @@ design under it is open, the curator:
    ```
 
 1. **Asks once** whether to launch it now; on yes,
-   `python3 .claude/tools/session_dispatch.py architect <n>` — the bare
-   form, since the launcher reads `[Architect/Bedrock]` off the title it
-   was just filed with. The fleet bound lives in the dispatcher, so this
+   `python3 .claude/tools/session_dispatch.py issue <n>` — the role and
+   substrate are the `[Architect/Bedrock]` off the title it was just
+   filed with. The fleet bound lives in the dispatcher, so this
    launch is gated like any other.
 
 1. **Leaves the displaced spec in the pool** with a thread naming the
@@ -1305,27 +1305,22 @@ starts an architect session on Bedrock — both typed as `issue <n>`.
 `issue` refuses a title with no token (add one), an `[Operator]` mark,
 a malformed bracket and an unreadable title; a reopen reads no title
 at all. The verb table it reads against is in `local-integrations.md`
-→ "The verb table".
-
-The old role-typed verbs (`task`, `chore`, `architect`) still launch
-until their removal, reading the same token: the bare form takes its
-substrate, a typed substrate word (`chore anthropic 1234`) must agree
-with it and stands in when Linear is unreachable, and a bare `chore`
-or `architect` refuses a title without one.
+→ "The verb table". `issue` is the only typed verb for an issue: the
+role-typed `task`, `chore` and `architect` are removed with no alias.
 
 - **Written whole, never elided.** The filer writes `[Task/Bedrock]` by default
   (`linear_issue.py create` with neither `--verb` nor `--substrate`), unless the
   title already leads with a whole token or `[Operator]`, which it keeps. Every
   combination is written whole — a role's own default included
   (`[Architect/Bedrock]`) — because defaults move, and a half-token would
-  silently change meaning when one does. Until the curator's sweep tokens the
-  open titles, the old `task` verb still reads a title with none as `Task` on
-  `Bedrock`; `issue` does not.
+  silently change meaning when one does. There is no elision: a title with
+  none refuses at launch, naming the fix, and a bare title filed by hand is
+  the curator's to retoken.
 - **It precedes `Claude:`**: `[Chore/Anthropic] Claude: Rotate the …`.
   The two are independent — one routes the launch, the other batches
   agent-infra work.
 - **`[Operator]` takes no substrate.** It marks an item the operator
-  executes by hand with no agent session, so it has no launch line.
+  executes by hand with no agent session, so it names no role to launch.
   **An operator action is asked for when it binds**: the session that
   needs it asks in its own tab through `AskUserQuestion` (the scheduler
   for a Done that releases an edge or a login the gate needs, a worker
@@ -1374,9 +1369,10 @@ or `architect` refuses a title without one.
 - **A Linear-title signal only** — never a PR title, branch or worktree
   name, which keep their own forms.
 - **The title is the authority.** The operator re-routes an issue by
-  editing its token, and whoever launches types the line the token
-  says. No other field records the routing, so nothing can disagree
-  with it.
+  editing its token before the first launch, and whoever launches
+  types `issue <n>`. No other field records the routing, so nothing can
+  disagree with it; a reopen keeps the session's recorded role and
+  substrate.
 
 **The defaults are advisory at filing.** At filing, the
 filer writes the verb's **default substrate** from the verb table
@@ -1392,12 +1388,11 @@ needs web search); `schedule` and the curator write `[Chore/Bedrock]` on
 operator-attended agent work and `[Operator]` on an item the operator executes;
 `architect` writes it on each task it files. Audit findings, trim batches and
 merge outputs are default tasks, and a filing through `linear_issue.py` gives
-them `[Task/Bedrock]`. **The dispatch gate reads it**: planning types the line
-the token says, and refuses `task <n>` on an issue whose token names another
-verb or `[Operator]`, and **the launcher reads it too**: its title guard
-(`verb_check.py`) gives `issue <n>` its role and substrate, and refuses a new
-session whose launch line the token contradicts. A token-less legacy issue is
-judged by its body until the one-time title sweep.
+them `[Task/Bedrock]`. **The dispatcher reads it**: planning dispatches
+`issue <n>` by number, and the dispatcher resolves the token through the title
+guard (`verb_check.py`, as a library) before admission, refusing the batch on a
+bare title, an `[Operator]` mark or an unreadable one; **the launcher reads it
+too**, the same guard giving `issue <n>` its role and substrate.
 
 ## Keep Linear tags out of PR bodies and comments
 

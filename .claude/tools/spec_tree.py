@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Whether a design's spec is frozen — computed from its sub-issue tree.
 
-A **design** is a sub-issue whose title leads with the architect verb token
+A **design** is a sub-issue whose title leads with the architect issue token
 (``[Architect/Bedrock]`` / ``[Architect/Anthropic]``); every other sub-issue is
 a **task**. A design is **open** while its issue is neither Done nor Canceled
 (Linear's ``completed`` / ``canceled`` state types). A spec is **frozen** when

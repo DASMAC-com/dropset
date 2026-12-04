@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Resolve which Claude Code session belongs to a worktree tag, and how to reach
-it — the addressing `task resume` needs and `--continue` alone cannot supply.
+it — the addressing a task reopen (`issue <n>`) needs and `--continue` alone
+cannot supply.
 
-**The bug this exists to fix.** `task resume <n>` used to `cd` into the `eng-<n>`
+**The bug this exists to fix.** The task resume used to `cd` into the `eng-<n>`
 worktree and run `claude --continue`, on the reasonable assumption that
 `--continue`'s per-directory addressing selects that worktree's session. It does
-not, for a session started by `task`: `task` runs `claude -w <tag>` **from the base
+not, for a task session: its launch runs `claude -w <tag>` **from the base
 repo**, so Claude Code files the transcript under the *base* repo's project slug
 even though every one of its `cwd` stamps points into the worktree. No project
 directory for the worktree ever exists, `--continue` finds nothing there, and
-`task resume` reports "no conversation found" while the session sits intact under
+the resume reported "no conversation found" while the session sits intact under
 another slug.
 
 Measured: one session's transcript was recovered by hand at
@@ -19,7 +20,7 @@ some point did have a worktree-slug transcript, which masked the gap — so the
 failure looks intermittent and tracks launch history rather than anything the
 caller did.
 
-`fleet` types `task resume`, so fleet resume inherits the same miss for every
+`fleet` types `issue <n>`, so fleet resume inherits the same miss for every
 `-w`-launched session that has never been resumed from inside its worktree.
 
 **That filing rule has since changed.** Current Claude Code files a `-w`

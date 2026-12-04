@@ -167,7 +167,7 @@ class CallContract(DriverStub, unittest.TestCase):
 
     def test_open_tabs_returns_the_ttys(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/ttys004"]}))
-        self.assertEqual(iterm_api.open_tabs(["task 1"]), ["/dev/ttys004"])
+        self.assertEqual(iterm_api.open_tabs(["issue 1"]), ["/dev/ttys004"])
 
     # A retired `open_window` op used to need its own defensive tty-reading
     # tests here, because it indexed `ttys[0]` directly. `open_tabs` reads the
@@ -188,39 +188,39 @@ class CallContract(DriverStub, unittest.TestCase):
 
     def test_open_tabs_sends_a_lone_command_verbatim(self):
         # The substrate word has to survive the wire intact: a dispatched
-        # `task anthropic` that arrived as a bare `task` would silently move the
-        # session onto Bedrock.
+        # `schedule anthropic` that arrived as a bare `schedule` would silently
+        # move the session onto Bedrock.
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a"]}))
-        iterm_api.open_tabs(["task anthropic 1234"])
+        iterm_api.open_tabs(["schedule anthropic"])
         self.assertEqual(
             self.sent_request(),
             {
                 "op": "open_tabs",
-                "commands": ["task anthropic 1234"],
+                "commands": ["schedule anthropic"],
                 "caller_tty": "/dev/ttys-caller",
             },
         )
 
     def test_open_tabs_sends_every_command_in_order(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a", "/dev/b"]}))
-        iterm_api.open_tabs(["task resume 1", "task resume 2"])
+        iterm_api.open_tabs(["issue 1", "issue 2"])
         self.assertEqual(
             self.sent_request(),
             {
                 "op": "open_tabs",
-                "commands": ["task resume 1", "task resume 2"],
+                "commands": ["issue 1", "issue 2"],
                 "caller_tty": "/dev/ttys-caller",
             },
         )
 
     def test_open_tabs_sends_the_daily_roles_positionally(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a", "/dev/b"]}))
-        iterm_api.open_tabs(["schedule", "task 1"], roles=["plan", None])
+        iterm_api.open_tabs(["schedule", "issue 1"], roles=["plan", None])
         self.assertEqual(self.sent_request()["roles"], ["plan", None])
 
     def test_an_explicit_tty_overrides_the_resolved_one(self):
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a"]}))
-        iterm_api.open_tabs(["task 1"], tty="/dev/ttys009")
+        iterm_api.open_tabs(["issue 1"], tty="/dev/ttys009")
         self.assertEqual(self.sent_request()["caller_tty"], "/dev/ttys009")
 
     def test_landing_in_the_callers_window_is_silent(self):
@@ -228,7 +228,7 @@ class CallContract(DriverStub, unittest.TestCase):
             stdout=json.dumps({"ok": True, "ttys": ["/dev/a"], "window": "caller"})
         )
         with redirect_stderr(io.StringIO()) as err:
-            iterm_api.open_tabs(["task 1"])
+            iterm_api.open_tabs(["issue 1"])
         self.assertEqual(err.getvalue(), "")
 
     def test_a_fallback_window_is_said_out_loud(self):
@@ -238,7 +238,7 @@ class CallContract(DriverStub, unittest.TestCase):
             stdout=json.dumps({"ok": True, "ttys": ["/dev/a"], "window": "current"})
         )
         with redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(iterm_api.open_tabs(["task 1"]), ["/dev/a"])
+            self.assertEqual(iterm_api.open_tabs(["issue 1"]), ["/dev/a"])
         self.assertIn("/dev/ttys-caller", err.getvalue())
         self.assertIn("focused window", err.getvalue())
 
@@ -248,7 +248,7 @@ class CallContract(DriverStub, unittest.TestCase):
         )
         iterm_api.caller_tty = lambda: None
         with redirect_stderr(io.StringIO()) as err:
-            iterm_api.open_tabs(["task 1"])
+            iterm_api.open_tabs(["issue 1"])
         self.assertIn("none resolved", err.getvalue())
         self.assertIn("a new window", err.getvalue())
         self.assertNotIn("focused window", err.getvalue())
@@ -261,7 +261,7 @@ class CallContract(DriverStub, unittest.TestCase):
         )
         with redirect_stderr(io.StringIO()) as err:
             with self.assertRaises(iterm_api.ItermUnavailable):
-                iterm_api.open_tabs(["task 1"])
+                iterm_api.open_tabs(["issue 1"])
         self.assertIn("focused window", err.getvalue())
 
     def test_the_batch_timeout_scales_with_the_command_count(self):
@@ -269,7 +269,7 @@ class CallContract(DriverStub, unittest.TestCase):
         # the failure it produces is the bad kind: the driver is killed
         # mid-batch with tabs already open and typed into.
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a"]}))
-        iterm_api.open_tabs(["task 1"])
+        iterm_api.open_tabs(["issue 1"])
         one_shot = self.sent["timeout"]
 
         self._stub(stdout=json.dumps({"ok": True, "ttys": ["/dev/a"] * 5}))

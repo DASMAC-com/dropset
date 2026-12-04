@@ -385,7 +385,7 @@ The reminders neither states:
 - **Map a session verb's marker sharers and re-entry paths before
   editing it** in `.claude/shell/init.zsh`: every verb writing the
   same substrate marker key, and every path that re-enters its
-  sessions (`task resume`, `fleet`, `session_dispatch.py`'s grammar).
+  sessions (`issue <n>`, `fleet`, `session_dispatch.py`'s grammar).
   Its tests are `.claude/scripts/test_ds_substrate.py`, outside the
   `.claude/tools/tests` tree a scoped search reaches
   (`docs/conventions/local-integrations.md` → "Substrate

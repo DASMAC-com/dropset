@@ -31,7 +31,7 @@ _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in KEYS)
 #: so only the launch's own keying runs.
 SCRIPT = f"""
 source "$1" || exit 9
-for fn in _ds_base _ds_secrets _ds_verb_check _ds_substrate_enter \\
+for fn in _ds_base _ds_secrets _ds_substrate_enter \\
   _ds_substrate_write _ds_session_mark _ds_load_record _ds_exit_estimate \\
   _ds_worktree_ensure _ds_op_signout; do
   functions[$fn]=':'
@@ -107,7 +107,7 @@ class LaunchKeysTest(unittest.TestCase):
     def test_a_task_launch_hands_its_session_the_worktree_s_keys(self) -> None:
         # The launcher runs in the base checkout and `-w` moves inside the CLI,
         # so a launch that skips the keying starts on the base's slots.
-        out = self.launch("_ds_task_start 2281 ''")
+        out = self.launch("_ds_task_start 2281 bedrock")
         self.assertEqual(out["in"], self.keys_of(self.worktree, "-1"))
         self.assertEqual(out["after"], self.keys_of(self.repo, ""))
 
@@ -135,7 +135,10 @@ class LaunchKeysTest(unittest.TestCase):
         # Its worktree would exist only once the CLI made it, after the keying,
         # so the session would build on the base checkout's slots. Refused, it
         # never reaches `claude` and the tab keeps its own keys.
-        for command in ("_ds_task_start my-thing ''", "architect feeds"):
+        for command in (
+            "_ds_task_start my-thing bedrock",
+            "_ds_architect_start feeds bedrock",
+        ):
             with self.subTest(command=command):
                 out = self.launch(command)
                 self.assertNotIn("in", out)

@@ -79,18 +79,17 @@ curator stands down, and `fleet go` reopens them tomorrow:
 
 ### The architect session — the CEO hat
 
-Long-horizon **design** conversations run in their own session: `schedule`
-keeps the board coherent, `architect` asks whether the thing on the
-board is the right thing to build. Launched with **`architect <n>`**
-(model-pinned, idempotent, one resumable session per governing issue,
-named `<n>`), it bootstraps from the Planning document and `schedule`'s
-rulings only, and makes **no scheduling writes**: it files its own
-tasks, moves its own issue to In Review, places only operator-ratified
-edges, re-prioritizes nothing and touches no other issue. It hands
-conclusions to the scheduler and the curator (which executes any board
-consequence) through the Planning document's
-`Notes for the next planning session` heading **and** a direct
-message. Detail: the `architect` skill.
+Long-horizon **design** conversations run in their own session: `schedule` keeps
+the board coherent, `architect` asks whether the thing on the board is the right
+thing to build. Launched with **`issue <n>`** on an `[Architect/…]` title
+(model-pinned, idempotent, one resumable session per governing issue, named
+`<n>`), it bootstraps from the Planning document and `schedule`'s rulings only,
+and makes **no scheduling writes**: it files its own tasks, moves its own issue
+to In Review, places only operator-ratified edges, re-prioritizes nothing and
+touches no other issue. It hands conclusions to the scheduler and the curator
+(which executes any board consequence) through the Planning document's
+`Notes for the next planning session` heading **and** a direct message. Detail:
+the `architect` skill.
 
 **Its worktree is TEMPORARY and the session is READ-ONLY toward the
 repo: no commits, no PR.** Durable state goes to **Linear**; anything
@@ -180,14 +179,16 @@ It is a **Linear-title signal only — never a PR title** (PR titles keep
 `type(ENG-###): Subject`). Detail:
 `docs/conventions/linear-automation.md`.
 
-### The verb/substrate title token
+### The issue token
 
 A Linear title's leading **`[<Verb>/<Substrate>]`** (`Task` / `Chore` /
-`Architect`, `Bedrock` / `Anthropic`) is the issue's **launch line**, read by
-the launcher: `[Chore/Anthropic]` on 1234 is `chore 1234`, a typed word the
-override. No token is Task on Bedrock, the only elision (a bare chore or
-architect refuses it); it precedes `Claude:`, `[Operator]` marks hand-executed
-items, and the token never reaches a PR title. Detail: same doc.
+`Architect`, `Bedrock` / `Anthropic`) is the **issue token**: the role and
+substrate **`issue <n>`**, the one typed issue verb, gives the issue —
+`[Chore/Anthropic]` on 1234 launches a chore on the subscription. **Every
+launchable title carries one**, `[Task/Bedrock]` included; a bare title
+refuses at launch, naming the fix. It precedes `Claude:`, `[Operator]`
+marks hand-executed items, and the token never reaches a PR title. Detail:
+same doc.
 
 ### Keep Linear tags out of PR bodies and comments
 
@@ -239,7 +240,7 @@ rebases, walks the operator through the un-parked Backlog
 (`[Operator]` items included) four at a time in ascending issue
 order, and moves each ticked, uncommented task to Todo one at a time,
 the tick being the operator's move. It files only what it is handed
-and changes a title token only on a tick (or an `attended chore`
+and changes an issue token only on a tick (or an `attended chore`
 comment). It is the **one writer** of issues already on the board —
 edges, priorities, Todo bodies — and owns the Planning document,
 morning and evening: the last session of the day, it writes the
@@ -462,10 +463,10 @@ shape the committed
 
 A session runs on **Bedrock** unless it needs something Bedrock lacks —
 web search or deep research (web fetch works there); sub-agents are not
-a differentiator. An `architect` takes **the token's substrate**
-(`[Architect/Anthropic]` for that need). Every other verb defaults to
-Bedrock, with `anthropic` the escape (`schedule anthropic` puts planning
-back on the subscription).
+a differentiator. An issue-keyed session (`issue <n>`) takes **the
+token's substrate** (`[Architect/Anthropic]` for that need), kept for the
+session's life. The daily verbs default to Bedrock, with `anthropic` the
+escape (`schedule anthropic` puts planning back on the subscription).
 Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
@@ -474,15 +475,16 @@ checks its own model. The verb table in
 `docs/conventions/local-integrations.md` maps each verb to its tier
 and default substrate.
 
-A launch **records its substrate** in an untracked marker that resume
-verbs re-export (re-pinning the tier); an absent marker reads as
+A launch **records its substrate** in an untracked marker that a reopen
+re-exports (re-pinning the tier); an absent marker reads as
 **anthropic**, and an anthropic launch **clears** inherited Bedrock
 exports.
 
 A scheduler session may **dispatch** a ready task — `session_dispatch.py`
 opens a **tab in the dispatching session's own window** (never a new
 window) and types the
-verb, authorized by the operator's yes as `fleet go` is; several verbs
+verb (`issue <n>` for an issue, by number, never by role), authorized by
+the operator's yes as `fleet go` is; several verbs
 go in one call, separated by a bare `+`. iTerm is driven only via
 `.claude/tools/iterm_api.py`; **AppleScript is retired**.
 

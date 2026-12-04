@@ -464,7 +464,7 @@ review while its model allows `none`. The opt-in dates from when
 Fable 5.1 was the ratified agent model, and it is kept because a
 Fable-class model has to keep working without an infrastructure
 change — `schedule`, whose default is the advisor tier on Bedrock, and
-`architect <n> bedrock` depend on it. So read the opt-in as removing a
+an `[Architect/Bedrock]` issue depend on it. So read the opt-in as removing a
 constraint on which models are selectable, not as a statement about
 what happens to executor-tier traffic.
 
@@ -498,7 +498,7 @@ if throughput headroom ever justifies it.
 
 ### Launching an agent session
 
-**The `task` verb does this for you** — `.claude/shell/init.zsh` exports
+**The `issue <n>` verb does this for you** — `.claude/shell/init.zsh` exports
 the set below, resolves the key from 1Password at launch, and hands the
 model to `claude` for that one command rather than exporting it. See
 `docs/conventions/local-integrations.md` → "Session helpers" for the
@@ -525,7 +525,7 @@ process that does not need it.
 
 **The model string is runtime config, not code, and not a stack
 value.** The launcher reads a role-named tier from that same untracked
-file (`DS_MODEL_EXECUTOR` for `task`; the full table is in the
+file (`DS_MODEL_EXECUTOR` for a task; the full table is in the
 local-integrations convention) and uses it verbatim, window suffix
 included; **no model id is pinned anywhere in the repo**, so a new
 model is a runtime-config edit only. A first-party id

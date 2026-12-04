@@ -56,7 +56,7 @@ class TagOf(unittest.TestCase):
         self.assertEqual(fr.tag_of("  ENG-7  "), "7")
 
     def test_a_non_eng_identifier_yields_none(self):
-        # Skipped rather than turned into a bad `task resume` argument.
+        # Skipped rather than turned into a bad `issue` argument.
         self.assertIsNone(fr.tag_of("OPS-4"))
         self.assertIsNone(fr.tag_of("ENG-"))
         self.assertIsNone(fr.tag_of(""))
@@ -118,10 +118,10 @@ class LiveTags(unittest.TestCase):
 
 class ResumeCommand(unittest.TestCase):
     def test_it_types_the_substrate_aware_resume_verb(self):
-        # `task resume` reads the session's own substrate marker, which is what
+        # `issue <n>` reads the session's own substrate marker, which is what
         # lets a mixed Bedrock/subscription fleet come back correctly with no substrate
         # knowledge in this tool.
-        self.assertEqual(fr.resume_command("889"), "task resume 889")
+        self.assertEqual(fr.resume_command("889"), "issue 889")
 
     def test_open_tabs_pairs_each_tag_with_its_tty(self):
         with mock.patch.object(
@@ -129,7 +129,7 @@ class ResumeCommand(unittest.TestCase):
         ) as opened:
             pairs = fr.open_tabs(["889", "852"])
         self.assertEqual(pairs, [("889", "/dev/ttys4"), ("852", "/dev/ttys5")])
-        opened.assert_called_once_with(["task resume 889", "task resume 852"])
+        opened.assert_called_once_with(["issue 889", "issue 852"])
 
     def test_a_tag_with_no_tty_is_omitted_from_the_pairs(self):
         # Omitted rather than carried with a placeholder, so the pair list keeps
@@ -702,7 +702,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0)
         # 889's record says free, so the pool-lock wait cannot refuse it; 890
         # has none, which reads as building.
-        opened.assert_called_once_with(["task resume 889"])
+        opened.assert_called_once_with(["issue 889"])
         self.assertEqual([e["tag"] for e in parsed["resume"]], ["889"])
         self.assertEqual(parsed["resume"][0]["class"], "free")
         wait = "longest build wait 7m45s on the pool lock (limit 2m00s)"
@@ -710,7 +710,7 @@ class Cli(unittest.TestCase):
             [(e["tag"], e["class"], e["reason"]) for e in parsed["held"]],
             [("890", "building", wait)],
         )
-        self.assertIn(f"held  task resume 890: {wait}", err)
+        self.assertIn(f"held  issue 890: {wait}", err)
         self.assertIn("1 held by the machine gate", err)
         self.assertIn("clients 4 of 20 (builders 3, free 1)", err)
 
@@ -719,7 +719,7 @@ class Cli(unittest.TestCase):
         code, parsed, err, opened = self._two_in_flight("--apply", readings=(full,))
         opened.assert_not_called()
         self.assertEqual([e["tag"] for e in parsed["held"]], ["889", "890"])
-        self.assertIn("held  task resume 889 (free): 20 clients of the total 20", err)
+        self.assertIn("held  issue 889 (free): 20 clients of the total 20", err)
 
     def test_the_read_only_plan_shows_the_holds_too(self):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
@@ -732,9 +732,9 @@ class Cli(unittest.TestCase):
         code, parsed, err, opened = self._two_in_flight(
             "--apply", "--over-budget", readings=(refused,)
         )
-        opened.assert_called_once_with(["task resume 889", "task resume 890"])
+        opened.assert_called_once_with(["issue 889", "issue 890"])
         self.assertEqual(parsed["held"], [])
-        self.assertIn("over budget, admitted anyway: task resume 890", err)
+        self.assertIn("over budget, admitted anyway: issue 890", err)
 
     def test_no_reading_resumes_under_the_cap(self):
         code, parsed, err, opened = self._two_in_flight(

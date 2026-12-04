@@ -1,61 +1,36 @@
 #!/usr/bin/env python3
-"""The title guard: read the launch line from the issue's title token.
+"""The title guard: read an issue's role and substrate from its title token.
 
     verb_check.py <n>
     verb_check.py 2491                    # stdout `architect anthropic`
-    verb_check.py <verb> <substrate> <n>
-    verb_check.py architect bedrock 2126  # exit 0: launch
-    verb_check.py task bedrock feeds      # exit 0: a name, no check
-    verb_check.py --print chore 2360      # stdout `chore anthropic`: launch
 
-The shell launcher runs this before ``claude`` starts on every issue-keyed
-launch that opens a NEW session (a reopen keeps the session it has). A title's
-leading ``[<Verb>/<Substrate>]`` token IS the launch line (the grammar is in
-``docs/conventions/linear-automation.md`` → "The issue token"), so the
-launcher reads the substrate from it rather than asking the operator to type
-it again.
+The shell launcher's ``issue <n>`` runs this before ``claude`` starts on a
+launch that opens a NEW session (a reopen keeps the session it has and reads
+no title). A title's leading ``[<Verb>/<Substrate>]`` issue token names the
+role and substrate ``issue <n>`` gives the issue (the grammar is in
+``docs/conventions/linear-automation.md`` → "The issue token"), and every
+launchable title carries one.
 
-**The issue mode** (``<n>`` alone) serves the ``issue`` verb, which types no
-role: it prints ``<verb> <substrate>`` from the token and refuses everything
-else — a title with no token (no elision here), an ``[Operator]`` mark, a
-bracket that is not a token, and an unreadable title, since a new session has
-no typed word to fall open to. A name is a usage error.
-
-**Two verb-keyed modes**, kept for the old verbs. The print mode
-(``--print <verb> <n>``) serves a bare launch,
-one with no substrate word typed: it writes ``<verb> <substrate>`` to stdout,
-and the launcher takes that substrate as its override. The check mode (a
-typed word) refuses a word the title contradicts — the word stays the override
-and the outage path, so a typo or a stale title is still caught.
+It prints ``<verb> <substrate>`` and refuses everything else, naming the fix:
 
 ==========================================  ====================================
 title                                       outcome
 ==========================================  ====================================
-token matches the verb                      print: launch on its substrate;
-                                            check: launch if the word agrees
-no token, the verb is ``task``              launch on Bedrock (the one elision);
-                                            check: a typed ``anthropic`` refuses
-no token, any other verb                    print: refuse, add the token or
-                                            type a word; check: launch, the
-                                            typed word overriding the implied
-                                            task verb and its substrate
-a token naming another verb or substrate    refuse, printing the implied line
+a launch token                              print its ``<verb> <substrate>``
+no token                                    refuse: add one (``[Task/Bedrock]``)
 ``[Operator]`` among the leading brackets   refuse: no agent (ruling 27)
-a bracket token that is not one of these    refuse: fix the title
-Linear unreachable, or no key               check: warn in one line, launch;
-                                            print: ``task`` warns and launches
-                                            on its configured substrate, any
-                                            other verb refuses naming the word
-a name rather than a number                 no check (print: empty stdout)
+a bracket token that is not a launch token  refuse: fix the title
+Linear unreachable, or no key               refuse: launch again once it answers
+a name rather than a number                 usage error
 ==========================================  ====================================
 
-**Fail-closed on a mismatch, fail-open on an unreachable Linear where a typed
-word or the task default can stand in, and no force flag**: a wrong title is
-fixed by editing the title, one edit the operator makes in the tab, while a
-launcher that refused every launch whenever Linear blinked would hold the fleet
-hostage to a third party. A bare chore or architect has no default to fall
-open to — the operator wants the title required — so its outage path is the
-typed word, and the refusal says so.
+**Fail-closed on an unreachable Linear**, on purpose: a new session cannot work
+without Linear anyway (its boot skill reads the issue), and the fleet that
+matters in an outage is the running one, which reopens from local markers.
+
+The dispatcher (``session_dispatch.py``) imports :func:`resolve` to class an
+``issue <n>`` before it admits it, so the shell and the dispatcher read one
+guard.
 
 Exit status: 0 launch, 1 refuse (one reason on stderr), 2 usage.
 """
@@ -68,10 +43,6 @@ from typing import Callable
 
 import linear_api
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
-
-#: The launch verbs that take an issue number. ``schedule`` and ``fleet`` carry
-#: none, so the launcher never calls this for them.
-LAUNCH_VERBS = ("task", "chore", "architect")
 
 #: A leading bracket token: ``[Verb/Substrate]`` or a bare ``[Word]``.
 _TOKEN = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
@@ -92,18 +63,7 @@ _NO_AGENT = "this item has no agent; see ruling 27"
 
 
 class VerbCheckError(Exception):
-    """Linear could not answer — the fail-open case."""
-
-
-def launch_line(verb: str, number: str, substrate: str = "") -> str:
-    """The line to type for a title: the bare form, which reads the token.
-
-    Check mode spells the substrate out. Its launch already carried a
-    substrate — typed, or a marker a stale record left — and a bare
-    suggestion would read that same marker and refuse again; in ``chore``
-    and ``architect`` a typed word wins over the marker.
-    """
-    return f"{verb} {substrate} {number}" if substrate else f"{verb} {number}"
+    """Linear could not answer, or the title cannot launch."""
 
 
 def token(title: str) -> tuple[str, str, str] | str | None:
@@ -125,55 +85,11 @@ def token(title: str) -> tuple[str, str, str] | str | None:
     return (word, half, text)
 
 
-def _redirect(said: str, line: str) -> str:
-    return f"the title says {said} — launch `{line}`, or edit the title"
-
-
-def decide(title: str, verb: str, substrate: str, number: str) -> str | None:
-    """Check mode: ``None`` to launch, or the one-line reason to refuse.
-
-    A token-less title implies task on Bedrock, so a typed ``task anthropic``
-    contradicts it. For the other verbs the typed word overrides the implied
-    task verb as well as its substrate: it is the way out the print mode's
-    no-token refusal offers, so the check lets it through.
-    """
-    found = token(title)
-    if isinstance(found, str):
-        return found
-    if found is None:
-        if verb != "task" or substrate == "bedrock":
-            return None
-        return _redirect(
-            "task on Bedrock (no token)", launch_line("task", number, "bedrock")
-        )
-    if found[:2] == (verb, substrate):
-        return None
-    return _redirect(found[2], launch_line(found[0], number, found[1]))
-
-
-def infer(title: str, verb: str, number: str) -> tuple[str, str] | str:
-    """Print mode: the ``(verb, substrate)`` to launch, or the reason to refuse."""
-    found = token(title)
-    if isinstance(found, str):
-        return found
-    if found is None:
-        if verb == "task":
-            return ("task", "bedrock")
-        return (
-            "the title carries no launch line; add "
-            f"`[{TOKEN_VERBS[verb]}/Bedrock]` or type the substrate "
-            f"(`{verb} bedrock {number}`)"
-        )
-    if found[0] != verb:
-        return _redirect(found[2], launch_line(found[0], number))
-    return found[:2]
-
-
 def issue_line(title: str) -> tuple[str, str] | str:
-    """Issue mode: the ``(verb, substrate)`` the token names, or the reason.
+    """The ``(verb, substrate)`` the token names, or the reason to refuse.
 
-    No elision: the ``issue`` verb types no role, so a title with no token
-    has nothing to launch and refuses, naming the fix.
+    No elision: ``issue <n>`` types no role, so a title with no token has
+    nothing to launch and refuses, naming the fix.
     """
     found = token(title)
     if isinstance(found, str):
@@ -198,17 +114,6 @@ def fetch_title(api_key: str, identifier: str) -> str:
     return title
 
 
-def _usage() -> int:
-    verbs = "|".join(LAUNCH_VERBS)
-    print(
-        "usage: verb_check.py <n>\n"
-        f"       verb_check.py {{{verbs}}} {{anthropic|bedrock}} <n>\n"
-        f"       verb_check.py --print {{{verbs}}} <n>",
-        file=sys.stderr,
-    )
-    return 2
-
-
 def _number(target: str) -> str | None:
     """The issue number a target names, unpadded, or ``None`` for a name."""
     number = target.lower().removeprefix("eng-")
@@ -228,82 +133,41 @@ def _title(number: str, fetch: Callable[[str, str], str]) -> tuple[str | None, s
         return None, "".join(c for c in str(exc) if c.isprintable())
 
 
-def _print_mode(argv: list[str], fetch: Callable[[str, str], str]) -> int:
-    if len(argv) != 2 or argv[0] not in LAUNCH_VERBS:
-        return _usage()
-    verb, target = argv
-    number = _number(target)
-    if number is None:
-        return 0
+def resolve(
+    number: str, fetch: Callable[[str, str], str] = fetch_title
+) -> tuple[str, str]:
+    """``(verb, substrate)`` for issue ``number``'s NEW session, read live.
+
+    Raises ``VerbCheckError`` with the one-line reason on any refusal — an
+    unreadable title included — so a caller cannot launch on a guess.
+    """
     title, why = _title(number, fetch)
     if title is None:
-        if verb == "task":
-            print(
-                f"task: title not read ({why}) — launching on the configured "
-                f"substrate; type it (`task bedrock {number}`) to choose",
-                file=sys.stderr,
-            )
-            return 0
-        print(
-            f"{verb}: title not read ({why}) — type the substrate "
-            f"(`{verb} bedrock {number}` or `{verb} anthropic {number}`) "
-            "to launch",
-            file=sys.stderr,
-        )
-        return 1
-    line = infer(title, verb, number)
-    if isinstance(line, str):
-        print(f"{verb}: refusing ENG-{number} — {line}", file=sys.stderr)
-        return 1
-    print(f"{line[0]} {line[1]}")
-    return 0
-
-
-def _issue_mode(target: str, fetch: Callable[[str, str], str]) -> int:
-    number = _number(target)
-    if number is None:
-        return _usage()
-    title, why = _title(number, fetch)
-    if title is None:
-        print(
-            f"issue: title not read ({why}) — a new session takes its role and "
-            "substrate from the title; launch again once Linear answers",
-            file=sys.stderr,
-        )
-        return 1
+        raise VerbCheckError(f"title not read ({why})")
     line = issue_line(title)
     if isinstance(line, str):
-        print(f"issue: refusing ENG-{number} — {line}", file=sys.stderr)
-        return 1
-    print(f"{line[0]} {line[1]}")
-    return 0
+        raise VerbCheckError(line)
+    return line
 
 
 def run(argv: list[str], *, fetch: Callable[[str, str], str] = fetch_title) -> int:
-    if len(argv) == 1 and not argv[0].startswith("-"):
-        return _issue_mode(argv[0], fetch)
-    if argv[:1] == ["--print"]:
-        return _print_mode(argv[1:], fetch)
-    if len(argv) != 3 or argv[0] not in LAUNCH_VERBS or argv[1] not in TOKEN_SUBSTRATES:
-        return _usage()
-    verb, substrate, target = argv
-    number = _number(target)
+    number = _number(argv[0]) if len(argv) == 1 else None
     if number is None:
-        return 0
-
-    title, why = _title(number, fetch)
-    if title is None:
-        print(
-            f"{verb}: title not checked ({why}) — launching on the typed `{substrate}`",
-            file=sys.stderr,
+        print("usage: verb_check.py <n>", file=sys.stderr)
+        return 2
+    try:
+        verb, substrate = resolve(number, fetch)
+    except VerbCheckError as exc:
+        hint = (
+            " — a new session takes its role and substrate from the title; "
+            "launch again once Linear answers"
+            if str(exc).startswith("title not read")
+            else ""
         )
-        return 0
-
-    reason = decide(title, verb, substrate, number)
-    if reason is None:
-        return 0
-    print(f"{verb}: refusing ENG-{number} — {reason}", file=sys.stderr)
-    return 1
+        print(f"issue: refusing ENG-{number} — {exc}{hint}", file=sys.stderr)
+        return 1
+    print(f"{verb} {substrate}")
+    return 0
 
 
 def main() -> int:
