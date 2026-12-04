@@ -2094,6 +2094,7 @@ issue() {
     task|chore|architect) ;;
     *)
       print -ru2 -- "issue: the title guard named no launch role ('$REPLY')"
+      _ds_op_signout
       return 1
       ;;
   esac
@@ -2133,7 +2134,8 @@ _ds_issue_recorded() {
 _ds_issue_line() {
   local line
   REPLY=''
-  _ds_secrets
+  # A timed-out read has already said NOT launching and signed out.
+  _ds_secrets || return 1
   line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")"
   if [[ $? -ne 0 || -z "$line" ]]; then
     _ds_op_signout
