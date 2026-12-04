@@ -733,7 +733,7 @@ labour, cut for load (2026-10-30), with **one board writer**
   warm-boots from that write and dispatches the unblocked Todo by
   priority as read: sessions, kick-offs, messages, the wind-down. Its
   other writes are its checkpoint notes under the document's
-  `In-session notes`, its two filings, and a cancel or Done the operator
+  `In-session notes`, its one filing, and a cancel or Done the operator
   directs first-hand in its tab. Everything else it needs changed is a
   message to the curator ("The scheduler's proposals" below). An
   ordinary wave waits on no one.
@@ -851,9 +851,10 @@ it files only the bootstrap's audit issue and the architect task. A live session
 with the context to write a full body may still file its own, and the curator
 does not send a hand-over back. A hand-over with no acknowledgement is **not
 handed**: the sender files it itself before its close. The scheduler keeps
-exactly two filings, created in Backlog with no milestone or edge — the rulings
-task, and a chore, defect or `[Operator]` item it meets while running the day,
-whose number it messages the curator for review with the operator; a mid-flight
+exactly one filing, created in Backlog with no milestone or edge — a chore,
+defect or `[Operator]` item it meets while running the day, whose number it
+messages the curator for review with the operator (a ruling goes to the curator,
+as below); a mid-flight
 scope change and a mid-flight split go to the curator. The filing steps are
 under "The curator's branch procedures".
 

@@ -236,7 +236,7 @@ The loop has two durable, machine-parsed legs per issue: a
 (ratified 2026-10-05).
 
 **At staging** whoever files the issue (a filing skill, the
-curator's hand-over or split, the scheduler's two filings) stamps
+curator's hand-over or split, the scheduler's one filing) stamps
 one line beside the fingerprint, from the band its declared size
 falls in:
 

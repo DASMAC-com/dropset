@@ -217,8 +217,10 @@ Otherwise, the full bootstrap:
    carry today's), the direction carried forward, the fleet state and
    parked counts from the reads above, the clusters, the
    audit table with the heartbeat's decision, the upkeep report
-   verbatim through its `End of upkeep report.` line, and every
-   foreign or unconsolidated note swept into its section. **Compose
+   verbatim through its `End of upkeep report.` line, every
+   foreign or unconsolidated note swept into its section, and your
+   dated ruling notes kept, those past 14 days listed for the first
+   batch. **Compose
    it in a file — preamble first, then every section — and write it
    in one call**:
    `planning_doc.py replace-sections --file <path>` (text before the
@@ -559,8 +561,8 @@ one message per turn that needs it:
   landed. Steps: `linear-automation.md` → "The curator's branch
   procedures".
 - **A ruling or finding**, from any session: a dated note, then a
-  task to its home; notes past 14 days ride the first batch
-  (`linear-automation.md` → "Where a ruling or finding goes").
+  task to its home (`linear-automation.md` → "Where a ruling or
+  finding goes").
 
 **What the curator never writes:**
 
@@ -574,7 +576,7 @@ one message per turn that needs it:
 - a chore's dispatch: a chore-token item in Todo is the
   scheduler's;
 - the Planning document, outside the bootstrap and close-out
-  rewrites and those notes.
+  rewrites and its dated ruling notes.
 
 **It files only what it is handed** (ruling 38's three sources) —
 no yes first, Backlog, no edge, the sender acknowledged with the

@@ -18,12 +18,11 @@ issues a freeze names, which chain a split re-pointed) are
 **state**, and live in the document; a ruling here states only
 the rule.
 
-**Adding or amending a ruling is a reviewed change.** Planning
-files a `Claude:` issue carrying the ruling text, which lands as
-a PR to this file; until it lands, the ruling sits under the
-document's `In-session notes` heading, and each close-out
-carries it forward there until it merges. Never park a ruling in
-the document's state sections.
+**A new ruling is messaged to the curator**, which notes it
+dated and files a task writing it into the skill or doc it
+governs, never this file (`linear-automation.md` → "Where a
+ruling or finding goes"). Never park a ruling in the document's
+state sections.
 
 ## Reading by verb
 
@@ -79,9 +78,9 @@ missing ruling or section, and on a live ruling no row reads.
    **scheduler reads the board and dispatches** the unblocked Todo
    by priority as read. Its whole write list: dispatch (sessions,
    kick-off files, messages, the wind-down); its incremental notes
-   under the document's `In-session notes` heading; two filings
-   created in Backlog with no edge (the rulings task, and a chore
-   or defect it meets in the live day); and a state write the
+   under the document's `In-session notes` heading; one filing
+   created in Backlog with no edge (a chore or defect it meets in
+   the live day); and a state write the
    operator directs first-hand in its tab (a cancel with its
    reason, a Done). Anything else it wants changed is a message to
    the curator, in the turn that needs it: an edge proposal (pair,
