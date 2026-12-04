@@ -138,10 +138,8 @@ missing ruling or section, and on a live ruling no row reads.
    executes it. The one-time cull of the whole meta stock ran on
    2026-10-15 (34 closed, 12 folds).
 
-1. ~~**Headroom ratchet.**~~ Retired 2026-12-03: the ratchet reached
-   zero (the skill-size baseline emptied) and the exception mechanism
-   retired with it, so there is no ceiling to commit. Bytes-per-token
-   measured at 2.76 to 2.78.
+1. ~~**Headroom ratchet.**~~ Retired 2026-12-03, at zero.
+   Bytes-per-token measured at 2.76 to 2.78.
 
 1. **Queue watch.** A review session never hands the merge wait
    to the operator.
