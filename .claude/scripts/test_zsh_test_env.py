@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from zsh_test_env import hermetic_env
+from zsh_test_env import GUARD_BIN, hermetic_env
 
 _OPERATOR = {
     "PATH": "/usr/bin",
@@ -51,8 +51,12 @@ class HermeticEnv(unittest.TestCase):
 
     def test_the_rest_of_the_environment_survives(self):
         child = self.build()
-        self.assertEqual(child["PATH"], "/usr/bin")
+        self.assertEqual(child["PATH"], f"{GUARD_BIN}{os.pathsep}/usr/bin")
         self.assertEqual(child["CARGO_TARGET_DIR"], "/pool")
+
+    def test_the_du_guard_outranks_a_case_path(self):
+        child = self.build(env={"PATH": "/case/bin"})
+        self.assertEqual(child["PATH"], f"{GUARD_BIN}{os.pathsep}/case/bin")
 
     def test_a_suite_can_drop_its_own_names(self):
         self.assertNotIn("CARGO_TARGET_DIR", self.build("CARGO_TARGET_DIR"))
@@ -67,6 +71,38 @@ class HermeticEnv(unittest.TestCase):
     def test_the_case_env_wins_over_the_forced_values_too(self):
         child = self.build(env={"CLAUDE_CONFIG_DIR": "/elsewhere"})
         self.assertEqual(child["CLAUDE_CONFIG_DIR"], "/elsewhere")
+
+
+@unittest.skipUnless(shutil.which("du"), "no du on this machine")
+class DuGuard(unittest.TestCase):
+    """No suite spawns a `du` that walks outside its temp directory."""
+
+    def du(self, *argv: str) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as home:
+            return subprocess.run(
+                ["du", *argv],
+                capture_output=True,
+                text=True,
+                env=hermetic_env(home),
+                check=False,
+            )
+
+    def test_a_path_outside_the_temp_root_is_refused_before_any_walk(self):
+        proc = self.du("-sk", str(Path.home()))
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(proc.stdout, "")
+        self.assertIn("du guard: refused", proc.stderr)
+
+    def test_one_outside_path_refuses_the_whole_call(self):
+        with tempfile.TemporaryDirectory() as inside:
+            proc = self.du("-k", "-d", "1", inside, "/")
+        self.assertEqual(proc.returncode, 2)
+
+    def test_a_temp_path_runs_the_real_du(self):
+        with tempfile.TemporaryDirectory() as inside:
+            proc = self.du("-k", "-d", "1", inside)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(inside.rstrip("/"), proc.stdout)
 
 
 @unittest.skipUnless(shutil.which("zsh"), "no zsh on this machine")
