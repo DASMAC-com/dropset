@@ -1,4 +1,4 @@
-"""Tests for the shared launcher ``_ds_claude`` and the launch-line grammar in
+"""Tests for the shared launcher ``_ds_claude`` and the issue verb in
 ``.claude/shell/init.zsh``.
 
 ``claude`` is replaced by a shell function that prints the environment it was
@@ -542,112 +542,53 @@ class SecretsGateTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
-class LaunchLineGrammarTest(unittest.TestCase):
-    def test_architect_refuses_a_stray_word(self) -> None:
-        # The retired order, `architect <n> bedrock`, is a plain stray word.
-        for command in (
-            "architect bedrock",
-            "architect bedrock 1572 x",
-            "architect 1572 bedrock",
-        ):
-            with self.subTest(command=command):
-                got = run(command)
-                self.assertEqual(got.returncode, 1)
-                self.assertIn("Usage: architect [anthropic|bedrock] <n>", got.stderr)
-                self.assertNotIn("in", sections(got.stdout))
+class RemovedVerbsTest(unittest.TestCase):
+    """`task`, `chore` and `architect` are gone with no alias or stub, and the
+    start internals `issue` calls refuse anything but a number and a
+    substrate, so nothing launches a new session without the title read."""
 
-    def test_a_new_session_reaches_the_title_guard_with_its_launch_line(self) -> None:
-        """Each issue verb parses its word-first form and hands the guard the
-        normalized launch line. The stub refuses, so nothing past the guard
-        runs and no Bedrock export is entered."""
-        stub = '_ds_verb_check() { print -u2 "guard: $*"; return 1; }; '
-        with tempfile.TemporaryDirectory() as home:
-            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
-            env.update(TIERS)
-            for command, line in (
-                ("architect bedrock 999992", "architect bedrock 999992"),
-                ("architect anthropic eng-999992", "architect anthropic 999992"),
-                ("chore bedrock 999993", "chore bedrock 999993"),
-            ):
-                with self.subTest(command=command):
-                    got = run(stub + command, **env)
-                    self.assertEqual(got.returncode, 1, got.stderr)
-                    self.assertIn(f"guard: {line}", got.stderr)
-                    self.assertNotIn("in", sections(got.stdout))
+    def test_the_old_verbs_are_not_defined(self) -> None:
+        for verb in ("task", "chore", "architect"):
+            with self.subTest(verb=verb):
+                got = run(f"{verb} 999990")
+                self.assertEqual(got.returncode, 127, got.stderr)
+                self.assertIn(f"command not found: {verb}", got.stderr)
 
-    def test_a_bare_new_session_takes_the_titles_substrate(self) -> None:
-        """With no word typed, each verb asks the print mode for the title's
-        substrate and launches on it, skipping the check that print mode
-        already was. The substrate entry stub refuses, so nothing launches."""
-        stub = (
-            '_ds_verb_check() { if [[ "$1" == --print ]]; then '
-            'print -u2 "infer: $*"; print -r -- "$2 anthropic"; return 0; fi; '
-            'print -u2 "guard: $*"; return 1; }; '
-            '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
-            "_ds_base() { :; }; "
-        )
-        with tempfile.TemporaryDirectory() as home:
-            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
-            env.update(TIERS)
-            for verb, n in (
-                ("task", "999990"),
-                ("architect", "999992"),
-                ("chore", "999993"),
-            ):
-                with self.subTest(verb=verb):
-                    got = run(f"{stub}{verb} eng-{n}", **env)
-                    self.assertEqual(got.returncode, 1, got.stderr)
-                    self.assertIn(f"infer: --print {verb} {n}", got.stderr)
-                    self.assertIn("enter: anthropic", got.stderr)
-                    self.assertNotIn("guard:", got.stderr)
-                    self.assertNotIn("in", sections(got.stdout))
+    def test_a_reload_drops_an_old_verb_a_stale_shell_still_holds(self) -> None:
+        got = run(f'task() {{ print OLD; }}; source "{INIT}"; task 999990')
+        self.assertEqual(got.returncode, 127, got.stderr)
+        self.assertNotIn("OLD", got.stdout)
 
-    def test_a_reopen_never_reads_the_title(self) -> None:
-        """An existing session keeps the substrate it has: no title read, so
-        a token-less title cannot refuse the reopen."""
-        stub = (
-            '_ds_verb_check() { print -u2 "guard: $*"; return 1; }; '
-            "_ds_session_exists() { return 0; }; "
-            '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
-        )
-        with tempfile.TemporaryDirectory() as home:
-            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
-            env.update(TIERS)
-            for verb in ("architect", "chore"):
-                with self.subTest(verb=verb):
-                    got = run(f"{stub}{verb} 999995", **env)
-                    self.assertEqual(got.returncode, 1, got.stderr)
-                    self.assertNotIn("guard:", got.stderr)
-                    self.assertIn("enter:", got.stderr)
-
-    def test_a_refused_title_read_stops_a_bare_launch(self) -> None:
-        stub = (
-            "_ds_verb_check() { return 1; }; "
-            '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
-        )
-        with tempfile.TemporaryDirectory() as home:
-            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
-            env.update(TIERS)
-            for verb in ("task", "architect", "chore"):
-                with self.subTest(verb=verb):
-                    got = run(f"{stub}{verb} 999994", **env)
-                    self.assertEqual(got.returncode, 1, got.stderr)
+    def test_each_start_refuses_a_word_zero_or_no_substrate(self) -> None:
+        stub = '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
+        for role in ("task", "chore", "architect"):
+            for args in ("my-thing bedrock", "0 bedrock", "999990"):
+                with self.subTest(role=role, args=args):
+                    got = run(f"{stub}_ds_{role}_start {args}", **TIERS)
+                    self.assertEqual(got.returncode, 1)
+                    self.assertIn("launch it with `issue <n>`", got.stderr)
                     self.assertNotIn("enter:", got.stderr)
                     self.assertNotIn("in", sections(got.stdout))
 
-    def test_task_refuses_a_worded_tag(self) -> None:
-        for command in ("task my-thing", "task bedrock main", "task 0"):
-            with self.subTest(command=command):
-                got = run(command)
-                self.assertEqual(got.returncode, 1)
-                self.assertIn("task: takes a Linear issue number", got.stderr)
-                self.assertNotIn("in", sections(got.stdout))
+    def test_each_start_enters_the_substrate_it_is_handed(self) -> None:
+        stub = (
+            '_ds_substrate_enter() { print -u2 "enter: $1"; return 1; }; '
+            "_ds_base() { :; }; _ds_secrets() { :; }; "
+        )
+        with tempfile.TemporaryDirectory() as home:
+            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
+            env.update(TIERS)
+            for role in ("task", "chore", "architect"):
+                with self.subTest(role=role):
+                    got = run(f"{stub}_ds_{role}_start eng-999990 anthropic", **env)
+                    self.assertEqual(got.returncode, 1, got.stderr)
+                    self.assertIn("enter: anthropic", got.stderr)
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class IssueVerbTest(unittest.TestCase):
     """`issue <n>`: a recorded launch reopens, anything else reads the title
-    and starts the role it names through the old verbs' internals."""
+    and starts the role it names through its start internal."""
 
     #: Each start internal and the resume route print what they were handed
     #: and launch nothing.
@@ -704,7 +645,7 @@ class IssueVerbTest(unittest.TestCase):
                 )
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn(f"999995: {role} on {substrate}\n", got.stdout)
-                self.assertIn(f"start: {role} 999995 {substrate} 1", got.stderr)
+                self.assertIn(f"start: {role} 999995 {substrate}\n", got.stderr)
                 self.assertNotIn("resume:", got.stderr)
 
     def test_a_recorded_launch_reopens_on_its_record_without_a_title_read(
@@ -721,7 +662,7 @@ class IssueVerbTest(unittest.TestCase):
                 "advisor",
                 "anthropic",
                 "architect",
-                "start: architect 999995 anthropic \n",
+                "start: architect 999995 anthropic\n",
             ),
             ("helper", "bedrock", "chore", "resume: [999995]"),
         ):
@@ -768,7 +709,7 @@ class IssueVerbTest(unittest.TestCase):
                 got = self.issue(title + "issue 999995", marker="bedrock", tier=tier)
                 self.assertEqual(got.returncode, 0, got.stderr)
                 self.assertIn("999995: architect on bedrock\n", got.stdout)
-                self.assertIn("start: architect 999995 bedrock 1", got.stderr)
+                self.assertIn("start: architect 999995 bedrock\n", got.stderr)
                 self.assertNotIn("resume:", got.stderr)
 
     def test_a_resolver_with_no_answer_refuses(self) -> None:
@@ -788,7 +729,7 @@ class IssueVerbTest(unittest.TestCase):
         """The real guard, with no key to read the title by."""
         got = self.issue("_ds_secrets() { :; }; issue 999995", LINEAR_API_KEY="")
         self.assertEqual(got.returncode, 1)
-        self.assertIn("issue: title not read", got.stderr)
+        self.assertIn("issue: refusing ENG-999995 — title not read", got.stderr)
         self.assertNotIn("start:", got.stderr)
         self.assertNotIn("999995:", got.stdout)
 

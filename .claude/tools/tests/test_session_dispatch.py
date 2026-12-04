@@ -30,6 +30,7 @@ from pathlib import Path
 import iterm_api
 import machine_load
 import session_dispatch
+import verb_check
 
 GIB = machine_load.GIB
 
@@ -84,6 +85,35 @@ FLEET = {"DS_FLEET_TOTAL": "16", "DS_FLEET_CPU_LOAD_MAX": "16"}
 NO_READING = {"status": "no-reading", "exit": 3, "error": "not Darwin (Linux)"}
 
 
+#: The role each fixture issue's title token names; any other number is a
+#: task. Read through the patched title guard below, so no test reaches
+#: Linear or the real marker directory.
+ROLES = {
+    **dict.fromkeys(("9", "11", "56", "1572", "2230"), "architect"),
+    **dict.fromkeys(
+        ("4", "5", "6", "7", "34", "1843", "2240", "2241"), "chore"
+    ),
+}
+
+
+def fake_resolve(number):
+    return (ROLES.get(number, "task"), "bedrock")
+
+
+#: The real marker reader, kept before `setUpModule` stubs it out.
+REAL_RECORDED_ROLE = session_dispatch.recorded_role
+
+
+def setUpModule():
+    for target, name, value in (
+        (verb_check, "resolve", fake_resolve),
+        (session_dispatch, "recorded_role", lambda _directory, _number: None),
+    ):
+        patcher = unittest.mock.patch.object(target, name, value)
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
+
+
 class Readings:
     """A stub probe handing out readings in order, the last one repeating."""
 
@@ -124,130 +154,61 @@ def stub_gate(case, *readings, bodies=None, config="", blockers=None):
 
 
 class Grammar(unittest.TestCase):
-    def test_task_by_number(self):
-        self.assertEqual(session_dispatch.validate(["task", "1234"]), ["task", "1234"])
+    def test_issue_by_number_or_tag(self):
+        for argv in (["issue", "1234"], ["issue", "eng-1234"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(session_dispatch.validate(argv), argv)
 
-    def test_task_by_tag(self):
+    def test_issue_resume_alone_is_the_picker(self):
         self.assertEqual(
-            session_dispatch.validate(["task", "eng-1234"]), ["task", "eng-1234"]
+            session_dispatch.validate(["issue", "resume"]), ["issue", "resume"]
         )
 
-    def test_a_task_substrate_word_passes_through(self):
-        # The substrate choice stays at the call site; the dispatcher adds no
-        # policy of its own, which is exactly what this asserts.
-        for word in ("anthropic", "bedrock"):
-            with self.subTest(word=word):
-                self.assertEqual(
-                    session_dispatch.validate(["task", word, "1234"]),
-                    ["task", word, "1234"],
-                )
-
-    def test_the_retired_task_local_is_refused_with_its_replacement(self):
-        with self.assertRaisesRegex(ValueError, "task anthropic"):
-            session_dispatch.validate(["task", "local", "1234"])
-
-    def test_schedule_and_architect_take_the_pinch_override(self):
-        self.assertEqual(
-            session_dispatch.validate(["schedule", "bedrock"]), ["schedule", "bedrock"]
-        )
-        for word in ("anthropic", "bedrock"):
-            with self.subTest(word=word):
-                self.assertEqual(
-                    session_dispatch.validate(["architect", word, "1572"]),
-                    ["architect", word, "1572"],
-                )
+    def test_issue_takes_no_role_or_substrate_word(self):
+        # The title's issue token names both, so a word here is no form.
         for argv in (
-            ["schedule", "local"],
-            ["architect", "local", "1572"],
-            ["architect", "bedrock"],
-            ["architect", "bedrock", "0"],
-            ["architect", "bedrock", "1572", "anthropic"],
+            ["issue"],
+            ["issue", "bedrock", "1234"],
+            ["issue", "1234", "anthropic"],
+            ["issue", "resume", "88"],
+            ["issue", "issue", "1234"],
+            ["issue", "main"],
         ):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 session_dispatch.validate(argv)
 
-    def test_architect_s_retired_order_names_the_new_one(self):
-        """The word moved before the number, as on every issue verb; the old
-        order is refused with the line to type instead."""
-        with self.assertRaisesRegex(ValueError, "architect bedrock 1572"):
-            session_dispatch.validate(["architect", "1572", "bedrock"])
-
-    def test_task_resume_with_a_number(self):
-        self.assertEqual(
-            session_dispatch.validate(["task", "resume", "88"]),
-            ["task", "resume", "88"],
-        )
-
-    def test_task_resume_alone_is_the_picker(self):
-        self.assertEqual(
-            session_dispatch.validate(["task", "resume"]), ["task", "resume"]
-        )
-
-    def test_task_anthropic_alone_is_refused(self):
-        # No worktree to open, and the shell says the same.
-        with self.assertRaises(ValueError):
-            session_dispatch.validate(["task", "anthropic"])
-
-    def test_task_needs_an_argument(self):
-        with self.assertRaises(ValueError):
-            session_dispatch.validate(["task"])
-
-    def test_task_refuses_a_non_numeric_tag(self):
-        with self.assertRaises(ValueError):
-            session_dispatch.validate(["task", "main"])
-
-    def test_task_rejects_zero_like_the_shell_does(self):
-        """The shell refuses `task 0` at launch, so a dispatch typing it would
+    def test_issue_rejects_zero_like_the_shell_does(self):
+        """The shell refuses `issue 0` at launch, so a dispatch typing it would
         open a tab onto that refusal."""
-        for argv in (["task", "0"], ["task", "eng-0"], ["task", "anthropic", "00"]):
-            with self.subTest(argv=argv):
-                with self.assertRaises(ValueError):
-                    session_dispatch.validate(argv)
+        for argv in (["issue", "0"], ["issue", "eng-0"], ["issue", "00"]):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                session_dispatch.validate(argv)
 
-    def test_explore_is_no_verb(self):
-        """Retired into `architect` with no alias: every form is an unknown
-        verb, so a dispatch typing one would only open a tab onto zsh's
-        `command not found`."""
-        for argv in (["explore", "1196"], ["explore", "bedrock", "1196"]):
+    def test_the_removed_verbs_are_unknown(self):
+        """`task`, `chore` and `architect` are gone from the shell with no
+        alias, as `explore` before them: a dispatch typing one would only open
+        a tab onto zsh's `command not found`."""
+        for argv in (
+            ["task", "1234"],
+            ["task", "resume"],
+            ["chore", "bedrock", "1843"],
+            ["architect", "1572"],
+            ["explore", "1196"],
+        ):
             with self.subTest(argv=argv):
                 with self.assertRaises(ValueError) as caught:
                     session_dispatch.validate(argv)
                 self.assertIn("unknown verb", str(caught.exception))
+                self.assertIn("issue", str(caught.exception))
 
-    def test_architect_takes_the_governing_issue_number(self):
-        self.assertEqual(
-            session_dispatch.validate(["architect", "1572"]), ["architect", "1572"]
-        )
-        # There is no topic form any more, and 0 is not an issue.
-        for argv in (["architect"], ["architect", "volatility"], ["architect", "0"]):
-            with self.subTest(argv=argv), self.assertRaises(ValueError):
-                session_dispatch.validate(argv)
-
-    def test_chore_takes_task_s_shapes_without_resume(self):
-        for argv in (
-            ["chore", "1843"],
-            ["chore", "eng-1843"],
-            ["chore", "anthropic", "1843"],
-            ["chore", "bedrock", "1843"],
-        ):
-            with self.subTest(argv=argv):
-                self.assertEqual(session_dispatch.validate(argv), argv)
-        for argv in (
-            ["chore"],
-            ["chore", "anthropic"],
-            ["chore", "0"],
-            ["chore", "keygen"],
-            ["chore", "resume", "1843"],
-            ["chore", "local", "1843"],
-            ["chore", "1843", "bedrock"],
-        ):
-            with self.subTest(argv=argv), self.assertRaises(ValueError):
-                session_dispatch.validate(argv)
-
-    def test_schedule_takes_no_other_argument(self):
+    def test_schedule_takes_the_pinch_override_and_nothing_else(self):
         self.assertEqual(session_dispatch.validate(["schedule"]), ["schedule"])
-        with self.assertRaises(ValueError):
-            session_dispatch.validate(["schedule", "extra"])
+        self.assertEqual(
+            session_dispatch.validate(["schedule", "bedrock"]), ["schedule", "bedrock"]
+        )
+        for argv in (["schedule", "local"], ["schedule", "extra"]):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                session_dispatch.validate(argv)
 
     def test_curate_validates_beside_schedule(self):
         self.assertEqual(session_dispatch.validate(["curate"]), ["curate"])
@@ -312,12 +273,12 @@ class Grammar(unittest.TestCase):
         # well; picking a destructive one would only put a scary literal in the
         # tree for a future reader or a grep to trip over.
         for hostile in (
-            ["task", "1234; echo pwned"],
-            ["task", "$(whoami)"],
-            ["chore", "a`id`"],
-            ["architect", "x && echo pwned"],
-            ["task", "anthropic", "1|sh"],
-            ["chore", "../../etc/passwd"],
+            ["issue", "1234; echo pwned"],
+            ["issue", "$(whoami)"],
+            ["issue", "a`id`"],
+            ["issue", "x && echo pwned"],
+            ["issue", "1|sh"],
+            ["issue", "../../etc/passwd"],
         ):
             with self.subTest(argv=hostile):
                 with self.assertRaises(ValueError):
@@ -327,18 +288,20 @@ class Grammar(unittest.TestCase):
 class CommandLine(unittest.TestCase):
     def test_plain_words_are_not_mangled(self):
         self.assertEqual(
-            session_dispatch.command_line(["task", "anthropic", "1234"]),
-            "task anthropic 1234",
+            session_dispatch.command_line(["issue", "1234"]),
+            "issue 1234",
         )
 
     def test_quoting_is_a_property_of_the_function(self):
         # `validate` already rules these inputs out; the quoting is asserted
         # anyway because a future caller composing words itself must not be able
         # to emit an unquoted metacharacter.
-        self.assertEqual(session_dispatch.command_line(["task", "a b"]), "task 'a b'")
         self.assertEqual(
-            session_dispatch.command_line(["task", "a; echo pwned"]),
-            "task 'a; echo pwned'",
+            session_dispatch.command_line(["issue", "a b"]), "issue 'a b'"
+        )
+        self.assertEqual(
+            session_dispatch.command_line(["issue", "a; echo pwned"]),
+            "issue 'a; echo pwned'",
         )
 
 
@@ -346,25 +309,25 @@ class DryRun(unittest.TestCase):
     def test_dry_run_prints_the_line_and_touches_nothing(self):
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = session_dispatch.run(["--dry-run", "task", "anthropic", "1234"])
+            rc = session_dispatch.run(["--dry-run", "issue", "1234"])
         self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue().strip(), "task anthropic 1234")
+        self.assertEqual(out.getvalue().strip(), "issue 1234")
 
     def test_dry_run_prints_one_line_per_verb(self):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = session_dispatch.run(
-                ["--dry-run", "task", "1234", "+", "schedule", "+", "fleet", "go"]
+                ["--dry-run", "issue", "1234", "+", "schedule", "+", "fleet", "go"]
             )
         self.assertEqual(rc, 0)
         self.assertEqual(
-            out.getvalue().splitlines(), ["task 1234", "schedule", "fleet go"]
+            out.getvalue().splitlines(), ["issue 1234", "schedule", "fleet go"]
         )
 
     def test_a_bad_verb_exits_two_before_any_dispatch(self):
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["--dry-run", "task", "not-a-tag"])
+            rc = session_dispatch.run(["--dry-run", "issue", "not-a-tag"])
         self.assertEqual(rc, 2)
         self.assertIn("eng-### tag", err.getvalue())
 
@@ -372,15 +335,15 @@ class DryRun(unittest.TestCase):
 class SplitVerbs(unittest.TestCase):
     def test_one_verb_needs_no_separator(self):
         self.assertEqual(
-            session_dispatch.split_verbs(["task", "1234"]), [["task", "1234"]]
+            session_dispatch.split_verbs(["issue", "1234"]), [["issue", "1234"]]
         )
 
     def test_several_verbs_split_on_the_separator(self):
         self.assertEqual(
             session_dispatch.split_verbs(
-                ["task", "anthropic", "1234", "+", "schedule", "+", "fleet"]
+                ["issue", "1234", "+", "schedule", "+", "fleet"]
             ),
-            [["task", "anthropic", "1234"], ["schedule"], ["fleet"]],
+            [["issue", "1234"], ["schedule"], ["fleet"]],
         )
 
     def test_nothing_at_all_is_one_empty_group(self):
@@ -407,7 +370,7 @@ class SplitVerbs(unittest.TestCase):
         with self.assertRaises(ValueError):
             session_dispatch.validate([session_dispatch.VERB_SEPARATOR])
         with self.assertRaises(ValueError):
-            session_dispatch.validate(["architect", session_dispatch.VERB_SEPARATOR])
+            session_dispatch.validate(["issue", session_dispatch.VERB_SEPARATOR])
 
 
 class Dispatch(unittest.TestCase):
@@ -456,12 +419,12 @@ class Dispatch(unittest.TestCase):
 
         out = io.StringIO()
         with redirect_stdout(out):
-            rc = session_dispatch.run(["task", "1194"])
+            rc = session_dispatch.run(["issue", "1194"])
 
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [["task 1194"]])
+        self.assertEqual(seen, [["issue 1194"]])
         text = out.getvalue()
-        self.assertIn("task 1194 -> /dev/ttys005", text)
+        self.assertIn("issue 1194 (task) -> /dev/ttys005", text)
         # The roll-call is the independent confirmation: the tty above comes
         # from the call that created the tab, so it cannot disprove its own
         # success, whereas a fresh listing can.
@@ -475,15 +438,15 @@ class Dispatch(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             rc = session_dispatch.run(
-                ["task", "anthropic", "1234", "+", "schedule", "+", "architect", "56"]
+                ["issue", "1234", "+", "schedule", "+", "issue", "56"]
             )
 
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [["task anthropic 1234", "schedule", "architect 56"]])
+        self.assertEqual(seen, [["issue 1234", "schedule", "issue 56"]])
         text = out.getvalue()
-        self.assertIn("task anthropic 1234 -> /dev/a", text)
+        self.assertIn("issue 1234 (task) -> /dev/a", text)
         self.assertIn("schedule (free) -> /dev/b", text)
-        self.assertIn("architect 56 (free) -> /dev/c", text)
+        self.assertIn("issue 56 (architect, free) -> /dev/c", text)
         # Only the daily-role verb's tab carries a role; it alone is placed as one.
         self.assertEqual(self.roles, [[None, "plan", None]])
 
@@ -502,7 +465,7 @@ class Dispatch(unittest.TestCase):
         seen = self._stub_tabs(["/dev/a"])
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["schedule", "+", "task", "not-a-tag"])
+            rc = session_dispatch.run(["schedule", "+", "issue", "not-a-tag"])
         self.assertEqual(rc, 2)
         self.assertEqual(seen, [])
         self.assertIn("eng-### tag", err.getvalue())
@@ -538,7 +501,7 @@ class Dispatch(unittest.TestCase):
         self._stub_tabs(["/dev/a", "/dev/b"])
         self._stub_names([])
         with redirect_stdout(io.StringIO()):
-            rc = session_dispatch.run(["task", "resume", "12", "+", "chore", "34"])
+            rc = session_dispatch.run(["issue", "resume", "+", "issue", "34"])
         self.assertEqual(rc, 0)
         self.assertEqual(self.marked, ["/dev/a", "/dev/b"])
 
@@ -592,11 +555,11 @@ class Dispatch(unittest.TestCase):
         self.mark_ok = False
         err = io.StringIO()
         with redirect_stdout(io.StringIO()), redirect_stderr(err):
-            rc = session_dispatch.run(["task", "12", "+", "schedule"])
+            rc = session_dispatch.run(["issue", "12", "+", "schedule"])
         self.assertEqual(rc, 0)
         # A tab with no tty cannot be marked, and is never handed to the script.
         self.assertEqual(self.marked, ["/dev/a"])
-        self.assertIn("could not mark green: task 12, schedule", err.getvalue())
+        self.assertIn("could not mark green: issue 12, schedule", err.getvalue())
 
 
 class BlockedDispatch(unittest.TestCase):
@@ -617,12 +580,12 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("iTerm2 is not running")
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["task", "1234"])
+            rc = session_dispatch.run(["issue", "1234"])
         text = err.getvalue()
         self.assertEqual(rc, 1)
         self.assertIn("iTerm2 is not running", text)
         self.assertIn("run this by hand", text)
-        self.assertIn("task 1234", text)
+        self.assertIn("issue 1234", text)
 
     def test_the_printed_verb_is_the_full_line_including_the_substrate(self):
         # A `task anthropic` dispatch that falls back must hand over the SUBSTRATE
@@ -631,8 +594,8 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("nope")
         err = io.StringIO()
         with redirect_stderr(err):
-            session_dispatch.run(["task", "anthropic", "1234"])
-        self.assertIn("task anthropic 1234", err.getvalue())
+            session_dispatch.run(["issue", "1234"])
+        self.assertIn("issue 1234", err.getvalue())
 
     def test_a_blocked_batch_names_every_verb_not_just_the_first(self):
         # The operator has to hand-run the whole batch, so naming only the head
@@ -641,12 +604,12 @@ class BlockedDispatch(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             rc = session_dispatch.run(
-                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+                ["schedule", "+", "issue", "1234", "+", "fleet", "go"]
             )
         text = err.getvalue()
         self.assertEqual(rc, 1)
         self.assertIn("run these by hand", text)
-        for command in ("schedule", "task 1234", "fleet go"):
+        for command in ("schedule", "issue 1234", "fleet go"):
             self.assertIn(command, text)
 
     def test_a_failure_part_way_through_does_not_offer_sent_verbs_for_rerun(self):
@@ -661,7 +624,7 @@ class BlockedDispatch(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             rc = session_dispatch.run(
-                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+                ["schedule", "+", "issue", "1234", "+", "fleet", "go"]
             )
         text = err.getvalue()
         self.assertEqual(rc, 1)
@@ -674,7 +637,7 @@ class BlockedDispatch(unittest.TestCase):
         # test for "schedule" silently stops testing anything the moment this block
         # gains a word that contains it ("scheduler").
         self.assertNotIn("\n  schedule\n", hand_run)
-        for command in ("task 1234", "fleet go"):
+        for command in ("issue 1234", "fleet go"):
             self.assertIn(command, hand_run)
 
     def test_a_tab_that_could_not_be_typed_into_is_offered_for_rerun(self):
@@ -694,7 +657,7 @@ class BlockedDispatch(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             rc = session_dispatch.run(
-                ["schedule", "+", "task", "1234", "+", "fleet", "go"]
+                ["schedule", "+", "issue", "1234", "+", "fleet", "go"]
             )
         text = err.getvalue()
         self.assertEqual(rc, 1)
@@ -702,7 +665,7 @@ class BlockedDispatch(unittest.TestCase):
         # Only `schedule` really ran, so only it may be in the do-not-re-run block.
         self.assertIn("1 tab(s) were already opened", text)
         hand_run = text.split("run these by hand")[1]
-        for command in ("task 1234", "fleet go"):
+        for command in ("issue 1234", "fleet go"):
             self.assertIn(command, hand_run)
         self.assertNotIn("\n  schedule\n", hand_run)
 
@@ -712,11 +675,11 @@ class BlockedDispatch(unittest.TestCase):
         self._fail_with("iTerm2 is not running")
         err = io.StringIO()
         with redirect_stderr(err):
-            rc = session_dispatch.run(["schedule", "+", "task", "1234"])
+            rc = session_dispatch.run(["schedule", "+", "issue", "1234"])
         text = err.getvalue()
         self.assertEqual(rc, 1)
         self.assertNotIn("already opened", text)
-        for command in ("schedule", "task 1234"):
+        for command in ("schedule", "issue 1234"):
             self.assertIn(command, text.split("run these by hand")[1])
 
 
@@ -727,15 +690,15 @@ def slot(words, **bodies):
 class VerbClass(unittest.TestCase):
     def test_the_advisor_verbs_are_free_and_task_builds(self):
         for words in (
-            ["architect", "1"],
+            ["issue", "11"],
             ["schedule"],
             ["fleet", "go"],
         ):
             with self.subTest(words=words):
                 self.assertEqual(slot(words).cls, session_dispatch.FREE)
-                self.assertTrue(slot(words).shown.endswith("(free)"))
-        task = slot(["task", "anthropic", "12"])
-        self.assertEqual((task.cls, task.shown), ("building", "task anthropic 12"))
+                self.assertTrue(slot(words).shown.endswith("free)"))
+        task = slot(["issue", "12"])
+        self.assertEqual((task.cls, task.shown), ("building", "issue 12 (task)"))
 
     def test_a_verb_the_table_does_not_name_builds(self):
         # Errs toward refusing: a new verb is building until the table says so.
@@ -743,38 +706,38 @@ class VerbClass(unittest.TestCase):
         self.assertEqual(unknown.cls, session_dispatch.BUILDING)
 
     def test_a_chore_naming_a_build_command_in_code_builds(self):
-        chore = slot(["chore", "2241"], b2241="Run `make demo` and check it.")
+        chore = slot(["issue", "2241"], b2241="Run `make demo` and check it.")
         self.assertEqual(chore.cls, "building")
-        self.assertEqual(chore.shown, "chore 2241 (builds: make demo)")
-        fenced = slot(["chore", "7"], b7="Then:\n\n```sh\ncargo nextest run\n```\n")
-        self.assertEqual(fenced.label, "(builds: cargo nextest)")
+        self.assertEqual(chore.shown, "issue 2241 (chore, builds: make demo)")
+        fenced = slot(["issue", "7"], b7="Then:\n\n```sh\ncargo nextest run\n```\n")
+        self.assertEqual(fenced.label, "(chore, builds: cargo nextest)")
 
     def test_a_chore_with_only_prose_and_tools_is_free(self):
         body = (
             "Make sure the doc says so; anchor on the heading. Run "
             "`python3 .claude/tools/make_x.py` and query `anchor-v2`."
         )
-        chore = slot(["chore", "eng-2240"], b2240=body)
-        self.assertEqual((chore.cls, chore.shown), ("free", "chore eng-2240 (free)"))
+        chore = slot(["issue", "eng-2240"], b2240=body)
+        self.assertEqual((chore.cls, chore.shown), ("free", "issue eng-2240 (chore, free)"))
         self.assertEqual(chore.record, "2240")
 
     def test_a_localnet_anywhere_builds(self):
         self.assertEqual(
-            slot(["chore", "3"], b3="Bring up the Localnet.").cls, "building"
+            slot(["issue", "7"], b7="Bring up the Localnet.").cls, "building"
         )
 
     def test_an_unreadable_body_builds(self):
-        chore = slot(["chore", "bedrock", "9"])
-        self.assertEqual(chore.shown, "chore bedrock 9 (builds: body unreadable)")
+        chore = slot(["issue", "34"])
+        self.assertEqual(chore.shown, "issue 34 (chore, builds: body unreadable)")
 
     def test_the_override_skips_the_fetch(self):
         def boom(_n):
             raise AssertionError("fetched despite --class")
 
-        free = session_dispatch.classify(["chore", "4"], "free", fetch=boom)
-        self.assertEqual(free.shown, "chore 4 (free, --class)")
-        built = session_dispatch.classify(["chore", "4"], "building", fetch=boom)
-        self.assertEqual(built.shown, "chore 4 (builds: --class)")
+        free = session_dispatch.classify(["issue", "4"], "free", fetch=boom)
+        self.assertEqual(free.shown, "issue 4 (chore, free, --class)")
+        built = session_dispatch.classify(["issue", "4"], "building", fetch=boom)
+        self.assertEqual(built.shown, "issue 4 (chore, builds: --class)")
 
     def test_a_shell_without_the_key_reads_as_unreadable(self):
         with unittest.mock.patch.dict("os.environ", {"LINEAR_API_KEY": ""}):
@@ -793,11 +756,11 @@ class VerbClass(unittest.TestCase):
 
     def test_compose_and_tilde_fences_build(self):
         self.assertEqual(
-            slot(["chore", "5"], b5="`docker-compose up`").label,
-            "(builds: docker-compose up)",
+            slot(["issue", "5"], b5="`docker-compose up`").label,
+            "(chore, builds: docker-compose up)",
         )
-        tilde = slot(["chore", "6"], b6="~~~\nanchor build\n~~~\n")
-        self.assertEqual(tilde.label, "(builds: anchor build)")
+        tilde = slot(["issue", "6"], b6="~~~\nanchor build\n~~~\n")
+        self.assertEqual(tilde.label, "(chore, builds: anchor build)")
 
 
 class Records(unittest.TestCase):
@@ -807,7 +770,7 @@ class Records(unittest.TestCase):
         self.dir = Path(scratch.name)
 
     def test_a_chore_class_round_trips_and_others_write_nothing(self):
-        slots = [slot(["chore", "5"], b5="prose"), slot(["task", "6"])]
+        slots = [slot(["issue", "5"], b5="prose"), slot(["issue", "8"])]
         session_dispatch.write_records(slots, self.dir)
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["5.class"])
         self.assertEqual(session_dispatch.recorded_class(self.dir, "5"), "free")
@@ -816,7 +779,7 @@ class Records(unittest.TestCase):
         (self.dir / "5.class").write_text("free 4242\n")
         (self.dir / "6.class").write_text("free 4343\n")
         session_dispatch.write_records(
-            [slot(["chore", "5"], b5="prose"), slot(["chore", "6"], b6="`make demo`")],
+            [slot(["issue", "5"], b5="prose"), slot(["issue", "6"], b6="`make demo`")],
             self.dir,
         )
         self.assertEqual((self.dir / "5.class").read_text(), "free 4242\n")
@@ -833,6 +796,76 @@ class Records(unittest.TestCase):
             self.assertEqual(
                 session_dispatch.recorded_class(self.dir, number), "building"
             )
+
+
+class IssueRole(unittest.TestCase):
+    """An `issue <n>` is classed by the role its launch will take."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+
+    def test_a_recorded_marker_names_the_role_by_its_tier(self):
+        (self.dir / "5").write_text("bedrock\n")
+        (self.dir / "6").write_text("anthropic\n")
+        (self.dir / "6.tier").write_text("advisor\n")
+        (self.dir / "eng-7").write_text("bedrock\n")
+        (self.dir / "eng-7.tier").write_text("helper\n")
+        for number, role in (("5", "task"), ("6", "architect"), ("7", "chore")):
+            with self.subTest(number=number):
+                self.assertEqual(REAL_RECORDED_ROLE(self.dir, number), role)
+        self.assertIsNone(REAL_RECORDED_ROLE(self.dir, "8"))
+
+    def test_a_reopen_reads_no_title(self):
+        # Linear unreachable must never block a reopen.
+        def boom(_number):
+            raise AssertionError("a recorded launch reached the title guard")
+
+        with unittest.mock.patch.object(
+            session_dispatch, "recorded_role", lambda _d, _n: "architect"
+        ):
+            self.assertEqual(session_dispatch.issue_role("5", self.dir, boom), "architect")
+
+    def test_a_new_launch_takes_the_token_s_role(self):
+        self.assertEqual(
+            session_dispatch.issue_role("5", self.dir, lambda _n: ("chore", "bedrock")),
+            "chore",
+        )
+
+    def test_a_refused_title_raises_naming_the_issue(self):
+        def refuse(_number):
+            raise verb_check.VerbCheckError("title not read (timed out)")
+
+        with self.assertRaises(verb_check.VerbCheckError) as caught:
+            session_dispatch.issue_role("12", self.dir, refuse)
+        self.assertEqual(str(caught.exception), "ENG-12: title not read (timed out)")
+
+    def test_the_picker_is_building_and_names_no_issue(self):
+        picker = slot(["issue", "resume"])
+        self.assertEqual((picker.cls, picker.shown, picker.issue), ("building", "issue resume", None))
+
+    def test_a_refused_title_dispatches_nothing(self):
+        stub_gate(self)
+        opened = []
+        original = iterm_api.open_tabs
+        iterm_api.open_tabs = lambda commands, roles=None: opened.append(commands)
+        self.addCleanup(setattr, iterm_api, "open_tabs", original)
+
+        def resolve(number):
+            if number == "13":
+                raise verb_check.VerbCheckError("the title carries no issue token")
+            return ("task", "bedrock")
+
+        err = io.StringIO()
+        with (
+            unittest.mock.patch.object(verb_check, "resolve", resolve),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+        ):
+            rc = session_dispatch.run(["issue", "12", "+", "issue", "13"])
+        self.assertEqual((rc, opened), (2, []))
+        self.assertIn("refusing the batch — ENG-13: the title carries no", err.getvalue())
 
 
 def gate(slots, *readings, over_budget=False, env=None):
@@ -852,11 +885,11 @@ def names(slots):
 
 
 BATCH = [
-    ["task", "2163"],
-    ["architect", "2230"],
-    ["chore", "2240"],
-    ["task", "2160"],
-    ["chore", "2241"],
+    ["issue", "2163"],
+    ["issue", "2230"],
+    ["issue", "2240"],
+    ["issue", "2160"],
+    ["issue", "2241"],
 ]
 
 
@@ -868,14 +901,14 @@ class Admission(unittest.TestCase):
     def test_a_slot_admits_the_first_builder_and_free_verbs_regardless(self):
         result, _ = gate(batch(), reading(slots=1, waiting=1, longest=30))
         self.assertEqual(
-            names(result.admitted), ["task 2163", "architect 2230", "chore 2240"]
+            names(result.admitted), ["issue 2163", "issue 2230", "issue 2240"]
         )
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  task 2160: the reading admits 1 more building session(s) "
+                "held  issue 2160 (task): the reading admits 1 more building session(s) "
                 "(builds are waiting on the pool lock)",
-                "held  chore 2241 (builds: make demo): same",
+                "held  issue 2241 (chore, builds: make demo): same",
                 "would free a slot: any builder closing",
             ],
         )
@@ -884,15 +917,15 @@ class Admission(unittest.TestCase):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=2)
         result, probe = gate(batch(), refused)
         self.assertEqual(probe.calls, 2)
-        self.assertEqual(names(result.admitted), ["architect 2230", "chore 2240"])
+        self.assertEqual(names(result.admitted), ["issue 2230", "issue 2240"])
         lines = session_dispatch.held_lines(result)
         self.assertEqual(
             lines[0],
-            "held  task 2163: longest build wait 7m45s on the pool lock (limit 2m00s)",
+            "held  issue 2163 (task): longest build wait 7m45s on the pool lock (limit 2m00s)",
         )
         self.assertEqual(
             lines[1:3],
-            ["held  task 2160: same", "held  chore 2241 (builds: make demo): same"],
+            ["held  issue 2160 (task): same", "held  issue 2241 (chore, builds: make demo): same"],
         )
         self.assertEqual(
             lines[3],
@@ -912,7 +945,7 @@ class Admission(unittest.TestCase):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
         result, probe = gate(batch(), refused, NO_READING)
         self.assertEqual(probe.calls, 2)
-        self.assertEqual(names(result.admitted), ["architect 2230", "chore 2240"])
+        self.assertEqual(names(result.admitted), ["issue 2230", "issue 2240"])
         self.assertIn("longest build wait 7m45s", result.held[0][1])
 
     def test_memory_and_pressure_refusals_name_their_numbers(self):
@@ -943,13 +976,13 @@ class Admission(unittest.TestCase):
 
     def test_free_verbs_spend_the_same_total(self):
         result, _ = gate(batch(), reading(total=4, building=2))
-        self.assertEqual(names(result.admitted), ["task 2163", "architect 2230"])
+        self.assertEqual(names(result.admitted), ["issue 2163", "issue 2230"])
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  chore 2240 (free): 2 clients of the total 4",
-                "held  task 2160: same",
-                "held  chore 2241 (builds: make demo): same",
+                "held  issue 2240 (chore, free): 2 clients of the total 4",
+                "held  issue 2160 (task): same",
+                "held  issue 2241 (chore, builds: make demo): same",
                 "would free a slot: any session closing",
             ],
         )
@@ -975,13 +1008,13 @@ class Admission(unittest.TestCase):
     def test_a_builder_the_total_holds_is_held_on_the_total(self):
         # No build waits, so the building slots equal the room: the third
         # builder is out of total, not out of building slots.
-        builders = [slot(["task", n]) for n in ("1", "2", "3")]
+        builders = [slot(["issue", n]) for n in ("1", "2", "3")]
         result, _ = gate(builders, reading(slots=2, total=4, building=2))
-        self.assertEqual(names(result.admitted), ["task 1", "task 2"])
+        self.assertEqual(names(result.admitted), ["issue 1", "issue 2"])
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  task 3: 2 clients of the total 4",
+                "held  issue 3 (task): 2 clients of the total 4",
                 "would free a slot: any session closing",
             ],
         )
@@ -993,7 +1026,7 @@ class Admission(unittest.TestCase):
         self.assertEqual(len(result.admitted), 5)
         lines = session_dispatch.held_lines(result)
         self.assertIn(
-            "over budget, admitted anyway: task 2163: longest build wait 7m45s",
+            "over budget, admitted anyway: issue 2163 (task): longest build wait 7m45s",
             lines[0],
         )
         self.assertEqual(len(lines), 3)
@@ -1001,16 +1034,16 @@ class Admission(unittest.TestCase):
     def test_over_budget_does_not_lift_the_total(self):
         full = reading(slots=0, reasons=["wait"], longest=465, building=19)
         result, _ = gate(batch(), full, over_budget=True)
-        self.assertEqual(names(result.admitted), ["task 2163"])
+        self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             session_dispatch.held_lines(result)[0],
-            "held  architect 2230 (free): 19 clients of the total 20",
+            "held  issue 2230 (architect, free): 19 clients of the total 20",
         )
 
     def test_no_reading_admits_under_the_total_alone_and_says_why(self):
         env = {**FLEET, "DS_FLEET_TOTAL": "1"}
         result, _ = gate(batch(), NO_READING, env=env)
-        self.assertEqual(names(result.admitted), ["task 2163"])
+        self.assertEqual(names(result.admitted), ["issue 2163"])
         self.assertEqual(
             result.notes,
             [
@@ -1034,7 +1067,7 @@ class Probe(unittest.TestCase):
             stdout=stdout
         )
         self.addCleanup(setattr, session_dispatch.subprocess, "run", original)
-        return session_dispatch.probe([slot(["task", "1"])], Path("/x"))
+        return session_dispatch.probe([slot(["issue", "1"])], Path("/x"))
 
     def test_the_probe_s_own_no_reading_passes_through(self):
         got = self._probe('{"status": "no-reading", "exit": 3, "error": "boom"}')
@@ -1056,7 +1089,7 @@ class Probe(unittest.TestCase):
                 with unittest.mock.patch.object(
                     session_dispatch.subprocess, "run", side_effect=exc
                 ):
-                    got = session_dispatch.probe([slot(["task", "1"])], Path("/x"))
+                    got = session_dispatch.probe([slot(["issue", "1"])], Path("/x"))
                 self.assertEqual(got["exit"], 3)
                 self.assertIn(type(exc).__name__, got["error"])
 
@@ -1067,7 +1100,7 @@ class Probe(unittest.TestCase):
             return_value=unittest.mock.Mock(stdout=""),
         ) as run:
             session_dispatch.probe(
-                [slot(["task", "1"]), slot(["schedule"]), slot(["task", "2"])],
+                [slot(["issue", "1"]), slot(["schedule"]), slot(["issue", "2"])],
                 Path("/s"),
             )
         argv = run.call_args.args[0]
@@ -1083,7 +1116,7 @@ class Probe(unittest.TestCase):
             "run",
             return_value=unittest.mock.Mock(stdout=""),
         ) as run:
-            session_dispatch.probe([slot(["task", "1"])], Path("/s"), env=env)
+            session_dispatch.probe([slot(["issue", "1"])], Path("/s"), env=env)
         self.assertEqual(run.call_args.kwargs["env"]["DS_FLEET_TOTAL"], "20")
 
     def test_the_wait_re_probe_runs_under_the_same_env(self):
@@ -1095,7 +1128,7 @@ class Probe(unittest.TestCase):
             return waiting
 
         env = {**FLEET, "DS_FLEET_TOTAL": "20"}
-        session_dispatch.gate([slot(["task", "1"])], Path("/s"), env=env, reader=reader)
+        session_dispatch.gate([slot(["issue", "1"])], Path("/s"), env=env, reader=reader)
         self.assertEqual(seen, [env, env])
 
 
@@ -1128,54 +1161,54 @@ class GatedRun(unittest.TestCase):
     def test_only_the_admitted_open_and_the_held_are_printed(self):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
         rc, seen, out, _, directory = self._run(
-            "task",
+            "issue",
             "2163",
             "+",
-            "chore",
+            "issue",
             "2240",
             readings=(refused,),
             bodies={"2240": "prose"},
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [["chore 2240"]])
-        self.assertIn("chore 2240 (free) -> /dev/t0", out)
-        self.assertIn("held  task 2163: longest build wait", out)
+        self.assertEqual(seen, [["issue 2240"]])
+        self.assertIn("issue 2240 (chore, free) -> /dev/t0", out)
+        self.assertIn("held  issue 2163 (task): longest build wait", out)
         self.assertEqual((directory / "2240.class").read_text(), "free\n")
 
     def test_a_blocked_issue_is_held_and_the_rest_dispatch(self):
         rc, seen, out, _, _ = self._run(
-            "task", "2626", "+", "task", "2627", blockers={"2626": ["ENG-2620"]}
+            "issue", "2626", "+", "issue", "2627", blockers={"2626": ["ENG-2620"]}
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, [["task 2627"]])
-        self.assertIn("held  task 2626: blocked by ENG-2620", out)
+        self.assertEqual(seen, [["issue 2627"]])
+        self.assertIn("held  issue 2626: blocked by ENG-2620", out)
 
     def test_over_budget_does_not_lift_a_blocker(self):
         rc, seen, out, _, _ = self._run(
-            "--over-budget", "task", "2626", blockers={"2626": ["ENG-1", "ENG-2"]}
+            "--over-budget", "issue", "2626", blockers={"2626": ["ENG-1", "ENG-2"]}
         )
         self.assertEqual((rc, seen), (0, []))
-        self.assertIn("held  task 2626: blocked by ENG-1, ENG-2", out)
+        self.assertIn("held  issue 2626: blocked by ENG-1, ENG-2", out)
         self.assertEqual(self.probe.calls, 0)
 
     def test_an_all_held_batch_opens_nothing(self):
         refused = reading(slots=0, reasons=["total"], building=20)
-        rc, seen, out, _, _ = self._run("task", "1", readings=(refused,))
+        rc, seen, out, _, _ = self._run("issue", "1", readings=(refused,))
         self.assertEqual((rc, seen), (0, []))
-        self.assertIn("held  task 1: 20 clients of the total 20", out)
+        self.assertIn("held  issue 1 (task): 20 clients of the total 20", out)
 
     def test_the_roll_call_prints_the_clients_line(self):
-        rc, _, out, _, _ = self._run("task", "1", readings=(reading(building=3),))
+        rc, _, out, _, _ = self._run("issue", "1", readings=(reading(building=3),))
         self.assertEqual(rc, 0)
         self.assertIn("clients 4 of 20 (builders 4, free 0)", out)
 
     def test_the_class_flag_reaches_the_chore(self):
         rc, seen, out, _, directory = self._run(
-            "--class", "building", "chore", "3", bodies={"3": "prose"}
+            "--class", "building", "issue", "34", bodies={"34": "prose"}
         )
         self.assertEqual(rc, 0)
-        self.assertIn("chore 3 (builds: --class) -> /dev/t0", out)
-        self.assertEqual((directory / "3.class").read_text(), "building\n")
+        self.assertIn("issue 34 (chore, builds: --class) -> /dev/t0", out)
+        self.assertEqual((directory / "34.class").read_text(), "building\n")
 
     def _kickoff_file(self, text: str) -> str:
         tmp = tempfile.TemporaryDirectory()
@@ -1187,11 +1220,11 @@ class GatedRun(unittest.TestCase):
     def test_a_kickoff_is_written_for_the_launcher_beside_the_class_record(self):
         path = self._kickoff_file("\n2563 kick-off: rebase first.\n\n")
         rc, seen, out, _, directory = self._run(
-            "--kickoff", f"eng-2563={path}", "task", "2563", "+", "architect", "9"
+            "--kickoff", f"eng-2563={path}", "issue", "2563", "+", "issue", "9"
         )
-        self.assertEqual((rc, seen), (0, [["task 2563", "architect 9"]]))
-        self.assertIn("task 2563 +kick-off -> /dev/t0", out)
-        self.assertIn("architect 9 (free) -> /dev/t1", out)
+        self.assertEqual((rc, seen), (0, [["issue 2563", "issue 9"]]))
+        self.assertIn("issue 2563 (task) +kick-off -> /dev/t0", out)
+        self.assertIn("issue 9 (architect, free) -> /dev/t1", out)
         written = session_dispatch.kickoff_path(directory, "2563")
         self.assertEqual(written.read_text(), "2563 kick-off: rebase first.\n")
         self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
@@ -1204,9 +1237,9 @@ class GatedRun(unittest.TestCase):
             session_dispatch, "kickoff_path", lambda directory, number: blocked
         ):
             rc, seen, out, err, _ = self._run(
-                "--kickoff", f"4={path}", "chore", "4", bodies={"4": "prose"}
+                "--kickoff", f"4={path}", "issue", "4", bodies={"4": "prose"}
             )
-        self.assertEqual((rc, seen), (0, [["chore 4"]]))
+        self.assertEqual((rc, seen), (0, [["issue 4"]]))
         self.assertIn("kick-off for 4 not written (", err)
         self.assertIn("message it to the session instead", err)
         self.assertNotIn("+kick-off", out)
@@ -1215,7 +1248,7 @@ class GatedRun(unittest.TestCase):
         path = self._kickoff_file("go")
         refused = reading(slots=0, reasons=["total"], building=20)
         rc, seen, _, _, directory = self._run(
-            "--kickoff", f"1={path}", "task", "1", readings=(refused,)
+            "--kickoff", f"1={path}", "issue", "1", readings=(refused,)
         )
         self.assertEqual((rc, seen), (0, []))
         self.assertFalse(session_dispatch.kickoff_path(directory, "1").exists())
@@ -1224,12 +1257,12 @@ class GatedRun(unittest.TestCase):
         path = self._kickoff_file("go")
         empty = self._kickoff_file("  \n")
         cases = (
-            ((f"7={path}", "task", "1"), "no task, chore, architect 7"),
-            (("1", "task", "1"), "takes <n>=<file>"),
-            ((f"1={path}", "task", "resume", "1"), "no task, chore, architect 1"),
-            ((f"1={path}", "schedule"), "no task, chore, architect 1"),
-            ((f"1={empty}", "task", "1"), "is empty"),
-            (("1=/no/such/file", "task", "1"), "cannot read /no/such/file"),
+            ((f"7={path}", "issue", "1"), "no issue 7"),
+            (("1", "issue", "1"), "takes <n>=<file>"),
+            ((f"1={path}", "issue", "resume"), "no issue 1"),
+            ((f"1={path}", "schedule"), "no issue 1"),
+            ((f"1={empty}", "issue", "1"), "is empty"),
+            (("1=/no/such/file", "issue", "1"), "cannot read /no/such/file"),
         )
         for (spec, *verb), message in cases:
             with self.subTest(spec=spec, verb=verb):
@@ -1240,7 +1273,7 @@ class GatedRun(unittest.TestCase):
     def test_a_kickoff_given_twice_is_refused(self):
         path = self._kickoff_file("go")
         rc, seen, _, err, _ = self._run(
-            "--kickoff", f"1={path}", "--kickoff", f"eng-1={path}", "chore", "1"
+            "--kickoff", f"1={path}", "--kickoff", f"eng-1={path}", "issue", "1"
         )
         self.assertEqual((rc, seen), (2, []))
         self.assertIn("--kickoff 1 is given twice", err)
@@ -1248,23 +1281,23 @@ class GatedRun(unittest.TestCase):
     def test_a_dry_run_names_the_kickoff_and_writes_nothing(self):
         path = self._kickoff_file("go")
         rc, seen, out, err, directory = self._run(
-            "--dry-run", "--kickoff", f"5={path}", "chore", "anthropic", "5"
+            "--dry-run", "--kickoff", f"5={path}", "issue", "5"
         )
-        self.assertEqual((rc, seen, out), (0, [], "chore anthropic 5\n"))
+        self.assertEqual((rc, seen, out), (0, [], "issue 5\n"))
         self.assertIn("5 would boot with its kick-off (3 bytes)", err)
         self.assertFalse(session_dispatch.kickoff_path(directory, "5").exists())
 
     def test_a_trailing_gate_flag_is_refused(self):
         for flag in ("--over-budget", "--class=free", "--kickoff=1=f"):
             with self.subTest(flag=flag):
-                rc, seen, _, err, _ = self._run("task", "1", flag)
+                rc, seen, _, err, _ = self._run("issue", "1", flag)
                 self.assertEqual((rc, seen), (2, []))
                 self.assertIn("must come BEFORE the verb", err)
 
     def test_no_reading_still_dispatches_and_says_why(self):
         with unittest.mock.patch.dict(os.environ, FLEET):
-            rc, seen, _, err, _ = self._run("task", "1", readings=(NO_READING,))
-        self.assertEqual((rc, seen), (0, [["task 1"]]))
+            rc, seen, _, err, _ = self._run("issue", "1", readings=(NO_READING,))
+        self.assertEqual((rc, seen), (0, [["issue 1"]]))
         self.assertIn("no machine reading (not Darwin (Linux))", err)
 
     def test_a_stale_shell_total_yields_to_the_runtime_config_and_says_so(self):
@@ -1273,9 +1306,9 @@ class GatedRun(unittest.TestCase):
         stale = {**FLEET, "DS_FLEET_TOTAL": "12"}
         with unittest.mock.patch.dict(os.environ, stale):
             rc, seen, _, err, _ = self._run(
-                "task", "1", readings=(NO_READING,), config=config
+                "issue", "1", readings=(NO_READING,), config=config
             )
-        self.assertEqual((rc, seen), (0, [["task 1"]]))
+        self.assertEqual((rc, seen), (0, [["issue 1"]]))
         self.assertEqual(self.probe.env["DS_FLEET_TOTAL"], "20")
         self.assertIn("DS_FLEET_TOTAL: this shell holds 12, the runtime config 20", err)
         self.assertIn("admitting under the total 20 alone", err)
@@ -1285,7 +1318,7 @@ class GatedRun(unittest.TestCase):
         stale = {**FLEET, "DS_FLEET_TOTAL": "12"}
         with unittest.mock.patch.dict(os.environ, stale):
             rc, _, _, err, _ = self._run(
-                "task", "1", readings=(NO_READING,), config=None
+                "issue", "1", readings=(NO_READING,), config=None
             )
         self.assertEqual(rc, 0)
         self.assertEqual(self.probe.env["DS_FLEET_TOTAL"], "12")
@@ -1297,7 +1330,7 @@ class GatedRun(unittest.TestCase):
         with unittest.mock.patch.object(
             session_dispatch, "finished_sessions", return_value=["914 (In Review)"]
         ):
-            _, _, out, _, _ = self._run("task", "1", readings=(refused,))
+            _, _, out, _, _ = self._run("issue", "1", readings=(refused,))
         self.assertIn("finished (idle tab, issue handed off): 914 (In Review)", out)
 
     def test_the_wait_flag_routes_through_wait_for_room(self):
@@ -1308,24 +1341,24 @@ class GatedRun(unittest.TestCase):
             return _gated(False)
 
         with unittest.mock.patch.object(session_dispatch, "wait_for_room", fake_wait):
-            rc, opened, _, _, _ = self._run("--wait", "5", "task", "1")
+            rc, opened, _, _, _ = self._run("--wait", "5", "issue", "1")
         self.assertEqual(rc, 0)
-        self.assertEqual(seen, {"minutes": 5.0, "verbs": ["task 1"]})
-        self.assertEqual(opened, [["task 1"]])
-        rc, opened, _, err, _ = self._run("--wait", "-1", "task", "1")
+        self.assertEqual(seen, {"minutes": 5.0, "verbs": ["issue 1"]})
+        self.assertEqual(opened, [["issue 1"]])
+        rc, opened, _, err, _ = self._run("--wait", "-1", "issue", "1")
         self.assertEqual((rc, opened), (2, []))
         self.assertIn("non-negative", err)
 
     def test_a_trailing_wait_flag_is_refused(self):
-        rc, seen, _, err, _ = self._run("task", "1", "--wait", "5")
+        rc, seen, _, err, _ = self._run("issue", "1", "--wait", "5")
         self.assertEqual((rc, seen), (2, []))
         self.assertIn("must come BEFORE the verb", err)
 
 
 def _gated(held: bool, remedies=("any session closing",)):
     return session_dispatch.Gate(
-        admitted=[] if held else [slot(["task", "1"])],
-        held=[(slot(["task", "1"]), "20 clients of the total 20")] if held else [],
+        admitted=[] if held else [slot(["issue", "1"])],
+        held=[(slot(["issue", "1"]), "20 clients of the total 20")] if held else [],
         remedies=list(remedies) if held else [],
         notes=[],
         overridden=[],
@@ -1347,7 +1380,7 @@ class WaitForRoom(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             got = session_dispatch.wait_for_room(
-                [slot(["task", "1"])],
+                [slot(["issue", "1"])],
                 Path("/s"),
                 minutes=minutes,
                 gater=gater,
@@ -1488,11 +1521,11 @@ class LiveBlockers(unittest.TestCase):
 
     def test_a_verb_with_no_issue_is_never_held(self):
         kept, held = session_dispatch.hold_blocked(
-            [["plan"], ["task", "resume", "5"], ["task", "6"]],
+            [["plan"], ["issue", "resume"], ["issue", "6"]],
             reader=lambda numbers: ({"6": ["ENG-1"]}, None),
         )
-        self.assertEqual(kept, [["plan"], ["task", "resume", "5"]])
-        self.assertEqual(held, ["held  task 6: blocked by ENG-1"])
+        self.assertEqual(kept, [["plan"], ["issue", "resume"]])
+        self.assertEqual(held, ["held  issue 6: blocked by ENG-1"])
 
 
 class Finished(unittest.TestCase):

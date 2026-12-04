@@ -9,10 +9,18 @@ the authorization, the same class as `fleet go` — for the scheduler that yes i
 the start trigger (or, on "this wave only", each later wave's ask) — and the one
 gate this tool adds is the machine's (below), never a second ask.
 
-    python3 .claude/tools/session_dispatch.py task 1234
-    python3 .claude/tools/session_dispatch.py task anthropic 1234
-    python3 .claude/tools/session_dispatch.py task 1234 + chore 1240 + schedule
+    python3 .claude/tools/session_dispatch.py issue 1234
+    python3 .claude/tools/session_dispatch.py issue 1234 + issue 1240 + schedule
     python3 .claude/tools/session_dispatch.py --dry-run schedule
+
+**An issue is dispatched by number** (`issue <n>`), never by role: the title's
+issue token names the role and substrate, and the launcher reads it. The
+machine gate still needs the role (a task builds, an architect is free, a
+chore is as its body says), so each `issue <n>` is resolved before admission —
+from its recorded launch for a reopen, else from the title through the title
+guard as a library (`verb_check.resolve`). A title that cannot be read, or
+carries no launch token, refuses that issue and so the whole batch; a reopen
+reads no title, so an unreachable Linear never blocks one.
 
 **A dispatch opens a TAB in the dispatching session's own window**, never a new
 window: the operator drives the fleet from one window, so a dispatched session
@@ -105,13 +113,14 @@ import board_batch
 import iterm_api
 import linear_issue
 import machine_load
+import verb_check
 
 #: The verbs this can dispatch, each mapped to a validator for its arguments.
 #:
 #: THIS IS INPUT VALIDATION, NOT POLICY. The ratified design says the dispatcher
-#: takes the verb and its arguments verbatim and adds no policy of its own —
-#: which it does: a substrate word passes straight through, so the choice stays
-#: at the call site where it belongs. What this table refuses is not a *choice*
+#: takes the verb and its arguments verbatim and adds no policy of its own; the
+#: role and substrate an issue launches on are its title's. What this refuses
+#: is not a *choice*
 #: but a *shape*: the tool types its argument into an interactive shell, so
 #: anything that is not one of these forms would be arbitrary command execution
 #: wearing a verb's name. A caller wanting a shell command has a shell.
@@ -151,62 +160,22 @@ def validate(argv: list[str]) -> list[str]:
 
     verb, args = argv[0], argv[1:]
 
-    if verb == "task":
-        if args and args[0] == "local":
-            # The shell still takes it, with a deprecation line; a dispatch is
-            # generated text, so it should already speak the new word.
-            raise ValueError("`task local` is retired — dispatch `task anthropic <n>`")
-        if args and args[0] in (*_SUBSTRATES, "resume"):
-            sub, rest = args[0], args[1:]
-            # `task resume` alone is the picker, which is a legitimate thing to
-            # dispatch; `task anthropic` alone is not, since there is no
-            # worktree to open. The shell says the same.
-            if sub == "resume" and not rest:
-                return ["task", "resume"]
-            if len(rest) != 1 or not _TAG.match(rest[0]):
-                raise ValueError(f"`task {sub}` takes one eng-### tag or number")
-            # `_TAG` admits `0` and `eng-0`; the shell refuses both at launch,
-            # since 0 is not a Linear issue number. Mirror that here rather
-            # than open a tab whose session LOOKS started and is idle, and
-            # keep the all-or-nothing property: one bad verb dispatches none.
-            if sub != "resume" and re.fullmatch(r"(?:eng-)?0+", rest[0], re.ASCII):
-                raise ValueError("`task` needs a real issue number; 0 is not one")
-            return ["task", sub, rest[0]]
+    if verb == "issue":
+        # The one issue verb: no role and no substrate word, both of which the
+        # title's issue token names. `issue resume` alone is the picker, a
+        # legitimate thing to dispatch; `issue resume <n>` is no form, since
+        # `issue <n>` already reopens. The shell says the same.
+        if args == ["resume"]:
+            return ["issue", "resume"]
         if len(args) != 1 or not _TAG.match(args[0]):
-            raise ValueError("`task` takes one eng-### tag or number")
+            raise ValueError("`issue` takes one eng-### tag or number, or `resume`")
+        # `_TAG` admits `0` and `eng-0`; the shell refuses both at launch,
+        # since 0 is not a Linear issue number. Mirror that here rather than
+        # open a tab whose session LOOKS started and is idle, and keep the
+        # all-or-nothing property: one bad verb dispatches none.
         if re.fullmatch(r"(?:eng-)?0+", args[0], re.ASCII):
-            raise ValueError("`task` needs a real issue number; 0 is not one")
-        return ["task", args[0]]
-
-    if verb == "chore":
-        # `task`'s substrate words, but no `resume`: `chore <n>` resumes an
-        # existing session itself, as `architect` does.
-        if args and args[0] in _SUBSTRATES:
-            args = args[1:]
-        if len(args) != 1 or not _TAG.match(args[0]):
-            raise ValueError("`chore` takes one eng-### tag or number")
-        if re.fullmatch(r"(?:eng-)?0+", args[0], re.ASCII):
-            raise ValueError("`chore` needs a real issue number; 0 is not one")
-        return argv[:]
-
-    if verb == "architect":
-        # The governing issue's number is the only argument — there is no topic
-        # form — so a design thread is named, tabbed and worktree'd like a task.
-        # The substrate word comes BEFORE the number, as on every issue verb.
-        if len(args) == 2 and _TAG.match(args[0]) and args[1] in _SUBSTRATES:
-            raise ValueError(
-                f"`architect <n> {args[1]}` is the retired order — dispatch "
-                f"`architect {args[1]} {args[0]}`"
-            )
-        word = [args[0]] if args and args[0] in _SUBSTRATES else []
-        rest = args[len(word) :]
-        if len(rest) != 1 or not _TAG.match(rest[0]):
-            raise ValueError(
-                "`architect` takes [anthropic|bedrock] and the governing issue's number"
-            )
-        if re.fullmatch(r"(?:eng-)?0+", rest[0], re.ASCII):
-            raise ValueError("`architect` needs a real issue number; 0 is not one")
-        return ["architect", *word, rest[0]]
+            raise ValueError("`issue` needs a real issue number; 0 is not one")
+        return ["issue", args[0]]
 
     if verb == "fleet":
         if not args:
@@ -221,7 +190,10 @@ def validate(argv: list[str]) -> list[str]:
             raise ValueError(f"`{verb}` takes nothing, or anthropic or bedrock")
         return [verb, *args]
 
-    raise ValueError(f"unknown verb {verb!r}")
+    raise ValueError(
+        f"unknown verb {verb!r} — the verbs are issue, fleet, "
+        + ", ".join(DAILY_VERBS)
+    )
 
 
 #: Separates one verb from the next in a batch dispatch.
@@ -270,21 +242,25 @@ def command_line(words: list[str]) -> str:
 
 FREE, BUILDING = "free", "building"
 
-#: Each verb's class. `architect` and the daily-role verbs run no cargo
-#: and no Docker and open no PR, so only the machine checks can refuse them; `fleet`
-#: is free because each session it resumes meets this same gate inside
+#: Each verb's class. The daily-role verbs run no cargo and no Docker and
+#: open no PR, so only the machine checks can refuse them; `fleet` is free
+#: because each session it resumes meets this same gate inside
 #: `fleet_resume.py` (and `run` never gates it: it runs in process, no tab).
-#: `chore` is absent on purpose — it is inspected
-#: (`chore_class`) — and a verb added later is building until this says
-#: otherwise, the direction that errs toward refusing.
+#: `issue` is absent on purpose — its class is its ROLE's (`ROLE_CLASS`) —
+#: and a verb added later is building until this says otherwise, the
+#: direction that errs toward refusing.
 VERB_CLASS = {
-    "architect": FREE,
     "curate": FREE,
     "fleet": FREE,
     "analyze": FREE,
     "schedule": FREE,
-    "task": BUILDING,
 }
+
+#: An `issue <n>`'s class by the role it resolves to (`issue_role`): a task
+#: builds, an architect is free. `chore` is absent on purpose — its body is
+#: inspected (`build_command`) — and `issue resume`, whose role the picker
+#: alone knows, is building.
+ROLE_CLASS = {"architect": FREE, "task": BUILDING}
 
 #: Where a chore body names a build or deploy command. Searched only inside
 #: code spans and fenced blocks, where a body writes a command: in prose "make
@@ -338,8 +314,8 @@ class Slot:
 
     command: str
     cls: str
-    #: Shown after the command — `(free)`, `(builds: make demo)` — or empty
-    #: for a verb whose class is its name (`task`).
+    #: Shown after the command — `(task)`, `(architect, free)`,
+    #: `(chore, builds: make demo)` — or empty for `issue resume`.
     label: str = ""
     #: The issue number of a chore, whose class is written for the launcher.
     record: str | None = None
@@ -351,39 +327,98 @@ class Slot:
         return f"{self.command} {self.label}" if self.label else self.command
 
 
-def classify(words: list[str], override: str | None = None, fetch=None) -> Slot:
-    """Class one validated verb. ``override`` is `--class`, which binds chores."""
+#: The role each recorded `.tier` names; a marker with no `.tier` is a task's.
+_TIER_ROLE = {"helper": "chore", "advisor": "architect"}
+
+
+def recorded_role(directory: Path, number: str) -> str | None:
+    """The role a launch already recorded for ``number``, else ``None``.
+
+    The launcher's own reading (`_ds_marker_key`, `_ds_resume_tier`): the
+    substrate marker under the bare number, or a legacy ``eng-`` one, and its
+    ``.tier`` beside it. A recorded launch is a reopen, which reads no title,
+    so neither does this: an unreachable Linear never blocks one. A stale
+    marker whose session is gone makes the launcher read the title after all;
+    the class here is then the recorded role's, which differs only for an
+    issue re-roled since, itself a new issue (ruling 38).
+    """
+    for key in (number, f"eng-{number}"):
+        if not (directory / key).is_file():
+            continue
+        try:
+            tier = (directory / f"{key}.tier").read_text().strip()
+        except OSError:
+            tier = ""
+        return _TIER_ROLE.get(tier, "task")
+    return None
+
+
+def issue_role(number: str, directory: Path, resolve=None) -> str:
+    """The role ``issue <number>`` will launch: the recorded one for a reopen,
+    else the title token's, read live through the title guard.
+
+    Raises ``verb_check.VerbCheckError`` when a new launch's title cannot be
+    read or carries no launch token — the launcher would refuse it too.
+    """
+    role = recorded_role(directory, number)
+    if role is not None:
+        return role
+    try:
+        return (resolve or verb_check.resolve)(number)[0]
+    except verb_check.VerbCheckError as exc:
+        raise verb_check.VerbCheckError(f"ENG-{number}: {exc}") from None
+
+
+def classify(
+    words: list[str],
+    override: str | None = None,
+    fetch=None,
+    *,
+    directory: Path | None = None,
+    resolve=None,
+) -> Slot:
+    """Class one validated verb. ``override`` is `--class`, which binds chores.
+
+    An ``issue <n>`` is classed by its role (`issue_role`), which raises
+    ``verb_check.VerbCheckError`` for a title the launcher would refuse.
+    """
     fetch = fetch or fetch_body
     command = command_line(words)
     issue = kickoff_number(words)
-    if words[0] != "chore":
+    if words[0] != "issue":
         cls = VERB_CLASS.get(words[0], BUILDING)
         return Slot(command, cls, "(free)" if cls == FREE else "", issue=issue)
-    number = issue_number(words[-1])
+    if issue is None:
+        return Slot(command, BUILDING)
+    role = issue_role(issue, directory or state_dir(), resolve)
+    if role != "chore":
+        cls = ROLE_CLASS.get(role, BUILDING)
+        label = f"({role}, free)" if cls == FREE else f"({role})"
+        return Slot(command, cls, label, issue=issue)
     if override:
         reason = "--class"
     else:
-        body = fetch(number)
+        body = fetch(issue)
         reason = "body unreadable" if body is None else build_command(body)
         override = BUILDING if reason else FREE
     label = (
-        f"(builds: {reason})"
+        f"(chore, builds: {reason})"
         if override == BUILDING
-        else ("(free, --class)" if reason == "--class" else "(free)")
+        else ("(chore, free, --class)" if reason == "--class" else "(chore, free)")
     )
-    return Slot(command, override, label, record=number, issue=issue)
+    return Slot(command, override, label, record=issue, issue=issue)
 
 
 #: The verbs whose launcher reads a kick-off at boot (`_ds_kickoff` in
-#: `.claude/shell/init.zsh`): each starts a session keyed on its issue number,
-#: whose boot skill takes the kick-off text as its arguments.
-KICKOFF_VERBS = ("task", "chore", "architect")
+#: `.claude/shell/init.zsh`): each starts or reopens a session keyed on its
+#: issue number, whose boot skill takes the kick-off text as its arguments.
+KICKOFF_VERBS = ("issue",)
 
 
 def kickoff_number(words: list[str]) -> str | None:
     """The issue number a validated verb's kick-off is keyed on, else ``None``.
 
-    ``task resume`` opens an existing session, which takes no boot prompt.
+    ``issue resume`` is the picker, which names no issue.
     """
     if words[0] not in KICKOFF_VERBS or words[1:2] == ["resume"]:
         return None
@@ -406,10 +441,7 @@ def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:
             raise ValueError(f"--kickoff takes <n>=<file>, not {spec!r}")
         number = issue_number(tag)
         if number not in numbers:
-            raise ValueError(
-                f"--kickoff {number}: no {', '.join(KICKOFF_VERBS)} {number} "
-                "launch in the batch"
-            )
+            raise ValueError(f"--kickoff {number}: no issue {number} in the batch")
         if number in kickoffs:
             raise ValueError(f"--kickoff {number} is given twice")
         try:
@@ -1096,7 +1128,7 @@ def run(argv: list[str]) -> int:
         action="append",
         default=[],
         metavar="N=FILE",
-        help="boot issue N's launch (task, chore or architect) with FILE's text "
+        help="boot issue N's launch (`issue N`) with FILE's text "
         "as its boot skill's arguments, instead of messaging it after launch; "
         "repeat per verb",
     )
@@ -1229,7 +1261,15 @@ def _dispatch_tabs(
     if not groups:
         print("\n".join(blocked))
         return 0
-    slots = [classify(words, args.cls) for words in groups]
+    # Each `issue <n>` is classed by its role, read from the title token for a
+    # new launch. A title the launcher would refuse — unreadable, or with no
+    # launch token — refuses the whole batch, still before any tab opens:
+    # all or nothing, like a malformed verb.
+    try:
+        slots = [classify(words, args.cls, directory=directory) for words in groups]
+    except verb_check.VerbCheckError as exc:
+        print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
+        return 2
     if args.wait:
         gated = wait_for_room(
             slots, directory, minutes=args.wait, over_budget=args.over_budget
