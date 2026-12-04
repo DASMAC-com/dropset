@@ -81,7 +81,8 @@ changes here belong to this session.
      session is actively editing, and still not followed,
      wants a cheaper trigger than prose — so **gate the
      run on a content fingerprint**, exactly as
-     `review-pr` step 5 already gates `make lint`. After a
+     `review-pr`'s rebase step already gates a lint re-run
+     (`tree_fingerprint.py record --check lint`). After a
      passing run:
 
      ```sh

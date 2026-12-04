@@ -198,7 +198,7 @@ class FalsePositiveTests(unittest.TestCase):
     def test_a_leased_force_push_to_a_feature_branch_is_not_blocked(self):
         """The rebase workflow's every push, which used to ask.
 
-        Rebasing is mandatory at `init-pr` step 5 and `review-pr` step 2, and
+        Rebasing is mandatory at `init-pr`'s bootstrap and `review-pr` step 2, and
         again at the handoff whenever main moves mid-run, so this fires on
         essentially every branch that outlives one main commit. `\\b` after
         `--force` matches before the `-` of `-with-lease`, so the lease spelling
