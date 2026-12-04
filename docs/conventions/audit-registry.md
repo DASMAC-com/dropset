@@ -68,12 +68,12 @@ node (rust-tool, low): node/**
 `session_metrics.py digest --ci`, which upkeep's digest step runs over
 the digest's own window) measures the merge queue every morning:
 critical paths against the prior week's median, per-job growth,
-entries not all-green, and queue waiting apart from running. The
-audit heartbeat therefore declines `ci-infra` **on that ground**, not
-on capacity, citing the latest digest twin's `ci` object; an `error`
-key there, or a null `ci`, means the day went unmeasured, which is no
-ground to decline. The digest measures only queue timing, so an
-ad-hoc `ci-infra` audit stays available for the **content** of every
+entries not all-green, and queue waiting apart from running, so a
+`ci-infra` audit issue is not needed for queue timing; the latest
+digest twin's `ci` object is the evidence, and an `error` key there,
+or a null `ci`, means the day went unmeasured. The digest measures
+only queue timing, so a `ci-infra` audit stays available for the
+**content** of every
 `ci-infra` root — workflow config, `keys/**`, `cfg/**`, `infra/**`,
 the Makefile and the toolchain pins.
 

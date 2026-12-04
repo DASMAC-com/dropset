@@ -27,8 +27,8 @@ already covered. Reach for it deliberately, when breadth is wanted.
 surface, ends each rotation with one `DONE` line, and after the last
 hands its findings to `SKILL.md` step 8's review. No `/loop`,
 no finding cap — the rotation *is* the bound. Nothing runs it on a
-cadence; the curator's audit heartbeat is what keeps the repo
-audited.
+cadence, and nothing runs any audit on one: an audit runs when
+someone files its issue.
 
 ## The seven units
 

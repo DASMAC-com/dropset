@@ -155,8 +155,8 @@ It prints the count and size alone; read the file only when the
 count is non-zero, and then by `Grep` plus a slice.
 
 That is the whole bootstrap, plus a child design's read of its parent's spec
-section (see "Spec trees"). **No Backlog read, no parked counts, no audit
-heartbeat, no folds, no PR checks.** Those are bookkeeping duties and they
+section (see "Spec trees"). **No Backlog read, no parked counts, no folds, no
+PR checks.** Those are bookkeeping duties and they
 belong to `schedule`. Booting is roughly **twenty times cheaper** than
 `schedule`, and every token not spent on board state is left for the thinking.
 

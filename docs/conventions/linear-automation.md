@@ -413,11 +413,13 @@ explicit approval.
 
 ## An audit is a board issue, not a directive
 
-Auditing is **curator-filed board work**. It is not a step in any
+Auditing is **hand-filed board work**. It is not a step in any
 automated pass, and no skill reads an audit directive from the Planning
-document. An audit is a real capacity spend, and the audits that matter
-are **issue-shaped**: they carry scope, rationale, sequencing, and
-accreted operator scope the way real work does.
+document. An audit runs only when someone files an audit issue; the
+curator's daily audit heartbeat that once filed them was retired on
+2026-12-03 as little used. An audit is a real capacity spend, and the
+audits that matter are **issue-shaped**: they carry scope, rationale,
+sequencing, and accreted operator scope the way real work does.
 
 **The audit issue.** A first-class **Backlog** task carrying:
 
@@ -426,10 +428,12 @@ accreted operator scope the way real work does.
 - the **scope** (what is in, what is out);
 - the **rationale** — which criterion fired (*just settled*, *about to
   be built on*, *suspect*) and its evidence;
-- the **sequencing**, as prose. No blocking edge: an automated filer
-  places none, and this one is filed by the curator's bootstrap, whose
-  edges are placed only on the operator's tick (see "Blocking
-  relations").
+- the **sequencing**, as prose. No blocking edge unless the operator
+  ratifies one (see "Blocking relations").
+
+Title it `[Architect/Bedrock]` (`[Architect/Anthropic]` for web
+search): it runs as an `architect` session, never a `task`, and an old
+In Progress audit is live, not stalled.
 
 The session that pulls it runs **one scoped `audit-scope`** pass
 against that target. Pulling and invoking it **is** the authorization
@@ -441,18 +445,6 @@ An audit issue pulled weeks after filing states a premise about code
 that may have moved; check the target still exists in the shape the
 rationale describes before spending the fan-out, the same discipline a
 `trim-context` part gets.
-
-**The heartbeat is what keeps the cadence.** Every start-of-day
-bootstrap — the curator's, since 2026-10-30 (see "The curator owns
-review") — reads the Planning document's bounded **audit-state table** — one row
-per registry unit: last-audited date, finding count, and an outcome
-pointer (issue numbers) — and either files an audit issue or
-**declines with a recorded reason**. The table is **state-shaped, never
-an append log**: a row is replaced when its unit is re-audited, so the
-table is bounded by the registry rather than by how long the practice
-has run, and the history lives on the board. The known risk of the
-issue model is cadence decay by neglect; the heartbeat is the guard,
-which is why an unrecorded non-decision counts as a failure of it.
 
 ## Reading the Planning document from outside a scheduler session
 
@@ -473,7 +465,7 @@ Two rules, in order:
 
    ```sh
    python3 .claude/tools/planning_doc.py --headings
-   python3 .claude/tools/planning_doc.py --section 'Audit state'
+   python3 .claude/tools/planning_doc.py --section 'Board schema'
    ```
 
    It fetches in its own process and prints only what was asked for,
@@ -643,8 +635,8 @@ labour, cut for load (2026-10-30), with **one board writer**
   or merge; **every write to an issue already on the board** (edges,
   priorities, bodies, kills, merges, tokens, Todo moves); the
   start-of-day bootstrap (landings, the board, Next and the holds, the
-  parked counts, the audit heartbeat, a first cut of the collision
-  clusters), which rewrites the Planning document to the state of play
+  parked counts, a first cut of the collision clusters), which
+  rewrites the Planning document to the state of play
   and ends in `state of play written`; the close-out rewrite at the end
   of the day; the day's direction, handed down through the state of play
   or by message; the ruling on a rebase whose two intents cannot both
