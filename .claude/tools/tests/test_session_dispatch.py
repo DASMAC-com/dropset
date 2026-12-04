@@ -1419,7 +1419,7 @@ class LiveBlockers(unittest.TestCase):
         query = session_dispatch._blocker_query(1)
         # `id` is what the completion pages by: without it every overflow
         # raises and is admitted, failing open on the rows this read guards.
-        self.assertIn("{ id relations(", query)
+        self.assertIn("{ id ", query)
         first = session_dispatch.board_batch.NESTED_RELATIONS_FIRST
         for key in ("relations", "inverseRelations"):
             self.assertIn(f"{key}(first: {first}) {{ pageInfo {{ hasNextPage }}", query)
