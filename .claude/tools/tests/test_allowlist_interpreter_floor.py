@@ -63,8 +63,12 @@ class ClassifierTests(unittest.TestCase):
             "Bash(python3 -I:*)": "flag-led",
             "Bash(bash -c:*)": "flag-led",
             "Bash(node -e:*)": "flag-led",
-            "Bash(python3 scripts/:*)": "directory wildcard",
-            "Bash(python3 .claude/skills/*)": "directory wildcard",
+            "Bash(python3 scripts/:*)": "directory or script glob",
+            "Bash(python3 .claude/skills/*)": "directory or script glob",
+            "Bash(python3 scripts/x*)": "directory or script glob",
+            "Bash(py*)": "program word",
+            "Bash(pyth* *)": "program word",
+            "Bash(/usr/bin/py*)": "program word",
             "Bash(python3 /tmp/x.py)": "temp or scratchpad",
             "Bash(python3 /var/folders/ab/x.py:*)": "temp or scratchpad",
             "Bash(python3 /Users/me/.claude/scratchpad/x.py:*)": "temp or scratchpad",
@@ -177,6 +181,15 @@ class FloorReachTests(unittest.TestCase):
         glob = ["Bash(gh api repos/*/pulls)"]
         self.assertTrue(firm_core.is_covered("Bash(gh api repos/o/r/pulls)", glob))
         self.assertFalse(firm_core.is_covered("Bash(gh api repos/o/r/pulls:*)", glob))
+        # One with a trailing ` *` marker takes arguments at a space.
+        taking = ["Bash(gh api repos/*/pulls *)"]
+        for rule in (
+            "Bash(gh api repos/o/r/pulls:*)",
+            "Bash(gh api repos/o/r/pulls -X GET)",
+        ):
+            with self.subTest(rule=rule):
+                self.assertTrue(firm_core.is_covered(rule, taking))
+        self.assertFalse(firm_core.is_covered("Bash(gh api repos/o/r/pullsX)", taking))
         # And cruft reports the per-script rule beneath it as dead weight.
         both = ["Bash(python3 .claude/tools/*)", "Bash(python3 .claude/tools/a.py:*)"]
         categories = {

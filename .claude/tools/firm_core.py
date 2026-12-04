@@ -431,19 +431,22 @@ def is_dead_glob(rule: str) -> bool:
     return inner.endswith(":*") and "*" in inner[:-2]
 
 
-def _bash_glob_covers(pattern: str, inner: str, new_prefix: str) -> bool:
+def _bash_glob_covers(
+    pattern: str, inner: str, new_prefix: str, takes_args: bool
+) -> bool:
     """Whether a Bash glob rule (a ``*`` the trailing-wildcard strip left in
     place, as in ``python3 .claude/tools/*``) grants every command ``inner``
     does. A ``*`` there matches any text, spaces included (Claude Code's
     permissions docs), so a pattern ending in ``*`` absorbs the candidate's
-    trailing arguments too; any other pattern covers only a literal
-    candidate it matches whole."""
-    regex = re.compile(
-        ".*".join(re.escape(part) for part in pattern.split("*")), re.DOTALL
-    )
+    trailing arguments too, as does a stripped trailing ``:*`` / `` *``
+    marker (``takes_args``, at a space); any other pattern covers only a
+    literal candidate it matches whole."""
+    body = ".*".join(re.escape(part) for part in pattern.split("*"))
     if pattern.endswith("*"):
-        return regex.fullmatch(new_prefix) is not None
-    return "*" not in inner and regex.fullmatch(inner) is not None
+        return re.fullmatch(body, new_prefix, re.DOTALL) is not None
+    if takes_args:
+        return re.fullmatch(body + "(?: .*)?", new_prefix, re.DOTALL) is not None
+    return "*" not in inner and re.fullmatch(body, inner, re.DOTALL) is not None
 
 
 def is_covered(rule: str, allow_rules: list[str]) -> bool:
@@ -486,7 +489,10 @@ def is_covered(rule: str, allow_rules: list[str]) -> bool:
             ex_prefix = _bash_prefix(ex[1])
             if new_prefix == ex_prefix or new_prefix.startswith(ex_prefix + " "):
                 return True
-            if "*" in ex_prefix and _bash_glob_covers(ex_prefix, inner, new_prefix):
+            takes_args = ex[1].endswith((":*", " *"))
+            if "*" in ex_prefix and _bash_glob_covers(
+                ex_prefix, inner, new_prefix, takes_args
+            ):
                 return True
         return False
 
@@ -616,8 +622,9 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
             return "wildcard in a leading assignment — can stand for any command"
         i += 1
     if i < len(words):
+        # Only the `:*` marker is stripped: a bare trailing star on the word
+        # (`py*`) is a glob over program names, and `py*` matches `python3`.
         program = words[i][:-2] if words[i].endswith(":*") else words[i]
-        program = program.rstrip("*")
         if not program or "*" in program:
             return "wildcard in the program word — can match an interpreter"
     lead = interpreter_class(words)
@@ -629,7 +636,9 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
         return "interpreter script under a temp or scratchpad root"
     if "*" not in inner:
         return None  # fully literal: exactly one command
-    head = _bash_prefix(inner).rstrip("*").strip().split()
+    # Only the trailing `:*` / ` *` marker comes off: a star stuck to the
+    # script word (`scripts/x*`) is a glob over scripts, judged below.
+    head = _bash_prefix(inner).strip().split()
     _, args = interpreter_class(head) or (prog, [])
     if not args:
         kind = "command-runner" if runner else "interpreter"
@@ -658,8 +667,8 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
             if _committed_dir(directory, base):
                 return None
         return (
-            "interpreter directory wildcard outside .claude/tools/ and "
-            ".claude/hooks/ — grants every script there"
+            "interpreter directory or script glob outside .claude/tools/ and "
+            ".claude/hooks/ — grants every script it matches"
         )
     return None
 
