@@ -539,21 +539,28 @@ _ds_handoff_take() {
   fifo="$_DS_SUBSTRATE_DIR/handoff/$key.fifo"
   [[ -p "$fifo" ]] || return 0
   bound="${DS_HANDOFF_READ_TIMEOUT:-5}"
+  # The status rides after a `.` sentinel, so `$(…)` strips no trailing
+  # newline from the payload and the size test below sees every byte read.
   payload="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
-    head -c "$(( _DS_HANDOFF_MAX + 1 ))" -- "$fifo" 2>/dev/null)"
-  rc=$?
+    head -c "$(( _DS_HANDOFF_MAX + 1 ))" -- "$fifo" 2>/dev/null
+    print -rn -- ".$?")"
+  rc="${payload##*.}" payload="${payload%.*}"
   if (( rc != 0 )); then
-    # No writer within the bound, or another process took the pipe first.
+    # No writer within the bound, or the pipe vanished before it opened.
     rm -f -- "$fifo"
     print -u2 "dropset: no secrets hand-off for $key arrived within ${bound}s —" \
       'reading 1Password instead.'
     return 0
   fi
+  # An empty read: a stranger opened the pipe beside this launcher and took
+  # the one write. Nothing to take, so `_ds_secrets` reads 1Password.
   [[ -n "$payload" ]] || return 0
   if (( ${#payload} > _DS_HANDOFF_MAX )); then
     bad=1
   else
-    for line in "${(@f)payload}"; do
+    # Every line ends in a newline; the last one's is dropped here, so the
+    # split below yields no empty trailing line (any other empty line is bad).
+    for line in "${(@f)${payload%$'\n'}}"; do
       name="${line%%=*}" value="${line#*=}"
       if [[ "$line" != *=* || -z "$value" || "${value//[^!-~]/}" != "$value" ]] ||
         (( ! ${_DS_HANDOFF_NAMES[(Ie)$name]} || ${+got[$name]} )); then

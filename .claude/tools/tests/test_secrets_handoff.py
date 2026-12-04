@@ -19,6 +19,7 @@ import os
 import stat
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
@@ -144,7 +145,10 @@ class HandoffTest(Base):
         notes = handoff.finish()
         self.assertFalse(secrets_handoff.fifo_path(self.state, "1234").exists())
         self.assertEqual(len(notes), 1)
-        self.assertIn("1234 not taken within 0.3s; pipe removed", notes[0])
+        self.assertIn(
+            "1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
+            notes[0],
+        )
         self.assert_shows_no_value(*notes)
 
     def test_a_stale_pipe_from_a_dead_giver_is_replaced(self):
@@ -195,6 +199,29 @@ class HandoffTest(Base):
         self.assertIn("secrets hand-off failed (RuntimeError)", notes[0])
         self.assertFalse(secrets_handoff.fifo_path(self.state, "1234").exists())
         self.assert_shows_no_value(*notes)
+
+    def test_a_vanished_pipe_drops_its_key_alone(self):
+        # One pipe removed under the writer (a later giver, or a launcher's
+        # timeout); the other launch is still served.
+        handoff = self.handoff(["1234", "56"], timeout=1.0)
+        handoff.open()
+        secrets_handoff.fifo_path(self.state, "1234").unlink()
+        reader = Reader(secrets_handoff.fifo_path(self.state, "56"))
+        notes = handoff.finish()
+        self.assertIn(b"LINEAR_API_KEY=", reader.join())
+        self.assertEqual(handoff.taken, ["56"])
+        self.assertIn("for 1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) lost", notes[0])
+        self.assertFalse(any("failed" in note for note in notes))
+        self.assert_shows_no_value(*notes)
+
+    def test_an_aborted_finish_stops_waiting_at_once(self):
+        handoff = self.handoff(["1234"], timeout=30.0)
+        handoff.open()
+        started = time.monotonic()
+        notes = handoff.finish(abort=True)
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertFalse(secrets_handoff.fifo_path(self.state, "1234").exists())
+        self.assertIn("not taken within 0s", notes[0])
 
 
 class Givers(Base):
@@ -264,7 +291,10 @@ class Givers(Base):
         self.tabs(state, launch=False)
         rc, out, err = self.dispatch(["issue", "1234"])
         self.assertEqual(rc, 0, err)
-        self.assertIn("1234 not taken within 0.3s; pipe removed", err)
+        self.assertIn(
+            "1234 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken within 0.3s; pipe removed",
+            err,
+        )
         self.assertFalse(secrets_handoff.fifo_path(state, "1234").exists())
         self.assert_shows_no_value(out, err)
 
@@ -302,7 +332,7 @@ class Givers(Base):
         self.assertEqual(session_dispatch.handoff_key(["issue", "eng-56"]), "56")
         self.assertEqual(session_dispatch.handoff_key(["curate"]), "curate")
 
-    def fleet(self, state: Path):
+    def fleet(self, state: Path, apply: bool = True):
         out, err = io.StringIO(), io.StringIO()
         with (
             unittest.mock.patch.object(
@@ -332,9 +362,38 @@ class Givers(Base):
             redirect_stderr(err),
         ):
             rc = fleet_resume.run(
-                ["fleet_resume.py", "--apply", "--state-dir", str(state)]
+                ["fleet_resume.py", *(["--apply"] if apply else [])]
+                + ["--state-dir", str(state)]
             )
         return rc, out.getvalue(), err.getvalue()
+
+    def test_a_fleet_resume_dry_run_makes_no_pipe_and_shows_no_value(self):
+        self.tabs(self.state)
+        with unittest.mock.patch.dict(
+            os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
+        ):
+            rc, out, err = self.fleet(self.state, apply=False)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("read-only", err)
+        self.assertFalse(secrets_handoff.handoff_dir(self.state).exists())
+        self.assert_shows_no_value(out, err)
+
+    def test_a_forced_exception_in_fleet_resume_shows_no_value(self):
+        self.tabs(self.state)
+
+        def boom(*_args):
+            raise ValueError(f"{LINEAR} {os.environ}")
+
+        with (
+            unittest.mock.patch.dict(
+                os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
+            ),
+            unittest.mock.patch.object(secrets_handoff.os, "write", boom),
+        ):
+            rc, out, err = self.fleet(self.state)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("fleet-resume: secrets hand-off failed (ValueError)", err)
+        self.assert_shows_no_value(out, err)
 
     def test_fleet_resume_hands_each_resumed_tab_its_pipe(self):
         self.tabs(self.state)
@@ -355,7 +414,7 @@ class Givers(Base):
         ):
             rc, out, err = self.fleet(self.state)
         self.assertEqual(rc, 0, err)
-        self.assertIn("889 not taken", err)
+        self.assertIn("889 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken", err)
         self.assertFalse(secrets_handoff.fifo_path(self.state, "889").exists())
         self.assert_shows_no_value(out, err)
 

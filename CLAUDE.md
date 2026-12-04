@@ -443,7 +443,8 @@ marker), beside them the **inline-code deny rules** (the literal
 interpreter allow, not a boundary). The daily upkeep pass names every
 `over-broad` allow rule in the shared project-local and user-level
 settings. Also the iTerm2 tab-color integration and the shell setup,
-including the **session secrets**, resolved from 1Password at launch,
+including the **session secrets**, resolved from 1Password at launch
+(a dispatched tab is handed its dispatcher's over a one-shot pipe),
 never written to a config file, the CLI signed out after the reads. A
 1Password SSH prompt for a private key from anything but the cockpit
 (the mainnet cockpit TUI, its prompts biometric-approved; defined

@@ -59,6 +59,11 @@ into the boot prompt — or, for a session that already exists, the resume's
 first message — and removes it. A message sent after the launch bounces while
 the new session is still starting, and was re-sent whole on a later wake.
 
+**So do the session secrets.** Each tab is handed the Linear key and GitHub
+PAT this process holds over a one-shot pipe made before its verb is typed
+(`secrets_handoff`), so a dispatched tab raises no 1Password prompt for them.
+No mode prints a value.
+
 The iTerm driving itself lives in `iterm_api`, shared with `fleet_resume.py`;
 see there for the interpreter dance that keeps this repo's own Python
 stdlib-only while still reaching a library that is not.
@@ -1547,9 +1552,13 @@ def _dispatch_tabs(
             print(f"session-dispatch: {line}", file=sys.stderr)
         try:
             ttys = iterm_api.open_tabs([slot.command], roles=[role])
-        finally:
-            for line in handoff.finish():
+        except BaseException:
+            # No tab ran its launcher, so nothing waits for it.
+            for line in handoff.finish(abort=True):
                 print(f"session-dispatch: {line}", file=sys.stderr)
+            raise
+        for line in handoff.finish():
+            print(f"session-dispatch: {line}", file=sys.stderr)
         current.clear()
         sent.append(slot.command)
         tty = ttys[0] if ttys else None

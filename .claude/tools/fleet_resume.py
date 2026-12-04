@@ -350,6 +350,8 @@ def open_tabs(tags: list[str], state_dir: Path | None = None) -> list[tuple[str,
     try:
         ttys = iterm_api.open_tabs([resume_command(tag) for tag in tags])
     finally:
+        # The usual bound even when the batch stopped part-way: a tab already
+        # typed into may still read its pipe.
         for line in handoff.finish():
             print(f"fleet-resume: {line}", file=sys.stderr)
     return [

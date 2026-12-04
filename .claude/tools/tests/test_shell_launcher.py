@@ -572,6 +572,7 @@ class HandoffTakeTest(unittest.TestCase):
         env: dict | None = None,
         data: bytes | None = None,
         stale: bool = False,
+        stranger: bool = False,
         stubs: str = OP_STUBS,
         **extra: str,
     ) -> tuple[subprocess.CompletedProcess, list[str], Path]:
@@ -592,6 +593,11 @@ class HandoffTakeTest(unittest.TestCase):
                 if data is not None:
                     handoff._data = data
                 handoff.open()
+                if stranger:
+                    # Another process drains the pipe before the launcher
+                    # runs; the giver removes it after its one write.
+                    with open(secrets_handoff.fifo_path(state, key), "rb") as pipe:
+                        pipe.read()
             stub = op_env(tmp)
             got = run(
                 f"{stubs}_DS_SUBSTRATE_DIR='{state}'; {command}",
@@ -656,6 +662,15 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertIn("linear=secret github=secret", got.stdout)
         self.assertEqual(len(calls), 2)
 
+    def test_a_pipe_another_process_read_first_falls_back(self) -> None:
+        got, calls, pipes = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}", stranger=True
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=secret github=secret", got.stdout)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(pipes, [])
+
     def test_a_stale_pipe_times_out_is_removed_and_falls_back(self) -> None:
         got, calls, pipes = self.launch(
             f"_ds_launch_key=1234; _ds_secrets; {HELD}", stale=True
@@ -674,6 +689,13 @@ class HandoffTakeTest(unittest.TestCase):
             ("a repeat", good + good),
             ("no equals", good + b"GITHUB_MCP_PAT\n"),
             ("oversized", good + b"GITHUB_MCP_PAT=" + b"x" * 16400 + b"\n"),
+            # Whole lines, one byte over the cap, ending on a newline: a
+            # `$(…)` that stripped it would read the cap exactly and pass.
+            (
+                "one byte over, newline-ended",
+                good + b"GITHUB_MCP_PAT=" + b"x" * (16385 - len(good) - 16) + b"\n",
+            ),
+            ("a non-ASCII value", good + "GITHUB_MCP_PAT=café\n".encode()),
         ):
             with self.subTest(label):
                 got, calls, _ = self.launch(

@@ -2,6 +2,7 @@
 # cspell:word getuid
 # cspell:word NONBLOCK
 # cspell:word ENXIO
+# cspell:word ENOENT
 """Hand a dispatched tab the session secrets its dispatcher already holds.
 
 1Password authorizes one terminal session (tty) at a time for ten idle
@@ -19,9 +20,10 @@ the pipe. Once the verbs are typed the wait is bounded (`WRITE_TIMEOUT_S`), and
 a pipe nobody opened is removed then. Nothing is ever at rest: a value is in
 the pipe only while a reader is draining it.
 
-**The taker** is `_ds_handoff_take` in `.claude/shell/init.zsh`, which the
-shared secrets read every verb goes through calls first. It reads its launch's
-pipe, bounded, with tracing off, and exports what the payload carries. Anything
+**The taker** is `_ds_handoff_take` in `.claude/shell/init.zsh`, which each
+launching verb calls first (and `_ds_secrets` again, a no-op once taken). It
+reads its launch's pipe, bounded, with tracing off, and exports what the
+payload carries. Anything
 still empty falls back to the bounded 1Password read. A typed verb finds no
 pipe, so it reads 1Password itself: the hand-off is keyed on the launch, never
 on the verb's name.
@@ -146,6 +148,7 @@ class Handoff:
         self._data, self.names = payload(env)
         self._pending: dict[str, Path] = {}
         self.taken: list[str] = []
+        self.gone: list[str] = []
         self._deadline: float | None = None
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -190,21 +193,28 @@ class Handoff:
         try:
             while self._pending and not self._expired():
                 for key, path in list(self._pending.items()):
-                    if self._offer(path):
-                        del self._pending[key]
-                        self.taken.append(key)
+                    outcome = self._offer(path)
+                    if outcome == "wait":
+                        continue
+                    del self._pending[key]
+                    (self.taken if outcome == "taken" else self.gone).append(key)
                 time.sleep(self.poll)
         except Exception as exc:  # reported by class alone, never its message
             self._failure = type(exc).__name__
 
-    def _offer(self, path: Path) -> bool:
-        """Write the payload once to ``path`` if its reader is there; then
-        remove the pipe. ``False`` means no reader yet."""
+    def _offer(self, path: Path) -> str:
+        """Write the payload once to ``path`` if its reader is there, then
+        remove the pipe: ``"taken"``. ``"wait"`` means no reader yet, and
+        ``"gone"`` that the pipe vanished (a later giver replaced it, or a
+        launcher's timeout removed it), which drops this key alone rather than
+        ending the writer for every key still pending."""
         try:
             fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
         except OSError as exc:
             if exc.errno == errno.ENXIO:
-                return False
+                return "wait"
+            if exc.errno == errno.ENOENT:
+                return "gone"
             raise
         try:
             os.set_blocking(fd, True)
@@ -216,14 +226,15 @@ class Handoff:
         finally:
             os.close(fd)
             _unlink(path)
-        return True
+        return "taken"
 
-    def finish(self) -> list[str]:
-        """Bound the wait from now, then remove every pipe nobody took."""
+    def finish(self, abort: bool = False) -> list[str]:
+        """Bound the wait from now, then remove every pipe nobody took.
+        ``abort`` (the tabs never opened) stops the wait at once."""
         if self._thread is None:
             return []
         with self._lock:
-            self._deadline = time.monotonic() + self.timeout
+            self._deadline = time.monotonic() + (0.0 if abort else self.timeout)
         self._thread.join(self.timeout + 5 * self.poll + 1.0)
         notes = []
         if self._failure:
@@ -231,12 +242,19 @@ class Handoff:
                 f"secrets hand-off failed ({self._failure}); "
                 "the remaining tabs read 1Password themselves"
             )
+        names = ", ".join(self.names)
+        for key in self.gone:
+            notes.append(
+                f"secrets hand-off for {key} ({names}) lost: its pipe vanished; "
+                "that tab reads 1Password itself"
+            )
         for key, path in list(self._pending.items()):
             _unlink(path)
             if not self._failure:
                 notes.append(
-                    f"secrets hand-off for {key} not taken within "
-                    f"{self.timeout:g}s; pipe removed, that tab reads 1Password itself"
+                    f"secrets hand-off for {key} ({names}) not taken within "
+                    f"{0 if abort else self.timeout:g}s; pipe removed, that tab "
+                    "reads 1Password itself"
                 )
         self._pending.clear()
         if self.taken:
