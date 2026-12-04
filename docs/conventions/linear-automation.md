@@ -847,14 +847,14 @@ three sources: a session's message handing over a leftover or follow-up because
 it is closing, has merged, or the item is outside its ratified body; a
 mid-flight change, from the worker or relayed by the scheduler; the operator's
 word in the curator's tab. Never on its own judgment: beside the handed filings
-it files only the bootstrap's audit issue and the architect task. A live session
-with the context to write a full body may still file its own, and the curator
-does not send a hand-over back. A hand-over with no acknowledgement is **not
-handed**: the sender files it itself before its close. The scheduler keeps
-exactly one filing, created in Backlog with no milestone or edge — a chore,
-defect or `[Operator]` item it meets while running the day, whose number it
-messages the curator for review with the operator (a ruling goes to the curator,
-as below); a mid-flight
+it files only the bootstrap's audit issue, the architect task and a ruling
+note's task ("Where a ruling or finding goes"). A live session with the context
+to write a full body may still file its own, and the curator does not send a
+hand-over back. A hand-over with no acknowledgement is **not handed**: the
+sender files it itself before its close. The scheduler keeps exactly one filing,
+created in Backlog with no milestone or edge — a chore, defect or `[Operator]`
+item it meets while running the day, whose number it messages the curator for
+review with the operator (a ruling goes to the curator, as below); a mid-flight
 scope change and a mid-flight split go to the curator. The filing steps are
 under "The curator's branch procedures".
 

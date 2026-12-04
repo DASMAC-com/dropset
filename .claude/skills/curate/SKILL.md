@@ -218,9 +218,9 @@ Otherwise, the full bootstrap:
    parked counts from the reads above, the clusters, the
    audit table with the heartbeat's decision, the upkeep report
    verbatim through its `End of upkeep report.` line, every
-   foreign or unconsolidated note swept into its section, and your
-   dated ruling notes kept, those past 14 days listed for the first
-   batch. **Compose
+   foreign or unconsolidated note swept into its section, and each
+   dated ruling note whose task has not merged kept, those past 14
+   days listed for the first batch. **Compose
    it in a file — preamble first, then every section — and write it
    in one call**:
    `planning_doc.py replace-sections --file <path>` (text before the
@@ -578,10 +578,10 @@ one message per turn that needs it:
 - the Planning document, outside the bootstrap and close-out
   rewrites and its dated ruling notes.
 
-**It files only what it is handed** (ruling 38's three sources) —
-no yes first, Backlog, no edge, the sender acknowledged with the
-number (the convention's "Who files what") — plus the bootstrap's
-audit issue and the architect task below.
+**It files only what it is handed** (ruling 38's three sources) — no yes first,
+Backlog, no edge, the sender acknowledged with the number (the convention's "Who
+files what") — plus the bootstrap's audit issue, the architect task below and a
+ruling note's task.
 
 ## Rebase adjudication
 

@@ -49,9 +49,9 @@ exactly these headings, in this order, and nothing else:
 1. **Audit state** — the bounded table, the curator's heartbeat
    (`curate` → "Bootstrap: the state of play").
 1. **Session-metrics state** (step 7).
-1. **In-session notes** — this session's checkpoint notes, its
-   one document write (step 6), beside the curator's dated notes
-   awaiting their task; after a close-out, only those notes.
+1. **In-session notes** — this session's checkpoint notes, its one document
+   write (step 6), beside the curator's dated notes whose task has not merged;
+   after a close-out, only those notes.
 1. **Notes for the next planning session** — the only heading
    other sessions write under. The upkeep tool's machine-written
    report is its level-2 subsection, carried verbatim.
