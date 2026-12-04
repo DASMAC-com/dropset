@@ -455,8 +455,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `--watch`. Say once, then silent; an interrupted wait reads
    `--no-watch`, then resumes plain. Act on `hint`: `green` →
    summary; `blocking`: `conflicting` → step 2's rebase from
-   `base_gained`, `fail` below; `unverified` is never a pass; `retry`
-   re-runs plain.
+   `base_gained`, `fail` below, a `none` over a failed Actions suite
+   → its `do`; `unverified` is never a pass (a `none` with no Actions
+   suite is an undelivered event: close and reopen the PR, re-run);
+   `retry` re-runs plain.
 
    On `fail`, each `failing` entry is blocking; run each
    `failed_steps[].next_command` (open an `external` link), never

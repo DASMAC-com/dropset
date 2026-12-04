@@ -532,11 +532,36 @@ def _complete_relations(api_key: str, issues: list[dict]) -> list[dict]:
                     api_key,
                     _EDGE_PAGE_QUERY % {"key": key, "nodes": selection},
                     {"id": issue["id"]},
-                    lambda data, key=key: (data.get("issue") or {}).get(key) or {},
+                    lambda data, key=key, issue=issue: _edge_connection(
+                        data, key, issue
+                    ),
                     page_size=INHERIT_FIRST,
                 ),
             }
     return issues
+
+
+def _edge_connection(data: dict, key: str, issue: dict) -> dict:
+    """The ``key`` connection of a completion read, refusing a null issue.
+
+    A null ``issue`` means it vanished or lost visibility between the listing
+    and this read. Read as an empty connection, its zero nodes would judge the
+    issue complete, so it would read unblocked; it is refused as unread.
+    """
+    node = data.get("issue")
+    if not isinstance(node, dict):
+        raise BoardBatchError(
+            f"{issue.get('identifier', 'an issue')} returned no issue on its "
+            f"{key} completion read — unread, never reported as unblocked"
+        )
+    conn = node.get(key)
+    if not isinstance(conn, dict):
+        raise BoardBatchError(
+            f"{issue.get('identifier', 'an issue')} returned no {key} "
+            "connection on its completion read — unread, never reported as "
+            "unblocked"
+        )
+    return conn
 
 
 def fetch_issues(

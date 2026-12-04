@@ -206,7 +206,8 @@ def _ci_line(ci: dict | None) -> tuple[str, bool]:
     gate = hint.get("gate") if isinstance(hint, dict) else None
     conclusion = ci.get("conclusion")
     if conclusion == "none" and gate == "green":
-        return "no checks apply (path-filtered), treated as green", True
+        # The wait greens a `none` only on a head that skips its checks.
+        return "no checks apply (the head skips them), treated as green", True
     counts = ci.get("counts") if isinstance(ci.get("counts"), dict) else {}
     detail = ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))
     return f"{conclusion} ({detail or 'no counts'}); gate {gate}", gate == "green"
