@@ -16,7 +16,9 @@ ids, never a committed token):
 * ``list`` — compact open-Backlog listing: ``number | priority | title``, one
   line each. Roughly 600 tokens where the MCP equivalent measured ~11k.
   ``--updated-since WHEN`` narrows it to issues changed since an ISO timestamp
-  or duration, so a review-inbox poll is one call.
+  or duration, so a review-inbox poll is one call. ``--compact`` drops each
+  row's ``[blocked by …]`` list, for a reader that needs only ids and titles
+  (an edge file built from 103 Todo rows was mostly repeated blocker lists).
 * ``view [--name NAME]`` — the same compact listing of the operator's named
   custom view (default ``Next``), resolved by name and filtered by Linear, so
   the scheduler sees the same issue set the operator sees (sorted by
@@ -873,7 +875,9 @@ def blockers_of(issue: dict) -> list[str]:
     return found
 
 
-def format_listing(issues: list[dict], *, show_milestone: bool = False) -> list[str]:
+def format_listing(
+    issues: list[dict], *, show_milestone: bool = False, compact: bool = False
+) -> list[str]:
     """One compact ``number | priority | title`` line per issue.
 
     This is the whole reason `list` exists: the same information the MCP
@@ -885,6 +889,9 @@ def format_listing(issues: list[dict], *, show_milestone: bool = False) -> list[
     close-out's prose summary. That summary stays useful as context and is **not**
     the authority: it was measured giving a wrong answer about three Next issues,
     because an edge existed that it never carried.
+
+    ``compact`` drops the marker, for a reader that needs only ids and titles:
+    on a heavily edged board the repeated blocker lists were most of the bytes.
     """
     lines = []
     for issue in sorted(issues, key=lambda i: int(i.get("number") or 0)):
@@ -895,7 +902,7 @@ def format_listing(issues: list[dict], *, show_milestone: bool = False) -> list[
         if show_milestone:
             milestone = (issue.get("projectMilestone") or {}).get("name") or "-"
             row = f"{row}  [{milestone}]"
-        blockers = blockers_of(issue)
+        blockers = [] if compact else blockers_of(issue)
         if blockers:
             row = f"{row}  [blocked by {', '.join(blockers)}]"
         lines.append(row)
@@ -1995,6 +2002,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         help="append each issue's milestone name",
     )
     listing.add_argument(
+        "--compact",
+        action="store_true",
+        help="id, priority and title only: drop each row's blocked-by list",
+    )
+    listing.add_argument(
         "--updated-since",
         type=parse_updated_since,
         default=None,
@@ -2266,7 +2278,9 @@ def run(argv: list[str]) -> int:
             issues = fetch_issues(api_key, project_id, states, args.updated_since)
             if not args.include_milestoned:
                 issues = drop_milestoned(issues)
-            lines = format_listing(issues, show_milestone=args.show_milestone)
+            lines = format_listing(
+                issues, show_milestone=args.show_milestone, compact=args.compact
+            )
         for line in lines:
             print(line)
         print(f"-- {len(lines)} issue(s)", file=sys.stderr)

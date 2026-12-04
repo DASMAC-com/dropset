@@ -480,6 +480,16 @@ class FetchModeTests(unittest.TestCase):
         self._cwd = os.getcwd()
         os.chdir(self.clone)
         self.addCleanup(os.chdir, self._cwd)
+        # `--rebase` runs git itself, without `_git`'s `-c` identity: a CI
+        # runner has no global one, and a replayed commit needs a committer.
+        identity = {
+            f"GIT_{role}_{field}": value
+            for role in ("AUTHOR", "COMMITTER")
+            for field, value in (("NAME", "Test"), ("EMAIL", "t@example.com"))
+        }
+        patcher = mock.patch.dict(os.environ, identity)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _git(self, cwd: str, *args: str) -> str:
         return subprocess.run(
@@ -539,6 +549,111 @@ class FetchModeTests(unittest.TestCase):
         self.assertIn("NOT an all-clear", printed["warning"])
         self.assertIn(f"--from {self.fork_point} --to origin/main", printed["warning"])
         self.assertIn("WARNING", err.getvalue())
+
+    def _rebase(self, probe=(1, "signing-probe | LOCKED | unlock")):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(ro, "signing_probe", return_value=probe) as called,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(["rebase_overlap.py", "--base", "main", "--rebase"])
+        return code, json.loads(out.getvalue())["rebase"], err.getvalue(), called
+
+    def test_rebase_replays_a_disjoint_branch_unsigned_on_a_locked_signer(self):
+        code, block, err, _ = self._rebase()
+        self.assertEqual(code, 0)
+        self.assertEqual(block["outcome"], "rebased")
+        self.assertFalse(block["signed"])
+        self.assertIn("UNSIGNED", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertEqual(
+            self._git(self.clone, "merge-base", "HEAD", "origin/main"),
+            self.upstream_tip,
+        )
+
+    def test_a_predicted_conflict_holds_and_names_the_exact_command(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("this branch's lock\n")
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        head = self._git(self.clone, "rev-parse", "HEAD")
+        code, block, err, _ = self._rebase()
+        self.assertEqual(code, ro.EXIT_HELD)
+        self.assertEqual(block["conflicts"], ["pnpm-lock.yaml"])
+        # The locked probe already ran, so the hold names the unsigned form.
+        self.assertEqual(
+            block["next"], "git rebase --no-gpg-sign origin/main, then resolve"
+        )
+        self.assertIn("HELD", err)
+        self.assertEqual(self._git(self.clone, "rev-parse", "HEAD"), head)
+        self.assertFalse(ro.rebase_in_progress())
+
+    def test_a_rebase_git_refuses_is_a_failure_not_a_stop(self):
+        with open("mine.md", "w", encoding="utf-8") as fh:
+            fh.write("uncommitted\n")  # a dirty tree: git refuses to start
+        code, block, err, _ = self._rebase()
+        self.assertEqual((code, block["outcome"]), (1, "refused"))
+        self.assertIn("REFUSED", err)
+        self.assertFalse(ro.rebase_in_progress())
+
+    def _conflicting_commit(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("this branch's lock\n")
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+
+    def test_a_conflict_the_prediction_misses_stops_mid_rebase(self):
+        self._conflicting_commit()
+        with mock.patch.object(ro, "predicted_conflicts", return_value=[]):
+            code, block, err, _ = self._rebase()
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        self.assertEqual((code, block["outcome"]), (ro.EXIT_STOPPED, "stopped"))
+        self.assertIn("STOPPED", err)
+        self.assertTrue(ro.rebase_in_progress())
+
+    def test_a_rebase_already_stopped_here_is_refused_before_anything(self):
+        self._conflicting_commit()
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self._git(self.clone, "rebase", "origin/main")
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        # The delta still reads 1 commit and a predicted conflict: no HELD.
+        with mock.patch.object(
+            ro, "capture_and_fetch", return_value=(self.fork_point, "origin/main")
+        ):
+            code, block, err, probe = self._rebase()
+        self.assertEqual((code, block["outcome"]), (1, "in-progress"))
+        self.assertIn("already stopped", err)
+        probe.assert_not_called()
+
+    def test_rebase_refuses_a_branch_other_than_head(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--base", "main", "--rebase", "--branch", "x"])
+
+    def test_an_overlap_that_merges_cleanly_still_rebases(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("pnpm-lock.yaml\n")  # the same bytes main added
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        code, block, _, _ = self._rebase()
+        self.assertEqual(code, 0)
+        self.assertEqual(block["outcome"], "rebased")
+
+    def test_an_up_to_date_branch_runs_nothing(self):
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        self._git(self.clone, "rebase", "-q", "origin/main")
+        code, block, _, probe = self._rebase()
+        self.assertEqual((code, block["outcome"]), (0, "up-to-date"))
+        probe.assert_not_called()
+
+    def test_a_probe_that_cannot_run_stops_before_the_rebase(self):
+        code, block, _, _ = self._rebase(probe=(2, "signing-probe | cannot run: x"))
+        self.assertEqual((code, block["outcome"]), (1, "probe-failed"))
+
+    def test_rebase_needs_base(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ro.run(["rebase_overlap.py", "--from", "x", "--rebase"])
 
 
 if __name__ == "__main__":

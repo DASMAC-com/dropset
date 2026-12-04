@@ -2682,6 +2682,14 @@ def session_cost_line(session_id: str, substrate: str | None = None) -> str:
     return cost_line(report, datetime.date.today().isoformat())
 
 
+def session_brief(session_id: str, substrate: str | None = None) -> str:
+    """`to_brief` for a session id — the paragraph ``--brief`` prints, which
+    the close tool carries so the close needs no separate metrics call.
+    Raises ``FileNotFoundError`` as `session_cost_line` does."""
+    report = aggregate(resolve_transcript(session_id), session_id, substrate)
+    return to_brief(report, short_id(session_id))
+
+
 def estimate_record(report: dict, session_id: str) -> dict:
     """The sidecar the launcher writes beside the substrate marker, which the
     daily digest compares its own figure against. ``cost_usd`` is the total

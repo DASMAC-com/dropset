@@ -27,6 +27,10 @@ The id defaults to `CLAUDE_SESSION_ID`, which every launch verb
 exports, and the tool names it on stderr as
 `session id: <uuid> (via env)` — that is the line to print.
 
+**A close through `close_session.py` skips this call**: its result
+carries the same paragraph as `brief`, and `post-merge`'s dry run
+prints that field instead, then goes to step 3.
+
 **2. Only on its `no session id` refusal** (a `--continue` or picker
 resume names no id, so the variable is empty there), derive the id by
 the first path that answers, never listing the projects directory,

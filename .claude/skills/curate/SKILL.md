@@ -53,6 +53,7 @@ its own and has no close tool.
 
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
+python3 .claude/tools/board_batch.py list --state Todo --compact
 python3 .claude/tools/board_batch.py edges --pairs <file>
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
@@ -70,7 +71,9 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
 ```
 
-`--pairs`: a JSON list of `{"blocker": "ENG-<a>", "blocked": …}`.
+`--compact` lists id, priority and title, no blocked-by lists: the
+read for building an edge file. `--pairs`: a JSON list of
+`{"blocker": "ENG-<a>", "blocked": …}`.
 Comma-listed or repeated, `--blocker` / `--blocked` place their
 product, existing edges skipped. `inherit` bare
 prints the preview line; `--parent-children` places the set, every
@@ -143,11 +146,12 @@ Otherwise, the full bootstrap:
    ```
 
    ```sh
-   python3 .claude/tools/board_batch.py list --state Todo
+   python3 .claude/tools/board_batch.py list --state Todo --compact
    ```
 
-   Say three counts: the inbox (untagged Backlog), its Urgent
-   subset, and Todo. Pull a body only when a decision turns on it.
+   Say three counts: the inbox (untagged Backlog), its Urgent subset, and Todo
+   (compact: the edges come from the Next read below). Pull a body only when a
+   decision turns on it.
 
 1. **Bump stale Todo**, once, beside that read — one atomic
    batch, no per-item tick (the rule: `linear-automation.md` →

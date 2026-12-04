@@ -38,6 +38,7 @@ below are the staged pool's and are unchanged.
 
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
+python3 .claude/tools/board_batch.py list --state Todo --compact
 python3 .claude/tools/board_batch.py edges --pairs <file>
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
@@ -55,7 +56,9 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
 ```
 
-`--pairs`: a JSON list of `{"blocker": "ENG-<a>", "blocked": …}`.
+`--compact` lists id, priority and title, no blocked-by lists: the
+read for building an edge file. `--pairs`: a JSON list of
+`{"blocker": "ENG-<a>", "blocked": …}`.
 Comma-listed or repeated, `--blocker` / `--blocked` place their
 product, existing edges skipped. `inherit` bare
 prints the preview line; `--parent-children` places the set, every

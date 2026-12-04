@@ -98,9 +98,10 @@ class Readings:
         return self.readings[min(self.calls, len(self.readings)) - 1]
 
 
-def stub_gate(case, *readings, bodies=None, config=""):
-    """Patch the probe, the state directory, the body fetch and the runtime
-    config (`config` its text, `None` for an unreadable one) for `run`."""
+def stub_gate(case, *readings, bodies=None, config="", blockers=None):
+    """Patch the probe, the state directory, the body fetch, the live blocker
+    read (`blockers` its `{number: [ids]}`) and the runtime config (`config`
+    its text, `None` for an unreadable one) for `run`."""
     probe = Readings(*(readings or (reading(),)))
     scratch = tempfile.TemporaryDirectory()
     case.addCleanup(scratch.cleanup)
@@ -113,6 +114,7 @@ def stub_gate(case, *readings, bodies=None, config=""):
         ("probe", probe),
         ("state_dir", lambda: directory),
         ("fetch_body", lambda number: bodies.get(number, "")),
+        ("open_blockers", lambda _numbers: (dict(blockers or {}), None)),
         ("runtime_config_path", lambda: profile),
     ):
         original = getattr(session_dispatch, name)
@@ -1098,8 +1100,12 @@ class Probe(unittest.TestCase):
 
 
 class GatedRun(unittest.TestCase):
-    def _run(self, *argv, readings=(), bodies=None, ttys=None, config=""):
-        self.probe, directory = stub_gate(self, *readings, bodies=bodies, config=config)
+    def _run(
+        self, *argv, readings=(), bodies=None, ttys=None, config="", blockers=None
+    ):
+        self.probe, directory = stub_gate(
+            self, *readings, bodies=bodies, config=config, blockers=blockers
+        )
         seen = []
 
         def fake(commands, roles=None):
@@ -1135,6 +1141,22 @@ class GatedRun(unittest.TestCase):
         self.assertIn("chore 2240 (free) -> /dev/t0", out)
         self.assertIn("held  task 2163: longest build wait", out)
         self.assertEqual((directory / "2240.class").read_text(), "free\n")
+
+    def test_a_blocked_issue_is_held_and_the_rest_dispatch(self):
+        rc, seen, out, _, _ = self._run(
+            "task", "2626", "+", "task", "2627", blockers={"2626": ["ENG-2620"]}
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [["task 2627"]])
+        self.assertIn("held  task 2626: blocked by ENG-2620", out)
+
+    def test_over_budget_does_not_lift_a_blocker(self):
+        rc, seen, out, _, _ = self._run(
+            "--over-budget", "task", "2626", blockers={"2626": ["ENG-1", "ENG-2"]}
+        )
+        self.assertEqual((rc, seen), (0, []))
+        self.assertIn("held  task 2626: blocked by ENG-1, ENG-2", out)
+        self.assertEqual(self.probe.calls, 0)
 
     def test_an_all_held_batch_opens_nothing(self):
         refused = reading(slots=0, reasons=["total"], building=20)
@@ -1350,6 +1372,49 @@ class WaitForRoom(unittest.TestCase):
         got, calls, err = self._wait([unset])
         self.assertTrue(got.held)
         self.assertEqual((calls, err), ([0.0], ""))
+
+
+class LiveBlockers(unittest.TestCase):
+    def test_only_an_open_blocker_holds(self):
+        seen = {}
+
+        def post(_key, query, variables):
+            seen.update(variables)
+            self.assertIn("inverseRelations", query)
+            edge = {"type": "blocks", "issue": {"identifier": "ENG-9"}}
+            done = {
+                "type": "blocks",
+                "issue": {"identifier": "ENG-8", "state": {"type": "completed"}},
+            }
+            return {
+                "i0": {"inverseRelations": {"nodes": [edge, done]}},
+                "i1": {"inverseRelations": {"nodes": [done]}},
+            }
+
+        got, note = session_dispatch.open_blockers(
+            ["2626", None, "2627", "2626"], api_key="k", post=post
+        )
+        self.assertEqual((got, note), ({"2626": ["ENG-9"]}, None))
+        self.assertEqual(seen, {"i0": "ENG-2626", "i1": "ENG-2627"})
+
+    def test_an_unread_check_admits_with_a_note(self):
+        def post(*_args):
+            raise session_dispatch.linear_issue.LinearIssueError("down")
+
+        got, note = session_dispatch.open_blockers(["1"], api_key="k", post=post)
+        self.assertEqual(got, {})
+        self.assertIn("Linear unread: down", note)
+        got, note = session_dispatch.open_blockers(["1"], api_key="")
+        self.assertIn("no LINEAR_API_KEY", note)
+        self.assertEqual(session_dispatch.open_blockers([None], api_key=""), ({}, None))
+
+    def test_a_verb_with_no_issue_is_never_held(self):
+        kept, held = session_dispatch.hold_blocked(
+            [["plan"], ["task", "resume", "5"], ["task", "6"]],
+            reader=lambda numbers: ({"6": ["ENG-1"]}, None),
+        )
+        self.assertEqual(kept, [["plan"], ["task", "resume", "5"]])
+        self.assertEqual(held, ["held  task 6: blocked by ENG-1"])
 
 
 class Finished(unittest.TestCase):
