@@ -416,7 +416,7 @@ class CreateIssue(_Stubbed):
     def test_a_claude_task_with_no_priority_files_at_urgent(self):
         for title in ("Claude: Fix the tool", "[Chore/Anthropic] Claude: Fix it"):
             with self.subTest(title=title):
-                priority, line = self._filed_priority(title, claude_urgent=True)
+                priority, _ = self._filed_priority(title, claude_urgent=True)
                 self.assertEqual(priority, li.CLAUDE_PRIORITY)
                 self.assertEqual(priority, 1)
 

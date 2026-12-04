@@ -1137,9 +1137,9 @@ same way; the curator's architect spin-off writes its own priority and
 messages the scheduler the id. `[Operator]` items stay fixed
 at Urgent. A `Claude:` issue is proposed at Urgent, so it lands ahead
 of product work rather than piling up into merge conflicts (operator,
-2026-12-01); in an advisor session's filing it is the default, which
+2026-12-01); in the `ratify-staged` filing it is the default, which
 `linear_issue.py create --claude-urgent` writes on every `Claude:`
-title with no stated priority (`ratify-staged` step 1). The curator
+title with no stated priority (`ratify-staged` step 2). The curator
 writes Urgent on one that reaches Todo below it, and no edge follows.
 The review ask shows each task's filed
 priority, so an inflated proposal is a tick-and-comment away from

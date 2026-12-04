@@ -152,7 +152,8 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 ~45 turns, to learn five verbs and two substrates.
 
 Then file every task `Backlog` plus the **`Session pending`**
-milestone and its **proposed priority**, all **in the creating call**,
+milestone and its **proposed priority** (none stated for a `Claude:`
+task the answer left at its default), all **in the creating call**,
 with its title token (`docs/conventions/linear-automation.md` → "The issue
 token"), from **one body directory** in **one**
 run, every task a **sub-issue of the governing issue**. Write each body
