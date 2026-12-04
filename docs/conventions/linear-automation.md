@@ -275,7 +275,7 @@ match on it.
 That is the whole field set. `**Fingerprint**:` is the only one.
 
 **No `**Touches**:` field.** No filing emits a path-glob scope line; do
-not reintroduce one or a tool that schedules on it. An old body's
+not reintroduce one or the collision machinery that consumed it. An old body's
 `**Touches**:` line stays as inert history: `merge_tasks.py` carries it
 through a fold (emitting the union only when given globs) and tolerates
 its absence. Content-based judgement in a scheduler session
