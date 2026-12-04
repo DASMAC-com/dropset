@@ -30,17 +30,12 @@ allow-rules too. A session that follows the rules and briefs its
 agents on them prompts only for a genuinely novel command — which
 `allowlist.py add` then memorializes so it never prompts again.
 
-**Auto permission mode changed the stakes here, and this framing
-predates it.** Every session verb now launches with permission mode
-auto, so a safe command is cleared by a classifier rather than by an
-accumulated allow-rule, and the marginal value of firming each approval
-is much lower than when this rule was written. Keep authoring commands
-that reduce to a stable rule — it is still what keeps a *novel* command
-from prompting, and the guard hooks and deny rules are unaffected — but
-do not treat firming as a step every session owes. Measured 2026-09-10:
-of 60 `allowlist.py add` calls, 53 happened as a direct tool call
-outside any firming pass, which is why the `firm-perms` skill that used
-to wrap them was retired and the tool kept.
+**Auto permission mode lowers the stakes.** Every session verb launches
+with permission mode auto, so a safe command is cleared by a classifier
+rather than by an accumulated allow-rule. Keep authoring commands that
+reduce to a stable rule — it is still what keeps a *novel* command from
+prompting, and the guard hooks and deny rules are unaffected — but do
+not treat firming as a step every session owes.
 
 **The dedicated Grep / Glob tools aren't always present.** Native macOS Claude
 Code builds (>= 2.1.117) drop them from the default tool palette in favor of
@@ -306,39 +301,25 @@ Concrete rules:
   resolve the one shared file at the main checkout, so the result is
   live in every worktree.
 
-  **There is no sweep mode any more.** A `/firm-perms sweep` used to
-  collapse piled-up per-arg entries behind a propose-then-confirm gate,
-  and a bare `/firm-perms` took a single-approval fast firm. Both are
-  retired with that skill; `add` is the whole interface, and the upkeep
-  pass still reports accumulated cruft for pruning.
+  **Where firming lives:**
 
-  **Where firming lives now**, since the retirement removed the *sweep*
-  and not the *need*, and a practice with no home quietly stops
-  happening:
-
-  - **Ad hoc, per rule** — `allowlist.py add`, called directly. This is
-    the dominant path by a wide margin and needs no ceremony: of 60
-    measured `add` calls, 53 were direct tool calls outside any pass.
+  - **Ad hoc, per rule** — `allowlist.py add`, called directly: the
+    dominant path, needing no ceremony.
   - **On demand, in bulk** — the `fewer-permission-prompts` skill, when
     a session has visibly been prompting and you want the backlog
     mined in one go.
   - **On a slow clock** — the upkeep pass's refresh gate, roughly
     monthly by `allowlist.py refresh-due`; it mines and proposes, and
     the candidates ride the analyst's one ask. This is the *only*
-    periodic adder, and it exists because the classifier that made the
-    per-session sweep unnecessary is also what makes the remaining
-    churn invisible: nobody sees the prompts any more, so nothing
-    prompts a human to firm them. Most passes pay one cheap call and
-    skip.
+    periodic adder: under the auto-mode classifier nobody sees the
+    prompts, so nothing else prompts a human to firm them. Most passes
+    pay one cheap call and skip.
   - **Pruning** — the upkeep pass's `allowlist.py cruft` report, the
     removals approved in the analyst's one ask;
-    `allowlist.py prune-dead` (dead globs, ungated) is by hand now, on
-    no schedule.
+    `allowlist.py prune-dead` (dead globs, ungated) is by hand, on no
+    schedule.
 
-  What is deliberately *not* on that list is a per-session sweep. It
-  was retired on measurement and the slow clock replaces it rather than
-  reinstating it — the bar any future addition here has to clear is
-  net-negative instruction cost, per the subtract-first posture.
+  There is **no per-session sweep**; do not reinstate one.
 
 ## Patterns that always re-prompt — never author these
 
