@@ -18,10 +18,10 @@ that mutates the worktree: the `gh` credential, and whether the issue
 already has a merged PR. Commit signing is probed too, but only to
 decide whether to commit signed — it never stops the run.
 
-There is **no model check**: `task` pins the executor tier's model at
-launch and refuses to start when it does not resolve (see
-`docs/conventions/local-integrations.md`), so a turn spent asking
-which model is running buys nothing.
+There is **no model check**: `issue <n>` pins the executor tier's
+model at launch and refuses to start when it does not resolve (see
+`docs/conventions/local-integrations.md` → "The verb table"), so a
+turn spent asking which model is running buys nothing.
 
 The measured incidents behind the rules below live in
 [`history.md`](history.md) — one provenance line here, the figures

@@ -456,8 +456,9 @@ only the runtime config (model ids, 1Password coordinates, Linear ids,
 fleet knobs and the like) stays untracked, in the shell profile, its
 shape the committed
 `.claude/shell/runtime-config.manifest.json`, held to the code by
-`runtime_config_check.py`. Detail:
-`docs/conventions/local-integrations.md`.
+`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`
+→ each guard's own section, "iTerm2 tab-color integration", "Session
+secrets" and "Session helpers".
 
 ### Session substrate: capability, not attendance
 
@@ -471,9 +472,8 @@ Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
-checks its own model. The verb table in
-`docs/conventions/local-integrations.md` maps each verb to its tier
-and default substrate.
+checks its own model. `docs/conventions/local-integrations.md` → "The
+verb table" maps each verb to its tier and default substrate.
 
 A launch **records its substrate** in an untracked marker that a reopen
 re-exports (re-pinning the tier); an absent marker reads as

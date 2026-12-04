@@ -191,8 +191,8 @@ write itself.
 ## 3. The memory judge
 
 The memory store is a **daily-expiring scratch store**
-(`docs/conventions/local-integrations.md`, the `analyze` verb's
-entry): nothing in it is kept, `feedback` memories
+(`docs/conventions/local-integrations.md` → "The family, one line
+each", the `analyze` entry): nothing in it is kept, `feedback` memories
 included — a how-to-work rule that matters is a skill or convention
 line the fleet can see. The upkeep report's `memory` line carries
 `memory_audit.py`'s mechanical findings and the `MEMORY.md` line
