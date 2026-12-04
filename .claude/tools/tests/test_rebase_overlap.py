@@ -480,6 +480,16 @@ class FetchModeTests(unittest.TestCase):
         self._cwd = os.getcwd()
         os.chdir(self.clone)
         self.addCleanup(os.chdir, self._cwd)
+        # `--rebase` runs git itself, without `_git`'s `-c` identity: a CI
+        # runner has no global one, and a replayed commit needs a committer.
+        identity = {
+            f"GIT_{role}_{field}": value
+            for role in ("AUTHOR", "COMMITTER")
+            for field, value in (("NAME", "Test"), ("EMAIL", "t@example.com"))
+        }
+        patcher = mock.patch.dict(os.environ, identity)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _git(self, cwd: str, *args: str) -> str:
         return subprocess.run(
