@@ -49,6 +49,7 @@ cargobill
 cdds
 cdylib
 cfgs
+cfnlint
 chainlink
 chpwd
 claudecode

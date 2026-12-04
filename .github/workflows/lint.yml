@@ -80,23 +80,6 @@ jobs:
         cache-dependency-path: '.github/workflows/lint/requirements.txt'
         python-version: '${{ env.PYTHON_VERSION }}'
     - run: 'pip install -r .github/workflows/lint/requirements.txt'
-    # The session helpers are zsh, and `test_ds_pull.py` drives the real
-    # function rather than a Python port of it — the shell branches are the
-    # substance there. This runner image ships no zsh, so without this the whole
-    # suite `skipUnless`-skips and 12 assertions about the base-repo
-    # fast-forward (its three-way outcome, the throttle window, the all-digits
-    # stamp guard, both self-refresh directions) are gated by nothing but the
-    # author happening to run `make tools-tests` on a Mac. The sibling
-    # `test_iterm_heal.py` stays darwin-only and correctly keeps skipping:
-    # iTerm2 and BSD `stat -f %m` have no Linux equivalent to test.
-    - if: >-
-        github.event_name != 'push'
-      run: 'sudo apt-get install -y --no-install-recommends zsh'
-    # Python skill-tool unit tests (stdlib only, reuses the cached Python set up
-    # above — no new cache). Folds in the old dedicated stage-backlog-tests job.
-    - if: >-
-        github.event_name != 'push'
-      run: 'make tools-tests'
     # Production-build the decks. `decks` is a member of the pnpm workspace the
     # install above already provisioned, so this is one `next build` with no new
     # setup or cache. It runs here rather than in the Rust-gated test workflow
@@ -249,6 +232,54 @@ jobs:
         hook:
         - 'clippy'
         - 'rustdoc'
+  # The Python skill-tool unit tests (`make tools-tests`), split out of
+  # `lint` for the same reason as `lint-rust`: about 77 s run serially there,
+  # the longest step of the job that set the queue's critical path. Its own
+  # required check, `Lint (tools-tests)` (docs/conventions/github-mcp.md). A
+  # `push` run skips it, having no hook cache to warm.
+  #
+  # The setup keeps what the suite had in `lint`, less the `pnpm install`:
+  # the Rust toolchain, Node and the pnpm binary stay because tools branch on
+  # those binaries being on PATH, and dropping one would turn a pass into a
+  # quiet skip or a different branch rather than a red.
+  lint-tools:
+    if: >-
+      github.event_name != 'push'
+    name: 'Lint (tools-tests)'
+    permissions:
+      contents: 'read'
+    runs-on: 'ubuntu-latest'
+    steps:
+    - uses: 'actions/checkout@v6'
+    - uses: >- # v1.17.0
+        actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+      with:
+        cache: false
+        rustflags: ''
+    - uses: >- # v6.0.10
+        pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      with:
+        package_json_file: 'frontend/package.json'
+    - uses: 'actions/setup-node@v6'
+      with:
+        node-version-file: 'frontend/.node-version'
+    - uses: 'actions/setup-python@v6'
+      with:
+        cache: 'pip'
+        cache-dependency-path: '.github/workflows/lint/requirements.txt'
+        python-version: '${{ env.PYTHON_VERSION }}'
+    - run: 'pip install -r .github/workflows/lint/requirements.txt'
+    # The session helpers are zsh, and `test_ds_pull.py` drives the real
+    # function rather than a Python port of it — the shell branches are the
+    # substance there. This runner image ships no zsh, so without this the whole
+    # suite `skipUnless`-skips and 12 assertions about the base-repo
+    # fast-forward (its three-way outcome, the throttle window, the all-digits
+    # stamp guard, both self-refresh directions) are gated by nothing but the
+    # author happening to run `make tools-tests` on a Mac. The sibling
+    # `test_iterm_heal.py` stays darwin-only and correctly keeps skipping:
+    # iTerm2 and BSD `stat -f %m` have no Linux equivalent to test.
+    - run: 'sudo apt-get install -y --no-install-recommends zsh'
+    - run: 'make tools-tests'
 name: 'Lint'
 'on':
   merge_group: null

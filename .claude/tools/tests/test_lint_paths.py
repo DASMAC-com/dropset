@@ -506,9 +506,10 @@ class HookEnvironmentFailure(unittest.TestCase):
             os.path.join(lp.repo_root(), lp.DEFAULT_CONFIG), encoding="utf-8"
         ) as fh:
             repos = lp.env_hooks_by_repo(fh.read())
-        self.assertEqual(
-            repos["https://github.com/aws-cloudformation/cfn-lint"], ["cfn-lint"]
-        )
+        # cfn-lint is a `local` python hook (it installs the PyPI release for
+        # its bundled schemas), so it builds an environment under `local`.
+        self.assertIn("cfn-lint", repos["local"])
+        self.assertNotIn("https://github.com/aws-cloudformation/cfn-lint", repos)
         self.assertNotIn("biome", repos["local"])
 
     def test_the_last_install_line_names_the_broken_repo(self):

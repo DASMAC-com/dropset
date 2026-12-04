@@ -293,6 +293,7 @@ class BucketStateTest(unittest.TestCase):
             {"name": "Lint", "bucket": "pass"},
             {"name": "Lint (clippy)", "bucket": "pass"},
             {"name": "Lint (rustdoc)", "bucket": "pass"},
+            {"name": "Lint (tools-tests)", "bucket": "pass"},
             {"name": "Tests", "bucket": "pass"},
             {"name": "Tests (Postgres)", "bucket": "pending"},
             {"name": "Detect changes", "bucket": "pass"},
@@ -301,10 +302,13 @@ class BucketStateTest(unittest.TestCase):
         test = (vh.CI_TEST, vh.TEST_JOBS)
         self.assertEqual(
             vh.bucket_state(checks, *lint),
-            ("green", "Lint,Lint (clippy),Lint (rustdoc)"),
+            ("green", "Lint,Lint (clippy),Lint (rustdoc),Lint (tools-tests)"),
         )
+        # The tools-tests job not yet registered leaves lint unsettled.
+        without_tools = [c for c in checks if c["name"] != "Lint (tools-tests)"]
+        self.assertEqual(vh.bucket_state(without_tools, *lint), PEND)
         self.assertEqual(vh.bucket_state(checks, *test), PEND)
-        checks[4]["bucket"] = "cancel"
+        checks[5]["bucket"] = "cancel"
         self.assertEqual(vh.bucket_state(checks, *test), ("red", "Tests (Postgres)"))
         self.assertEqual(vh.bucket_state([], *lint), PEND)
 
@@ -490,7 +494,7 @@ class FullModeTest(unittest.TestCase):
         )
         stages, buckets = vh.full_plan(rows, frozenset(skipped))
         self.assertEqual(
-            [n for n, _ in stages], ["lint", "tools-tests", "decks-build", "sdk-test"]
+            [n for n, _ in stages], ["lint", "decks-build", "tools-tests", "sdk-test"]
         )
         self.assertNotIn("test", buckets)
         # One Rust file reaches every gated target again.

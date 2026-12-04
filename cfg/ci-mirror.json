@@ -2,14 +2,22 @@
   "contexts": [
     {
       "ci": [
-        "tools-tests",
         "decks-build"
       ],
       "context": "Lint",
       "local": [
         "lint",
-        "tools-tests",
         "decks-build"
+      ],
+      "workflow": "lint.yml"
+    },
+    {
+      "ci": [
+        "tools-tests"
+      ],
+      "context": "Lint (tools-tests)",
+      "local": [
+        "tools-tests"
       ],
       "workflow": "lint.yml"
     },

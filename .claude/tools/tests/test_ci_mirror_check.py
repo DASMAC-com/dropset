@@ -273,12 +273,12 @@ class CommittedTreeTest(unittest.TestCase):
     def test_the_committed_manifest_is_in_sync(self):
         problems, summary = cmc.check_tree(ROOT)
         self.assertEqual(problems, [])
-        self.assertIn("11 rows", summary)
+        self.assertIn("12 rows", summary)
 
     def test_main_exits_zero_on_the_committed_tree(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cmc.main(["--root", str(ROOT)]), 0)
-        self.assertTrue(out.getvalue().startswith("ci-mirror-check: 11 rows"))
+        self.assertTrue(out.getvalue().startswith("ci-mirror-check: 12 rows"))
 
 
 if __name__ == "__main__":

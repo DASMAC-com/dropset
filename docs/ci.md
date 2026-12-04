@@ -325,6 +325,18 @@ that touches only `Cargo.toml` or deletes a `.rs` file (neither hook is
 selected). The merge queue's full run catches all of these, and that is the
 trade the `--changed` mode was built to make.
 
+A hook that reads anything beyond the tree breaks the parity between the
+two sides, and `cfn-lint` did. It reads CloudFormation resource schemas,
+and the git-tag install it used to have bundled none, so every CI run
+downloaded them from an upstream release that is rewritten daily. When
+that download failed, every resource in every template reported E3006,
+turning Lint red on files nobody had touched. A workstation had
+downloaded once and never again, so it stayed green. The hook now
+installs the PyPI release, whose wheel bundles a dated schema set, and
+its entry (`.claude/tools/cfn_lint_bundled.py`) pins the run to that set
+even over a newer per-user cache. Both sides read the same schemas, with
+no network, and the schemas move only when the hook's pin does.
+
 ## 6. Local tests versus CI
 
 Tests have the same two forms, and CI again runs only the first:
@@ -401,14 +413,14 @@ so no remote run exists for the head, and the local side alone decides
 the verdict. A remote side joins only once the trigger commit is the
 head: then, when HEAD is pushed and the tree is clean, the call polls CI
 for the same SHA, and each check settles on whichever side finishes
-first. The three `Lint*` checks all green (`Lint`, `Lint (clippy)`,
-`Lint (rustdoc)`) kill the local lint. The `Tests*` checks all
-green kill or skip the local test; the `code` filter reports an excluded
-PR's Tests jobs as passing, while a `skipping` one (its `Detect changes`
-failed) verified nothing and never settles the check. A red on
-either side ends the race. The result is one verdict line naming the
-settling side of each check and the SHA, and the call also appends a
-`machine_load.py --sample` line to the fleet log.
+first. The four `Lint*` checks all green (`Lint`, `Lint (clippy)`,
+`Lint (rustdoc)`, `Lint (tools-tests)`) kill the local lint. The
+`Tests*` checks all green kill or skip the local test; the `code` filter
+reports an excluded PR's Tests jobs as passing, while a `skipping` one
+(its `Detect changes` failed) verified nothing and never settles the
+check. A red on either side ends the race. The result is one verdict
+line naming the settling side of each check and the SHA, and the call
+also appends a `machine_load.py --sample` line to the fleet log.
 
 A local pass is enough to take the next step, never to merge: CI's full
 sweep runs once at the trigger, and the merge queue runs it again. CI is
@@ -433,8 +445,8 @@ runs: local-only, never a false green. `--full` is the merge
 gate's run. Its stages are the distinct local targets of the CI-mirror
 manifest, `cfg/ci-mirror.json`, which maps each required context to
 the `make` targets its job runs and the local targets that mirror it,
-in manifest order: `make lint` first, then `tools-tests`,
-`decks-build`, `test` and the rest. A target that mirrors only
+in manifest order: `make lint` first, then `decks-build`,
+`tools-tests`, `test` and the rest. A target that mirrors only
 `test.yml` jobs is skipped when no file in the merge-base diff (or the
 uncommitted tree) passes that workflow's `code` filter, the skip CI
 makes; the race prints the skipped targets first and the verdict

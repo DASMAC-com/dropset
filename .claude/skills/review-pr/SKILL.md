@@ -165,7 +165,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      "Docs and skills prose".
    - **A formatter invalidates the lines you hold**; read its change
      from the captured diff.
-   - **`Lint` also runs `make tools-tests` and `make decks-build`**: a
+   - **`Lint` also runs `make decks-build`, and `Lint (tools-tests)`
+     runs `make tools-tests`**: a
      `.claude/tools/` or `market-data/grafana/` diff runs
      `make tools-tests` whole before pushing (macOS-only tests take
      `unittest.skipUnless`).
