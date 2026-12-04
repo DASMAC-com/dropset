@@ -932,11 +932,15 @@ def finished_sessions(names=None, api_key: str | None = None, post=None) -> list
     ]
 
 
-#: Both edge directions, each blocker with its state type, as the board
-#: listing selects them, so `board_batch.blockers_of` reads the reply.
-_BLOCKER_FIELDS = (
-    "relations { nodes { type relatedIssue { identifier state { type } } } } "
-    "inverseRelations { nodes { type issue { identifier state { type } } } }"
+#: Both edge directions, each blocker with its state type, bounded and paged
+#: as the board listing selects them, so `board_batch.blockers_of` reads the
+#: reply. Unbounded, a many-edged issue took Linear's default page silently and
+#: a blocker on the unread page let it dispatch; `id` is what the completion
+#: read pages the rest by.
+_BLOCKER_FIELDS = "id " + " ".join(
+    f"{key}(first: {board_batch.NESTED_RELATIONS_FIRST}) "
+    f"{{ pageInfo {{ hasNextPage }} nodes {{ {nodes} }} }}"
+    for key, nodes in board_batch._EDGE_NODES.items()
 )
 
 
@@ -959,6 +963,11 @@ def open_blockers(
     blocked issue launch, costing a park, an ask and three messages. An
     unreadable read admits the batch with a note — a Linear outage must not
     halt the fleet — so the hold is best effort, like the roll-call.
+
+    An overflowing edge page is read to the end (`board_batch`'s completion),
+    not admitted: the many-edged rows are the likeliest to overflow, so a note
+    there would skip the hold exactly where it matters. A completion that
+    fails, and `blockers_of`'s refusal of a partial read, admit with the note.
     """
     numbers = [n for n in dict.fromkeys(numbers) if n]
     if not numbers:
@@ -971,11 +980,20 @@ def open_blockers(
         post = post or linear_issue._post
         variables = {f"i{n}": f"ENG-{number}" for n, number in enumerate(numbers)}
         data = post(api_key, _blocker_query(len(numbers)), variables)
+        issues = board_batch._complete_relations(
+            api_key, [data.get(f"i{n}") or {} for n in range(len(numbers))]
+        )
         found = {
-            number: board_batch.blockers_of(data.get(f"i{n}") or {})
-            for n, number in enumerate(numbers)
+            number: board_batch.blockers_of(issue)
+            for number, issue in zip(numbers, issues)
         }
-    except (AttributeError, linear_issue.LinearIssueError, OSError, ValueError) as e:
+    except (
+        AttributeError,
+        board_batch.BoardBatchError,
+        linear_issue.LinearIssueError,
+        OSError,
+        ValueError,
+    ) as e:
         return {}, f"blocker check skipped, Linear unread: {e}"
     return {number: ids for number, ids in found.items() if ids}, None
 
