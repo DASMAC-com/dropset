@@ -24,7 +24,8 @@ if [ -f "$PARKED_FILE" ]; then
   # outlive the session: the operator closes the tab by hand. Re-assert it
   # rather than merely leaving the state, so the result does not depend on what
   # the session's last hook painted. The sentinel stays; `iterm-start.sh`, the
-  # attend shortcut, the window reset and the reorderer's stale check clear it.
+  # attend shortcut or any plain `--mark`, the window reset and the reorderer's
+  # stale check clear it.
   echo "$STATE_MARK" >"$(state_file_path "$TTY_NAME")"
   emit_set_colors "$STATE_MARK" >"/dev/$TTY_NAME"
 else
@@ -34,8 +35,9 @@ else
 fi
 
 # The sticky-green and permission-wait sentinels belong to the session that just
-# ended, so they go on both branches, a parked tab included; only `.parked`
-# stays, with the mark it guards. Leaving them behind
+# ended, so they go on both branches, a parked tab included, while `.parked`
+# deliberately stays with the mark it guards (a debounce arm is left for
+# `iterm-start.sh`, which drops it, as before). Leaving them behind
 # outlives the session that owned them: a stale sticky-green would suppress the
 # next session's first permission prompt, and a stale permission-wait timestamp
 # would be read by the next session's heal check. `iterm-start.sh` also clears

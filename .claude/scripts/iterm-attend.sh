@@ -23,7 +23,7 @@
 #
 # With neither flag the behavior is exactly as before: toggle, this session.
 # Any run without --parked removes the parked sentinel, so the attend shortcut
-# on a parked tab clears it to neutral and it stays cleared.
+# on a parked tab drops its parked status: the next SessionEnd clears it.
 
 # shellcheck source=.claude/scripts/iterm-colors.sh
 # shellcheck disable=SC1090,SC1091

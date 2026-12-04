@@ -1013,8 +1013,8 @@ All live in `.claude/scripts/` and are dependency-free bash:
   and a launcher wants green rather than "the other one". A third,
   `--parked`, valid only with `--mark`, also writes the parked sentinel;
   only `iterm_api.signal_parked` passes it. Any run without it removes
-  the sentinel, so the shortcut on a parked tab clears it and it stays
-  cleared.
+  the sentinel, so the shortcut on a parked tab drops its parked status
+  and it stays cleared.
 - `iterm-restart-monitors.sh` / `iterm-reset-windows.sh` — recovery
   sweeps (see "Recovery" below).
 - `iterm-reorder.py` — the FIFO tab-reorderer (see "FIFO attention
