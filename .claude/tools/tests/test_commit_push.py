@@ -115,6 +115,57 @@ class CheckpointTests(unittest.TestCase):
         # Nothing landed, so nothing it superseded is cancelled.
         self.assertEqual(self.cancels, [])
 
+    def write_skill(self, body):
+        """A shared ``blk`` source and a skill rendering it with ``body``."""
+        shared = self.repo / ".claude" / "shared"
+        shared.mkdir(parents=True)
+        (shared / "blk.md").write_text("Shared line.\n", encoding="utf-8")
+        skill = self.repo / ".claude" / "skills" / "x" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            "# x\n\n<!-- render:begin blk -->\n\n"
+            f"{body}\n\n<!-- render:end blk -->\n",
+            encoding="utf-8",
+        )
+        return ".claude/skills/x/SKILL.md"
+
+    def test_a_skill_in_sync_with_its_source_commits(self):
+        path = self.write_skill("Shared line.")
+        line = self.run_checkpoint(path, sign=False)
+        self.assertIn("| pushed origin/eng-1", line)
+
+    def test_a_hand_edit_in_a_rendered_region_is_refused_naming_the_source(self):
+        path = self.write_skill("Hand-edited line.")
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint(path, sign=False)
+        self.assertEqual(caught.exception.code, 2)
+        message = str(caught.exception)
+        self.assertIn(f"{path} hand-edits a region rendered from", message)
+        self.assertIn(".claude/shared/blk.md", message)
+        self.assertIn("make render-skills", message)
+        self.assertEqual(self.git("rev-list", "--all").strip(), "")
+
+    def test_the_staged_blob_is_judged_not_the_working_tree(self):
+        path = self.write_skill("Hand-edited line.")
+        self.git("add", path)
+        # Fixed on disk but not re-staged: the commit would still carry drift.
+        (self.repo / path).write_text(
+            "# x\n\n<!-- render:begin blk -->\n\nShared line.\n\n"
+            "<!-- render:end blk -->\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint(sign=False)
+        self.assertIn("hand-edits", str(caught.exception))
+
+    def test_a_marker_outside_a_skill_file_is_not_rendered(self):
+        (self.repo / "notes.md").write_text(
+            "<!-- render:begin nowhere -->\n<!-- render:end nowhere -->\n",
+            encoding="utf-8",
+        )
+        line = self.run_checkpoint("notes.md", sign=False)
+        self.assertIn("| pushed origin/eng-1", line)
+
     def fake_push(self, *failures):
         """Patch ``_git`` so the first pushes fail with ``failures`` in turn."""
         real = cp._git

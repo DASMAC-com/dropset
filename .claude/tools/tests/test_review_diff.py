@@ -1583,6 +1583,49 @@ class RustTestRangeTests(unittest.TestCase):
         self.assertEqual(rd.rust_test_ranges(text), [(1, 3)])
 
 
+class RenderedHunksTests(unittest.TestCase):
+    """A hunk inside a rendered skill region is flagged as shared."""
+
+    SKILL = ".claude/skills/x/SKILL.md"
+    # Lines: 1 heading, 2 blank, 3 begin, 4 blank, 5 shared, 6 blank, 7 end,
+    # 8 blank, 9 own prose.
+    POST = (
+        "# x\n\n<!-- render:begin blk -->\n\nShared line.\n\n"
+        "<!-- render:end blk -->\n\nOwn prose.\n"
+    )
+
+    def _diffs(self, path, header, *body):
+        text = (
+            f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+            + f"{header}\n" + "".join(f"{line}\n" for line in body)
+        )
+        return rd.review_tier.parse_diff(text)
+
+    def _hunks(self, diffs, path=None):
+        texts = {path or self.SKILL: self.POST}
+        return rd.rendered_hunks(diffs, read=texts.get)
+
+    def test_an_edit_inside_the_region_names_the_shared_source(self):
+        diffs = self._diffs(
+            self.SKILL, "@@ -4,3 +4,3 @@", " ", "-Old line.", "+Shared line.", " "
+        )
+        self.assertEqual(
+            self._hunks(diffs),
+            [{"path": self.SKILL, "source": ".claude/shared/blk.md", "lines": [4, 6]}],
+        )
+
+    def test_an_edit_outside_the_region_or_outside_a_skill_is_not_flagged(self):
+        outside = self._diffs(self.SKILL, "@@ -8,2 +8,2 @@", " ", "-Old.", "+Own prose.")
+        self.assertEqual(self._hunks(outside), [])
+        other = "docs/notes.md"
+        elsewhere = self._diffs(other, "@@ -5,1 +5,1 @@", "-Old.", "+Shared line.")
+        self.assertEqual(self._hunks(elsewhere, path=other), [])
+
+    def test_a_pure_deletion_inside_the_region_is_flagged_by_its_anchor(self):
+        diffs = self._diffs(self.SKILL, "@@ -5,2 +5,0 @@", "-Gone.", "-Gone too.")
+        self.assertEqual(len(self._hunks(diffs)), 1)
+
+
 class OverlappingPrsTests(unittest.TestCase):
     """In-flight overlap: reported, never blocking, and never in context."""
 

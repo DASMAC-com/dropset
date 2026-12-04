@@ -164,6 +164,49 @@ def render_text(root: Path, text: str, label: str) -> str:
     return "".join(out)
 
 
+def regions(text: str) -> list[tuple[str, int, int]]:
+    """``(source, begin, end)`` per marked region, 1-based marker lines.
+
+    Lenient where :func:`render_text` is strict: an unclosed or mismatched
+    begin is skipped, since a caller asking where the regions are (a diff
+    annotator) wants the well-formed ones, and the render reports the rest.
+    """
+    found: list[tuple[str, int, int]] = []
+    open_at: tuple[str, int] | None = None
+    for number, line in enumerate(text.splitlines(), 1):
+        begin = BEGIN_RE.match(line)
+        if begin is not None:
+            open_at = (begin.group("source"), number)
+            continue
+        end = END_RE.match(line)
+        if end is not None and open_at is not None:
+            if end.group("source") == open_at[0]:
+                found.append((open_at[0], open_at[1], number))
+            open_at = None
+    return found
+
+
+def stale_sources(root: Path, text: str, label: str) -> list[str]:
+    """The sources whose rendered region in ``text`` differs from a fresh
+    render, in file order, once each. Raises :class:`RenderError` when the
+    text does not render at all (an unclosed region, a missing source)."""
+    rendered = render_text(root, text, label)
+    if rendered == text:
+        return []
+    before, after = text.splitlines(), rendered.splitlines()
+    stale: list[str] = []
+    for (source, b0, e0), (_, b1, e1) in zip(regions(text), regions(rendered)):
+        if before[b0 : e0 - 1] != after[b1 : e1 - 1] and source not in stale:
+            stale.append(source)
+    return stale
+
+
+def is_skill_file(path: str) -> bool:
+    """Whether a repo-relative path is one this tool renders."""
+    parts = Path(path).parts
+    return len(parts) == 4 and parts[:2] == SKILLS_DIR.parts and parts[3] == "SKILL.md"
+
+
 def skill_files(root: Path) -> list[Path]:
     directory = root / SKILLS_DIR
     if not directory.is_dir():

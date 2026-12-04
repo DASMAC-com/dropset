@@ -14,7 +14,9 @@ first step that fails::
    hook on Bash, so it never sees a commit this tool makes; the scan here is
    its stand-in, and an attribution refuses the commit.
 2. **Stage** each ``<path>`` given (``git add -- <path> ...``, never ``-A``),
-   then refuse when nothing is staged.
+   then refuse when nothing is staged, or when a staged skill file's
+   rendered region differs from its ``.claude/shared/`` source
+   (:func:`render_drift`, which names the source to edit instead).
 3. **Commit** ``-S --cleanup=verbatim -F <file>``; when the signed commit
    fails, commit again with ``--no-gpg-sign``. A locked signer defers signing
    to the merge gate (``docs/conventions/commits-and-prs.md`` → "Signing
@@ -33,7 +35,7 @@ Prints one line starting ``commit-push |``. Exit 0 when pushed; **1 when the
 commit landed but the push failed** — an unpushed-state alarm, the sha is on
 the line and a re-run of ``git push`` lands it; 2 when nothing was committed
 (a missing or subject-less message, an attribution, a failed ``git add``,
-nothing staged, a detached HEAD, or a commit that failed even unsigned). A
+nothing staged, a rendered region's drift, a detached HEAD, or a commit that failed even unsigned). A
 git call that times out counts as failed, so a signer hung on its prompt
 falls through to the unsigned commit. The bare ``git push`` runs only when
 the upstream is ``origin/<branch>``; any other upstream (a branch cut from
@@ -145,6 +147,41 @@ def shape(path: Path) -> str:
     return text.splitlines()[0]
 
 
+def render_drift() -> list[str]:
+    """One line per staged skill file whose rendered region drifted.
+
+    A hand edit inside a ``render:begin`` region passes every local check
+    but ``make render-check``, then breaks main's ``tools-tests`` once it
+    merges. The **staged** blob of each staged ``.claude/skills/*/SKILL.md``
+    carrying a marker is rendered against the working tree's
+    ``.claude/shared/`` sources; a file that does not render at all is drift
+    too. Deleted files are skipped.
+    """
+    import render_skills
+
+    top = _git("rev-parse", "--show-toplevel")
+    root = Path(top.stdout.strip() or ".")
+    names = _git("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+    problems: list[str] = []
+    for name in filter(None, names.stdout.split("\0")):
+        if not render_skills.is_skill_file(name):
+            continue
+        blob = _git("show", f":{name}")
+        if blob.returncode != 0 or "render:begin" not in blob.stdout:
+            continue
+        try:
+            stale = render_skills.stale_sources(root, blob.stdout, name)
+        except render_skills.RenderError as exc:
+            problems.append(f"{name} does not render ({exc})")
+            continue
+        if stale:
+            sources = ", ".join(
+                str(render_skills.SHARED_DIR / f"{s}.md") for s in stale
+            )
+            problems.append(f"{name} hand-edits a region rendered from {sources}")
+    return problems
+
+
 def commit(path: Path, sign: bool) -> str:
     """Commit the index from ``path``; return how it was signed."""
     argv = ["commit", "-q", "--cleanup=verbatim", "-F", str(path)]
@@ -221,6 +258,13 @@ def checkpoint(
             raise Stop(2, f"`git add` failed ({_tail(added)}); nothing committed")
     if _git("diff", "--cached", "--quiet").returncode == 0:
         raise Stop(2, "nothing staged; name the paths to commit")
+    drift = render_drift()
+    if drift:
+        raise Stop(
+            2,
+            f"{'; '.join(drift)} — edit the source, run `make render-skills`, "
+            "stage the result; nothing committed",
+        )
     branch = _git("symbolic-ref", "--short", "HEAD").stdout.strip()
     if not branch:
         raise Stop(2, "HEAD is detached; check out the branch, nothing committed")

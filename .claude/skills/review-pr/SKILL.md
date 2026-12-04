@@ -234,9 +234,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
    verified, one claim a line, negatives included. A formula states
    width, rounding and saturate-or-wrap; quote expressions whole; hoist
    both ends of a wire format; a cross-lens risk once; a guard-fires
-   claim needs a run. Every `integrity` hit (`by_kind` counts all; past
-   the 20 listed, name the count) goes in the facts, then to the
-   operator: one `AskUserQuestion` per kind (restore / keep as
+   claim needs a run. Each `rendered_regions` entry goes in as a fact
+   that the hunk is a shared copy of its `source`: a fix lands there,
+   then `make render-skills`. Every `integrity` hit (`by_kind` counts
+   all; past the 20 listed, name the count) goes in the facts, then to
+   the operator: one `AskUserQuestion` per kind (restore / keep as
    justified / keep for another reason / leave open), the session's
    read as context, never a filter; recorded, never auto-fixed, never
    dismissed on a commit message's say-so.

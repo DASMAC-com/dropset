@@ -102,6 +102,8 @@ Prints JSON::
                 "new_tree": …, "prose_heavy": …},
       "abridged_eligible": false,  // the entry gate may offer the opt-down
       "test_shape": {"hunks": 3, "lines": 40},  // inline #[cfg(test)] included
+      "rendered_regions": [],      // [{"path", "source", "lines"}]: hunks in a
+                                   // region rendered from .claude/shared/
       "generated_share": 0.0,      // excluded generated families / all changes
       "subdivide": null,           // [{"only": "sdk/**", "changes": n}] when huge
       "integrity": {"count": 0, "by_kind": {}, "hits": []},
@@ -1763,6 +1765,46 @@ def base_trees(base_ref: str) -> set[str] | None:
     return {line for line in listing.splitlines() if line}
 
 
+def rendered_hunks(diffs, read=None) -> list[dict]:
+    """Hunks whose change lands inside a ``render:begin`` region.
+
+    Such a region is a rendered copy of a ``.claude/shared/`` source, shared
+    with every skill that renders it, so a lens reading the hunk must know a
+    fix belongs in the source (then ``make render-skills``), never the copy.
+    A hunk counts when an added line falls strictly between the markers, or
+    a pure deletion's anchor does. One entry per hunk: ``path``, ``source``
+    (the shared file) and ``lines`` (the post-image span).
+    """
+    import render_skills
+
+    read = read or _read_post_image
+    found: list[dict] = []
+    for fd in diffs:
+        if not render_skills.is_skill_file(fd.path):
+            continue
+        post = read(fd.path)
+        if not post or "render:begin" not in post:
+            continue
+        spans = render_skills.regions(post)
+        for hunk in fd.hunks:
+            touched = [n for n, _ in hunk.added] or (
+                [hunk.new_start] if hunk.removed else []
+            )
+            for source, begin, end in spans:
+                if any(begin < n < end for n in touched):
+                    found.append(
+                        {
+                            "path": fd.path,
+                            "source": str(render_skills.SHARED_DIR / f"{source}.md"),
+                            "lines": [
+                                hunk.new_start,
+                                hunk.new_start + max(hunk.new_len, 1) - 1,
+                            ],
+                        }
+                    )
+    return found
+
+
 def review_shape(
     diff_path: Path,
     files: list[dict],
@@ -1807,6 +1849,7 @@ def review_shape(
         # about the whole change.
         "abridged_eligible": review_tier.abridged_eligible(files, code_crates),
         "test_shape": review_tier.test_shape(diffs, kinds, test_ranges),
+        "rendered_regions": rendered_hunks(diffs),
         "generated_share": round(generated / total, 3) if total else 0.0,
         "subdivide": review_tier.subdivision(reviewed, diff_lines),
         "integrity": review_tier.integrity_summary(
