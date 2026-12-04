@@ -960,7 +960,10 @@ hooks, so a glance at the tab strip tells you which session needs you.
   shortcut.
 - **Green at the left edge** — a parked session (a park, or a
   finished chore): it waits on exactly one operator action, its
-  close (`docs/conventions/fleet-winddown.md`).
+  close (`docs/conventions/fleet-winddown.md`). The mark outlives the
+  client the park ends: the SessionEnd hook re-asserts it rather than
+  clearing it, and the attend shortcut drops the parked status, so it
+  stays cleared.
 
 `AskUserQuestion` (a tool, so green) and a permission prompt (a
 harness-native dialog, so yellow) are *different mechanisms*, which is
@@ -995,16 +998,23 @@ All live in `.claude/scripts/` and are dependency-free bash:
   re-reads the palette on each state change, so edits to
   `iterm-colors.sh` apply to a running session without a restart.
 - `iterm-start.sh` / `iterm-stop.sh` — SessionStart / SessionEnd:
-  start/stop the monitor and set the initial / cleared state. (The
-  painter also restarts a missing monitor on any hook; see "Deploying to
-  `~/.claude`".)
+  start/stop the monitor and set the initial / cleared state. On a tty
+  with a parked sentinel the stop hook instead writes and emits the
+  green mark again, so a parked tab stays green after its client exits;
+  the start hook removes the sentinel with the others it reseeds (not on
+  `compact`). (The painter also restarts a missing monitor on any hook;
+  see "Deploying to `~/.claude`".)
 - `iterm-attend.sh` — the "attend" toggle (bound to a keyboard
   shortcut): flips the tab between the green mark and neutral, like
   mark-as-unread. Two optional flags let a caller mark a tab it does
   **not** live in: `--tty <path>` targets another session, and `--mark`
   sets green outright instead of toggling. The fleet-resume launcher
   uses both — a coprocess bound to a key can only reach its own session,
-  and a launcher wants green rather than "the other one".
+  and a launcher wants green rather than "the other one". A third,
+  `--parked`, valid only with `--mark`, also writes the parked sentinel;
+  only `iterm_api.signal_parked` passes it. Any run without it removes
+  the sentinel, so the shortcut on a parked tab drops its parked status
+  and it stays cleared.
 - `iterm-restart-monitors.sh` / `iterm-reset-windows.sh` — recovery
   sweeps (see "Recovery" below).
 - `iterm-reorder.py` — the FIFO tab-reorderer (see "FIFO attention
@@ -1014,7 +1024,16 @@ All live in `.claude/scripts/` and are dependency-free bash:
 Per-TTY state and pid files live under `/tmp/iterm-color-<tty>` and
 `/tmp/iterm-monitor-<tty>.pid`; the shell-registered session→tty map
 lives under `/tmp/iterm-session-tty-<uuid>`. Those prefixes are defined
-once in `iterm-colors.sh`.
+once in `iterm-colors.sh`. Beside each state file sit its per-tty
+sentinels: `.askq` (a selector's sticky green), `.permwait` and
+`.permpending` (the permission yellow's heal and debounce), and
+`.parked` (a park's mark, holding the parked tab's iTerm session UUID,
+empty when `ITERM_SESSION_ID` was unset). Closing a parked tab runs
+nothing, so its state file and `.parked` stay in `/tmp` while macOS
+hands the freed tty to the next tab; the reorderer deletes both when
+the sentinel names a different session than the tab now on that tty,
+and reads the tab as neutral (an empty sentinel is skipped).
+`iterm-reset-windows.sh` removes every one of them.
 
 ### How the color is chosen
 

@@ -64,6 +64,13 @@ PERM_WAIT_STALE_SECONDS="${ITERM_PERM_WAIT_STALE_SECONDS:-120}"
 # Per-tty sentinel recording when a permission-prompt yellow was last refreshed.
 perm_wait_path() { printf '%s%s.permwait' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
+# Per-tty sentinel that the tab was marked by a park (`iterm-attend.sh --mark
+# --parked`), so the SessionEnd hook re-asserts the mark rather than clearing
+# it. Its content is the marked tab's iTerm session UUID (empty when unknown),
+# which the reorderer compares to tell a closed parked tab's leftovers from a
+# live one when macOS hands the freed tty to a new tab.
+parked_path() { printf '%s%s.parked' "$STATE_PREFIX" "$1"; } # $1 = tty base
+
 # Per-tty state file (the color the monitor paints from).
 state_file_path() { printf '%s%s' "$STATE_PREFIX" "$1"; } # $1 = tty base
 

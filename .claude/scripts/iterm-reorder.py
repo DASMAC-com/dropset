@@ -155,11 +155,44 @@ def _group_for_color(color: str, palette: dict | None = None) -> str:
     return "neutral"
 
 
-def _read_group(tty: str) -> str:
+def parked_is_stale(sentinel: str | None, session_uuid: str | None) -> bool:
+    """Whether a tty's parked sentinel belongs to a tab that is gone.
+
+    A parked tab keeps its green mark past its session's end (see
+    `iterm-stop.sh`), and closing it runs nothing, so its state file and
+    sentinel stay behind while macOS hands the freed tty to the next tab
+    opened. The sentinel names the parked tab's session UUID; a different live
+    UUID on that tty means the leftovers are stale. ``sentinel`` is the file's
+    content, or None when there is none. An empty sentinel (written with no
+    `ITERM_SESSION_ID`) and an unknown live UUID prove nothing, so neither is
+    stale.
+    """
+    parked = (sentinel or "").strip()
+    live = (session_uuid or "").strip()
+    if not parked or not live:
+        return False
+    return parked != live
+
+
+def _clear_stale_parked(name: str, session_uuid: str | None) -> None:
+    """Delete ``name``'s parked sentinel and state file when they are stale."""
+    sentinel = Path(f"{STATE_PREFIX}{name}.parked")
+    try:
+        text = sentinel.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return
+    if parked_is_stale(text, session_uuid):
+        for path in (sentinel, Path(f"{STATE_PREFIX}{name}")):
+            path.unlink(missing_ok=True)
+
+
+def _read_group(tty: str, session_uuid: str | None = None) -> str:
     """The attention group of the tab on ``tty`` (``/dev/ttysNNN``), from its
-    state file. A missing file (a non-Claude tab) reads as neutral.
+    state file. A missing file (a non-Claude tab) reads as neutral, and so does
+    a closed parked tab's leftover mark on a reused tty (`parked_is_stale`).
     """
     name = tty.rsplit("/", 1)[-1]
+    _clear_stale_parked(name, session_uuid)
     try:
         color = Path(f"{STATE_PREFIX}{name}").read_text(encoding="utf-8").strip()
     except (OSError, ValueError):
@@ -230,7 +263,8 @@ async def _reorder_window(window, seq: dict, last_group: dict, counter: int) -> 
         if session is not None:
             tty = await session.async_get_variable("tty")
             if tty:
-                group = _read_group(tty)
+                # `session_id` is the bare UUID, the form the sentinel holds.
+                group = _read_group(tty, session.session_id)
             # Only a resting tab can be re-grouped, so only it pays the reads.
             if group == "neutral":
                 group = effective_group(group, await _tab_role(tab))

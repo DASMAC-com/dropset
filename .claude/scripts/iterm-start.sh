@@ -28,8 +28,10 @@ SOURCE_RE='"source"[[:space:]]*:[[:space:]]*"compact"'
 # iterm-paint.sh). The sticky-green one would otherwise suppress this session's
 # first real permission prompt; the permission-wait one would make a brand new
 # session's first heal check read a dead prompt's timestamp; a leftover
-# debounce arm would promote a dead prompt to yellow.
+# debounce arm would promote a dead prompt to yellow. A parked sentinel belongs
+# to the session that parked on this tty, not this one, so it goes too.
 echo "$STATE_NEUTRAL" >"$STATE_PREFIX$TTY_NAME"
+rm -f "$(parked_path "$TTY_NAME")"
 rm -f "$STATE_PREFIX$TTY_NAME.askq"
 rm -f "$STATE_PREFIX$TTY_NAME.permwait"
 rm -f "$(perm_pending_path "$TTY_NAME")"

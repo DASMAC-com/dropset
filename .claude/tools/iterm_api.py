@@ -332,7 +332,7 @@ def session_names() -> list[str]:
     return list(_call({"op": "session_names"}).get("names") or [])
 
 
-def mark_attention(tty: str) -> bool:
+def mark_attention(tty: str, parked: bool = False) -> bool:
     """Apply the green attend mark to ``tty``. True on success.
 
     Exactly what the operator's Attend shortcut does, so a launched tab reads as
@@ -340,14 +340,21 @@ def mark_attention(tty: str) -> bool:
     rather than re-emitting the escape here, so the palette has one owner.
     `--mark` sets green outright instead of toggling: a toggle's outcome depends
     on the tab's history, and a launcher wants green, not "the other one".
+
+    ``parked`` adds `--parked`: the session on ``tty`` is ending itself, so the
+    mark must outlive its client's SessionEnd hook. Only :func:`signal_parked`
+    passes it; a launched tab is not parked.
     """
     # Not a driver call, so `preflight` never sees it: the test switch is
     # checked here too, or a test reaching this would tint a real tab.
     if os.environ.get(DISABLED_ENV) == "1" or not ATTEND_SCRIPT.exists():
         return False
+    argv = [str(ATTEND_SCRIPT), "--tty", tty, "--mark"]
+    if parked:
+        argv.append("--parked")
     try:
         completed = subprocess.run(
-            [str(ATTEND_SCRIPT), "--tty", tty, "--mark"],
+            argv,
             capture_output=True,
             text=True,
             check=False,
@@ -379,14 +386,18 @@ def signal_parked(tty: str | None = None) -> list[str]:
 
     The park's and the handed-off chore's last visible act: one green tab at
     the left edge per parked session, waiting on exactly one operator action,
-    its close. Best-effort — returns what could not be done, one line each,
-    and ``[]`` on full success; never raises.
+    its close. The mark is a parked one, so it survives the client's exit.
+    ``tty`` must be the caller's OWN tab: the parked sentinel records the
+    caller's iTerm session UUID, and the reorderer deletes a mark whose UUID is
+    not that of the tab on its tty.
+    Best-effort — returns what could not be done, one line each, and ``[]`` on
+    full success; never raises.
     """
     tty = tty or caller_tty()
     if not tty:
         return ["no caller tty: the tab is left as it is"]
     misses = []
-    if not mark_attention(tty):
+    if not mark_attention(tty, parked=True):
         misses.append(f"could not mark {tty}")
     if not move_to_first(tty):
         misses.append(f"could not move {tty} leftmost")

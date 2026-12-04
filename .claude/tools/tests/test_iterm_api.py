@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -1141,17 +1142,65 @@ class FirstOrder(unittest.TestCase):
         self.assertIsNone(iterm_api.first_order([a, b], object()))
 
 
+class MarkAttention(unittest.TestCase):
+    """The argv handed to the attend script, read back from a stand-in script
+    that records it, so the real subprocess path runs."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.argv_file = Path(tmp.name) / "argv"
+        fake = Path(tmp.name) / "iterm-attend.sh"
+        fake.write_text(
+            f'#!/bin/bash\necho "$*" >"{self.argv_file}"\n', encoding="utf-8"
+        )
+        fake.chmod(0o755)
+        self.addCleanup(setattr, iterm_api, "ATTEND_SCRIPT", iterm_api.ATTEND_SCRIPT)
+        iterm_api.ATTEND_SCRIPT = fake
+        saved = os.environ.pop(iterm_api.DISABLED_ENV, None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, iterm_api.DISABLED_ENV, saved)
+
+    def argv(self) -> str:
+        return self.argv_file.read_text(encoding="utf-8").strip()
+
+    def test_a_launched_tab_gets_a_plain_mark(self):
+        self.assertTrue(iterm_api.mark_attention("/dev/ttys009"))
+        self.assertEqual(self.argv(), "--tty /dev/ttys009 --mark")
+
+    def test_a_parked_tab_adds_the_flag(self):
+        self.assertTrue(iterm_api.mark_attention("/dev/ttys009", parked=True))
+        self.assertEqual(self.argv(), "--tty /dev/ttys009 --mark --parked")
+
+    def test_the_disable_switch_marks_nothing(self):
+        os.environ[iterm_api.DISABLED_ENV] = "1"
+        self.addCleanup(os.environ.pop, iterm_api.DISABLED_ENV, None)
+        self.assertFalse(iterm_api.mark_attention("/dev/ttys009", parked=True))
+        self.assertFalse(self.argv_file.exists())
+
+
 class SignalParked(unittest.TestCase):
     def _patch(self, mark, move):
         for name in ("mark_attention", "move_to_first", "caller_tty"):
             self.addCleanup(setattr, iterm_api, name, getattr(iterm_api, name))
-        iterm_api.mark_attention = lambda tty: mark
+        self.marks = []
+
+        def fake_mark(tty, parked=False):
+            self.marks.append((tty, parked))
+            return mark
+
+        iterm_api.mark_attention = fake_mark
         iterm_api.move_to_first = lambda tty: move
         iterm_api.caller_tty = lambda: "/dev/ttys-caller"
 
     def test_full_success_reports_nothing(self):
         self._patch(True, True)
         self.assertEqual(iterm_api.signal_parked(), [])
+
+    def test_the_mark_is_a_parked_one(self):
+        self._patch(True, True)
+        iterm_api.signal_parked()
+        self.assertEqual(self.marks, [("/dev/ttys-caller", True)])
 
     def test_each_miss_is_one_line(self):
         self._patch(False, False)

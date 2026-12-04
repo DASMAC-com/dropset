@@ -41,6 +41,7 @@ STATE_PERMISSION = "3a2c08"
 STATE_NEUTRAL = "16191e"
 STATE_REPLY = "080c2a"
 STATE_WAITING = "141c26"
+STATE_MARK = "082a0c"
 
 OSC9 = "\x1b]9;"
 
@@ -482,6 +483,136 @@ class SessionStartReseeds(Harness):
         self.start("resume")
         self.assertEqual(self.read(self.state), STATE_NEUTRAL)
         self.assertFalse(self.pending.exists())
+
+
+class AParkedMarkOutlivesTheSession(Harness):
+    """A park marks its tab green and then ends its client, whose SessionEnd
+    hook used to clear that mark a second later. The parked sentinel makes
+    the hook re-assert it instead, until the operator clears or reuses the tab.
+
+    The attend script only acts on a character device, so these drive the
+    per-tty files under `/dev/null`'s base name rather than the plain-file tty
+    the other cases use; the escapes land in `/dev/null`.
+    """
+
+    UUID = "5A1B2C3D-0000-4000-8000-00000000AAAA"
+
+    def setUp(self):
+        super().setUp()
+        self.env["ITERM_TTY_PATH"] = "/dev/null"
+        self.state = Path(f"{self.prefix}null")
+        self.parked = Path(f"{self.prefix}null.parked")
+
+    def _run(self, script: str, *args: str, payload: str = "", **extra):
+        result = subprocess.run(
+            ["bash", str(SCRIPTS / script), *args],
+            input=payload,
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**self.env, **extra},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def attend(self, *flags: str, **extra):
+        self._run("iterm-attend.sh", "--tty", "/dev/null", *flags, **extra)
+
+    def stop(self):
+        self._run("iterm-stop.sh")
+
+    def start(self, source: str):
+        # A live pid (this test's own) in the pid file, so `ensure_monitor`
+        # leaves it alone rather than spawning a real monitor on /dev/null.
+        Path(f"{self.pid_prefix}null.pid").write_text(
+            f"{os.getpid()}\n", encoding="utf-8"
+        )
+        self._run("iterm-start.sh", payload=json.dumps({"source": source}))
+
+    def test_the_stop_hook_keeps_a_parked_mark(self):
+        self.attend("--mark", "--parked", ITERM_SESSION_ID=f"w0t1p0:{self.UUID}")
+        self.stop()
+        self.assertEqual(self.read(self.state), STATE_MARK)
+        self.assertEqual(self.read(self.parked), self.UUID)
+
+    def test_the_stop_hook_re_asserts_over_a_later_paint(self):
+        self.attend("--mark", "--parked")
+        self.state.write_text(STATE_NEUTRAL, encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.read(self.state), STATE_MARK)
+
+    def test_a_killed_stop_hook_still_leaves_the_mark(self):
+        """The park's attend call writes the state before the client ends, so
+        a stop hook killed before it acts leaves the mark standing."""
+        self.attend("--mark", "--parked")
+        self.assertEqual(self.read(self.state), STATE_MARK)
+
+    def test_an_unset_session_id_writes_an_empty_sentinel(self):
+        self.attend("--mark", "--parked")
+        self.assertTrue(self.parked.exists())
+        self.assertEqual(self.read(self.parked), "")
+
+    def test_a_plain_mark_is_cleared_at_stop(self):
+        self.attend("--mark")
+        self.stop()
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.parked.exists())
+
+    def test_the_stop_hook_still_drops_the_other_sentinels(self):
+        self.attend("--mark", "--parked")
+        askq = Path(f"{self.prefix}null.askq")
+        permwait = Path(f"{self.prefix}null.permwait")
+        for path in (askq, permwait):
+            path.write_text("", encoding="utf-8")
+        self.stop()
+        self.assertFalse(askq.exists())
+        self.assertFalse(permwait.exists())
+
+    def test_parked_needs_mark(self):
+        result = subprocess.run(
+            [
+                "bash",
+                str(SCRIPTS / "iterm-attend.sh"),
+                "--tty",
+                "/dev/null",
+                "--parked",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self.env,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.parked.exists())
+
+    def test_the_attend_shortcut_clears_a_parked_tab(self):
+        self.attend("--mark", "--parked")
+        self.attend()  # the toggle: green -> neutral
+        self.assertEqual(self.read(self.state), STATE_NEUTRAL)
+        self.assertFalse(self.parked.exists())
+        self.stop()
+        self.assertFalse(self.state.exists())
+
+    def test_a_plain_mark_clears_the_sentinel(self):
+        self.attend("--mark", "--parked")
+        self.attend("--mark")
+        self.assertFalse(self.parked.exists())
+
+    def test_a_new_session_clears_the_sentinel(self):
+        self.attend("--mark", "--parked")
+        self.start("startup")
+        self.assertFalse(self.parked.exists())
+        self.assertEqual(self.read(self.state), STATE_NEUTRAL)
+
+    def test_a_compact_keeps_the_sentinel(self):
+        self.attend("--mark", "--parked")
+        self.start("compact")
+        self.assertTrue(self.parked.exists())
+
+    def test_the_window_reset_clears_the_sentinel(self):
+        self.attend("--mark", "--parked")
+        self._run("iterm-reset-windows.sh")
+        self.assertFalse(self.parked.exists())
+        self.assertFalse(self.state.exists())
 
 
 class AnOrphanedMonitorExits(Harness):
