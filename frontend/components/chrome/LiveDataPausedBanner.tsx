@@ -35,7 +35,7 @@ export function LiveDataPausedBanner() {
     >
       <span className="font-medium">Live data paused.</span>{" "}
       <span className="text-foreground/80">
-        The network is limiting requests. Retrying in{" "}
+        Retrying in{" "}
         <span className="font-mono tabular-nums">{secondsLeft}s</span>.
       </span>
     </div>
