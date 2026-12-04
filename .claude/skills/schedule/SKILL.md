@@ -51,7 +51,7 @@ exactly these headings, in this order, and nothing else:
 1. **Session-metrics state** (step 7).
 1. **In-session notes** — this session's checkpoint notes, its
    one document write (step 6); after a close-out, only the
-   rulings not yet landed in `rulings.md`.
+   curator's dated notes awaiting their task.
 1. **Notes for the next planning session** — the only heading
    other sessions write under. The upkeep tool's machine-written
    report is its level-2 subsection, carried verbatim.
@@ -61,10 +61,8 @@ ownership: the curator's bootstrap and close-out rewrites, and
 the scheduler's checkpoint notes under `In-session notes` — plus
 the `Bootstrap stamp`.
 
-**A new ruling is a reviewed change**, never a document edit:
-file a `Claude:` issue carrying its text, which a worker lands as
-a PR to `rulings.md`, and carry it under `In-session notes` until
-it lands.
+**A new ruling or finding is messaged to the curator that day**
+(`linear-automation.md` → "Where a ruling or finding goes").
 
 ## Where it runs
 

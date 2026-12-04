@@ -48,8 +48,8 @@ rewrite consolidates them.
 the ephemeral shape `schedule` → "The Planning document is the living
 state" names and nothing else: superseded phases, dated addenda and
 the scheduler's notes disappear into their sections (it is still no
-append log: `In-session notes` is swept, keeping only the rulings
-not yet landed in `rulings.md`), and no ruling, doctrine or method
+append log: `In-session notes` is swept, keeping only the dated
+notes awaiting their task), and no ruling, doctrine or method
 text survives outside `In-session notes`. A decision the scheduler
 did not checkpoint is not in the notes and is lost; write only what
 the notes and the board show. Carry no operator-actions list: an

@@ -908,6 +908,35 @@ order before 2026-12-02 ran the other way: the scheduler sent "closing
 for the day", the curator stopped, and the scheduler wrote the close-out
 rewrite and the day report.)
 
+#### Where a ruling or finding goes
+
+The Planning document is temporary memory, and the curator's: anything lasting
+is written into the skill or convention doc it governs, by an ordinary task, and
+the document never accumulates (operator, 2026-12-02). A central rulings file
+failed this way: its rulings task, owed from 2026-11-21, was never filed, and
+eleven days of rulings sat in the document. So a ruling or finding takes one
+path:
+
+1. A session that hears a ruling from the operator, or meets a finding worth
+   keeping, **messages the curator that day**.
+1. The curator **notes it in the Planning document, dated**, under
+   `In-session notes`.
+1. The curator works out with the operator **where it belongs in the repo** —
+   the skill or convention doc it governs, never a central rulings file — and
+   files a task that writes it there. The note carries that task's number.
+1. The note is **removed when the task merges**. A note that needs no home in
+   the repo is dropped, not kept.
+1. A **practice note** — a session's reading of the operator's words, not yet
+   confirmed — takes the same path, and is raised with the operator in the
+   curator's next batch.
+1. At each bootstrap the curator lists **every note older than 14 days** in its
+   first batch; on the operator's tick each is given a task, re-dated or
+   dropped. No note ages past 14 days unseen.
+
+A dated direction for the day or week (which work goes first, a fleet size) is
+state, not a ruling: it stays in the document's direction section under that
+section's rules.
+
 #### The scheduler's proposals
 
 The scheduler writes no edge, priority or body (ruling 2). What it needs
