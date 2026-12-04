@@ -853,8 +853,9 @@ A live session with the context to write a full body may still file its own, and
 the curator does not send a hand-over back. A hand-over with no acknowledgement
 is **not handed**: the sender files it itself before its close. The scheduler
 keeps exactly two filings, created in Backlog with no edge — the rulings task,
-and a chore or defect it meets while running the day; a mid-flight scope change
-and a mid-flight split go to the curator. The filing steps are under "The
+and a chore, defect or `[Operator]` item it meets while running the day, whose
+number it messages the curator for review with the operator; a mid-flight scope
+change and a mid-flight split go to the curator. The filing steps are under "The
 curator's branch procedures".
 
 **No edit outside a ratified body; a merged PR closes its worktree.**

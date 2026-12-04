@@ -204,10 +204,10 @@ holds pending the operator's tick in the curator's tab. Then:
   edge or a login the gate needs (during a bootstrap, joining
   step 8's ask), a worker for a ratification, the curator for a
   kill. One that cannot be done in the moment is filed at Urgent
-  in Backlog with no milestone, and the curator surfaces it
-  once: `[Operator]`, which Todo holds until the operator's Done,
-  or a chore when a session can do the surrounding work, which
-  runs to In Review like any chore. There is no third path.
+  (step 4) and the curator surfaces it once: `[Operator]`, held
+  in Todo until the operator's Done, or a chore when a session can
+  do the surrounding work, run to In Review like any chore. There
+  is no third path.
 - **Release chains** the state of play names as landed; confirm
   a link's state with `linear_issue.py state ENG-<a> …`, one line
   each, never its body.
@@ -338,10 +338,11 @@ suspicion** (an unsure edge costs more than a missing one).
 
 **4. File the two filings to house convention.** This session
 files exactly two kinds of issue, created in Backlog with no edge
-(ruling 2): the rulings task, and a chore or defect it meets in
-the live day. Any write to an issue already on the board — a
-fold, a re-scope, a retired framing swept, a split — is handed to
-the curator. Every rule binding a filing skill binds the two:
+(ruling 2): the rulings task, and a chore, defect or `[Operator]`
+item met in the live day, its number messaged to the curator. A
+write to an issue on the board — a fold, a re-scope, a retired
+framing swept, a split — is the curator's. Every rule binding a
+filing skill binds the two:
 
 - **Dedup first** — search the open Backlog by title with
   `linear_issue.py find <words>` (zero echo). The parked listing
