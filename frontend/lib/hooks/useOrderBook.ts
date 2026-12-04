@@ -141,11 +141,13 @@ export function useOrderBook(
         });
         if (!isLive()) return "stop";
         setState({ status: "ready", view, market, base, quote });
+        return "again";
       } catch {
-        // A transient RPC hiccup shouldn't freeze the book — keep polling so
-        // it self-heals on the next tick. The last good view stays on screen.
+        // A failed read shouldn't freeze the book: keep polling, backing off
+        // on the curve, so it self-heals once the endpoint answers. The last
+        // good view stays on screen.
+        return "failed";
       }
-      return "again";
     };
 
     const chain = startPollChain({

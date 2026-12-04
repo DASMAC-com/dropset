@@ -1,4 +1,8 @@
-import type { RpcTransport } from "@solana/kit";
+import {
+  type RpcTransport,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
+  SolanaError,
+} from "@solana/kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +14,18 @@ import {
   genesisMatchesCluster,
   MAINNET_GENESIS_HASH,
 } from "./rpc";
+import {
+  createBreaker,
+  createBreakerTransport,
+  RpcPausedError,
+} from "./rpcBreaker";
+
+const httpError = (statusCode: number) =>
+  new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
+    headers: new Headers(),
+    message: "",
+    statusCode,
+  });
 
 const ok = (label: string) =>
   vi.fn(async () => ({ result: label })) as unknown as RpcTransport &
@@ -30,27 +46,56 @@ describe("failover transport", () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
-  it("retries a failed call on the fallback, then skips the primary for the cooldown", async () => {
-    let clock = 0;
+  it("retries a failed call on the fallback", async () => {
     const primary = failing();
     const fallback = ok("fallback");
     const onFailover = vi.fn();
-    const t = createFailoverTransport(primary, fallback, {
-      cooldownMs: 1000,
-      now: () => clock,
-      onFailover,
-    });
-
+    const t = createFailoverTransport(primary, fallback, { onFailover });
     await expect(call(t)).resolves.toEqual({ result: "fallback" });
     expect(onFailover).toHaveBeenCalledOnce();
+  });
 
-    clock = 999;
-    await call(t);
-    expect(primary).toHaveBeenCalledOnce();
+  it("skips the primary while its breaker is open, and returns once it closes", async () => {
+    let clock = 0;
+    let primaryUp = false;
+    const rawPrimary = vi.fn(async () => {
+      if (!primaryUp) throw httpError(429);
+      return { result: "primary" };
+    }) as unknown as RpcTransport & ReturnType<typeof vi.fn>;
+    const breaker = createBreaker("https://primary.test", {
+      curve: { baseMs: 2_000, capMs: 60_000 },
+      now: () => clock,
+      random: () => 1,
+    });
+    const fallback = ok("fallback");
+    const onFailover = vi.fn();
+    const t = createFailoverTransport(
+      createBreakerTransport(breaker, rawPrimary),
+      fallback,
+      { onFailover },
+    );
 
-    clock = 1000;
-    await call(t);
-    expect(primary).toHaveBeenCalledTimes(2);
+    await expect(call(t)).resolves.toEqual({ result: "fallback" });
+    await expect(call(t)).resolves.toEqual({ result: "fallback" });
+    // The open breaker refused the second call locally: nothing sent, and
+    // nothing to report.
+    expect(rawPrimary).toHaveBeenCalledOnce();
+    expect(onFailover).toHaveBeenCalledOnce();
+
+    clock = 2_000;
+    primaryUp = true;
+    await expect(call(t)).resolves.toEqual({ result: "primary" });
+    expect(breaker.state()).toBe("closed");
+  });
+
+  it("pauses the app once both breakers are open", async () => {
+    const pausedSide = () => {
+      const breaker = createBreaker("https://side.test", { random: () => 1 });
+      breaker.record("blocked");
+      return createBreakerTransport(breaker, ok("never"));
+    };
+    const t = createFailoverTransport(pausedSide(), pausedSide());
+    await expect(call(t)).rejects.toBeInstanceOf(RpcPausedError);
   });
 
   it("does not retry a call the caller aborted", async () => {
@@ -262,6 +307,62 @@ describe("cluster gate", () => {
       unsubscribe();
       vi.useRealTimers();
     }
+  });
+
+  it("probes on the backoff curve, and at once when a breaker closes", async () => {
+    vi.useFakeTimers();
+    const recovered = new Set<() => void>();
+    const gate = createClusterGate("mainnet", {
+      retryMs: 1000,
+      capMs: () => 4000,
+      random: () => 1,
+      onRecovered: (fn) => {
+        recovered.add(fn);
+        return () => recovered.delete(fn);
+      },
+    });
+    let up = false;
+    const raw = vi.fn(async (config: Parameters<RpcTransport>[0]) => {
+      if (!up) throw new Error("HTTP 503");
+      return chain(MAINNET_GENESIS_HASH, "ok")(config);
+    }) as unknown as RpcTransport & ReturnType<typeof vi.fn>;
+    gate.guard(PRIMARY, raw);
+    const unsubscribe = gate.subscribe(() => {});
+    try {
+      // Probes at 0, then after waits of 1, 2, 4 and 4 (the cap) seconds.
+      const seen: number[] = [];
+      const start = Date.now();
+      for (const at of [0, 1000, 3000, 7000, 11000]) {
+        await vi.advanceTimersByTimeAsync(at - Date.now() + start);
+        seen.push(raw.mock.calls.length);
+      }
+      expect(seen).toEqual([1, 2, 3, 4, 5]);
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(raw).toHaveBeenCalledTimes(5);
+      // A breaker closing is the endpoint answering again: probe now.
+      up = true;
+      for (const fn of recovered) fn();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(raw).toHaveBeenCalledTimes(6);
+      expect(gate.status()).toBe("verified");
+      expect(recovered.size).toBe(0);
+    } finally {
+      unsubscribe();
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends no genesis read while the endpoint's breaker is open", async () => {
+    const gate = createClusterGate("mainnet");
+    const raw = chain(MAINNET_GENESIS_HASH, "ok");
+    const breaker = createBreaker(PRIMARY, { random: () => 1 });
+    breaker.record("blocked");
+    const t = gate.guard(PRIMARY, createBreakerTransport(breaker, raw));
+    await expect(call(t)).rejects.toBeInstanceOf(RpcPausedError);
+    await expect(call(t)).rejects.toBeInstanceOf(RpcPausedError);
+    expect(raw).not.toHaveBeenCalled();
+    // The failed check was forgotten, not pinned: still pending.
+    expect(gate.status()).toBe("pending");
   });
 });
 

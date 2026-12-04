@@ -5,10 +5,8 @@ import {
   createSolanaRpcSubscriptions,
   type RpcTransport,
 } from "@solana/kit";
-import {
-  CLUSTER_CHECK_TIMEOUT_MS,
-  CLUSTER_PROBE_RETRY_MS,
-} from "./data/timings";
+import { createBackoff, isLoopbackUrl } from "./backoff";
+import { BACKOFF_BASE_MS, CLUSTER_CHECK_TIMEOUT_MS } from "./data/timings";
 import {
   CLUSTER,
   type Cluster,
@@ -17,18 +15,19 @@ import {
   PRIMARY_RPC_URL,
   PRIMARY_WS_URL,
 } from "./env";
-
-// How long every call skips the primary after it fails. A primary that is
-// down (or rate-limiting) would otherwise cost each call a failed round-trip
-// before its fallback; a primary that recovered is back within one window.
-export const PRIMARY_COOLDOWN_MS = 30_000;
+import {
+  appBackoffCapMs,
+  breakerTransport,
+  markInFlight,
+  onBreakerClosed,
+  RpcPausedError,
+  setAppEndpoints,
+} from "./rpcBreaker";
 
 // Solana mainnet-beta's genesis hash, the chain's permanent identity. Mirrors
 // the TUI's `MAINNET_GENESIS_HASH` (tui/src/cluster.rs).
 export const MAINNET_GENESIS_HASH =
   "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]"]);
 
 // Hostname of an endpoint, for the provider note: never the full URL, which
 // carries the API key in its path or query.
@@ -43,7 +42,7 @@ export function assertEndpointMatchesCluster(
   url: string,
   cluster: Cluster,
 ): void {
-  if (cluster === "mainnet" && LOOPBACK_HOSTS.has(new URL(url).hostname)) {
+  if (cluster === "mainnet" && isLoopbackUrl(url)) {
     throw new Error(
       `${name} points at a local validator (${endpointHost(url)}) but NEXT_PUBLIC_CLUSTER is mainnet. Set NEXT_PUBLIC_CLUSTER=localnet, or point it at a mainnet provider.`,
     );
@@ -55,71 +54,93 @@ export function assertEndpointMatchesCluster(
 // any non-2xx: a 429, or a 403 from the key's origin restriction); a JSON-RPC
 // error comes back as a normal response, so a rejected transaction is never
 // replayed on the second provider. A caller's abort is respected, never
-// retried.
+// retried. There is no cooldown of its own: the primary's breaker
+// (rpcBreaker.ts) refuses locally while it is open, so the primary is skipped
+// while its breaker is open, and with both breakers open the call fails with
+// `RpcPausedError`.
 export function createFailoverTransport(
   primary: RpcTransport,
   fallback: RpcTransport,
-  {
-    cooldownMs = PRIMARY_COOLDOWN_MS,
-    now = Date.now,
-    onFailover,
-  }: {
-    cooldownMs?: number;
-    now?: () => number;
-    onFailover?: (error: unknown) => void;
-  } = {},
+  { onFailover }: { onFailover?: (error: unknown) => void } = {},
 ): RpcTransport {
-  let skipPrimaryUntil = 0;
   return (async (config: Parameters<RpcTransport>[0]) => {
-    if (now() >= skipPrimaryUntil) {
-      try {
-        return await primary(config);
-      } catch (error) {
-        if (config.signal?.aborted) throw error;
-        skipPrimaryUntil = now() + cooldownMs;
-        onFailover?.(error);
-      }
+    try {
+      return await primary(config);
+    } catch (error) {
+      if (config.signal?.aborted) throw error;
+      // A paused primary sent nothing, so there is no failure to report.
+      if (!(error instanceof RpcPausedError)) onFailover?.(error);
     }
     return fallback(config);
   }) as RpcTransport;
 }
 
-// The app's RPC runtime: the keyed primary when one is configured, with the
-// standing endpoint behind it, else the standing endpoint alone. Each side is
-// behind the cluster gate: a primary serving another chain is refused and the
-// call fails over to the fallback; a fallback serving another chain is
-// refused outright.
+// One endpoint's transport behind its breaker: what the cluster gate guards.
+export const endpointTransport = (url: string): RpcTransport =>
+  breakerTransport(url, createDefaultRpcTransport({ url }));
+
+// The app's RPC transport, built once per page: the keyed primary when one is
+// configured, with the standing endpoint behind it, else the standing
+// endpoint alone, each as failover(gate(breaker(transport))). A primary
+// serving another chain is refused and the call fails over to the fallback;
+// a fallback serving another chain is refused outright. The breakers and the
+// gate are module scope already, so one stack serves every client the page
+// builds and the in-flight handle below.
+let appTransport: RpcTransport | undefined;
+const getAppTransport = (): RpcTransport => {
+  if (appTransport) return appTransport;
+  const primary = PRIMARY_RPC_URL;
+  setAppEndpoints(primary ? [primary, FALLBACK_RPC_URL] : [FALLBACK_RPC_URL]);
+  const fallback = clusterGate.guard(
+    FALLBACK_RPC_URL,
+    endpointTransport(FALLBACK_RPC_URL),
+  );
+  appTransport = primary
+    ? createFailoverTransport(
+        clusterGate.guard(primary, endpointTransport(primary)),
+        fallback,
+        {
+          onFailover: (error) =>
+            console.warn(
+              `[rpc] ${endpointHost(primary)} failed; using ${endpointHost(FALLBACK_RPC_URL)}`,
+              error,
+            ),
+        },
+      )
+    : fallback;
+  return appTransport;
+};
+
+// The app's RPC runtime over that transport.
 // Subscriptions take the primary's websocket when there is one; they do not
 // fail over, but the one consumer (the trades tape) already re-subscribes
 // after a drop. The websocket cannot be asked its genesis, so the tape waits
 // on the verdict of the RPC endpoint from the same provider
 // (`SUBSCRIPTIONS_RPC_URL`).
 export function createAppRuntime(): SolanaClientRuntime {
-  const primary = PRIMARY_RPC_URL;
-  const fallback = clusterGate.guard(
-    FALLBACK_RPC_URL,
-    createDefaultRpcTransport({ url: FALLBACK_RPC_URL }),
-  );
-  const transport = primary
-    ? createFailoverTransport(
-        clusterGate.guard(primary, createDefaultRpcTransport({ url: primary })),
-        fallback,
-        {
-          onFailover: (error) =>
-            console.warn(
-              `[rpc] ${endpointHost(primary)} failed; using ${endpointHost(FALLBACK_RPC_URL)} for ${PRIMARY_COOLDOWN_MS / 1000}s`,
-              error,
-            ),
-        },
-      )
-    : fallback;
   return {
-    rpc: createSolanaRpcFromTransport(transport) as SolanaClientRuntime["rpc"],
+    rpc: createSolanaRpcFromTransport(
+      getAppTransport(),
+    ) as SolanaClientRuntime["rpc"],
     rpcSubscriptions: createSolanaRpcSubscriptions(
       PRIMARY_WS_URL ?? FALLBACK_WS_URL,
     ),
   };
 }
+
+// The same transport, for the reads of a swap already in flight that no
+// method name identifies (the realized-fill
+// `getTransaction`): every call is sent even while a breaker is open, since a
+// person asked for it and funds may be moving. Use it for nothing else; the
+// trades tape's `getTransaction` goes through `createAppRuntime`'s handle and
+// stays paused.
+let inFlightRpc: SolanaClientRuntime["rpc"] | undefined;
+export const getInFlightRpc = (): SolanaClientRuntime["rpc"] => {
+  inFlightRpc ??= createSolanaRpcFromTransport(
+    markInFlight(getAppTransport()),
+  ) as SolanaClientRuntime["rpc"];
+  return inFlightRpc;
+};
 
 // The RPC endpoint whose provider serves the subscriptions' websocket (env.ts
 // requires the primary's RPC and WS URLs together).
@@ -174,8 +195,9 @@ export type ClusterGate = {
   // Whether this one endpoint has answered with the build's cluster.
   verified: (url: string) => boolean;
   // While anyone is subscribed and the status is pending, the gate probes on
-  // its own every `retryMs`: a panel gated on the status sends no traffic
-  // that would ask again.
+  // its own, on the backoff curve from `retryMs` and again whenever a breaker
+  // closes: a panel gated on the status sends no traffic that would ask
+  // again.
   subscribe: (listener: () => void) => () => void;
 };
 
@@ -202,19 +224,34 @@ const untilAborted = <T>(promise: Promise<T>, signal?: AbortSignal) =>
 // Verdicts are keyed by URL, so the clients a page rebuilds share them. An
 // unreadable genesis (an error, or no answer within `timeoutMs`) is a
 // transport problem, not a wrong chain: the next call asks again rather than
-// pinning the endpoint refused.
+// pinning the endpoint refused. With the endpoint's breaker open, that re-ask
+// is refused locally and sends nothing. A wrong-chain verdict is permanent.
 export function createClusterGate(
   cluster: Cluster,
   {
     timeoutMs = CLUSTER_CHECK_TIMEOUT_MS,
-    retryMs = CLUSTER_PROBE_RETRY_MS,
-  }: { timeoutMs?: number; retryMs?: number } = {},
+    retryMs = BACKOFF_BASE_MS,
+    capMs = appBackoffCapMs,
+    onRecovered = onBreakerClosed,
+    random = Math.random,
+  }: {
+    timeoutMs?: number;
+    retryMs?: number;
+    capMs?: () => number;
+    onRecovered?: (listener: () => void) => () => void;
+    random?: () => number;
+  } = {},
 ): ClusterGate {
   const transports = new Map<string, RpcTransport>();
   const checks = new Map<string, Promise<boolean>>();
   const verdicts = new Map<string, boolean>();
   const listeners = new Set<() => void>();
-  let retry: ReturnType<typeof setInterval> | undefined;
+  const backoff = createBackoff(
+    () => ({ baseMs: retryMs, capMs: capMs() }),
+    random,
+  );
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let stopRecovery: (() => void) | undefined;
 
   const check = (url: string, transport: RpcTransport): Promise<boolean> => {
     let pending = checks.get(url);
@@ -255,13 +292,39 @@ export function createClusterGate(
       : "pending";
   };
 
+  const probeAll = () =>
+    Promise.allSettled(
+      [...transports].map(([url, transport]) => check(url, transport)),
+    );
   const probe = () => {
-    for (const [url, transport] of transports)
-      check(url, transport).catch(() => {});
+    void probeAll();
   };
   const stopRetry = () => {
-    clearInterval(retry);
+    clearTimeout(retry);
     retry = undefined;
+    stopRecovery?.();
+    stopRecovery = undefined;
+  };
+  const active = () => listeners.size > 0 && status() === "pending";
+  // One probe, then the next on the curve while still pending. Superseded by
+  // a recovery, which clears the timer and probes at once.
+  const probeLoop = () => {
+    clearTimeout(retry);
+    retry = undefined;
+    void probeAll().then(() => {
+      if (active() && retry === undefined)
+        retry = setTimeout(probeLoop, backoff.fail());
+    });
+  };
+  const startRetry = () => {
+    if (stopRecovery) return;
+    backoff.reset();
+    stopRecovery = onRecovered(() => {
+      if (!active()) return;
+      backoff.reset();
+      probeLoop();
+    });
+    probeLoop();
   };
 
   return {
@@ -282,10 +345,7 @@ export function createClusterGate(
     verified: (url) => verdicts.get(url) === true,
     subscribe: (listener) => {
       listeners.add(listener);
-      if (status() === "pending" && retry === undefined) {
-        probe();
-        retry = setInterval(probe, retryMs);
-      }
+      if (status() === "pending") startRetry();
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) stopRetry();

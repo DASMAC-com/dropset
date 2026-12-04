@@ -2,9 +2,10 @@
 
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
-import { ECLOB_AVAILABILITY_RETRY_MS } from "../data/timings";
+import { BACKOFF_BASE_MS } from "../data/timings";
 import { resolveEclobRoute } from "../eclob/route";
 import { IS_LOCALNET } from "../env";
+import { createAppBackoff } from "../rpcBreaker";
 
 export type EclobAvailability = "unknown" | "available" | "unavailable";
 
@@ -60,6 +61,8 @@ export function useEclobAvailable(
     // validator accepts connections. Consumers hide the route switch while this
     // is unresolved, so latching silently drops the switch (and the details
     // chevron that carries it) on a cluster that does have the pair.
+    // Retries wait on the backoff curve, reset by any answer.
+    const backoff = createAppBackoff();
     const probe = () => {
       let pending = inFlight.get(key);
       if (!pending) {
@@ -90,8 +93,13 @@ export function useEclobAvailable(
         // miss on localnet (where the market may still be about to appear).
         // A cached answer ends the chain, so this can't spin on a real miss
         // against a deployed cluster.
-        if (result === "unknown" || (result === "unavailable" && IS_LOCALNET)) {
-          retry = window.setTimeout(probe, ECLOB_AVAILABILITY_RETRY_MS);
+        // A localnet miss is an answer, not a failure: it resets the curve
+        // and looks again at its base.
+        if (result === "unknown") {
+          retry = window.setTimeout(probe, backoff.fail());
+        } else if (result === "unavailable" && IS_LOCALNET) {
+          backoff.reset();
+          retry = window.setTimeout(probe, BACKOFF_BASE_MS);
         }
       });
     };

@@ -161,4 +161,115 @@ describe("poll chain", () => {
     expect(fire).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  describe("on failure", () => {
+    // A chain whose waits are the curve's whole delay (`random` → 1), capped
+    // at 4 intervals, with the recovery signal in the test's hand.
+    const startFailing = (fire: () => Promise<PollNext>) => {
+      const recovered = new Set<() => void>();
+      const chain = startPollChain({
+        intervalMs: INTERVAL,
+        initialDelayMs: 0,
+        fire,
+        capMs: () => 4 * INTERVAL,
+        random: () => 1,
+        onRecovered: (fn) => {
+          recovered.add(fn);
+          return () => recovered.delete(fn);
+        },
+      });
+      const recover = () => {
+        for (const fn of recovered) fn();
+      };
+      return { chain, recover, listeners: () => recovered.size };
+    };
+    // When each call to the `timed` fire landed, relative to the start.
+    let times: number[] = [];
+    const callTimes = (t0: number) => times.map((t) => t - t0);
+    const timed = (answer: () => PollNext) => {
+      times = [];
+      return vi.fn(async (): Promise<PollNext> => {
+        times.push(Date.now());
+        return answer();
+      });
+    };
+
+    it("backs off on the curve to its cap, and again resets it", async () => {
+      const answers: PollNext[] = [
+        "failed",
+        "failed",
+        "failed",
+        "failed",
+        "again",
+        "failed",
+      ];
+      const fire = timed(() => answers.shift() ?? "again");
+      const t0 = Date.now();
+      startFailing(fire);
+      await vi.advanceTimersByTimeAsync(20 * INTERVAL);
+      // Waits of 1, 2, 4 and 4 (the cap) intervals, then the interval after
+      // a success, then the curve starts over at 1.
+      expect(callTimes(t0).slice(0, 7)).toEqual([
+        0, 1_000, 3_000, 7_000, 11_000, 12_000, 13_000,
+      ]);
+    });
+
+    it("draws each wait between half the delay and the whole delay", async () => {
+      const fire = timed(() => "failed");
+      const t0 = Date.now();
+      startPollChain({
+        intervalMs: INTERVAL,
+        initialDelayMs: 0,
+        fire,
+        capMs: () => 60 * INTERVAL,
+        random: () => 0,
+        onRecovered: () => () => {},
+      });
+      await vi.advanceTimersByTimeAsync(4 * INTERVAL);
+      expect(callTimes(t0).slice(0, 3)).toEqual([0, 500, 1_500]);
+    });
+
+    it("restarts a failed chain within the jitter once an endpoint recovers", async () => {
+      const answers: PollNext[] = ["failed", "failed", "failed"];
+      const fire = timed(() => answers.shift() ?? "again");
+      const { recover } = startFailing(fire);
+      // Three failures in, the next wait is the 4-interval cap.
+      await vi.advanceTimersByTimeAsync(3 * INTERVAL);
+      expect(fire).toHaveBeenCalledTimes(3);
+      recover();
+      // `random` → 1 puts the restart at the jitter's far end, 2 s, well
+      // before the 4 s backoff wait would have ended.
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(fire).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(fire).toHaveBeenCalledTimes(4);
+    });
+
+    it("leaves a healthy chain on its interval when an endpoint recovers", async () => {
+      const fire = timed(() => "again");
+      const { recover } = startFailing(fire);
+      await vi.advanceTimersByTimeAsync(0);
+      recover();
+      await vi.advanceTimersByTimeAsync(INTERVAL - 1);
+      expect(fire).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not restart a chain that asked to stop after a failure", async () => {
+      const answers: PollNext[] = ["failed", "stop"];
+      const fire = timed(() => answers.shift() ?? "again");
+      const { recover } = startFailing(fire);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(fire).toHaveBeenCalledTimes(2);
+      recover();
+      await vi.advanceTimersByTimeAsync(10 * INTERVAL);
+      expect(fire).toHaveBeenCalledTimes(2);
+    });
+
+    it("drops its recovery listener on stop", () => {
+      const { chain, listeners } = startFailing(async () => "failed");
+      expect(listeners()).toBe(1);
+      chain.stop();
+      expect(listeners()).toBe(0);
+    });
+  });
 });

@@ -181,28 +181,43 @@ export const CLOCK_PLAUSIBLE_MAX_UNIX = 4_102_444_800;
 // never govern a healthy book" by a test in the same file.
 export const SLOT_SAFETY_MARGIN_SLOTS = 4;
 
-// ───────────── Recent fills ─────────────
+// ───────────── RPC backoff and breaker ─────────────
 
-// Backoff before re-subscribing after the fills websocket drops or errors.
-// Long enough not to hot-loop against a validator that's still starting (the
-// localnet case), short enough that the tape resumes within a beat of the node
-// coming back.
-export const RECENT_FILLS_RESUBSCRIBE_MS = 2_000;
+// The one backoff curve (lib/backoff.ts): after the nth consecutive failure
+// the delay is min(cap, base · 2^(n-1)), never below the base, and the wait a
+// uniform draw between half the delay and the whole of it, so tabs that
+// failed together do not retry together. A poll chain's base is its own
+// interval; everything else starts here. Every retry timer that waits on the
+// RPC endpoint uses it: a breaker's open window, the trades tape's
+// re-subscribe, the eCLOB availability probe, the cluster gate's genesis
+// probe and MetaMask's endpoint check.
+export const BACKOFF_BASE_MS = 2_000;
+// Where the curve stops growing against a remote endpoint: at most one trial
+// call every 30 to 60 s is what a blocked provider sees from a tab (calls for
+// a transaction in flight aside).
+export const BACKOFF_REMOTE_CAP_MS = 60_000;
+// The cap against a loopback validator. `make demo` brings the frontend up
+// before the validator listens, so the first reads fail purely because
+// nothing is there yet; a 4 s ceiling has the page up within a beat of it.
+export const BACKOFF_LOOPBACK_CAP_MS = 4_000;
 
-// ───────────── eCLOB availability ─────────────
-
-// Backoff before re-probing whether a market exists for a pair, after a probe
-// failed outright (as opposed to answering "no market"). Same localnet reason
-// as the fills backoff above: `make demo` brings the frontend up before the
-// validator, so the first probe can fail purely because nothing is listening
-// yet — and a definitive answer is cached, so only the failures retry.
-export const ECLOB_AVAILABILITY_RETRY_MS = 2_000;
-
-// Backoff before re-asking the RPC endpoints' genesis hash while none has
-// proved to serve the build's cluster and some have yet to answer. Same
-// localnet reason: the validator may not be listening on the first read, and
-// only a definitive answer is cached.
-export const CLUSTER_PROBE_RETRY_MS = 2_000;
+// Consecutive network failures, timeouts or 5xx answers that open an
+// endpoint's breaker. A 403 or 429 opens it at once: the provider has said
+// no. Three rides out a single dropped request, or a laptop waking.
+export const BREAKER_NETWORK_FAILURE_THRESHOLD = 3;
+// When a breaker closes, every poll chain whose last tick failed restarts
+// after a uniform draw up to this, so recovery is prompt rather than one
+// synchronized burst at the endpoint that just recovered.
+export const BREAKER_RECOVERY_JITTER_MS = 2_000;
+// How long a breaker's trial call may stay unanswered before it counts as a
+// failed trial and the breaker reopens on its next window. Matches the
+// genesis read's own timeout below: a trial that hangs must not hold every
+// other call behind it.
+export const BREAKER_TRIAL_TIMEOUT_MS = 10_000;
+// The most a provider's `Retry-After` may stretch an open window. It is a
+// floor on the curve, not a ceiling, so a garbled or hostile value would
+// otherwise pause the tab for good.
+export const BREAKER_RETRY_AFTER_MAX_MS = 300_000;
 
 // How long a genesis read may hang before it counts as unreadable and is
 // asked again. Every call through an endpoint waits on its check, so one

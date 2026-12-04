@@ -9,8 +9,8 @@ import {
 import type { Address, Signature } from "@solana/kit";
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useSyncExternalStore } from "react";
-import { RECENT_FILLS_RESUBSCRIBE_MS } from "../data/timings";
 import { CLUSTER } from "../env";
+import { createAppBackoff } from "../rpcBreaker";
 
 // Rows held in the tape. A window, not a pad: the newest fill goes on top and
 // the oldest falls off. Lives here rather than in `data/timings` — that module
@@ -280,6 +280,10 @@ export function useRecentFills(
       notifyTapes();
     };
 
+    // Re-subscribes wait on the backoff curve; the first notification of a
+    // subscription resets it, so a socket that keeps dropping right after
+    // connecting climbs the curve and one that ran for a while does not.
+    const backoff = createAppBackoff();
     const run = async (): Promise<void> => {
       while (!abort.signal.aborted) {
         try {
@@ -291,6 +295,7 @@ export function useRecentFills(
             .subscribe({ abortSignal: abort.signal });
           for await (const notification of notifications) {
             if (abort.signal.aborted) return;
+            backoff.reset();
             // A failed transaction rolled back, so it emitted no fills.
             if (notification.value.err) continue;
             await ingest(notification.value.signature);
@@ -301,7 +306,7 @@ export function useRecentFills(
           // (the localnet cold-start case) all resolve by re-subscribing.
         }
         if (abort.signal.aborted) return;
-        await sleep(RECENT_FILLS_RESUBSCRIBE_MS, abort.signal);
+        await sleep(backoff.fail(), abort.signal);
       }
     };
 
