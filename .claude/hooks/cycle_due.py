@@ -63,8 +63,11 @@ def render(result: tuple[str, str] | None) -> str:
 
 
 def _self_test() -> int:
-    due = lambda repo, date, kind: "cycle due"  # noqa: E731
-    calm = lambda repo, date, kind: None  # noqa: E731
+    def due(repo, date, kind):
+        return "cycle due"
+
+    def calm(repo, date, kind):
+        return None
     cases = [
         ({}, {"hook_event_name": "PostToolUse"}, due, None),
         ({"DS_DAILY_KIND": "analyze"}, {"hook_event_name": "PostToolUse"}, due, None),
