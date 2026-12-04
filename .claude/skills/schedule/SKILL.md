@@ -95,8 +95,8 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
   [--grep '<re>']
 python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
-  --state Backlog --milestone 'Session pending' [--parent ENG-<n>] \
-  [--claude-urgent]
+  --state Backlog [--milestone 'Session pending'] \
+  [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
