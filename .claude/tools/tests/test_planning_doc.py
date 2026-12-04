@@ -478,6 +478,58 @@ class ReplaceRun(unittest.TestCase):
             )
 
 
+def _preamble(*lines):
+    return "Header line.\n\n" + "".join(f"{ln}\n\n" for ln in lines) + DOC
+
+
+class StampVerdicts(unittest.TestCase):
+    def verdict(self, content):
+        return pd.stamp_verdict(pd.stamps(content))
+
+    def test_a_close_out_after_the_bootstrap_is_closed(self):
+        doc = _preamble("Bootstrap stamp: 2026-12-02", "Close-out stamp: 2026-12-02")
+        self.assertEqual(self.verdict(doc), "closed")
+        found = pd.stamps(doc)
+        self.assertEqual(found["bootstrap"], "2026-12-02")
+        self.assertEqual(found["close-out"], "2026-12-02")
+
+    def test_a_bootstrap_with_no_close_out_is_open(self):
+        # A crashed close-out, a hand close, or a curator not live at the close.
+        self.assertEqual(self.verdict(_preamble("Bootstrap stamp: 2026-12-02")), "open")
+
+    def test_two_days_with_no_close_out_is_open(self):
+        doc = _preamble("Bootstrap stamp: 2026-12-03", "Close-out stamp: 2026-12-01")
+        self.assertEqual(self.verdict(doc), "open")
+
+    def test_no_stamp_at_all_is_open(self):
+        self.assertEqual(self.verdict(DOC), "open")
+        self.assertEqual(pd.stamps(DOC)["bootstrap"], None)
+
+    def test_a_stamp_line_below_the_first_heading_is_not_read(self):
+        doc = _preamble("Bootstrap stamp: 2026-12-02") + "\nClose-out stamp: 2026-12-02\n"
+        self.assertEqual(self.verdict(doc), "open")
+
+    def test_set_close_out_stamp_replaces_a_stored_one(self):
+        doc = _preamble("Bootstrap stamp: 2026-12-02", "Close-out stamp: 2026-12-01")
+        stamped = pd.set_close_out_stamp(doc, "2026-12-02")
+        self.assertEqual(stamped.count("Close-out stamp:"), 1)
+        self.assertEqual(self.verdict(stamped), "closed")
+        self.assertTrue(stamped.endswith(DOC))
+
+    def test_set_close_out_stamp_on_a_doc_with_no_preamble(self):
+        stamped = pd.set_close_out_stamp(DOC, "2026-12-02")
+        self.assertTrue(stamped.startswith("Close-out stamp: 2026-12-02\n\n# "))
+
+
+class StampsRun(_Stubbed):
+    def test_prints_one_verdict_line_and_no_body(self):
+        code, out, err = self._run("stamps")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("\n"), 1)
+        self.assertTrue(out.rstrip().endswith("| open"))
+        self.assertNotIn("read this first", out + err)
+
+
 OPS = [
     {
         "op": "insert_after",
