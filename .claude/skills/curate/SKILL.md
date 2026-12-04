@@ -586,11 +586,10 @@ procedures".
 curator when something lands in the pool; a message is a cue to
 re-list, never the state. **Never poll** the board between messages.
 
-**Cycling** reuses the scheduler's mechanics: at each idle point,
-`python3 .claude/tools/plan_cycle.py check`, and on `"due": true`
-ask once whether to cycle (`schedule` → "Cycling"). Today's
-`Bootstrap stamp` makes a relaunch warm, and the pool listing is
-the state, so it re-lists and carries on.
+**Cycling** is the scheduler's (`schedule` → "Cycling": the
+hook's `cycle due` line, the hold, the ask, the release), mid-batch
+too. Today's `Bootstrap stamp` makes a relaunch warm, and the pool
+listing is the state, so it re-lists and carries on.
 
 **Live whenever the scheduler is.** The scheduler reopens this
 session through the dispatcher when it finds it absent; a reopen

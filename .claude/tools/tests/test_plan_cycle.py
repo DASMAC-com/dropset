@@ -585,5 +585,121 @@ class RelaunchKnobTests(unittest.TestCase):
         self.assertIn("cycle: DS_FLEET_TOTAL", err.getvalue())
 
 
+class NudgeTests(unittest.TestCase):
+    def test_not_due_says_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD - 1, 0, ADVISOR)])
+            self.assertIsNone(pc.nudge(fx.repo, DATE))
+
+    def test_once_per_crossing_then_again_one_step_past(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            first = pc.nudge(fx.repo, DATE)
+            again = pc.nudge(fx.repo, DATE)
+            fx.transcript(
+                [assistant(0, pc.TOKEN_THRESHOLD + pc.SNOOZE_TOKENS, 0, ADVISOR)]
+            )
+            later = pc.nudge(fx.repo, DATE)
+        self.assertIn(pc.HOLD_LINE, first)
+        self.assertIn("plan_cycle.py hold", first)
+        self.assertIsNone(again)
+        self.assertIsNotNone(later)
+
+    def test_a_snooze_quiets_it_until_the_new_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            pc.nudge(fx.repo, DATE)
+            pc.snooze(fx.repo, DATE)
+            self.assertIsNone(pc.nudge(fx.repo, DATE))
+
+    def test_the_hook_path_skips_the_session_price(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, ADVISOR)])
+            with mock.patch.object(pc, "session_usd") as priced_session:
+                pc.nudge(fx.repo, DATE)
+        priced_session.assert_not_called()
+
+    def test_an_unpriced_model_nudges_on_tokens(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            fx.transcript([assistant(0, pc.TOKEN_THRESHOLD, 0, "no-such-model")])
+            self.assertIn("tokens", pc.nudge(fx.repo, DATE))
+
+
+class HoldTests(unittest.TestCase):
+    def test_hold_merges_and_release_clears(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            pc.hold(fx.repo, DATE, "curate", ["schedule-3", "analyze-3"])
+            got = pc.hold(fx.repo, DATE, "curate", ["task-2626", "schedule-3"])
+            self.assertEqual(got, ["analyze-3", "task-2626", "schedule-3"])
+            self.assertEqual(pc.release(fx.repo, DATE, "plan"), [])
+            self.assertEqual(pc.release(fx.repo, DATE, "curate"), got)
+            self.assertEqual(pc.release(fx.repo, DATE, "curate"), [])
+
+    def test_another_days_list_reads_as_empty(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            pc.hold(fx.repo, "20260909", "plan", ["curate-2"])
+            self.assertEqual(pc.release(fx.repo, DATE, "plan"), [])
+
+    def test_cli_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
+            base = ["plan_cycle.py", "--repo", str(fx.repo), "--date", DATE]
+            out = io.StringIO()
+            with redirect_stdout(out):
+                pc.run([*base, "hold", "curate-2"])
+                pc.run([*base, "release"])
+                pc.run([*base, "release"])
+        self.assertEqual(
+            out.getvalue().splitlines(),
+            ["holding: curate-2", "release: curate-2", "release: none held"],
+        )
+
+
+class HookTests(unittest.TestCase):
+    def setUp(self):
+        hooks = Path(__file__).resolve().parents[2] / "hooks"
+        sys.path.insert(0, str(hooks))
+        import cycle_due
+
+        self.hook = cycle_due
+
+    def test_due_line_routes_as_additional_context(self):
+        got = self.hook.evaluate(
+            {"hook_event_name": "PostToolUse"},
+            {pc.KIND_ENV: "curate"},
+            lambda repo, date, kind: f"due for {kind}",
+        )
+        output = json.loads(self.hook.render(got))["hookSpecificOutput"]
+        self.assertEqual(
+            output,
+            {"hookEventName": "PostToolUse", "additionalContext": "due for curate"},
+        )
+
+    def test_compaction_names_the_defect(self):
+        got = self.hook.evaluate(
+            {"hook_event_name": "SessionStart", "source": "compact"},
+            {pc.KIND_ENV: "plan"},
+        )
+        self.assertIn("defect", got[1])
+
+    def test_a_failing_check_fails_open(self):
+        def broken(repo, date, kind):
+            raise pc.PlanCycleError("no transcript")
+
+        out = io.StringIO()
+        payload = io.StringIO(json.dumps({"hook_event_name": "PostToolUse"}))
+        with (
+            mock.patch.dict(os.environ, {pc.KIND_ENV: "plan"}),
+            mock.patch.object(pc, "nudge", broken),
+            mock.patch.object(sys, "stdin", payload),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(self.hook.main([]), 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_self_test_passes(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(self.hook.main(["--self-test"]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ HOOKS = Path(__file__).resolve().parents[2] / "hooks"
 # companion scan below catches the opposite drift: a guard that grows a
 # self-test and is not listed here.
 EXPECTED = (
+    "cycle_due.py",
     "no_ai_attribution.py",
     "no_compound_bash.py",
     "no_destructive_bash.py",

@@ -127,23 +127,32 @@ operator lever, never this mechanism.
 
 - **The operator types `cycle`** → run the procedure now, no ask.
 
-- **The trigger.** At each idle point — turn done, nothing
-  queued, no consult half-answered — run:
+- **The trigger is a hook, not an idle point.**
+  `.claude/hooks/cycle_due.py` runs `plan_cycle.py check` after
+  every tool call and arriving message, and hands the session a
+  `cycle due` line once per crossing; whatever is mid-flight, the
+  hold and the ask come next. `due` fires on dollars (250k at the
+  advisor read rate; tokens if unpriced). Unwired
+  (`make hook-wiring`), run the check by hand before every ask and
+  dispatch.
 
-  ```sh
-  python3 .claude/tools/plan_cycle.py check
-  ```
+- **The hold, then the ask.** Message each live sender the
+  hold line the `cycle due` line quotes, and
+  `plan_cycle.py hold NAME...`. Senders: here the curator and
+  every live worker; for `curate` the scheduler, the analyst and
+  any session that handed it a filing today. Then ask once: cycle
+  now? — yes recommended. On no, `plan_cycle.py snooze`, then
+  `plan_cycle.py release` and tell each name it prints "ready".
 
-  `due` fires on dollars (250k at the advisor read rate; tokens
-  if unpriced). On `"due": true`, ask once: cycle now? — yes
-  recommended. On no, run `plan_cycle.py snooze`.
-
-- **The procedure.** A one-line FYI to every live worker with an
-  unanswered consult — planning is cycling, re-send anything
-  unanswered; then step 6's checkpoint, every buffered decision
+- **The procedure.** Step 6's checkpoint, every buffered decision
   and open proposal landed under `In-session notes` and verified;
   then `plan_cycle.py cycle`, which leaves the marker and ends
-  the client.
+  the client. The relaunch runs `plan_cycle.py release` and
+  messages each name "ready: re-send what you held".
+
+- **A compaction is a defect.** The hook flags a compacted start:
+  tell the operator in that turn, then cycle (`check` reads the
+  shrunken prefix, so it cannot show the miss).
 
 - **Every bootstrap is warm.** The curator's start-of-day
   bootstrap writes the `Bootstrap stamp: <YYYY-MM-DD>` line with

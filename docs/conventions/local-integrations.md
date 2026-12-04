@@ -674,6 +674,103 @@ self-test —
 The `Read` in the matcher turns on the advisory tier; a wiring without
 it keeps the block and simply never advises.
 
+## The cycle-due hook
+
+The scheduler and the curator cycle when `plan_cycle.py check` reads
+`due` (the `schedule` skill's "Cycling"). The skills once ran that
+check only at an idle point, and a curator that went batch to batch
+all day reached none: the check never ran and the harness compacted
+the session instead. A compacted session works from a summary, where a
+cycled one warm-boots from the Planning document and the board, and
+afterwards `check` reads the shrunken prefix, so it cannot even show
+the cycle it missed.
+
+The check therefore lives in a hook, which a session that never idles
+cannot skip (`.claude/hooks/cycle_due.py`). Prose would have to name
+every busy-path point (before each batch ask, after each filing, at
+each dispatch) and would still be skipped by a session that is not
+reading its skill at that moment. The hook:
+
+- After **every tool call** (`PostToolUse`) and **every arriving
+  message** (`UserPromptSubmit`), runs `plan_cycle.nudge` — `check`
+  without the whole-transcript session price — and on `due` hands the
+  model a `cycle due` line as `additionalContext`, once per crossing:
+  again one snooze step past it, and re-armed by a snooze. Every batch
+  ask, filing and dispatch after the crossing therefore comes after
+  the line.
+- On a **compacted start** (`SessionStart`, `source: compact`), hands
+  the model the defect line: a cycling verb that compacted says so to
+  the operator in that turn, then cycles.
+
+It acts only when `$DS_DAILY_KIND` is `plan` or `curate`, which the
+launchers set, so every other session pays one Python start per call
+and nothing else; `analyze` has no cycle loop. It fails open: any
+error writes nothing.
+
+**The hold.** On `due`, before the cycle ask, the session messages each
+live sender "Hold your messages. I'm not ready. I need to cycle. Keep
+any hand-over and re-send it when my replacement says ready." and
+records them with `plan_cycle.py hold NAME...` (a day-keyed list under
+`.claude/session-substrate/`, which survives the cycle). The replacement
+runs `plan_cycle.py release` at boot and tells each name it prints
+"ready"; a "No" to the ask does the same at once. A sender on a hold
+keeps the hand-over and re-sends it to the replacement, never drops it.
+Senders: for the scheduler, the curator and every live worker; for the
+curator, the scheduler, the analyst and any session that handed it a
+filing today.
+
+The script carries a self-test
+(`python3 .claude/hooks/cycle_due.py --self-test`); its unit tests sit
+in `test_plan_cycle.py`. Wire it in `.claude/settings.json`:
+
+<!-- markdownlint-disable MD013 -->
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\" || exit 0 ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\" || exit 0 ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\" || exit 0 ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+<!-- markdownlint-enable MD013 -->
+
+Until it is wired, `make hook-wiring` names it, and the skill's
+fallback is the check by hand before every ask and dispatch.
+
 ## The AI-attribution guard hook
 
 The guards above check shell **form**, command **danger**, and edit

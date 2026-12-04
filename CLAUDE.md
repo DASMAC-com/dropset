@@ -442,7 +442,9 @@ marker), beside them the **inline-code deny rules** (the literal
 `python3 -c`, `sh -c`, `node -e` and kin: a backstop under a blanket
 interpreter allow, not a boundary). The daily upkeep pass names every
 `over-broad` allow rule in the shared project-local and user-level
-settings. Also the iTerm2 tab-color integration and the shell setup,
+settings. Also the **cycle-due hook** (the daily roles' cycle check
+after every call, not only at idle points; a compaction is a defect),
+the iTerm2 tab-color integration and the shell setup,
 including the **session secrets**, resolved from 1Password at launch
 (a dispatched tab is handed its dispatcher's over a one-shot pipe),
 never written to a config file, the CLI signed out after the reads. A

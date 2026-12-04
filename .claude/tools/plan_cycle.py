@@ -15,6 +15,8 @@ Usage::
     python3 .claude/tools/plan_cycle.py cycle
     python3 .claude/tools/plan_cycle.py live-name schedule-8
     python3 .claude/tools/plan_cycle.py knobs
+    python3 .claude/tools/plan_cycle.py hold curate-2 analyze-2
+    python3 .claude/tools/plan_cycle.py release
     python3 .claude/tools/plan_cycle.py --kind curate check
 
 The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
@@ -37,6 +39,12 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
   values by ``SNOOZE_USD`` / ``SNOOZE_TOKENS``.
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
   client. Run it only after the scheduler's checkpoint has verified.
+* ``hold NAME...`` records the live senders a due session told to hold their
+  messages; ``release`` prints them and clears the list, run by the replacement
+  session once it is up (or after a "No"), which messages each one "ready".
+* ``nudge`` (no subcommand: ``.claude/hooks/cycle_due.py`` calls it) is the
+  busy-path check — ``check`` without the session price, returning a due line
+  once per crossing, so a session that never idles still meets the ask.
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.
@@ -226,7 +234,11 @@ def thresholds(repo: Path, sid: str, kind: str = "plan") -> tuple[float, int]:
     return USD_THRESHOLD, TOKEN_THRESHOLD
 
 
-def check(repo: Path, date: str, kind: str = "plan") -> dict:
+def check(
+    repo: Path, date: str, kind: str = "plan", price_session: bool = True
+) -> dict:
+    """The due verdict. ``price_session=False`` skips ``session_usd`` — a whole
+    transcript read, sub-agents included — for the hook's per-call path."""
     sid = session_id(repo, date, kind)
     transcript = transcript_path(repo, sid)
     if not transcript.is_file():
@@ -255,7 +267,7 @@ def check(repo: Path, date: str, kind: str = "plan") -> dict:
         )
         return status
     replay = replay_usd(usage, rates)
-    session = session_usd(transcript, sid)
+    session = session_usd(transcript, sid) if price_session else None
     status.update(
         replay_usd=round(replay, 6),
         next_turn_usd=round(next_turn_usd(usage, rates), 6),
@@ -278,6 +290,105 @@ def snooze(repo: Path, date: str, kind: str = "plan") -> dict:
     state.mkdir(parents=True, exist_ok=True)
     (state / snooze_name(kind)).write_text(json.dumps(saved) + "\n")
     return saved
+
+
+#: The daily kinds with a cycle loop; `analyze` has none, so the hook skips it.
+CYCLING_KINDS = ("plan", "curate")
+
+#: The words a due session sends each live sender. They carry the sender's
+#: side, so no sender's skill needs it: keep the hand-over, never drop it.
+HOLD_LINE = (
+    "Hold your messages. I'm not ready. I need to cycle. Keep any hand-over "
+    "and re-send it when my replacement says ready."
+)
+
+NUDGE = (
+    "cycle due ({figure} against {threshold}): before any other ask or "
+    'filing, run the busy-path cycle (`schedule` → "Cycling"): send each '
+    'live sender "' + HOLD_LINE + '", record them with `plan_cycle.py hold '
+    "NAME...`, then ask once: cycle now?"
+)
+
+COMPACTED = (
+    "this {kind} session just compacted. A cycling verb cycles, never "
+    "compacts, so the compaction is a defect: say so to the operator in "
+    'this turn, then run the busy-path cycle (`schedule` → "Cycling"). '
+    "After a compaction `plan_cycle.py check` reads the shrunken prefix, "
+    "so it cannot show the missed cycle."
+)
+
+
+def nudged_name(kind: str) -> str:
+    return f"{kind}-cycle-nudged"
+
+
+def held_name(kind: str) -> str:
+    return f"{kind}-cycle-held"
+
+
+def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
+    """The hook's due line, or ``None``: once per crossing, never every call.
+
+    A crossing is keyed by session id, the snoozed threshold and how many
+    snooze steps the prefix now stands past it, so a session that lets the
+    first line pass gets it again one step later, and a snooze re-arms it.
+    """
+    status = check(repo, date, kind, price_session=False)
+    if not status["due"]:
+        return None
+    if status["replay_usd"] is None:
+        past, step = status["prefix_tokens"] - status["token_threshold"], SNOOZE_TOKENS
+        figure = f"{status['prefix_tokens']} tokens"
+        threshold = f"{status['token_threshold']}"
+    else:
+        past, step = status["replay_usd"] - status["usd_threshold"], SNOOZE_USD
+        figure = f"${status['replay_usd']:.3f} replay"
+        threshold = f"${status['usd_threshold']:.3f}"
+    key = {
+        "sid": status["sid"],
+        "threshold": status["usd_threshold"],
+        # Rounded first: a dollar prefix exactly one step past reads 0.999...
+        "step": int(round(past / step, 6)),
+    }
+    path = repo / rs.STATE_DIR / nudged_name(kind)
+    try:
+        if json.loads(path.read_text()) == key:
+            return None
+    except (OSError, ValueError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(key) + "\n")
+    return NUDGE.format(figure=figure, threshold=threshold)
+
+
+def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:
+    """Record the senders told to hold, merged with any already held today.
+
+    The file outlives the cycle, so the replacement session's `release` finds
+    whom to tell it is up. A list from another day reads as empty.
+    """
+    held = [n for n in _held(repo, date, kind) if n not in names] + list(names)
+    path = repo / rs.STATE_DIR / held_name(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"date": date, "names": held}) + "\n")
+    return held
+
+
+def _held(repo: Path, date: str, kind: str) -> list[str]:
+    try:
+        saved = json.loads((repo / rs.STATE_DIR / held_name(kind)).read_text())
+        if saved.get("date") == date:
+            return [str(n) for n in saved["names"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return []
+
+
+def release(repo: Path, date: str, kind: str) -> list[str]:
+    """The senders to tell "ready, re-send what you held", clearing the list."""
+    held = _held(repo, date, kind)
+    (repo / rs.STATE_DIR / held_name(kind)).unlink(missing_ok=True)
+    return held
 
 
 def live_sessions() -> list[dict]:
@@ -462,6 +573,9 @@ def run(argv: list[str]) -> int:
     live = sub.add_parser("live-name", help="exit 0 iff a live session holds NAME")
     live.add_argument("name")
     sub.add_parser("knobs", help="print the relaunch knobs the runtime config sets now")
+    held = sub.add_parser("hold", help="record the senders told to hold their messages")
+    held.add_argument("names", nargs="+", metavar="NAME")
+    sub.add_parser("release", help="print the held senders to tell 'ready', and clear")
     args = parser.parse_args(argv[1:])
 
     if args.command == "knobs":
@@ -487,6 +601,11 @@ def run(argv: list[str]) -> int:
         print(json.dumps(check(repo, date, kind)))
     elif args.command == "snooze":
         print(json.dumps(snooze(repo, date, kind)))
+    elif args.command == "hold":
+        print(f"holding: {' '.join(hold(repo, date, kind, args.names))}")
+    elif args.command == "release":
+        names = release(repo, date, kind)
+        print(f"release: {' '.join(names)}" if names else "release: none held")
     else:
         print(f"cycling: ended client pid {cycle(repo, date, kind)}")
     return 0
