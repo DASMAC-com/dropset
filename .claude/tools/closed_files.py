@@ -23,6 +23,11 @@ file gets no headroom — its next legitimate writer only removes), and drops th
 entry of a deleted file. It never raises one and never adds one: closing a file
 is a hand edit to the baseline, made once and surfaced by review.
 
+**Review is the only guard against two edits.** The gate reads the tree it
+checks, so a hand-raised ceiling (or a dropped entry) in the same PR passes, as
+does a closed file *moved* to a new path, which reads as a deletion. Either is
+a blocking review finding, as a raised ``skill_size.py`` ceiling is.
+
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
 """
@@ -37,7 +42,7 @@ from pathlib import Path
 
 DEFAULT_BASELINE = "cfg/closed-files.json"
 
-_ISSUE_RE = re.compile(r"^ENG-[0-9]+$")
+_ISSUE_RE = re.compile(r"ENG-[0-9]+")
 
 
 def load_baseline(path: Path) -> tuple[dict[str, dict], list[str]]:
@@ -60,7 +65,7 @@ def load_baseline(path: Path) -> tuple[dict[str, dict], list[str]]:
         issue = entry.get("issue") if isinstance(entry, dict) else None
         if not isinstance(ceiling, int) or isinstance(ceiling, bool) or ceiling < 0:
             errors.append(f"{key}: 'ceiling' must be a non-negative integer")
-        elif not isinstance(issue, str) or not _ISSUE_RE.match(issue):
+        elif not isinstance(issue, str) or not _ISSUE_RE.fullmatch(issue):
             errors.append(f"{key}: 'issue' must name the emptying issue (ENG-###)")
         else:
             entries[key] = {"ceiling": ceiling, "issue": issue}

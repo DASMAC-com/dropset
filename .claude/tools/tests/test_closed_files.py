@@ -85,10 +85,12 @@ class CheckTest(Fixture):
         self.assertIn("non-negative integer", err)
 
     def test_entry_without_issue_fails(self):
-        self.set_baseline({CLOSED: {"ceiling": 100, "issue": ""}})
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn("ENG-###", err)
+        for issue in ("", "ENG-1\n"):
+            with self.subTest(issue=issue):
+                self.set_baseline({CLOSED: {"ceiling": 100, "issue": issue}})
+                code, _, err = self.run_tool("--check")
+                self.assertEqual(code, 1)
+                self.assertIn("ENG-###", err)
 
 
 class WriteTest(Fixture):
