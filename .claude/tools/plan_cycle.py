@@ -455,6 +455,18 @@ def _held(repo: Path, date: str, kind: str) -> list[str]:
     return _hold_record(repo, date, kind)["names"]
 
 
+MID_CYCLE = (
+    "this {kind} session held its senders and did not finish cycling (a "
+    "crash before `plan_cycle.py cycle`): finish the procedure (`schedule` → "
+    '"Cycling": the checkpoint, then `plan_cycle.py cycle`).'
+)
+
+
+def mid_cycle(repo: Path, date: str, kind: str) -> bool:
+    """Today's hold is this very session's: it was resumed before it cycled."""
+    return _hold_record(repo, date, kind)["sid"] == session_id(repo, date, kind)
+
+
 def pending_release(repo: Path, date: str, kind: str) -> bool:
     """Senders are held by **another** session — the one this replaced. A
     resume of the holding session itself is still due, so it gets no release."""

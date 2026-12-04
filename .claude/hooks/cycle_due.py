@@ -20,7 +20,7 @@ the session instead. A hook cannot be skipped by a session that never idles:
   is the operator's lever, so it gets no line.
 * **`SessionStart`** on `startup` / `resume` with senders held by another
   session (the replacement's first boot) hands the model the release line; a
-  resume of the holding session itself is still due, so it gets none.
+  resume of the holding session itself gets the finish-the-cycle line.
 
 A sub-agent's tool call (a payload carrying `agent_id`) is skipped, so a lens
 never uses up the main session's crossing. It acts only when `$DS_DAILY_KIND`
@@ -65,8 +65,12 @@ def evaluate(
             if pc.take_compact(repo, kind) == "manual":
                 return None
             return event, pc.COMPACTED.format(kind=kind)
-        if source in ("startup", "resume") and pc.pending_release(repo, date, kind):
+        if source not in ("startup", "resume"):
+            return None
+        if pc.pending_release(repo, date, kind):
             return event, pc.RELEASE.format(kind=kind)
+        if source == "resume" and pc.mid_cycle(repo, date, kind):
+            return event, pc.MID_CYCLE.format(kind=kind)
         return None
     if event == "PreToolUse":
         if payload.get("tool_name") != ASK_TOOL:

@@ -717,7 +717,7 @@ reading its skill at that moment. The hook:
   another session — the replacement's first boot — hands the model the
   release line. The hold records the holding session's id, so a resume
   of that session itself (a crash before `cycle`, a refused relaunch)
-  is still due and gets no release.
+  gets no release but the line to finish the procedure.
 
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens
 never spends the main session's crossing. It acts only when
@@ -729,7 +729,8 @@ every other session pays one Python start per call and nothing else;
 the session messages each live sender "Hold your messages. I'm not
 ready. I need to cycle. Keep any hand-over and re-send it when my
 replacement says ready." and records them with
-`plan_cycle.py hold NAME...` (session names only; a day-keyed list under
+`plan_cycle.py hold NAME...` (session names only, bare when none is
+live; a day-keyed list under
 `.claude/session-substrate/` with the holding session's id, which
 survives the cycle). The replacement
 runs `plan_cycle.py release` at its first start and sends each name it

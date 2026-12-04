@@ -765,8 +765,8 @@ class HookTests(unittest.TestCase):
         ):
             self.assertIsNone(self._start(fx.repo, "startup"))
             pc.hold(fx.repo, DATE, "plan", ["curate-2"])
-            # A resume of the holding session itself is still due: no release.
-            self.assertIsNone(self._start(fx.repo, "resume"))
+            # A resume of the holding session itself: finish, never release.
+            self.assertIn("did not finish cycling", self._start(fx.repo, "resume")[1])
             fx.set_cycle(1)
             got = self._start(fx.repo, "startup")
         self.assertIn("plan_cycle.py release", got[1])
