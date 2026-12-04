@@ -108,8 +108,8 @@ The operative numbers:
   rather than a measured inflection.
 - **The upper figures are ceilings, not targets.** Stage the smallest
   coherent PR that opens, builds, reviews and merges inside one
-  two-to-three-hour session: a PR left waiting over a weekend doubles
-  or triples in cost. An issue whose files sit in a live collision
+  two-to-three-hour session: PRs that waited over a weekend doubled or
+  tripled in cost. An issue whose files sit in a live collision
   cluster is sized smaller still, so it lands before its neighbor moves.
 
 **Lines are a PROXY, and it matters which way the proxy fails.** The
@@ -120,7 +120,9 @@ views of a single limit rather than two independent rules, and when they
 disagree the session's **cost report** (`session_metrics.py`) is the
 ground truth that supersedes both.
 
-**Which one yields.** The two genuinely conflict on the commonest unit
+**Which one yields at breakdown time**, when no cost report exists
+yet — the report judges a session only after its close. The two
+genuinely conflict on the commonest unit
 in this machine: a coherent 4–5-part meta fold often lands **under** the
 150-line floor, and the floor's obvious remedy — batch it with something
 adjacent — is exactly what the **coherence floor** forbids. So the
@@ -511,8 +513,9 @@ Two rules keep the cap from turning into deletion:
   combination that only *resolves* to one file from the scanned count —
   and narrows the window, saying so on its summary line; take
   `--files-only` and slice-read the region it names. It clamps rather
-  than refusing because the cost is a function of **match count**, and
-  an unanswered question just costs a second one.
+  than refusing because a refusal keys on **scope** while the cost is a
+  function of **match count**, and an unanswered question just costs a
+  second one.
 
   **When the line is known, `--around LINE [--span N]` is the search and the
   slice in one call.** Valid only on a single-file `--glob` (or `--dir`), it
@@ -576,13 +579,12 @@ Two rules keep the cap from turning into deletion:
   rule above and the output-width rule: no density heuristic can know
   that one **specific known file** is redundant.
 
-  **A structure map matches TOP-LEVEL declarations only.** Anchor at
-  column zero and never add a leading-space alternative (`^ *fn`,
-  `^ *pub fn`): in Rust that turns the map into a dump of the
-  `#[cfg(test)]` module, which is routinely more than half the file.
-  `^pub enum|^pub struct|^impl` costs about a fifth of the
-  leading-space form. The scope can be right and the output width wrong,
-  which is why `--glob` does not save it.
+  **A structure map matches TOP-LEVEL declarations only.** Anchor at column zero
+  and never add a leading-space alternative (`^ *fn`, `^ *pub fn`): in Rust that
+  turns the map into a dump of the `#[cfg(test)]` module, which is routinely
+  more than half the file. On one measured file, `^pub enum|^pub struct|^impl`
+  cost about a fifth of the leading-space form. The scope can be right and the
+  output width wrong, which is why `--glob` does not save it.
 
   **Before the third slice of one file, sum what you have already
   read.** Past roughly half the file, take one bounded read covering the
@@ -1110,7 +1112,7 @@ Two rules keep the cap from turning into deletion:
   signal on the one module being edited.
 
   The reasoning does not survive measurement: a per-module
-  `python3 -m unittest discover … -p test_X.py` call costs ~14× a
+  `python3 -m unittest discover … -p test_X.py` call costs about 6× a
   wrapped `make tools-tests` call *per call* for a **narrower** answer,
   because it is not wrapped by default while the `make` target is — and
   it misses a sibling test the edit just broke.
@@ -1229,12 +1231,12 @@ Two rules keep the cap from turning into deletion:
   cascade. It covers `docker logs --tail`, a systemd journal read,
   `kubectl logs --tail`, and `tail -n` on any service log alike.
 
-- **Verifying a UI change: assert programmatically, screenshot
-  CLIPPED.** A screenshot read back is a top-tier context sink: a
-  1280×800 capture read back at ≈37k is worth about twenty-five
-  whole-file source reads, while a **clipped** screenshot, taken with
-  puppeteer's `clip` against an element's measured bounding box, costs
-  ~15× less and answers "does this control look right" completely. So:
+- **Verifying a UI change: assert programmatically, screenshot CLIPPED.** A
+  screenshot read back is a top-tier context sink: a 1280×800 capture read back
+  at ≈37k is worth about twenty-five whole-file source reads, while a
+  **clipped** screenshot, taken with puppeteer's `clip` against an element's
+  measured bounding box, costs ~15× less than the average full capture and
+  answers "does this control look right" completely. So:
 
   - **Assert first.** A bounding-box query plus an
     intersection/geometry check is a few hundred bytes and is *stronger*
@@ -1299,8 +1301,8 @@ Two rules keep the cap from turning into deletion:
 
   Two things specific to a dry run, both counterintuitive: `make -n`
   still **executes** `$(MAKE)` sub-make lines, so it is not
-  side-effect-free either (a `make -n demo` really does tear down the
-  keyless collectors), and the cascade scales with the target's
+  side-effect-free either (one measured `make -n demo` really did tear
+  down the keyless collectors), and the cascade scales with the target's
   recursion depth rather than with the question — so the
   cheapest-looking target produces the fattest result.
 

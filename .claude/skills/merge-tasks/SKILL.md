@@ -85,9 +85,8 @@ to override, the user names one explicitly (e.g. "merge
   assembled. Recommend the split for that reason, and don't
   claim a cost argument that no longer holds.
 
-  **The `Claude:` meta class is bound too — the old exemption
-  is RETIRED.** Operator rule, 2026-09-11, superseding the
-  2026-08-24 no-size-bound exemption: meta work folds into
+  **The `Claude:` meta class is size-bound too** (operator
+  rule, 2026-09-11): meta work folds into
   **small themed batches of roughly 4–5 parts**, so this
   warning fires on a `Claude:`-prefixed survivor exactly as it
   does on any other.

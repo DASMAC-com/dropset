@@ -203,7 +203,7 @@ prefix.
   ~6.0k in one case, and a second overflowed the tool-result cap
   (64.3KB, spilled) so the field was not readable; a recovery
   `list_issues` with `fields: ["title", "status", "statusType"]`
-  answered for ~2.5k.
+  answered for ~2.5k — ~8.5k plus a disk spill to classify two issues.
 - **First sweep.** Five of one session's seven largest results were
   context-bearing sweeps (~7.4k of a ~25k session), the instructive one
   purely locational; its adjudication sweeps took context rightly and
@@ -375,11 +375,11 @@ Four instances across three sessions:
   ids, where a filtering script cost ~200 tokens per probe; a CSS
   extraction with loose anchors returned ~6.0k, ~90% unrelated, for two
   selectors.
-- **Script output.** An ad-hoc probe printed per-pool tables for 19
-  tokens (~4.6k, plus 2.3k on a re-run) when per-token totals were
-  needed; a throwaway analysis script dumped a ~200-line series three
-  times as it was corrected (~8.7k, the session's top three Bash
-  results).
+- **Script output.** An ad-hoc probe printed per-pool tables for 19 tokens
+  (~4.6k, plus 2.3k on a re-run) when per-token totals were needed, after
+  keeping 300KB of JSON out of context; a throwaway analysis script dumped a
+  ~200-line series three times as it was corrected (~8.7k, the session's top
+  three Bash results).
 - **Binary assets.** One run paid ~8.8k re-reading an old committed
   capture, where `file` dimensions answered for ~337 tokens.
 

@@ -274,10 +274,11 @@ match on it.
 
 That is the whole field set. `**Fingerprint**:` is the only one.
 
-**No `**Touches**:` field.** Nothing emits or reads a path-glob scope
-line; do not reintroduce one or a tool that consumes it. An old body's
-`**Touches**:` line stays as inert history, and `merge_tasks.py`
-tolerates its absence. Content-based judgement in a scheduler session
+**No `**Touches**:` field.** No filing emits a path-glob scope line; do
+not reintroduce one or a tool that schedules on it. An old body's
+`**Touches**:` line stays as inert history: `merge_tasks.py` carries it
+through a fold (emitting the union only when given globs) and tolerates
+its absence. Content-based judgement in a scheduler session
 reconciles overlap; its coverage is unmeasured, an accepted trade since
 a spurious edge costs more than a missing one.
 
@@ -512,8 +513,8 @@ approval with no reaction read. **Withdrawal** is the reverse move. A
 **fold into a Todo body drops it back to Backlog**, because the body the
 operator approved is no longer the body on the issue.
 
-**The dispatch gate is two checks: state Todo, and unblocked** — the
-retired thumbs-up reaction plays no part. An
+**The dispatch gate is two checks: state Todo, and unblocked**; no
+reaction plays a part. An
 unresolved comment thread on a Todo issue is *not* a refusal, since only
 the operator may make that move (operator, 2026-10-21). The **fold
 protocol**: fold the comment into the body, **reply in that comment's
@@ -1101,8 +1102,8 @@ carrying one is read as parked by every rule above, with one exception:
 `Curator pending` marks the curator's own batch **under** review, so
 its issues stay in the curator's pool. It keeps the parked rhythm:
 it is counted out loud at every bootstrap, and only the curator's own
-tick or sweep clears it, never the scheduler. ~~`Follow-ups`~~
-(into which `Claude meta` already merged) is struck: filers land in
+tick or sweep clears it, never the scheduler. `Follow-ups` is struck:
+filers land in
 Backlog and message the curator, and the milestone is deleted once what
 it still holds is cleared. The rest —
 `Integrations`, `UX features`, `Hardening`, `Mechanisms` — are ordinary
