@@ -1597,7 +1597,8 @@ each pair whose values differ (by name, never by value), and each new
 name set while its old one is not, which does nothing yet. Launcher-set
 rows are left out, and it prints one summary line when nothing is left.
 `--static` fails on a successor read early, so no code reads a new name
-before the rename task moves it.
+before the rename task moves it, and on a live `DS_` row with no
+successor, so a row added mid-migration carries its new name too.
 
 **The fleet's size is a budget the machine sets, not a session count.**
 `.claude/tools/machine_load.py` reads the pool lock's build queue,

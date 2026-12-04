@@ -29,9 +29,10 @@ files, so CI enforces it (a lint hook beside ``skill-size``):
   line must hand it over, and the script's own ``${name:-d}`` fallback must
   equal the row's default;
 * a row's optional ``successor`` is its ``DROPSET_`` name, mid-migration from
-  the ``DS_`` prefix: known, not yet read. No shell init line or quoted tool
-  literal may read it (an ``early read``), and the example shows it above its
-  old name, exported wherever the old one must be.
+  the ``DS_`` prefix: known, not yet read. Once any row carries one, every
+  live ``DS_`` row must (a ``successor gap`` otherwise). No shell init line
+  or quoted tool literal may read it (an ``early read``), and the example
+  shows it above its old name, exported wherever the old one must be.
 
 A read through an indirection the scan cannot see (a name built at runtime)
 fails open on that one variable; ``--live`` then lists it as unknown when it
@@ -322,6 +323,20 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
             problems.append(
                 f"export gap: {name} is read by a tool or hook, so {EXAMPLE} "
                 "must show it exported"
+            )
+    # Mid-migration (any row names a successor), every live `DS_` row names
+    # its new name, so a row added
+    # meanwhile cannot slip past the rename. A static problem, not a manifest
+    # error: `--live` and `--names` keep working on a manifest missing one.
+    for name, row in sorted(rows.items()):
+        if (
+            renamed
+            and name.startswith(OLD_PREFIX)
+            and row["kind"] != "retired"
+            and not row.get("successor")
+        ):
+            problems.append(
+                f"successor gap: {name} names no {NEW_PREFIX} successor in {MANIFEST}"
             )
     first = _first_assignments(example)
     for old, new in sorted(renamed.items()):

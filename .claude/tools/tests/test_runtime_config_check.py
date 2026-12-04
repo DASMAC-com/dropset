@@ -355,11 +355,10 @@ class LiveTests(Fixture):
         )
 
 
-#: The fixture rows mid-rename: three carry their successor, and a
+#: The fixture rows mid-rename: every `DS_` row carries its successor, and a
 #: launcher-set row carries one the report must leave out.
-RENAMED = {"DS_LANES", "DS_MODEL", "DS_WAIT"}
 RENAME_ROWS = [
-    dict(r, successor="DROPSET_" + r["name"][3:]) if r["name"] in RENAMED else r
+    dict(r, successor="DROPSET_" + r["name"][3:]) if r["name"].startswith("DS_") else r
     for r in ROWS
 ] + [
     {
@@ -372,8 +371,9 @@ RENAME_ROWS = [
 ]
 RENAME_EXAMPLE = (
     "DROPSET_LANES=2\nDS_LANES=2\nDROPSET_MODEL='<model-id>'\n"
-    "DS_MODEL='<model-id>'\nDS_REF='op://<vault>/<item>/<field>'\n"
-    "# DS_REGION=x\n# export DROPSET_WAIT=120\n# export DS_WAIT=120\n"
+    "DS_MODEL='<model-id>'\nDROPSET_REF='op://<vault>/<item>/<field>'\n"
+    "DS_REF='op://<vault>/<item>/<field>'\n# DROPSET_REGION=x\n# DS_REGION=x\n"
+    "# export DROPSET_WAIT=120\n# export DS_WAIT=120\n# DROPSET_POOL=0\n"
     "# DS_POOL=0\n"
 )
 
@@ -515,6 +515,20 @@ class RenameTests(Fixture):
                 code, out = self.call("--static")
                 self.assertEqual(code, 1)
                 self.assertIn(want, out)
+
+    def test_a_live_ds_row_without_a_successor_fails_mid_migration(self):
+        rows = [
+            {k: v for k, v in r.items() if k != "successor"}
+            if r["name"] == "DS_REGION"
+            else r
+            for r in RENAME_ROWS
+        ]
+        self.write_manifest(rows)
+        code, out = self.call("--static")
+        self.assertEqual(code, 1)
+        self.assertIn("successor gap: DS_REGION names no DROPSET_ successor", out)
+        # --live still runs on it: the gap is a static problem only.
+        self.assertEqual(self.call("--live", env=self.OLD)[0], 0)
 
     def test_a_successor_must_keep_the_suffix(self):
         for row in (
