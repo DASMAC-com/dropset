@@ -1,7 +1,11 @@
 import { createClient } from "@solana/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WARMUP_SKIPPED, withoutWarmupRead } from "./clientWarmup";
+import {
+  WARMUP_FAILED_MESSAGE,
+  WARMUP_SKIPPED,
+  withoutWarmupRead,
+} from "./clientWarmup";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -33,7 +37,7 @@ describe("client warm-up read", () => {
     expect(globalThis.fetch).toBe(fetchMock);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchMock).not.toHaveBeenCalled();
-    const warmup = logged.find((e) => e.message === "cluster warmup failed");
+    const warmup = logged.find((e) => e.message === WARMUP_FAILED_MESSAGE);
     expect(warmup?.data?.message).toBe(WARMUP_SKIPPED);
   });
 });

@@ -151,15 +151,18 @@ const deriveAta = async (owner: Address, mint: string): Promise<Address> => {
 // timer and one failure count for the owner, not one per mint: a picker's
 // whole catalogue failing must not become a call per mint. The count climbs
 // with each fetch that leaves a mint failed and resets once none is, so a
-// blocked endpoint sees the retries fall to one per window. The timer only
-// re-requests while a consumer is mounted; with none, the next mount's own
-// request retries the failed mints.
+// blocked endpoint sees the retries fall to one per window. A failed mint
+// already in flight again is not counted: the fetch carrying it schedules the
+// next retry when it settles, so an unrelated fetch settling meanwhile does not
+// climb the curve a step early. The timer only re-requests while a consumer is
+// mounted; with none, the next mount's own request retries the failed mints.
 function scheduleRetry(rpc: Rpc, owner: string): void {
   if (failed.size === 0) {
     retryBackoff.reset();
     return;
   }
   if (retryTimer !== undefined) return;
+  if ([...failed.keys()].every((mint) => pending.has(mint))) return;
   retryTimer = setTimeout(() => {
     retryTimer = undefined;
     if (cacheOwner !== owner || listeners.size === 0) return;
@@ -281,19 +284,23 @@ async function fetchMints(
       failChunk(result.reason);
       return;
     }
-    const accounts = result.value.value;
-    if (accounts.length !== count) {
+    // An answer that is not an array (a broken or hostile endpoint) fails its
+    // chunk like a rejection, rather than throwing past the loop and leaving
+    // every mint after it pending for the owner's life.
+    const accounts: unknown = result.value?.value;
+    if (!Array.isArray(accounts) || accounts.length !== count) {
       // Index-alignment guard: a chunk's results must come back in the same
       // order and count as its ATAs, or balances would be assigned to the
       // wrong mints. Surface this distinctly so the cause can be traced.
+      const got = Array.isArray(accounts) ? accounts.length : "no";
       failChunk(
         new Error(
-          `RPC returned ${accounts.length} accounts for ${count} ATAs — chunked getMultipleAccounts is out of alignment`,
+          `RPC returned ${got} accounts for ${count} ATAs — chunked getMultipleAccounts is out of alignment`,
         ),
       );
       return;
     }
-    accounts.forEach((account, k) => {
+    accounts.forEach((account: MaybeAccount, k) => {
       load(start + k, account);
     });
   });

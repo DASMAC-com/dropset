@@ -11,7 +11,11 @@ import {
 import { SolanaProvider } from "@solana/react-hooks";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { WARMUP_SKIPPED, withoutWarmupRead } from "./clientWarmup";
+import {
+  WARMUP_FAILED_MESSAGE,
+  WARMUP_SKIPPED,
+  withoutWarmupRead,
+} from "./clientWarmup";
 import {
   CLUSTER,
   FALLBACK_RPC_URL,
@@ -42,7 +46,7 @@ const SILENCED_CONNECT_REASONS = new Set([
 // Next's dev error overlay doesn't flag an outcome already shown in the UI).
 const logger: ClientLogger = ({ level, message, data }) => {
   // The warm-up read each client build drops on purpose (clientWarmup.ts).
-  if (message === "cluster warmup failed" && data?.message === WARMUP_SKIPPED)
+  if (message === WARMUP_FAILED_MESSAGE && data?.message === WARMUP_SKIPPED)
     return;
   if (message === "wallet connection failed") {
     const reason = typeof data?.message === "string" ? data.message : "";

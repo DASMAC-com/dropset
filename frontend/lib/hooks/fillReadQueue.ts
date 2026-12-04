@@ -49,7 +49,9 @@ export function createFillReadQueue<T>(
     const item = held.shift() as T;
     reading = true;
     lastStart = Date.now();
-    void read(item)
+    // Wrapped so a `read` that throws before returning its promise still
+    // releases the queue rather than leaving it reading for good.
+    void new Promise<void>((resolve) => resolve(read(item)))
       .catch(() => undefined)
       .finally(() => {
         reading = false;

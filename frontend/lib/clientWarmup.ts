@@ -7,9 +7,10 @@
 // runtime replaces the RPC the read went through (providers.tsx). So it is
 // dropped: the build runs with a `fetch` that answers locally.
 
-// The reason the warm-up fails with, which the client logs as
-// "cluster warmup failed"; the app's logger drops that one line.
+// The reason the warm-up fails with, and the message the client logs that
+// failure under; the app's logger drops the line carrying both.
 export const WARMUP_SKIPPED = "client warm-up read skipped";
+export const WARMUP_FAILED_MESSAGE = "cluster warmup failed";
 
 // Run `build` with every `fetch` it starts synchronously rejected without
 // reaching the network. Only the synchronous span is covered: `fetch` is
