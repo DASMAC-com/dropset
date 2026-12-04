@@ -2993,12 +2993,12 @@ decides, the executor carries the work out — so the nouns describe the
 roles and outlive any model. **Helper** is the third role: minor
 non-repo jobs that merit neither, on a cheaper (Sonnet-class) model.
 
-| Tier         | Verbs                                                                     | Default substrate                              | Unset                |
-| ------------ | ------------------------------------------------------------------------- | ---------------------------------------------- | -------------------- |
-| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                                | `schedule` `curate` bedrock; architect token's | refuses to launch    |
-| `EXECUTOR`   | `issue <n>` task, `analyze`, Bedrock sub-agents, the Bedrock `opus` alias | `analyze` bedrock; task token's; else bedrock  | refuses to launch    |
-| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                             | chore token's; else bedrock                    | refuses to launch    |
-| `BACKGROUND` | Claude Code's small slot                                                  | follows the session                            | warns (Bedrock only) |
+| Tier         | Verbs                                                                     | Default substrate                                  | Unset                |
+| ------------ | ------------------------------------------------------------------------- | -------------------------------------------------- | -------------------- |
+| `ADVISOR`    | `schedule` `curate`, `issue <n>` architect                                | `schedule` `curate` bedrock; architect token's     | refuses to launch    |
+| `EXECUTOR`   | `issue <n>` task, `analyze`, Bedrock sub-agents, the Bedrock `opus` alias | task token's; `analyze`, sub-agents, alias bedrock | refuses to launch    |
+| `HELPER`     | `issue <n>` chore, the Bedrock `sonnet` alias                             | chore token's; the alias bedrock                   | refuses to launch    |
+| `BACKGROUND` | Claude Code's small slot                                                  | follows the session                                | warns (Bedrock only) |
 
 **The model id lives ONLY in the runtime config, never in the repo.**
 Models ship every couple of months and the tiers exist to hot-swap

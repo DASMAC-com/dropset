@@ -457,8 +457,8 @@ fleet knobs and the like) stays untracked, in the shell profile, its
 shape the committed
 `.claude/shell/runtime-config.manifest.json`, held to the code by
 `runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`
-→ each guard's own section, "iTerm2 tab-color integration", "Session
-secrets" and "Session helpers".
+→ each guard's own section, "iTerm2 tab-color integration", "Shell
+setup", "Session secrets" and "Session helpers".
 
 ### Session substrate: capability, not attendance
 
