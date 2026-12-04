@@ -10,6 +10,7 @@ import { PLATFORM_FEE } from "../env";
 import { parseAmountToBase } from "../format/balance";
 import { getErrorMessage } from "../guards";
 import { formatAtomic, INITIAL_QUOTE, type QuoteState } from "../quote";
+import { RpcPausedError } from "../rpcBreaker";
 import { type PollNext, startPollChain } from "./pollChain";
 
 // Quote the swap directly against our own market — the core-style, eCLOB-only
@@ -138,14 +139,17 @@ export const useEclobQuote = (
         return "again";
       } catch (e) {
         if (!isLive()) return "stop";
-        // An RPC hiccup is transient; keep the loop alive so a single failed
-        // read doesn't freeze the quote until the user edits an input.
-        setQuote({
-          ...INITIAL_QUOTE,
-          status: "error",
-          error: getErrorMessage(e),
-        });
-        return "again";
+        // A failed read is transient; keep the loop alive, backing off on the
+        // curve, so it doesn't freeze the quote until the user edits an
+        // input. A paused endpoint keeps the last good quote on screen (the
+        // live-data banner says why); any other failure reports itself.
+        if (!(e instanceof RpcPausedError))
+          setQuote({
+            ...INITIAL_QUOTE,
+            status: "error",
+            error: getErrorMessage(e),
+          });
+        return "failed";
       }
     };
 

@@ -28,6 +28,7 @@ import { absoluteUrl, DFLOW_QUOTE_URL, PLATFORM_FEE } from "../env";
 import { parseAmountToBase } from "../format/balance";
 import { getErrorMessage } from "../guards";
 import { INITIAL_QUOTE, type QuoteState } from "../quote";
+import { RpcPausedError } from "../rpcBreaker";
 import { type PollNext, startPollChain } from "./pollChain";
 
 // The "Best route" quote: ask the SDK router to price both our own book and
@@ -208,6 +209,10 @@ export const useRouterQuote = (
           return RECOVERY_TOKEN_TARGET * 1000;
         }
 
+        // A paused RPC endpoint keeps the last good quote on screen (the
+        // live-data banner says why) and backs off.
+        if (e instanceof RpcPausedError) return "failed";
+
         setQuote({
           ...INITIAL_QUOTE,
           status: "error",
@@ -217,8 +222,9 @@ export const useRouterQuote = (
         // amount the aggregator won't fill stays that way, and re-asking every
         // QUOTE_REFRESH_MS would burn the rate-limit budget for nothing. The
         // next input change restarts it. Anything else (a thin book, a
-        // transient outage) can resolve on its own, so keep polling.
-        return isTerminal(e) ? "stop" : "again";
+        // transient outage) can resolve on its own, so keep polling, backing
+        // off on the curve.
+        return isTerminal(e) ? "stop" : "failed";
       }
     };
 

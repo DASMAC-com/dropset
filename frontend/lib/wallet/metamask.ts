@@ -1,8 +1,9 @@
-import { createDefaultRpcTransport } from "@solana/kit";
 import { useSyncExternalStore } from "react";
-import { CLUSTER_PROBE_RETRY_MS } from "../data/timings";
+import { createBackoff } from "../backoff";
+import { BACKOFF_BASE_MS } from "../data/timings";
 import { CLUSTER, FALLBACK_RPC_URL } from "../env";
-import { ClusterMismatchError, clusterGate } from "../rpc";
+import { ClusterMismatchError, clusterGate, endpointTransport } from "../rpc";
+import { appBackoffCapMs } from "../rpcBreaker";
 import { isMobile } from "../ua";
 
 // MetaMask Connect (the relay-based SDK, distinct from the MetaMask browser
@@ -37,19 +38,22 @@ export function isMetaMaskExtensionPresent(): boolean {
 
 // Whether MetaMask's endpoint serves the build's cluster. Registration runs
 // once per page, so an unreadable genesis (a provider hiccup, not a wrong
-// chain) is asked again every `CLUSTER_PROBE_RETRY_MS` until the endpoint
-// answers either way, rather than leaving MetaMask off until a reload.
+// chain) is asked again on the backoff curve until the endpoint answers
+// either way, rather than leaving MetaMask off until a reload. The read goes
+// through the endpoint's breaker, so a blocked endpoint sees nothing extra.
 const verifyEndpoint = async (): Promise<boolean> => {
+  const backoff = createBackoff(() => ({
+    baseMs: BACKOFF_BASE_MS,
+    capMs: appBackoffCapMs(),
+  }));
   for (;;) {
     try {
       return await clusterGate.verify(
         FALLBACK_RPC_URL,
-        createDefaultRpcTransport({ url: FALLBACK_RPC_URL }),
+        endpointTransport(FALLBACK_RPC_URL),
       );
     } catch {
-      await new Promise((resolve) =>
-        setTimeout(resolve, CLUSTER_PROBE_RETRY_MS),
-      );
+      await new Promise((resolve) => setTimeout(resolve, backoff.fail()));
     }
   }
 };

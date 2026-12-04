@@ -7,6 +7,7 @@ import { stablecoinDecimals, stablecoinMint } from "../data/currencies";
 import { emit } from "../events";
 import { parseAmountToBase } from "../format/balance";
 import { getErrorMessage } from "../guards";
+import { getInFlightRpc } from "../rpc";
 import { type Slippage, useSwapStore } from "../store";
 import { waitForSwapConfirmation } from "../swap/confirm";
 import {
@@ -127,8 +128,10 @@ export function useSwapExecution<T extends SwapOutcome>(
         await waitForSwapConfirmation(client.runtime.rpc, submitted.signature, {
           lifetime: submitted.lifetime,
         });
+        // Settling reads the confirmed transaction back, funds having moved:
+        // through the in-flight handle, which a paused endpoint still serves.
         const { outcome, filled } = route.settle
-          ? await route.settle(client.runtime.rpc, submitted)
+          ? await route.settle(getInFlightRpc(), submitted)
           : { outcome: submitted, filled: true };
         setResult({
           signature: outcome.signature,

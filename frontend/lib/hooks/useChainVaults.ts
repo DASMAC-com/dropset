@@ -74,6 +74,7 @@ export function useChainVaults(): ChainVaultsState {
           markets,
           positions: positions ?? prev.positions,
         }));
+        return "again";
       } catch {
         if (!isLive()) return "stop";
         // Checked against state, not a flag local to this effect, so a
@@ -81,8 +82,8 @@ export function useChainVaults(): ChainVaultsState {
         setState((prev) =>
           prev.status === "ready" ? prev : { ...INITIAL, status: "error" },
         );
+        return "failed";
       }
-      return "again";
     };
 
     // A wallet switch re-keys the positions; drop the previous wallet's rows

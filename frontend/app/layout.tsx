@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Footer } from "@/components/chrome/Footer";
 import { Header } from "@/components/chrome/Header";
 import { KeyboardShortcuts } from "@/components/chrome/KeyboardShortcuts";
+import { LiveDataPausedBanner } from "@/components/chrome/LiveDataPausedBanner";
 import { ShortcutsHelp } from "@/components/chrome/ShortcutsHelp";
 import { TermsOfUseGate } from "@/components/chrome/TermsOfUseGate";
 import { WrongNetworkBanner } from "@/components/chrome/WrongNetworkBanner";
@@ -130,6 +131,7 @@ export default function RootLayout({
             <ShortcutsHelp />
             <Header />
             <WrongNetworkBanner />
+            <LiveDataPausedBanner />
             <main className="flex-1">{children}</main>
             <Footer />
             <TermsOfUseGate />

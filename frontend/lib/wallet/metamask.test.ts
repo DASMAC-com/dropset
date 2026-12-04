@@ -8,10 +8,11 @@ const { createSolanaClient, served } = vi.hoisted(() => ({
   served: { genesis: "", fail: false },
 }));
 vi.mock("@metamask/connect-solana", () => ({ createSolanaClient }));
-// A retry interval short enough for the test to wait out several.
+// A backoff base short enough for the test to wait out several retries (and
+// the endpoint breaker's windows, which start from the same base).
 vi.mock("../data/timings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../data/timings")>()),
-  CLUSTER_PROBE_RETRY_MS: 2,
+  BACKOFF_BASE_MS: 2,
 }));
 // Every transport the module builds answers the genesis read with `served`,
 // or fails like a provider that is down while `served.fail` is set.
