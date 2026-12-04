@@ -89,6 +89,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import flow_shapes
+import instruction_load
 import wait_ledger
 
 # Rough bytes-per-token divisor for approximating a result's token cost from its
@@ -1077,6 +1078,9 @@ class SessionAggregator:
         self.flows = flow_shapes.FlowTracker(bash_signature, since, until)
         self.cold = ColdReloads()
         self._resident: list[ResidentLine] = []
+        # The instruction-load meter, main transcript only (see
+        # `instruction_load`).
+        self.instruction = instruction_load.Tracker()
         # Calibration state for the bytes-per-token proxy. Each new request's
         # prefix minus the previous request's prefix and output is what the
         # user-side records between them cost in real tokens; when a skill
@@ -1330,6 +1334,7 @@ class SessionAggregator:
                 return
             label = tool_label(name, item.get("input"))
             self._pending[tid] = _ToolCall(name=name, label=label)
+            self.instruction.observe_tool_use(tid, name, item.get("input"))
             if name == "Bash" and tid not in self._counted_bash_ids:
                 self._counted_bash_ids.add(tid)
                 self._record_bash_signature(tid, item.get("input"))
@@ -1339,6 +1344,9 @@ class SessionAggregator:
                 return
             content = item.get("content")
             byte_len = value_len(content) if content is not None else 0
+            self.instruction.observe_tool_result(
+                tid, byte_len, instruction_load.result_text(content)
+            )
             call = self._pending.pop(tid, None)
             if call is not None:
                 name, label = call.name, call.label
@@ -1498,6 +1506,10 @@ class SessionAggregator:
             "flow_top_n": flow_shapes.TOP_N,
             "flow_sessions": 1,
             "resident_prose": resident,
+            # Every resident line, not the ranked table's truncated few.
+            "instruction_load": self.instruction.finish(
+                sum(line.bytes for line in self._resident)
+            ),
             "rebases": rebases,
             "day_span": day_span,
             "wait": self.wait.finish(),
@@ -2205,6 +2217,8 @@ def to_json(report: dict) -> str:
                 "turns": obj.turns,
                 "byte_turns": obj.byte_turns(),
             }
+        if isinstance(obj, instruction_load.InstructionLoad):
+            return obj.to_dict()
         if isinstance(obj, ResidentProse):
             return {
                 "lines": obj.lines,
@@ -2651,6 +2665,9 @@ def to_brief(report: dict, session_label: str) -> str:
         sub: Cost = report["subagent_cost"]
         if sub.total() > 0.0:
             clauses.append(_subagent_clause(report["subagents"], sub))
+    load = report.get("instruction_load")
+    if load is not None:
+        clauses.append(load.brief_clause())
     return f"Session {session_label}: {'; '.join(clauses)}. {BRIEF_CODA}\n"
 
 
