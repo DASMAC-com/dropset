@@ -4,8 +4,10 @@
 Pure-stdlib helpers behind ``allowlist.py`` (the firming and upkeep reader)
 and ``hook_wiring.py``. Turns a just-approved tool call into the
 reusable allow-rule it should have been (``generalize``), decides whether an
-allowlist already covers a rule (``is_covered``), and flags the one dangerous
-outcome the safety floor forbids (``is_bareverb_wildcard``).
+allowlist already covers a rule (``is_covered``), and flags the two dangerous
+outcomes the safety floor forbids: a hazardous verb's bare wildcard
+(``is_bareverb_wildcard``) and an interpreter or command-runner wildcard
+(``interpreter_wildcard_reason``).
 
 **The ``generalize`` half currently has no caller.** It served
 ``firm_last.py``, the fast-firm tool retired with the ``firm-perms`` skill on
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import re
@@ -440,8 +443,18 @@ def is_covered(rule: str, allow_rules: list[str]) -> bool:
     A stored :func:`is_dead_glob` rule covers **nothing**, not even its exact
     twin: it matches no real command, so reporting it as coverage was a false
     answer that kept the live rule from ever being firmed.
+
+    A stored :func:`interpreter_wildcard_reason` rule covers nothing either:
+    ``Bash(python3 *)`` must not stop a narrow ``python3 <script>`` rule from
+    being firmed beneath it, or the blanket could never be removed without
+    re-prompting every script. (A bare-verb ``git:*`` still counts as
+    coverage; ``cruft`` flags it on its own.)
     """
-    allow_rules = [r for r in allow_rules if not is_dead_glob(r)]
+    allow_rules = [
+        r
+        for r in allow_rules
+        if not is_dead_glob(r) and interpreter_wildcard_reason(r) is None
+    ]
     if rule in allow_rules:
         return True
     parsed = _split_rule(rule)
@@ -482,6 +495,117 @@ def is_bareverb_wildcard(rule: str) -> bool:
         return False
     prefix = _bash_prefix(parsed[1]).strip()
     return prefix in NO_BARE_WILDCARD
+
+
+# The interpreter-class floor. `NO_BARE_WILDCARD` names hazardous *verbs*; an
+# interpreter or command runner is a hazard of a different kind — its argument
+# is arbitrary code — so a wildcard on one grants every program at once. The
+# live case was `Bash(python3 *)` in the shared allowlist: neither `add` nor
+# `cruft` saw it, because the two sets below were read only by
+# `generalize_bash`. `interpreter_wildcard_reason` is the one classifier, and it
+# is pattern-only (no guard import, no file read), so it has no fail-open path.
+#
+# There is no ratified-exception mechanism for this class, by decision.
+
+#: The only directory wildcards an interpreter rule may carry: the committed
+#: code directories, relative or under the main checkout.
+COMMITTED_CODE_DIRS = (".claude/tools/", ".claude/hooks/")
+
+#: Flags that run no code. `-n` (parse only) is a shell's; the rest are any's.
+_NON_EXECUTING_FLAGS = {"--version", "-V"}
+_SHELL_PARSE_ONLY = ("sh", "bash", "zsh")
+
+#: Roots an interpreter must never run a script from: anything there is
+#: session-written code nobody has reviewed.
+_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders")
+
+_UNSET = object()
+
+
+@functools.lru_cache(maxsize=1)
+def _main_checkout_text() -> str | None:
+    base = main_checkout()
+    return None if base is None else str(base)
+
+
+def is_temp_path(token: str) -> bool:
+    """Whether ``token`` sits under a temp or scratchpad root."""
+    if "scratchpad" in token:
+        return True
+    return any(token == root or token.startswith(root + "/") for root in _TEMP_ROOTS)
+
+
+def _committed_dir(path: str, base: str | None) -> bool:
+    """Whether ``path`` (ending ``/``) is a committed code directory."""
+    if path in COMMITTED_CODE_DIRS:
+        return True
+    if base is None:
+        return False
+    return any(path == f"{base.rstrip('/')}/{d}" for d in COMMITTED_CODE_DIRS)
+
+
+def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | None:
+    """The refused form ``rule`` takes, or ``None`` if it is not refused.
+
+    Only an **interpreter-class** rule — a ``Bash(...)`` rule whose first word
+    is in ``_INTERPRETERS`` or ``_COMMAND_RUNNERS`` — can be refused here; every
+    other rule returns ``None`` (``Bash(grep:*)`` is unaffected). The allowed
+    forms are a committed code directory (``python3 .claude/tools/:*``), an
+    exact script path outside a temp root, a non-executing flag (``zsh -n:*``,
+    ``--version``, ``-V``), and a fully literal command (``xargs basename -a``).
+
+    ``main_checkout_dir`` names the main checkout for the absolute directory
+    form; left unset, it is resolved (once, through git) only when a rule
+    actually carries an absolute committed-directory path.
+    """
+    parsed = _split_rule(rule.strip()) if isinstance(rule, str) else None
+    if parsed is None or parsed[0] != "Bash":
+        return None
+    inner = parsed[1].strip()
+    tokens = inner.split()
+    if not tokens:
+        return None
+    prog = os.path.basename(tokens[0].rstrip(":*"))
+    runner = prog in _COMMAND_RUNNERS
+    if not runner and prog not in _INTERPRETERS:
+        return None
+    rest = tokens[1:]
+    if any(is_temp_path(tok.rstrip(":*")) for tok in rest):
+        return "interpreter script under a temp or scratchpad root"
+    if "*" not in inner:
+        return None  # fully literal: exactly one command
+    head = _bash_prefix(inner).rstrip("*").strip().split()
+    if len(head) <= 1:
+        kind = "command-runner" if runner else "interpreter"
+        return f"bare {kind} wildcard — grants arbitrary code ({prog} *)"
+    if runner:
+        return "command runner with a trailing wildcard — grants any child command"
+    script = head[1]
+    if script.startswith("-"):
+        non_executing = script in _NON_EXECUTING_FLAGS or (
+            script == "-n" and prog in _SHELL_PARSE_ONLY
+        )
+        if non_executing and len(head) == 2:
+            return None
+        return f"flag-led interpreter wildcard ({prog} {script}) — runs inline code"
+    if "*" in script or script.endswith("/"):
+        directory = script.rstrip("*")
+        if directory.endswith("/") and len(head) == 2:
+            if directory.startswith("/"):
+                base = (
+                    _main_checkout_text()
+                    if main_checkout_dir is _UNSET
+                    else main_checkout_dir
+                )
+            else:
+                base = None
+            if _committed_dir(directory, base):
+                return None
+        return (
+            "interpreter directory wildcard outside .claude/tools/ and "
+            ".claude/hooks/ — grants every script there"
+        )
+    return None
 
 
 class SettingsError(Exception):

@@ -11,15 +11,31 @@ stayed in daily use. ``upkeep.py`` drives ``cruft`` and the refresh gate, and
 hand; anything else firms a rule with ``add``.
 
 The allowlist subcommands below (plus the ``refresh-due`` / ``refresh-record``
-cadence pair) all print JSON to stdout; ``covers`` and ``cruft`` only read the
-settings file, while ``add`` and ``prune-dead`` **write** it (``add``
-deliberately without reading it first — that is the whole point).
-``--settings PATH`` is a top-level option, so it precedes the subcommand
-(``allowlist.py --settings PATH covers RULE``):
+cadence pair) all print JSON to stdout; ``covers``, ``cruft`` and
+``would-prompt`` only read the settings file, while ``add``, ``remove`` and
+``prune-dead`` **write** it (``add`` deliberately without reading it first —
+that is the whole point). ``--settings PATH`` is a top-level option, so it
+precedes the subcommand (``allowlist.py --settings PATH covers RULE``).
+
+**The interpreter-class floor.** A ``Bash(...)`` rule led by an interpreter
+(``python3``, ``node``, ``bash`` …) or a command runner (``env``, ``xargs``,
+``timeout`` …) grants arbitrary code once it carries a wildcard, so ``add``
+refuses and ``cruft`` flags (``over-broad``) every such wildcard except four
+allowed forms: the committed code directories (``python3 .claude/tools/:*``,
+``.claude/hooks/``, relative or under the main checkout), an exact script
+path outside a temp or scratchpad root, a non-executing flag (``zsh -n:*``,
+``--version``, ``-V``) and a fully literal command. The classifier is
+``firm_core.interpreter_wildcard_reason``. There is **no ratified-exception
+mechanism** for this class, and a "don't ask again" answer on an interpreter
+prompt is exactly the path that mints one, so decline it and firm the script
+path instead:
 
 * ``covers RULE`` — is ``RULE`` already granted by the
   allowlist (exactly, or subsumed by a broader existing rule)? Prints
-  ``{covered, dead, insertion_index, would_subsume, count}`` — ``dead`` says
+  ``{covered, shadowed_by, dead, insertion_index, would_subsume, count}`` —
+  an interpreter-class over-broad rule is never coverage, so a script rule
+  under ``Bash(python3 *)`` reads ``covered: false`` with the blanket named
+  in ``shadowed_by`` (and ``add`` writes it); ``dead`` says
   the candidate is itself a ``dead-glob`` (uncovered, but not firmable, so a
   mining pass drops it rather than proposing it), ``insertion_index`` is
   where an uncovered rule would append (end of the array), and
@@ -38,14 +54,16 @@ deliberately without reading it first — that is the whole point).
   already-covered rule reports ``added: false`` and leaves the file untouched —
   and it enforces the **safety floor**, refusing any rule
   ``_over_broad_reason`` would flag (a bare wildcard, a bare-verb wildcard, an
-  unscoped file-access root) with a non-zero exit rather than granting it. It
+  interpreter or command-runner wildcard, an unscoped file-access root) with
+  a non-zero exit rather than granting it. It
   refuses a ``dead-glob`` rule the same way, since it would match no real
   command.
 * ``cruft`` — return only the **suspicious** entries
   (``{index, rule, category, reason}``) plus the total ``count``, so the audit
   reasons over a short shortlist instead of the whole array. Categories:
-  ``over-broad`` (a bare-verb wildcard or an unscoped
-  file-access root), ``dead-glob`` (a Bash rule with a ``*`` left of its
+  ``over-broad`` (a bare-verb wildcard, an interpreter or command-runner
+  wildcard, or an unscoped file-access root), ``dead-glob`` (a Bash rule
+  with a ``*`` left of its
   trailing ``:*``, which the harness reads as a literal star, so the rule
   matches only a command carrying that star), ``subsumed`` (a narrower rule an earlier one already
   covers — the dead weight ``add`` never prunes), ``dangerous`` (an
@@ -86,6 +104,15 @@ deliberately without reading it first — that is the whole point).
   ``{removed, count}``. The one category removed without a gate: such a rule
   matches only a command carrying its literal ``*``, so dropping it can only
   add a prompt, never grant anything.
+* ``remove RULE [--dry-run]`` — delete one exact rule under the write lock and
+  print ``{rule, removed, dry_run, reason, count}``; a rule not present is
+  reported (``removed: false``), not an error.
+* ``would-prompt [--days N] [--projects DIR] [--all]`` — replay the window's
+  interpreter-led and runner-led Bash commands from the transcripts against
+  the allowlist with its over-broad rules left out, and print a ranked
+  summary: each uncovered shape, its count, and the allowed-form ``rule``
+  that would cover it or ``no rule, by design``. ``--all`` prints the full
+  series. A missing or empty transcript directory is a zero summary.
 
 Defaults ``--settings`` to ``.claude/settings.local.json`` in the cwd, and
 **resolves that default through a worktree to the main checkout** when the cwd
@@ -107,7 +134,7 @@ import json
 import math
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import firm_core
@@ -246,18 +273,88 @@ def load_allow(path: Path) -> list[str]:
 
 def covers(rule: str, allow: list[str]) -> dict:
     """Whether ``rule`` is already covered, where an uncovered rule would append,
-    and which existing entries it would subsume (be broader than)."""
+    and which existing entries it would subsume (be broader than).
+
+    An interpreter-class over-broad rule is not coverage (``firm_core`` leaves
+    it out), so a ``python3 <script>`` rule under ``Bash(python3 *)`` reports
+    ``covered: false`` and names the blanket in ``shadowed_by``.
+    """
     covered = firm_core.is_covered(rule, allow)
     would_subsume = [
         i for i, existing in enumerate(allow) if firm_core.is_covered(existing, [rule])
     ]
+    shadowed_by = [
+        existing
+        for existing in allow
+        if firm_core.interpreter_wildcard_reason(existing) is not None
+        and _grants_prefix(existing, rule)
+    ]
     return {
         "rule": rule,
         "covered": covered,
+        "shadowed_by": shadowed_by,
         "dead": firm_core.is_dead_glob(rule),
         "insertion_index": len(allow),
         "would_subsume": would_subsume,
         "count": len(allow),
+    }
+
+
+def rule_matches(rule: str, command: str) -> bool:
+    """Whether a ``Bash(...)`` allow-rule grants ``command``, as the harness reads
+    it: a trailing ``:*`` / `` *`` is a prefix (at a word boundary, or anywhere
+    after a prefix ending in ``/``), any other ``*`` a glob, and a rule with no
+    star an exact command."""
+    parsed = firm_core._split_rule(rule.strip()) if isinstance(rule, str) else None
+    if parsed is None or parsed[0] != "Bash":
+        return False
+    inner = parsed[1].strip()
+    command = command.strip()
+    if inner.endswith((":*", " *")):
+        prefix = inner[:-2]
+        if "*" in prefix:
+            return False  # a dead glob matches no real command
+        if not command.startswith(prefix):
+            return False
+        return (
+            len(command) == len(prefix)
+            or prefix.endswith("/")
+            or command[len(prefix)] == " "
+        )
+    if "*" in inner:
+        pattern = ".*".join(re.escape(part) for part in inner.split("*"))
+        return re.fullmatch(pattern, command, re.DOTALL) is not None
+    return command == inner
+
+
+def _grants_prefix(existing: str, candidate: str) -> bool:
+    """Whether ``existing`` would grant the command ``candidate`` names."""
+    parsed = firm_core._split_rule(candidate.strip())
+    if parsed is None or parsed[0] != "Bash":
+        return False
+    return rule_matches(existing, firm_core._bash_prefix(parsed[1].strip()))
+
+
+def remove(rule: str, path: Path, *, dry_run: bool = False) -> dict:
+    """Delete every exact copy of ``rule`` from ``path``'s allow array.
+
+    Runs under the write lock, like every other writer. A rule that is not
+    present is reported (``removed: false``), not an error, so a scripted
+    removal is idempotent. ``dry_run`` reports what would go and writes
+    nothing. Only ``permissions.allow`` is rewritten.
+    """
+    with firm_core.settings_lock(path):
+        settings, allow = firm_core.load_settings(path)
+        present = rule in allow
+        kept = [r for r in allow if r != rule]
+        if present and not dry_run:
+            firm_core.write_settings(path, settings, kept)
+    return {
+        "rule": rule,
+        "removed": present,
+        "dry_run": dry_run,
+        "reason": None if present else "not present in the allowlist",
+        "count": len(kept) if present and not dry_run else len(allow),
     }
 
 
@@ -319,6 +416,9 @@ def _over_broad_reason(rule: str) -> str | None:
         return "bare Bash wildcard — grants every command"
     if firm_core.is_bareverb_wildcard(rule):
         return "bare-verb wildcard — grants the whole program"
+    interpreter = firm_core.interpreter_wildcard_reason(rule)
+    if interpreter is not None:
+        return interpreter
     if _unscoped_file_root(rule):
         return "unscoped file-access root"
     return None
@@ -553,6 +653,167 @@ def prune_dead(path: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# `would-prompt` — what removing the over-broad rules would cost.
+#
+# Before a blanket interpreter rule comes out, the operator needs the bill: which
+# interpreter-led and runner-led commands the fleet actually ran that nothing
+# narrower covers. Each uncovered shape gets the allowed-form rule that would
+# cover it, or `no rule, by design` (inline code, a temp-root script, a runner
+# wildcard) — those prompts are the point of the floor, not a gap to fill.
+# ---------------------------------------------------------------------------
+
+DEFAULT_WOULD_PROMPT_DAYS = 7.0
+DEFAULT_WOULD_PROMPT_TOP = 15
+NO_RULE_BY_DESIGN = "no rule, by design"
+
+
+def _projects_dir() -> Path:
+    """``~/.claude/projects`` (``CLAUDE_CONFIG_DIR`` honored), as the
+    transcript tools resolve it."""
+    import resolve_session
+
+    return resolve_session.claude_home() / "projects"
+
+
+def _iter_bash_commands(projects: Path, since: datetime):
+    """Every Bash ``tool_use`` command in a transcript touched since ``since``.
+
+    A missing or empty directory yields nothing. Unreadable files and lines
+    that are not JSON are skipped: a replay that died on one corrupt line
+    would report nothing at all.
+    """
+    if not projects.is_dir():
+        return
+    cutoff = since.timestamp()
+    for path in sorted(projects.rglob("*.jsonl")):
+        try:
+            if path.stat().st_mtime < cutoff:
+                continue
+            handle = path.open(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with handle:
+            for line in handle:
+                if '"Bash"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                stamp = _parse_iso(
+                    entry.get("timestamp") if isinstance(entry, dict) else None
+                )
+                if stamp is not None and stamp < since:
+                    continue
+                message = entry.get("message") if isinstance(entry, dict) else None
+                content = message.get("content") if isinstance(message, dict) else None
+                if not isinstance(content, list):
+                    continue
+                for block in content:
+                    if (
+                        isinstance(block, dict)
+                        and block.get("type") == "tool_use"
+                        and block.get("name") == "Bash"
+                        and isinstance(block.get("input"), dict)
+                        and isinstance(block["input"].get("command"), str)
+                    ):
+                        yield block["input"]["command"]
+
+
+def _interpreter_program(command: str) -> str | None:
+    """The interpreter or runner ``command`` leads with, else ``None``."""
+    words = command.split(None, 1)
+    if not words:
+        return None
+    prog = Path(words[0]).name
+    if prog in firm_core._INTERPRETERS or prog in firm_core._COMMAND_RUNNERS:
+        return prog
+    return None
+
+
+def _shape(command: str, prog: str) -> tuple[str, str | None]:
+    """``(shape, rule)`` for an uncovered command: the allowed-form rule that
+    would cover it, or a coarse shape key and ``None`` when none may."""
+    words = command.split()
+    second = words[1] if len(words) > 1 else ""
+    # A script in a committed code directory is covered by the directory
+    # rule, so one rule stands for every tool rather than a rule per script.
+    for directory in firm_core.COMMITTED_CODE_DIRS:
+        cut = second.find(directory)
+        if cut == 0 or (cut > 0 and second[cut - 1] == "/"):
+            rule = f"Bash({prog} {second[: cut + len(directory)]}:*)"
+            if _over_broad_reason(rule) is None:
+                return rule, rule
+    rule = firm_core.generalize_bash(command)
+    if rule is None and second.startswith("-"):
+        rule = f"Bash({prog} {second}:*)"  # `zsh -n` / `--version` may stand
+    if rule is not None and _over_broad_reason(rule) is None:
+        return rule, rule
+    if prog in firm_core._COMMAND_RUNNERS:
+        return f"{prog} <child command>", None
+    if any(firm_core.is_temp_path(w) for w in words[1:]):
+        return f"{prog} <temp-root script>", None
+    if second.startswith("-"):
+        return f"{prog} {second}", None
+    if not second:
+        return f"{prog} (bare)", None
+    return f"{prog} <script> (compound, no single rule)", None
+
+
+def would_prompt(
+    allow: list[str],
+    projects: Path,
+    days: float,
+    *,
+    top: int | None = DEFAULT_WOULD_PROMPT_TOP,
+    now: datetime | None = None,
+) -> dict:
+    """Replay the window's interpreter- and runner-led Bash commands against
+    ``allow`` with its over-broad rules left out, and rank what would prompt.
+
+    A ranked summary by default (``top`` shapes); ``top=None`` is the full
+    series. ``rule`` is the allowed-form rule that would cover a shape, or
+    ``None`` with ``note`` set to ``no rule, by design``.
+    """
+    now = now or datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    excluded = [r for r in allow if _over_broad_reason(r) is not None]
+    live = [r for r in allow if _over_broad_reason(r) is None]
+    replayed = 0
+    shapes: dict[str, dict] = {}
+    for command in _iter_bash_commands(projects, since):
+        prog = _interpreter_program(command)
+        if prog is None:
+            continue
+        replayed += 1
+        if any(rule_matches(r, command) for r in live):
+            continue
+        shape, rule = _shape(command, prog)
+        slot = shapes.setdefault(
+            shape,
+            {
+                "shape": shape,
+                "count": 0,
+                "rule": rule,
+                "note": None if rule is not None else NO_RULE_BY_DESIGN,
+            },
+        )
+        slot["count"] += 1
+    ranked = sorted(shapes.values(), key=lambda s: (-s["count"], s["shape"]))
+    uncovered = sum(s["count"] for s in ranked)
+    return {
+        "days": days,
+        "replayed": replayed,
+        "uncovered": uncovered,
+        "shape_count": len(ranked),
+        "firmable": sum(1 for s in ranked if s["rule"] is not None),
+        "excluded_over_broad": excluded,
+        "shapes": ranked if top is None else ranked[:top],
+        "truncated": top is not None and len(ranked) > top,
+    }
+
+
+# ---------------------------------------------------------------------------
 # The refresh cadence — the ADD side's periodic trigger.
 #
 # `cruft` prunes and `add` grants, but nothing periodically mined observed usage
@@ -733,8 +994,33 @@ def run(argv: list[str]) -> int:
     p_add = sub.add_parser("add", help="append a rule (no prior read needed)")
     p_add.add_argument("rule", help="the allow-rule to add")
 
+    p_remove = sub.add_parser("remove", help="delete one exact rule")
+    p_remove.add_argument("rule", help="the exact allow-rule to delete")
+    p_remove.add_argument(
+        "--dry-run", action="store_true", help="report what would go; write nothing"
+    )
+
     sub.add_parser("cruft", help="return only the suspicious entries")
     sub.add_parser("prune-dead", help="delete the rules with a literal mid-pattern *")
+
+    p_would = sub.add_parser(
+        "would-prompt",
+        help="replay interpreter-led commands without the over-broad rules",
+    )
+    p_would.add_argument(
+        "--days",
+        type=_interval_days,
+        default=DEFAULT_WOULD_PROMPT_DAYS,
+        help=f"window in days (default: {DEFAULT_WOULD_PROMPT_DAYS:g})",
+    )
+    p_would.add_argument(
+        "--projects",
+        default=None,
+        help="transcript root (default: ~/.claude/projects)",
+    )
+    p_would.add_argument(
+        "--all", action="store_true", help="the full series, not the top shapes"
+    )
 
     p_due = sub.add_parser("refresh-due", help="is a permission refresh due?")
     p_due.add_argument(
@@ -772,6 +1058,16 @@ def run(argv: list[str]) -> int:
         result = refresh_record(settings_path, args.added)
     elif args.cmd == "prune-dead":
         result = prune_dead(settings_path)
+    elif args.cmd == "remove":
+        result = remove(args.rule, settings_path, dry_run=args.dry_run)
+    elif args.cmd == "would-prompt":
+        projects = Path(args.projects) if args.projects else _projects_dir()
+        result = would_prompt(
+            load_allow(settings_path),
+            projects,
+            args.days,
+            top=None if args.all else DEFAULT_WOULD_PROMPT_TOP,
+        )
     else:
         result = cruft(load_allow(settings_path), settings_path)
 
