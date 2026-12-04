@@ -1,6 +1,6 @@
 ---
 name: schedule
-description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, as a message; only two filings (the rulings task, a chore or defect met in the live day). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
+description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message; only two filings (the rulings task, a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
 user-invocable: true
 model: fable
 ---
@@ -96,8 +96,7 @@ python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
   [--grep '<re>']
 python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
 python3 .claude/tools/linear_issue.py create --body-dir <dir> \
-  --state Backlog --milestone 'Session pending' [--parent ENG-<n>] \
-  [--claude-urgent]
+  --state Backlog [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
   [--kickoff <n>=<file>] task <n>
@@ -204,10 +203,10 @@ holds pending the operator's tick in the curator's tab. Then:
   edge or a login the gate needs (during a bootstrap, joining
   step 8's ask), a worker for a ratification, the curator for a
   kill. One that cannot be done in the moment is filed at Urgent
-  in Backlog with no milestone, and the curator surfaces it
-  once: `[Operator]`, which Todo holds until the operator's Done,
-  or a chore when a session can do the surrounding work, which
-  runs to In Review like any chore. There is no third path.
+  (step 4) and the curator surfaces it once: `[Operator]`, held
+  in Todo until the operator's Done, or a chore when a session can
+  do the surrounding work, run to In Review. There is no third
+  path.
 - **Release chains** the state of play names as landed; confirm
   a link's state with `linear_issue.py state ENG-<a> …`, one line
   each, never its body.
@@ -337,11 +336,12 @@ collision cluster — it costs a rebase, not an ordering);
 suspicion** (an unsure edge costs more than a missing one).
 
 **4. File the two filings to house convention.** This session
-files exactly two kinds of issue, created in Backlog with no edge
-(ruling 2): the rulings task, and a chore or defect it meets in
-the live day. Any write to an issue already on the board — a
-fold, a re-scope, a retired framing swept, a split — is handed to
-the curator. Every rule binding a filing skill binds the two:
+files exactly two kinds of issue, created in Backlog with no
+milestone or edge (ruling 2): the rulings task, and a chore, defect
+or `[Operator]` item met in the live day, its number sent to the
+curator. A write to an issue on the board — a fold, a re-scope, a
+retired framing swept, a split — is the curator's. Every rule
+binding a filing skill binds the two:
 
 - **Dedup first** — search the open Backlog by title with
   `linear_issue.py find <words>` (zero echo). The parked listing
