@@ -432,14 +432,17 @@ sequencing, and accreted operator scope the way real work does.
 - the **sequencing**, as prose. No blocking edge unless the operator
   ratifies one (see "Blocking relations").
 
-Title it `[Architect/Bedrock]` (`[Architect/Anthropic]` for web
-search): it runs as an `architect` session, never a `task`, and an old
-In Progress audit is live, not stalled.
+It competes in the queue like any capacity spend; one that cannot win
+that argument should not be filed. Title it `[Architect/Bedrock]`
+(`[Architect/Anthropic]` for web search): it runs as an `architect`
+session, never a `task` (operator rule, 2026-09-11), and an old In
+Progress audit is live, not stalled.
 
 The session that pulls it runs **one scoped `audit-scope`** pass
 against that target. Pulling and invoking it **is** the authorization
-for the adversarial sub-agent fan-out. Its findings file **parked**,
-exactly as before — see "Which milestones park, and which do not".
+for the adversarial sub-agent fan-out. Its findings file **staged** under
+`Session pending` and are ratified in the audit session's own tab —
+see "Backlog reviews, Todo pulls".
 
 **Because a filed audit is a snapshot, re-verify before running it.**
 An audit issue pulled weeks after filing states a premise about code
@@ -1279,9 +1282,9 @@ substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
 **Who writes it.** `linear-task` asks for the verb and substrate, and the filer
-writes `[Task/Bedrock]` for a default task; the curator writes
-`[Architect/Bedrock]` on an audit issue (`[Architect/Anthropic]` when the audit
-needs web search); `schedule` and the curator write `[Chore/Bedrock]` on
+writes `[Task/Bedrock]` for a default task; whoever files an audit issue writes
+`[Architect/Bedrock]` on it (`[Architect/Anthropic]` when the audit needs web
+search); `schedule` and the curator write `[Chore/Bedrock]` on
 operator-attended agent work and `[Operator]` on an item the operator executes;
 `architect` writes it on each task it files. Audit findings, trim batches and
 merge outputs are default tasks, and a filing through `linear_issue.py` gives
