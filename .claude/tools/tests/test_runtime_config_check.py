@@ -400,7 +400,7 @@ class RenameTests(Fixture):
             data["rename"]["lacking"],
             ["DROPSET_LANES", "DROPSET_MODEL", "DROPSET_WAIT"],
         )
-        self.assertEqual(data["rename"]["line"], "rename: 3 of 3 new names lacking")
+        self.assertEqual(data["rename"]["line"], "rename: 3 new names lacking")
         # The config report is what it was before the rename existed.
         self.write_manifest(ROWS)
         _, before = self.live(self.OLD)
@@ -435,6 +435,34 @@ class RenameTests(Fixture):
         )
         # A successor is known, never an unknown name.
         self.assertEqual(data["unknown"], [])
+
+    def test_a_mixed_profile_prints_each_list_under_its_summary(self):
+        env = {
+            "DS_LANES": "2",
+            "DS_MODEL": "a",
+            "DROPSET_MODEL": "b",
+            "DROPSET_WAIT": "300",
+        }
+        code, out = self.call("--live", env=env)
+        self.assertEqual(code, 0, out)
+        tail = out[out.index("rename: ") :].splitlines()
+        self.assertEqual(
+            tail,
+            [
+                "rename: 1 new name lacking; 1 pair differs; "
+                "1 new name set ahead of its read",
+                "  lacking: DROPSET_LANES",
+                "  differs: DS_MODEL / DROPSET_MODEL",
+                "  ahead of its read: DROPSET_WAIT",
+            ],
+        )
+
+    def test_a_per_command_successor_line_needs_no_export(self):
+        # `DS_WAIT` is a tool read, yet a `NAME=v cmd` line is no profile line.
+        text = RENAME_EXAMPLE + "# DROPSET_WAIT=1 schedule\n# DS_WAIT=1 schedule\n"
+        self.put(".claude/shell/runtime-config.example.zsh", text)
+        code, out = self.call("--static")
+        self.assertEqual(code, 0, out)
 
     def test_a_launcher_set_pair_is_left_out(self):
         _, data = self.live({**self.OLD, **self.NEW, "DS_KIND": "fresh"})

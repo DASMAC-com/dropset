@@ -112,11 +112,12 @@ SHELL_DEFAULT_RE = re.compile(rf"\$\{{({PREFIX}):-([^}}]*)\}}")
 #: `export`; a `NAME=v cmd` per-command prefix is matched apart, as no profile
 #: line.
 ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({PREFIX})=")
+#: The same two, for a successor name.
+NEW_NAME = rf"{NEW_PREFIX}[A-Z0-9_]*[A-Z0-9]"
+NEW_ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({NEW_NAME})=")
 PREFIX_LINE_RE = re.compile(
-    rf"""^#?\s*{PREFIX}=(?:'[^']*'|"[^"]*"|[^\s'"]\S*|)\s+[^#\s]"""
+    rf"""^#?\s*(?:{PREFIX}|{NEW_NAME})=(?:'[^']*'|"[^"]*"|[^\s'"]\S*|)\s+[^#\s]"""
 )
-#: The same, for a successor name.
-NEW_ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({NEW_PREFIX}[A-Z0-9_]*[A-Z0-9])=")
 #: The names `_ds_upkeep` had to export itself, space separated: assigned in
 #: the profile but not exported, so every other Python child reads them unset.
 UNEXPORTED_ENV = "DS_CONFIG_UNEXPORTED"
@@ -308,7 +309,9 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
     for line in example.splitlines():
         match = ASSIGN_RE.match(line)
         new = NEW_ASSIGN_RE.match(line)
-        if match and not match[1] and not PREFIX_LINE_RE.match(line):
+        if PREFIX_LINE_RE.match(line):
+            continue
+        if match and not match[1]:
             name = match[2]
         elif new and not new[1] and new[2] in old_of:
             name = new[2]
@@ -495,15 +498,31 @@ class Rename:
         out += [f"ahead of its read: {n}" for n in self.ahead]
         return out
 
-    def summary(self, total: int) -> str:
+    def summary(self) -> str:
         if not (self.lacking or self.differing or self.ahead):
             return f"rename: every set name has its {NEW_PREFIX} pair, values agree"
-        parts = [f"{len(self.lacking)} of {total} new names lacking"]
+        parts = []
+        if self.lacking:
+            parts.append(_count(self.lacking, "new name", "lacking"))
         if self.differing:
-            parts.append(f"{len(self.differing)} pairs differ")
+            parts.append(_count(self.differing, "pair", "differs", "differ"))
         if self.ahead:
-            parts.append(f"{len(self.ahead)} set ahead of their read")
+            parts.append(
+                _count(
+                    self.ahead,
+                    "new name",
+                    "set ahead of its read",
+                    "set ahead of their read",
+                )
+            )
         return "rename: " + "; ".join(parts)
+
+
+def _count(items: list, noun: str, verb: str, plural_verb: str = "") -> str:
+    """``1 pair differs`` / ``2 pairs differ``; a participle verb stays put."""
+    if len(items) == 1:
+        return f"1 {noun} {verb}"
+    return f"{len(items)} {noun}s {plural_verb or verb}"
 
 
 def rename_report(manifest: dict, env) -> Rename:
@@ -585,11 +604,6 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     missing, lines, unknown = live_rows(manifest, env, tool_reads(scan(root)))
     line = live_summary(missing, lines, unknown)
     rename = rename_report(manifest, env)
-    total = sum(
-        1
-        for r in manifest["variables"]
-        if r.get("successor") and r["kind"] not in NOT_CONFIG
-    )
     if args.json:
         out = {
             "line": line,
@@ -598,7 +612,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
                 "ahead": rename.ahead,
                 "differing": rename.differing,
                 "lacking": rename.lacking,
-                "line": rename.summary(total),
+                "line": rename.summary(),
             },
             "rows": lines,
             "unknown": unknown,
@@ -610,7 +624,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             print(f"  {row}")
         for name in unknown:
             print(f"  unknown: {name}")
-        print(rename.summary(total))
+        print(rename.summary())
         for row in rename.lines():
             print(f"  {row}")
     return 1 if missing else 0

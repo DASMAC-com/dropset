@@ -19,8 +19,9 @@
 #
 # The names are mid-migration from `DS_` to `DROPSET_`: each line shows its
 # new name first, then the old one the code still reads. Set both, to the same
-# value, until the rename lands; `--live` lists every new name still lacking
-# and every pair whose values differ.
+# value, until the rename lands; `--live` lists every new name still lacking,
+# every pair whose values differ, and every new name set without its old one
+# (which nothing reads yet).
 
 # --- Model tiers (required; no model id is committed) -----------------------
 DROPSET_MODEL_ADVISOR='<model-id>'
