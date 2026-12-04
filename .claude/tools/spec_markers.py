@@ -39,11 +39,12 @@ the index check.
 (``docs/conventions/docs-and-style.md`` → "Line length"); a worktree-root
 spec is never linted, and on 2026-12-03 an outline arrived a second time with
 one unwrapped line per paragraph. The check fails only a line that **could
-have been wrapped**: one with a space past column 80 outside a code span, a
-link (its text and destination), an autolink or a bare URL — markdownlint's
-non-strict ``MD013`` test, those atoms unbreakable. Fenced code, table rows,
-headings and leading front matter are exempt. All such lines are one failure,
-naming the first ten.
+have been wrapped**: one with a space past column 80 outside a code span or a
+link (its text and destination) — markdownlint's non-strict ``MD013`` test,
+those atoms unbreakable, so a long URL passes. Fenced code, table rows,
+headings and leading front matter are exempt; a fence left open, which hides
+the rest of the file, is a failure when an over-long line follows it. All such
+lines are one failure, naming the first ten.
 
 Exit 0 prints one line, the open-item count and the size counts (below), and
 a second line when a break-down is due; ``--quiet`` drops the clear line
@@ -132,14 +133,19 @@ MIN_TEXT_MATCH = 12
 #: applies to every committed Markdown file but never reaches a worktree-root
 #: spec.
 WIDTH = 80
-#: A table row: a leading pipe, or a delimiter row with none.
-TABLE_ROW = re.compile(r"^\s*\||^\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
+#: A table row with a leading pipe.
+TABLE_ROW = re.compile(r"^\s*\|")
+#: A table's delimiter row, leading pipe or not: every row of its block is a
+#: table row, so a pipe-less GFM table is exempt too.
+TABLE_DELIMITER = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 #: What wrapping must never split, so a space inside one is no break point: a
-#: code span, an inline link or image (its text and destination), a reference
-#: link, an autolink and a bare URL.
+#: code span (opened by a whole backtick run), an inline link or image (its
+#: text and destination) and a full reference link. Bracketed prose with no
+#: destination is no link. An autolink or bare URL holds no space, so it is
+#: matched only to keep a backtick or bracket inside it from opening an atom.
 ATOM = re.compile(
-    r"(`+)[\s\S]*?(?<!`)\1(?!`)"
-    r"|!?\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?"
+    r"(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)"
+    r"|!?\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])"
     r"|<[a-z][a-z0-9+.-]*:[^>\s]*>"
     r"|\b[a-z][a-z0-9+.-]*://\S+",
     re.IGNORECASE,
@@ -396,6 +402,23 @@ def could_wrap(line: str) -> bool:
     )
 
 
+def table_lines(lines: list[str]) -> set[int]:
+    """The 1-based lines of every block (a run of non-blank lines) holding a
+    table delimiter row."""
+    found: set[int] = set()
+    for n, line in enumerate(lines, 1):
+        if n in found or not TABLE_DELIMITER.match(line):
+            continue
+        start = n
+        while start > 1 and lines[start - 2].strip():
+            start -= 1
+        end = n
+        while end < len(lines) and lines[end].strip():
+            end += 1
+        found.update(range(start, end + 1))
+    return found
+
+
 def width_failure(lines: list[str], live: list[int]) -> str | None:
     """One failure naming every could_wrap over-long line outside a fence and
     a leading YAML front matter block, which markdownlint skips too."""
@@ -404,7 +427,10 @@ def width_failure(lines: list[str], live: list[int]) -> str | None:
         front = next(
             (n for n in range(2, len(lines) + 1) if lines[n - 1].strip() == "---"), 0
         )
-    over = [n for n in live if n > front and could_wrap(lines[n - 1])]
+    table = table_lines(lines)
+    over = [
+        n for n in live if n > front and n not in table and could_wrap(lines[n - 1])
+    ]
     if not over:
         return None
     shown = ", ".join(map(str, over[:10])) + (", …" if len(over) > 10 else "")
@@ -419,8 +445,18 @@ def check(text: str) -> tuple[int, list[str]]:
     """``(open_item_count, failures)`` for a spec's text: the index check's
     failures, then the line-width one."""
     lines = text.splitlines()
-    _, live, _ = scan(lines)
+    _, live, unclosed = scan(lines)
     count, failures = check_index(text)
+    if (
+        unclosed is not None
+        and not any(f.startswith(f"line {unclosed}: code fence") for f in failures)
+        and any(len(x.rstrip()) > WIDTH for x in lines[unclosed:])
+    ):
+        # Everything after it was skipped, over-long lines included.
+        failures.append(
+            f"line {unclosed}: code fence never closed — every line after it "
+            "is unchecked for width"
+        )
     width = width_failure(lines, live)
     return count, failures + ([width] if width else [])
 

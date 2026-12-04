@@ -300,7 +300,7 @@ PROSE = "word " * 20  # 100 columns, a space past column 80
 # Every line here runs past 80 columns, yet none could have been wrapped.
 EXEMPT = (
     "# Spec\n\n"
-    f"## A heading that is long enough to run past the cap {'x' * 40}\n\n"
+    f"## A heading {PROSE}\n\n"
     f"| a table row | {'cell ' * 20}|\n"
     f"--- | {'--- | ' * 15}---\n\n"
     "```text\n"
@@ -308,7 +308,8 @@ EXEMPT = (
     "```\n\n"
     f"See https://example.com/{'a' * 90}\n"
     f"See <https://example.com/{'a' * 90}>\n"
-    f"Ends in [a link whose text has spaces](https://example.com/{'a' * 60})\n"
+    f"Ends in [a link {'whose text ' * 9}](https://example.com/a)\n"
+    f"Ends in [a reference link {'whose text ' * 9}][ref]\n"
     f"[ref]: https://example.com/{'a' * 90}\n"
     f"Ends in `a code span {'with spaces ' * 8}`\n"
 )
@@ -346,6 +347,30 @@ class WidthTests(unittest.TestCase):
         self.assertTrue(sm.could_wrap(line))
         line = f"`{'code ' * 18}` and more words"
         self.assertTrue(sm.could_wrap(line))
+
+    def test_table_rows_without_pipes_are_exempt(self):
+        table = f"head | {PROSE}\n--- | ---\nrow | {PROSE}\n"
+        # Lines 3-5 are the table; only the paragraph after it, line 7, fails.
+        _, failures = sm.check(f"# Spec\n\n{table}\n{PROSE}\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("1 prose line(s) over 80 columns: 7 ", failures[0])
+
+    def test_atoms_follow_commonmark(self):
+        # Bracketed prose is no link.
+        self.assertTrue(sm.could_wrap(f"[{PROSE}]"))
+        # A span opens on a whole backtick run: the unmatched `` is literal,
+        # so the span is the single-backtick one over the prose, not ``x`.
+        self.assertFalse(sm.could_wrap(f"``x` {PROSE}`"))
+        # A backtick inside a URL opens no span over the prose after it.
+        self.assertTrue(sm.could_wrap(f"See https://example.com/a`b {PROSE}`c`"))
+
+    def test_unclosed_fence_hiding_a_long_line_fails(self):
+        _, failures = sm.check(f"# Spec\n\n```text\n{PROSE}\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("line 3: code fence never closed", failures[0])
+        # One fence failure, not two, when a marker follows it as well.
+        _, failures = sm.check(f"# Spec\n\n```text\nNEEDS-CONFIRM {PROSE}\n")
+        self.assertEqual(sum("never closed" in f for f in failures), 1)
 
     def test_listed_line_numbers_cap_at_ten(self):
         failure = sm.width_failure([PROSE] * 12, list(range(1, 13)))

@@ -450,7 +450,7 @@ one entry per marker, never a bare item number:
 A spec or outline file is **wrapped at 80 columns**, a code
 span never split (`rewrap.py <spec> --line N`). **Before
 announcing any draft** — in this tab or by message — run the
-check, which enforces both, and fix what it names first:
+check (markers and wrap), and fix what it names first:
 
 ```sh
 python3 .claude/tools/spec_markers.py <spec-file>
