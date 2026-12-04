@@ -75,6 +75,7 @@ from pathlib import Path
 
 import iterm_api
 import linear_api
+import secrets_handoff
 import session_dispatch
 
 ENDPOINT = linear_api.ENDPOINT
@@ -316,7 +317,7 @@ def resume_command(tag: str) -> str:
     return f"{RESUME_VERB} {shlex.quote(tag)}"
 
 
-def open_tabs(tags: list[str]) -> list[tuple[str, str]]:
+def open_tabs(tags: list[str], state_dir: Path | None = None) -> list[tuple[str, str]]:
     """Open a tab per tag, type its resume verb, and pair each tag with its tty.
 
     The tty comes back so the caller can apply the attend mark to each new tab —
@@ -335,8 +336,22 @@ def open_tabs(tags: list[str]) -> list[tuple[str, str]]:
     is the guard on that boundary. Dropping it in the migration would have
     widened what reaches a subprocess from "a device path" to "any non-empty
     string iTerm hands back".
+
+    Each tab is handed the session secrets this process holds, through one
+    pipe per tag made before the verbs are typed (`secrets_handoff`), so a
+    resumed tab raises no 1Password prompt of its own. The hand-off's notes
+    go to stderr and name tags and secrets, never a value.
     """
-    ttys = iterm_api.open_tabs([resume_command(tag) for tag in tags])
+    handoff = secrets_handoff.Handoff(
+        state_dir or session_dispatch.state_dir(), list(tags)
+    )
+    for line in handoff.open():
+        print(f"fleet-resume: {line}", file=sys.stderr)
+    try:
+        ttys = iterm_api.open_tabs([resume_command(tag) for tag in tags])
+    finally:
+        for line in handoff.finish():
+            print(f"fleet-resume: {line}", file=sys.stderr)
     return [
         (tag, tty)
         for tag, tty in zip(tags, ttys)
@@ -499,7 +514,7 @@ def run(argv: list[str]) -> int:
     if args.apply and result["resume"]:
         tags = [entry["tag"] for entry in result["resume"]]
         try:
-            pairs = open_tabs(tags)
+            pairs = open_tabs(tags, args.state_dir)
         except iterm_api.ItermUnavailable as exc:
             # Best effort is the bar, and the operator loses the convenience
             # rather than the information: name every verb that went UNTYPED so

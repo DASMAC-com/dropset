@@ -128,6 +128,7 @@ import board_batch
 import iterm_api
 import linear_issue
 import machine_load
+import secrets_handoff
 import verb_check
 
 #: The verbs this can dispatch, each mapped to a validator for its arguments.
@@ -468,6 +469,18 @@ def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:
             raise ValueError(f"--kickoff {number}: {path} is empty")
         kickoffs[number] = text.strip() + "\n"
     return kickoffs
+
+
+def handoff_key(words: list[str]) -> str | None:
+    """The key a validated verb's secrets hand-off is keyed on, else ``None``.
+
+    An issue's number, as its kick-off is keyed, or a daily verb's own name, as
+    its launcher sets `_ds_launch_key` (`.claude/shell/init.zsh`). ``issue
+    resume`` (the picker) names no launch, so it reads 1Password itself.
+    """
+    if words[0] in DAILY_VERBS:
+        return words[0]
+    return kickoff_number(words)
 
 
 def kickoff_path(directory: Path, number: str) -> Path:
@@ -1409,6 +1422,13 @@ def run(argv: list[str]) -> int:
                     f"({len(kickoffs[number])} bytes)",
                     file=sys.stderr,
                 )
+        # Names only: no mode prints a value.
+        _, names = secrets_handoff.payload()
+        print(
+            "session-dispatch: each tab would be handed "
+            + (", ".join(names) if names else "no secret (it reads 1Password)"),
+            file=sys.stderr,
+        )
         return 0
 
     # A `fleet` verb runs here, in process, never in a tab: the roll-call
@@ -1516,7 +1536,20 @@ def _dispatch_tabs(
             print(f"session-dispatch: {line}", file=sys.stderr)
         current[:] = [slot]
         role = DAILY_VERBS.get(slot.command.split()[0])
-        ttys = iterm_api.open_tabs([slot.command], roles=[role])
+        # The secrets hand-off: the slot's pipe, made before its verb is typed
+        # and removed once read or timed out (`secrets_handoff`), so the tab
+        # need not raise its own 1Password prompt. `finish` returns as soon as
+        # the launcher has read it. Its notes name keys and secrets, never a
+        # value.
+        key = handoff_key(slot.command.split())
+        handoff = secrets_handoff.Handoff(directory, [key] if key else [])
+        for line in handoff.open():
+            print(f"session-dispatch: {line}", file=sys.stderr)
+        try:
+            ttys = iterm_api.open_tabs([slot.command], roles=[role])
+        finally:
+            for line in handoff.finish():
+                print(f"session-dispatch: {line}", file=sys.stderr)
         current.clear()
         sent.append(slot.command)
         tty = ttys[0] if ttys else None

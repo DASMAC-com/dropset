@@ -29,7 +29,17 @@ from pathlib import Path
 from unittest import mock
 
 import fleet_resume as fr
+import secrets_handoff
 from tests.test_session_dispatch import FLEET, NO_READING, Readings, reading
+
+
+def setUpModule():
+    # No hand-off unless a case asks for one (`test_secrets_handoff`): a session
+    # running this suite holds real keys, and a pipe nobody reads would wait
+    # out its bound in every `--apply` case.
+    patcher = mock.patch.object(secrets_handoff, "SENT", ())
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def _issue(identifier="ENG-889", state="In Progress", title="A task"):

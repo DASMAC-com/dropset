@@ -1930,6 +1930,60 @@ session against the whole account, agent shells included, and the
 launch's own sign-out could not survive it: the first launch to sign
 out would end it for every tab after.
 
+**A dispatched tab is handed its dispatcher's secrets instead.** Because
+1Password authorizes one tty at a time, every tab a dispatcher opened used to
+raise its own approval prompt, and an unattended launch waited out its bound and
+refused. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
+tab they open whichever of the fixed secrets their own process holds, so the
+operator approves once in the morning and dispatch runs unattended after it. The
+mechanism lives in `.claude/tools/secrets_handoff.py` (the giver) and
+`_ds_handoff_take` in the shell init (the taker):
+
+- **One named pipe per launch**, `handoff/<key>.fifo` under the
+  session-substrate directory beside the kick-off files, in a directory only the
+  user can enter (0700, owned by the user, never a symlink; the pipe itself
+  0600). The key is the kick-off file's: the issue number, or a daily verb's
+  name. `issue resume` (the picker) gets none. The giver makes the pipe before
+  it types the verb. A writer thread waits for the launcher to open it, writes
+  once and removes it. A few seconds after its verb is typed
+  (`WRITE_TIMEOUT_S`), a pipe nobody opened is removed. Nothing is ever at
+  rest.
+- **The fixed list** is `LINEAR_API_KEY`, `GITHUB_MCP_PAT` and
+  `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides. Adding a name is a design
+  change, not a patch. Only the first two are sent today; the Bedrock token's
+  name is accepted but left unexported, because its travel across substrates is
+  a separate change.
+- **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
+  `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
+  calls it again (a no-op once taken). The read is bounded by
+  `DS_HANDOFF_READ_TIMEOUT` seconds (an optional knob, default 5), with shell
+  tracing off. A payload over 16 KiB, or one with any line that is not
+  `NAME=<printable token>` for a listed name, is discarded whole. A carried
+  value fills only an empty variable, so a key pinned by hand still wins.
+  Anything still empty falls back to the bounded 1Password read above, and a
+  launch handed every secret makes no read and so no sign-out.
+- **The secrets gate is unchanged.** A handed value rotated since the morning
+  is rejected and re-read once, like any held value. Its notice names the
+  secret and says the dispatcher holds a stale value, so the operator can close
+  and relaunch the dispatcher's session. Unattended, that re-read times out and
+  the launch refuses, naming the secret.
+- **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
+  The hand-off is keyed on the launch, never on the verb's name. A pipe with no
+  writer (its giver died) times out, is removed and falls back. So does a pipe
+  another process read first. The two sides tolerate each other's absence. A
+  giver without the change opens a tab that finds no pipe. A launcher without
+  it ignores the pipe, which the giver removes at its timeout.
+
+**No value is ever shown.** A value moves only from the giver's environment to
+the pipe to the receiving shell's environment. It is never an argument, a typed
+line, a tool call's input or output, or a file's content. Neither giver prints
+one on any stream, dry run included (the dry run names the secrets it would
+hand over). Every error names the key or the secret, and an exception in the
+writer is reported by its class alone. The launcher prints nothing it read.
+`test_secrets_handoff.py` and the shell launcher suite search every output
+stream for the stub values over the success, timeout, dry-run and
+forced-exception paths.
+
 **A 1Password SSH prompt naming a private key, raised by any process
 but the cockpit (the mainnet cockpit TUI, whose prompts the operator
 approves with biometrics; defined under "The private-key guard hook"

@@ -5,6 +5,8 @@
 # cspell:word unfunction
 # cspell:word ncpu
 # cspell:word uuidgen
+# cspell:word noxtrace
+# cspell:word noverbose
 #
 # Dropset session helpers — source this from ~/.zshrc:
 #
@@ -466,7 +468,14 @@ _ds_base() {
 #
 # A read that actually runs sets `_DS_OP_READ`, so `_ds_op_signout` can end
 # the authorization it opened before any agent command starts.
+#
+# The dispatcher's hand-off comes first (`_ds_handoff_take`): a value it
+# carried fills its variable, so the empty-value guard skips that read, and a
+# launch handed every secret makes no 1Password read and no sign-out. Tracing
+# is off throughout, since a traced test of a variable prints its value.
 _ds_secrets() {
+  setopt localoptions noxtrace noverbose
+  _ds_handoff_take
   # With coordinates set, exported whether read or already set, so a value
   # set without `export` still reaches the session.
   if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_LINEAR_REF" ]]; then
@@ -486,6 +495,84 @@ _ds_secrets() {
     print -u2 '_ds_secrets: LINEAR_API_KEY unresolved'
   [[ -z "$GITHUB_MCP_PAT" ]] &&
     print -u2 '_ds_secrets: GITHUB_MCP_PAT unresolved'
+  return 0
+}
+
+# The secrets hand-off's fixed list and size cap — `secrets_handoff.py`'s
+# `NAMES` and `MAX_BYTES`, which these must match. Adding a name is a design
+# change, not a patch.
+typeset -ga _DS_HANDOFF_NAMES=(LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
+typeset -g _DS_HANDOFF_MAX=16384
+# The names this shell took from a hand-off, so the gate's re-read of a
+# rejected one can say the dispatcher holds a stale value.
+typeset -ga _ds_handed=()
+
+# Internal: TAKE THE DISPATCHER'S SECRETS HAND-OFF for this launch, when there
+# is one. A dispatcher (`session_dispatch.py`, `fleet_resume.py`) makes one
+# named pipe per launch, `handoff/<key>.fifo` beside the kick-off files, in a
+# directory only the user can enter, and writes the secrets its own process
+# holds into it once this side opens it. That way a dispatched tab raises no
+# 1Password prompt of its own, and the operator approves once in the morning.
+#
+# The key is `_ds_launch_key` (dynamic scope): the issue number `issue` sets,
+# or the daily verb's name. It is cleared once read, so the take happens once
+# per launch however many helpers chain. A typed verb finds no pipe, and its
+# launch reads 1Password exactly as before. The hand-off is keyed on the
+# launch, never on the verb's name.
+#
+# The read is bounded (`DS_HANDOFF_READ_TIMEOUT` seconds, default 5) and runs
+# with shell tracing off. A pipe with no writer (its giver died) times out, is
+# removed, and the launch falls back. A payload over `_DS_HANDOFF_MAX` bytes,
+# or one with any line that is not `NAME=<printable token>` for a listed
+# name, is discarded whole. What it carries fills only an EMPTY variable, so
+# a value pinned by hand still wins. Anything left empty is read from
+# 1Password by `_ds_secrets`, bounded, as before. The Bedrock token's name is
+# on the list but its travel is not on yet: it is accepted and left unexported.
+#
+# Nothing it read is ever printed: every message names the key or the case.
+_ds_handoff_take() {
+  setopt localoptions noxtrace noverbose
+  local key="$_ds_launch_key" fifo payload rc line name value bound bad=''
+  local -A got
+  [[ -n "$key" ]] || return 0
+  _ds_launch_key=''
+  fifo="$_DS_SUBSTRATE_DIR/handoff/$key.fifo"
+  [[ -p "$fifo" ]] || return 0
+  bound="${DS_HANDOFF_READ_TIMEOUT:-5}"
+  payload="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
+    head -c "$(( _DS_HANDOFF_MAX + 1 ))" -- "$fifo" 2>/dev/null)"
+  rc=$?
+  if (( rc != 0 )); then
+    # No writer within the bound, or another process took the pipe first.
+    rm -f -- "$fifo"
+    print -u2 "dropset: no secrets hand-off for $key arrived within ${bound}s —" \
+      'reading 1Password instead.'
+    return 0
+  fi
+  [[ -n "$payload" ]] || return 0
+  if (( ${#payload} > _DS_HANDOFF_MAX )); then
+    bad=1
+  else
+    for line in "${(@f)payload}"; do
+      name="${line%%=*}" value="${line#*=}"
+      if [[ "$line" != *=* || -z "$value" || "${value//[^!-~]/}" != "$value" ]] ||
+        (( ! ${_DS_HANDOFF_NAMES[(Ie)$name]} || ${+got[$name]} )); then
+        bad=1
+        break
+      fi
+      got[$name]="$value"
+    done
+  fi
+  if [[ -n "$bad" ]]; then
+    print -u2 "dropset: the secrets hand-off for $key was malformed — discarded" \
+      'whole; reading 1Password instead.'
+    return 0
+  fi
+  for name in LINEAR_API_KEY GITHUB_MCP_PAT; do
+    [[ -n "${got[$name]}" && -z "${(P)name}" ]] || continue
+    typeset -gx "$name=${got[$name]}"
+    _ds_handed+=("$name")
+  done
   return 0
 }
 
@@ -552,6 +639,7 @@ _ds_op_timed_out() {
 # `DS_SECRETS_VERIFY=0` skips the probe: the suites set it, since a launch
 # test must not reach the network, and so can an offline launch.
 _ds_secrets_gate() {
+  setopt localoptions noxtrace noverbose
   [[ "$DS_SECRETS_VERIFY" == 0 ]] && return 0
   local out svc var ref
   local -a reread
@@ -565,6 +653,14 @@ _ds_secrets_gate() {
     [[ -n "${(P)var}" && -n "$DS_OP_ACCOUNT" && -n "${(P)ref}" ]] || continue
     unset "$var"
     reread+=("$svc")
+    # A handed-over value rotated since the dispatcher read it: every tab it
+    # opens would meet the same rejection until it is relaunched.
+    if (( ${_ds_handed[(Ie)$var]} )); then
+      _ds_handed=("${(@)_ds_handed:#$var}")
+      print -u2 "dropset: $var from the dispatcher's hand-off was rejected —" \
+        'the dispatcher holds a stale value. Re-reading it from 1Password;' \
+        "close and relaunch the dispatcher's session to refresh it."
+    fi
   done
   if (( ${#reread} )); then
     # A re-read that times out has refused already, naming the secret.
@@ -2059,6 +2155,11 @@ issue() {
     print -u2 'issue: takes a Linear issue number — file the issue first'
     return 1
   fi
+  # A dispatched tab's secrets hand-off, taken first: the dispatcher waits
+  # only a few seconds once it has typed, and a reopen runs the resolver and
+  # a pull before its own secrets read.
+  local _ds_launch_key="$tag"
+  _ds_handoff_take
   key="$(_ds_marker_key "$tag")"
   if [[ -f "$_DS_SUBSTRATE_DIR/$key" ]]; then
     local recorded=0
@@ -2587,6 +2688,9 @@ schedule() {
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
+  # A dispatched tab's secrets hand-off (`_ds_handoff_take`), keyed by name.
+  local _ds_launch_key=schedule
+  _ds_handoff_take
   local day="$(date +%Y%m%d)"
   if _ds_plan_fresh_day "$day"; then
     _ds_plan_prelaunch "$day" "$1"
@@ -2873,6 +2977,8 @@ curate() {
     print -u2 'Usage: curate [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
+  local _ds_launch_key=curate
+  _ds_handoff_take
   _ds_morning_run curate _ds_daily_role curate curate "$1"
 }
 
@@ -2924,6 +3030,8 @@ analyze() {
     print -u2 'Usage: analyze [anthropic|bedrock]   (the name is derived from the date)'
     return 1
   fi
+  local _ds_launch_key=analyze
+  _ds_handoff_take
   _ds_morning_run analyze _ds_analyze "$1"
 }
 
