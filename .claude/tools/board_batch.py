@@ -24,7 +24,9 @@ ids, never a committed token):
 * ``read ENG-### [ENG-### ...]`` — one ``ENG-### | state | milestone |
   priority | title`` line per named issue (plus ``[blocked by ENG-###]`` when
   a blocker is live), so verifying one write costs one line, not a whole
-  listing.
+  listing. The marker on these three reads (and ``aged``'s blocked skip) is
+  read from every edge: an issue whose edges overflow the listing's nested
+  page has the rest read before it is judged, never listed as unblocked.
 * ``fields --updates FILE`` — every non-body **issue field**: priority, state,
   parent, milestone, labels, assignee. Takes an explicit map of issue number
   to field values and prints one line per issue. A ``title`` write keeps the
@@ -286,6 +288,22 @@ def _post(api_key: str, query: str, variables: dict) -> dict:
     )
 
 
+#: The nested page of each listing issue's ``relations`` and
+#: ``inverseRelations``, with the page info that says when an issue's edges did
+#: not fit (:func:`_complete_relations` reads the rest). Sized to the custom-view
+#: read, the one that multiplies: its 25-row page scores about 4.5 per nested
+#: edge per row, so 25 here measured about 5,750 against the 10,000 ceiling,
+#: under the old unbounded read's ~8,400, where Linear's default of 50 measured
+#: 11,381 and was refused. The project listing and ``aged`` fit with room.
+NESTED_RELATIONS_FIRST = 25
+
+#: What each edge node selects, per connection. Shared by the listing node and
+#: the per-issue completion read, so the two can never disagree on shape.
+_EDGE_NODES = {
+    "relations": "type relatedIssue { identifier state { type } }",
+    "inverseRelations": "type issue { identifier state { type } }",
+}
+
 _ISSUE_NODE = """
       id
       identifier
@@ -314,12 +332,36 @@ _ISSUE_NODE = """
       # available. Without it the marker fires forever, which renders a spurious
       # edge, and per `CLAUDE.md` a spurious edge costs more than a missing one
       # because it drops an issue out of the set the operator schedules from.
-      relations {
-        nodes { type relatedIssue { identifier state { type } } }
+      #
+      # Both nested reads are bounded and carry their page info. Unbounded, they
+      # took Linear's default page with no signal of truncation, so an issue
+      # with more edges than that could list as unblocked while a live blocker
+      # stood on a later page. An overflowing connection is completed per issue
+      # by `_complete_relations`; `blockers_of` refuses one that was not.
+      # No nested `endCursor`: completion restarts from the first edge, so the
+      # whole connection comes from one consistent read.
+      relations(first: %(first)d) {
+        pageInfo { hasNextPage }
+        nodes { %(relations)s }
       }
-      inverseRelations {
-        nodes { type issue { identifier state { type } } }
+      inverseRelations(first: %(first)d) {
+        pageInfo { hasNextPage }
+        nodes { %(inverseRelations)s }
       }
+""" % {"first": NESTED_RELATIONS_FIRST, **_EDGE_NODES}
+
+# One issue's edge connection, read to the end. `_complete_relations` runs it
+# only for an issue whose nested listing page overflowed, so the usual board
+# pays nothing for it.
+_EDGE_PAGE_QUERY = """
+query($id: String!, $first: Int!, $after: String) {
+  issue(id: $id) {
+    %(key)s(first: $first, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { %(nodes)s }
+    }
+  }
+}
 """
 
 _ISSUES_QUERY = (
@@ -406,11 +448,14 @@ def _fetch_filtered(api_key: str, issue_filter: dict) -> list[dict]:
     write into a hard error, and the documented fallback for that error was the
     full-body MCP ``save_issue`` — the exact echo cost the tool exists to remove.
     """
-    return _page_through(
+    return _complete_relations(
         api_key,
-        _ISSUES_QUERY,
-        {"filter": issue_filter},
-        lambda data: data.get("issues") or {},
+        _page_through(
+            api_key,
+            _ISSUES_QUERY,
+            {"filter": issue_filter},
+            lambda data: data.get("issues") or {},
+        ),
     )
 
 
@@ -456,6 +501,40 @@ def _page_through(
         f"read did not terminate within {MAX_PAGES} pages of {page_size} — "
         "refusing to keep paging"
     )
+
+
+def _complete_relations(api_key: str, issues: list[dict]) -> list[dict]:
+    """``issues`` with every overflowing edge connection read to the end.
+
+    The listing's nested edge page is bounded, so an issue with more edges than
+    :data:`NESTED_RELATIONS_FIRST` arrives with ``hasNextPage`` set on that
+    connection. Completing it beats both alternatives: refusing the whole
+    listing would blind every bootstrap to the board for one busy issue, and
+    marking its blocked state uncertain would leave the dispatch gate a
+    question it cannot answer. Only an overflowing connection costs a read, so
+    an ordinary board pays nothing. Mutates and returns ``issues``.
+    """
+    for issue in issues:
+        for key, selection in _EDGE_NODES.items():
+            conn = issue.get(key) or {}
+            if not (conn.get("pageInfo") or {}).get("hasNextPage"):
+                continue
+            if not issue.get("id"):
+                raise BoardBatchError(
+                    f"{issue.get('identifier', 'an issue')} overflowed its "
+                    f"{key} page but carries no id to read the rest by"
+                )
+            issue[key] = {
+                "pageInfo": {"hasNextPage": False},
+                "nodes": _page_through(
+                    api_key,
+                    _EDGE_PAGE_QUERY % {"key": key, "nodes": selection},
+                    {"id": issue["id"]},
+                    lambda data, key=key: (data.get("issue") or {}).get(key) or {},
+                    page_size=INHERIT_FIRST,
+                ),
+            }
+    return issues
 
 
 def fetch_issues(
@@ -536,12 +615,15 @@ def fetch_view_issues(api_key: str, name: str) -> list[dict]:
         raise BoardBatchError(
             f"{len(views)} custom views are named {name!r} — refusing to guess which"
         )
-    return _page_through(
+    return _complete_relations(
         api_key,
-        _VIEW_ISSUES_QUERY,
-        {"id": views[0]["id"]},
-        lambda data: (data.get("customView") or {}).get("issues") or {},
-        page_size=VIEW_PAGE_SIZE,
+        _page_through(
+            api_key,
+            _VIEW_ISSUES_QUERY,
+            {"id": views[0]["id"]},
+            lambda data: (data.get("customView") or {}).get("issues") or {},
+            page_size=VIEW_PAGE_SIZE,
+        ),
     )
 
 
@@ -613,18 +695,21 @@ AGED_PAGE_SIZE = 25
 
 def fetch_todo_with_history(api_key: str, project_id: str) -> list[dict]:
     """Every Todo issue in the project, each with its history."""
-    return _page_through(
+    return _complete_relations(
         api_key,
-        _AGED_QUERY,
-        {
-            "filter": {
-                "project": {"id": {"eq": project_id}},
-                "state": {"name": {"eq": todo_age.TODO_STATE}},
+        _page_through(
+            api_key,
+            _AGED_QUERY,
+            {
+                "filter": {
+                    "project": {"id": {"eq": project_id}},
+                    "state": {"name": {"eq": todo_age.TODO_STATE}},
+                },
+                "historyFirst": todo_age.HISTORY_FIRST,
             },
-            "historyFirst": todo_age.HISTORY_FIRST,
-        },
-        lambda data: data.get("issues") or {},
-        page_size=AGED_PAGE_SIZE,
+            lambda data: data.get("issues") or {},
+            page_size=AGED_PAGE_SIZE,
+        ),
     )
 
 
@@ -761,7 +846,19 @@ def blockers_of(issue: dict) -> list[str]:
 
     A blocker in a completed or canceled state is excluded; see
     :func:`_live_blocker` for why that is the case that actually matters.
+
+    A connection still reporting ``hasNextPage`` is refused, never judged: its
+    blocker may stand on the unread page, and an empty answer from a partial
+    read lists a blocked issue as available — the missing edge the dispatch gate
+    would act on. The listing reads complete every such connection first
+    (:func:`_complete_relations`), so this fires only on a read that skipped it.
     """
+    for key in _EDGE_NODES:
+        if (((issue.get(key) or {}).get("pageInfo")) or {}).get("hasNextPage"):
+            raise BoardBatchError(
+                f"{issue.get('identifier', 'an issue')}'s {key} read is "
+                "partial — refusing to judge it unblocked"
+            )
     found: list[str] = []
     for node in (issue.get("relations") or {}).get("nodes") or []:
         if node.get("type") == "blocked_by":
