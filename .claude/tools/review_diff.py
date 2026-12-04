@@ -1633,7 +1633,7 @@ def grep_excludes() -> dict:
 
 
 #: The lint configuration outside ``cfg/``, which is lint config wholesale (the
-#: hook list, the linters' own configs, the size baseline).
+#: hook list, the linters' own configs, the spelling dictionary).
 LINT_CONFIG_FILES = (".pre-commit-config.yaml",)
 
 #: The one ``cfg/`` file that is NOT treated as lint config. It moves on main

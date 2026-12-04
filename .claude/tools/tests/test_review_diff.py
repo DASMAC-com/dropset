@@ -787,7 +787,7 @@ class GateTests(unittest.TestCase):
         self.assertIn("cfg/pre-commit-lint.yml", " ".join(v["blockers"]))
 
     def test_any_cfg_file_counts_as_lint_config(self):
-        # The dictionary, the linters' configs and the size baseline all live
+        # The dictionary, the hook list and the linters' configs all live
         # under cfg/, and each changes lint's answer on untouched files.
         self.advance_base("cfg/ruff.toml", "line-length = 88\n")
         v = rd.gate("main", self.out, fetch=False)

@@ -633,13 +633,9 @@ def skill_size_fingerprint(key: str) -> str:
 
 def skill_size_candidates(root) -> list[tuple[str, str]]:
     """``(fingerprint, utilization line)`` for every subject above
-    ``skill_size.WATCH_PERCENT`` of its limit — the list upkeep's skill-size
+    ``skill_size.WATCH_PERCENT`` of its cap — the list upkeep's skill-size
     watch line reports, measured at HEAD."""
-    subjects = skill_size.collect(root)
-    exceptions, errors = skill_size.load_baseline(root / skill_size.DEFAULT_BASELINE)
-    if errors:
-        raise TrimLeversError(f"skill-size baseline unreadable: {errors[0]}")
-    lines, flagged = skill_size.utilization(subjects, exceptions)
+    lines, flagged = skill_size.utilization(skill_size.collect(root))
     # Every candidate is flagged, so its `!` marker says nothing.
     by_key = {line.rsplit(maxsplit=1)[-1]: line.lstrip("! ") for line in lines}
     return [(skill_size_fingerprint(key), by_key[key]) for key in flagged]

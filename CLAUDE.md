@@ -377,9 +377,9 @@ own cost at close**. **Sonnet-tier task workers are rejected.** Detail:
 cost lever".
 
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
-files and this file at 32,000 bytes, descriptions at 1,024. Over-cap
-files are frozen in `cfg/skill-size-baseline.json`; never raise a
-ceiling by hand. Same doc → "Resident size has a hard cap".
+files and this file at 32,000 bytes, descriptions at 1,024, with no
+exceptions: split an over-cap file or tool it. Same doc → "Resident
+size has a hard cap".
 
 Per call, request the narrowest thing that answers the question, read
 large files by slice (Grep, then `Read` with `offset`/`limit`), route

@@ -23,11 +23,11 @@ joins the row of every verb it binds in the same PR;
 `rulings.py --check` (the tools suite) fails on a row naming a
 missing ruling or section, and on a live ruling no row reads.
 
-| Verb      | Rulings                                                                                                       | Sections                                                                    |
-| --------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                          | Rulings index (beyond the numbered set), Standing decisions                 |
-| curate    | 2, 3, 7, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                   | Rulings index (beyond the numbered set)                                     |
-| schedule  | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
+| Verb      | Rulings                                                                                                    | Sections                                                                    |
+| --------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| architect | 1, 2, 11, 12, 14, 18, 21, 22, 25, 26, 27, 30, 31, 32, 33, 35, 38, 39                                       | Rulings index (beyond the numbered set), Standing decisions                 |
+| curate    | 2, 3, 7, 12, 20, 23, 24, 27, 30, 33, 38, 39                                                                | Rulings index (beyond the numbered set)                                     |
+| schedule  | 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 20, 23, 24, 27, 28, 29, 30, 31, 33, 34, 36, 37, 38, 39 | Rulings index (beyond the numbered set), Fleet doctrine, Standing decisions |
 
 ## The numbered rulings
 
@@ -138,8 +138,8 @@ missing ruling or section, and on a live ruling no row reads.
    executes it. The one-time cull of the whole meta stock ran on
    2026-10-15 (34 closed, 12 folds).
 
-1. **Headroom ratchet.** A shrinking PR commits its ceiling at
-   size times 1.10; bytes-per-token measured at 2.76 to 2.78.
+1. ~~**Headroom ratchet.**~~ Retired 2026-12-03, at zero.
+   Bytes-per-token measured at 2.76 to 2.78.
 
 1. **Queue watch.** A review session never hands the merge wait
    to the operator.
@@ -455,9 +455,9 @@ missing ruling or section, and on a live ruling no row reads.
   the operator attends to those; they carry only what a tab cannot
   show — board decisions, edges, filings, fleet-wide holds
   (2026-10-19).
-- **No skill-size exceptions.** The headroom ratchet (ruling 4)
-  governs until the frozen baseline is empty, no new baseline entry
-  is ever added, and the mechanism retires with 1996 (2026-10-20).
+- **No skill-size exceptions.** The baseline emptied and the
+  exception mechanism went with 1996 (ruled 2026-10-20, retired
+  2026-12-03): an over-cap file is split or tooled, never excused.
 - **`review-pr`'s adversarial cross-check runs at every tier.** It is
   skipped
   only for a trivial diff, and only through an explicit
