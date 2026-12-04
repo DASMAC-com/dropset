@@ -500,8 +500,7 @@ sequencing, and accreted operator scope the way real work does.
 **The audit issue.** A first-class **Backlog** task carrying:
 
 - a **named target** from `docs/conventions/audit-registry.md` — a
-  subsystem, an inter-subsystem interface, or a random-target pass when
-  breadth is what is wanted;
+  subsystem or an inter-subsystem interface;
 - the **scope** (what is in, what is out);
 - the **rationale** — which criterion fired (*just settled*, *about to
   be built on*, *suspect*) and its evidence;
