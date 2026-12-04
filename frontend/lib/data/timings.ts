@@ -77,6 +77,13 @@ export const JUPITER_FETCH_TIMEOUT_MS = 10_000;
 // account state.
 export const BALANCE_REFETCH_DELAY_MS = 1_500;
 
+// ───────────── Recent fills ─────────────
+
+// The least time between two of the trades tape's `getTransaction` reads, so
+// it sends at most two a second however busy the program is. Notifications
+// arriving faster than that are dropped, oldest first (useRecentFills.ts).
+export const RECENT_FILLS_READ_SPACING_MS = 500;
+
 // ───────────── Order book ─────────────
 
 // Live-poll cadence for the on-chain order-book viz. One getAccountInfo +
@@ -189,8 +196,8 @@ export const SLOT_SAFETY_MARGIN_SLOTS = 4;
 // failed together do not retry together. A poll chain's base is its own
 // interval; everything else starts here. Every retry timer that waits on the
 // RPC endpoint uses it: a breaker's open window, the trades tape's
-// re-subscribe, the eCLOB availability probe, the cluster gate's genesis
-// probe and MetaMask's endpoint check.
+// re-subscribe, a failed balance fetch's retry, the eCLOB availability probe,
+// the cluster gate's genesis probe and MetaMask's endpoint check.
 export const BACKOFF_BASE_MS = 2_000;
 // Where the curve stops growing against a remote endpoint: at most one trial
 // call every 30 to 60 s is what a blocked provider sees from a tab (calls for

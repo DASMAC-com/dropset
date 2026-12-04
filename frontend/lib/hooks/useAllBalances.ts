@@ -14,6 +14,7 @@ import { BALANCE_REFETCH_DELAY_MS } from "../data/timings";
 import { GET_MULTIPLE_ACCOUNTS_BATCH_SIZE } from "../env";
 import { useAppEvent } from "../events";
 import { getErrorMessage } from "../guards";
+import { createAppBackoff } from "../rpcBreaker";
 import { parseTokenAccountAmount } from "../validate";
 
 // One shared map per page load, keyed by mint string. Semantics:
@@ -24,6 +25,8 @@ import { parseTokenAccountAmount } from "../validate";
 type MaybeBalance = bigint | null | undefined;
 
 type Rpc = ReturnType<typeof useSolanaClient>["runtime"]["rpc"];
+// The one field of a fetched account read here; null when there is no ATA.
+type MaybeAccount = { data: unknown } | null;
 
 // Balances are fetched per mint, only for the mints a mounted consumer shows:
 // the swap rows ask for the pair, the picker's cells for their own rows. A
@@ -44,6 +47,10 @@ let activeOwner: string | null = null;
 // success. Per mint, so a failed picker fetch doesn't block a swap whose
 // pair balances loaded, and an unrelated success doesn't hide a pair failure.
 const failed = new Map<string, string>();
+// The pending retry of the failed mints, and its failure count on the app's
+// backoff curve (see `scheduleRetry`).
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+const retryBackoff = createAppBackoff();
 // The delayed swap-success refetch, scheduled once however many consumers
 // hear the event (each timer would otherwise flush on its own task).
 let delayedRefetch: number | undefined;
@@ -83,6 +90,9 @@ function resetFor(owner: string | null): void {
   queued.clear();
   latestFor.clear();
   failed.clear();
+  if (retryTimer !== undefined) clearTimeout(retryTimer);
+  retryTimer = undefined;
+  retryBackoff.reset();
   cacheOwner = owner;
   if (hadData) bump();
 }
@@ -136,6 +146,45 @@ const deriveAta = async (owner: Address, mint: string): Promise<Address> => {
   return ata;
 };
 
+// Retry every failed mint once the backoff's wait is up, in one request, so
+// the mints of a chunk that failed together are fetched together again. One
+// timer and one failure count for the owner, not one per mint: a picker's
+// whole catalogue failing must not become a call per mint. The count climbs
+// with each fetch that leaves a mint failed and resets once none is, so a
+// blocked endpoint sees the retries fall to one per window. A failed mint
+// already in flight again is not counted: the fetch carrying it schedules the
+// next retry when it settles, so an unrelated fetch settling meanwhile does not
+// climb the curve a step early. The timer only re-requests while a consumer is
+// mounted; with none, the next mount's own request retries the failed mints.
+function scheduleRetry(rpc: Rpc, owner: string): void {
+  if (failed.size === 0) {
+    retryBackoff.reset();
+    return;
+  }
+  if (retryTimer !== undefined) return;
+  if ([...failed.keys()].every((mint) => pending.has(mint))) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    if (cacheOwner !== owner || listeners.size === 0) return;
+    request(rpc, owner, [...failed.keys()]);
+  }, retryBackoff.fail());
+}
+
+function logFailure(e: unknown, size: number): void {
+  const msg = getErrorMessage(e);
+  // PublicNode (and likely other Cloudflare-fronted RPCs) returns 403 with
+  // this exact substring when the params array exceeds their per-call cap.
+  // Surface a concrete fix instead of a generic error.
+  if (/blocked parameter: params\.0/i.test(msg)) {
+    console.error(
+      `Balance fetch failed: RPC rejected getMultipleAccounts batch of ${size} accounts. ` +
+        `Lower NEXT_PUBLIC_GET_MULTIPLE_ACCOUNTS_BATCH_SIZE in your env. Raw: ${msg}`,
+    );
+  } else {
+    console.error("Balance fetch failed:", e);
+  }
+}
+
 async function fetchMints(
   rpc: Rpc,
   ownerStr: string,
@@ -152,94 +201,124 @@ async function fetchMints(
       latestFor.get(mint) === requestIds[i]
     );
   };
+  // Release a mint and record its failure, if this fetch still speaks for it.
+  // A first fetch that fails leaves the mint unfetched, keeping isReady=false
+  // so callers that hide on loading don't display misleading zero balances.
+  // Consumers that want to surface the failure read `error`.
+  const fail = (i: number, msg: string): void => {
+    const mint = mints[i];
+    if (mint === undefined || !current(i)) return;
+    pending.delete(mint);
+    failed.set(mint, msg);
+  };
+  const load = (i: number, account: MaybeAccount): void => {
+    const mint = mints[i];
+    if (mint === undefined || !current(i)) return;
+    pending.delete(mint);
+    failed.delete(mint);
+    fetched.add(mint);
+    if (!account) {
+      balances.set(mint, null);
+      return;
+    }
+    // jsonParsed gives us `data.parsed.info.tokenAmount.amount` as a
+    // stringified bigint when the RPC recognized this as a token account. If
+    // the shape is something else (raw binary, malformed parsed), treat as
+    // zero rather than crashing the whole batch, but log so the
+    // misclassification is visible.
+    const amount = parseTokenAccountAmount(account.data);
+    if (amount === null) {
+      console.warn(
+        `Balance fetch: RPC returned an account for ${mint} that wasn't a recognizable jsonParsed token account — falling back to 0n`,
+      );
+      balances.set(mint, 0n);
+    } else {
+      balances.set(mint, amount);
+    }
+  };
   // Chunked because many RPC providers cap getMultipleAccounts at a small
   // array size (e.g. PublicNode rejects >10 with 403). Batch size of 0 = no
   // chunking (single call).
   const size = GET_MULTIPLE_ACCOUNTS_BATCH_SIZE || mints.length;
+  let atas: Address[];
   try {
-    // Derived inside the try so a failure here releases the mints too,
-    // rather than leaving them pending for the owner's life.
     const owner = address(ownerStr);
-    const atas = await Promise.all(mints.map((m) => deriveAta(owner, m)));
-    const chunks: Address[][] = [];
-    for (let i = 0; i < atas.length; i += size) {
-      chunks.push(atas.slice(i, i + size));
-    }
-    const responses = await Promise.all(
-      chunks.map((chunk) =>
-        rpc
-          .getMultipleAccounts(chunk, {
-            encoding: "jsonParsed",
-            commitment: "finalized",
-          })
-          .send(),
-      ),
-    );
-    const accounts = responses.flatMap((r) => r.value);
-    if (accounts.length !== mints.length) {
-      // Index-alignment guard: the chunked RPC results must come back in
-      // the same order and count as the input ATAs, or balances would be
-      // assigned to the wrong mints. Surface this distinctly so the cause
-      // can be traced.
-      throw new Error(
-        `RPC returned ${accounts.length} accounts for ${mints.length} ATAs — chunked getMultipleAccounts is out of alignment`,
-      );
-    }
-    if (cacheOwner !== ownerStr) return;
-    accounts.forEach((account, i) => {
-      const mint = mints[i];
-      if (mint === undefined || !current(i)) return;
-      pending.delete(mint);
-      failed.delete(mint);
-      fetched.add(mint);
-      if (!account) {
-        balances.set(mint, null);
-        return;
-      }
-      // jsonParsed gives us `data.parsed.info.tokenAmount.amount` as a
-      // stringified bigint when the RPC recognized this as a token account.
-      // If the shape is something else (raw binary, malformed parsed),
-      // treat as zero rather than crashing the whole batch, but log so
-      // the misclassification is visible.
-      const amount = parseTokenAccountAmount(account.data);
-      if (amount === null) {
-        console.warn(
-          `Balance fetch: RPC returned an account for ${mint} that wasn't a recognizable jsonParsed token account — falling back to 0n`,
-        );
-        balances.set(mint, 0n);
-      } else {
-        balances.set(mint, amount);
-      }
-    });
-    bump();
+    atas = await Promise.all(mints.map((m) => deriveAta(owner, m)));
   } catch (e) {
+    // A derivation failure fails every mint, rather than leaving them
+    // pending for the owner's life.
     if (cacheOwner !== ownerStr) return;
     const msg = getErrorMessage(e);
-    // Release the mints and record the failure against each one this fetch
-    // still speaks for; a later request (a remount, a picker open) retries
-    // a failed mint.
-    mints.forEach((mint, i) => {
-      if (!current(i)) return;
-      pending.delete(mint);
-      failed.set(mint, msg);
+    mints.forEach((_, i) => {
+      fail(i, msg);
     });
-    // PublicNode (and likely other Cloudflare-fronted RPCs) returns 403
-    // with this exact substring when the params array exceeds their
-    // per-call cap. Surface a concrete fix instead of a generic error.
-    if (/blocked parameter: params\.0/i.test(msg)) {
-      console.error(
-        `Balance fetch failed: RPC rejected getMultipleAccounts batch of ${size} accounts. ` +
-          `Lower NEXT_PUBLIC_GET_MULTIPLE_ACCOUNTS_BATCH_SIZE in your env. Raw: ${msg}`,
-      );
-    } else {
-      console.error("Balance fetch failed:", e);
-    }
-    // A first fetch that fails leaves its mints unfetched, keeping
-    // isReady=false so callers that hide on loading don't display misleading
-    // zero balances. Consumers that want to surface the failure read `error`.
+    console.error("Balance fetch failed:", e);
     bump();
+    scheduleRetry(rpc, ownerStr);
+    return;
   }
+  const starts: number[] = [];
+  for (let i = 0; i < atas.length; i += size) starts.push(i);
+  // Settled per chunk: one rejected chunk fails only its own mints, and the
+  // others' balances land.
+  const results = await Promise.allSettled(
+    starts.map((start) =>
+      rpc
+        .getMultipleAccounts(atas.slice(start, start + size), {
+          encoding: "jsonParsed",
+          commitment: "finalized",
+        })
+        .send(),
+    ),
+  );
+  if (cacheOwner !== ownerStr) return;
+  results.forEach((result, c) => {
+    const start = starts[c] ?? 0;
+    const count = Math.min(size, mints.length - start);
+    const failChunk = (e: unknown): void => {
+      const msg = getErrorMessage(e);
+      for (let i = start; i < start + count; i++) fail(i, msg);
+      logFailure(e, size);
+    };
+    if (result.status === "rejected") {
+      failChunk(result.reason);
+      return;
+    }
+    // An answer that is not an array (a broken or hostile endpoint) fails its
+    // chunk like a rejection, rather than throwing past the loop and leaving
+    // every mint after it pending for the owner's life.
+    const accounts: unknown = result.value?.value;
+    if (!Array.isArray(accounts) || accounts.length !== count) {
+      // Index-alignment guard: a chunk's results must come back in the same
+      // order and count as its ATAs, or balances would be assigned to the
+      // wrong mints. Surface this distinctly so the cause can be traced.
+      const got = Array.isArray(accounts) ? accounts.length : "no";
+      failChunk(
+        new Error(
+          `RPC returned ${got} accounts for ${count} ATAs — chunked getMultipleAccounts is out of alignment`,
+        ),
+      );
+      return;
+    }
+    accounts.forEach((account: MaybeAccount, k) => {
+      load(start + k, account);
+    });
+  });
+  bump();
+  scheduleRetry(rpc, ownerStr);
 }
+
+// Test seam: the cache's request entry point, its listener registration and
+// a read of one mint's state, for driving the module without React.
+export const balancesForTest = {
+  request,
+  subscribe,
+  state: (mint: string) => ({
+    balance: balances.get(mint),
+    fetched: fetched.has(mint),
+    error: failed.get(mint) ?? null,
+  }),
+};
 
 export type UseAllBalances = {
   // null → no ATA, 0n → empty account, > 0n → balance, undefined → loading

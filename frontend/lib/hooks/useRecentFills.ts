@@ -11,6 +11,7 @@ import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useSyncExternalStore } from "react";
 import { CLUSTER } from "../env";
 import { createAppBackoff } from "../rpcBreaker";
+import { createFillReadQueue } from "./fillReadQueue";
 
 // Rows held in the tape. A window, not a pad: the newest fill goes on top and
 // the oldest falls off. Lives here rather than in `data/timings` — that module
@@ -148,11 +149,13 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  * `getSignaturesForAddress` and decoding each transaction — the indexer's job,
  * not the pane's.
  *
- * Unlike the polling hooks beside it (`useOrderBook`, `useEclobQuote`), this one
- * does **not** pause on a hidden tab. Pausing a poll just skips a tick, but
- * pausing a push subscription means tearing down the socket and losing the
- * trades that happen while it's down — the tape would come back with a hole in
- * it. The cost of staying subscribed is the per-notification fetch below.
+ * The socket stays subscribed on a hidden tab, but its reads do not. Each
+ * notification costs a `getTransaction`, and those go through a bounded queue
+ * (`createFillReadQueue`): at most two a second, a burst keeping its newest
+ * and dropping the rest, and none sent while the tab is hidden. So a busy
+ * program cannot drive the tab's RPC traffic, and a hidden tab sends none; the
+ * price is that a dropped notification's fills never reach the tape, the same
+ * hole a hidden tab leaves for the time it was hidden.
  */
 export function useRecentFills(
   market: Address | null,
@@ -194,18 +197,12 @@ export function useRecentFills(
         if (!oldest.done) seen.delete(oldest.value);
       }
 
-      // Every notification costs one getTransaction, including the maker bots'
-      // reprice traffic that carries no fills — `logsSubscribe` can only filter
-      // by mentioned address, and the events live in the inner instructions
-      // rather than the logs, so there's nothing cheaper to pre-filter on. The
-      // TUI's fill subscription pays the same cost against the same node.
-      //
-      // Ingest is awaited per notification, which is what keeps rows prepending
-      // in arrival order. The ceiling that implies: notifications arrive for the
-      // whole program, so if program-wide traffic outpaces the RPC round-trip
-      // the queue grows and the tape lags behind the chain. Fine at demo scale;
-      // a busier market would want the fetches pipelined and re-ordered on the
-      // way out.
+      // Every notification read costs one getTransaction, including the maker
+      // bots' reprice traffic that carries no fills — `logsSubscribe` can only
+      // filter by mentioned address, and the events live in the inner
+      // instructions rather than the logs, so there's nothing cheaper to
+      // pre-filter on. The read queue below bounds that cost and runs one
+      // ingest at a time, which keeps rows prepending in arrival order.
       //
       // Failures are swallowed here rather than thrown: one unreadable
       // transaction must not tear down the subscription that reads the rest.
@@ -284,6 +281,7 @@ export function useRecentFills(
     // subscription resets it, so a socket that keeps dropping right after
     // connecting climbs the curve and one that ran for a while does not.
     const backoff = createAppBackoff();
+    const reads = createFillReadQueue(ingest);
     const run = async (): Promise<void> => {
       while (!abort.signal.aborted) {
         try {
@@ -298,12 +296,15 @@ export function useRecentFills(
             backoff.reset();
             // A failed transaction rolled back, so it emitted no fills.
             if (notification.value.err) continue;
-            await ingest(notification.value.signature);
+            if (!seen.has(notification.value.signature)) {
+              reads.push(notification.value.signature);
+            }
           }
         } catch {
-          // Fall through to the backoff below: a websocket that dropped, an
-          // RPC hiccup on getTransaction, or a validator that isn't up yet
-          // (the localnet cold-start case) all resolve by re-subscribing.
+          // Fall through to the backoff below: a websocket that dropped or a
+          // validator that isn't up yet (the localnet cold-start case) both
+          // resolve by re-subscribing. A failed read never reaches here; the
+          // queue's ingest swallows it.
         }
         if (abort.signal.aborted) return;
         await sleep(backoff.fail(), abort.signal);
@@ -312,7 +313,10 @@ export function useRecentFills(
 
     void run();
 
-    return () => abort.abort();
+    return () => {
+      reads.stop();
+      abort.abort();
+    };
   }, [enabled, client]);
 
   return fills;
