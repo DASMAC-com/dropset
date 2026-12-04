@@ -78,7 +78,10 @@ loop — one call serving ``review-pr`` steps 16 and 20. See :func:`wait_mergeab
 A fifth, ``--enqueue <pr> --reviewed-fingerprint <fp>``, is ``review-pr`` step
 20's enqueue: it refuses a PR whose diff moved since review, enqueues the way
 the branch's rules want, and probes that the queue took it — one verdict where
-an exit-0-is-not-proof story used to be. See :func:`enqueue`.
+an exit-0-is-not-proof story used to be. See :func:`enqueue`. With
+``--then-watch`` the same run carries a confirmed entry on into the ``--queue``
+watch and prints the queue verdict, the enqueue's nested under ``enqueue``
+(:func:`enqueue_then_watch`), so the handoff is one backgrounded command.
 
 Usage::
 
@@ -89,11 +92,12 @@ Usage::
     python3 .claude/tools/wait_for_checks.py --queue 285
     python3 .claude/tools/wait_for_checks.py --mergeable 285
     python3 .claude/tools/wait_for_checks.py --enqueue 285 \
-      --reviewed-fingerprint 3f1c…
+      --reviewed-fingerprint 3f1c… --then-watch
 
 Options: exactly one of ``--pr`` / ``--run`` / ``--queue`` / ``--mergeable`` /
 ``--enqueue`` (which requires ``--reviewed-fingerprint`` and refuses the
-watch options),
+watch options unless ``--then-watch``, which takes ``--queue``'s but
+``--since``),
 ``--repo`` (default ``DASMAC-com/dropset``), ``--verdict-out <path>`` (also
 write the verdict there), ``--snapshot <path>`` with ``--base`` (checks mode:
 see :func:`snapshot`),
@@ -3129,6 +3133,42 @@ def enqueue(
     return verdict
 
 
+# Enqueue verdicts ``--then-watch`` carries on into the queue watch: the ones
+# review-pr's handoff routes to the watch anyway. ``probe_failed`` took but
+# could not confirm, and the watch is what tells queued from not.
+ENQUEUE_WATCH = ENQUEUE_OK | {"probe_failed"}
+
+
+def enqueue_then_watch(
+    pr: int,
+    repo: str,
+    reviewed: str,
+    watch_kwargs: dict,
+    enqueue_fn=None,
+    watch_fn=None,
+) -> dict:
+    """``--enqueue --then-watch``: the enqueue, then its queue watch, one run.
+
+    An enqueue verdict outside :data:`ENQUEUE_WATCH` (``refused``,
+    ``not_queued``, ``enqueue_failed``) is returned as is, so the caller acts
+    on it exactly as on a bare ``--enqueue``. Otherwise the queue watch runs
+    with ``since`` set to the enqueue's own ``enqueued_at`` (defaulted by the
+    watch when absent), and its verdict is returned with the enqueue verdict
+    nested under ``enqueue``.
+    """
+    enqueue_fn = enqueue_fn or enqueue
+    watch_fn = watch_fn or watch_queue
+    first = enqueue_fn(pr, repo, reviewed)
+    if first.get("conclusion") not in ENQUEUE_WATCH:
+        return first
+    since = first.get("enqueued_at")
+    if since is not None and _parse_time(since) is None:
+        since = None
+    verdict = watch_fn(pr, repo, since=since, **watch_kwargs)
+    verdict["enqueue"] = first
+    return verdict
+
+
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="wait_for_checks.py")
     parser.add_argument("--pr", type=int, help="PR number (checks mode)")
@@ -3159,6 +3199,14 @@ def run(argv: list[str]) -> int:
         "--reviewed-fingerprint",
         help="with --enqueue: the review_diff.py fingerprint the findings "
         "catalogue was reviewed against",
+    )
+    parser.add_argument(
+        "--then-watch",
+        action="store_true",
+        help="with --enqueue: once the entry is confirmed, continue into the "
+        "--queue watch and print its verdict (the enqueue's nested under "
+        "'enqueue'); --interval, --timeout, --await-group-seconds and "
+        "--classic-auto-merge then apply to the watch",
     )
     parser.add_argument(
         "--snapshot",
@@ -3228,12 +3276,21 @@ def run(argv: list[str]) -> int:
         raise WaitForChecksError(
             "--enqueue and --reviewed-fingerprint are passed together"
         )
+    if args.then_watch and args.enqueue_pr is None:
+        raise WaitForChecksError("--then-watch is meaningful only with --enqueue")
+    # The watch's queue number: `--queue`'s, or the enqueue's under
+    # `--then-watch`, whose verdict is the watch's when it gets that far.
+    watched_pr = args.enqueue_pr if args.then_watch else args.queue_pr
     for flag, value in (
         ("--since", args.since),
         ("--await-group-seconds", args.await_group_seconds),
         ("--classic-auto-merge", args.classic_auto_merge or None),
     ):
         if value is not None and args.queue_pr is None:
+            # `--since` stays `--queue`'s alone: under `--then-watch` the
+            # enqueue's own time is the anchor.
+            if args.then_watch and flag != "--since":
+                continue
             raise WaitForChecksError(f"{flag} is meaningful only with --queue")
     if args.await_group_seconds is not None and args.await_group_seconds <= 0:
         raise WaitForChecksError("--await-group-seconds must be positive")
@@ -3250,11 +3307,29 @@ def run(argv: list[str]) -> int:
                 "--mergeable, whose settle loop is fixed"
             )
         verdict = wait_mergeable(args.mergeable_pr, repo=args.repo)
+    elif args.enqueue_pr is not None and args.then_watch:
+        if args.no_watch:
+            raise WaitForChecksError("--no-watch contradicts --then-watch")
+        verdict = enqueue_then_watch(
+            args.enqueue_pr,
+            args.repo,
+            args.reviewed_fingerprint,
+            {
+                "interval": interval,
+                "timeout": QUEUE_TIMEOUT if args.timeout is None else args.timeout,
+                "await_group_seconds": (
+                    AWAIT_GROUP_SECONDS
+                    if args.await_group_seconds is None
+                    else args.await_group_seconds
+                ),
+                "classic_auto_merge": args.classic_auto_merge,
+            },
+        )
     elif args.enqueue_pr is not None:
         if args.no_watch or args.interval is not None or args.timeout is not None:
             raise WaitForChecksError(
                 "--no-watch, --interval and --timeout are meaningless with "
-                "--enqueue, whose probe is fixed"
+                "--enqueue, whose probe is fixed (unless --then-watch)"
             )
         verdict = enqueue(args.enqueue_pr, args.repo, args.reviewed_fingerprint)
     elif args.queue_pr is not None:
@@ -3307,15 +3382,14 @@ def run(argv: list[str]) -> int:
                 )
     # The queue file first: it is the one the merged line names, so a bad
     # `--verdict-out` path cannot leave that name pointing at nothing.
-    outputs = (
-        [queue_verdict_path_for(args.queue_pr)] if args.queue_pr is not None else []
-    )
+    watched = watched_pr is not None and verdict.get("mode") != "enqueue"
+    outputs = [queue_verdict_path_for(watched_pr)] if watched else []
     if args.verdict_out is not None:
         outputs.append(args.verdict_out)
     # Stdout first: a verdict can take an hour to earn, and a bad
     # `--verdict-out` path must not throw it away. A merge is one line: the
     # session's next act is the `post-merge` skill, which needs nothing more.
-    if args.queue_pr is not None and verdict.get("conclusion") == "merged":
+    if watched and verdict.get("conclusion") == "merged":
         print(f"{merged_line(verdict)} | verdict: {outputs[0]}")
     else:
         json.dump(verdict, sys.stdout, indent=2)
@@ -3326,7 +3400,7 @@ def run(argv: list[str]) -> int:
         except OSError as exc:
             raise WaitForChecksError(f"cannot write {path}: {exc}")
     ok = ("pass", "merged", "mergeable")
-    if args.enqueue_pr is not None:
+    if args.enqueue_pr is not None and not watched:
         ok = ENQUEUE_OK
     return 0 if verdict["conclusion"] in ok else 1
 

@@ -572,22 +572,26 @@ The one `AskUserQuestion` exists only to opt down; reached through
    the unsigned count.
 
    - **On approve**, the skill's one `gh` write (the MCP's merge
-     bypasses the queue):
+     bypasses the queue), backgrounded, since `--then-watch` carries
+     a confirmed entry straight into step 22's queue watch:
 
      ```sh
      python3 .claude/tools/wait_for_checks.py --enqueue <number> \
-       --reviewed-fingerprint <step-17 fingerprint>
+       --reviewed-fingerprint <step-17 fingerprint> --then-watch
      ```
 
+     A verdict with `mode: enqueue` never reached the watch:
      `refused` → re-review `git range-diff <base> <step-17 head> HEAD`
-     and pass its fingerprint. `queued`, `merged`,
-     `auto_merge_pending`, `probe_failed` → step 22; `not_queued`
-     re-runs once; `enqueue_failed` (report `attempts`) and exit 2
-     hold. A permission denial is no verdict: ask once (both
-     identifiers, "yes, retry the enqueue" first, "skip, I'll merge by
-     hand" second), then retry the same call once, after an asked
-     handoff too; a skip or second denial declines. Never route around
-     it (no other command, MCP merge or permission edit).
+     and pass its fingerprint; `not_queued` re-runs once;
+     `enqueue_failed` (report `attempts`) and exit 2 hold. `queued`,
+     `merged`, `auto_merge_pending` and `probe_failed` go on into the
+     watch, so the result is step 22's verdict (the enqueue's nested
+     under `enqueue`), read there without a second command. A
+     permission denial is no verdict: ask once (both identifiers, "yes,
+     retry the enqueue" first, "skip, I'll merge by hand" second), then
+     retry the same call once, after an asked handoff too; a skip or
+     second denial declines. Never route around it (no other command,
+     MCP merge or permission edit).
 
    - **On decline**, the PR stays ready, the issue In Review.
 
@@ -596,9 +600,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    session metrics were not captured.
 
 1. **Surface the merge-queue outcome** (enqueue approved). Watch the
-   queue yourself; the wait is never handed to the human. Immediately
-   after the enqueue, one `run_in_background` command, whose exit is
-   the wake-up:
+   queue yourself; the wait is never handed to the human. Step 20's
+   `--then-watch` run is the watch; a fresh one (a re-run, a resumed
+   session) is one `run_in_background` command, whose exit is the
+   wake-up:
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --queue <number>
