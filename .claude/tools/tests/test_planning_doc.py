@@ -100,8 +100,9 @@ class ScopedReads(_Stubbed):
         self.assertNotIn("never hardcode", out)
 
     def test_within_scopes_grep_to_the_named_sections(self):
-        """The architect bootstrap's bounded read: lines naming its issue out
-        of the notes sections only, never a match elsewhere in the body."""
+        """The architect bootstrap's bounded read, with `Standing decisions`
+        standing in for the notes sections: matches inside the scoped
+        sections only, never one elsewhere in the body."""
         code, out, err = self._run(
             "--grep", "seam|slot|rule", "--within", "^Standing decisions$"
         )

@@ -572,7 +572,13 @@ def store_of(spec: str, store: str | None) -> str:
     and kept with the worktree across a park — or the spec's own directory
     outside any worktree. A snapshot an earlier default left beside the spec
     still wins while the scratch one is absent, so an in-flight session's
-    resume keeps its diff base.
+    resume keeps its diff base — and, since its re-snapshots land there too,
+    that spec stays on the old store for good.
+
+    The scratch store keys the snapshot and the round counter by basename
+    alone, so two same-named specs in different directories of one worktree
+    would share them; specs are issue-prefixed and sit at the worktree root,
+    so this is a known limit, not a guard.
     """
     if store:
         return store

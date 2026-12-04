@@ -869,8 +869,9 @@ def run(argv: list[str]) -> int:
     elif args.within is not None:
         # The architect's bootstrap needs only the lines naming its own issue
         # out of the two notes sections, which grow without bound: a whole
-        # `--sections` read of them measured 69-89KB and was spilled each time.
-        # Line numbers are relative to the concatenated block.
+        # three-section `--sections` read including them measured 69-89KB and
+        # was spilled each time. Line numbers are relative to the concatenated
+        # block, and a `--context` window can run across a section seam.
         block, count = read_result.sections(lines, args.within)
         out = read_result.grep(block, args.grep, args.context)
         summary = (

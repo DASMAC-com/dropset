@@ -4,7 +4,7 @@ The dequeue and recovery branches of [`SKILL.md`](SKILL.md)'s
 queue watch (the last step). Read this file when
 `wait_for_checks.py --queue` ends on anything but `merged`.
 
-- **`closed`** → its closed-not-merged branch.
+- **`closed`** → `/post-merge`'s closed-not-merged branch.
 - **`not_queued`**, once (a second holds) → with a `classification`,
   branch on its `cause` as `dequeued` does unless already fixed;
   else re-run step 20's `--enqueue`, then the watch.

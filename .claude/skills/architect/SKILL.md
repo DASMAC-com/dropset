@@ -133,10 +133,11 @@ python3 .claude/tools/planning_doc.py --grep '<n>|<parent>' \
   --within '^(In-session notes|Notes for the next planning session)'
 ```
 
-The notes sections are read **only by that grep** on the governing
-issue and its parent: read whole they measured 69–89KB and were
-spilled, for three or four lines. Never `get_document` or the whole
-body; a board-state section a design turns on is one `--section`.
+The notes sections are read **only by that grep** (no parent:
+`'<n>'` alone — an empty alternative matches every line); the
+three-section read measured 69–89KB, spilled, for three or four
+lines. Never `get_document` or the whole body; a board-state
+section a design turns on is one `--section`.
 
 The governing issue's **comments** are spilled, never listed. The
 MCP comment list is not used for a governing issue: its whole
