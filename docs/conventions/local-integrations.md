@@ -1907,8 +1907,8 @@ about to start (`_ds_cargo_pool <dir>`, when that directory exists) and
 re-evaluates for the tab's own directory once the session exits, however
 it exits. A fresh `task` once bypassed it and launched on the base keys.
 A worded tag's worktree would be created by the CLI itself, after that
-point, and its session would keep the base keys — one reason `task` and
-`architect` refuse a word at launch (see "Architect sessions:
+point, and its session would keep the base keys — one reason `issue` and
+every role's start refuse a word at launch (see "Architect sessions:
 temporary worktree, no PR").
 
 #### Lanes
@@ -2907,7 +2907,7 @@ are decisions rather than omissions:
   must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
-  (`task`, `chore`, `architect`, `schedule` alike), scoped to
+  (a task, chore, architect or `schedule` launch alike), scoped to
   the one `claude` command as `ANTHROPIC_MODEL` is:
 
   | Agent `model:` | Slot                             | Tier       |
@@ -3633,11 +3633,13 @@ a terminal closed outright, is covered by the next morning's digest.
   window-per-session rule bought.
 
   **The machine gate replaces the session count.** Before any tab opens
-  the dispatcher classes each verb — `architect`, `schedule` and
-  `fleet` **free**, `task` **building**, a `chore` building only when its
-  issue body names a build or deploy command in code (`make`, `cargo`,
-  `anchor`, `docker`, or a localnet), unreadable reading as building,
-  `--class` overriding — and reads `machine_load.py` once for the batch.
+  the dispatcher classes each verb, an `issue <n>` by the role its
+  marker records or else its title token names — an architect,
+  `schedule` and `fleet` **free**, a task **building**, a chore building
+  only when its issue body names a build or deploy command in code
+  (`make`, `cargo`, `anchor`, `docker`, or a localnet), unreadable
+  reading as building, `--class` overriding — and reads
+  `machine_load.py` once for the batch.
   It admits what fits and prints each other verb as `held` with the
   number that refused it, plus what would free a slot; unlike a typo, a
   held verb is valid, so a partial batch is correct here. A refusal on

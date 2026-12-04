@@ -733,6 +733,17 @@ class IssueVerbTest(unittest.TestCase):
         self.assertNotIn("start:", got.stderr)
         self.assertNotIn("999995:", got.stdout)
 
+    def test_a_refused_title_signs_the_1password_cli_out(self) -> None:
+        """No launch follows a refusal to sign out, so the refusal does."""
+        got = self.issue(
+            '_ds_op_signout() { print -u2 "signed out"; }; '
+            "_ds_secrets() { :; }; issue 999995",
+            LINEAR_API_KEY="",
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertEqual(got.stderr.count("signed out"), 1, got.stderr)
+        self.assertNotIn("start:", got.stderr)
+
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class FleetVerbTest(unittest.TestCase):

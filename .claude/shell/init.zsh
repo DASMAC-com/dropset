@@ -2128,13 +2128,17 @@ _ds_issue_recorded() {
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW
 # `issue` launch, set in REPLY (read in the caller's shell, so the secrets it
 # reads are not lost in a subshell). Non-zero refuses, the guard's reason on
-# stderr.
+# stderr; a refusal signs the 1Password CLI out first, since no launch follows
+# to do it.
 _ds_issue_line() {
   local line
   REPLY=''
   _ds_secrets
-  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")" || return 1
-  [[ -n "$line" ]] || return 1
+  line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")"
+  if [[ $? -ne 0 || -z "$line" ]]; then
+    _ds_op_signout
+    return 1
+  fi
   REPLY="$line"
 }
 

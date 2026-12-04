@@ -410,7 +410,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=work-model[1m] USE=unset", out, result.stderr)
         self.assertIn("MARK=anthropic", out)
 
-    def test_task_bedrock_overrides_an_anthropic_executor_config(self):
+    def test_a_task_takes_the_substrate_it_is_handed_over_the_config(self):
         result, out = self._launch(
             "_ds_task_start 7 bedrock",
             env={**self._TOKEN, "DS_MODEL_EXECUTOR_SUBSTRATE": "anthropic"},
@@ -423,7 +423,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
-    def test_task_resume_of_an_advisor_tree_takes_the_generic_path(self):
+    def test_the_resume_internal_takes_an_advisor_tree_by_the_generic_path(self):
         # `fleet` types `issue <n>`; an advisor tree on Bedrock resumes
         # by tag, on the advisor model, with the sub-agent tiers pinned as on
         # every Bedrock launch.
@@ -550,7 +550,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("is an alias, so it cannot be probed", result.stderr)
         self.assertEqual(self._curl_log(), "")
 
-    def test_task_resume_hands_a_chore_back_to_its_own_verb(self):
+    def test_a_task_resume_hands_a_chore_back_to_its_own_start(self):
         # `fleet` types `issue <n>`; a chore has no worktree to resolve,
         # so it must reopen by the chore's own id, not the picker.
         self._launch("_ds_chore_start 7 anthropic")

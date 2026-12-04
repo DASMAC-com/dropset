@@ -684,7 +684,7 @@ def slot(words, **bodies):
 
 
 class VerbClass(unittest.TestCase):
-    def test_the_advisor_verbs_are_free_and_task_builds(self):
+    def test_an_architect_and_the_free_verbs_are_free_and_a_task_builds(self):
         for words in (
             ["issue", "11"],
             ["schedule"],
