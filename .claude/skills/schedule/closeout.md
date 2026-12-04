@@ -1,10 +1,10 @@
 # `schedule` close-out
 
-The close-out branch of [`SKILL.md`](SKILL.md) step 6, and its
-step 7 tail. Read this file when the close-out is offered; the
-in-session write rules stay in the skill. The close-out
-**rewrite** is the curator's (ruling 2): this session winds the
-day down, lands its last notes and hands over.
+The close-out branch of [`SKILL.md`](SKILL.md) step 6, its step 7
+tail and the closing line. Read this file when the close-out is
+offered; the in-session write rules stay in the skill. The
+close-out **rewrite** is the curator's (ruling 2): this session
+winds the day down, lands its last notes and hands over.
 
 ## Gate the close-out; don't wait to be told
 
@@ -70,3 +70,21 @@ checkpoint. Its id comes from
 the checkpoint carries its `session_metrics.py --cost-line` output
 as one line, which the curator's rewrite moves under
 `Session-metrics state`.
+
+## The last line: today's progress
+
+After the hand-over message to the curator, the session's last
+output is one bare call, its line said verbatim:
+
+```sh
+python3 .claude/tools/day_totals.py
+```
+
+It prints `Today's progress:` with three counts since local
+midnight: PRs merged (squash subjects on `origin/main`), specs
+drafted (architect-token issues moved to In Review or Done) and
+chores completed (chore-token issues moved to Done). The day
+report already lists the merged PRs; this is the spoken summary,
+not a second report. A count it cannot take prints `?` with its
+reason on stderr; say the line anyway. A `cycle` skips it: the
+day goes on.
