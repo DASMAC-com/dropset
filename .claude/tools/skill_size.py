@@ -33,7 +33,8 @@ excused.
 subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
 flagged on every lint run before it blocks a commit. ``--utilization`` prints
 size, cap and percent for every subject and exits nonzero listing each one
-above the watch, the form the upkeep pass and ``trim_levers.py`` read.
+above the watch; the upkeep pass parses its rows, and ``trim_levers.py``
+calls ``utilization()`` directly.
 
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").

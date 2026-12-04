@@ -192,7 +192,7 @@ class Utilization(Fixture):
         percents = [float(line[1:].split("%")[0]) for line in lines]
         self.assertEqual(percents, sorted(percents, reverse=True))
 
-    def test_the_limit_is_the_cap(self):
+    def test_utilization_divides_by_the_cap(self):
         _, out, _ = self.run_tool("--utilization")
         big = next(line for line in out.splitlines() if line.endswith(self.big_key()))
         self.assertEqual(

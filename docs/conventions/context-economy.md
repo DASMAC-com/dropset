@@ -487,9 +487,10 @@ siblings read at their trigger or to move its procedure into a tool.
 `skill-size` hook notes, without failing, every subject above 95
 percent, on every lint run. `make skill-size ARGS=--utilization` prints
 size, cap and percent per subject and exits nonzero naming each one
-above the watch; the upkeep pass and `trim_levers.py` read it, and a
-flagged file becomes a compression task through the normal meta filing
-flow. The watch is a warning, never a lowered cap.
+above the watch; the upkeep pass parses its rows, `trim_levers.py`
+calls the same `utilization()`, and a flagged file becomes a
+compression task through the normal meta filing flow. The watch is a
+warning, never a lowered cap.
 
 The memory index lives under the home directory, which CI does not
 have, so its cap runs in the **local tier**: `.claude/tools/memory_audit.py`
