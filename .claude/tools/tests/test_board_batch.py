@@ -493,7 +493,10 @@ class NestedRelationsPagingTests(unittest.TestCase):
         issue["relations"] = {"pageInfo": {"hasNextPage": True}, "nodes": early}
         listing = {"issues": {"pageInfo": {"hasNextPage": False}, "nodes": [issue]}}
         pages = {
-            None: {"pageInfo": {"hasNextPage": True, "endCursor": "c1"}, "nodes": early},
+            None: {
+                "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                "nodes": early,
+            },
             "c1": {
                 "pageInfo": {"hasNextPage": False},
                 "nodes": [related("blocked_by", "ENG-9", "started")],
