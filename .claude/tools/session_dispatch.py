@@ -1552,9 +1552,14 @@ def _dispatch_tabs(
             print(f"session-dispatch: {line}", file=sys.stderr)
         try:
             ttys = iterm_api.open_tabs([slot.command], roles=[role])
-        except BaseException:
-            # No tab ran its launcher, so nothing waits for it.
-            for line in handoff.finish(abort=True):
+        except BaseException as exc:
+            # The wait stops at once only when the driver says the verb was
+            # never typed; a tab typed before the failure may still read its
+            # pipe, so it keeps the usual bound.
+            typed = isinstance(exc, iterm_api.ItermUnavailable) and not exc.unfinished(
+                1
+            )
+            for line in handoff.finish(abort=not typed):
                 print(f"session-dispatch: {line}", file=sys.stderr)
             raise
         for line in handoff.finish():

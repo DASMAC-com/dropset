@@ -555,7 +555,9 @@ _ds_handoff_take() {
   # An empty read: a stranger opened the pipe beside this launcher and took
   # the one write. Nothing to take, so `_ds_secrets` reads 1Password.
   [[ -n "$payload" ]] || return 0
-  if (( ${#payload} > _DS_HANDOFF_MAX )); then
+  # A payload not ending in a newline was cut short (a writer that died
+  # mid-write, or a read shared with a stranger), so its last line is suspect.
+  if (( ${#payload} > _DS_HANDOFF_MAX )) || [[ "$payload" != *$'\n' ]]; then
     bad=1
   else
     # Every line ends in a newline; the last one's is dropped here, so the

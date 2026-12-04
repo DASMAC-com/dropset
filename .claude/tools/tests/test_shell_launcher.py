@@ -696,6 +696,7 @@ class HandoffTakeTest(unittest.TestCase):
                 good + b"GITHUB_MCP_PAT=" + b"x" * (16385 - len(good) - 16) + b"\n",
             ),
             ("a non-ASCII value", good + "GITHUB_MCP_PAT=café\n".encode()),
+            ("cut short, no final newline", good + b"GITHUB_MCP_PAT=good_HAND"),
         ):
             with self.subTest(label):
                 got, calls, _ = self.launch(

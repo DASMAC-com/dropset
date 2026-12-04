@@ -205,9 +205,12 @@ class Handoff:
     def _offer(self, path: Path) -> str:
         """Write the payload once to ``path`` if its reader is there, then
         remove the pipe: ``"taken"``. ``"wait"`` means no reader yet, and
-        ``"gone"`` that the pipe vanished (a later giver replaced it, or a
-        launcher's timeout removed it), which drops this key alone rather than
-        ending the writer for every key still pending."""
+        ``"gone"`` that the pipe vanished (a launcher's timeout removed it, or
+        a later giver caught between its unlink and its `mkfifo`), which drops
+        this key alone rather than ending the writer for every key still
+        pending. A later giver's replacement at the same path is served like
+        this one's own pipe; two givers for one key is rare under the
+        admission lock, and the taker discards the doubled payload whole."""
         try:
             fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
         except OSError as exc:

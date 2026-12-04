@@ -314,6 +314,17 @@ class Givers(Base):
         self.assertFalse(secrets_handoff.fifo_path(state, "1234").exists())
         self.assert_shows_no_value(out, err)
 
+    def test_a_driver_failure_after_typing_still_serves_the_tab(self):
+        # The driver typed the verb, then failed: that tab still runs its
+        # launcher, so its pipe keeps the usual bound rather than going at once.
+        _, state = stub_gate(self)
+        self.tabs(state, error=iterm_api.ItermUnavailable("x", ttys=["/dev/a"]))
+        rc, out, err = self.dispatch(["issue", "1234"])
+        self.assertEqual(rc, 1)
+        self.assertIn(LINEAR.encode(), self.readers[0].join())
+        self.assertIn("secrets handed to 1234", err)
+        self.assert_shows_no_value(out, err)
+
     def test_a_forced_exception_in_the_writer_shows_no_value(self):
         _, state = stub_gate(self)
         self.tabs(state)
