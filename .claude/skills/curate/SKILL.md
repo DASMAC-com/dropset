@@ -219,8 +219,8 @@ Otherwise, the full bootstrap:
    audit table with the heartbeat's decision, the upkeep report
    verbatim through its `End of upkeep report.` line, every
    foreign or unconsolidated note swept into its section, and each
-   ruling note still owed kept, those past 14 days listed for the
-   first batch. **Compose
+   ruling note still owed kept, those past 14 days raised in your
+   tab. **Compose
    it in a file — preamble first, then every section — and write it
    in one call**:
    `planning_doc.py replace-sections --file <path>` (text before the

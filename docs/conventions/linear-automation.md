@@ -928,11 +928,13 @@ path:
 1. The note is **removed when the task merges**. A note that needs no home in
    the repo is dropped, not kept.
 1. A **practice note** — a session's reading of the operator's words, not yet
-   confirmed — takes the same path, and is raised with the operator in the
-   curator's next batch.
-1. At each bootstrap the curator lists **every note older than 14 days** in its
-   first batch; on the operator's tick each is given a task, re-dated or
-   dropped. No note ages past 14 days unseen.
+   confirmed — takes the same path, and is raised with the operator as a plain
+   question in the curator's tab.
+1. At each bootstrap the curator asks the operator in its tab about **every
+   note older than 14 days**; on the operator's answer each is given a task,
+   re-dated or dropped. No note ages past 14 days unseen. Both asks are plain
+   questions, never a batch checkbox: the ratify tool has no proposal kind for a
+   note (operator, 2026-12-03).
 
 A dated direction for the day or week (which work goes first, a fleet size) is
 state, not a ruling: it stays in the document's direction section under that
