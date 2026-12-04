@@ -1586,6 +1586,19 @@ exported ones. It names the ones it had to export in
 check exists because three knobs were pinned in the profile on
 2026-10-28 and the repo had no record of it.
 
+**The names are mid-migration from `DS_` to `DROPSET_`.** Each live
+`DS_` row carries a `successor`, the same suffix under the new prefix,
+which the check knows but nothing reads yet; the four retired names get
+none, and `LINEAR_*` and `CARGO_*` stay as they are. Until the rename
+lands, the profile sets both names to the same value, and the example
+shows the new line above the old one. `--live` is the way to see what is
+left: it lists each new name still lacking where its old one is set,
+each pair whose values differ (by name, never by value), and each new
+name set while its old one is not, which does nothing yet. Launcher-set
+rows are left out, and it prints one summary line when nothing is left.
+`--static` fails on a successor read early, so no code reads a new name
+before the rename task moves it.
+
 **The fleet's size is a budget the machine sets, not a session count.**
 `.claude/tools/machine_load.py` reads the pool lock's build queue,
 memory, pressure and load, and answers how many more sessions of a
