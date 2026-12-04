@@ -61,8 +61,8 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
 read for building an edge file. `--pairs`: a JSON list of
 `{"blocker": "ENG-<a>", "blocked": …}`.
 Comma-listed or repeated, `--blocker` / `--blocked` place their
-product, existing edges skipped. `inherit` bare
-prints the preview line; `--parent-children` places the set, every
+product, existing edges skipped. `inherit --dry-run`
+previews; `--parent-children` places the set, every
 strike flag repeatable. A `--body-dir` file is a
 `title:` line, optional `state:` /
 `milestone:` / `priority:` / `verb:` / `substrate:` / `parent:`
@@ -107,8 +107,9 @@ Two default edge rules ride every ask, each open to a strike:
 - **Children inherit the parent's blocked set**: each task blocks
   every open issue the governing issue blocks, whatever the
   governing issue's own state. Carry it as **one line**, the preview
-  `board_batch.py inherit --from <governing ENG-###>` prints (the
-  count and the blocked issues by number); never list the pairs. A
+  `board_batch.py inherit --from <governing ENG-###> --dry-run`
+  prints (the count and the blocked issues by number; never bare,
+  which auto mode denies as a write); never list the pairs. A
   governing issue with outgoing edges and no inherited line in its
   ask is a defect in the ask.
 

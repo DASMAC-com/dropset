@@ -33,6 +33,10 @@ Usage::
     python3 .claude/tools/planning_doc.py --grep '2606|2600' --within '^Notes'
     python3 .claude/tools/planning_doc.py --out <scratchpad>/planning.md
 
+``--grep`` clips each line to about 300 characters around its matches
+(``--window <chars>`` resizes it; ``--full-line`` prints the line whole),
+since many sections are one long line per paragraph.
+
 ``--out`` spills the whole content to a file and prints only a heading map, for
 when several sections are wanted: slice that file with ``read_result.py``
 afterwards rather than re-fetching.
@@ -968,6 +972,53 @@ def run_append_under(argv: list[str]) -> int:
     )
 
 
+# Many sections are written one long line per paragraph, so a whole matching
+# line measured 2.3-6.7k tokens where a sentence mattered. `--grep` prints
+# this many characters around each match instead; `--full-line` opts out.
+GREP_WINDOW = 300
+ELLIPSIS = "…"
+
+
+def clip_line(text: str, rx: re.Pattern[str], window: int) -> str:
+    """``text`` cut to ``window`` characters around each match of ``rx``,
+    overlapping windows merged and every cut marked with an ellipsis. A line
+    no longer than ``window`` is returned whole; a line with no match (a
+    ``--context`` neighbor) keeps its first ``window`` characters."""
+    if len(text) <= window:
+        return text
+    half = window // 2
+    spans: list[list[int]] = []
+    for m in rx.finditer(text):
+        lo, hi = max(0, m.start() - half), min(len(text), m.end() + half)
+        if spans and lo <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], hi)
+        else:
+            spans.append([lo, hi])
+    if not spans:
+        return text[:window] + ELLIPSIS
+    parts = [text[lo:hi] for lo, hi in spans]
+    head = ELLIPSIS if spans[0][0] > 0 else ""
+    tail = ELLIPSIS if spans[-1][1] < len(text) else ""
+    return head + f" {ELLIPSIS} ".join(parts) + tail
+
+
+def clip_grep(out: list[str], pattern: str, window: int) -> tuple[list[str], int]:
+    """``read_result.grep``'s ``<line>:<text>`` entries, each text clipped by
+    :func:`clip_line`; returns the entries and how many were clipped. The
+    ``--`` run separators pass through."""
+    rx = re.compile(pattern)
+    clipped, kept = 0, []
+    for entry in out:
+        num, sep, text = entry.partition(":")
+        if entry == "--" or not sep:
+            kept.append(entry)
+            continue
+        short = clip_line(text, rx, window)
+        clipped += short != text
+        kept.append(f"{num}:{short}")
+    return kept, clipped
+
+
 def run(argv: list[str]) -> int:
     if argv[1:2] == ["replace-sections"]:
         return run_replace(argv[2:])
@@ -1016,9 +1067,28 @@ def run(argv: list[str]) -> int:
         metavar="RE",
         help="scope --grep to the sections whose heading matches RE",
     )
+    parser.add_argument(
+        "--window",
+        type=int,
+        default=None,
+        metavar="CHARS",
+        help=f"clip each --grep line to CHARS around its matches "
+        f"(default {GREP_WINDOW})",
+    )
+    parser.add_argument(
+        "--full-line",
+        action="store_true",
+        help="print each --grep line whole",
+    )
     args = parser.parse_args(argv[1:])
     if args.within is not None and args.grep is None:
         parser.error("--within scopes --grep and takes no other mode")
+    if (args.window is not None or args.full_line) and args.grep is None:
+        parser.error("--window / --full-line shape --grep and take no other mode")
+    if args.window is not None and args.full_line:
+        parser.error("--window and --full-line are exclusive")
+    if args.window is not None and args.window <= 0:
+        parser.error("--window takes a positive character count")
 
     doc_id = args.id or linear_api.env_var(
         "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
@@ -1076,6 +1146,11 @@ def run(argv: list[str]) -> int:
     else:
         out = read_result.grep(lines, args.grep, args.context)
         summary = f"{title} | {len(out)} matching line(s) of {len(lines)}"
+
+    if args.grep is not None and not args.full_line:
+        out, clipped = clip_grep(out, args.grep, args.window or GREP_WINDOW)
+        if clipped:
+            summary += f"; {clipped} long line(s) clipped (--full-line for whole)"
 
     print(f"planning-doc | {summary}", file=sys.stderr)
     for line in out:
