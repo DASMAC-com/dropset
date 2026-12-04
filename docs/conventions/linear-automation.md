@@ -843,19 +843,19 @@ in Todo, and the curator messages the scheduler each one in the same turn — a
 launch line has moved under it.
 
 **Who files what.** The curator files a task only when **handed** one, from
-three sources: a session's message handing over a leftover or
-follow-up because it is closing, has merged, or the item is outside its ratified
-body; a mid-flight change, from the worker or relayed by the scheduler; the
-operator's word in the curator's tab. Never on its own judgment: beside the
-handed filings it files only the bootstrap's audit issue and the architect task.
-A live session with the context to write a full body may still file its own, and
-the curator does not send a hand-over back. A hand-over with no acknowledgement
-is **not handed**: the sender files it itself before its close. The scheduler
-keeps exactly two filings, created in Backlog with no edge — the rulings task,
-and a chore, defect or `[Operator]` item it meets while running the day, whose
-number it messages the curator for review with the operator; a mid-flight scope
-change and a mid-flight split go to the curator. The filing steps are under "The
-curator's branch procedures".
+three sources: a session's message handing over a leftover or follow-up because
+it is closing, has merged, or the item is outside its ratified body; a
+mid-flight change, from the worker or relayed by the scheduler; the operator's
+word in the curator's tab. Never on its own judgment: beside the handed filings
+it files only the bootstrap's audit issue and the architect task. A live session
+with the context to write a full body may still file its own, and the curator
+does not send a hand-over back. A hand-over with no acknowledgement is **not
+handed**: the sender files it itself before its close. The scheduler keeps
+exactly two filings, created in Backlog with no milestone or edge — the rulings
+task, and a chore, defect or `[Operator]` item it meets while running the day,
+whose number it messages the curator for review with the operator; a mid-flight
+scope change and a mid-flight split go to the curator. The filing steps are
+under "The curator's branch procedures".
 
 **No edit outside a ratified body; a merged PR closes its worktree.**
 The scheduler never directs a worker to edit beyond its ratified issue
