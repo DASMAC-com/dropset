@@ -2,6 +2,7 @@
 # cspell:word extendedglob
 # cspell:word localoptions
 # cspell:word localtraps
+# cspell:word unfunction
 # cspell:word ncpu
 # cspell:word uuidgen
 #
@@ -1419,8 +1420,8 @@ _DS_SUBSTRATE_DIR="$_DS_REPO/.claude/session-substrate"
 #
 # ONE owner, because the start and resume sides MUST agree. They did not: the
 # start side let a non-`eng` name through literally while the resume side did
-# `eng-${1#eng-}`, which force-prefixes. So `task my-thing` recorded its
-# substrate under `my-thing` and `task resume my-thing` looked for
+# `eng-${1#eng-}`, which force-prefixes. So a launch on `my-thing` recorded its
+# substrate under `my-thing` and its resume looked for
 # `eng-my-thing`, missed, and silently resumed on the subscription — a miss in exactly
 # the direction the design calls silent. Deriving both from here makes the
 # agreement structural rather than something two call sites have to remember.
@@ -1604,7 +1605,7 @@ _ds_substrate_enter() {
 
 # Record the substrate a session launched on, keyed by worktree tag.
 #
-# Every call site (`task`, `architect`, `chore`) passes a worktree
+# Every call site (the task, architect and chore starts) passes a worktree
 # tag. The per-SESSION record beside it is `_ds_session_mark`'s: one tag can
 # hold several sessions on different substrates, and a base-repo session
 # (`schedule`) has no tag at all.
@@ -1715,7 +1716,7 @@ _ds_substrate_read() {
 # chore launches write one beside their substrate marker, so an
 # `[Architect/Bedrock]` thread reopens on Bedrock AND on the advisor model, and
 # a chore on the helper model. Otherwise a marker's PRESENCE is the tier record —
-# present means an executor session (`task`, which clears any `.tier` it
+# present means an executor session (a task launch, which clears any `.tier` it
 # finds), absent means an advisor session that wrote no marker (an older
 # advisor launch, or an architect in a tree it may not mark). The pruner (`prune_worktrees.tier_of`) reads the same files but treats absent as
 # unknown: it is the destructive side.
@@ -1883,7 +1884,7 @@ _ds_model_probe() {
 # THIS IS NOT TIDINESS, IT IS THE SUBSCRIPTION PIN. These helpers export into the
 # CALLING shell — they have to, since a child process could not set the
 # environment `claude` inherits — so the variables outlive the session that set
-# them. Run `task 1234`, quit it, and that tab is still a Bedrock tab: the next
+# them. Run a Bedrock `issue 1234`, quit it, and that tab is still a Bedrock tab: the next
 # `schedule` in it would silently run against credits on the executor's model.
 # The absence of `CLAUDE_CODE_USE_BEDROCK` IS how an anthropic launch is
 # expressed, so such a launch has to make that absence true rather than merely

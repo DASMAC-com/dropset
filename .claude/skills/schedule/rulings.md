@@ -44,7 +44,7 @@ missing ruling or section, and on a live ruling no row reads.
 ## The numbered rulings
 
 1. **Tier names are advisor / executor / helper / background.** Advisor:
-   `architect` on its title token's substrate (the Claude subscription for web
+   `architect` on its issue token's substrate (the Claude subscription for web
    search or deep research, else Bedrock with executor-tier sub-agents),
    `schedule` on Bedrock. Executor: task workers on Bedrock, and the analyst
    (`analyze`), which runs the lever fold in its own tab (`housekeeping`, once
@@ -297,8 +297,9 @@ missing ruling or section, and on a live ruling no row reads.
 
 1. **Chores are separate issues from tasks.** A chore worktree is
    the bare issue number; minor non-repo work (key grinding, local
-   deploys, probes) dispatches as `chore <n>`, never `task <n>`;
-   `chore anthropic <n>` for web research.
+   deploys, probes) is titled `[Chore/Bedrock]`, never `[Task/…]`,
+   `[Chore/Anthropic]` for web research, and dispatches as
+   `issue <n>`.
 
 1. **No placeholder at the localnet program id.** The localnet
    secret is public, so occupying that address on mainnet invites
@@ -541,16 +542,18 @@ missing ruling or section, and on a live ruling no row reads.
 1. **Weekly skills audit**: considered weekly through the audit
    heartbeat, with the tier question asked first and the
    tool-usage lens.
-1. **Verbs**: `task`, `task anthropic`, `task resume`, `chore`,
-   `chore anthropic`, `schedule` (the scheduler), `schedule cycle`,
-   `curate` (the curator), `analyze` (the analyst), `architect`
-   (bare number, idempotent; the one read-only advisor verb, its
-   body setting the design, survey or audit shape), and `fleet`
-   (`fleet down` the wind-down); a substrate word always precedes
-   the number (`architect bedrock <n>`); `housekeeping` is
-   retired, its upkeep run by the `schedule` pre-launch, and `explore`
-   is retired into `architect`. Audit issues dispatch as
-   `architect`.
+1. **Verbs**: `issue <n>` (bare number, idempotent; the one verb for
+   every issue-keyed session, its role and substrate the title's
+   issue token: a task, a chore, or an architect — the one
+   read-only advisor role, its body setting the design, survey or
+   audit shape), `issue resume` (the picker), `schedule` (the
+   scheduler), `schedule cycle`, `curate` (the curator), `analyze`
+   (the analyst), and `fleet` (`fleet down` the wind-down); a daily
+   verb's substrate word follows the verb (`schedule anthropic`);
+   `task`, `chore` and `architect` are removed with no alias,
+   `housekeeping` is retired, its upkeep run by the `schedule`
+   pre-launch, and `explore` is retired into the architect role.
+   Audit issues are titled `[Architect/…]`.
 1. **A wind-down pauses the fleet**: nothing new starts, In Review
    finishes only while its path to merge is linear, and every
    session parks (`docs/conventions/fleet-winddown.md`).

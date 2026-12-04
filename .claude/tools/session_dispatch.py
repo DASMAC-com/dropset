@@ -191,8 +191,7 @@ def validate(argv: list[str]) -> list[str]:
         return [verb, *args]
 
     raise ValueError(
-        f"unknown verb {verb!r} — the verbs are issue, fleet, "
-        + ", ".join(DAILY_VERBS)
+        f"unknown verb {verb!r} — the verbs are issue, fleet, " + ", ".join(DAILY_VERBS)
     )
 
 
@@ -340,7 +339,7 @@ def recorded_role(directory: Path, number: str) -> str | None:
     so neither does this: an unreachable Linear never blocks one. A stale
     marker whose session is gone makes the launcher read the title after all;
     the class here is then the recorded role's, which differs only for an
-    issue re-roled since, itself a new issue (ruling 38).
+    issue whose role changed since, itself a new issue (ruling 38).
     """
     for key in (number, f"eng-{number}"):
         if not (directory / key).is_file():

@@ -80,10 +80,10 @@ adversarial cross-check are identical either way.
 session, in its own worktree** — the audit shape of the
 `architect` skill, which defers to this skill wholesale;
 operator rule, 2026-09-11, covering every audit however it was
-targeted. Launch it with the plain verb naming the issue's tag
-(`architect 1196`); the worktree is implicit in the verb, and it
+targeted. Launch it with the issue verb naming the issue's tag
+(`issue 1196`); the worktree is implicit in the verb, and it
 takes the issue's own tag for both worktree and branch. The
-title token sets the substrate: `[Architect/Bedrock]` by
+issue token sets the role and substrate: `[Architect/Bedrock]` by
 default, `[Architect/Anthropic]` for an audit that needs web
 research. The mechanism, its reasoning, and what the worktree's
 protection does and does not cover are owned by

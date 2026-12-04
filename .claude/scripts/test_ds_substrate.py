@@ -145,7 +145,7 @@ class TierResolution(SubstrateHarness):
         self.assertEqual(lines, ["next-model[1m]", "anthropic"])
 
     def test_the_override_beats_the_configured_substrate(self):
-        # `architect <n> bedrock`: one word, no config edit.
+        # An `[Architect/Bedrock]` token beats the config: no config edit.
         result, lines = self._tier(
             "advisor", "bedrock", env={"DS_MODEL_ADVISOR_SUBSTRATE": "anthropic"}
         )
@@ -388,7 +388,9 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_plan_after_a_task_in_the_same_tab_is_not_on_bedrock(self):
         # The inherited Bedrock pin must lose to the verb's own tier.
-        result, out = self._launch("_ds_task_start 7 bedrock; schedule anthropic", env=self._TOKEN)
+        result, out = self._launch(
+            "_ds_task_start 7 bedrock; schedule anthropic", env=self._TOKEN
+        )
         lines = [ln for ln in out.splitlines() if ln.startswith("MODEL=")]
         self.assertEqual(len(lines), 2, out)
         self.assertTrue(lines[0].startswith("MODEL=work-model[1m] USE=1"))
@@ -422,7 +424,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("MODEL=", out)
 
     def test_task_resume_of_an_advisor_tree_takes_the_generic_path(self):
-        # `fleet` types `task resume <n>`; an advisor tree on Bedrock resumes
+        # `fleet` types `issue <n>`; an advisor tree on Bedrock resumes
         # by tag, on the advisor model, with the sub-agent tiers pinned as on
         # every Bedrock launch.
         result, out = self._launch(
@@ -456,7 +458,10 @@ class VerbLaunch(SubstrateHarness):
         return (self.repo / ".claude/session-substrate/7.kickoff.md").exists()
 
     def test_a_kickoff_rides_the_boot_prompt_once(self):
-        for verb, prompt in (("_ds_task_start 7 bedrock", "/init-pr"), ("_ds_chore_start 7 bedrock", "/chore 7")):
+        for verb, prompt in (
+            ("_ds_task_start 7 bedrock", "/init-pr"),
+            ("_ds_chore_start 7 bedrock", "/chore 7"),
+        ):
             with self.subTest(verb=verb):
                 result, out = self._launch(self._KICKOFF + verb, env=self._TOKEN)
                 self.assertIn(
@@ -470,14 +475,16 @@ class VerbLaunch(SubstrateHarness):
                 self.assertNotIn("Kick-off", out, result.stderr)
 
     def test_a_reopen_takes_the_kickoff_as_its_next_message(self):
-        # `architect <n>` is idempotent and a chore relaunch common, so a
+        # `issue <n>` is idempotent and a chore relaunch common, so a
         # kick-off to an existing session must not be dropped or left behind.
         reopen = (
             "sid=$(_ds_topic_sid chore 7); "
             'mkdir -p "$CLAUDE_CONFIG_DIR/projects/some-slug"; '
             ': >| "$CLAUDE_CONFIG_DIR/projects/some-slug/$sid.jsonl"; '
         )
-        result, out = self._launch(self._KICKOFF + reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN)
+        result, out = self._launch(
+            self._KICKOFF + reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+        )
         self.assertIn("ARGS=--resume", out, result.stderr)
         self.assertIn(
             "--permission-mode auto Kick-off from the dispatcher:\n\nrebase first",
@@ -486,7 +493,9 @@ class VerbLaunch(SubstrateHarness):
         self.assertNotIn("/chore 7", out)
         self.assertFalse(self._kickoff_left())
         # And a reopen with no kick-off passes no prompt at all.
-        result, out = self._launch(reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN)
+        result, out = self._launch(
+            reopen + "_ds_chore_start 7 bedrock", env=self._TOKEN
+        )
         self.assertNotIn("Kick-off", out, result.stderr)
 
     #: A first-party-shaped placeholder, so the probe maps it to a profile
@@ -498,7 +507,9 @@ class VerbLaunch(SubstrateHarness):
         return log.read_text() if log.exists() else ""
 
     def test_a_bedrock_chore_probes_the_model_before_launching(self):
-        result, out = self._launch("_ds_chore_start 7 bedrock", env={**self._TOKEN, **self._PROBED})
+        result, out = self._launch(
+            "_ds_chore_start 7 bedrock", env={**self._TOKEN, **self._PROBED}
+        )
         self.assertIn("MODEL=claude-help-model[1m] USE=1", out, result.stderr)
         log = self._curl_log()
         # The Bedrock profile, window suffix dropped, asked for one token.
@@ -540,7 +551,7 @@ class VerbLaunch(SubstrateHarness):
         self.assertEqual(self._curl_log(), "")
 
     def test_task_resume_hands_a_chore_back_to_its_own_verb(self):
-        # `fleet` types `task resume <n>`; a chore has no worktree to resolve,
+        # `fleet` types `issue <n>`; a chore has no worktree to resolve,
         # so it must reopen by the chore's own id, not the picker.
         self._launch("_ds_chore_start 7 anthropic")
         result, out = self._launch("_ds_task_resume 7")
@@ -605,7 +616,9 @@ class VerbLaunch(SubstrateHarness):
 
     def test_a_task_launch_takes_the_tier_back(self):
         self._launch("_ds_architect_start 12 anthropic")
-        result, out = self._launch("_ds_task_start 12 bedrock; _ds_task_resume 12", env=self._TOKEN)
+        result, out = self._launch(
+            "_ds_task_start 12 bedrock; _ds_task_resume 12", env=self._TOKEN
+        )
         self.assertEqual(out.count("MODEL=work-model[1m] USE=1"), 2, out)
 
     def _transcript(self, slug_of):
@@ -671,7 +684,8 @@ class VerbLaunch(SubstrateHarness):
         wt = self.repo / ".claude" / "worktrees" / "ceo-12"
         wt.mkdir(parents=True)
         result, out = self._launch(
-            self._CWD_STUB + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            self._CWD_STUB
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         sid = next(ln[4:] for ln in out.splitlines() if ln.startswith("SID="))
         self.assertIn(f"/worktrees/ceo-12 ARGS=--resume {sid}", out, result.stderr)
@@ -688,7 +702,9 @@ class VerbLaunch(SubstrateHarness):
             "print refused; return 1; }; "
         )
         result, out = self._launch(
-            self._CWD_STUB + refuse + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            self._CWD_STUB
+            + refuse
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         self.assertNotIn("ARGS=", out, result.stderr)
         self.assertIn("RC=1", out)
@@ -697,7 +713,8 @@ class VerbLaunch(SubstrateHarness):
     def test_a_pruned_worktree_still_resumes_in_the_base_with_its_warning(self):
         # No worktree directory: nothing to adopt into, so the old fallback.
         result, out = self._launch(
-            self._CWD_STUB + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
+            self._CWD_STUB
+            + f"{self._transcript('PWD')}_ds_architect_start 12 anthropic"
         )
         line = next(ln for ln in out.splitlines() if ln.startswith("CWD="))
         self.assertNotIn("/worktrees/", line, result.stderr)
@@ -763,7 +780,7 @@ class VerbLaunch(SubstrateHarness):
 
     def test_every_resume_form_keeps_the_permission_mode(self):
         # Omitting it on a resume silently drops to the saved default on every
-        # reopen, and `fleet` types `task resume` for every worker session.
+        # reopen, and `fleet` types `issue <n>` for every worker session.
         # `python3` is stubbed to stand in for `resolve_session.py`, the only
         # `python3` call on this path, so each of its modes is reached.
         resolved = "python3() { print -r -- %s; print -r -- sid-9; print; }; "
@@ -816,7 +833,12 @@ class ExitEstimate(SubstrateHarness):
         return [line for line in out.splitlines() if line.startswith("METRICS ")]
 
     def test_every_launch_path_prices_the_session_it_recorded(self):
-        for verb in ("schedule", "_ds_architect_start 12 anthropic", "_ds_chore_start 12 bedrock", "_ds_task_start 7 bedrock"):
+        for verb in (
+            "schedule",
+            "_ds_architect_start 12 anthropic",
+            "_ds_chore_start 12 bedrock",
+            "_ds_task_start 7 bedrock",
+        ):
             with self.subTest(verb=verb):
                 result, out = self._launch(
                     f"rm -rf $_DS_SUBSTRATE_DIR; {self._PY}{verb}; "

@@ -46,6 +46,7 @@ def _run(argv, title=None, *, error=None, key="lin_api_test"):
         code = verb_check.run(argv, fetch=fetch)
     return code, err.getvalue()
 
+
 def _issue(target, title=None, **kwargs):
     out = io.StringIO()
     with redirect_stdout(out):

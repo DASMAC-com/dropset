@@ -160,6 +160,7 @@ killswitch
 kripto
 laggy
 lamports
+launchable
 ldxdw
 ldxw
 letterspaced

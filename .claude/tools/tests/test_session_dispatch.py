@@ -90,9 +90,7 @@ NO_READING = {"status": "no-reading", "exit": 3, "error": "not Darwin (Linux)"}
 #: Linear or the real marker directory.
 ROLES = {
     **dict.fromkeys(("9", "11", "56", "1572", "2230"), "architect"),
-    **dict.fromkeys(
-        ("4", "5", "6", "7", "34", "1843", "2240", "2241"), "chore"
-    ),
+    **dict.fromkeys(("4", "5", "6", "7", "34", "1843", "2240", "2241"), "chore"),
 }
 
 
@@ -296,9 +294,7 @@ class CommandLine(unittest.TestCase):
         # `validate` already rules these inputs out; the quoting is asserted
         # anyway because a future caller composing words itself must not be able
         # to emit an unquoted metacharacter.
-        self.assertEqual(
-            session_dispatch.command_line(["issue", "a b"]), "issue 'a b'"
-        )
+        self.assertEqual(session_dispatch.command_line(["issue", "a b"]), "issue 'a b'")
         self.assertEqual(
             session_dispatch.command_line(["issue", "a; echo pwned"]),
             "issue 'a; echo pwned'",
@@ -587,10 +583,10 @@ class BlockedDispatch(unittest.TestCase):
         self.assertIn("run this by hand", text)
         self.assertIn("issue 1234", text)
 
-    def test_the_printed_verb_is_the_full_line_including_the_substrate(self):
-        # A `task anthropic` dispatch that falls back must hand over the SUBSTRATE
-        # too — printing a bare `task 1234` would send the operator to Bedrock
-        # for work that was deliberately routed to the Claude subscription.
+    def test_the_printed_verb_is_the_full_line(self):
+        # A dispatch that falls back hands over the verb as dispatched, so the
+        # operator types the same `issue <n>` the tab would have, and the
+        # token, not a typed word, still names the substrate.
         self._fail_with("nope")
         err = io.StringIO()
         with redirect_stderr(err):
@@ -718,7 +714,9 @@ class VerbClass(unittest.TestCase):
             "`python3 .claude/tools/make_x.py` and query `anchor-v2`."
         )
         chore = slot(["issue", "eng-2240"], b2240=body)
-        self.assertEqual((chore.cls, chore.shown), ("free", "issue eng-2240 (chore, free)"))
+        self.assertEqual(
+            (chore.cls, chore.shown), ("free", "issue eng-2240 (chore, free)")
+        )
         self.assertEqual(chore.record, "2240")
 
     def test_a_localnet_anywhere_builds(self):
@@ -825,7 +823,9 @@ class IssueRole(unittest.TestCase):
         with unittest.mock.patch.object(
             session_dispatch, "recorded_role", lambda _d, _n: "architect"
         ):
-            self.assertEqual(session_dispatch.issue_role("5", self.dir, boom), "architect")
+            self.assertEqual(
+                session_dispatch.issue_role("5", self.dir, boom), "architect"
+            )
 
     def test_a_new_launch_takes_the_token_s_role(self):
         self.assertEqual(
@@ -843,7 +843,9 @@ class IssueRole(unittest.TestCase):
 
     def test_the_picker_is_building_and_names_no_issue(self):
         picker = slot(["issue", "resume"])
-        self.assertEqual((picker.cls, picker.shown, picker.issue), ("building", "issue resume", None))
+        self.assertEqual(
+            (picker.cls, picker.shown, picker.issue), ("building", "issue resume", None)
+        )
 
     def test_a_refused_title_dispatches_nothing(self):
         stub_gate(self)
@@ -865,7 +867,9 @@ class IssueRole(unittest.TestCase):
         ):
             rc = session_dispatch.run(["issue", "12", "+", "issue", "13"])
         self.assertEqual((rc, opened), (2, []))
-        self.assertIn("refusing the batch — ENG-13: the title carries no", err.getvalue())
+        self.assertIn(
+            "refusing the batch — ENG-13: the title carries no", err.getvalue()
+        )
 
 
 def gate(slots, *readings, over_budget=False, env=None):
@@ -925,7 +929,10 @@ class Admission(unittest.TestCase):
         )
         self.assertEqual(
             lines[1:3],
-            ["held  issue 2160 (task): same", "held  issue 2241 (chore, builds: make demo): same"],
+            [
+                "held  issue 2160 (task): same",
+                "held  issue 2241 (chore, builds: make demo): same",
+            ],
         )
         self.assertEqual(
             lines[3],
@@ -1128,7 +1135,9 @@ class Probe(unittest.TestCase):
             return waiting
 
         env = {**FLEET, "DS_FLEET_TOTAL": "20"}
-        session_dispatch.gate([slot(["issue", "1"])], Path("/s"), env=env, reader=reader)
+        session_dispatch.gate(
+            [slot(["issue", "1"])], Path("/s"), env=env, reader=reader
+        )
         self.assertEqual(seen, [env, env])
 
 

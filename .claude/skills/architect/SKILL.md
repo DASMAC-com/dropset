@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run an architect session, launched with `architect <n>` on its governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run an architect session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 model: fable
 ---
@@ -23,15 +23,15 @@ not one skill with a mode toggle.
 ## Where it runs
 
 **Its own worktree, on the mandated model, launched with
-`architect <n>`**, where `<n>` is the thread's **governing
-issue** — the only argument; there is no topic form. A design
-thread is a board-tracked task like any other that happens to
-do read-only spec work, so a thread with no governing issue
-files or names one first. The verb is **idempotent**: it
-creates the session if absent and resumes it if present. One
-verb, no resume twin. It is also the **only read-only advisor
-verb**: `explore` is retired into it, its survey and audit work
-now the shapes below.
+`issue <n>`**, where `<n>` is the thread's **governing issue**,
+whose `[Architect/<Substrate>]` token names the role — the only
+argument; there is no topic form. A design thread is a
+board-tracked task like any other that happens to do read-only
+spec work, so a thread with no governing issue files or names
+one first. The verb is **idempotent**: it creates the session if
+absent and reopens it if present. One verb, no resume twin. It
+is also the **only read-only advisor role**: `explore` is retired
+into it, its survey and audit work now the shapes below.
 
 The session, its tab and its worktree are all the **bare
 number** (`1572`), the name every issue-keyed session carries.
@@ -61,19 +61,21 @@ own or a live session's lock holds it. A pre-rename
 
 It runs the **advisor** tier, like `schedule`: this session
 argues strategy, so it runs the top tier. Its substrate is the
-title token's: `[Architect/Anthropic]` when the work needs web
-search or deep research, `[Architect/Bedrock]` otherwise. If the shell arrived
-carrying Bedrock exports from an earlier `task` in the same
-tab, an anthropic launch clears them and says so.
+issue token's: `[Architect/Anthropic]` when the work needs web
+search or deep research, `[Architect/Bedrock]` otherwise, kept
+for the thread's life. If the shell arrived carrying Bedrock
+exports from an earlier task in the same tab, an anthropic
+launch clears them and says so.
 
 The issue number is load-bearing: each design thread gets its
 **own resumable session**, so parallel threads never share
-context, and `fleet` resumes it by number like any other.
+context, and `fleet` resumes it by number like any other — by
+its computed session id, so a pruned worktree still reopens.
 
-**There is no in-session model check.** `architect` pins the
-advisor tier at launch and refuses to start when it does not
-resolve; `architect bedrock <n>` is the credit-pinch
-override, as for `schedule`.
+**There is no in-session model check.** The launch pins the
+advisor tier and refuses to start when it does not resolve. The
+credit-pinch override is an edit to the token **before** the
+first launch; there is no mid-life switch.
 
 <!-- render:begin board-tool-shapes -->
 
@@ -97,7 +99,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] task <n>
+  [--kickoff <n>=<file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -112,10 +114,9 @@ strike flag repeatable. A `--body-dir` file is a
 lines, a blank line, the body; a priority is 0–4 or a name
 (`urgent`, `high`, `medium`, `low`, `none`). `comments` spills the
 whole thread and prints a count line, plus the matching paragraphs
-under `--grep`. `--kickoff` boots that
-issue's `task` / `chore` / `architect` with the file's text, one flag
-per verb. Every write takes `--dry-run`; every flag precedes a
-dispatched verb.
+under `--grep`. `--kickoff` boots that `issue <n>` with the file's
+text, one flag per issue. Every write takes `--dry-run`; every flag
+precedes a dispatched verb.
 
 <!-- render:end board-tool-shapes -->
 
@@ -217,11 +218,10 @@ absolute rule and they are not the same thing.
   spec is posted to the governing issue as one comment (unless the
   design lives in its body), and ratified one by one through
   `ratify-staged` (see "The loop" below). **Each title carries
-  its launch line** — the
-  `[<Verb>/<Substrate>]` token, before any `Claude:`, omitted
-  only for a task on Bedrock; `[Operator]` for an item the
-  operator executes by hand (`docs/conventions/linear-automation.md`
-  → "The issue token").
+  its issue token** — the `[<Verb>/<Substrate>]` token, before
+  any `Claude:`, a task's included (`[Task/Bedrock]`);
+  `[Operator]` for an item the operator executes by hand
+  (`docs/conventions/linear-automation.md` → "The issue token").
 - **Its own governing issue's state**, In Progress → In Review
   at handoff. Never Done — that is the operator's. This is the
   only state write the session makes on its own judgment.

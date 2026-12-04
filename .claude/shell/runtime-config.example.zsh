@@ -71,7 +71,7 @@ export CARGO_BUILD_JOBS=8
 # export DS_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:
 # DS_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
-# DS_BEDROCK_PROBE=1 task <n>      # pay for the Bedrock pre-flight
+# DS_BEDROCK_PROBE=1 issue <n>     # pay for the Bedrock pre-flight
 # DS_PULL_DEBUG=1 cdds             # say why a fast-forward did not run
 # export DS_ITERM_DISABLED=1       # no iTerm tab driving (tests, headless)
 # export DS_SECRETS_VERIFY=0       # no launch secrets probe (tests, offline)
