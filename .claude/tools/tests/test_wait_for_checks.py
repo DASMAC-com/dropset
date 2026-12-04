@@ -382,8 +382,8 @@ class WaitTests(unittest.TestCase):
     def test_a_none_that_follows_observed_pending_is_a_timeout_not_an_absence(self):
         """The fail-open the per-state counters exist to close.
 
-        `none` means "no checks apply to this PR", which the caller reads as
-        nothing to wait for. `pending` means CI is running. A wait that saw
+        `none` means no check registered for this PR, which a skipping head
+        can read as nothing to wait for. `pending` means CI is running. A wait that saw
         pending twice and then `none` has watched checks *disappear* — an
         anomaly — and must never report that as an absence.
 
@@ -3161,13 +3161,13 @@ class HeadEvidenceTests(unittest.TestCase):
     "no checks apply" over a failed `Lint (tools-tests)`.
     """
 
-    def _gh(self, message, suites, pr_head=SHA, mergeable="MERGEABLE"):
+    def _gh(self, message, suites, pr_head=SHA, mergeable="MERGEABLE", status="CLEAN"):
         calls = []
 
         def fake(args):
             calls.append(args)
             if args[:2] == ["pr", "view"]:
-                payload = {"mergeable": mergeable, "mergeStateStatus": "CLEAN"}
+                payload = {"mergeable": mergeable, "mergeStateStatus": status}
                 return 0, json.dumps({**payload, "headRefOid": pr_head}), ""
             if args[1].endswith("/check-suites?per_page=100"):
                 return 0, json.dumps(suites), ""
@@ -3215,10 +3215,20 @@ class HeadEvidenceTests(unittest.TestCase):
         self.assertIn("gh run list --commit", v["hint"]["do"])
 
     def test_a_running_actions_suite_retries(self):
-        v, _ = self._wait(
-            "fix: Thing\n", [suite(status="in_progress", conclusion=None)]
-        )
-        self.assertEqual(v["hint"]["gate"], "retry")
+        running = [suite(status="in_progress", conclusion=None)]
+        for message in ("fix: Thing\n", TRAILER):
+            with self.subTest(message=message):
+                v, _ = self._wait(message, running)
+                # Never green while a check runs, skip directive or not.
+                self.assertEqual(v["hint"]["gate"], "retry")
+
+    def test_a_skip_head_whose_merge_is_blocked_is_unverified(self):
+        """A skip directive leaves the required checks pending, which blocks
+        the merge while `mergeable` still reads MERGEABLE: greening it would
+        send an enqueue that never queues."""
+        v, _ = self._wait(TRAILER, [suite(app="vercel")], status="BLOCKED")
+        self.assertEqual(v["hint"]["gate"], "unverified")
+        self.assertIn("trigger commit", v["hint"]["do"])
 
     def test_an_actions_suite_with_no_run_is_not_evidence(self):
         v, _ = self._wait("fix: Thing\n", [suite(status="queued", runs=0)])
@@ -3257,6 +3267,8 @@ class HeadEvidenceTests(unittest.TestCase):
     def test_the_skip_directive_wants_two_empty_lines(self):
         self.assertTrue(wfc.has_skip_directive(TRAILER))
         self.assertTrue(wfc.has_skip_directive("a\r\n\r\n\r\nSkip-Checks:true"))
+        # The value sits on the trailer's own line, never the next one.
+        self.assertFalse(wfc.has_skip_directive("a\n\n\nskip-checks:\ntrue"))
         self.assertTrue(wfc.has_skip_directive("docs: Thing [skip ci]"))
         # GitHub ran every workflow with one empty line (PR 771): no skip.
         self.assertFalse(wfc.has_skip_directive("a\n\nskip-checks: true\n"))

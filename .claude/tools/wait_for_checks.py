@@ -156,8 +156,10 @@ re-run.
 
 A mergeable ``none`` is **not** yet "no checks apply": the head commit is
 probed (:func:`head_evidence`, carried as ``head_check``) and the hint judges
-it. Only a head with a skip directive (the ``skip-checks: true`` trailer) and
-no failed or running Actions suite reads ``green``. A trailer-free head with
+it. Only a head with a skip directive (the ``skip-checks: true`` trailer or a
+``[skip ci]``-style token), no failed or running Actions suite, and a
+``mergeStateStatus`` other than ``BLOCKED`` reads ``green``; a ``BLOCKED`` one
+is waiting on the checks it skipped. A trailer-free head with
 no Actions suite reads ``unverified``: Actions never received the PR's event,
 and closing and reopening the PR re-delivers it (PR 893 read green three
 times this way). A failed Actions suite reads ``blocking``, a running one
@@ -400,7 +402,7 @@ GREEN_SUITE_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 _SKIP_TOKEN_RE = re.compile(
     r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]", re.IGNORECASE
 )
-_SKIP_TRAILER_RE = re.compile(r"\n\n\nskip-checks:\s*true\s*$", re.IGNORECASE)
+_SKIP_TRAILER_RE = re.compile(r"\n\n\nskip-checks:[ \t]*true[ \t]*$", re.IGNORECASE)
 
 #: Rounds and pacing for a `none` re-read, deliberately NOT the pending ones.
 #:
@@ -1970,12 +1972,18 @@ def diagnose_failures(failing: list[dict], repo: str) -> list[dict]:
     return records
 
 
-def _none_head_hint(head: dict | None, evidence: str) -> dict:
+def _none_head_hint(
+    head: dict | None, evidence: str, merge_state_status: str | None = None
+) -> dict:
     """The hint for a mergeable ``none``, judged on :func:`head_evidence`.
 
-    Green only on a head that carries a skip directive and holds no failed or
-    running Actions suite. A failed suite is blocking, a running one a retry,
-    and a trailer-free head with no Actions suite is the undelivered event.
+    Green only on a head that carries a skip directive, holds no failed or
+    running Actions suite, and whose ``mergeStateStatus`` is not ``BLOCKED``.
+    A skip directive leaves required checks pending, which blocks the merge
+    while ``mergeable`` still reads ``MERGEABLE``; greening that head would
+    send an enqueue that never queues. A failed suite is blocking, a running
+    one a retry, and a trailer-free head with no Actions suite is the
+    undelivered event.
     """
     if not head or head.get("error"):
         reason = (head or {}).get("error") or "head not probed"
@@ -2015,6 +2023,16 @@ def _none_head_hint(head: dict | None, evidence: str) -> dict:
             "evidence": evidence + f", running: {len(running)}",
         }
     if head.get("skip_directive"):
+        if (merge_state_status or "").upper() == "BLOCKED":
+            return {
+                "gate": "unverified",
+                "do": (
+                    "the head skips CI and the merge is BLOCKED on its pending "
+                    "checks; make the trailer-free trigger commit "
+                    "(ci_runs.py trigger), then re-run the wait"
+                ),
+                "evidence": evidence + ", merge state BLOCKED",
+            }
         return {
             "gate": "green",
             "do": "no checks apply (the head skips them); treat as green",
@@ -2072,7 +2090,9 @@ def action_hint(verdict: dict) -> dict:
                     else ""
                 ),
             }
-        return _none_head_hint(verdict.get("head_check"), evidence)
+        return _none_head_hint(
+            verdict.get("head_check"), evidence, verdict.get("merge_state_status")
+        )
     if c == "conflicting":
         return {
             "gate": "blocking",
@@ -2258,6 +2278,9 @@ def head_evidence(repo: str, sha: str | None) -> dict:
     )
     if code != 0:
         return {**out, "error": f"commit read failed: {err.strip() or code}"}
+    # One page of 100 is the bound: suites are per app and per workflow run on
+    # one SHA, and this repo's handful of workflows stays far under it. Paging
+    # with `--jq` prints one array per page, which this read would refuse.
     code, text, err = _gh(
         [
             "api",
@@ -2593,17 +2616,6 @@ def wait(
             blocked_by_conflict = True
             conclusion = "conflicting"
 
-    # A mergeable `none` is still not "no checks apply" until the head says
-    # so: a trailer-free head whose `pull_request` event Actions never received
-    # (PR 893: a Vercel suite and no Actions suite, three green gates), or a
-    # head whose Actions run `gh pr checks` did not list (PR 897: a failed
-    # `Lint (tools-tests)`), both read `none` here. Only a mergeable `none`
-    # is probed: any other one is already unverified in the hint.
-    head_check = None
-    mergeable_now = (merge_state.get("mergeable") or "").upper() == "MERGEABLE"
-    if conclusion == "none" and mergeable_now and not merge_state.get("error"):
-        head_check = head_evidence(repo, merge_state.get("head"))
-
     if not settled and conclusion not in ("fail", "conflicting"):
         # A timed-out watch must never claim `pass` off a snapshot it stopped
         # waiting on. But a `fail` it *did* observe is definite and strictly more
@@ -2616,6 +2628,18 @@ def wait(
         # has already run on it, so a conflicting PR has been separated out.
         if not (exhausted_on == "none" and conclusion == "none"):
             conclusion = "timeout"
+
+    # A mergeable `none` is still not "no checks apply" until the head says
+    # so: a trailer-free head whose `pull_request` event Actions never received
+    # (PR 893: a Vercel suite and no Actions suite, three green gates), or a
+    # head whose Actions run `gh pr checks` did not list (PR 897: a failed
+    # `Lint (tools-tests)`), both read `none` here. Probed only once the
+    # conclusion is final: any other `none` is already unverified in the hint,
+    # and one rewritten to `timeout` never reads the probe.
+    head_check = None
+    mergeable_now = (merge_state.get("mergeable") or "").upper() == "MERGEABLE"
+    if conclusion == "none" and mergeable_now and not merge_state.get("error"):
+        head_check = head_evidence(repo, merge_state.get("head"))
 
     verdict = {
         "pr": pr,

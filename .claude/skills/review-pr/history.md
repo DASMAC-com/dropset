@@ -1147,8 +1147,10 @@ to move and by how much.
   Actions suite and no skip trailer, and closing and reopening the PR
   re-delivered them (13 checks ran). PR 897 read "no checks apply" over
   a failed `Lint (tools-tests)`. The tool now judges a mergeable
-  `none` on the head (`head_check`): green only with a skip directive
-  and no failed or running Actions suite.
+  `none` on the head (`head_check`): green only with a skip directive,
+  no failed or running Actions suite and a merge not `BLOCKED` (a
+  skipping head leaves the required checks pending, so `mergeable`
+  alone would green a PR that never queues).
 - **Settled-pending.** gh's `--watch` exits on its own census of the
   check set, so a single post-watch read once reported `settled: true`
   alongside `conclusion: "pending"` twice in a row — ~14 minutes of
