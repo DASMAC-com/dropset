@@ -123,36 +123,41 @@ precedes a dispatched verb.
 The hub's prefix only grows, so the session **cycles**:
 checkpoint, exit, and the `schedule` helper relaunches it in the same tab
 under a fresh id and the same name. Compaction is a manual
-operator lever, never this mechanism.
+operator lever, never this mechanism: an automatic one is a defect.
 
-- **The operator types `cycle`** → run the procedure now, no ask.
+- **The operator types `cycle`** → the hold, then the procedure,
+  no ask.
 
 - **The trigger is a hook, not an idle point.**
-  `.claude/hooks/cycle_due.py` runs `plan_cycle.py check` after
-  every tool call and arriving message, and hands the session a
-  `cycle due` line once per crossing; whatever is mid-flight, the
+  `.claude/hooks/cycle_due.py` runs the busy-path check
+  (`plan_cycle.nudge`) after every tool call and arriving message,
+  and withholds the first ask after a crossing; its `cycle due`
+  line comes once per crossing, and whatever is mid-flight, the
   hold and the ask come next. `due` fires on dollars (250k at the
   advisor read rate; tokens if unpriced). Unwired
-  (`make hook-wiring`), run the check by hand before every ask and
-  dispatch.
+  (`make hook-wiring`), run `plan_cycle.py check` by hand before
+  every ask, filing and dispatch.
 
-- **The hold, then the ask.** Message each live sender the
-  hold line the `cycle due` line quotes, and
+- **The hold, then the ask.** Message each live sender the hold
+  line the `cycle due` line quotes, and
   `plan_cycle.py hold NAME...`. Senders: here the curator and
   every live worker; for `curate` the scheduler, the analyst and
   any session that handed it a filing today. Then ask once: cycle
-  now? — yes recommended. On no, `plan_cycle.py snooze`, then
-  `plan_cycle.py release` and tell each name it prints "ready".
+  now? — yes recommended. On no, `plan_cycle.py snooze`, then the
+  release.
 
 - **The procedure.** Step 6's checkpoint, every buffered decision
   and open proposal landed under `In-session notes` and verified;
   then `plan_cycle.py cycle`, which leaves the marker and ends
-  the client. The relaunch runs `plan_cycle.py release` and
-  messages each name "ready: re-send what you held".
+  the client.
 
-- **A compaction is a defect.** The hook flags a compacted start:
-  tell the operator in that turn, then cycle (`check` reads the
-  shrunken prefix, so it cannot show the miss).
+- **The release.** `plan_cycle.py release`, then send each name it
+  prints "Ready: re-send what you held." The hook prompts it on the
+  relaunch's first start while any sender is held.
+
+- **An automatic compaction is a defect.** The hook flags it at the
+  compacted start: tell the operator in that turn, then cycle
+  (`check` reads the shrunken prefix, so it cannot show the miss).
 
 - **Every bootstrap is warm.** The curator's start-of-day
   bootstrap writes the `Bootstrap stamp: <YYYY-MM-DD>` line with

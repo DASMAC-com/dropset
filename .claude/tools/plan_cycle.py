@@ -40,11 +40,13 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
   client. Run it only after the scheduler's checkpoint has verified.
 * ``hold NAME...`` records the live senders a due session told to hold their
-  messages; ``release`` prints them and clears the list, run by the replacement
-  session once it is up (or after a "No"), which messages each one "ready".
-* ``nudge`` (no subcommand: ``.claude/hooks/cycle_due.py`` calls it) is the
-  busy-path check — ``check`` without the session price, returning a due line
-  once per crossing, so a session that never idles still meets the ask.
+  messages (session names only); ``release`` prints them and clears the list,
+  run by the replacement session once it is up (or after a "No"), which sends
+  each one ``READY_LINE``.
+* ``nudge``, ``held_count`` and the compaction-trigger pair (no subcommand:
+  ``.claude/hooks/cycle_due.py`` calls them) are the busy path — ``check``
+  without the session price, returning a due line once per crossing, so a
+  session that never idles still meets the ask.
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.
@@ -310,12 +312,24 @@ NUDGE = (
 )
 
 COMPACTED = (
-    "this {kind} session just compacted. A cycling verb cycles, never "
+    "this {kind} session just auto-compacted. A cycling verb cycles, never "
     "compacts, so the compaction is a defect: say so to the operator in "
     'this turn, then run the busy-path cycle (`schedule` → "Cycling"). '
     "After a compaction `plan_cycle.py check` reads the shrunken prefix, "
     "so it cannot show the missed cycle."
 )
+
+#: The one "ready" wording, on a relaunch and after a "No" alike.
+READY_LINE = "Ready: re-send what you held."
+
+RELEASE = (
+    "senders are holding their messages for this {kind} session: run "
+    '`plan_cycle.py release` and send each name it prints "' + READY_LINE + '"'
+)
+
+#: A session name as the launchers and `ListAgents` spell it (`curate-2`,
+#: `task-2626`, `schedule-3`): no space or newline can split a recipient.
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def nudged_name(kind: str) -> str:
@@ -326,6 +340,17 @@ def held_name(kind: str) -> str:
     return f"{kind}-cycle-held"
 
 
+def compact_name(kind: str) -> str:
+    return f"{kind}-compact-trigger"
+
+
+def session_name(value: str) -> str:
+    """argparse ``type=`` for ``hold``: a session name, never free text."""
+    if not NAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a session name")
+    return value
+
+
 def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
     """The hook's due line, or ``None``: once per crossing, never every call.
 
@@ -334,7 +359,11 @@ def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
     first line pass gets it again one step later, and a snooze re-arms it.
     """
     status = check(repo, date, kind, price_session=False)
+    path = repo / rs.STATE_DIR / nudged_name(kind)
     if not status["due"]:
+        # A compaction shrinks the prefix under the same sid and threshold, so
+        # a stale key would swallow the re-crossing once it grows back.
+        path.unlink(missing_ok=True)
         return None
     if status["replay_usd"] is None:
         past, step = status["prefix_tokens"] - status["token_threshold"], SNOOZE_TOKENS
@@ -350,7 +379,6 @@ def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
         # Rounded first: a dollar prefix exactly one step past reads 0.999...
         "step": int(round(past / step, 6)),
     }
-    path = repo / rs.STATE_DIR / nudged_name(kind)
     try:
         if json.loads(path.read_text()) == key:
             return None
@@ -367,7 +395,8 @@ def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:
     The file outlives the cycle, so the replacement session's `release` finds
     whom to tell it is up. A list from another day reads as empty.
     """
-    held = [n for n in _held(repo, date, kind) if n not in names] + list(names)
+    names = list(dict.fromkeys(names))
+    held = [n for n in _held(repo, date, kind) if n not in names] + names
     path = repo / rs.STATE_DIR / held_name(kind)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"date": date, "names": held}) + "\n")
@@ -377,18 +406,43 @@ def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:
 def _held(repo: Path, date: str, kind: str) -> list[str]:
     try:
         saved = json.loads((repo / rs.STATE_DIR / held_name(kind)).read_text())
-        if saved.get("date") == date:
-            return [str(n) for n in saved["names"]]
+        names = saved["names"] if saved.get("date") == date else []
+        if isinstance(names, list):
+            return [n for n in names if isinstance(n, str) and NAME_RE.fullmatch(n)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return []
 
 
+def held_count(repo: Path, date: str, kind: str) -> int:
+    return len(_held(repo, date, kind))
+
+
 def release(repo: Path, date: str, kind: str) -> list[str]:
-    """The senders to tell "ready, re-send what you held", clearing the list."""
+    """The senders to tell ``READY_LINE``, clearing the list."""
     held = _held(repo, date, kind)
     (repo / rs.STATE_DIR / held_name(kind)).unlink(missing_ok=True)
     return held
+
+
+def record_compact(repo: Path, kind: str, trigger: str) -> None:
+    """``PreCompact``'s trigger (``manual`` / ``auto``), for the start to read:
+    ``SessionStart`` does not say which, and only ``auto`` is the defect —
+    a manual compaction is the operator's lever."""
+    path = repo / rs.STATE_DIR / compact_name(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(trigger + "\n")
+
+
+def take_compact(repo: Path, kind: str) -> str | None:
+    """The recorded trigger, cleared; ``None`` when none was recorded."""
+    path = repo / rs.STATE_DIR / compact_name(kind)
+    try:
+        trigger = path.read_text().strip()
+    except OSError:
+        return None
+    path.unlink(missing_ok=True)
+    return trigger
 
 
 def live_sessions() -> list[dict]:
@@ -574,7 +628,7 @@ def run(argv: list[str]) -> int:
     live.add_argument("name")
     sub.add_parser("knobs", help="print the relaunch knobs the runtime config sets now")
     held = sub.add_parser("hold", help="record the senders told to hold their messages")
-    held.add_argument("names", nargs="+", metavar="NAME")
+    held.add_argument("names", nargs="+", metavar="NAME", type=session_name)
     sub.add_parser("release", help="print the held senders to tell 'ready', and clear")
     args = parser.parse_args(argv[1:])
 

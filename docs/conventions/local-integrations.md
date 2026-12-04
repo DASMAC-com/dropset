@@ -695,29 +695,43 @@ reading its skill at that moment. The hook:
   message** (`UserPromptSubmit`), runs `plan_cycle.nudge` — `check`
   without the whole-transcript session price — and on `due` hands the
   model a `cycle due` line as `additionalContext`, once per crossing:
-  again one snooze step past it, and re-armed by a snooze. Every batch
-  ask, filing and dispatch after the crossing therefore comes after
-  the line.
+  again one snooze step past it, re-armed by a snooze, and re-armed
+  when the prefix falls back under the threshold (a compaction keeps
+  the session id). Every filing and dispatch after the crossing comes
+  after the line.
+- **Before an ask** (`PreToolUse` on `AskUserQuestion`), withholds the
+  first ask after a crossing, the same line its reason. The transcript
+  only shows a crossing once the call that crossed has run, so when
+  that call *is* the batch ask, context alone would land a call late;
+  the withheld ask cannot. The dedup is shared, so the cycle ask that
+  follows goes through.
 - On a **compacted start** (`SessionStart`, `source: compact`), hands
   the model the defect line: a cycling verb that compacted says so to
-  the operator in that turn, then cycles.
+  the operator in that turn, then cycles. `SessionStart` does not say
+  which kind of compaction it was, so `PreCompact` records its
+  `trigger` for the start to read: a `manual` one is the operator's
+  lever and gets no line, an `auto` one is the defect.
+- On a **fresh start** (`startup` / `resume`) with senders on hold —
+  the replacement's first boot — hands the model the release line.
 
-It acts only when `$DS_DAILY_KIND` is `plan` or `curate`, which the
-launchers set, so every other session pays one Python start per call
-and nothing else; `analyze` has no cycle loop. It fails open: any
-error writes nothing.
+It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens
+never spends the main session's crossing. It acts only when
+`$DS_DAILY_KIND` is `plan` or `curate`, which the launchers set, so
+every other session pays one Python start per call and nothing else;
+`analyze` has no cycle loop. It fails open: any error writes nothing.
 
-**The hold.** On `due`, before the cycle ask, the session messages each
-live sender "Hold your messages. I'm not ready. I need to cycle. Keep
-any hand-over and re-send it when my replacement says ready." and
-records them with `plan_cycle.py hold NAME...` (a day-keyed list under
+**The hold.** On `due`, before the cycle ask (and on a typed `cycle`),
+the session messages each live sender "Hold your messages. I'm not
+ready. I need to cycle. Keep any hand-over and re-send it when my
+replacement says ready." and records them with
+`plan_cycle.py hold NAME...` (session names only; a day-keyed list under
 `.claude/session-substrate/`, which survives the cycle). The replacement
-runs `plan_cycle.py release` at boot and tells each name it prints
-"ready"; a "No" to the ask does the same at once. A sender on a hold
-keeps the hand-over and re-sends it to the replacement, never drops it.
-Senders: for the scheduler, the curator and every live worker; for the
-curator, the scheduler, the analyst and any session that handed it a
-filing today.
+runs `plan_cycle.py release` at its first start and sends each name it
+prints "Ready: re-send what you held."; a "No" to the ask does the same
+at once. A sender on a hold keeps the hand-over and re-sends it to the
+replacement, never drops it. Senders: for the scheduler, the curator and
+every live worker; for the curator, the scheduler, the analyst and any
+session that handed it a filing today.
 
 The script carries a self-test
 (`python3 .claude/hooks/cycle_due.py --self-test`); its unit tests sit
@@ -728,6 +742,18 @@ in `test_plan_cycle.py`. Wire it in `.claude/settings.json`:
 ```json
 {
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\" || exit 0 ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "hooks": [
@@ -750,9 +776,20 @@ in `test_plan_cycle.py`. Wire it in `.claude/settings.json`:
         ]
       }
     ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\" || exit 0 ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/cycle_due.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
-        "matcher": "compact",
+        "matcher": "startup|resume|compact",
         "hooks": [
           {
             "type": "command",
@@ -769,7 +806,7 @@ in `test_plan_cycle.py`. Wire it in `.claude/settings.json`:
 <!-- markdownlint-enable MD013 -->
 
 Until it is wired, `make hook-wiring` names it, and the skill's
-fallback is the check by hand before every ask and dispatch.
+fallback is the check by hand before every ask, filing and dispatch.
 
 ## The AI-attribution guard hook
 
@@ -3646,25 +3683,24 @@ renames — see "Architect sessions" for the naming table.)
   remember which state it is in is the friction the helper removes. An
   `rpaps` twin was considered and rejected for that reason.
 
-  **It also relaunches a cycled session in place.** When a scheduler
-  session cycles (the `schedule` skill's "Cycling"), it closes out, leaves
-  a `plan-cycle-pending` marker under `.claude/session-substrate/` and
-  ends its own client. `schedule` wraps the client in a loop: on an exit
-  with the marker present it bumps the day's `plan-cycle-<YYYYMMDD>`
-  counter and relaunches in the **same tab** under a fresh id (the
-  daily seed plus `-c<N>`) and the **same** display name, so worker
-  addressing never changes. It refuses to relaunch while a live session
-  already holds the name — or when that check itself fails — since a
-  duplicate name would break that addressing. The relaunch carries
-  `DS_PLAN_DATE` (the launch day) and `DS_DAILY_KIND` (`plan`) into
-  the client, so the session's own tools still compute its id after
-  midnight and `plan_cycle.py` knows which daily role it serves. A later
-  bare `schedule` resumes the day's latest cycle — and **refuses while a
-  live client already holds it** (`plan_cycle.py live-name`), naming
-  the tab to switch to: a resume by id never checked, and a second
-  `schedule` once forked the running scheduler into a second client. The
-  same guard covers `curate` and `analyze`; a check that cannot answer
-  warns and resumes.
+  **It also relaunches a cycled session in place.** When a scheduler session
+  cycles (the `schedule` skill's "Cycling"), it holds its senders and
+  checkpoints, leaves a `plan-cycle-pending` marker under
+  `.claude/session-substrate/` and ends its own client; the relaunch releases
+  the senders ("The cycle-due hook"). `schedule` wraps the client in a loop: on
+  an exit with the marker present it bumps the day's `plan-cycle-<YYYYMMDD>`
+  counter and relaunches in the **same tab** under a fresh id (the daily seed
+  plus `-c<N>`) and the **same** display name, so worker addressing never
+  changes. It refuses to relaunch while a live session already holds the name —
+  or when that check itself fails — since a duplicate name would break that
+  addressing. The relaunch carries `DS_PLAN_DATE` (the launch day) and
+  `DS_DAILY_KIND` (`plan`) into the client, so the session's own tools still
+  compute its id after midnight and `plan_cycle.py` knows which daily role it
+  serves. A later bare `schedule` resumes the day's latest cycle — and **refuses
+  while a live client already holds it** (`plan_cycle.py live-name`), naming the
+  tab to switch to: a resume by id never checked, and a second `schedule` once
+  forked the running scheduler into a second client. The same guard covers
+  `curate` and `analyze`; a check that cannot answer warns and resumes.
 
   **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
   while no scheduler session of that day exists and either no pre-launch has run
