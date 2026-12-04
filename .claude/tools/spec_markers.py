@@ -41,10 +41,12 @@ spec is never linted, and on 2026-12-03 an outline arrived a second time with
 one unwrapped line per paragraph. The check fails only a line that **could
 have been wrapped**: one with a space past column 80 outside a code span or a
 link (its text and destination) — markdownlint's non-strict ``MD013`` test,
-those atoms unbreakable, so a long URL passes. Fenced code, table rows,
-headings and leading front matter are exempt; a fence left open, which hides
-the rest of the file, is a failure when an over-long line follows it. All such
-lines are one failure, naming the first ten.
+those atoms unbreakable, so a long URL passes. Fenced code, table rows
+(quoted or pipe-less ones included), ATX headings and leading front
+matter are exempt; indented code is not, since it cannot be told from a list
+item's continuation, so fence it. A fence left open, which hides the rest of
+the file, is a failure when an over-long line follows it. All such lines are
+one failure, naming the first ten.
 
 Exit 0 prints one line, the open-item count and the size counts (below), and
 a second line when a break-down is due; ``--quiet`` drops the clear line
@@ -133,11 +135,12 @@ MIN_TEXT_MATCH = 12
 #: applies to every committed Markdown file but never reaches a worktree-root
 #: spec.
 WIDTH = 80
-#: A table row with a leading pipe.
-TABLE_ROW = re.compile(r"^\s*\|")
-#: A table's delimiter row, leading pipe or not: every row of its block is a
-#: table row, so a pipe-less GFM table is exempt too.
-TABLE_DELIMITER = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
+#: A table row with a leading pipe, in a blockquote or not.
+TABLE_ROW = re.compile(r"^\s*(?:>\s*)*\|")
+#: A table's delimiter row, leading pipe or not: it, the header row above it
+#: and every row below it in its block are table rows, so a pipe-less GFM
+#: table is exempt too.
+TABLE_DELIMITER = re.compile(r"^\s*(?:>\s*)*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 #: What wrapping must never split, so a space inside one is no break point: a
 #: code span (opened by a whole backtick run), an inline link or image (its
 #: text and destination) and a full reference link. Bracketed prose with no
@@ -403,15 +406,14 @@ def could_wrap(line: str) -> bool:
 
 
 def table_lines(lines: list[str]) -> set[int]:
-    """The 1-based lines of every block (a run of non-blank lines) holding a
-    table delimiter row."""
+    """The 1-based lines of every table: a delimiter row, the header row
+    directly above it, and the non-blank rows below. A paragraph line further
+    above stays prose, as GFM reads it."""
     found: set[int] = set()
     for n, line in enumerate(lines, 1):
         if n in found or not TABLE_DELIMITER.match(line):
             continue
-        start = n
-        while start > 1 and lines[start - 2].strip():
-            start -= 1
+        start = n - 1 if n > 1 and lines[n - 2].strip() else n
         end = n
         while end < len(lines) and lines[end].strip():
             end += 1
@@ -437,7 +439,8 @@ def width_failure(lines: list[str], live: list[int]) -> str | None:
     return (
         f"{len(over)} prose line(s) over {WIDTH} columns: {shown} — wrap each "
         f"paragraph at {WIDTH}, never splitting a code span "
-        "(`rewrap.py <spec> --line N`)"
+        "(`python3 .claude/tools/rewrap.py <spec> --line N`); indented code "
+        "is checked, so fence it"
     )
 
 

@@ -355,6 +355,16 @@ class WidthTests(unittest.TestCase):
         self.assertEqual(len(failures), 1)
         self.assertIn("1 prose line(s) over 80 columns: 7 ", failures[0])
 
+    def test_table_header_is_one_line_above_the_delimiter(self):
+        # A paragraph line glued above the header stays prose (line 3).
+        table = f"{PROSE}\nhead | {PROSE}\n--- | ---\n"
+        _, failures = sm.check(f"# Spec\n\n{table}")
+        self.assertIn("1 prose line(s) over 80 columns: 3 ", failures[0])
+
+    def test_quoted_table_rows_are_exempt(self):
+        quoted = f"> | head | {PROSE}|\n> | --- | --- |\n> | row | {PROSE}|\n"
+        self.assertEqual(sm.check(f"# Spec\n\n{quoted}"), (0, []))
+
     def test_atoms_follow_commonmark(self):
         # Bracketed prose is no link.
         self.assertTrue(sm.could_wrap(f"[{PROSE}]"))
