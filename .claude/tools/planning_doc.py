@@ -37,17 +37,30 @@ Usage::
 when several sections are wanted: slice that file with ``read_result.py``
 afterwards rather than re-fetching.
 
-Three write modes. The scheduler's close-out::
+The curator's choice of morning write, from the preamble alone::
+
+    python3 .claude/tools/planning_doc.py stamps
+
+prints the bootstrap and close-out dates and ``closed`` (the close-out
+stamp is on or after the bootstrap stamp: a delta write) or ``open`` (the
+wholesale rewrite).
+
+Three write modes. The curator's bootstrap and close-out rewrites::
 
     python3 .claude/tools/planning_doc.py replace-sections \
         --file <scratchpad>/changed.md [--drop '## Old addendum'] \
-        [--keep '## Upkeep report …'] [--dry-run]
+        [--keep '## Upkeep report …'] [--close-out-stamp] [--dry-run]
 
 Each top-depth section in the file replaces the stored section with the same
 heading text and depth (exactly one match, else nothing is written); every
 other section is carried byte for byte, and the result is read back. Text
 before the file's first heading replaces the stored preamble, so a file
 holding the preamble and every section is the wholesale rewrite in one call.
+``--close-out-stamp`` (the curator's close-out write only) sets the
+preamble's ``Close-out stamp: <today>`` line; a file that carries the
+line itself is refused, so the stamp is never composed by hand. A read-back
+that mismatches is re-read with a short backoff before it is reported, since
+Linear briefly serves the pre-write body after an update.
 
 And an in-session anchored edit, in place of the MCP ``save_document``
 ``patch``::
@@ -100,6 +113,8 @@ import json
 import os
 import re
 import sys
+import time
+from datetime import date
 
 import linear_api
 import linear_patch
@@ -293,6 +308,108 @@ def replace_sections(
     return "".join(out), len(edits)
 
 
+#: The preamble lines ``stamps`` reads, by the label it prints.
+STAMP_LABELS = {
+    "bootstrap": "Bootstrap stamp",
+    "close-out": "Close-out stamp",
+}
+_STAMP_LINE = re.compile(r"^(Bootstrap stamp|Close-out stamp):\s*(\d{4}-\d{2}-\d{2})")
+CLOSE_OUT_STAMP = "Close-out stamp"
+
+
+def _preamble_end(lines: list[str]) -> int:
+    """Index of the first heading line, or ``len(lines)`` with none."""
+    plain = [line.rstrip("\n") for line in lines]
+    return next((i for i, _, _ in read_result.iter_headings(plain)), len(lines))
+
+
+def stamps(content: str) -> dict[str, str | None]:
+    """Each stamp's date from the preamble, by ``STAMP_LABELS`` key, or None.
+
+    Only the preamble is read: a body line that merely mentions a stamp is
+    not one.
+    """
+    lines = content.splitlines()
+    found: dict[str, str | None] = dict.fromkeys(STAMP_LABELS)
+    names = {v: k for k, v in STAMP_LABELS.items()}
+    for line in lines[: _preamble_end(lines)]:
+        match = _STAMP_LINE.match(line.strip())
+        if match and found[names[match.group(1)]] is None:
+            found[names[match.group(1)]] = match.group(2)
+    return found
+
+
+def stamp_verdict(found: dict[str, str | None]) -> str:
+    """``closed`` when the close-out stamp is on or after the bootstrap stamp.
+
+    Anything else is ``open``: no close-out stamp (a crashed close-out, a hand
+    close, or a day the curator's bootstrap dropped it and no close-out ran),
+    one older than the bootstrap, or no bootstrap stamp to compare against.
+    ``open`` sends the curator to the wholesale rewrite, the safe direction.
+    """
+    boot, close = found["bootstrap"], found["close-out"]
+    return "closed" if boot and close and close >= boot else "open"
+
+
+def _is_close_out_line(line: str) -> bool:
+    """Whether ``line`` is a close-out stamp line, matched as ``stamps`` reads
+    it (leading whitespace ignored), so the setter, the refusal and the
+    reader agree on an indented one."""
+    return line.strip().startswith(f"{CLOSE_OUT_STAMP}:")
+
+
+def set_close_out_stamp(content: str, day: str) -> str:
+    """``content`` with its preamble's close-out stamp set to ``day``.
+
+    Any stored close-out stamp line is replaced; the line closes the preamble
+    as its own paragraph, before the first heading.
+    """
+    lines = content.splitlines(keepends=True)
+    end = _preamble_end(lines)
+    head: list[str] = []
+    dropped = False
+    for ln in lines[:end]:
+        if _is_close_out_line(ln):
+            dropped = True
+            continue
+        if dropped and not ln.strip() and (not head or not head[-1].strip()):
+            continue  # the blank line the removed stamp's paragraph left
+        dropped = False
+        head.append(ln)
+    while head and not head[-1].strip():
+        head.pop()
+    text = "".join(head)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    text += ("\n" if text else "") + f"{CLOSE_OUT_STAMP}: {day}\n"
+    rest = "".join(lines[end:])
+    return text + ("\n" + rest if rest else "")
+
+
+def run_stamps(argv: list[str]) -> int:
+    """``stamps``: the two preamble dates and the curator's verdict word.
+
+    The curator's bootstrap reads it to choose its write: ``closed`` (its
+    own close-out landed after the last bootstrap) is the delta
+    write, ``open`` the wholesale rewrite. No body line is printed.
+    """
+    parser = argparse.ArgumentParser(
+        prog="planning_doc.py stamps",
+        description="Print the Planning document's stamps and closed / open.",
+    )
+    parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
+    args = parser.parse_args(argv)
+    doc_id = args.id or linear_api.env_var(
+        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
+    )
+    api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
+    _, content = fetch(api_key, doc_id)
+    found = stamps(content)
+    dates = " | ".join(f"{k} {v or 'none'}" for k, v in found.items())
+    print(f"{dates} | {stamp_verdict(found)}")
+    return 0
+
+
 def run_replace(argv: list[str]) -> int:
     """``replace-sections``: the close-out's section-scoped write.
 
@@ -331,6 +448,12 @@ def run_replace(argv: list[str]) -> int:
         help="a stored subsection of a replaced section to carry forward from "
         "the live document, as its heading line (repeatable)",
     )
+    parser.add_argument(
+        "--close-out-stamp",
+        action="store_true",
+        help="the curator's close-out write only: set the preamble's "
+        "Close-out stamp line to today",
+    )
     parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
     parser.add_argument("--dry-run", action="store_true", help="write nothing")
     args = parser.parse_args(argv)
@@ -340,15 +463,37 @@ def run_replace(argv: list[str]) -> int:
             blocks = _file_blocks(fh.read())
     except OSError as exc:
         raise PlanningDocError(f"cannot read {args.file}: {exc}") from exc
+    if any(
+        _is_close_out_line(line)
+        for depth, _, text in blocks
+        if depth == 0
+        for line in text.splitlines()
+    ):
+        raise PlanningDocError(
+            f"the file's preamble carries a {CLOSE_OUT_STAMP} line — the tool "
+            "writes it (--close-out-stamp), never the file"
+        )
+    today = date.today().isoformat()
+
+    def compose(base: str) -> tuple[str, int]:
+        out, n = replace_sections(base, blocks, args.drop, args.keep)
+        if args.close_out_stamp:
+            out = set_close_out_stamp(out, today)
+        return out, n
+
     doc_id = args.id or linear_api.env_var(
         "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
     )
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
-    composed, count = replace_sections(stored, blocks, args.drop, args.keep)
+    composed, count = compose(stored)
     if composed == stored:
         raise PlanningDocError("the sections match what is stored — nothing to write")
-    summary = f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars"
+    stamp_note = f", {CLOSE_OUT_STAMP} {today}" if args.close_out_stamp else ""
+    summary = (
+        f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars"
+        f"{stamp_note}"
+    )
     if args.dry_run:
         print(f"planning-doc | WOULD REPLACE {summary}", file=sys.stderr)
         return 0
@@ -359,7 +504,7 @@ def run_replace(argv: list[str]) -> int:
     # trip; a second change in that window refuses rather than guesses.
     _, fresh = fetch(api_key, doc_id)
     if fresh != stored:
-        composed, count = replace_sections(fresh, blocks, args.drop, args.keep)
+        composed, count = compose(fresh)
         _, again = fetch(api_key, doc_id)
         if again != fresh:
             raise PlanningDocError(
@@ -369,15 +514,37 @@ def run_replace(argv: list[str]) -> int:
         stored = fresh
         summary = (
             f"{title} | {count} section(s), {len(stored)} -> {len(composed)} chars "
-            "(re-spliced over a concurrent edit)"
+            f"(re-spliced over a concurrent edit){stamp_note}"
         )
-    return _write_and_read_back(api_key, doc_id, composed, "REPLACED", summary)
+    return _write_and_read_back(
+        api_key, doc_id, composed, "REPLACED", summary, before=stored
+    )
+
+
+#: Seconds to wait before each re-read of a mismatched read-back. Measured
+#: (the 12-01 curator bootstrap): the read-back two seconds after a
+#: successful write returned the pre-write body (the mismatch fell on the one
+#: line the write changed, the Bootstrap stamp), and ``--verify-file`` four
+#: seconds later matched. Linear serves a stale copy briefly after an update,
+#: so a mismatch is re-read before it is reported.
+READ_BACK_RETRY_DELAYS = (1.0, 2.0, 4.0)
 
 
 def _write_and_read_back(
-    api_key: str, doc_id: str, composed: str, verb: str, summary: str
+    api_key: str,
+    doc_id: str,
+    composed: str,
+    verb: str,
+    summary: str,
+    before: str | None = None,
 ) -> int:
-    """Write ``composed``, read it back, and print one line; 0 when identical."""
+    """Write ``composed``, read it back, and print one line; 0 when identical.
+
+    ``before`` is the body the write replaced: a read-back still equal to it
+    after every re-read is named as Linear serving the pre-write copy, with
+    the hash a later ``patch --verify`` checks, rather than as a content
+    difference.
+    """
     data = linear_api.post(
         api_key,
         _UPDATE_MUTATION,
@@ -391,7 +558,24 @@ def _write_and_read_back(
     # mismatch. (One landing before ours is what the re-fetch above narrows.)
     _, after = fetch(api_key, doc_id)
     match = read_back_match(composed, after)
+    retries = 0
+    for delay in READ_BACK_RETRY_DELAYS:
+        if match is not None:
+            break
+        time.sleep(delay)
+        retries += 1
+        _, after = fetch(api_key, doc_id)
+        match = read_back_match(composed, after)
     if match is None:
+        if before is not None and after == before:
+            print(
+                f"planning-doc | {verb} {summary} — but {retries} re-read(s) "
+                "still return the pre-write body (Linear serving a stale copy, "
+                f"or the write lost): confirm with patch --verify "
+                f"{content_hash(composed)} before trusting it",
+                file=sys.stderr,
+            )
+            return 1
         print(
             f"planning-doc | {verb} {summary} — but the read-back differs from "
             f"line {_first_difference(composed, after)} (stored hash "
@@ -400,8 +584,9 @@ def _write_and_read_back(
             file=sys.stderr,
         )
         return 1
+    settled = f" after {retries} re-read(s)" if retries else ""
     print(
-        f"planning-doc | {verb} {summary}; read-back {match}, "
+        f"planning-doc | {verb} {summary}; read-back {match}{settled}, "
         f"hash {content_hash(after)}",
         file=sys.stderr,
     )
@@ -619,7 +804,12 @@ def run_patch(argv: list[str]) -> int:
             )
         stored, note = fresh, " (re-applied over a concurrent edit)"
     return _write_and_read_back(
-        api_key, doc_id, composed, "PATCHED", summarize(stored, composed, note)
+        api_key,
+        doc_id,
+        composed,
+        "PATCHED",
+        summarize(stored, composed, note),
+        before=stored,
     )
 
 
@@ -773,7 +963,9 @@ def run_append_under(argv: list[str]) -> int:
                 "in a row) — wait for the other writer and re-run"
             )
         summary += " (re-applied over a concurrent edit)"
-    return _write_and_read_back(api_key, doc_id, composed, "APPENDED", summary)
+    return _write_and_read_back(
+        api_key, doc_id, composed, "APPENDED", summary, before=fresh
+    )
 
 
 def run(argv: list[str]) -> int:
@@ -783,11 +975,14 @@ def run(argv: list[str]) -> int:
         return run_patch(argv[2:])
     if argv[1:2] == ["append-under"]:
         return run_append_under(argv[2:])
+    if argv[1:2] == ["stamps"]:
+        return run_stamps(argv[2:])
     parser = argparse.ArgumentParser(
         prog="planning_doc.py",
         description="Read named sections of the Planning document, not all of it.",
         epilog="The write modes: planning_doc.py replace-sections --help, "
-        "planning_doc.py patch --help, planning_doc.py append-under --help",
+        "planning_doc.py patch --help, planning_doc.py append-under --help; "
+        "the stamps verdict: planning_doc.py stamps",
     )
     parser.add_argument(
         "--id",

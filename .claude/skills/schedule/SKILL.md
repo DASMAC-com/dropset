@@ -160,7 +160,7 @@ operator lever, never this mechanism.
 **1. Warm-boot from the state of play.** The start-of-day
 bootstrap — the landing check, the board read, Next and the
 holds, the parked counts, the audit heartbeat, the first cut of
-the collision clusters and the wholesale rewrite — is the
+the collision clusters and the state-of-play write — is the
 **curator's** (`curate` → "Bootstrap: the state of play"; ruling
 2), so this session reads the result and keeps the live day. Read
 the schedule slice of [`rulings.md`](rulings.md) first —
