@@ -506,7 +506,9 @@ class StampVerdicts(unittest.TestCase):
         self.assertEqual(pd.stamps(DOC)["bootstrap"], None)
 
     def test_a_stamp_line_below_the_first_heading_is_not_read(self):
-        doc = _preamble("Bootstrap stamp: 2026-12-02") + "\nClose-out stamp: 2026-12-02\n"
+        doc = (
+            _preamble("Bootstrap stamp: 2026-12-02") + "\nClose-out stamp: 2026-12-02\n"
+        )
         self.assertEqual(self.verdict(doc), "open")
 
     def test_set_close_out_stamp_replaces_a_stored_one(self):

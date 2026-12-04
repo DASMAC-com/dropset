@@ -41,11 +41,11 @@ The curator's choice of morning write, from the preamble alone::
 
     python3 .claude/tools/planning_doc.py stamps
 
-prints the bootstrap, close-out and fleet-start dates and ``closed`` (the
-close-out stamp is on or after the bootstrap stamp: a delta write) or
-``open`` (the wholesale rewrite).
+prints the bootstrap and close-out dates and ``closed`` (the close-out
+stamp is on or after the bootstrap stamp: a delta write) or ``open`` (the
+wholesale rewrite).
 
-Three write modes. The scheduler's close-out::
+Three write modes. The curator's bootstrap and close-out rewrites::
 
     python3 .claude/tools/planning_doc.py replace-sections \
         --file <scratchpad>/changed.md [--drop '## Old addendum'] \
@@ -56,8 +56,8 @@ heading text and depth (exactly one match, else nothing is written); every
 other section is carried byte for byte, and the result is read back. Text
 before the file's first heading replaces the stored preamble, so a file
 holding the preamble and every section is the wholesale rewrite in one call.
-``--close-out-stamp`` (the close-out's final write, never a cycle's) sets
-the preamble's ``Close-out stamp: <today>`` line; a file that carries the
+``--close-out-stamp`` (the curator's close-out write only) sets the
+preamble's ``Close-out stamp: <today>`` line; a file that carries the
 line itself is refused, so the stamp is never composed by hand. A read-back
 that mismatches is re-read with a short backoff before it is reported, since
 Linear briefly serves the pre-write body after an update.
@@ -312,11 +312,8 @@ def replace_sections(
 STAMP_LABELS = {
     "bootstrap": "Bootstrap stamp",
     "close-out": "Close-out stamp",
-    "fleet start": "Fleet start",
 }
-_STAMP_LINE = re.compile(
-    r"^(Bootstrap stamp|Close-out stamp|Fleet start):\s*(\d{4}-\d{2}-\d{2})"
-)
+_STAMP_LINE = re.compile(r"^(Bootstrap stamp|Close-out stamp):\s*(\d{4}-\d{2}-\d{2})")
 CLOSE_OUT_STAMP = "Close-out stamp"
 
 
@@ -374,10 +371,10 @@ def set_close_out_stamp(content: str, day: str) -> str:
 
 
 def run_stamps(argv: list[str]) -> int:
-    """``stamps``: the three preamble dates and the curator's verdict word.
+    """``stamps``: the two preamble dates and the curator's verdict word.
 
-    The curator's bootstrap reads it to choose its write: ``closed`` (the
-    scheduler's close-out landed after the last bootstrap) is the delta
+    The curator's bootstrap reads it to choose its write: ``closed`` (its
+    own close-out landed after the last bootstrap) is the delta
     write, ``open`` the wholesale rewrite. No body line is printed.
     """
     parser = argparse.ArgumentParser(
@@ -438,7 +435,7 @@ def run_replace(argv: list[str]) -> int:
     parser.add_argument(
         "--close-out-stamp",
         action="store_true",
-        help="the scheduler's close-out (never a cycle): set the preamble's "
+        help="the curator's close-out write only: set the preamble's "
         "Close-out stamp line to today",
     )
     parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")

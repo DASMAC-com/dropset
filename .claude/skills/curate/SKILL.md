@@ -207,30 +207,32 @@ Otherwise, the full bootstrap:
    the overlap turns on it. It is a
    **first cut**: the scheduler's revisions arrive in its notes.
 
-1. **Write the state of play** — the document rewritten wholesale
-   to `schedule`'s ephemeral shape ("The Planning document is the
-   living state"), under its composition rules (no inline code
-   spans, no emphasis span crossing a newline, no machine-parsed
-   field opening with a bare hostname-valid `name.ext`): today's
-   `Bootstrap stamp`, no `Fleet start:` line (the scheduler's notes
-   carry today's), the direction carried forward, the fleet state and
-   parked counts from the reads above, the clusters, the
-   audit table with the heartbeat's decision, the upkeep report
-   verbatim through its `End of upkeep report.` line, every
-   foreign or unconsolidated note swept into its section, and each
-   ruling note still owed kept, those past 14 days raised in your
-   tab. **Compose
-   it in a file — preamble first, then every section — and write it
-   in one call**:
-   `planning_doc.py replace-sections --file <path>` (text before the
-   first heading replaces the stored preamble, so no separate header
-   `patch`; a stored section the new shape retires is a `--drop`).
-   **Verify the write against that file**, never by re-reading the
-   document:
-   `planning_doc.py patch --verify-file <path>` prints `VERIFIED`
-   or the first differing line, never the body (a write against a
-   stale snapshot saves the stale base, which shows as a
-   mismatch). The close-out rewrite is the curator's other write
+1. **Write the state of play** in `schedule`'s ephemeral shape
+   ("The Planning document is the living state"), under its
+   composition rules (no inline code spans, no emphasis span
+   crossing a newline, no machine-parsed field opening with a bare
+   hostname-valid `name.ext`). The file's preamble is today's
+   `Bootstrap stamp`, the `Close-out stamp` dropped. Every read
+   above runs either way; `planning_doc.py stamps` picks the write:
+
+   - **`closed`**: a **delta** — the preamble plus only the
+     sections the morning's reads changed, every other carried byte
+     for byte.
+     `In-session notes` holding more than unlanded rulings counts as
+     changed and is swept; a foreign note that arrived overnight
+     makes `Notes for the next planning session` changed.
+   - **`open`**: the **wholesale** rewrite — the preamble, then
+     every section: the direction, fleet state, parked counts,
+     clusters, audit table with the heartbeat's decision, the upkeep
+     report verbatim through `End of upkeep report.`, every foreign
+     or unconsolidated note swept in.
+
+   Either way, keep each ruling note still owed, raising those past
+   14 days in your tab. Write it in one call,
+   `planning_doc.py replace-sections --file <path>` (a section the
+   shape retires is a `--drop`), which reads the write back. Name
+   the sections written in your summary.
+   The close-out rewrite is the curator's other write
    ("Lifecycle"); the scheduler's is its notes alone.
 
 1. **Send `state of play written`**, exactly, once, in one turn:
