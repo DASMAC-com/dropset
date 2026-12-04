@@ -962,7 +962,8 @@ hooks, so a glance at the tab strip tells you which session needs you.
   finished chore): it waits on exactly one operator action, its
   close (`docs/conventions/fleet-winddown.md`). The mark outlives the
   client the park ends: the SessionEnd hook re-asserts it rather than
-  clearing it, and the attend shortcut clears it to neutral for good.
+  clearing it, and the attend shortcut drops the parked status, so it
+  stays cleared.
 
 `AskUserQuestion` (a tool, so green) and a permission prompt (a
 harness-native dialog, so yellow) are *different mechanisms*, which is

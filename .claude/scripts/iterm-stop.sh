@@ -33,7 +33,9 @@ else
   rm -f "$STATE_PREFIX$TTY_NAME"
 fi
 
-# Both per-TTY sentinels go with the state they annotate. Leaving them behind
+# The sticky-green and permission-wait sentinels belong to the session that just
+# ended, so they go on both branches, a parked tab included; only `.parked`
+# stays, with the mark it guards. Leaving them behind
 # outlives the session that owned them: a stale sticky-green would suppress the
 # next session's first permission prompt, and a stale permission-wait timestamp
 # would be read by the next session's heal check. `iterm-start.sh` also clears

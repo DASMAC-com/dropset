@@ -387,6 +387,9 @@ def signal_parked(tty: str | None = None) -> list[str]:
     The park's and the handed-off chore's last visible act: one green tab at
     the left edge per parked session, waiting on exactly one operator action,
     its close. The mark is a parked one, so it survives the client's exit.
+    ``tty`` must be the caller's OWN tab: the parked sentinel records the
+    caller's iTerm session UUID, and the reorderer deletes a mark whose UUID is
+    not that of the tab on its tty.
     Best-effort — returns what could not be done, one line each, and ``[]`` on
     full success; never raises.
     """

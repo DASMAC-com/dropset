@@ -540,6 +540,12 @@ class AParkedMarkOutlivesTheSession(Harness):
         self.stop()
         self.assertEqual(self.read(self.state), STATE_MARK)
 
+    def test_a_killed_stop_hook_still_leaves_the_mark(self):
+        """The park's attend call writes the state before the client ends, so
+        a stop hook killed before it acts leaves the mark standing."""
+        self.attend("--mark", "--parked")
+        self.assertEqual(self.read(self.state), STATE_MARK)
+
     def test_an_unset_session_id_writes_an_empty_sentinel(self):
         self.attend("--mark", "--parked")
         self.assertTrue(self.parked.exists())
