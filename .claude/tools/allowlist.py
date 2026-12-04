@@ -21,8 +21,9 @@ precedes the subcommand (``allowlist.py --settings PATH covers RULE``).
 (``python3``, ``node``, ``bash`` …) or a command runner (``env``, ``xargs``,
 ``timeout`` …) grants arbitrary code once it carries a wildcard, so ``add``
 refuses and ``cruft`` flags (``over-broad``) every such wildcard except four
-allowed forms: the committed code directories (``python3 .claude/tools/:*``,
-``.claude/hooks/``, relative or under the main checkout), an exact script
+allowed forms: the committed code directories (``python3 .claude/tools/*``,
+``.claude/hooks/``, relative or under the main checkout; a ``:*`` there
+stands but matches no script, see ``rule_matches``), an exact script
 path outside a temp or scratchpad root, a non-executing flag (``zsh -n:*``,
 ``--version``, ``-V``) and a fully literal command. The classifier is
 ``firm_core.interpreter_wildcard_reason``. There is **no ratified-exception
@@ -104,7 +105,8 @@ path instead:
   ``{removed, count}``. The one category removed without a gate: such a rule
   matches only a command carrying its literal ``*``, so dropping it can only
   add a prompt, never grant anything.
-* ``remove RULE [--dry-run]`` — delete one exact rule under the write lock and
+* ``remove RULE [--dry-run]`` — delete an exact rule (every copy) under the
+  write lock and
   print ``{rule, removed, dry_run, reason, count}``; a rule not present is
   reported (``removed: false``), not an error.
 * ``would-prompt [--days N] [--projects DIR] [--all]`` — replay the window's
@@ -301,26 +303,29 @@ def covers(rule: str, allow: list[str]) -> dict:
 
 
 def rule_matches(rule: str, command: str) -> bool:
-    """Whether a ``Bash(...)`` allow-rule grants ``command``, as the harness reads
-    it: a trailing ``:*`` / `` *`` is a prefix (at a word boundary, or anywhere
-    after a prefix ending in ``/``), any other ``*`` a glob, and a rule with no
-    star an exact command."""
+    """Whether a ``Bash(...)`` allow-rule grants ``command``, as Claude Code's
+    permissions docs state it: a trailing ``:*`` is exactly a trailing `` *``,
+    whose space is part of the rule (``ls *`` matches ``ls -la``, not
+    ``lsof``), any other ``*`` matches any text, and a rule with no star is an
+    exact command. So ``python3 .claude/tools/:*`` needs a space after
+    ``tools/`` and matches no script there; ``python3 .claude/tools/*`` does.
+
+    Matched against the whole command: the harness also splits a compound
+    and needs every part allowed, which this does not model, so a compound
+    can read as covered here and still prompt.
+    """
     parsed = firm_core._split_rule(rule.strip()) if isinstance(rule, str) else None
     if parsed is None or parsed[0] != "Bash":
         return False
     inner = parsed[1].strip()
     command = command.strip()
-    if inner.endswith((":*", " *")):
+    if inner.endswith(":*"):
+        if "*" in inner[:-2]:
+            return False  # a dead glob: its inner star is literal
+        inner = inner[:-2] + " *"
+    if inner.endswith(" *") and "*" not in inner[:-2]:
         prefix = inner[:-2]
-        if "*" in prefix:
-            return False  # a dead glob matches no real command
-        if not command.startswith(prefix):
-            return False
-        return (
-            len(command) == len(prefix)
-            or prefix.endswith("/")
-            or command[len(prefix)] == " "
-        )
+        return command == prefix or command.startswith(prefix + " ")
     if "*" in inner:
         pattern = ".*".join(re.escape(part) for part in inner.split("*"))
         return re.fullmatch(pattern, command, re.DOTALL) is not None
@@ -370,7 +375,7 @@ def add(rule: str, path: Path) -> dict:
     no floor of its own — it writes what it is given. So a write path that called
     it directly would grant exactly what this tool refuses, and because
     this tool runs under the pre-approved directory-wide
-    ``Bash(python3 .claude/tools/:*)`` rule, that would be a single
+    ``Bash(python3 .claude/tools/*)`` rule, that would be a single
     non-prompting call that widens the agent's own Bash grant to a whole
     hazardous verb. ``add`` therefore refuses anything ``_over_broad_reason``
     flags — the same classifier ``cruft`` reports with, so this tool can never
@@ -722,13 +727,8 @@ def _iter_bash_commands(projects: Path, since: datetime):
 
 def _interpreter_program(command: str) -> str | None:
     """The interpreter or runner ``command`` leads with, else ``None``."""
-    words = command.split(None, 1)
-    if not words:
-        return None
-    prog = Path(words[0]).name
-    if prog in firm_core._INTERPRETERS or prog in firm_core._COMMAND_RUNNERS:
-        return prog
-    return None
+    lead = firm_core.interpreter_class(command.split())
+    return None if lead is None else lead[0]
 
 
 def _shape(command: str, prog: str) -> tuple[str, str | None]:
@@ -738,10 +738,12 @@ def _shape(command: str, prog: str) -> tuple[str, str | None]:
     second = words[1] if len(words) > 1 else ""
     # A script in a committed code directory is covered by the directory
     # rule, so one rule stands for every tool rather than a rule per script.
+    # Slash-star, not `:*`: the latter needs a space after the `/` and so
+    # matches no script in the directory (see `rule_matches`).
     for directory in firm_core.COMMITTED_CODE_DIRS:
         cut = second.find(directory)
         if cut == 0 or (cut > 0 and second[cut - 1] == "/"):
-            rule = f"Bash({prog} {second[: cut + len(directory)]}:*)"
+            rule = f"Bash({prog} {second[: cut + len(directory)]}*)"
             if _over_broad_reason(rule) is None:
                 return rule, rule
     rule = firm_core.generalize_bash(command)

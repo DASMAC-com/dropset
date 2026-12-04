@@ -503,7 +503,8 @@ def is_bareverb_wildcard(rule: str) -> bool:
 # live case was `Bash(python3 *)` in the shared allowlist: neither `add` nor
 # `cruft` saw it, because the two sets below were read only by
 # `generalize_bash`. `interpreter_wildcard_reason` is the one classifier, and it
-# is pattern-only (no guard import, no file read), so it has no fail-open path.
+# is pattern-only (no guard import, no file read; the one git call, resolving
+# the main checkout, refuses when it fails), so it has no fail-open path.
 #
 # There is no ratified-exception mechanism for this class, by decision.
 
@@ -517,7 +518,8 @@ _SHELL_PARSE_ONLY = ("sh", "bash", "zsh")
 
 #: Roots an interpreter must never run a script from: anything there is
 #: session-written code nobody has reviewed.
-_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders")
+#: Each with its macOS real path, since a script can be named by either.
+_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 
 _UNSET = object()
 
@@ -526,6 +528,30 @@ _UNSET = object()
 def _main_checkout_text() -> str | None:
     base = main_checkout()
     return None if base is None else str(base)
+
+
+_ENV_ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=")
+
+
+def interpreter_class(words: list[str]) -> tuple[str, list[str]] | None:
+    """``(program, rest)`` when ``words`` lead with an interpreter or runner.
+
+    Leading ``NAME=value`` assignments are skipped (``FOO=1 python3 x``), the
+    program is read by basename (``/usr/bin/python3``), and a versioned name
+    counts as its interpreter (``python3.12``), so none of the three slips
+    past the floor.
+    """
+    i = 0
+    while i < len(words) and _ENV_ASSIGNMENT_RE.match(words[i]):
+        i += 1
+    if i >= len(words):
+        return None
+    name = os.path.basename(words[i].rstrip(":*"))
+    if name not in _INTERPRETERS and name not in _COMMAND_RUNNERS:
+        name = re.sub(r"[\d.]+$", "", name)
+        if name not in _INTERPRETERS:
+            return None
+    return name, words[i + 1 :]
 
 
 def is_temp_path(token: str) -> bool:
@@ -550,7 +576,7 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
     Only an **interpreter-class** rule — a ``Bash(...)`` rule whose first word
     is in ``_INTERPRETERS`` or ``_COMMAND_RUNNERS`` — can be refused here; every
     other rule returns ``None`` (``Bash(grep:*)`` is unaffected). The allowed
-    forms are a committed code directory (``python3 .claude/tools/:*``), an
+    forms are a committed code directory (``python3 .claude/tools/*``), an
     exact script path outside a temp root, a non-executing flag (``zsh -n:*``,
     ``--version``, ``-V``), and a fully literal command (``xargs basename -a``).
 
@@ -562,35 +588,33 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
     if parsed is None or parsed[0] != "Bash":
         return None
     inner = parsed[1].strip()
-    tokens = inner.split()
-    if not tokens:
+    lead = interpreter_class(inner.split())
+    if lead is None:
         return None
-    prog = os.path.basename(tokens[0].rstrip(":*"))
+    prog, rest = lead
     runner = prog in _COMMAND_RUNNERS
-    if not runner and prog not in _INTERPRETERS:
-        return None
-    rest = tokens[1:]
     if any(is_temp_path(tok.rstrip(":*")) for tok in rest):
         return "interpreter script under a temp or scratchpad root"
     if "*" not in inner:
         return None  # fully literal: exactly one command
     head = _bash_prefix(inner).rstrip("*").strip().split()
-    if len(head) <= 1:
+    _, args = interpreter_class(head) or (prog, [])
+    if not args:
         kind = "command-runner" if runner else "interpreter"
         return f"bare {kind} wildcard — grants arbitrary code ({prog} *)"
     if runner:
         return "command runner with a trailing wildcard — grants any child command"
-    script = head[1]
+    script = args[0]
     if script.startswith("-"):
         non_executing = script in _NON_EXECUTING_FLAGS or (
             script == "-n" and prog in _SHELL_PARSE_ONLY
         )
-        if non_executing and len(head) == 2:
+        if non_executing and len(args) == 1:
             return None
         return f"flag-led interpreter wildcard ({prog} {script}) — runs inline code"
     if "*" in script or script.endswith("/"):
         directory = script.rstrip("*")
-        if directory.endswith("/") and len(head) == 2:
+        if directory.endswith("/") and len(args) == 1:
             if directory.startswith("/"):
                 base = (
                     _main_checkout_text()

@@ -230,7 +230,7 @@ which drifted behind it twice:
   `init-pr` continues if it errors, and the upkeep pass's finished-PR
   notification sweep is the catch-all for anything it misses. Both
   commands run inside `init_pr_bootstrap.py`'s own process, so the
-  directory-wide `Bash(python3 .claude/tools/:*)` rule covers them and
+  directory-wide `Bash(python3 .claude/tools/*)` rule covers them and
   no new permission is needed.
 
 - **The draft PR at bootstrap** (`init_pr_bootstrap.py`) —

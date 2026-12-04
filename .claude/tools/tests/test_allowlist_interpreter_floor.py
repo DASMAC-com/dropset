@@ -70,6 +70,11 @@ class ClassifierTests(unittest.TestCase):
             "Bash(python3 /Users/me/.claude/scratchpad/x.py:*)": "temp or scratchpad",
             "Bash(timeout 60 cargo test:*)": "command runner",
             "Bash(xargs basename:*)": "command runner",
+            "Bash(bash /private/var/folders/xx/T/s.sh:*)": "temp or scratchpad",
+            "Bash(python3.12 *)": "bare interpreter",
+            "Bash(/usr/bin/python3:*)": "bare interpreter",
+            "Bash(FOO=1 python3:*)": "bare interpreter",
+            "Bash(FOO=1 node -e:*)": "flag-led",
         }
         for rule, needle in cases.items():
             with self.subTest(rule=rule):
@@ -79,6 +84,7 @@ class ClassifierTests(unittest.TestCase):
         for rule in (
             "Bash(python3 .claude/hooks/:*)",
             "Bash(python3 .claude/tools/ *)",
+            "Bash(python3 .claude/tools/*)",
             f"Bash(python3 {_BASE}/.claude/tools/:*)",
             "Bash(python3 .claude/tools/allowlist.py cruft:*)",
             "Bash(sh -n:*)",
@@ -135,6 +141,15 @@ class FloorReachTests(unittest.TestCase):
         for rule in _FLAGGED:
             self.assertEqual(flagged.get(rule), "over-broad")
         self.assertNotIn("Bash(grep:*)", flagged)
+
+    def test_the_fine_rules_pass_the_whole_floor(self):
+        # Not just the classifier: the bare-verb and file-root checks too.
+        self.assertEqual(allowlist.cruft(_FINE)["flagged"], [])
+        with tempfile.TemporaryDirectory() as d:
+            path = _settings_file(d, [])
+            for rule in _FINE:
+                with self.subTest(rule=rule):
+                    self.assertIsNone(allowlist.add(rule, path)["refused"])
 
     def test_covers_names_the_shadowing_blanket(self):
         allow = ["Bash(python3 *)", "Bash(git:*)"]
@@ -195,14 +210,44 @@ class RemoveTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertFalse(json.loads(buf.getvalue())["removed"])
 
+    def test_cli_dry_run_flag_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = _settings_file(d, ["Bash(python3 *)"])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = allowlist.run(
+                    [
+                        "allowlist.py",
+                        "--settings",
+                        str(path),
+                        "remove",
+                        "--dry-run",
+                        "Bash(python3 *)",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(buf.getvalue())["dry_run"])
+            self.assertEqual(allowlist.load_allow(path), ["Bash(python3 *)"])
+
 
 class RuleMatchesTests(unittest.TestCase):
     def test_prefix_glob_and_literal_forms(self):
         m = allowlist.rule_matches
-        self.assertTrue(
+        # `:*` is exactly ` *`: the space is part of the rule, so a `:*` on a
+        # directory matches no script in it, and slash-star does.
+        self.assertFalse(
             m("Bash(python3 .claude/tools/:*)", "python3 .claude/tools/a.py x")
         )
+        self.assertFalse(
+            m("Bash(python3 .claude/tools/ *)", "python3 .claude/tools/a.py x")
+        )
+        self.assertTrue(
+            m("Bash(python3 .claude/tools/*)", "python3 .claude/tools/a.py x")
+        )
+        self.assertTrue(m("Bash(python3 x.py:*)", "python3 x.py --flag"))
+        self.assertTrue(m("Bash(python3 x.py:*)", "python3 x.py"))
         self.assertTrue(m("Bash(python3 *)", "python3 -c 'x'"))
+        self.assertTrue(m("Bash(gh api repos/*/pulls *)", "gh api repos/o/r/pulls -X"))
         self.assertFalse(m("Bash(python3:*)", "python3x run"))
         self.assertTrue(m("Bash(bash /tmp/s/*)", "bash /tmp/s/run.sh"))
         self.assertTrue(m("Bash(xargs basename -a)", "xargs basename -a"))
@@ -248,7 +293,7 @@ class WouldPromptTests(unittest.TestCase):
                     self.assertEqual(out["shapes"], [])
 
     def test_ranks_uncovered_shapes_without_the_over_broad_rules(self):
-        allow = ["Bash(python3 *)", "Bash(python3 .claude/tools/:*)"]
+        allow = ["Bash(python3 *)", "Bash(python3 .claude/tools/*)"]
         commands = [
             "python3 .claude/tools/allowlist.py cruft",  # covered narrowly
             "python3 -c 'print(1)'",
@@ -285,8 +330,8 @@ class WouldPromptTests(unittest.TestCase):
         self.assertEqual(
             [(s["rule"], s["count"]) for s in out["shapes"]],
             [
-                ("Bash(python3 .claude/tools/:*)", 2),
-                ("Bash(python3 .claude/hooks/:*)", 1),
+                ("Bash(python3 .claude/tools/*)", 2),
+                ("Bash(python3 .claude/hooks/*)", 1),
             ],
         )
         self.assertEqual(out["firmable"], 2)
@@ -309,6 +354,32 @@ class WouldPromptTests(unittest.TestCase):
         self.assertTrue(top["truncated"])
         self.assertEqual(len(full["shapes"]), 5)
         self.assertFalse(full["truncated"])
+
+    def test_cli_all_flag_prints_the_full_series(self):
+        commands = [f"python3 scripts/s{i}.py" for i in range(20)]
+        with tempfile.TemporaryDirectory() as d:
+            projects = self._projects(d, commands, when=datetime.now(timezone.utc))
+            path = _settings_file(d, [])
+            outputs = {}
+            for flags in ([], ["--all"]):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    allowlist.run(
+                        ["allowlist.py", "--settings", str(path), "would-prompt"]
+                        + ["--projects", str(projects), *flags]
+                    )
+                outputs[bool(flags)] = json.loads(buf.getvalue())
+        self.assertEqual(
+            len(outputs[False]["shapes"]), allowlist.DEFAULT_WOULD_PROMPT_TOP
+        )
+        self.assertEqual(len(outputs[True]["shapes"]), 20)
+
+    def test_versioned_and_env_led_commands_are_replayed(self):
+        commands = ["python3.12 -c 1", "FOO=1 python3 -c 2"]
+        with tempfile.TemporaryDirectory() as d:
+            projects = self._projects(d, commands)
+            out = allowlist.would_prompt([], projects, 7, now=self.NOW)
+        self.assertEqual(out["replayed"], 2)
 
     def test_cli_dispatch(self):
         with tempfile.TemporaryDirectory() as d:
