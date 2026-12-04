@@ -1,8 +1,4 @@
-import {
-  BACKOFF_BASE_MS,
-  BACKOFF_LOOPBACK_CAP_MS,
-  BACKOFF_REMOTE_CAP_MS,
-} from "./data/timings";
+import { BACKOFF_LOOPBACK_CAP_MS, BACKOFF_REMOTE_CAP_MS } from "./data/timings";
 
 // The app's one backoff curve: every retry against the RPC endpoint waits on
 // it, so a blocked or failing endpoint sees each caller's traffic fall to one
@@ -57,11 +53,10 @@ export type Backoff = {
 // A failure counter on the curve, for a retry loop that owns its own timer.
 // `curve` may be a function, read at each failure, so a cap that depends on
 // endpoints registered later is current when it is used.
+// For a loop against the app's own endpoints, `createAppBackoff`
+// (rpcBreaker.ts) supplies the curve.
 export function createBackoff(
-  curve: BackoffCurve | (() => BackoffCurve) = {
-    baseMs: BACKOFF_BASE_MS,
-    capMs: BACKOFF_REMOTE_CAP_MS,
-  },
+  curve: BackoffCurve | (() => BackoffCurve),
   random: () => number = Math.random,
 ): Backoff {
   let failures = 0;

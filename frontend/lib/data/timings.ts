@@ -184,15 +184,17 @@ export const SLOT_SAFETY_MARGIN_SLOTS = 4;
 // ───────────── RPC backoff and breaker ─────────────
 
 // The one backoff curve (lib/backoff.ts): after the nth consecutive failure
-// the delay is min(cap, base · 2^(n-1)), and the wait a uniform draw between
-// half the delay and the whole of it, so tabs that failed together do not
-// retry together. A poll chain's base is its own interval; everything else
-// starts here. Every retry timer that waits on the RPC endpoint uses it: a
-// breaker's open window, the trades tape's re-subscribe, the eCLOB
-// availability probe and the cluster gate's genesis probe.
+// the delay is min(cap, base · 2^(n-1)), never below the base, and the wait a
+// uniform draw between half the delay and the whole of it, so tabs that
+// failed together do not retry together. A poll chain's base is its own
+// interval; everything else starts here. Every retry timer that waits on the
+// RPC endpoint uses it: a breaker's open window, the trades tape's
+// re-subscribe, the eCLOB availability probe, the cluster gate's genesis
+// probe and MetaMask's endpoint check.
 export const BACKOFF_BASE_MS = 2_000;
-// Where the curve stops growing against a remote endpoint: one trial call a
-// minute is all a blocked provider sees from a tab.
+// Where the curve stops growing against a remote endpoint: at most one trial
+// call every 30 to 60 s is what a blocked provider sees from a tab (calls for
+// a transaction in flight aside).
 export const BACKOFF_REMOTE_CAP_MS = 60_000;
 // The cap against a loopback validator. `make demo` brings the frontend up
 // before the validator listens, so the first reads fail purely because
@@ -207,6 +209,15 @@ export const BREAKER_NETWORK_FAILURE_THRESHOLD = 3;
 // after a uniform draw up to this, so recovery is prompt rather than one
 // synchronized burst at the endpoint that just recovered.
 export const BREAKER_RECOVERY_JITTER_MS = 2_000;
+// How long a breaker's trial call may stay unanswered before it counts as a
+// failed trial and the breaker reopens on its next window. Matches the
+// genesis read's own timeout below: a trial that hangs must not hold every
+// other call behind it.
+export const BREAKER_TRIAL_TIMEOUT_MS = 10_000;
+// The most a provider's `Retry-After` may stretch an open window. It is a
+// floor on the curve, not a ceiling, so a garbled or hostile value would
+// otherwise pause the tab for good.
+export const BREAKER_RETRY_AFTER_MAX_MS = 300_000;
 
 // How long a genesis read may hang before it counts as unreadable and is
 // asked again. Every call through an endpoint waits on its check, so one

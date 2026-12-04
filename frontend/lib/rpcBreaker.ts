@@ -4,9 +4,11 @@ import {
   SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
 } from "@solana/kit";
 import {
+  type Backoff,
   type BackoffCurve,
   backoffCapMs,
   backoffWaitMs,
+  createBackoff,
   isLoopbackUrl,
 } from "./backoff";
 import {
@@ -14,6 +16,8 @@ import {
   BACKOFF_LOOPBACK_CAP_MS,
   BACKOFF_REMOTE_CAP_MS,
   BREAKER_NETWORK_FAILURE_THRESHOLD,
+  BREAKER_RETRY_AFTER_MAX_MS,
+  BREAKER_TRIAL_TIMEOUT_MS,
 } from "./data/timings";
 
 // One circuit breaker per RPC endpoint URL, at module scope, so every client
@@ -95,6 +99,8 @@ export function classifyFailure(
 
 // A `Retry-After` the provider sent with a refusal, in milliseconds, where the
 // transport error carries the response headers (and the browser exposed it).
+// Clamped to `BREAKER_RETRY_AFTER_MAX_MS`, so a misbehaving endpoint or proxy
+// cannot pause the tab for good.
 export function retryAfterMs(
   error: unknown,
   now: number = Date.now(),
@@ -105,11 +111,18 @@ export function retryAfterMs(
     error.context.headers as { get?: (name: string) => string | null }
   )?.get?.("retry-after");
   if (!raw) return undefined;
+  const clamp = (ms: number) =>
+    Math.min(BREAKER_RETRY_AFTER_MAX_MS, Math.max(0, ms));
   const seconds = Number(raw);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  if (Number.isFinite(seconds)) return clamp(seconds * 1000);
   const at = Date.parse(raw);
-  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
+  return Number.isFinite(at) ? clamp(at - now) : undefined;
 }
+
+// What `admit` hands an admitted call, to pass back to `record`: the trial's
+// own ticket for the one trial call, `ADMITTED` for any other.
+export type Admission = number;
+export const ADMITTED: Admission = 0;
 
 export type Breaker = {
   url: string;
@@ -117,15 +130,23 @@ export type Breaker = {
   // When the open window ends, and the next call is the trial; null while
   // closed.
   retryAt: () => number | null;
-  // Whether this call may be sent. An open breaker past its window admits
-  // one call, the trial, and holds the rest until it settles.
-  admit: (exempt: boolean) => boolean;
-  record: (outcome: CallOutcome, floorMs?: number) => void;
+  // Whether this call may be sent: null to refuse it, else its admission. An
+  // open breaker past its window admits one call, the trial, and holds the
+  // rest until it settles or outlives `trialTimeoutMs`.
+  admit: (exempt: boolean) => Admission | null;
+  // Only the trial's own outcome moves the breaker out of trial; any other
+  // call settling meanwhile is counted, and a success closes it.
+  record: (
+    outcome: CallOutcome,
+    floorMs?: number,
+    admission?: Admission,
+  ) => void;
 };
 
 export type BreakerOptions = {
   curve?: BackoffCurve;
   threshold?: number;
+  trialTimeoutMs?: number;
   now?: () => number;
   random?: () => number;
   // Every state change, and separately every return to closed.
@@ -138,6 +159,7 @@ export function createBreaker(
   {
     curve = { baseMs: BACKOFF_BASE_MS, capMs: backoffCapMs(url) },
     threshold = BREAKER_NETWORK_FAILURE_THRESHOLD,
+    trialTimeoutMs = BREAKER_TRIAL_TIMEOUT_MS,
     now = () => Date.now(),
     random = () => Math.random(),
     onChange,
@@ -149,11 +171,16 @@ export function createBreaker(
   // How many times it has opened since it was last closed: the curve's n.
   let openings = 0;
   let openUntil = 0;
+  // The trial in flight: its ticket (ADMITTED when none) and its deadline.
+  let lastTicket = ADMITTED;
+  let trial = ADMITTED;
+  let trialDeadline = 0;
 
   const open = (floorMs = 0) => {
     openings += 1;
     openUntil =
       now() + Math.max(floorMs, backoffWaitMs(openings, curve, random));
+    trial = ADMITTED;
     state = "open";
     onChange?.();
   };
@@ -163,20 +190,29 @@ export function createBreaker(
     state: () => state,
     retryAt: () => (state === "closed" ? null : openUntil),
     admit: (exempt) => {
-      if (state === "closed" || exempt) return true;
+      // A trial that never settled is a failed one: reopen on the next
+      // window rather than hold every call behind it.
+      if (state === "trial" && now() >= trialDeadline) open();
+      if (state === "closed" || exempt) return ADMITTED;
       if (state === "open" && now() >= openUntil) {
+        lastTicket += 1;
+        trial = lastTicket;
+        trialDeadline = now() + trialTimeoutMs;
         state = "trial";
         onChange?.();
-        return true;
+        return trial;
       }
-      return false;
+      return null;
     },
-    record: (outcome, floorMs) => {
+    record: (outcome, floorMs, admission = ADMITTED) => {
+      const isTrial =
+        state === "trial" && admission !== ADMITTED && admission === trial;
       switch (outcome) {
         case "success": {
           const wasClosed = state === "closed";
           networkFailures = 0;
           openings = 0;
+          trial = ADMITTED;
           state = "closed";
           if (!wasClosed) {
             onChange?.();
@@ -187,9 +223,10 @@ export function createBreaker(
         case "blocked":
         case "network":
           if (outcome === "network") networkFailures += 1;
-          // A failed trial reopens with the next window. A failure while
-          // already open (an exempt call) is counted, but the window stands.
-          if (state === "trial") open(floorMs);
+          // A failed trial reopens with the next window. Any other failure
+          // while open or on trial (an exempt call, a call admitted while
+          // closed that settled late) is counted, but the window stands.
+          if (isTrial) open(floorMs);
           else if (
             state === "closed" &&
             (outcome === "blocked" || networkFailures >= threshold)
@@ -199,7 +236,8 @@ export function createBreaker(
         case "neutral":
           // A trial that told us nothing (the caller aborted it) hands the
           // trial to the next call; the window already passed.
-          if (state === "trial") {
+          if (isTrial) {
+            trial = ADMITTED;
             state = "open";
             onChange?.();
           }
@@ -216,16 +254,18 @@ export function createBreakerTransport(
   transport: RpcTransport,
 ): RpcTransport {
   return (async (config: BreakerConfig) => {
-    if (!breaker.admit(isExempt(config)))
+    const admission = breaker.admit(isExempt(config));
+    if (admission === null)
       throw new RpcPausedError(breaker.url, breaker.retryAt() ?? Date.now());
     try {
       const response = await transport(config);
-      breaker.record("success");
+      breaker.record("success", undefined, admission);
       return response;
     } catch (error) {
       breaker.record(
         classifyFailure(error, config.signal),
         retryAfterMs(error),
+        admission,
       );
       throw error;
     }
@@ -300,6 +340,14 @@ export const appBackoffCapMs = (): number =>
   appEndpoints.length > 0 && appEndpoints.every(isLoopbackUrl)
     ? BACKOFF_LOOPBACK_CAP_MS
     : BACKOFF_REMOTE_CAP_MS;
+
+// A failure counter on the app's curve, for a retry loop against the app's
+// endpoints that owns its own timer.
+export const createAppBackoff = (
+  baseMs: number = BACKOFF_BASE_MS,
+  random: () => number = Math.random,
+): Backoff =>
+  createBackoff(() => ({ baseMs, capMs: appBackoffCapMs() }), random);
 
 // Test seam: forget every breaker and endpoint.
 export function resetBreakers(): void {

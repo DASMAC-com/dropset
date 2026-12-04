@@ -56,8 +56,8 @@ export function assertEndpointMatchesCluster(
 // replayed on the second provider. A caller's abort is respected, never
 // retried. There is no cooldown of its own: the primary's breaker
 // (rpcBreaker.ts) refuses locally while it is open, so the primary is skipped
-// for exactly as long as it is failing, and with both breakers open the call
-// fails with `RpcPausedError`.
+// while its breaker is open, and with both breakers open the call fails with
+// `RpcPausedError`.
 export function createFailoverTransport(
   primary: RpcTransport,
   fallback: RpcTransport,
@@ -128,8 +128,8 @@ export function createAppRuntime(): SolanaClientRuntime {
   };
 }
 
-// The same transport, for the reads of a swap or vault transaction already
-// in flight that no method name identifies (the realized-fill
+// The same transport, for the reads of a swap already in flight that no
+// method name identifies (the realized-fill
 // `getTransaction`): every call is sent even while a breaker is open, since a
 // person asked for it and funds may be moving. Use it for nothing else; the
 // trades tape's `getTransaction` goes through `createAppRuntime`'s handle and

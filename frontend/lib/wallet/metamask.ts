@@ -1,9 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { createBackoff } from "../backoff";
-import { BACKOFF_BASE_MS } from "../data/timings";
 import { CLUSTER, FALLBACK_RPC_URL } from "../env";
 import { ClusterMismatchError, clusterGate, endpointTransport } from "../rpc";
-import { appBackoffCapMs } from "../rpcBreaker";
+import { createAppBackoff } from "../rpcBreaker";
 import { isMobile } from "../ua";
 
 // MetaMask Connect (the relay-based SDK, distinct from the MetaMask browser
@@ -42,10 +40,7 @@ export function isMetaMaskExtensionPresent(): boolean {
 // either way, rather than leaving MetaMask off until a reload. The read goes
 // through the endpoint's breaker, so a blocked endpoint sees nothing extra.
 const verifyEndpoint = async (): Promise<boolean> => {
-  const backoff = createBackoff(() => ({
-    baseMs: BACKOFF_BASE_MS,
-    capMs: appBackoffCapMs(),
-  }));
+  const backoff = createAppBackoff();
   for (;;) {
     try {
       return await clusterGate.verify(

@@ -221,6 +221,58 @@ describe("breaker", () => {
     await expect(send(h.transport)).rejects.not.toBeInstanceOf(RpcPausedError);
   });
 
+  it("moves out of trial only on the trial's own outcome", () => {
+    let clock = 0;
+    const breaker = createBreaker(URL_A, {
+      curve: { baseMs: 2_000, capMs: 60_000 },
+      now: () => clock,
+      random: () => 1,
+    });
+    breaker.record("blocked");
+    clock = 2_000;
+    const trial = breaker.admit(false);
+    expect(breaker.state()).toBe("trial");
+    // An exempt call aborted, and another failed, while the trial is out.
+    const exempt = breaker.admit(true);
+    breaker.record("neutral", undefined, exempt ?? undefined);
+    breaker.record("network", undefined, exempt ?? undefined);
+    expect(breaker.state()).toBe("trial");
+    expect(breaker.admit(false)).toBeNull();
+    // The trial's own failure reopens it with the next window.
+    breaker.record("blocked", undefined, trial ?? undefined);
+    expect(breaker.state()).toBe("open");
+    expect(breaker.retryAt()).toBe(2_000 + 4_000);
+  });
+
+  it("reopens a trial that never settles once it outlives its timeout", () => {
+    let clock = 0;
+    const breaker = createBreaker(URL_A, {
+      curve: { baseMs: 2_000, capMs: 60_000 },
+      trialTimeoutMs: 10_000,
+      now: () => clock,
+      random: () => 1,
+    });
+    breaker.record("blocked");
+    clock = 2_000;
+    const trial = breaker.admit(false);
+    clock = 11_999;
+    expect(breaker.admit(false)).toBeNull();
+    expect(breaker.state()).toBe("trial");
+    clock = 12_000;
+    expect(breaker.admit(false)).toBeNull();
+    expect(breaker.state()).toBe("open");
+    expect(breaker.retryAt()).toBe(12_000 + 4_000);
+    // The hung call settling late is no longer the trial.
+    breaker.record("network", undefined, trial ?? undefined);
+    expect(breaker.retryAt()).toBe(16_000);
+  });
+
+  it("clamps a provider's Retry-After", () => {
+    expect(retryAfterMs(httpError(429, { "retry-after": "99999999" }))).toBe(
+      300_000,
+    );
+  });
+
   it("always sends the exempt methods, and they still feed the count", async () => {
     let up = false;
     const h = harness(() => (up ? { result: 1 } : httpError(429)));

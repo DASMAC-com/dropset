@@ -254,6 +254,17 @@ describe("poll chain", () => {
       expect(fire).toHaveBeenCalledTimes(1);
     });
 
+    it("does not restart a chain that asked to stop after a failure", async () => {
+      const answers: PollNext[] = ["failed", "stop"];
+      const fire = timed(() => answers.shift() ?? "again");
+      const { recover } = startFailing(fire);
+      await vi.advanceTimersByTimeAsync(INTERVAL);
+      expect(fire).toHaveBeenCalledTimes(2);
+      recover();
+      await vi.advanceTimersByTimeAsync(10 * INTERVAL);
+      expect(fire).toHaveBeenCalledTimes(2);
+    });
+
     it("drops its recovery listener on stop", () => {
       const { chain, listeners } = startFailing(async () => "failed");
       expect(listeners()).toBe(1);

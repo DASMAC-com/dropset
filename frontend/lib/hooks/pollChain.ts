@@ -75,8 +75,11 @@ export const startPollChain = ({
       return;
     }
     const next = await fire(isLive);
-    if (!isLive() || next === "stop") return;
+    if (!isLive()) return;
+    // Set before the stop, so a chain that asked to stop is never restarted
+    // by a recovery on the strength of an earlier failure.
     lastFailed = next === "failed";
+    if (next === "stop") return;
     if (next === "again") backoff.reset();
     schedule(
       next === "again" ? intervalMs : next === "failed" ? backoff.fail() : next,

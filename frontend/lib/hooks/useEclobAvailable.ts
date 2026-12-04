@@ -2,11 +2,10 @@
 
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
-import { createBackoff } from "../backoff";
 import { BACKOFF_BASE_MS } from "../data/timings";
 import { resolveEclobRoute } from "../eclob/route";
 import { IS_LOCALNET } from "../env";
-import { appBackoffCapMs } from "../rpcBreaker";
+import { createAppBackoff } from "../rpcBreaker";
 
 export type EclobAvailability = "unknown" | "available" | "unavailable";
 
@@ -63,10 +62,7 @@ export function useEclobAvailable(
     // is unresolved, so latching silently drops the switch (and the details
     // chevron that carries it) on a cluster that does have the pair.
     // Retries wait on the backoff curve, reset by any answer.
-    const backoff = createBackoff(() => ({
-      baseMs: BACKOFF_BASE_MS,
-      capMs: appBackoffCapMs(),
-    }));
+    const backoff = createAppBackoff();
     const probe = () => {
       let pending = inFlight.get(key);
       if (!pending) {
