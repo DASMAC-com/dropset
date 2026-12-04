@@ -2553,22 +2553,19 @@ irreplaceable at any point.
   issues, so there is nothing to fold — the session runs
   `ratify-staged`, closes, and the worktree is simply expendable.
 
-**The read-back protocol** — stage 1 writes the design (a file or
-the issue body) ending in its task list, names where it is in
-plain text, lets the operator edit it in place and reads it back
-**once** per round; stage 2 is `ratify-staged`, whose filed tasks
-sit under `Session pending` — every architect session's, audit
-findings included — until the operator's review clears them —
-plus the `NEEDS-CONFIRM` /
-`NEEDS-FEEDBACK` markers and the top-of-file index of open items,
-is specified in
-the `architect` skill and applies to the survey shape's findings
-record unchanged — `python3 .claude/tools/spec_markers.py` included, run on the
-spec or findings file before any draft is announced, and, for a
-spec file, its `snapshot` / `diff` pair for each round's
-read-back. Naming the
-path out loud is a **hard requirement**:
-the operator works the file through an editor, and cannot edit a
+**The read-back protocol** — stage 1 writes the design (a file or the issue
+body) ending in its task list, names where it is in plain text, lets the
+operator edit it in place and reads it back **once** per round; stage 2 is
+`ratify-staged`, whose filed tasks sit under `Session pending` — every architect
+session's, audit findings included — until the operator's review clears them —
+plus the `NEEDS-CONFIRM` / `NEEDS-FEEDBACK` markers and the top-of-file index of
+open items, is specified in the `architect` skill and applies to the survey
+shape's findings record unchanged — `python3 .claude/tools/spec_markers.py`
+included, run on the spec or findings file before any draft is announced (it
+checks the markers and the 80-column wrap, which a design written into an issue
+body escapes: Linear reflows it), and, for a spec file, its `snapshot` / `diff`
+pair for each round's read-back. Naming the path out loud is a **hard
+requirement**: the operator works the file through an editor, and cannot edit a
 path they were never told.
 
 Two survey-shape rules, both stated in the `architect` skill →

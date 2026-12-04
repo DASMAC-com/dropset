@@ -447,12 +447,10 @@ one entry per marker, never a bare item number:
 - §5 Pricing — NEEDS-FEEDBACK which basis source?
 ```
 
-On 2026-10-26 a second draft put its markers in the index only,
-and the operator, jumping marker to marker in an editor, could
-not find where input was wanted.
-
-So **before announcing any draft** — in this tab or by message
-— run the check, and fix what it names first:
+A spec or outline file is **wrapped at 80 columns**, a code
+span never split (`rewrap.py <spec> --line N`). **Before
+announcing any draft** — in this tab or by message — run the
+check (markers and wrap), and fix what it names first:
 
 ```sh
 python3 .claude/tools/spec_markers.py <spec-file>

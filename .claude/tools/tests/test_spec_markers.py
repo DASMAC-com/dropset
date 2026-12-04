@@ -295,6 +295,119 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(sm.check(text), (1, []))
 
 
+PROSE = "word " * 20  # 100 columns, a space past column 80
+
+# Every line here runs past 80 columns, yet none could have been wrapped.
+EXEMPT = (
+    "# Spec\n\n"
+    f"## A heading {PROSE}\n\n"
+    f"| a table row | {'cell ' * 20}|\n"
+    f"--- | {'--- | ' * 15}---\n\n"
+    "```text\n"
+    f"{PROSE}\n"
+    "```\n\n"
+    f"See https://example.com/{'a' * 90}\n"
+    f"See <https://example.com/{'a' * 90}>\n"
+    f"Ends in [a link {'whose text ' * 9}](https://example.com/a)\n"
+    f"Ends in [a reference link {'whose text ' * 9}][ref]\n"
+    f"[ref]: https://example.com/{'a' * 90}\n"
+    f"Ends in `a code span {'with spaces ' * 8}`\n"
+)
+
+
+class WidthTests(unittest.TestCase):
+    def test_unwrapped_paragraph_fails(self):
+        text = f"# Spec\n\n{PROSE}\n\nshort\n\n{PROSE}\n"
+        count, failures = sm.check(text)
+        self.assertEqual(count, 0)
+        self.assertEqual(len(failures), 1)
+        self.assertIn("2 prose line(s) over 80 columns: 3, 7", failures[0])
+        self.assertIn("rewrap.py", failures[0])
+
+    def test_unbreakable_lines_pass(self):
+        self.assertEqual(sm.check(EXEMPT), (0, []))
+
+    def test_front_matter_is_exempt(self):
+        text = f"---\ndescription: {PROSE}\n---\n\n# Spec\n"
+        self.assertEqual(sm.check(text), (0, []))
+        # A rule later in the body is no front matter.
+        self.assertEqual(len(sm.check(f"# Spec\n\n---\n{PROSE}\n---\n")[1]), 1)
+
+    def test_eighty_columns_exactly_passes(self):
+        line = "word " * 15 + "x" * 5  # 80 columns
+        self.assertEqual(len(line), 80)
+        self.assertEqual(sm.check(line + "\n"), (0, []))
+
+    def test_trailing_space_is_no_break_point(self):
+        self.assertFalse(sm.could_wrap("x" * 80 + "   "))
+
+    def test_space_after_an_atom_is_a_break_point(self):
+        # A link ending past the cap still leaves prose that wraps after it.
+        line = f"See [it](https://example.com/{'a' * 70}) and more words"
+        self.assertTrue(sm.could_wrap(line))
+        line = f"`{'code ' * 18}` and more words"
+        self.assertTrue(sm.could_wrap(line))
+
+    def test_table_rows_without_pipes_are_exempt(self):
+        table = f"head | {PROSE}\n--- | ---\nrow | {PROSE}\n"
+        # Lines 3-5 are the table; only the paragraph after it, line 7, fails.
+        _, failures = sm.check(f"# Spec\n\n{table}\n{PROSE}\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("1 prose line(s) over 80 columns: 7 ", failures[0])
+
+    def test_table_header_is_one_line_above_the_delimiter(self):
+        # A paragraph line glued above the header stays prose (line 3).
+        table = f"{PROSE}\nhead | {PROSE}\n--- | ---\n"
+        _, failures = sm.check(f"# Spec\n\n{table}")
+        self.assertIn("1 prose line(s) over 80 columns: 3 ", failures[0])
+
+    def test_quoted_table_rows_are_exempt(self):
+        quoted = f"> | head | {PROSE}|\n> | --- | --- |\n> | row | {PROSE}|\n"
+        self.assertEqual(sm.check(f"# Spec\n\n{quoted}"), (0, []))
+
+    def test_atoms_follow_commonmark(self):
+        # Bracketed prose is no link.
+        self.assertTrue(sm.could_wrap(f"[{PROSE}]"))
+        # A span opens on a whole backtick run: the unmatched `` is literal,
+        # so the span is the single-backtick one over the prose, not ``x`.
+        self.assertFalse(sm.could_wrap(f"``x` {PROSE}`"))
+        # A backtick inside a URL opens no span over the prose after it.
+        self.assertTrue(sm.could_wrap(f"See https://example.com/a`b {PROSE}`c`"))
+
+    def test_unclosed_fence_hiding_a_long_line_fails(self):
+        _, failures = sm.check(f"# Spec\n\n```text\n{PROSE}\n")
+        self.assertEqual(len(failures), 1)
+        self.assertIn("line 3: code fence never closed", failures[0])
+        # One fence failure, not two, when a marker follows it as well.
+        _, failures = sm.check(f"# Spec\n\n```text\nNEEDS-CONFIRM {PROSE}\n")
+        self.assertEqual(sum("never closed" in f for f in failures), 1)
+
+    def test_listed_line_numbers_cap_at_ten(self):
+        failure = sm.width_failure([PROSE] * 12, list(range(1, 13)))
+        self.assertIn("12 prose line(s)", failure)
+        self.assertIn("1, 2, 3, 4, 5, 6, 7, 8, 9, 10, …", failure)
+
+    def test_width_follows_index_failures(self):
+        count, failures = sm.check(INDEX_ONLY + f"\n{PROSE}\n")
+        self.assertIn("columns", failures[-1])
+        self.assertTrue(all("columns" not in f for f in failures[:-1]))
+
+    def test_run_exits_one_without_the_index_example(self):
+        path = os.path.join(self.tmp(), "spec.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(f"# Spec\n\n{PROSE}\n")
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = sm.run(["spec_markers.py", "--quiet", path], env={})
+        self.assertEqual(code, 1)
+        self.assertNotIn(sm.INDEX_EXAMPLE, out.getvalue())
+
+    def tmp(self) -> str:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return tmp.name
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

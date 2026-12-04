@@ -20,7 +20,8 @@ Exits 1, naming each failure, when:
   entry);
 - the file carries markers but no index;
 - the index says "None" while an inline marker remains;
-- a code fence left open hides a marker.
+- a code fence left open hides a marker;
+- a prose line runs past 80 columns (below).
 
 **The index** is the body of a heading named ``Open items``, or failing that
 the first list carrying a marker before the first section heading (a leading
@@ -31,7 +32,21 @@ one, else by the heading's title — or when one's text contains the other's.
 Fenced code blocks are skipped, and a fence left open over a marker is a
 failure. A marker in an inline code span still counts, since index entries are
 often written that way: to mention the marker literally, write the bare
-``NEEDS-`` prefix or use a fence. A file with no markers at all is clear.
+``NEEDS-`` prefix or use a fence. A file with no markers at all is clear of
+the index check.
+
+**Line width.** A spec is wrapped at 80 columns, the repo's Markdown cap
+(``docs/conventions/docs-and-style.md`` → "Line length"); a worktree-root
+spec is never linted, and on 2026-12-03 an outline arrived a second time with
+one unwrapped line per paragraph. The check fails only a line that **could
+have been wrapped**: one with a space past column 80 outside a code span or a
+link (its text and destination) — markdownlint's non-strict ``MD013`` test,
+those atoms unbreakable, so a long URL passes. Fenced code, table rows
+(quoted or pipe-less ones included), ATX headings and leading front
+matter are exempt; indented code is not, since it cannot be told from a list
+item's continuation, so fence it. A fence left open, which hides the rest of
+the file, is a failure when an over-long line follows it. All such lines are
+one failure, naming the first ten.
 
 Exit 0 prints one line, the open-item count and the size counts (below), and
 a second line when a break-down is due; ``--quiet`` drops the clear line
@@ -115,6 +130,29 @@ NONE_ENTRY = re.compile(r"^\W*none\W*$", re.IGNORECASE)
 
 # Below this, a text containment match is too likely to be accidental.
 MIN_TEXT_MATCH = 12
+
+#: A spec file's line cap: markdownlint ``MD013``'s, which the repo's lint
+#: applies to every committed Markdown file but never reaches a worktree-root
+#: spec.
+WIDTH = 80
+#: A table row with a leading pipe, in a blockquote or not.
+TABLE_ROW = re.compile(r"^\s*(?:>\s*)*\|")
+#: A table's delimiter row, leading pipe or not: it, the header row above it
+#: and every row below it in its block are table rows, so a pipe-less GFM
+#: table is exempt too.
+TABLE_DELIMITER = re.compile(r"^\s*(?:>\s*)*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
+#: What wrapping must never split, so a space inside one is no break point: a
+#: code span (opened by a whole backtick run), an inline link or image (its
+#: text and destination) and a full reference link. Bracketed prose with no
+#: destination is no link. An autolink or bare URL holds no space, so it is
+#: matched only to keep a backtick or bracket inside it from opening an atom.
+ATOM = re.compile(
+    r"(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)"
+    r"|!?\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])"
+    r"|<[a-z][a-z0-9+.-]*:[^>\s]*>"
+    r"|\b[a-z][a-z0-9+.-]*://\S+",
+    re.IGNORECASE,
+)
 
 # The failures a wrong index shape produces, and the shape it wants: one entry
 # per inline marker, naming the section that marker's own line sits in.
@@ -353,8 +391,81 @@ def pair(direct: list[list[int]], full: list[list[int]]) -> dict[int, int]:
     return {i: j for j, i in owner.items()}
 
 
+def could_wrap(line: str) -> bool:
+    """Whether a line runs past ``WIDTH`` though it could have been wrapped:
+    it has a break point — a space outside every ``ATOM`` — beyond the cap,
+    markdownlint's non-strict test. A heading and a table row cannot wrap."""
+    line = line.rstrip()
+    if len(line) <= WIDTH or HEADING.match(line) or TABLE_ROW.match(line):
+        return False
+    atoms = [m.span() for m in ATOM.finditer(line)]
+    return any(
+        ch.isspace() and not any(a <= i < b for a, b in atoms)
+        for i, ch in enumerate(line[WIDTH:], WIDTH)
+    )
+
+
+def table_lines(lines: list[str]) -> set[int]:
+    """The 1-based lines of every table: a delimiter row, the header row
+    directly above it, and the non-blank rows below. A paragraph line further
+    above stays prose, as GFM reads it."""
+    found: set[int] = set()
+    for n, line in enumerate(lines, 1):
+        if n in found or not TABLE_DELIMITER.match(line):
+            continue
+        start = n - 1 if n > 1 and lines[n - 2].strip() else n
+        end = n
+        while end < len(lines) and lines[end].strip():
+            end += 1
+        found.update(range(start, end + 1))
+    return found
+
+
+def width_failure(lines: list[str], live: list[int]) -> str | None:
+    """One failure naming every could_wrap over-long line outside a fence and
+    a leading YAML front matter block, which markdownlint skips too."""
+    front = 0
+    if lines and lines[0].strip() == "---":
+        front = next(
+            (n for n in range(2, len(lines) + 1) if lines[n - 1].strip() == "---"), 0
+        )
+    table = table_lines(lines)
+    over = [
+        n for n in live if n > front and n not in table and could_wrap(lines[n - 1])
+    ]
+    if not over:
+        return None
+    shown = ", ".join(map(str, over[:10])) + (", …" if len(over) > 10 else "")
+    return (
+        f"{len(over)} prose line(s) over {WIDTH} columns: {shown} — wrap each "
+        f"paragraph at {WIDTH}, never splitting a code span "
+        "(`python3 .claude/tools/rewrap.py <spec> --line N`); indented code "
+        "is checked, so fence it"
+    )
+
+
 def check(text: str) -> tuple[int, list[str]]:
-    """``(open_item_count, failures)`` for a spec's text."""
+    """``(open_item_count, failures)`` for a spec's text: the index check's
+    failures, then the line-width one."""
+    lines = text.splitlines()
+    _, live, unclosed = scan(lines)
+    count, failures = check_index(text)
+    if (
+        unclosed is not None
+        and not any(f.startswith(f"line {unclosed}: code fence") for f in failures)
+        and any(len(x.rstrip()) > WIDTH for x in lines[unclosed:])
+    ):
+        # Everything after it was skipped, over-long lines included.
+        failures.append(
+            f"line {unclosed}: code fence never closed — every line after it "
+            "is unchecked for width"
+        )
+    width = width_failure(lines, live)
+    return count, failures + ([width] if width else [])
+
+
+def check_index(text: str) -> tuple[int, list[str]]:
+    """``(open_item_count, failures)`` for the index and inline markers."""
     lines = text.splitlines()
     headings, live, unclosed = scan(lines)
     index = find_index(lines, headings, live)
@@ -502,7 +613,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spec_markers.py",
         description=(
-            "Check a spec's open-items index against its inline markers. "
+            "Check a spec's open-items index against its inline markers, "
+            "and its prose lines against the 80-column cap. "
             "The `snapshot` and `diff` subcommands read an edited spec back "
             "as a diff."
         ),
