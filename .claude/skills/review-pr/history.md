@@ -69,7 +69,8 @@ step's heading is listed under every step whose rules draw on it.
   no `if:` gate.
 - **Step 18**: Worktree deleted under a wait · Bare watch cost ·
   Empty-stdout scan · Registration race · Conflicting `none` ·
-  `--watch` exists · Tail landed in the epilogue · Settled-pending.
+  Undelivered event · `--watch` exists · Tail landed in the epilogue ·
+  Settled-pending.
 - **Step 20**: Overlap PR landed in the queue · Migration collisions ·
   Rebase race · Capped file over the cap after a rebase · Held-PR
   tails · State-write echo · Exit 0, never queued · Silent enqueue ·
@@ -1140,6 +1141,14 @@ to move and by how much.
   step would have declared a CI-unverified commit green. The tool now
   re-reads a `none` over a few short rounds before believing it, and
   an exhausted `none` still reports `none` rather than `timeout`.
+- **Undelivered event.** The gate read a mergeable `none` as green
+  three times on PR 893, when Actions had never received the PR's
+  `pull_request` events: the trigger head had a Vercel suite, no
+  Actions suite and no skip trailer, and closing and reopening the PR
+  re-delivered them (13 checks ran). PR 897 read "no checks apply" over
+  a failed `Lint (tools-tests)`. The tool now judges a mergeable
+  `none` on the head (`head_check`): green only with a skip directive
+  and no failed or running Actions suite.
 - **Settled-pending.** gh's `--watch` exits on its own census of the
   check set, so a single post-watch read once reported `settled: true`
   alongside `conclusion: "pending"` twice in a row — ~14 minutes of

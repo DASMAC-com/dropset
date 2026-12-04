@@ -443,6 +443,23 @@ class NestedRelationsPagingTests(unittest.TestCase):
         self.assertEqual(calls[1][1]["id"], "uuid-10")
         self.assertTrue(all("inverseRelations(" in q for q, _ in calls[1:]))
 
+    def test_a_null_issue_on_the_completion_read_is_refused_not_unblocked(self):
+        """An issue that vanished or lost visibility between the two reads
+        returns `issue: null`. Read as an empty connection, its zero nodes
+        judged it complete, so it listed unblocked."""
+        listing = self._overflowing_listing()
+        for second in ({"issue": None}, {"issue": {"inverseRelations": None}}):
+            with self.subTest(second=second):
+
+                def fake_post(api_key, query, variables, second=second):
+                    return listing if "issues(" in query else second
+
+                with mock.patch.object(bb, "_post", side_effect=fake_post):
+                    with self.assertRaises(bb.BoardBatchError) as caught:
+                        bb.fetch_issues("k", "proj")
+                self.assertIn("ENG-10", str(caught.exception))
+                self.assertIn("unread", str(caught.exception))
+
     def test_the_view_and_aged_reads_complete_too(self):
         def view_post(calls):
             inner = self._fake_post(calls)

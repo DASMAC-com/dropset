@@ -121,6 +121,8 @@ Prints JSON::
       "mergeable": null,         // probed on `none`, or a `dirty` watch read
       "merge_state_status": null,
       "blocked_by_conflict": false,
+      "head_check": null,        // on a mergeable `none` only: the head's
+                                 // skip directive and Actions suites
       "base_gained": null,       // on `conflicting` only, as in `dequeue`
       "base_gained_total": null,
       "base_gained_error": null,
@@ -149,8 +151,17 @@ created — so there is no run, no error, and nothing to tell it apart from CI
 that has not started yet. One session spent ~20 minutes and ~16 polls on that,
 including an amend-and-force-push nudge at an event that could never fire. So
 on ``none`` this tool probes ``mergeable`` and reports ``conflicting`` when
-that is the cause. Treat ``none`` as "no checks apply"; treat ``conflicting``
-as **blocking** — rebase, then re-run.
+that is the cause. Treat ``conflicting`` as **blocking** — rebase, then
+re-run.
+
+A mergeable ``none`` is **not** yet "no checks apply": the head commit is
+probed (:func:`head_evidence`, carried as ``head_check``) and the hint judges
+it. Only a head with a skip directive (the ``skip-checks: true`` trailer) and
+no failed or running Actions suite reads ``green``. A trailer-free head with
+no Actions suite reads ``unverified``: Actions never received the PR's event,
+and closing and reopening the PR re-delivers it (PR 893 read green three
+times this way). A failed Actions suite reads ``blocking``, a running one
+``retry`` (PR 897 read "no checks apply" over a failed ``Lint (tools-tests)``).
 
 A base move **during** the wait is caught too: the watch's own pull read
 carries ``mergeable_state``, and a ``dirty`` one ends the watch early, so a
@@ -375,6 +386,21 @@ MAX_WATCH_ROUNDS = 5
 #: was left believing itself, even though `pending` fails safe and `none`
 #: fails open.
 RETRY_CONCLUSIONS = ("pending", "none")
+
+#: The check-suite app that is GitHub Actions. Any other app's suite (a Vercel
+#: deploy) says nothing about whether this repo's workflows received the event.
+ACTIONS_APP = "github-actions"
+
+#: A completed Actions suite in any other conclusion is a red check.
+GREEN_SUITE_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
+
+# GitHub's commit-message skip directives: a bracket token anywhere, or the
+# `skip-checks: true` trailer, which it reads only after TWO empty lines
+# (measured on PR 771: with one, the push ran every workflow).
+_SKIP_TOKEN_RE = re.compile(
+    r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]", re.IGNORECASE
+)
+_SKIP_TRAILER_RE = re.compile(r"\n\n\nskip-checks:\s*true\s*$", re.IGNORECASE)
 
 #: Rounds and pacing for a `none` re-read, deliberately NOT the pending ones.
 #:
@@ -1944,6 +1970,72 @@ def diagnose_failures(failing: list[dict], repo: str) -> list[dict]:
     return records
 
 
+def _none_head_hint(head: dict | None, evidence: str) -> dict:
+    """The hint for a mergeable ``none``, judged on :func:`head_evidence`.
+
+    Green only on a head that carries a skip directive and holds no failed or
+    running Actions suite. A failed suite is blocking, a running one a retry,
+    and a trailer-free head with no Actions suite is the undelivered event.
+    """
+    if not head or head.get("error"):
+        reason = (head or {}).get("error") or "head not probed"
+        return {
+            "gate": "unverified",
+            "do": "head not verified; read the head's check suites before trusting none",
+            "evidence": f"{evidence}, head probe: {reason}",
+        }
+    sha = (head.get("sha") or "")[:12]
+    suites = head.get("actions_suites") or []
+    running = [s for s in suites if s.get("status") != "completed"]
+    failed = [
+        s
+        for s in suites
+        if s.get("status") == "completed"
+        and s.get("conclusion") not in GREEN_SUITE_CONCLUSIONS
+    ]
+    evidence = (
+        f"{evidence}; head {sha}: {len(suites)} Actions suite(s), "
+        f"skip directive {head.get('skip_directive')}"
+    )
+    if failed:
+        return {
+            "gate": "blocking",
+            "do": (
+                "an Actions check on the head failed though gh pr checks "
+                f"listed none; read it with gh run list --commit {sha}"
+            ),
+            "evidence": evidence + ", failed: "
+            + ", ".join(str(s.get("conclusion")) for s in failed),
+        }
+    if running:
+        return {
+            "gate": "retry",
+            "do": "Actions is still running on the head; re-run the wait",
+            "evidence": evidence + f", running: {len(running)}",
+        }
+    if head.get("skip_directive"):
+        return {
+            "gate": "green",
+            "do": "no checks apply (the head skips them); treat as green",
+            "evidence": evidence,
+        }
+    if not suites:
+        return {
+            "gate": "unverified",
+            "do": (
+                "Actions never received the PR's event (no Actions suite on a "
+                "head with no skip trailer); close and reopen the PR to "
+                "re-deliver it, then re-run the wait"
+            ),
+            "evidence": evidence,
+        }
+    return {
+        "gate": "unverified",
+        "do": "Actions ran on the head but gh pr checks listed none; re-run the wait",
+        "evidence": evidence,
+    }
+
+
 def action_hint(verdict: dict) -> dict:
     """What the conclusion obliges the caller to do, and the evidence for it.
 
@@ -1979,11 +2071,7 @@ def action_hint(verdict: dict) -> dict:
                     else ""
                 ),
             }
-        return {
-            "gate": "green",
-            "do": "no checks apply; treat as green",
-            "evidence": evidence,
-        }
+        return _none_head_hint(verdict.get("head_check"), evidence)
     if c == "conflicting":
         return {
             "gate": "blocking",
@@ -2139,6 +2227,63 @@ def settle_mergeability(
         state = mergeability(pr, repo)
         reads += 1
     return state, reads
+
+
+def has_skip_directive(message: str) -> bool:
+    """Whether GitHub skips ``pull_request`` workflows for a commit message.
+
+    Strict by design: a trailer after one empty line is read as **no** skip,
+    which fails safe (the head then needs an Actions suite to read green).
+    """
+    text = (message or "").replace("\r\n", "\n").rstrip("\n")
+    return bool(_SKIP_TOKEN_RE.search(text) or _SKIP_TRAILER_RE.search(text))
+
+
+def head_evidence(repo: str, sha: str | None) -> dict:
+    """What the head commit says about a ``none`` read: two field-selected reads.
+
+    ``{"sha", "skip_directive", "actions_suites", "error"}``, where
+    ``actions_suites`` lists the head's GitHub Actions check suites that hold at
+    least one check run, each ``{"status", "conclusion"}``. An Actions suite
+    with no run is not evidence a workflow ran, so it is dropped. Any failed
+    read sets ``error`` and leaves the rest ``None``: the caller must then read
+    the verdict as unverified, never green.
+    """
+    out = {"sha": sha, "skip_directive": None, "actions_suites": None, "error": None}
+    if not sha:
+        return {**out, "error": "head SHA unknown"}
+    code, message, err = _gh(
+        ["api", f"repos/{repo}/commits/{sha}", "--jq", ".commit.message"]
+    )
+    if code != 0:
+        return {**out, "error": f"commit read failed: {err.strip() or code}"}
+    code, text, err = _gh(
+        [
+            "api",
+            f"repos/{repo}/commits/{sha}/check-suites?per_page=100",
+            "--jq",
+            "[.check_suites[] | {app: .app.slug, status, conclusion,"
+            " runs: .latest_check_runs_count}]",
+        ]
+    )
+    if code != 0:
+        return {**out, "error": f"check-suites read failed: {err.strip() or code}"}
+    try:
+        suites = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return {**out, "error": f"decoding check-suites: {exc}"}
+    if not isinstance(suites, list):
+        return {**out, "error": "check-suites read did not return a list"}
+    actions = [
+        {"status": s.get("status"), "conclusion": s.get("conclusion")}
+        for s in suites
+        if isinstance(s, dict) and s.get("app") == ACTIONS_APP and (s.get("runs") or 0)
+    ]
+    return {
+        **out,
+        "skip_directive": has_skip_directive(message),
+        "actions_suites": actions,
+    }
 
 
 def _is_conflicting(state: dict) -> bool:
@@ -2332,9 +2477,10 @@ def wait(
     ``mergeable: "MERGEABLE"``, while four runs were in fact already starting
     and ``Semantic PR`` had already completed on that exact SHA. Taking that
     literally treats a CI-unverified commit as green (history.md →
-    "Registration race"). A ``none`` that still looks wrong after the rounds
-    is told apart from the race by one ``gh run list --branch <branch>``
-    filtered to the head SHA.
+    "Registration race"). A mergeable ``none`` left after the rounds is then
+    judged on the head commit itself (:func:`head_evidence`): its skip
+    directive and its Actions check suites decide the hint, never the empty
+    check list alone.
 
     A commit that genuinely has no checks still reports ``none`` once the
     rounds are spent, **not** ``timeout`` — the rounds established the absence
@@ -2446,6 +2592,17 @@ def wait(
             blocked_by_conflict = True
             conclusion = "conflicting"
 
+    # A mergeable `none` is still not "no checks apply" until the head says
+    # so: a trailer-free head whose `pull_request` event Actions never received
+    # (PR 893: a Vercel suite and no Actions suite, three green gates), or a
+    # head whose Actions run `gh pr checks` did not list (PR 897: a failed
+    # `Lint (tools-tests)`), both read `none` here. Only a mergeable `none`
+    # is probed: any other one is already unverified in the hint.
+    head_check = None
+    mergeable_now = (merge_state.get("mergeable") or "").upper() == "MERGEABLE"
+    if conclusion == "none" and mergeable_now and not merge_state.get("error"):
+        head_check = head_evidence(repo, merge_state.get("head"))
+
     if not settled and conclusion not in ("fail", "conflicting"):
         # A timed-out watch must never claim `pass` off a snapshot it stopped
         # waiting on. But a `fail` it *did* observe is definite and strictly more
@@ -2479,6 +2636,8 @@ def wait(
         # signal that it had not been.
         "mergeable_error": merge_state["error"],
         "blocked_by_conflict": blocked_by_conflict,
+        # Only populated on a mergeable `none`: :func:`head_evidence`.
+        "head_check": head_check,
         "base_gained": None,
         "base_gained_total": None,
         "base_gained_error": None,

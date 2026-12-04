@@ -3116,7 +3116,9 @@ class ActionHintTests(unittest.TestCase):
 
     def test_the_gate_per_conclusion(self):
         self.assertEqual(self._gate("pass"), "green")
-        self.assertEqual(self._gate("none", mergeable="MERGEABLE"), "green")
+        self.assertEqual(
+            self._gate("none", mergeable="MERGEABLE", head_check=SKIP_HEAD), "green"
+        )
         self.assertEqual(self._gate("conflicting"), "blocking")
         self.assertEqual(self._gate("fail", failing=[{"name": "a"}]), "blocking")
         self.assertEqual(self._gate("pending"), "retry")
@@ -3139,6 +3141,125 @@ class ActionHintTests(unittest.TestCase):
         self.assertEqual(self._gate("none", mergeable_error="boom"), "unverified")
         self.assertEqual(self._gate("none", mergeable="UNKNOWN"), "unverified")
         self.assertEqual(self._gate("none", mergeable=None), "unverified")
+
+
+SHA = "abc123def4567890"
+TRAILER = "chore: Thing\n\nWhy.\n\n\nskip-checks: true\n"
+SKIP_HEAD = {"sha": SHA, "skip_directive": True, "actions_suites": [], "error": None}
+
+
+def suite(app="github-actions", status="completed", conclusion="success", runs=1):
+    return {"app": app, "status": status, "conclusion": conclusion, "runs": runs}
+
+
+class HeadEvidenceTests(unittest.TestCase):
+    """A mergeable `none` reads green only on a head that skips its checks.
+
+    PR 893 read green three times with no Actions run: its `pull_request`
+    events were never delivered (a Vercel suite, no Actions suite, no skip
+    trailer), and closing and reopening the PR re-delivered them. PR 897 read
+    "no checks apply" over a failed `Lint (tools-tests)`.
+    """
+
+    def _gh(self, message, suites, pr_head=SHA, mergeable="MERGEABLE"):
+        calls = []
+
+        def fake(args):
+            calls.append(args)
+            if args[:2] == ["pr", "view"]:
+                payload = {"mergeable": mergeable, "mergeStateStatus": "CLEAN"}
+                return 0, json.dumps({**payload, "headRefOid": pr_head}), ""
+            if args[1].endswith("/check-suites?per_page=100"):
+                return 0, json.dumps(suites), ""
+            if args[1] == f"repos/o/r/commits/{SHA}":
+                return 0, message, ""
+            raise AssertionError(f"unexpected gh call {args}")
+
+        return fake, calls
+
+    def _wait(self, message, suites, **kw):
+        fake, calls = self._gh(message, suites, **kw)
+        patches = [
+            mock.patch.object(wfc, "_gh", fake),
+            mock.patch.object(wfc, "watch_checks", lambda *a: True),
+            mock.patch.object(wfc, "read_checks", lambda pr, repo: []),
+            mock.patch.object(wfc.time, "sleep", lambda _s: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        return wfc.wait(285, repo="o/r"), calls
+
+    def test_a_trailer_free_head_with_only_a_non_actions_suite_is_unverified(self):
+        v, _ = self._wait("fix: Thing\n", [suite(app="vercel")])
+        self.assertEqual(v["conclusion"], "none")
+        self.assertEqual(v["head_check"]["actions_suites"], [])
+        self.assertEqual(v["hint"]["gate"], "unverified")
+        self.assertIn("close and reopen the PR", v["hint"]["do"])
+        self.assertIn("never received", v["hint"]["do"])
+
+    def test_a_trailer_free_head_with_no_suite_at_all_is_unverified(self):
+        v, _ = self._wait("ci: Run the remote checks\n", [])
+        self.assertEqual(v["hint"]["gate"], "unverified")
+        self.assertIn("close and reopen the PR", v["hint"]["do"])
+
+    def test_a_skip_trailer_head_keeps_no_checks_apply(self):
+        v, _ = self._wait(TRAILER, [suite(app="vercel")])
+        self.assertTrue(v["head_check"]["skip_directive"])
+        self.assertEqual(v["hint"]["gate"], "green")
+        self.assertIn("no checks apply", v["hint"]["do"])
+
+    def test_a_failed_actions_suite_blocks_even_with_the_trailer(self):
+        v, _ = self._wait(TRAILER, [suite(conclusion="failure")])
+        self.assertEqual(v["hint"]["gate"], "blocking")
+        self.assertIn("gh run list --commit", v["hint"]["do"])
+
+    def test_a_running_actions_suite_retries(self):
+        v, _ = self._wait("fix: Thing\n", [suite(status="in_progress", conclusion=None)])
+        self.assertEqual(v["hint"]["gate"], "retry")
+
+    def test_an_actions_suite_with_no_run_is_not_evidence(self):
+        v, _ = self._wait("fix: Thing\n", [suite(status="queued", runs=0)])
+        self.assertEqual(v["head_check"]["actions_suites"], [])
+        self.assertEqual(v["hint"]["gate"], "unverified")
+
+    def test_a_green_suite_gh_did_not_list_is_still_unverified(self):
+        v, _ = self._wait("fix: Thing\n", [suite()])
+        self.assertEqual(v["hint"]["gate"], "unverified")
+
+    def test_a_failed_head_read_is_unverified_never_green(self):
+        def fake(args):
+            if args[:2] == ["pr", "view"]:
+                return 0, json.dumps({"mergeable": "MERGEABLE", "headRefOid": SHA}), ""
+            return 1, "", "HTTP 502"
+
+        with mock.patch.object(wfc, "_gh", fake):
+            head = wfc.head_evidence("o/r", SHA)
+        self.assertIn("502", head["error"])
+        hint = wfc.action_hint(
+            {"conclusion": "none", "mergeable": "MERGEABLE", "head_check": head}
+        )
+        self.assertEqual(hint["gate"], "unverified")
+
+    def test_an_unknown_head_is_unverified_with_no_gh_call(self):
+        v, calls = self._wait(TRAILER, [], pr_head=None)
+        self.assertEqual(v["head_check"]["error"], "head SHA unknown")
+        self.assertEqual(v["hint"]["gate"], "unverified")
+        self.assertFalse(any(c[0] == "api" for c in calls))
+
+    def test_a_head_is_not_probed_unless_mergeable(self):
+        v, calls = self._wait(TRAILER, [], mergeable="UNKNOWN")
+        self.assertIsNone(v["head_check"])
+        self.assertFalse(any(c[0] == "api" for c in calls))
+
+    def test_the_skip_directive_wants_two_empty_lines(self):
+        self.assertTrue(wfc.has_skip_directive(TRAILER))
+        self.assertTrue(wfc.has_skip_directive("a\r\n\r\n\r\nSkip-Checks:true"))
+        self.assertTrue(wfc.has_skip_directive("docs: Thing [skip ci]"))
+        # GitHub ran every workflow with one empty line (PR 771): no skip.
+        self.assertFalse(wfc.has_skip_directive("a\n\nskip-checks: true\n"))
+        self.assertFalse(wfc.has_skip_directive("a\n\n\nskip-checks: false"))
+        self.assertFalse(wfc.has_skip_directive(""))
 
 
 class MergeableModeTests(unittest.TestCase):
