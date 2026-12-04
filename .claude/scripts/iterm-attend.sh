@@ -5,7 +5,7 @@
 # .zshrc to register the $ITERM_SESSION_ID -> tty mapping (see the
 # local-integrations convention doc).
 #
-# Usage: iterm-attend.sh [--tty <path>] [--mark]
+# Usage: iterm-attend.sh [--tty <path>] [--mark [--parked]]
 #
 #   --tty <path>  act on THAT tty instead of this process's own. For marking a
 #                 tab the caller does not live in -- the fleet-resume launcher
@@ -16,8 +16,14 @@
 #                 relying on that makes the outcome depend on history: a tab
 #                 already marked would be cleared. A launcher wants "green",
 #                 not "the other one".
+#   --parked      with --mark only: the session is ending itself (a park), so
+#                 also write the parked sentinel (`parked_path`), which makes
+#                 the SessionEnd hook keep the mark rather than clear it. Its
+#                 content is this tab's iTerm session UUID, empty when unset.
 #
 # With neither flag the behavior is exactly as before: toggle, this session.
+# Any run without --parked removes the parked sentinel, so the attend shortcut
+# on a parked tab clears it to neutral and it stays cleared.
 
 # shellcheck source=.claude/scripts/iterm-colors.sh
 # shellcheck disable=SC1090,SC1091
@@ -26,6 +32,7 @@ source "$SCRIPT_DIR/iterm-colors.sh"
 
 TTY_PATH=""
 FORCE_MARK=0
+PARKED=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,12 +53,21 @@ while [ $# -gt 0 ]; do
       FORCE_MARK=1
       shift
       ;;
+    --parked)
+      PARKED=1
+      shift
+      ;;
     *)
       echo "iterm-attend.sh: unknown option: $1" >&2
       exit 2
       ;;
   esac
 done
+
+if [ "$PARKED" = "1" ] && [ "$FORCE_MARK" != "1" ]; then
+  echo "iterm-attend.sh: --parked needs --mark" >&2
+  exit 2
+fi
 
 # Primary: look up via session ID (registered by shell startup).
 if [ -z "$TTY_PATH" ] && [ -n "$ITERM_SESSION_ID" ]; then
@@ -88,4 +104,11 @@ else
 fi
 
 echo "$NEXT" >"$STATE_FILE"
+if [ "$PARKED" = "1" ]; then
+  # The UUID alone, as the session-tty map keys it: the wNtNpN prefix moves
+  # with the pane, while the reorderer compares against the stable id.
+  printf '%s\n' "${ITERM_SESSION_ID##*:}" >"$(parked_path "$t")"
+else
+  rm -f "$(parked_path "$t")"
+fi
 emit_set_colors "$NEXT" >"$TTY_PATH"

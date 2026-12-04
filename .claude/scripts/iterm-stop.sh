@@ -1,5 +1,6 @@
 #!/bin/bash
-# Stop this session's monitor and reset colors. Called by the SessionEnd hook.
+# Stop this session's monitor and reset colors -- or, on a parked tab, keep its
+# green mark. Called by the SessionEnd hook.
 
 # shellcheck source=.claude/scripts/iterm-colors.sh
 # shellcheck disable=SC1090,SC1091
@@ -17,10 +18,21 @@ if [ -f "$PID_FILE" ]; then
   rm -f "$PID_FILE"
 fi
 
-# Clear our tab tint (and window background if it was enabled).
-emit_reset >"/dev/$TTY_NAME"
+PARKED_FILE="$(parked_path "$TTY_NAME")"
+if [ -f "$PARKED_FILE" ]; then
+  # A park marked this tab and then ended its client, so the green mark must
+  # outlive the session: the operator closes the tab by hand. Re-assert it
+  # rather than merely leaving the state, so the result does not depend on what
+  # the session's last hook painted. The sentinel stays; `iterm-start.sh`, the
+  # attend shortcut, the window reset and the reorderer's stale check clear it.
+  echo "$STATE_MARK" >"$(state_file_path "$TTY_NAME")"
+  emit_set_colors "$STATE_MARK" >"/dev/$TTY_NAME"
+else
+  # Clear our tab tint (and window background if it was enabled).
+  emit_reset >"/dev/$TTY_NAME"
+  rm -f "$STATE_PREFIX$TTY_NAME"
+fi
 
-rm -f "$STATE_PREFIX$TTY_NAME"
 # Both per-TTY sentinels go with the state they annotate. Leaving them behind
 # outlives the session that owned them: a stale sticky-green would suppress the
 # next session's first permission prompt, and a stale permission-wait timestamp

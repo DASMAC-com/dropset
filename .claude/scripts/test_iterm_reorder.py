@@ -242,5 +242,50 @@ class GroupForColor(unittest.TestCase):
         self.assertEqual(ir._group_for_color(""), "neutral")
 
 
+class ParkedIsStale(unittest.TestCase):
+    UUID = "5A1B2C3D-0000-4000-8000-00000000AAAA"
+
+    def test_a_different_live_session_is_stale(self):
+        self.assertTrue(ir.parked_is_stale(f"{self.UUID}\n", "OTHER-UUID"))
+
+    def test_the_parked_tab_itself_is_not(self):
+        self.assertFalse(ir.parked_is_stale(f"{self.UUID}\n", self.UUID))
+
+    def test_an_empty_sentinel_is_skipped(self):
+        self.assertFalse(ir.parked_is_stale("\n", "OTHER-UUID"))
+        self.assertFalse(ir.parked_is_stale("", "OTHER-UUID"))
+
+    def test_no_sentinel_or_no_live_id_proves_nothing(self):
+        self.assertFalse(ir.parked_is_stale(None, "OTHER-UUID"))
+        self.assertFalse(ir.parked_is_stale(self.UUID, None))
+
+
+class ReadGroupOnAReusedTty(unittest.TestCase):
+    """The read path deletes a stale parked mark and reads the tab neutral."""
+
+    UUID = "5A1B2C3D-0000-4000-8000-00000000AAAA"
+
+    def setUp(self):
+        import tempfile
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr, ir, "STATE_PREFIX", ir.STATE_PREFIX)
+        ir.STATE_PREFIX = str(Path(tmp.name) / "iterm-color-")
+        self.state = Path(f"{ir.STATE_PREFIX}ttys042")
+        self.parked = Path(f"{ir.STATE_PREFIX}ttys042.parked")
+        self.state.write_text("082a0c\n", encoding="utf-8")
+        self.parked.write_text(f"{self.UUID}\n", encoding="utf-8")
+
+    def test_a_new_tab_on_the_tty_reads_neutral_and_clears(self):
+        self.assertEqual(ir._read_group("/dev/ttys042", "NEW-UUID"), "neutral")
+        self.assertFalse(self.parked.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_the_parked_tab_stays_green(self):
+        self.assertEqual(ir._read_group("/dev/ttys042", self.UUID), "green")
+        self.assertTrue(self.parked.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

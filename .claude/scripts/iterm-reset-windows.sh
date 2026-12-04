@@ -9,6 +9,9 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/iterm-colors.sh"
 
 reset=0
+# The glob matches every per-tty file under the prefix, sentinels included, so
+# a parked sentinel (`parked_path`) is removed with the coloring it holds and
+# the next SessionEnd on that tty clears rather than re-asserts.
 for state_file in "$STATE_PREFIX"*; do
   [ -e "$state_file" ] || continue
   tty_name="${state_file#"$STATE_PREFIX"}"
