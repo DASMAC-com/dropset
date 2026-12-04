@@ -213,11 +213,11 @@ Otherwise, the full bootstrap:
    crossing a newline, no machine-parsed field opening with a bare
    hostname-valid `name.ext`). The file's preamble: the header,
    today's `Bootstrap stamp`, no `Close-out stamp`. Every read
-   above runs either way; `planning_doc.py stamps` picks the write:
+   runs either way; `planning_doc.py stamps` picks the write:
 
    - **`closed`**: a **delta** — the preamble plus only the
-     sections the morning's reads changed, every other carried byte
-     for byte.
+     sections the morning's reads changed, the rest carried byte for
+     byte.
      `In-session notes` holding more than unlanded rulings counts as
      changed and is swept; a foreign note that arrived overnight
      makes `Notes for the next planning session` changed.
