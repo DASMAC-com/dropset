@@ -1408,6 +1408,62 @@ class LiveBlockers(unittest.TestCase):
         self.assertIn("no LINEAR_API_KEY", note)
         self.assertEqual(session_dispatch.open_blockers([None], api_key=""), ({}, None))
 
+    # An issue whose first edge page overflowed: no blocker on it, more to read.
+    _OVERFLOWED = {
+        "id": "uuid-1",
+        "identifier": "ENG-1",
+        "inverseRelations": {"pageInfo": {"hasNextPage": True}, "nodes": []},
+    }
+
+    def test_the_read_is_bounded_and_paged(self):
+        query = session_dispatch._blocker_query(1)
+        first = session_dispatch.board_batch.NESTED_RELATIONS_FIRST
+        for key in ("relations", "inverseRelations"):
+            self.assertIn(f"{key}(first: {first}) {{ pageInfo {{ hasNextPage }}", query)
+
+    def test_an_overflowed_page_is_read_to_the_end(self):
+        later = {"type": "blocks", "issue": {"identifier": "ENG-9"}}
+        rest = {
+            "issue": {
+                "inverseRelations": {
+                    "pageInfo": {"hasNextPage": False},
+                    "nodes": [later],
+                }
+            }
+        }
+        with unittest.mock.patch.object(
+            session_dispatch.board_batch, "_post", return_value=rest
+        ) as page:
+            got, note = session_dispatch.open_blockers(
+                ["1"], api_key="k", post=lambda *_a: {"i0": dict(self._OVERFLOWED)}
+            )
+        self.assertEqual((got, note), ({"1": ["ENG-9"]}, None))
+        self.assertEqual(page.call_args.args[2]["id"], "uuid-1")
+
+    def test_a_failed_completion_admits_with_a_note(self):
+        err = session_dispatch.board_batch.BoardBatchError("rest down")
+        with unittest.mock.patch.object(
+            session_dispatch.board_batch, "_post", side_effect=err
+        ):
+            got, note = session_dispatch.open_blockers(
+                ["1"], api_key="k", post=lambda *_a: {"i0": dict(self._OVERFLOWED)}
+            )
+        self.assertEqual(got, {})
+        self.assertIn("Linear unread: rest down", note)
+
+    def test_a_partial_read_is_refused_not_judged(self):
+        # A read that skipped completion: blockers_of refuses rather than clears.
+        with unittest.mock.patch.object(
+            session_dispatch.board_batch,
+            "_complete_relations",
+            side_effect=lambda _k, issues: issues,
+        ):
+            got, note = session_dispatch.open_blockers(
+                ["1"], api_key="k", post=lambda *_a: {"i0": dict(self._OVERFLOWED)}
+            )
+        self.assertEqual(got, {})
+        self.assertIn("partial", note)
+
     def test_a_verb_with_no_issue_is_never_held(self):
         kept, held = session_dispatch.hold_blocked(
             [["plan"], ["task", "resume", "5"], ["task", "6"]],

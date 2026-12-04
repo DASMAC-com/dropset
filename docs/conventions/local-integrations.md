@@ -3694,9 +3694,12 @@ a terminal closed outright, is covered by the next morning's digest.
   tabs open, the dispatcher re-reads each issue-keyed verb's blocking
   edges live from Linear and prints `held  <verb>: blocked by <ids>`
   for any with an open blocker, so an edge placed while the dispatch
-  was being decided still binds; `--over-budget` never lifts it. An
-  unreadable read (no `LINEAR_API_KEY`, Linear down) admits the batch
-  with a note, never halting the fleet.
+  was being decided still binds; `--over-budget` never lifts it. The
+  edge read is bounded and paged as the board listing's is: an issue
+  with more edges than one page has the rest read to the end, never
+  judged from the first page. An unreadable read (no `LINEAR_API_KEY`,
+  Linear down, a completion that fails) admits the batch with a note,
+  never halting the fleet.
 
   **Neither caller moves the operator's view.** iTerm selects every tab
   it creates, so a dispatch or a fleet resume used to pull the operator
