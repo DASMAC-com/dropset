@@ -13,7 +13,7 @@ user-invocable: true
 The **analyst** runs the mechanical morning. The pre-launch (a
 fresh-day `schedule` in the typed tab) ran the AWS gate and the upkeep
 pass, then opened two tabs in parallel: the curator's and this one
-(`docs/conventions/local-integrations.md` → the verb table). The
+(`docs/conventions/local-integrations.md` → "The verb table"). The
 curator bootstraps the board and writes the state of play while
 this tab folds the levers; the scheduler opens last, from here, on
 the curator's `state of play written`.
