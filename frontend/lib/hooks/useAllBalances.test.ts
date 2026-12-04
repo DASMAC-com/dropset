@@ -13,6 +13,10 @@ vi.mock("@solana-program/token", async (importOriginal) => ({
   findAssociatedTokenPda: async ({ mint }: { mint: string }) => [mint],
 }));
 
+type Rpc = Parameters<
+  typeof import("./useAllBalances")["balancesForTest"]["request"]
+>[0];
+
 const OWNER = "11111111111111111111111111111111";
 const [MINT_A = "", MINT_B = ""] = ALL_STABLECOIN_MINTS;
 
@@ -32,8 +36,9 @@ const fakeRpc = (answer: (call: number) => "ok" | "fail") => {
       return { value: atas.map(() => null) };
     },
   }));
-  // biome-ignore lint/suspicious/noExplicitAny: a structural stand-in for the kit RPC
-  return { rpc: { getMultipleAccounts } as any, getMultipleAccounts };
+  // A structural stand-in: only getMultipleAccounts is ever called.
+  const rpc = { getMultipleAccounts } as unknown as Rpc;
+  return { rpc, getMultipleAccounts };
 };
 
 beforeEach(() => {
