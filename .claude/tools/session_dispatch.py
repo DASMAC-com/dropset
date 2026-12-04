@@ -65,11 +65,13 @@ stdlib-only while still reaching a library that is not.
 
 **THE MACHINE GATE.** Before any tab opens, every verb is classed — `free`
 (no cargo, no Docker, no PR) or `building` — and the machine-load probe
-(`machine_load.py`) is read once for the batch. What fits is admitted; the rest
-is printed as `held` with the number that refused it, and a scheduler session
-re-dispatches it when a slot opens. `--wait <minutes>` does that waiting in the
-tool, re-reading the gate every `WAIT_POLL_S` until the batch fits or the time
-runs out, so a full fleet costs one call rather than a turn per retry. A hold
+(`machine_load.py`) is read before each placement (see "One admission at a
+time" below; `fleet_resume.py` reads it once for its resume list). What fits is
+admitted; the rest is printed as `held` with the number that refused it, and a
+scheduler session re-dispatches it when a slot opens. `--wait <minutes>` does
+that waiting in the tool, re-reading the gate every `WAIT_POLL_S` while nothing
+fits until the batch is placed or the time runs out, so a full fleet costs one
+call rather than a turn per retry. A hold
 on the total also names the **finished** sessions: an idle tab whose issue is
 In Review or Done, holding a slot until it closes. Every slot, free or
 building, spends one of `DS_FLEET_TOTAL`, the ceiling on live top-level
@@ -80,6 +82,17 @@ halts the fleet: the batch is admitted under the total alone, and the dispatch
 says why — unless the total itself is unset, which holds the whole batch and
 names the variable. `fleet_resume.py` runs the same gate over its resume list,
 which is why the gate is public here rather than inlined in `run`.
+
+**One admission at a time.** The probe counts live `claude` processes, and a
+just-typed verb has none for its first seconds, so a reading lags every launch
+just made; three `--wait` forms once each spent the same free slots and
+started fifteen sessions in one burst. So a gate that launches what it admits
+(`reserve`) reads, admits and appends to a reservation ledger under one
+machine-wide flock, and every reading spends the ledger's unexpired pending
+launches (`RESERVATION_TTL_S`). Admission is staggered: one slot per fresh
+reading, its tab opened and printed at once, `STAGGER_S` before the next —
+never a whole batch on one reading. And a second `--wait` form is refused
+while one is open (`WAIT_LOCK`), never merged into its queue.
 
 **THE BOARD GATE comes first.** Each issue-keyed verb's blocking edges are
 re-read live (`open_blockers`) just before the machine gate, and a verb with an
@@ -99,6 +112,8 @@ unreadable config falls back to the environment.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -703,7 +718,8 @@ def _reason(key: str, reading: dict, total: int) -> str:
         return (
             f"{sessions['live']} clients of the total {total}"
             if sessions
-            else f"the total {total} (no reading counted the live sessions)"
+            else f"the total {total} (no reading counted the live sessions; "
+            "the reserved launches stood in for them)"
         )
     if key == "slots":
         waiting = (reading.get("builds") or {}).get("waiting")
@@ -750,17 +766,128 @@ class Gate:
     #: `clients N of T (builders B, free F)` once the admitted are counted, or
     #: empty when no reading counted the live clients.
     clients: str = ""
+    #: No machine reading: the ledger alone stood in for the live clients.
+    blind: bool = False
+
+
+#: The reservation ledger and the lock that serializes every gate that
+#: reserves. Both live in the state directory, which every dispatcher and
+#: fleet-resume process on this machine shares.
+LEDGER = "admission.ledger"
+ADMISSION_LOCK = "admission.lock"
+WAIT_LOCK = "dispatch-wait.lock"
+#: How long a reservation stands. A typed verb has no `claude` process for the
+#: first seconds of its launch, so the probe's live count lags every launch
+#: just made; the reservation covers that lag. Past it, the client is live or
+#: never started, and either way the probe's own count is the truth.
+RESERVATION_TTL_S = 120
+#: The pause between two staggered launches, so the next reading sees the last
+#: launch rather than the machine before it.
+STAGGER_S = 5
+
+
+@contextlib.contextmanager
+def admission_lock(directory: Path):
+    """Hold the machine-wide admission lock: one reserving gate at a time, so
+    two processes can never both spend the same free slot."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / ADMISSION_LOCK, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _ledger(directory: Path, now: float) -> list[tuple[float, int, int]]:
+    """The unexpired reservations, each `(at, expected live clients,
+    builders admitted)`."""
+    try:
+        text = (directory / LEDGER).read_text()
+    except OSError:
+        return []
+    entries = []
+    for line in text.splitlines():
+        try:
+            at, expected, builders = line.split()
+            entry = (float(at), int(expected), int(builders))
+        except ValueError:
+            continue
+        if now - entry[0] < RESERVATION_TTL_S:
+            entries.append(entry)
+    return entries
+
+
+def recent_builders(directory: Path, now: float) -> int:
+    """Builders admitted inside the TTL, live or not: a launched builder joins
+    the pool-lock queue minutes after its client is live, so while builds
+    wait these spend the probe's one building slot."""
+    return sum(builders for _, _, builders in _ledger(directory, now))
+
+
+def pending(directory: Path, live: int, now: float) -> int:
+    """Launches reserved but not yet visible as live clients. A reservation
+    records the client count its launches should reach, so once they are live
+    it costs nothing; a session closing meanwhile over-counts until the TTL,
+    an error toward refusing. Its mirror leans the other way: a session started
+    outside the gate inside the TTL (a verb typed by hand) cancels a pending
+    reservation one for one."""
+    return max([0] + [expected - live for _, expected, _ in _ledger(directory, now)])
+
+
+def reserve(directory: Path, expected: int, builders: int, now: float) -> None:
+    """Record that the machine should reach `expected` live clients, `builders`
+    of the admitted building, dropping expired lines. Call under
+    `admission_lock`. Written to a sibling and renamed over the ledger, so a
+    reader outside the lock never sees half a file."""
+    lines = [f"{at:.0f} {n} {b}" for at, n, b in _ledger(directory, now)]
+    lines.append(f"{now:.0f} {expected} {builders}")
+    scratch = directory / f"{LEDGER}.{os.getpid()}"
+    scratch.write_text("\n".join(lines) + "\n")
+    os.replace(scratch, directory / LEDGER)
+
+
+def with_pending(reading: dict, count: int, builders: int = 0) -> dict:
+    """The reading with `count` reserved launches spent: counted live (as
+    builders, the conservative class) and taken off each class's slots, a
+    class left with none held on the total. While builds wait, the
+    `builders` admitted inside the TTL also spend the building slots."""
+    if "verdict" not in reading:
+        return reading
+    waiting = bool((reading.get("builds") or {}).get("waiting"))
+    if count <= 0 and not (waiting and builders):
+        return reading
+    sessions = dict(reading["sessions"])
+    room = max(0, int(reading["knobs"]["total"]) - sessions["live"] - count)
+    sessions["live"] += count
+    sessions["building"] += count
+    verdict = {}
+    for cls, row in reading["verdict"].items():
+        slots, reasons = min(row["slots"], room), list(row["reasons"])
+        if cls == BUILDING and waiting:
+            slots = max(0, slots - builders)
+        if slots == 0 and "total" not in reasons and not room:
+            reasons.append("total")
+        verdict[cls] = {"slots": slots, "reasons": reasons}
+    return {**reading, "sessions": sessions, "verdict": verdict}
 
 
 def _admit(
-    slots: list[Slot], reading: dict, total: int, over_budget: bool
+    slots: list[Slot],
+    reading: dict,
+    total: int,
+    over_budget: bool,
+    limit: int | None = None,
+    floor: int = 0,
 ) -> tuple[list[Slot], list[tuple[Slot, list[str]]]]:
     """Admit in order, every slot spending one of the total: free verbs on the
     machine checks, building ones also up to the reading's building slots.
-    Under `over_budget` only the total binds."""
+    Under `over_budget` only the total binds. Past `limit` admitted, the rest
+    are neither admitted nor held: they wait for the next reading. `floor` is
+    the live count assumed when the reading counted none."""
     verdict = reading.get("verdict")
     if verdict is None or over_budget:
-        live = (reading.get("sessions") or {}).get("live", 0)
+        live = (reading.get("sessions") or {}).get("live", floor)
         room = max(0, total - live)
         b_slots, b_reasons, f_slots, f_reasons = room, [], room, []
         spent = "total"
@@ -774,6 +901,8 @@ def _admit(
         spent = "slots"
     admitted, held, taken, built = [], [], 0, 0
     for slot in slots:
+        if limit is not None and taken >= limit:
+            break
         # The total first: a builder it holds is held on the total, not on
         # the building slots, and so is freed by any session closing. A
         # builder's own reasons are a superset of free's (they add the wait).
@@ -805,21 +934,49 @@ def gate(
     over_budget: bool = False,
     env: dict[str, str] | None = None,
     reader=None,
+    reserve: bool = False,
+    limit: int | None = None,
+    clock=None,
 ) -> Gate:
-    """Read the probe once and admit what fits.
+    """Read the probe once and admit what fits, at most `limit` slots.
 
     A hold on the pool-lock wait is re-probed once before it stands: the probe
     takes one snapshot, and a build caught between two children reads as a
     waiter. That error leans toward refusing, and a second reading heals it.
 
+    Every reading spends the ledger's pending launches (`with_pending`). Under
+    `reserve` — a caller about to launch what it admits — the reading, the
+    admission and the reservation run under `admission_lock`, so concurrent
+    dispatchers and fleet resumes spend each slot once.
+
     With no `env`, the fleet knobs come from the runtime config at call time
     (`fleet_env`), and the probe runs under the result.
     """
+    if reserve:
+        with admission_lock(directory):
+            return _gate(slots, directory, over_budget, env, reader, True, limit, clock)
+    return _gate(slots, directory, over_budget, env, reader, False, limit, clock)
+
+
+def _gate(slots, directory, over_budget, env, reader, reserving, limit, clock) -> Gate:
     reader = reader or probe
+    clock = clock or time.time
     config_notes: list[str] = []
     if env is None:
         env, config_notes = fleet_env(os.environ, runtime_config_path())
-    reading = reader(slots, directory, env=env)
+
+    def read() -> dict:
+        got = reader(slots, directory, env=env)
+        if "verdict" in got:
+            now = clock()
+            got = with_pending(
+                got,
+                pending(directory, got["sessions"]["live"], now),
+                recent_builders(directory, now),
+            )
+        return got
+
+    reading = read()
     has_reading = "verdict" in reading
     if has_reading:
         total = int(reading["knobs"]["total"])
@@ -845,22 +1002,33 @@ def gate(
             f"no machine reading ({reading.get('error', 'unknown')}); "
             f"admitting under the total {total} alone"
         )
-    admitted, held = _admit(slots, reading, total, over_budget)
+    # With no reading nothing counted the live clients: the ledger's reserved
+    # count stands in for them, so a staggered batch still stops at the total.
+    floor = 0 if has_reading else pending(directory, 0, clock())
+    admitted, held = _admit(slots, reading, total, over_budget, limit, floor)
     if has_reading and not over_budget and any("wait" in why for _, why in held):
         # The first reading stands unless the second is one: its holds are
         # rendered from whichever reading produced them.
-        second = reader(slots, directory, env=env)
+        second = read()
         if "verdict" in second:
             reading = second
-            admitted, held = _admit(slots, reading, total, over_budget)
+            admitted, held = _admit(slots, reading, total, over_budget, limit)
+    if reserving and admitted:
+        # The live count this reading saw, its pending included, plus what it
+        # admits: the count the machine should reach once they launch.
+        seen = reading["sessions"]["live"] if has_reading else floor
+        builders = sum(slot.cls == BUILDING for slot in admitted)
+        reserve(directory, seen + len(admitted), builders, clock())
     overridden: list[tuple[Slot, str]] = []
     if over_budget and has_reading:
+        # Only what this reading admitted was overridden: a slot past `limit`
+        # was never weighed, and one the total holds never launched.
         _, would = _admit(slots, reading, total, False)
-        kept = {id(slot) for slot, _ in held}
+        took = {id(slot) for slot in admitted}
         overridden = [
             (slot, "; ".join(_reason(k, reading, total) for k in why))
             for slot, why in would
-            if id(slot) not in kept
+            if id(slot) in took
         ]
     remedies: list[str] = []
     for _, why in held:
@@ -881,6 +1049,7 @@ def gate(
         notes=notes,
         overridden=overridden,
         clients=_clients(reading, total, admitted),
+        blind=not has_reading,
     )
 
 
@@ -1053,39 +1222,85 @@ def _total_binds(result: Gate) -> bool:
     return "any session closing" in result.remedies
 
 
-def wait_for_room(
+def place(
     slots: list[Slot],
     directory: Path,
+    launch,
     *,
-    minutes: float,
+    minutes: float = 0,
     over_budget: bool = False,
     gater=None,
     clock=None,
     sleep=None,
-) -> Gate:
-    """Re-read the gate until nothing is held or `minutes` pass, then return
-    the last reading — the tool blocks here, so the caller spends one call on
-    a full fleet rather than one turn per retry. A hold no session closing can
-    heal (the total unset) returns at once."""
+) -> tuple[list[Slot], Gate | None, list[tuple[Slot, str]]]:
+    """Admit and `launch` one slot per fresh, reserving reading — one launch,
+    a fresh reading, then the next — never a whole batch on one reading.
+
+    With `minutes`, a reading that admits nothing is re-read every
+    `WAIT_POLL_S` until the batch is placed or the time runs out; the tool
+    blocks here, so a full fleet costs one call rather than a turn per retry.
+    A hold no session closing can heal (the total unset) returns at once.
+    Returns the placed slots, the last gate (its `held` what never fit) and
+    what `--over-budget` overrode across every reading."""
     gater = gater or gate
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
     deadline = clock() + minutes * 60
-    result = gater(slots, directory, over_budget=over_budget)
-    announced = False
-    while result.held and result.remedies and clock() < deadline:
-        if result.remedies == ["the knob set in the runtime config"]:
+    remaining, placed, overridden = list(slots), [], []
+    last, announced = None, False
+    while remaining:
+        last = gater(
+            remaining, directory, over_budget=over_budget, reserve=True, limit=1
+        )
+        overridden += last.overridden
+        if last.admitted:
+            slot = last.admitted[0]
+            launch(slot)
+            placed.append(slot)
+            remaining = [s for s in remaining if s is not slot]
+            if remaining:
+                sleep(STAGGER_S)
+            continue
+        knob_only = last.remedies == ["the knob set in the runtime config"]
+        # A blind hold is never waited out: its only count is the ledger,
+        # which expires, and a poll past the TTL would admit to the total
+        # again over clients nothing counted.
+        if not last.remedies or knob_only or last.blind or clock() >= deadline:
             break
         if not announced:
             print(
                 f"session-dispatch: waiting up to {minutes:g} min for a slot "
-                f"({len(result.held)} held)",
+                f"({len(last.held)} held)",
                 file=sys.stderr,
+                flush=True,
             )
             announced = True
         sleep(max(0.0, min(WAIT_POLL_S, deadline - clock())))
-        result = gater(slots, directory, over_budget=over_budget)
-    return result
+    return placed, last, overridden
+
+
+@contextlib.contextmanager
+def wait_form(directory: Path, verbs: list[str]):
+    """Hold the one-wait-form lock for this run, yielding `None`, or yield the
+    open form's `pid verbs` line when another wait form holds it — the
+    caller refuses rather than stacking a second form on the same slots."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / WAIT_LOCK
+    with open(path, "a+") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.seek(0)
+            yield handle.read().strip() or "pid unknown"
+            return
+        try:
+            handle.truncate(0)
+            handle.write(f"pid {os.getpid()}: {' + '.join(verbs)}\n")
+            handle.flush()
+            yield None
+        finally:
+            handle.truncate(0)
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def run(argv: list[str]) -> int:
@@ -1118,9 +1333,9 @@ def run(argv: list[str]) -> int:
         type=float,
         default=0,
         metavar="MINUTES",
-        help="block up to MINUTES until the whole batch fits, re-reading the "
-        f"gate every {WAIT_POLL_S}s, then dispatch what it admits; verbs that "
-        "already fit wait with the rest, so pass only the held ones",
+        help="block up to MINUTES placing the batch one verb per reading, "
+        f"re-reading the gate every {WAIT_POLL_S}s while none fits; each "
+        "placement prints as it opens, and a second --wait form is refused",
     )
     parser.add_argument(
         "--kickoff",
@@ -1205,9 +1420,28 @@ def run(argv: list[str]) -> int:
     fleet = [words for words in groups if words[0] == "fleet"]
     groups = [words for words in groups if words[0] != "fleet"]
     if groups:
-        rc = _dispatch_tabs(
-            groups, args, by_hand=[command_line(w) for w in fleet], kickoffs=kickoffs
+        # One `--wait` form at a time: a second is refused, not merged, so
+        # two forms can never hold the same free slots in their queues.
+        form = (
+            wait_form(args.state_dir or state_dir(), [command_line(w) for w in groups])
+            if args.wait
+            else contextlib.nullcontext()
         )
+        with form as open_form:
+            if open_form:
+                print(
+                    "session-dispatch: refusing a second --wait form; one is "
+                    f"already open ({open_form}). Let it finish or stop it, "
+                    "then dispatch again",
+                    file=sys.stderr,
+                )
+                return 2
+            rc = _dispatch_tabs(
+                groups,
+                args,
+                by_hand=[command_line(w) for w in fleet],
+                kickoffs=kickoffs,
+            )
         if rc:
             return rc
     for words in fleet:
@@ -1269,12 +1503,82 @@ def _dispatch_tabs(
     except verb_check.VerbCheckError as exc:
         print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
         return 2
-    if args.wait:
-        gated = wait_for_room(
-            slots, directory, minutes=args.wait, over_budget=args.over_budget
+    sent: list[str] = []
+    current: list[Slot] = []
+    unmarked: list[str] = []
+
+    def launch(slot: Slot) -> None:
+        """Open one admitted slot's tab and print it at once, so a running
+        `--wait` form shows each placement as it happens."""
+        write_records([slot], directory)
+        written, failed = write_kickoffs([slot], kickoffs or {}, directory)
+        for line in failed:
+            print(f"session-dispatch: {line}", file=sys.stderr)
+        current[:] = [slot]
+        role = DAILY_VERBS.get(slot.command.split()[0])
+        ttys = iterm_api.open_tabs([slot.command], roles=[role])
+        current.clear()
+        sent.append(slot.command)
+        tty = ttys[0] if ttys else None
+        # `+kick-off` only on a file actually written, so a failed write never
+        # reads as delivered; the tty pairs the verb with where it landed.
+        shown = slot.shown + (" +kick-off" if slot.issue in written else "")
+        print(f"{shown} -> {tty or 'tty unknown'}", flush=True)
+        # Every new tab gets the operator's own Attend mark, green until
+        # visited (operator, 2026-10-19). Best effort, like the roll-call.
+        if not (tty and iterm_api.mark_attention(tty)):
+            unmarked.append(slot.command)
+
+    try:
+        placed, gated, overridden = place(
+            slots,
+            directory,
+            launch,
+            minutes=args.wait,
+            over_budget=args.over_budget,
         )
-    else:
-        gated = gate(slots, directory, over_budget=args.over_budget)
+    except iterm_api.ItermUnavailable as exc:
+        # Loud, and useful. This is what makes "best effort" an acceptable bar:
+        # the operator loses the convenience, never the launch.
+        print(f"session-dispatch: {exc}", file=sys.stderr)
+        # Only the verbs NOT YET SENT go in the hand-run list: a second copy
+        # of a tab already typed into is two agents on one issue. A tab the
+        # driver reached but could not type into (`unfinished`) is not sent.
+        failing = current[0]
+        if not exc.unfinished(1):
+            sent.append(failing.command)
+        remaining = [failing.command] if failing.command not in sent else []
+        remaining += by_hand
+        unplaced = [
+            s.command for s in slots if s.command not in sent and s is not failing
+        ]
+        if sent:
+            print(
+                f"session-dispatch: {len(sent)} tab(s) were already opened and "
+                "typed into — do NOT re-run these:",
+                file=sys.stderr,
+            )
+            for command in sent:
+                print(f"  {command}", file=sys.stderr)
+        if remaining:
+            listing = "\n".join(f"  {command}" for command in remaining)
+            print(
+                f"session-dispatch: run {'these' if len(remaining) > 1 else 'this'} "
+                f"by hand instead:\n\n{listing}\n",
+                file=sys.stderr,
+            )
+        if unplaced:
+            # Never gated: running them by hand would skip the machine gate.
+            print(
+                "session-dispatch: not yet admitted, dispatch again once the "
+                "driver is back: " + ", ".join(unplaced),
+                file=sys.stderr,
+            )
+        for line in blocked:
+            print(line, file=sys.stderr)
+        return 1
+
+    gated.overridden = overridden
     for note in gated.notes:
         print(f"session-dispatch: {note}", file=sys.stderr)
     held = blocked + held_lines(gated)
@@ -1286,81 +1590,11 @@ def _dispatch_tabs(
             "finished (idle tab, issue handed off): "
             + (", ".join(finished) if finished else "none found")
         )
-    if not gated.admitted:
+    if not placed:
         print("\n".join(held))
         return 0
-    write_records(gated.admitted, directory)
-    written, failed = write_kickoffs(gated.admitted, kickoffs or {}, directory)
-    for line in failed:
-        print(f"session-dispatch: {line}", file=sys.stderr)
-    commands = [slot.command for slot in gated.admitted]
-    # `+kick-off` only on a file actually written, so a failed write never
-    # reads as delivered.
-    shown = {
-        slot.command: slot.shown + (" +kick-off" if slot.issue in written else "")
-        for slot in gated.admitted
-    }
-    roles = [DAILY_VERBS.get(command.split()[0]) for command in commands]
-
-    try:
-        ttys = iterm_api.open_tabs(commands, roles=roles)
-    except iterm_api.ItermUnavailable as exc:
-        # Loud, and useful. This is what makes "best effort" an acceptable bar:
-        # the operator loses the convenience, never the launch.
-        print(f"session-dispatch: {exc}", file=sys.stderr)
-
-        # Only the verbs NOT YET SENT go in the hand-run list. This used to name
-        # the whole batch, which is wrong in the one case that matters: a driver
-        # failure after k tabs were opened and typed left those k running, and an
-        # operator following the instructions typed a second copy of each into a
-        # new tab.
-        #
-        # `unfinished()` owns the arithmetic rather than this caller deriving it
-        # from `len(exc.ttys)`, because the length alone is the WRONG question: a
-        # tab the driver reached but could not type into also needs re-running,
-        # and reading it as done dropped the command silently.
-        pending = set(exc.unfinished(len(commands)))
-        sent = [(n, command) for n, command in enumerate(commands) if n not in pending]
-        remaining = [command for n, command in enumerate(commands) if n in pending]
-        remaining += by_hand
-        if sent:
-            print(
-                f"session-dispatch: {len(sent)} tab(s) were already opened and "
-                "typed into — do NOT re-run these:",
-                file=sys.stderr,
-            )
-            for n, command in sent:
-                tty = exc.ttys[n] if n < len(exc.ttys) else None
-                print(f"  {command} -> {tty or 'tty unknown'}", file=sys.stderr)
-        if remaining:
-            listing = "\n".join(f"  {command}" for command in remaining)
-            print(
-                f"session-dispatch: run {'these' if len(remaining) > 1 else 'this'} "
-                f"by hand instead:\n\n{listing}\n",
-                file=sys.stderr,
-            )
-        for line in held:
-            print(line, file=sys.stderr)
-        return 1
-
-    # The confirmation the operator reads. One line per verb pairs it with the
-    # tty its tab landed on, which is what makes a batch auditable rather than
-    # merely finished; `open_tabs` keeps that list positional, so a `None` marks
-    # the one tab whose tty could not be read instead of shifting the rest.
-    for command, tty in zip(commands, ttys):
-        print(f"{shown[command]} -> {tty or 'tty unknown'}")
     for line in held:
         print(line)
-
-    # Every new tab gets the operator's own Attend mark, green until visited,
-    # so a dispatched or resumed session is attended to rather than found by
-    # scanning (operator, 2026-10-19). Best effort, like the roll-call: a lost
-    # tint never turns a dispatch that worked into a non-zero exit.
-    unmarked = [
-        command
-        for command, tty in zip(commands, ttys)
-        if not (tty and iterm_api.mark_attention(tty))
-    ]
     if unmarked:
         print(
             f"session-dispatch: could not mark green: {', '.join(unmarked)}",

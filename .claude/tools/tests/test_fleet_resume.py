@@ -727,6 +727,15 @@ class Cli(unittest.TestCase):
         opened.assert_not_called()
         self.assertEqual([e["tag"] for e in parsed["held"]], ["890"])
 
+    def test_an_applying_resume_reserves_and_the_plan_writes_nothing(self):
+        # The plan only reads: it neither locks nor writes the ledger.
+        self._two_in_flight(readings=(reading(),))
+        ledger = self.state / fr.session_dispatch.LEDGER
+        self.assertFalse(ledger.exists())
+        # `--apply` reserves both resumes on the live count it read (0).
+        self._two_in_flight("--apply", readings=(reading(),))
+        self.assertEqual(ledger.read_text().split()[1], "2")
+
     def test_over_budget_resumes_past_the_machine(self):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
         code, parsed, err, opened = self._two_in_flight(

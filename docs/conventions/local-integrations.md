@@ -1478,11 +1478,23 @@ an unreadable profile all fall back to the environment.
 
 A held verb is waited for in the tool, never retried by hand:
 `session_dispatch.py --wait <minutes>` re-reads the gate every 30 seconds
-until the batch fits or the minutes run out, then dispatches what it
-admits, so a full fleet costs one backgrounded call instead of a turn per
-retry. A hold on the total names the **finished** sessions — an idle tab
-(no busy glyph in its name) whose issue is In Review or Done — since a
-finished session keeps its tab, and its slot, until the tab closes.
+while nothing fits, placing each verb as a slot opens until the batch is
+placed or the minutes run out, so a full fleet costs one backgrounded call
+instead of a turn per retry. A hold on the total names the **finished**
+sessions — an idle tab (no busy glyph in its name) whose issue is In Review
+or Done — since a finished session keeps its tab, and its slot, until the
+tab closes.
+
+**One admission at a time** (the 2026-12-03 surge: three wait forms read
+the same lagging live count and started fifteen sessions in one burst). The
+probe counts live `claude` processes, which a just-typed verb has none of
+for its first seconds. So a launching gate — the dispatcher, and `fleet go`
+under `--apply` — reads, admits and appends to a reservation ledger under
+one machine-wide flock in the state directory, and every reading spends the
+ledger's unexpired pending launches. The dispatcher admits one verb per
+fresh reading, printing each placement as its tab opens, and refuses a
+second `--wait` form while one is open, never merging it into the open
+form's queue.
 
 A **kick-off travels with the launch**, not as a message after it:
 `session_dispatch.py --kickoff <n>=<file>` (one per `issue <n>` launch in the
