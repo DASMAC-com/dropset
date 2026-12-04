@@ -47,7 +47,10 @@ work takes the budget first; what the reading cannot admit is listed as held
 with the number that refused it, and ``--over-budget`` (``fleet go
 --over-budget``) admits it anyway, ``DS_FLEET_TOTAL`` excepted. A resumed
 session spends one of that total like a new one, and a resumed building
-session counts as a builder, since it builds again within minutes.
+session counts as a builder, since it builds again within minutes. Under
+``--apply`` the reading runs under the dispatcher's machine-wide admission lock
+and reserves what it admits, so a dispatch racing the resume cannot spend the
+same free slots (see the dispatcher's "One admission at a time").
 
 **No AppleScript.** iTerm is driven through its Python API, via the shared
 ``iterm_api`` module — the one owner of iTerm automation in this repo. This tool
@@ -375,9 +378,16 @@ def plan(api_key: str, project_id: str) -> dict:
     }
 
 
-def admit(result: dict, directory: Path, over_budget: bool) -> list[str]:
+def admit(
+    result: dict, directory: Path, over_budget: bool, reserve: bool = False
+) -> list[str]:
     """Gate ``result["resume"]`` on the machine, moving what does not fit to
-    ``result["held"]``. Returns the held and note lines to print."""
+    ``result["held"]``. Returns the held and note lines to print.
+
+    Under ``reserve`` (an applying run) the gate takes the dispatcher's
+    machine-wide admission lock and records the resumes it admits in the
+    reservation ledger, so a dispatch racing this resume cannot spend the
+    same slots before these clients are live."""
     entries = result["resume"]
     slots = []
     for entry in entries:
@@ -385,7 +395,9 @@ def admit(result: dict, directory: Path, over_budget: bool) -> list[str]:
         entry["class"] = cls
         label = "(free)" if cls == session_dispatch.FREE else ""
         slots.append(session_dispatch.Slot(resume_command(entry["tag"]), cls, label))
-    gated = session_dispatch.gate(slots, directory, over_budget=over_budget)
+    gated = session_dispatch.gate(
+        slots, directory, over_budget=over_budget, reserve=reserve
+    )
     admitted = {id(slot) for slot in gated.admitted}
     why = {id(slot): reason for slot, reason in gated.held}
     result["resume"] = [e for e, s in zip(entries, slots) if id(s) in admitted]
@@ -471,7 +483,7 @@ def run(argv: list[str]) -> int:
     gated = []
     if result["resume"]:
         directory = args.state_dir or session_dispatch.state_dir()
-        gated = admit(result, directory, args.over_budget)
+        gated = admit(result, directory, args.over_budget, reserve=args.apply)
     else:
         result["held"] = []
     # The roll-call: a merged In Review session is reopened like any other,

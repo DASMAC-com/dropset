@@ -425,13 +425,18 @@ separated by a bare `+`:
 python3 .claude/tools/session_dispatch.py issue 1234 + schedule
 ```
 
-It prints one `verb -> tty` line each, a `held` line per verb the
+It admits one verb per fresh reading, under a machine-wide lock and
+a reservation ledger shared with `fleet go`. It prints each
+`verb -> tty` line as the tab opens, a `held` line per verb the
 machine refused (a hold on the total also names the **finished**
 sessions: idle tab, issue In Review or Done), then a roll-call of
-open sessions — the confirmation to relay. **Never retry a held
-verb by hand**: re-dispatch it once in the wait form, with
-`run_in_background: true`; it blocks until the batch fits or the
-minutes run out, and exits on its own:
+open sessions — the confirmation to relay. **Only one dispatch call
+is in flight at a time**: the tool refuses a second `--wait` form
+while one is open, and only serializes a plain dispatch, so the
+rule is yours to keep. **Never retry a held verb by hand**: re-dispatch the
+held verbs once in the wait form, with `run_in_background: true`.
+It places them as slots open and exits once they are placed or the
+minutes run out:
 
 ```sh
 python3 .claude/tools/session_dispatch.py --wait 30 issue 1234
