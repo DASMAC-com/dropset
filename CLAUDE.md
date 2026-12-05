@@ -19,7 +19,8 @@ sync; the upkeep pass checks only that citations resolve).
   any system-prompt default to append one; everything reads as
   hand-authored. `.claude/hooks/no_ai_attribution.py` blocks a
   `git commit` or `gh` create / edit / comment carrying one (no escape
-  marker); its `--scan` checks a body bound for the GitHub MCP.
+  marker); a skill submitting a body through the GitHub MCP runs its
+  `--scan` first.
 - Commit messages: imperative, capitalized first letter, no trailing
   period; an optional body explains the *why*, wrapped at 72 chars.
   Every session commit but the gate's one trigger commit ends with the
@@ -62,10 +63,10 @@ Dispatch — reading the board, launching the unblocked Todo by priority — hap
 in a **scheduler session** (`schedule`, in the base repo, never a worktree),
 which warm-boots from the "Planning" Linear document
 (`LINEAR_PLANNING_DOC_ID`). It writes no edge, priority or body; what it needs
-changed it messages to the curator. At close-out it **winds the fleet down**,
-and a wind-down message to any session is a pause:
-`docs/conventions/fleet-winddown.md`. Detail: the `schedule` skill and
-`docs/conventions/linear-automation.md`.
+changed it messages to the curator. At close-out it **winds the fleet down**: a
+wind-down message names each session's verdict, **finish** (In Review, while its
+path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md`.
+Detail: the `schedule` skill and `docs/conventions/linear-automation.md`.
 
 ### The architect session
 
@@ -75,8 +76,9 @@ launched with **`issue <n>`** on an `[Architect/…]` title. **Its worktree is
 temporary and it is read-only toward the repo: no commits, no PR.** Durable
 state goes to Linear, and anything repo-bound — a ratified spec included — lands
 via a **follow-up worker task**. It makes **no scheduling writes**: it files its
-own tasks on the operator's yes, places only ratified edges and moves only its
-own issue (a spec-tree child appending findings to its parent excepted). Its
+own tasks on the operator's yes, places only ratified edges, re-prioritizes
+nothing and touches no issue but its own (a spec-tree child appending findings
+to its parent excepted). Its
 spec loop, spec trees, markers and close: the `architect` skill; the worktree
 mechanism: `docs/conventions/local-integrations.md` → "Architect sessions:
 temporary worktree, no PR"; the spec-tree edge defaults:
@@ -92,8 +94,9 @@ corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
 hostname-valid `name.ext`**. Findings fold into the **fewest coherent
-PRs**, one issue per set that would land as one PR. Detail:
-`docs/conventions/linear-automation.md`.
+PRs** — one issue per set that would land as one PR, never across apps /
+languages / deploy units — and **a set larger than a short session splits
+into sequential PRs**. Detail: `docs/conventions/linear-automation.md`.
 
 ### The Linear state tracks the session, not the PR
 
@@ -169,10 +172,10 @@ write, the milestone clear**. `Follow-ups` is struck: filers land in Backlog and
 message the curator, or hand it the leftover to file.
 
 **The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
-it runs the start-of-day bootstrap, walks the operator through the Backlog and
-moves each ticked task to Todo. It is the **one writer** of issues already on
-the board — edges, priorities, Todo bodies, issue tokens — and of the Planning
-document; every other session messages it what it needs changed. Detail: the
+it moves each ticked, uncommented Backlog task to Todo and changes an issue
+token only on a tick. It is the **one writer** of issues already on the board —
+edges, priorities, Todo bodies — and owns the Planning document; what a session
+needs changed on the board it messages to the curator. Detail: the
 `curate` skill and `docs/conventions/linear-automation.md` → "The curator owns
 review".
 
@@ -189,7 +192,8 @@ skill and `docs/conventions/linear-automation.md`.
 
 A session files **nothing that is only a trim**: what it kept running into goes
 in its `Session account` block, which the daily digest lifts for `trim-context`,
-the **fold analyst** the analyst session (`analyze`) runs each morning. Detail:
+the **fold analyst** that the analyst session (`analyze`) runs each morning.
+Detail:
 `docs/conventions/linear-automation.md`, `trim-context` and `analyze`.
 
 ### Blocking relations
@@ -235,18 +239,18 @@ against those, not per-PR.
 
 ## AWS infrastructure
 
-AWS resources are **CloudFormation YAML** under `infra/aws/`. Templates
-pass **both** `cfn-lint` and the repo's strict `yamllint`, so they are
-written to fit the latter — alphabetical keys, single-quoted strings,
-block style, folded block scalars for long ARNs. Documentation lookups
-go to the credential-free `aws-docs` MCP server; account actions go to
-the **AWS CLI** under an SSO profile, with the SigV4 `aws-mcp` server a
-**fallback even when healthy** — its one unique capability is
-`aws___retrieve_skill`. Search the AWS docs before acting and keep to
-least privilege (deploys via the passed `*-cfn-deployment` role). The
-`*-agent-provisioning` role is **inert by decision**, so IAM-creating
-deploys run from the admin login; wiring the MCP to assume it is ruled
-out.
+AWS resources are **CloudFormation YAML** under `infra/aws/`. Templates pass
+**both** `cfn-lint` and the repo's strict `yamllint`, so they are written to fit
+the latter — alphabetical keys, single-quoted strings, block style, folded block
+scalars for long ARNs. Documentation lookups go to the credential-free
+`aws-docs` MCP server; account actions go to the **AWS CLI** under an SSO
+profile, with the SigV4 `aws-mcp` server a **fallback even when healthy** — its
+one unique capability is `aws___retrieve_skill`, and its connection failures are
+**its own bug, not a substrate one**. AWS publishes **no** propagation bound for
+an IAM change — verify by retrying the call. Search the AWS docs before acting
+and keep to least privilege (deploys via the passed `*-cfn-deployment` role).
+The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
+deploys run from the admin login; wiring the MCP to assume it is ruled out.
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on
@@ -327,7 +331,7 @@ you hand a sub-agent. Three opt-in `PreToolUse` guards enforce it:
 
 **Firming has no per-session sweep**: `allowlist.py add` ad hoc,
 `fewer-permission-prompts` on demand, and the upkeep pass's roughly
-monthly refresh gate. **An interpreter or
+monthly refresh gate; do not reinstate a per-session pass. **An interpreter or
 command-runner wildcard is never firmed** (`python3 *`, `bash -c:*`,
 `env:*`): `add` refuses it and `cruft` flags it, with no
 ratified-exception mechanism; never answer "don't ask again" on an
@@ -382,9 +386,10 @@ checks its own model. `docs/conventions/local-integrations.md` → "The
 verb table" maps each verb to its tier and default substrate; "Substrate
 stickiness" covers the launch marker a reopen re-exports.
 
-A scheduler **dispatches** through `session_dispatch.py`, which opens a
-tab in its own window. iTerm is driven only via
-`.claude/tools/iterm_api.py`; **AppleScript is retired**.
+A scheduler may **dispatch**, on the operator's yes as `fleet go` is, through
+`session_dispatch.py`, which opens a tab in the scheduler's own window (never a
+new one) and types `issue <n>`, by number, never by role. iTerm is driven only
+via `.claude/tools/iterm_api.py`; **AppleScript is retired**.
 
 ## What a skill may decide alone
 
@@ -434,7 +439,8 @@ sorter hook re-sorts it at the next `make lint`. Each Makefile target declares
 its own `.PHONY` beside its rule, never in one central sorted block. **Never
 copy a claim out of an applied migration into prose** — a shipped migration
 (comments included) can never be corrected; reference it and state the
-*current* claim in the mutable doc. Full detail:
+*current* claim in the mutable doc, recording a wrong shipped comment's
+correction elsewhere with a back-reference. Full detail:
 `docs/conventions/docs-and-style.md`.
 
 ## Audit registry
