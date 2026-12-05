@@ -62,13 +62,14 @@ bucketed by the machine's own day:
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
     adds a row under each day and one under the seven-day line: spend in
     four groups — build (Task), design (Architect; the retired ``explore``),
-    board (``schedule``, ``curate``, ``analyze``) and chore — each a
-    subtotal, its members on a second line when it has two or more, Bedrock
-    and subscription together at Bedrock rates. A session is keyed on the
-    issue token its launch recorded (``<n>.token``, ``Task/Bedrock``) first,
-    its bootstrap prompt's verb second (a daily role, or a session from before
-    the record), ``unattributed`` last; an unknown token or ``unattributed``
-    prints under its own name in an ``other`` group.
+    board (``schedule``, ``curate``, ``analyze``; the retired
+    ``housekeeping``) and chore — each a subtotal, its members on a second
+    line when it has two or more, Bedrock and subscription together at
+    Bedrock rates. A session is keyed on the issue token its launch recorded
+    (``<n>.token``, ``Task/Bedrock``) first — unless its prompt names a role
+    in another group — its bootstrap prompt's verb second (a daily role, or a
+    session from before the record), ``unattributed`` last; an unknown token
+    or ``unattributed`` prints under its own name in an ``other`` group.
 
 **Substrate classes.** ``bedrock`` and ``subscription`` come from a marker: the
 session's own record (``sessions/<id>``, written when the launch creates
@@ -325,9 +326,9 @@ def recorded_token(cwd: str | None, issue: str | None) -> str | None:
     before the record, or an unreadable state directory.
 
     The file is per issue, not per session, so it names the latest new launch
-    for that number; the token is the key of `local --by verb` ahead of the
-    bootstrap prompt, which stops naming a role once every launch types the
-    one issue verb."""
+    for that number, and :func:`session_key` keeps a session's prompt verb
+    when the two name different roles. A same-role session from before the
+    record takes the later launch's token, substrate included."""
     match = re.fullmatch(r"ENG-(\d+)", issue or "")
     if not cwd or not match:
         return None
@@ -362,6 +363,19 @@ def group_of(key: str) -> str:
         # A token names only a launch role; a board role carries none.
         return group if group in ("build", "design", "chore") else OTHER_GROUP
     return VERB_GROUPS.get(key, OTHER_GROUP)
+
+
+def session_key(token: str | None, verb: str | None) -> str | None:
+    """A session's by-verb key: its recorded token, unless its prompt names a
+    role in a different known group — the ``.token`` file is per number, so a
+    later launch under another role (a pruned task relaunched as a chore)
+    rewrites it, and the prompt still says what this session was. Else the
+    prompt verb, ``None`` (``unattributed``) when neither names one."""
+    if token is None:
+        return verb
+    if verb is not None and group_of(token) not in (OTHER_GROUP, group_of(verb)):
+        return verb
+    return token
 
 
 def service_for_model(model: str) -> str | None:
@@ -621,7 +635,7 @@ def walk(
             session = transcript.stem
             issue = issue_of(cwd) or prompted
             substrate = classify(cwd, session, issue)
-            verb = recorded_token(cwd, issue) or verb
+            verb = session_key(recorded_token(cwd, issue), verb)
             files = [
                 transcript,
                 *sorted((project / session / "subagents").glob("*.jsonl")),
@@ -1480,7 +1494,7 @@ def _verb_cell(name: str, r: dict) -> str:
     return f"{name} {money(r['dollars'])} ({r['sessions']}){unpriced}"
 
 
-def render_verbs(rows: list[dict], label: str = "by verb") -> list[str]:
+def render_verbs(rows: list[dict]) -> list[str]:
     """The grouped row, its subtotals first, then one indented line per group
     of two or more members. Shared with upkeep::
 
@@ -1502,7 +1516,7 @@ def render_verbs(rows: list[dict], label: str = "by verb") -> list[str]:
                 f"  {g['group']}: "
                 + " · ".join(_verb_cell(m["verb"], m) for m in members)
             )
-    return [f"{label}: " + (" · ".join(cells) or "no session"), *lines]
+    return ["by verb: " + (" · ".join(cells) or "no session"), *lines]
 
 
 def local_report(

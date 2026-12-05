@@ -3292,9 +3292,10 @@ The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
 A new `issue <n>` launch also writes `<key>.token` (`Task/Bedrock`),
-never rewritten by a reopen: `fleet_cost.py local --by verb` keys a
-session on it before the bootstrap prompt and prints build, design,
-board and chore subtotals (its docstring has the rules).
+which a reopen never rewrites and a later new launch does:
+`fleet_cost.py local --by verb` keys a session on it before the
+bootstrap prompt and prints build, design, board, chore and other
+subtotals (its docstring has the rules).
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`schedule`, `curate`, an architect,

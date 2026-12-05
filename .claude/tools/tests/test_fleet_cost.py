@@ -1015,6 +1015,19 @@ class ByVerbTest(unittest.TestCase):
         # A daily role carries no token and keeps the prompt key.
         self.assertEqual(keyed["schedule"], "board")
 
+    def test_a_token_from_a_later_role_does_not_re_key_the_session(self) -> None:
+        # The number was relaunched as a chore after its task's worktree went:
+        # the task's own prompt still says what it was.
+        self._token("1651", "Chore/Bedrock")
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        self.assertEqual(rows[0]["verb"], "task")
+        self.assertEqual(fc.session_key("Task/Anthropic", "task"), "Task/Anthropic")
+        self.assertEqual(
+            fc.session_key("Architect/Bedrock", "explore"), "Architect/Bedrock"
+        )
+        self.assertEqual(fc.session_key("Chore/Bedrock", None), "Chore/Bedrock")
+        self.assertIsNone(fc.session_key(None, None))
+
     def test_a_session_with_no_token_falls_back_to_the_prompt(self) -> None:
         # A token for another issue does not reach this worktree's session.
         self._token("1652", "Architect/Anthropic")
@@ -1076,6 +1089,23 @@ class ByVerbTest(unittest.TestCase):
         )
         self.assertEqual(task["sessions"], 1)
         self.assertEqual(task["dollars"], 3 * ONE_MESSAGE)
+
+    def test_the_reports_week_row_leaves_today_out(self) -> None:
+        # A curate session today: in today's row, never in the week's.
+        self._write(
+            "b/curate.jsonl",
+            [
+                prompt("/curate", str(self.base)),
+                record("m8", str(self.base), day="2026-10-14"),
+            ],
+        )
+        windows = fc.local_windows(hour("2026-10-14T17:00:00"), UTC)
+        meter = fc.walk(self.projects, [day for day, _, _ in windows])
+        report = fc.local_report(meter, windows, None, None, "off", UTC, True)
+        week = {r["verb"] for r in report["week"]["by_verb"]}
+        self.assertEqual(week, {"task", "schedule", "unattributed"})
+        today = {r["verb"] for r in report["days"][-1]["by_verb"]}
+        self.assertEqual(today, {"curate"})
 
     def test_an_unpriced_model_is_named_not_summed(self) -> None:
         meter = fc.walk(self.projects, [DAY])

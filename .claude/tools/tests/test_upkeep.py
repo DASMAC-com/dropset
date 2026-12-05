@@ -1038,6 +1038,18 @@ class PassTests(unittest.TestCase):
             block[11].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
         )
         self.assertEqual(block[12:14], ["  " + line for line in week])
+        # The Planning-document form nests a group's members under the row.
+        doc = upkeep.cost_lines(
+            [{"step": "local-cost", "table": json.loads(self.local_out())}], True
+        )
+        at = doc.index("- 7 days: billed $560.00, metered $630.00, subscription $70.00")
+        self.assertEqual(
+            doc[at + 1 : at + 3],
+            [
+                "  - by verb: build $560.00 (11) · board (schedule) $70.00 (7)",
+                "    - build: Task/Bedrock $500.00 (9) · task $60.00 (2)",
+            ],
+        )
         self.assertEqual(len({len(row) for row in block[1:9]}), 1)
         self.assertNotIn("(4)", "\n".join(block[:9]))
 
