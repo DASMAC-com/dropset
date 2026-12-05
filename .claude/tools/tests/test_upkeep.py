@@ -520,6 +520,8 @@ def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False):
     ctx.projects = Path("/nonexistent-claude-projects")
     # Nor the real cargo home's target root.
     ctx.cargo_env = {"CARGO_HOME": "/nonexistent-cargo-home"}
+    # Nor the real user-level settings.
+    ctx.user_settings = Path("/nonexistent-user-settings.json")
     return ctx
 
 
@@ -1259,6 +1261,111 @@ class PassTests(unittest.TestCase):
         # A non-zero finding count is a line to look at.
         self.assertEqual(kinds["allowlist"], upkeep.ATTENTION)
         self.assertEqual(kinds["memory"], upkeep.ATTENTION)
+
+    def _user_allowlist_step(self, answer, contents='{"permissions": {}}'):
+        """The allowlist-user step, the user-level file holding ``contents``
+        (None: absent) and its ``cruft`` run answering ``answer``."""
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            tool = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if tool == "allowlist.py" and "cruft" in cmd and "--settings" in cmd:
+                return answer
+            return base_run(cmd, timeout, cwd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(run)
+            ctx.user_settings = Path(tmp) / "settings.json"
+            if contents is not None:
+                ctx.user_settings.write_text(contents, encoding="utf-8")
+            run_pass(ctx)
+        return next(s for s in ctx.steps if s["step"] == "allowlist-user")
+
+    def test_a_user_level_over_broad_rule_is_named_by_its_text(self):
+        flagged = [
+            {"rule": "Bash(python3 *)", "category": "over-broad"},
+            {"rule": "Bash(ls /Users/x:*)", "category": "machine-path"},
+        ]
+        step = self._user_allowlist_step(
+            (0, json.dumps({"count": 9, "flagged": flagged}), "")
+        )
+        self.assertTrue(step["ok"])
+        self.assertEqual(step["over_broad"], ["Bash(python3 *)"])
+        self.assertEqual(
+            step["line"], "1 over-broad rule(s) of 9 in the user-level settings"
+        )
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+
+    def test_a_user_level_file_with_no_over_broad_rule_is_clean(self):
+        step = self._user_allowlist_step(
+            (0, json.dumps({"count": 3, "flagged": []}), "")
+        )
+        self.assertEqual(step["kind"], upkeep.CLEAN)
+
+    def test_a_missing_user_level_file_is_named_never_clean(self):
+        step = self._user_allowlist_step((0, "{}", ""), contents=None)
+        self.assertFalse(step["ok"])
+        self.assertIn("user-level settings missing", step["line"])
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+
+    def test_an_unparseable_user_level_file_is_named_never_clean(self):
+        step = self._user_allowlist_step(
+            (1, "", "error: cannot parse settings.json: Expecting value"),
+            contents="{not json",
+        )
+        self.assertFalse(step["ok"])
+        self.assertIn("user-level settings unparseable", step["line"])
+        self.assertIn("cannot parse", step["line"])
+
+    def test_the_user_level_cruft_run_names_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text("{}", encoding="utf-8")
+            run = FakeRun()
+            ctx = make_ctx(run)
+            ctx.user_settings = path
+            run_pass(ctx)
+        cmds = [c for c in tool_calls(run, "allowlist.py") if "cruft" in c]
+        self.assertIn(["--settings", str(path), "cruft"], [c[2:] for c in cmds])
+
+    def test_over_broad_rules_are_never_folded_into_a_count(self):
+        broad = [f"Bash(tool{i} *)" for i in range(upkeep.LIST_CAP + 3)]
+        steps = [
+            {
+                "step": "allowlist",
+                "ok": True,
+                "kind": upkeep.ATTENTION,
+                "line": "x",
+                "over_broad": broad,
+                "cruft": [f"c{i}" for i in range(upkeep.LIST_CAP + 2)],
+            }
+        ]
+        text = "\n".join(upkeep.entry_lines(steps, doc=False))
+        for rule in broad:
+            self.assertIn(rule, text)
+        # The other lists keep their cap.
+        self.assertIn("and 2 more", text)
+        self.assertNotIn("and 3 more", text)
+
+    def test_shared_file_over_broad_rules_get_the_uncapped_key(self):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            tool = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if tool == "allowlist.py" and "cruft" in cmd and "--settings" not in cmd:
+                flagged = [
+                    {"rule": "Bash(rm:*)", "category": "dangerous"},
+                    {"rule": "Bash(uv run *)", "category": "over-broad"},
+                ]
+                return 0, json.dumps({"count": 40, "flagged": flagged}), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        step = next(s for s in ctx.steps if s["step"] == "allowlist")
+        self.assertEqual(step["over_broad"], ["Bash(uv run *)"])
+        self.assertEqual(step["cruft"], ["Bash(rm:*) (dangerous)"])
+        self.assertEqual(step["line"], "2 cruft entry(ies) of 40 rule(s)")
 
     def test_an_audit_that_ran_with_zero_findings_is_clean(self):
         base_run = FakeRun()

@@ -66,8 +66,8 @@ Usage::
 Exit status is grep-shaped, so a caller can branch on it without parsing:
 ``0`` when every committed guard hook can fire and no iTerm file has drifted,
 ``1`` when at least one guard cannot (unwired, mismatched, or misdirected), a
-wired guard fails closed (see :func:`fails_open`), a private-key
-``permissions.deny`` rule is in no settings file, or an iTerm file has
+wired guard fails closed (see :func:`fails_open`), a private-key or
+inline-code ``permissions.deny`` rule is in no settings file, or an iTerm file has
 drifted, and ``2`` when the scan itself could not run (no main checkout, unreadable settings). A clean scan and a broken
 scan must never look alike — that is the failure this tool exists to prevent,
 and it would be ironic to reproduce it.
@@ -182,6 +182,21 @@ REQUIRED_DENY_RULES = (
     "Bash(op:*)",
     "Bash(make tui-mainnet:*)",
     *(f"Edit({path})" for path in REFERENCE_FILES),
+)
+
+# The `permissions.deny` rules that hold inline interpreter code shut: a deny
+# outranks every allow, so a blanket `Bash(python3 *)` that a "don't ask again"
+# prompt wrote into a settings file still cannot run `python3 -c`. A backstop,
+# not a boundary — a prefix rule does not see `python3 -I -c` or a here-string.
+# The paste block in local-integrations.md → "The inline-code deny rules" must
+# list exactly these; `test_hook_wiring.py` pins the two together.
+REQUIRED_INLINE_DENY_RULES = (
+    "Bash(python3 -c:*)",
+    "Bash(python -c:*)",
+    "Bash(bash -c:*)",
+    "Bash(sh -c:*)",
+    "Bash(zsh -c:*)",
+    "Bash(node -e:*)",
 )
 
 # Programs that run a script passed as an argument. Used only to decide whether
@@ -536,6 +551,11 @@ def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
     deny_missing = [
         rule for rule in REQUIRED_DENY_RULES if normalize_rule(rule) not in denied
     ]
+    inline_deny_missing = [
+        rule
+        for rule in REQUIRED_INLINE_DENY_RULES
+        if normalize_rule(rule) not in denied
+    ]
 
     wired: dict[str, list[str]] = {}
     mismatched: dict[str, list[str]] = {}
@@ -603,6 +623,7 @@ def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
         "uncovered": uncovered,
         "fail_closed": fail_closed,
         "deny_missing": deny_missing,
+        "inline_deny_missing": inline_deny_missing,
         "scanned_settings": [source for source, entries in sources.items() if entries],
         "iterm": iterm,
     }
@@ -710,6 +731,21 @@ def render(result: dict) -> str:
     else:
         lines.append("deny-rules | every private-key deny rule is in force")
 
+    lines.append("")
+    inline = result.get("inline_deny_missing", [])
+    if inline:
+        for rule in inline:
+            lines.append(f"  DENY-MISSING  {rule}")
+        lines.append("")
+        lines.append(
+            f"inline-deny | {len(inline)} inline-code deny rule(s) are in no "
+            "settings file. The permissions.deny block to paste is in "
+            'docs/conventions/local-integrations.md → "The inline-code deny '
+            'rules"; nothing was written.'
+        )
+    else:
+        lines.append("inline-deny | every inline-code deny rule is in force")
+
     counts = result.get("guard_env")
     if counts is not None:
         lines.append("")
@@ -792,6 +828,7 @@ def run(argv: list[str]) -> int:
         inert_count(result)
         or result["fail_closed"]
         or result["deny_missing"]
+        or result["inline_deny_missing"]
         or result["iterm"]["drift"]
     )
     return 1 if gap else 0

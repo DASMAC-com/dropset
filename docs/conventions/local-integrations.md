@@ -97,8 +97,9 @@ path this check cannot resolve is given the benefit of the doubt — the
 narrowing is only where the answer is knowable.
 
 A further line, `DENY-MISSING`, is about no guard script: it names a
-private-key `permissions.deny` rule that is in no settings file (see
-"The private-key guard hook" below), and exits 1 the same way.
+private-key or inline-code `permissions.deny` rule that is in no
+settings file (see "The private-key guard hook" and "The inline-code
+deny rules" below), and exits 1 the same way.
 
 ## Wiring fails open
 
@@ -838,7 +839,9 @@ four adversarial review rounds each found a quoting shape it misread,
 so treat it as the loud first layer, never the last one. There
 the layer that holds is the **1Password SSH agent's own per-key
 prompt**: a signing request from any process names the key and the
-requesting process, and the operator refuses it.
+requesting process, and the operator refuses it. Inline interpreter
+code (`python3 -c`, `sh -c` and the like) is held shut by a separate
+backstop, "The inline-code deny rules" below.
 
 ### Wiring the private-key guard
 
@@ -943,6 +946,51 @@ Its rule table (`REQUIRED_DENY_RULES` in `.claude/tools/hook_wiring.py`)
 and the block above are pinned equal by `test_hook_wiring.py`; change
 both together. A rule in any of the three settings scopes counts, and
 the `Bash(x *)` spelling of a prefix rule is accepted for `Bash(x:*)`.
+
+## The inline-code deny rules
+
+A blanket interpreter allow rule (`Bash(python3 *)`) can reach a
+settings file through the harness's own "don't ask again" prompt, which
+no repo tool sees at write time. A deny rule is evaluated ahead of
+every allow and holds in auto mode, so six of them keep inline code
+shut even while such an allow rule exists. They go in the user-level
+settings, beside the private-key block:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(python3 -c:*)",
+      "Bash(python -c:*)",
+      "Bash(bash -c:*)",
+      "Bash(sh -c:*)",
+      "Bash(zsh -c:*)",
+      "Bash(node -e:*)"
+    ]
+  }
+}
+```
+
+They are a **backstop, not a boundary**: a prefix rule does not see
+`python3 -I -c`, a here-string, or code in a script file. No skill,
+tool or hook authors one of these shapes as a Bash-tool command; a
+Makefile recipe `make` runs is not a Bash-tool command and is
+unaffected.
+
+`make hook-wiring` reports a missing one as `DENY-MISSING` under its
+own `inline-deny` summary line, and exits 1. Its rule table
+(`REQUIRED_INLINE_DENY_RULES` in `.claude/tools/hook_wiring.py`) and
+the block above are pinned equal by `test_hook_wiring.py`; change both
+together. As with the private-key rules, a rule in any settings scope
+counts.
+
+The allow side is watched too: the daily upkeep pass runs
+`allowlist.py cruft` over the user-level settings file as well as the
+shared project-local one, and lists every `over-broad` rule by its
+text, uncapped, under `allowlist` and `allowlist-user`, so a returned
+wildcard reaches the analyst's one ask. A missing or unparseable
+user-level file is a failed `allowlist-user` line naming that state,
+never a clean one.
 
 ## iTerm2 tab-color integration
 

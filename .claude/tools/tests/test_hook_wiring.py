@@ -499,7 +499,10 @@ class CliTests(RepoFixture):
     def test_exits_zero_when_everything_is_wired(self):
         self._write(
             "settings.local.json",
-            _settings(OPEN_WIRING, deny=hw.REQUIRED_DENY_RULES),
+            _settings(
+                OPEN_WIRING,
+                deny=[*hw.REQUIRED_DENY_RULES, *hw.REQUIRED_INLINE_DENY_RULES],
+            ),
         )
         code, out, _ = self._capture(["hook_wiring.py", "--repo", str(self.repo)])
         self.assertEqual(code, 0)
@@ -691,6 +694,115 @@ class DenyRuleTests(RepoFixture):
         )
         for tool in hw.EXPECTED_TOOLS["no_private_key_access.py"]:
             self.assertTrue(hw.matcher_selects(matchers[0], [tool]), tool)
+
+
+class InlineDenyRuleTests(RepoFixture):
+    """The inline-code deny rules: a second tuple, reported the same way."""
+
+    def test_no_settings_reports_every_inline_rule_missing(self):
+        result = hw.scan(self.repo, self.no_user)
+        self.assertEqual(
+            result["inline_deny_missing"], list(hw.REQUIRED_INLINE_DENY_RULES)
+        )
+
+    def test_the_six_rules(self):
+        self.assertEqual(
+            hw.REQUIRED_INLINE_DENY_RULES,
+            (
+                "Bash(python3 -c:*)",
+                "Bash(python -c:*)",
+                "Bash(bash -c:*)",
+                "Bash(sh -c:*)",
+                "Bash(zsh -c:*)",
+                "Bash(node -e:*)",
+            ),
+        )
+
+    def test_a_rule_in_any_one_scope_counts(self):
+        rules = list(hw.REQUIRED_INLINE_DENY_RULES)
+        self._write("settings.json", {"permissions": {"deny": rules[:2]}})
+        self._write("settings.local.json", {"permissions": {"deny": rules[2:4]}})
+        user = self.repo / "user-settings.json"
+        user.write_text(
+            json.dumps({"permissions": {"deny": rules[4:]}}), encoding="utf-8"
+        )
+        self.assertEqual(hw.scan(self.repo, user)["inline_deny_missing"], [])
+
+    def test_an_allow_rule_does_not_satisfy_a_deny(self):
+        self._write(
+            "settings.local.json",
+            {
+                "permissions": {
+                    "allow": ["Bash(python3 *)"],
+                    "deny": [r for r in hw.REQUIRED_INLINE_DENY_RULES[1:]],
+                }
+            },
+        )
+        self.assertEqual(
+            hw.scan(self.repo, self.no_user)["inline_deny_missing"],
+            ["Bash(python3 -c:*)"],
+        )
+
+    def test_the_space_prefix_spelling_counts(self):
+        rules = [r.replace(":*)", " *)") for r in hw.REQUIRED_INLINE_DENY_RULES]
+        self._write("settings.local.json", {"permissions": {"deny": rules}})
+        self.assertEqual(hw.scan(self.repo, self.no_user)["inline_deny_missing"], [])
+
+    def test_the_tuples_are_independent(self):
+        self._write(
+            "settings.local.json",
+            {"permissions": {"deny": list(hw.REQUIRED_DENY_RULES)}},
+        )
+        result = hw.scan(self.repo, self.no_user)
+        self.assertEqual(result["deny_missing"], [])
+        self.assertEqual(
+            result["inline_deny_missing"], list(hw.REQUIRED_INLINE_DENY_RULES)
+        )
+
+    def test_a_missing_inline_rule_exits_one_with_its_own_summary(self):
+        rules = [r for r in hw.REQUIRED_INLINE_DENY_RULES if r != "Bash(node -e:*)"]
+        self._write(
+            "settings.local.json",
+            _settings(
+                [WIRING, "python3 .claude/hooks/no_git_grep.py"],
+                deny=[*hw.REQUIRED_DENY_RULES, *rules],
+            ),
+        )
+        before = sorted(p.name for p in (self.repo / ".claude").iterdir())
+        out = io.StringIO()
+        with (
+            mock.patch.object(hw, "USER_SETTINGS", self.no_user),
+            redirect_stdout(out),
+        ):
+            code = hw.run(["hook_wiring.py", "--repo", str(self.repo)])
+        self.assertEqual(code, 1)
+        text = out.getvalue()
+        self.assertIn("DENY-MISSING  Bash(node -e:*)", text)
+        self.assertIn("inline-deny | 1 inline-code deny rule(s)", text)
+        self.assertIn("deny-rules | every private-key deny rule is in force", text)
+        # The check writes nothing.
+        after = sorted(p.name for p in (self.repo / ".claude").iterdir())
+        self.assertEqual(before, after)
+
+    def test_every_inline_rule_present_reads_in_force(self):
+        result = hw.scan(self.repo, self.no_user)
+        result["inline_deny_missing"] = []
+        result["guard_env"] = None
+        self.assertIn(
+            "inline-deny | every inline-code deny rule is in force",
+            hw.render(result),
+        )
+
+    def test_the_convention_paste_block_lists_exactly_these_rules(self):
+        text = CONVENTION.read_text(encoding="utf-8")
+        section = text.split("## The inline-code deny rules", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        blocks = [
+            json.loads(chunk.split("```", 1)[0])
+            for chunk in section.split("```json\n")[1:]
+        ]
+        denies = [b["permissions"]["deny"] for b in blocks if "permissions" in b]
+        self.assertEqual(denies, [list(hw.REQUIRED_INLINE_DENY_RULES)])
 
 
 class FailOpenTests(unittest.TestCase):
@@ -970,7 +1082,10 @@ class ItermDriftTests(RepoFixture):
         self._deploy()
         self._write(
             "settings.local.json",
-            _settings(OPEN_WIRING, deny=hw.REQUIRED_DENY_RULES),
+            _settings(
+                OPEN_WIRING,
+                deny=[*hw.REQUIRED_DENY_RULES, *hw.REQUIRED_INLINE_DENY_RULES],
+            ),
         )
         out = io.StringIO()
         with redirect_stdout(out):
