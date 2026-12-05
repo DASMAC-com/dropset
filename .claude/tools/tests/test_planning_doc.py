@@ -84,8 +84,8 @@ class ScopedReads(_Stubbed):
         # A parent's size takes in its subsection.
         decisions = next(line for line in lines if "Standing decisions" in line)
         program = next(line for line in lines if "Program and timing" in line)
-        size = lambda line: int(line.split(" | ")[1].split()[0])  # noqa: E731
-        self.assertGreater(size(decisions), size(program))
+        sizes = [int(line.split(" | ")[1].split()[0]) for line in (decisions, program)]
+        self.assertGreater(sizes[0], sizes[1])
         self.assertNotIn("OVER", out)
         self.assertIn("0 section(s) over 16000 B", err)
 
