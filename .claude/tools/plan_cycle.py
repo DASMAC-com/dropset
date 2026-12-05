@@ -15,6 +15,8 @@ Usage::
     python3 .claude/tools/plan_cycle.py cycle
     python3 .claude/tools/plan_cycle.py live-name schedule-8
     python3 .claude/tools/plan_cycle.py knobs
+    python3 .claude/tools/plan_cycle.py hold curate-2 analyze-2
+    python3 .claude/tools/plan_cycle.py release
     python3 .claude/tools/plan_cycle.py --kind curate check
 
 The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
@@ -37,6 +39,16 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
   values by ``SNOOZE_USD`` / ``SNOOZE_TOKENS``.
 * ``cycle`` writes the marker the launcher looks for, then ends this session's
   client. Run it only after the scheduler's checkpoint has verified.
+* ``hold [NAME...]`` records the live senders a due session told to hold
+  their messages (session names only; bare when none is live) and the holding
+  session, which opens its ask gate; ``release`` prints them and clears the
+  list, run by the replacement session once it is up (or after a "No"), which
+  sends each one ``READY_LINE``.
+* ``nudge``, ``ask_gate``, ``pending_release`` and the compaction-trigger pair
+  (no subcommand: ``.claude/hooks/cycle_due.py`` calls them) are the busy path
+  — ``check`` without the session price: a due line once per crossing, and
+  every ask withheld until the hold, so a session that never idles still
+  meets the cycle ask first.
 * ``live-name NAME`` is the launcher's guard: exit 0 when a live session already
   holds NAME, 1 when none does. A relaunch under a live session's name would
   give the fleet two sessions answering to it and break worker addressing.
@@ -226,7 +238,11 @@ def thresholds(repo: Path, sid: str, kind: str = "plan") -> tuple[float, int]:
     return USD_THRESHOLD, TOKEN_THRESHOLD
 
 
-def check(repo: Path, date: str, kind: str = "plan") -> dict:
+def check(
+    repo: Path, date: str, kind: str = "plan", price_session: bool = True
+) -> dict:
+    """The due verdict. ``price_session=False`` skips ``session_usd`` — a whole
+    transcript read, sub-agents included — for the hook's per-call path."""
     sid = session_id(repo, date, kind)
     transcript = transcript_path(repo, sid)
     if not transcript.is_file():
@@ -255,7 +271,7 @@ def check(repo: Path, date: str, kind: str = "plan") -> dict:
         )
         return status
     replay = replay_usd(usage, rates)
-    session = session_usd(transcript, sid)
+    session = session_usd(transcript, sid) if price_session else None
     status.update(
         replay_usd=round(replay, 6),
         next_turn_usd=round(next_turn_usd(usage, rates), 6),
@@ -278,6 +294,211 @@ def snooze(repo: Path, date: str, kind: str = "plan") -> dict:
     state.mkdir(parents=True, exist_ok=True)
     (state / snooze_name(kind)).write_text(json.dumps(saved) + "\n")
     return saved
+
+
+#: The daily kinds with a cycle loop; `analyze` has none, so the hook skips it.
+CYCLING_KINDS = ("plan", "curate")
+
+#: The words a due session sends each live sender. They carry the sender's
+#: side, so no sender's skill needs it: keep the hand-over, never drop it.
+HOLD_LINE = (
+    "Hold your messages. I'm not ready. I need to cycle. Keep any hand-over "
+    "and re-send it when my replacement says ready."
+)
+
+NUDGE = (
+    "cycle due ({figure} against {threshold}): before any other ask or "
+    'filing, run the busy-path cycle (`schedule` → "Cycling"): send each '
+    'live sender "' + HOLD_LINE + '", record them with `plan_cycle.py hold '
+    "NAME...` (a bare `hold` when none is live), then ask once: cycle now? "
+    "Every ask is withheld until the hold is recorded."
+)
+
+COMPACTED = (
+    "this {kind} session just auto-compacted. A cycling verb cycles, never "
+    "compacts, so the compaction is a defect: say so to the operator in "
+    'this turn, then run the busy-path cycle (`schedule` → "Cycling"). '
+    "After a compaction `plan_cycle.py check` reads the shrunken prefix, "
+    "so it cannot show the missed cycle."
+)
+
+#: The one "ready" wording, on a relaunch and after a "No" alike.
+READY_LINE = "Ready: re-send what you held."
+
+RELEASE = (
+    "senders are holding their messages for this {kind} session: run "
+    '`plan_cycle.py release` and send each name it prints "' + READY_LINE + '"'
+)
+
+#: A session name as the launchers and `ListAgents` spell it (`curate-2`,
+#: `task-2626`, `schedule-3`): no space or newline can split a recipient.
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def nudged_name(kind: str) -> str:
+    return f"{kind}-cycle-nudged"
+
+
+def held_name(kind: str) -> str:
+    return f"{kind}-cycle-held"
+
+
+def compact_name(kind: str) -> str:
+    return f"{kind}-compact-trigger"
+
+
+def session_name(value: str) -> str:
+    """argparse ``type=`` for ``hold``: a session name, never free text."""
+    if not NAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a session name")
+    return value
+
+
+def nudge(repo: Path, date: str, kind: str = "plan") -> str | None:
+    """The hook's due line, or ``None``: once per crossing, never every call.
+
+    A crossing is keyed by session id, the snoozed threshold and how many
+    snooze steps the prefix now stands past it, so a session that lets the
+    first line pass gets it again one step later, and a snooze re-arms it.
+    """
+    status = check(repo, date, kind, price_session=False)
+    path = repo / rs.STATE_DIR / nudged_name(kind)
+    if not status["due"]:
+        # A compaction shrinks the prefix under the same sid and threshold, so
+        # a stale key would swallow the re-crossing once it grows back.
+        path.unlink(missing_ok=True)
+        return None
+    past, step, line = _due_line(status)
+    key = {
+        "sid": status["sid"],
+        "threshold": status["usd_threshold"],
+        # Rounded first: a dollar prefix exactly one step past reads 0.999...
+        "step": int(round(past / step, 6)),
+    }
+    try:
+        if json.loads(path.read_text()) == key:
+            return None
+    except (OSError, ValueError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(key) + "\n")
+    return line
+
+
+def _due_line(status: dict) -> tuple[float, float, str]:
+    """How far past the threshold a due status stands, its step, and its line."""
+    if status["replay_usd"] is None:
+        past = status["prefix_tokens"] - status["token_threshold"]
+        figure = f"{status['prefix_tokens']} tokens"
+        threshold = f"{status['token_threshold']}"
+        step: float = SNOOZE_TOKENS
+    else:
+        past = status["replay_usd"] - status["usd_threshold"]
+        figure = f"${status['replay_usd']:.3f} replay"
+        threshold = f"${status['usd_threshold']:.3f}"
+        step = SNOOZE_USD
+    return past, step, NUDGE.format(figure=figure, threshold=threshold)
+
+
+def ask_gate(repo: Path, date: str, kind: str = "plan") -> str | None:
+    """The reason to withhold an ask, or ``None`` to let it through.
+
+    Not deduped: while the session is due and has recorded no hold of its own,
+    **every** ask is withheld, so no batch ask reaches the operator ahead of
+    the cycle ask whichever call first saw the crossing. The hold (a bare
+    ``hold`` when no sender is live) opens the gate for the cycle ask; a
+    snooze ends the due.
+    """
+    status = check(repo, date, kind, price_session=False)
+    if not status["due"] or _hold_record(repo, date, kind)["sid"] == status["sid"]:
+        return None
+    return _due_line(status)[2]
+
+
+def hold(repo: Path, date: str, kind: str, names: list[str]) -> list[str]:
+    """Record the senders told to hold, merged with any already held today,
+    and the holding session, whose ask gate the record opens.
+
+    The file outlives the cycle, so the replacement session's `release` finds
+    whom to tell it is up. A list from another day reads as empty.
+    """
+    names = list(dict.fromkeys(names))
+    held = [n for n in _held(repo, date, kind) if n not in names] + names
+    saved = {"date": date, "sid": session_id(repo, date, kind), "names": held}
+    path = repo / rs.STATE_DIR / held_name(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(saved) + "\n")
+    return held
+
+
+def _hold_record(repo: Path, date: str, kind: str) -> dict:
+    """Today's hold as ``{"sid", "names"}``; an absent, stale or corrupt file
+    reads as no hold."""
+    record: dict = {"sid": None, "names": []}
+    try:
+        saved = json.loads((repo / rs.STATE_DIR / held_name(kind)).read_text())
+        if saved.get("date") != date:
+            return record
+        names = saved.get("names")
+        if isinstance(names, list):
+            record["names"] = [
+                n for n in names if isinstance(n, str) and NAME_RE.fullmatch(n)
+            ]
+        if isinstance(saved.get("sid"), str):
+            record["sid"] = saved["sid"]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return record
+
+
+def _held(repo: Path, date: str, kind: str) -> list[str]:
+    return _hold_record(repo, date, kind)["names"]
+
+
+MID_CYCLE = (
+    "this {kind} session held its senders and did not finish cycling (a "
+    "crash before `plan_cycle.py cycle`): finish the procedure (`schedule` → "
+    '"Cycling": the checkpoint, then `plan_cycle.py cycle`).'
+)
+
+
+def mid_cycle(repo: Path, date: str, kind: str) -> bool:
+    """Today's hold is this very session's: it was resumed before it cycled."""
+    return _hold_record(repo, date, kind)["sid"] == session_id(repo, date, kind)
+
+
+def pending_release(repo: Path, date: str, kind: str) -> bool:
+    """Senders are held by **another** session — the one this replaced. A
+    resume of the holding session itself is still due, so it gets no release."""
+    record = _hold_record(repo, date, kind)
+    return bool(record["names"]) and record["sid"] != session_id(repo, date, kind)
+
+
+def release(repo: Path, date: str, kind: str) -> list[str]:
+    """The senders to tell ``READY_LINE``, clearing the list."""
+    held = _held(repo, date, kind)
+    (repo / rs.STATE_DIR / held_name(kind)).unlink(missing_ok=True)
+    return held
+
+
+def record_compact(repo: Path, kind: str, trigger: str) -> None:
+    """``PreCompact``'s trigger (``manual`` / ``auto``), for the start to read:
+    ``SessionStart`` does not say which, and only ``auto`` is the defect —
+    a manual compaction is the operator's lever."""
+    path = repo / rs.STATE_DIR / compact_name(kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(trigger + "\n")
+
+
+def take_compact(repo: Path, kind: str) -> str | None:
+    """The recorded trigger, cleared; ``None`` when none was recorded."""
+    path = repo / rs.STATE_DIR / compact_name(kind)
+    try:
+        trigger = path.read_text().strip()
+    except OSError:
+        return None
+    path.unlink(missing_ok=True)
+    return trigger
 
 
 def live_sessions() -> list[dict]:
@@ -462,6 +683,9 @@ def run(argv: list[str]) -> int:
     live = sub.add_parser("live-name", help="exit 0 iff a live session holds NAME")
     live.add_argument("name")
     sub.add_parser("knobs", help="print the relaunch knobs the runtime config sets now")
+    held = sub.add_parser("hold", help="record the senders told to hold their messages")
+    held.add_argument("names", nargs="*", metavar="NAME", type=session_name)
+    sub.add_parser("release", help="print the held senders to tell 'ready', and clear")
     args = parser.parse_args(argv[1:])
 
     if args.command == "knobs":
@@ -487,6 +711,12 @@ def run(argv: list[str]) -> int:
         print(json.dumps(check(repo, date, kind)))
     elif args.command == "snooze":
         print(json.dumps(snooze(repo, date, kind)))
+    elif args.command == "hold":
+        held = hold(repo, date, kind, args.names)
+        print(f"holding: {' '.join(held)}" if held else "holding: none live")
+    elif args.command == "release":
+        names = release(repo, date, kind)
+        print(f"release: {' '.join(names)}" if names else "release: none held")
     else:
         print(f"cycling: ended client pid {cycle(repo, date, kind)}")
     return 0

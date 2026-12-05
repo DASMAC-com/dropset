@@ -3549,25 +3549,23 @@ renames — see "Architect sessions" for the naming table.)
   remember which state it is in is the friction the helper removes. An
   `rpaps` twin was considered and rejected for that reason.
 
-  **It also relaunches a cycled session in place.** When a scheduler
-  session cycles (the `schedule` skill's "Cycling"), it closes out, leaves
-  a `plan-cycle-pending` marker under `.claude/session-substrate/` and
-  ends its own client. `schedule` wraps the client in a loop: on an exit
-  with the marker present it bumps the day's `plan-cycle-<YYYYMMDD>`
-  counter and relaunches in the **same tab** under a fresh id (the
-  daily seed plus `-c<N>`) and the **same** display name, so worker
-  addressing never changes. It refuses to relaunch while a live session
-  already holds the name — or when that check itself fails — since a
-  duplicate name would break that addressing. The relaunch carries
-  `DS_PLAN_DATE` (the launch day) and `DS_DAILY_KIND` (`plan`) into
-  the client, so the session's own tools still compute its id after
-  midnight and `plan_cycle.py` knows which daily role it serves. A later
-  bare `schedule` resumes the day's latest cycle — and **refuses while a
-  live client already holds it** (`plan_cycle.py live-name`), naming
-  the tab to switch to: a resume by id never checked, and a second
-  `schedule` once forked the running scheduler into a second client. The
-  same guard covers `curate` and `analyze`; a check that cannot answer
-  warns and resumes.
+  **It also relaunches a cycled session in place.** When a scheduler session
+  cycles (the `schedule` skill's "Cycling"), it checkpoints, leaves a
+  `plan-cycle-pending` marker under `.claude/session-substrate/` and ends its
+  own client. `schedule` wraps the client in a loop: on an exit with the marker
+  present it bumps the day's `plan-cycle-<YYYYMMDD>` counter and relaunches in
+  the **same tab** under a fresh id (the daily seed plus `-c<N>`) and the
+  **same** display name, so worker addressing never changes. It refuses to
+  relaunch while a live session already holds the name — or when that check
+  itself fails — since a duplicate name would break that addressing. The
+  relaunch carries `DS_PLAN_DATE` (the launch day) and `DS_DAILY_KIND` (`plan`)
+  into the client, so the session's own tools still compute its id after
+  midnight and `plan_cycle.py` knows which daily role it serves. A later bare
+  `schedule` resumes the day's latest cycle — and **refuses while a live client
+  already holds it** (`plan_cycle.py live-name`), naming the tab to switch to: a
+  resume by id never checked, and a second `schedule` once forked the running
+  scheduler into a second client. The same guard covers `curate` and `analyze`;
+  a check that cannot answer warns and resumes.
 
   **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
   while no scheduler session of that day exists and either no pre-launch has run

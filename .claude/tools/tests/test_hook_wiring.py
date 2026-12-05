@@ -588,9 +588,11 @@ class CliTests(RepoFixture):
         self.assertIn("hook-wiring:", err.getvalue())
 
 
-CONVENTION = (
-    Path(__file__).resolve().parents[3] / "docs/conventions/local-integrations.md"
-)
+CONVENTIONS = Path(__file__).resolve().parents[3] / "docs/conventions"
+CONVENTION = CONVENTIONS / "local-integrations.md"
+#: Every doc carrying a guard or hook paste block; the cycle-due hook's lives
+#: in its own file.
+PASTE_DOCS = (CONVENTION, CONVENTIONS / "cycle-due-hook.md")
 
 
 class DenyRuleTests(RepoFixture):
@@ -849,7 +851,8 @@ class FailOpenTests(unittest.TestCase):
         the spelling this tool accepts."""
         commands = [
             line.split('"command": ', 1)[1].rstrip(",")
-            for line in CONVENTION.read_text(encoding="utf-8").splitlines()
+            for doc in PASTE_DOCS
+            for line in doc.read_text(encoding="utf-8").splitlines()
             if '"command": ' in line and ".claude/hooks/" in line
         ]
         self.assertGreaterEqual(len(commands), 6)
