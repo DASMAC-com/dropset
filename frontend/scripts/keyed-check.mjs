@@ -176,7 +176,10 @@ async function drive(browser, providerHost) {
       try {
         const name = JSON.parse(params.request.postData ?? "{}").method;
         tally.methods[name] = (tally.methods[name] ?? 0) + 1;
-      } catch {}
+      } catch {
+        // A body that is not JSON counts in the route totals above, not in
+        // the per-method census.
+      }
     } else if (method === "Network.responseReceived") {
       if (requests.has(params.requestId) && params.response.status !== 200)
         tally.refused += 1;
