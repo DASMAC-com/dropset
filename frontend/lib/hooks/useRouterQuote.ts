@@ -10,7 +10,7 @@ import {
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
 import {
-  MARKET_FEED_WAIT_MS as FEED_WAIT_MS,
+  MARKET_FEED_WAIT_MS,
   MIN_TOKENS_TO_FETCH,
   QUOTE_DEBOUNCE_MS,
   QUOTE_REFRESH_MS,
@@ -107,11 +107,11 @@ export const useRouterQuote = (
       try {
         // Our own book is priced off the market feed: the route for this
         // direction, the bytes the feed holds and its slot estimate, so the
-        // leg sends no Solana RPC (lib/eclob/marketFeed.ts). The wall clock
-        // is checked against the cluster, corrected on a ramp as the device
-        // drifts out of tolerance (lib/eclob/chainClock.ts). An
-        // aggregator-only tick reads neither, which on mainnet today, where
-        // we have no market yet, is every tick.
+        // leg's only request is the chain clock's throttled `getBlockTime`
+        // (lib/eclob/marketFeed.ts). The wall clock is checked against the
+        // cluster, corrected on a ramp as the device drifts out of tolerance
+        // (lib/eclob/chainClock.ts). A pair with no market of ours prices the
+        // aggregator alone and reads neither.
         //
         // The SDK takes the leg and its clocks as one object, so that pairing
         // is structural rather than a convention this hook has to remember:
@@ -126,7 +126,7 @@ export const useRouterQuote = (
           if (!isLive()) return "stop";
           // Wait for the feed's first read rather than quote the aggregator
           // alone and flip venues a beat later.
-          if (!gatedEclob) return FEED_WAIT_MS;
+          if (!gatedEclob) return MARKET_FEED_WAIT_MS;
         }
 
         // Resolve the platform fee through the app's own per-mint cache rather

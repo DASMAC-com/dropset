@@ -90,8 +90,11 @@ function startDevServer(port) {
     NEXT_PUBLIC_PRIMARY_RPC_URL: "",
     NEXT_PUBLIC_PRIMARY_WS_URL: "",
   };
-  const log = join(tmpdir(), `rpc-rate-check-next-${port}.log`);
-  const out = openSync(log, "w");
+  // A private directory, and an exclusive create inside it, so the log can
+  // never be a path someone else planted in a shared temp root. It is kept
+  // after the run: a dead server's error names it.
+  const log = join(mkdtempSync(join(tmpdir(), "rpc-rate-check-next-")), "log");
+  const out = openSync(log, "wx");
   const proc = spawn("pnpm", ["exec", "next", "dev", "-p", String(port)], {
     env,
     stdio: ["ignore", out, out],
@@ -132,6 +135,12 @@ async function launchBrowser(path) {
   );
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
+  if (!existsSync(portFile)) {
+    // Not handed back to the caller, so it is stopped and removed here.
+    proc.kill();
+    rmSync(profile, { recursive: true, force: true });
+    throw new Error(`${path} did not open a DevTools port within 10s`);
+  }
   const [port] = readFileSync(portFile, "utf8").split("\n");
   return { proc, profile, port };
 }
@@ -186,6 +195,27 @@ async function main() {
   const url = args.url ?? `http://localhost:${port}/swap`;
   const server = args.url ? null : startDevServer(port);
   let browser = null;
+  const cleanup = () => {
+    if (browser) {
+      browser.proc.kill();
+      rmSync(browser.profile, { recursive: true, force: true });
+      browser = null;
+    }
+    // The dev server runs in its own process group, out of reach of the
+    // terminal's Ctrl-C, so the whole group is taken here; it is already
+    // gone if the server died.
+    try {
+      if (server?.pid) process.kill(-server.pid);
+    } catch {
+      // ESRCH: nothing left to stop.
+    }
+  };
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => {
+      cleanup();
+      process.exit(130);
+    });
+  }
   try {
     console.log(`waiting for ${url}`);
     await waitForPage(url, 180_000, server?.check);
@@ -247,17 +277,7 @@ async function main() {
     );
     process.exitCode = rate <= budget ? 0 : 1;
   } finally {
-    if (browser) {
-      browser.proc.kill();
-      rmSync(browser.profile, { recursive: true, force: true });
-    }
-    // The dev server runs in its own process group; take the whole group,
-    // which is already gone if the server died.
-    try {
-      if (server?.pid) process.kill(-server.pid);
-    } catch {
-      // ESRCH: nothing left to stop.
-    }
+    cleanup();
   }
 }
 

@@ -52,7 +52,8 @@ const tokenFor = (symbol: string): BookToken => ({
 // (lib/eclob/marketFeed.ts): one account subscription pushes the market's
 // bytes, and this hook decodes them through the SDK's WASM binding — the
 // engine's own decode, the one the swap simulator uses — so the ladder and the
-// quote agree by construction. It sends no request of its own.
+// quote agree by construction. Its only request is the chain clock's
+// throttled, shared `getBlockTime`.
 //
 // Expiry is dual-domain, so the held bytes are re-decoded every
 // ORDER_BOOK_DECODE_MS against both clocks: a level expires on screen
@@ -112,8 +113,8 @@ export function useOrderBook(
         );
         setState({ status: "ready", view, market: pair.market, base, quote });
       } catch {
-        // A malformed read leaves the last good book on screen; the next push
-        // or safety-net read replaces it.
+        // A failed decode (malformed bytes, the simulator not loading) leaves
+        // the last good book on screen; the next tick tries again.
       }
     };
     void decode();

@@ -192,10 +192,10 @@ function OrderBookView({
 }
 
 // Live order-book panel for the current pair. Reads the pair from the swap
-// store, reads the book from the market feed's account subscription, decoded
-// via the SDK, and renders nothing until a
-// market actually exists for the pair — so it only appears when there is a
-// live market to show (and stays out of the layout otherwise).
+// store and the book from the market feed (an account subscription, polled
+// as a fallback), decoded via the SDK, and renders nothing until a market
+// actually exists for the pair — so it only appears when there is a live
+// market to show (and stays out of the layout otherwise).
 //
 // The trades tape sits directly below the ladder, sharing this panel's
 // market/book gating: it is the same instrument seen live rather than at rest.

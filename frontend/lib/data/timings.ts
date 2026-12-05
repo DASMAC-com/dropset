@@ -133,6 +133,10 @@ export const MARKET_FEED_SOCKET_RETRY_MS = 60_000;
 // the slot estimate. Two anchors a beat apart share a slot and would read as
 // a stalled chain.
 export const SLOT_PACE_MIN_SPAN_MS = 2_000;
+// How many extra reads, SLOT_PACE_MIN_SPAN_MS apart, a new feed takes to learn
+// that pace before falling back on the safety net's anchors. Paid once per
+// feed: a few requests, not a cadence.
+export const SLOT_PACE_EARLY_READS = 3;
 
 // ───────────── Vaults ─────────────
 
@@ -167,9 +171,9 @@ export const CLOCK_SKEW_FULL_CORRECTION_SECS = 10;
 
 // Forward nudge applied to the gate whichever clock it ends up using, so a
 // level inside its last moments is dropped here rather than quoted and then
-// dropped by the engine mid-swap. Covers the order book's 1 s tick and the
-// read that follows it; on the 2 s quote paths it is the tick alone, which is
-// why it is a nudge rather than a guarantee. The two directions are not
+// dropped by the engine mid-swap. Covers the order book's 1 s re-decode tick;
+// on the 2 s quote path it is the tick alone, which is why it is a nudge
+// rather than a guarantee. The two directions are not
 // symmetric — briefly under-showing a dying level costs a sliver of displayed
 // depth, while over-showing one costs the taker a swap that soft-reverts: it
 // moves no funds but still spends the network fee, and the rent for a

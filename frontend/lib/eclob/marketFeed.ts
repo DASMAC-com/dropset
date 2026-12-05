@@ -16,6 +16,7 @@ import {
   MARKET_FEED_SAFETY_NET_MS,
   MARKET_FEED_SOCKET_FAILURES,
   MARKET_FEED_SOCKET_RETRY_MS,
+  SLOT_PACE_EARLY_READS,
   SLOT_PACE_MIN_SPAN_MS,
 } from "../data/timings";
 import { IS_LOCALNET } from "../env";
@@ -29,12 +30,11 @@ import {
 } from "./chainClock";
 import { type PairMarket, routeForDirection } from "./pairMarket";
 
-// The live market account for the market the swap page shows. One
-// `accountSubscribe` replaces what used to be four polls (the order book's
-// account and slot reads every second, and the quote hook's every 2 s): a
-// notification carries the whole account, so the book and both quote hooks
-// read the bytes held here and the slot estimate beside them, and send no
-// Solana RPC of their own.
+// The live market account for the market the swap page shows, from one
+// `accountSubscribe`, so a visible swap tab does not poll a free endpoint for
+// it. A notification carries the whole account, so the book and the active
+// quote hook read the bytes held here and the slot estimate beside them; their
+// only request is the chain clock's throttled, shared `getBlockTime`.
 //
 // Only a market something is showing has a feed: consumers retain it, and it
 // closes MARKET_FEED_LINGER_MS after the last one lets go.
@@ -58,16 +58,22 @@ export type AccountUpdate = { slot: number; data: Uint8Array | null };
 // The finalized slot now, without a `getSlot`: anchored on every read's
 // `context.slot` and advanced between anchors at the pace observed across
 // them. No fixed slot duration is assumed, so a cluster that changes its slot
-// time is followed rather than mis-modeled. Until two anchors far enough apart
-// have been seen the pace is unknown and the estimate holds at the last
-// anchor, which errs on showing a dying level slightly longer: bounded by the
-// pace error over one safety-net window, inside the 4-slot gate margin.
+// time is followed rather than mis-modeled.
+//
+// Until two anchors SLOT_PACE_MIN_SPAN_MS apart have been seen the pace is
+// unknown and the estimate holds at the last anchor, which errs on showing a
+// dying level longer, so the feed reads again at that span until it has one
+// (see `learnPace`): the hold lasts about that span plus a round trip, a few
+// slots past the gate margin. A pace measured over so short a span is noisy;
+// each later anchor (a push, the safety-net read) re-measures it over a longer
+// one. Running ahead hides a dying level early, the safe direction.
 export type SlotEstimate = {
   anchor: (slot: number, atMs: number) => void;
   // The estimated slot at `nowMs`, null before the first anchor.
   at: (nowMs: number) => number | null;
   // The last anchored slot: a slot that exists, for `getBlockTime`.
   lastAnchor: () => number | null;
+  hasPace: () => boolean;
 };
 
 const MAX_ANCHORS = 8;
@@ -99,6 +105,7 @@ export function createSlotEstimate(): SlotEstimate {
       return last.slot + Math.floor(pace * Math.max(0, nowMs - last.atMs));
     },
     lastAnchor: () => anchors.at(-1)?.slot ?? null,
+    hasPace: () => pace !== null,
   };
 }
 
@@ -145,6 +152,10 @@ const delay = (
   wake?: (listener: () => void) => () => void,
 ): Promise<void> =>
   new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
     const done = () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", done);
@@ -190,9 +201,25 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
     }
   };
 
+  // Read again every SLOT_PACE_MIN_SPAN_MS, a few times at most, until the
+  // slot estimate has a pace: one extra read is not enough when it fails or
+  // lands on the snapshot's slot. Paid once per feed, not per reconnect.
+  const learnPace = async (signal: AbortSignal) => {
+    for (let i = 0; i < SLOT_PACE_EARLY_READS && !slot.hasPace(); i++) {
+      await delay(SLOT_PACE_MIN_SPAN_MS, signal);
+      if (signal.aborted || slot.hasPace()) return;
+      await readOnce(signal);
+    }
+  };
+
   // One socket session: subscribe, then snapshot (a subscription reports only
   // changes), then hold the stream with a safety-net read every
   // MARKET_FEED_SAFETY_NET_MS. Resolves with why it ended.
+  //
+  // A session counts as healthy, resetting the failure count and the curve,
+  // only once it has held for a whole safety-net window. Not on a
+  // notification: a socket that delivers one and drops would reset every
+  // cycle and re-subscribe, snapshot included, at the curve's base forever.
   const socketSession = async (
     signal: AbortSignal,
     onHealthy: () => void,
@@ -210,16 +237,29 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
       }
       if (signal.aborted) return "failed";
       setStatus("live");
+      // Ask for the first notification before the snapshot, so one that
+      // lands during the snapshot's round trip is held for us, not lost. Its
+      // rejection, if the socket drops meanwhile, is taken below.
+      const notifications = stream[Symbol.asyncIterator]();
+      let next = notifications.next();
+      next.catch(() => {});
       // A failed snapshot is not a socket failure: the safety net retries it.
       await readOnce(signal);
-      safetyNet = setInterval(
-        () => void readOnce(signal),
-        MARKET_FEED_SAFETY_NET_MS,
-      );
-      for await (const update of stream) {
-        if (signal.aborted) break;
-        onHealthy();
-        apply(update);
+      void learnPace(session.signal);
+      let held = false;
+      safetyNet = setInterval(() => {
+        if (!held) {
+          held = true;
+          onHealthy();
+        }
+        void readOnce(signal);
+      }, MARKET_FEED_SAFETY_NET_MS);
+      while (!signal.aborted) {
+        const result = await next;
+        if (result.done || signal.aborted) break;
+        apply(result.value);
+        next = notifications.next();
+        next.catch(() => {});
       }
       return "failed";
     } catch {
@@ -352,6 +392,10 @@ const ACCOUNT_CONFIG = {
   encoding: "base64",
 } as const;
 
+const POLL_MS = IS_LOCALNET
+  ? MARKET_FEED_POLL_LOCAL_MS
+  : MARKET_FEED_POLL_REMOTE_MS;
+
 const runtimeDeps = (
   runtime: Runtime,
   market: Address,
@@ -380,13 +424,9 @@ const runtimeDeps = (
     document.addEventListener("visibilitychange", listener);
     return () => document.removeEventListener("visibilitychange", listener);
   },
-  pollIntervalMs: IS_LOCALNET
-    ? MARKET_FEED_POLL_LOCAL_MS
-    : MARKET_FEED_POLL_REMOTE_MS,
+  pollIntervalMs: POLL_MS,
   socketBackoff: createAppBackoff(),
-  pollBackoff: createAppBackoff(
-    IS_LOCALNET ? MARKET_FEED_POLL_LOCAL_MS : MARKET_FEED_POLL_REMOTE_MS,
-  ),
+  pollBackoff: createAppBackoff(POLL_MS),
   nowMs: () => Date.now(),
 });
 
@@ -425,7 +465,8 @@ export async function feedGateClocks(
 
 // A quote's eCLOB leg from the feed: the route for `inputMint`'s direction,
 // priced off the held bytes, with both clocks. Everything a quote tick needs,
-// so it sends no Solana RPC. Null until the feed has read the account.
+// so it sends no request beyond the clock's throttled `getBlockTime`. Null
+// until the feed has read the account.
 export async function feedGatedLeg(
   rpc: BlockTimeRpc,
   pair: PairMarket,

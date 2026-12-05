@@ -183,9 +183,66 @@ describe("market feed", () => {
     h.feed.retain();
     await settle();
     expect(h.deps.read).toHaveBeenCalledTimes(1);
+    // The snapshot, one early read that teaches the pace, then the net.
     await vi.advanceTimersByTimeAsync(MARKET_FEED_SAFETY_NET_MS);
-    expect(h.deps.read).toHaveBeenCalledTimes(2);
-    expect(h.feed.snapshot().slot).toBe(101);
+    expect(h.deps.read).toHaveBeenCalledTimes(3);
+    expect(h.feed.snapshot().slot).toBe(102);
+  });
+
+  it("anchors the slot estimate on its own reads and pushes", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    await vi.advanceTimersByTimeAsync(10_000);
+    h.streams[0]?.push({ slot: 125, data: bytes(1) });
+    await settle();
+    // The pace is measured from the newest anchor at least 2 s older: the
+    // early read at 2 s, slot 101. 24 slots over 8 s, then 4 s more.
+    expect(h.feed.slot.at(Date.now() + 4_000)).toBe(137);
+  });
+
+  it("learns the pace within seconds when an early read finds no new slot", async () => {
+    const h = harness();
+    h.reads.push({ slot: 100, data: bytes(100) }, { slot: 100, data: null });
+    h.feed.retain();
+    await settle();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.feed.slot.hasPace()).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.feed.slot.hasPace()).toBe(true);
+    expect(h.deps.read).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back after three sessions that drop right after a push", async () => {
+    const h = harness();
+    h.feed.retain();
+    for (const wait of [0, 2_000, 4_000]) {
+      await vi.advanceTimersByTimeAsync(wait);
+      const stream = h.streams.at(-1);
+      stream?.push({ slot: 200 + wait, data: bytes(2) });
+      await settle();
+      stream?.drop();
+      await settle();
+    }
+    expect(h.feed.snapshot().status).toBe("polling");
+  });
+
+  it("counts a session that held a safety-net window as healthy", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle();
+    h.streams.at(-1)?.drop();
+    await vi.advanceTimersByTimeAsync(2_000);
+    h.streams.at(-1)?.drop();
+    await vi.advanceTimersByTimeAsync(4_000);
+    // The third session holds past the net, so its drop starts over.
+    await vi.advanceTimersByTimeAsync(MARKET_FEED_SAFETY_NET_MS);
+    h.streams.at(-1)?.drop();
+    await settle();
+    expect(h.feed.snapshot().status).toBe("connecting");
+    // Back at the curve's base: 2 s, not 8 s.
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.deps.subscribe).toHaveBeenCalledTimes(4);
   });
 
   it("takes a new snapshot on reconnect, after the backoff", async () => {

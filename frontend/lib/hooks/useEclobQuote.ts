@@ -4,7 +4,7 @@ import { quoteEclob } from "@dropset/sdk";
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
 import {
-  MARKET_FEED_WAIT_MS as FEED_WAIT_MS,
+  MARKET_FEED_WAIT_MS,
   QUOTE_DEBOUNCE_MS,
   QUOTE_REFRESH_MS,
 } from "../data/timings";
@@ -26,11 +26,10 @@ import { usePairMarket } from "./usePairMarket";
 //
 // Only runs while `enabled` (route mode is eCLOB). Debounce on input change,
 // then re-simulate every QUOTE_REFRESH_MS so the quote tracks the maker bot
-// re-quoting the book. A tick sends no Solana RPC: the route, its bytes and
-// the slot come from the market feed (lib/eclob/marketFeed.ts), and the
-// simulation is local (WASM). The chain clock's `getBlockTime` is the one
-// read left, cached and throttled to CLOCK_RESYNC_INTERVAL_SECS across every
-// consumer.
+// re-quoting the book. The route, its bytes and the slot come from the market
+// feed (lib/eclob/marketFeed.ts) and the simulation is local (WASM), so the
+// only request a tick can cause is the chain clock's `getBlockTime`, cached
+// and throttled to CLOCK_RESYNC_INTERVAL_SECS across every consumer.
 export const useEclobQuote = (
   inputMint: string,
   outputMint: string,
@@ -86,7 +85,7 @@ export const useEclobQuote = (
         const gated =
           pair && feed ? await feedGatedLeg(rpc, pair, feed, inputMint) : null;
         if (!isLive()) return "stop";
-        if (!gated) return FEED_WAIT_MS;
+        if (!gated) return MARKET_FEED_WAIT_MS;
 
         // Quote with the platform fee the executor will actually declare
         // (lib/eclob/eclobSwap.ts) — same configured rate, same clamp to this
