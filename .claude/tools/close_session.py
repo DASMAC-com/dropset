@@ -206,8 +206,29 @@ BRIEF_RE = re.compile(r"resume brief", re.IGNORECASE)
 # Where an admitted spec file's durable copy lives: the text must mention the
 # spec and one of these Linear homes (a mention rewritten to a linear.app link
 # still reads as `linear`).
+# Five architect sessions were refused for natural wordings ("this issue's
+# body", "the Design spec section of this issue"), three reading this source
+# to learn the words, so the issue-body forms are spelled several ways and the
+# refusal lists the canonical ones (SPEC_HOME_FORMS). "this issue" needs a
+# placement word or a field colon ("**Spec**: this issue"): bare, it passes
+# "write a design spec for this issue", the unwritten body the gate exists to
+# stop. The gate is lexical, so a body phrased as an instruction ("record the
+# spec in this issue") still passes; it narrows the hole, never closes it.
 SPEC_RE = re.compile(r"\bspecs?\b", re.IGNORECASE)
-SPEC_HOME_RE = re.compile(r"\b(?:linear|comment|document|issue body)\b", re.IGNORECASE)
+SPEC_HOME_RE = re.compile(
+    r"(?:\b(?:linear|comment|document|issue(?:['’]s)? (?:body|description)"
+    r"|(?:in|on|of) this issue|design spec section)|:\s*this issue)\b",
+    re.IGNORECASE,
+)
+SPEC_HOME_FORMS = (
+    "Linear",
+    "a comment",
+    "a document",
+    "the issue body",
+    "this issue's body",
+    "in this issue",
+    "the Design spec section",
+)
 # The park's bounded wait for its client to exit after SIGTERM, in seconds.
 EXIT_WAIT = 10.0
 EXIT_POLL = 0.25
@@ -495,7 +516,7 @@ def admitted_untracked(run: Runner, tier: str | None, path: str) -> list[str]:
 
 def names_spec_home(text: str) -> bool:
     """Whether ``text`` says where the spec lives in Linear: a mention of the
-    spec beside ``Linear``, a comment, a document or the issue body. An
+    spec beside one of :data:`SPEC_HOME_FORMS`. An
     admitted spec file is about to be left behind or removed with the tree,
     so the file must never be the only copy."""
     return bool(SPEC_RE.search(text) and SPEC_HOME_RE.search(text))
@@ -504,7 +525,9 @@ def names_spec_home(text: str) -> bool:
 def spec_home_refusal(where: str, names: list[str]) -> Refusal:
     return Refusal(
         f"the worktree holds untracked {', '.join(names)}, so {where} must say "
-        "where the spec lives in Linear (e.g. '**Spec**: a comment on this "
+        "where the spec lives in Linear: one paragraph naming the spec and "
+        f"one of {', '.join(repr(f) for f in SPEC_HOME_FORMS)} (e.g. "
+        "'**Spec**: this issue's body' or '**Spec**: a comment on this "
         "issue') — the file is never the only copy"
     )
 

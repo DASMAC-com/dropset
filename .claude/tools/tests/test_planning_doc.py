@@ -120,12 +120,132 @@ class ScopedReads(_Stubbed):
                 with self.assertRaises(SystemExit):
                     pd.run(["planning_doc.py", "--headings", "--within", "Audit"])
 
+    def test_window_and_full_line_without_grep_are_refused(self):
+        for flags in (["--window", "50"], ["--full-line"]):
+            with self.subTest(flags=flags):
+                with mock.patch.dict(os.environ, ENV, clear=True):
+                    with redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit):
+                            pd.run(["planning_doc.py", "--headings", *flags])
+
     def test_an_unknown_section_is_a_clean_error_naming_the_map(self):
         with mock.patch.dict(os.environ, ENV, clear=True):
             with redirect_stderr(io.StringIO()):
                 with self.assertRaises(pd.read_result.ReadResultError) as ctx:
                     pd.run(["planning_doc.py", "--section", "Nope"])
         self.assertIn("--headings", str(ctx.exception))
+
+
+# The measured shape: a notes section written as one kilobyte-long line per
+# paragraph, where a grep for one issue number wants a sentence of it.
+_FILLER = "the scheduler dispatched the wave and noted the rebase order. " * 20
+LONG_DOC = "\n".join(
+    [
+        "# In-session notes",
+        "",
+        _FILLER + "ENG-2606 waits on the seam fix. " + _FILLER,
+        "",
+        "short line naming ENG-2606",
+    ]
+)
+
+
+class GrepWindow(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(
+            pd.linear_api,
+            "post",
+            return_value={"document": {"title": "Planning", "content": LONG_DOC}},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with redirect_stdout(out), redirect_stderr(err):
+                pd.run(["planning_doc.py", *args])
+        return out.getvalue(), err.getvalue()
+
+    def test_a_long_line_is_clipped_around_its_match(self):
+        out, err = self._run("--grep", "2606")
+        long_line, separator, short_line = out.splitlines()
+        self.assertEqual(separator, "--")
+        self.assertIn("ENG-2606 waits on the seam fix.", long_line)
+        self.assertTrue(long_line.startswith("3:…"))
+        self.assertTrue(long_line.endswith("…"))
+        # Around 300 characters, plus the line number and two ellipses.
+        self.assertLess(len(long_line), pd.GREP_WINDOW + 20)
+        # A line inside the window is printed whole.
+        self.assertEqual(short_line, "5:short line naming ENG-2606")
+        self.assertIn("1 long line(s) clipped", err)
+
+    def test_window_resizes_the_clip(self):
+        out, _ = self._run("--grep", "2606", "--window", "40")
+        long_line = out.splitlines()[0]
+        self.assertIn("ENG-2606", long_line)
+        self.assertLess(len(long_line), 60)
+
+    def test_full_line_prints_the_line_whole(self):
+        out, err = self._run("--grep", "2606", "--full-line")
+        self.assertIn(_FILLER + "ENG-2606", out)
+        self.assertNotIn("…", out)
+        self.assertNotIn("clipped", err)
+
+    def test_within_is_clipped_too(self):
+        out, _ = self._run("--grep", "2606", "--within", "^In-session notes$")
+        self.assertLess(len(out.splitlines()[0]), pd.GREP_WINDOW + 20)
+
+    def test_nearby_matches_merge_and_distant_ones_split(self):
+        rx = pd.re.compile("X")
+        merged = pd.clip_line("a" * 100 + "X" + "b" * 5 + "X" + "c" * 100, rx, 20)
+        self.assertEqual(merged.count("X"), 2)
+        self.assertNotIn(" … ", merged)
+        split = pd.clip_line("a" * 100 + "X" + "b" * 100 + "X" + "c" * 100, rx, 20)
+        self.assertIn(" … ", split)
+
+    def test_a_zero_length_match_does_not_disable_the_clip(self):
+        rx = pd.re.compile("2606|")
+        out = pd.clip_line(_FILLER + "ENG-2606 here. " + _FILLER, rx, 40)
+        self.assertIn("2606", out)
+        self.assertLess(len(out), 60)
+
+    def test_a_lookahead_only_pattern_still_anchors_the_window(self):
+        rx = pd.re.compile("(?=ENG-2606)")
+        out = pd.clip_line(_FILLER + "ENG-2606 here. " + _FILLER, rx, 40)
+        self.assertIn("ENG-2606", out)
+        self.assertLess(len(out), 60)
+
+    def test_a_long_context_neighbor_keeps_its_head(self):
+        out, _ = self._run("--grep", "short line", "--context", "2")
+        neighbor = out.splitlines()[0]
+        self.assertTrue(neighbor.startswith("3:the scheduler dispatched"))
+        self.assertEqual(len(neighbor), len("3:") + pd.GREP_WINDOW + 1)
+
+    def test_a_non_positive_window_is_refused(self):
+        for window in ("0", "-5"):
+            with self.subTest(window=window):
+                with mock.patch.dict(os.environ, ENV, clear=True):
+                    with redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit):
+                            pd.run(
+                                ["planning_doc.py", "--grep", "x", "--window", window]
+                            )
+
+    def test_window_and_full_line_are_exclusive(self):
+        with mock.patch.dict(os.environ, ENV, clear=True):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    pd.run(
+                        [
+                            "planning_doc.py",
+                            "--grep",
+                            "x",
+                            "--window",
+                            "9",
+                            "--full-line",
+                        ]
+                    )
 
 
 class Spill(_Stubbed):

@@ -2055,10 +2055,10 @@ handed.
 only what the operator ratified. An advisor filing ask carries two default
 rules, each open to a strike: the governing issue blocks each task it files, and
 each task blocks every open issue the governing issue blocks. The ask shows the
-inherited set as one preview line (`inherit --from ENG-###`); after the filing
-yes, `ratify-staged` step 2 runs `inherit --from ENG-### --parent-children`
-once, with the answer's strikes as flags. It computes the pairs from Linear so
-the session never lists them, writes in chunks, skips any edge already present
+inherited set as one preview line (`inherit --from ENG-### --dry-run`, never
+bare: auto mode denies it); after the yes, `ratify-staged` step 2 runs
+`inherit --from ENG-### --parent-children` once, the strikes as flags. It
+computes the pairs from Linear, writes in chunks, skips any edge already present
 (a re-run resumes a partial failure), ignores closed targets, and only creates —
 the governing issue's own edges are never removed or rewritten.
 

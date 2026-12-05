@@ -40,7 +40,11 @@ turn.
 A spec file left at the worktree root does not block this close, the
 In Review handoff or a park: the tool admits untracked root files on
 the advisor tier once the issue says where the spec lives in Linear
-(`docs/conventions/fleet-winddown.md` → "The stand-down act").
+(`docs/conventions/fleet-winddown.md` → "The stand-down act"). The
+gate reads the issue body (a park, the resume brief) for **one
+paragraph** naming the spec beside its home — Linear, a comment, a
+document, the issue body, in this issue, or the Design spec section — so
+write that line before the close: `**Spec**: this issue's body`.
 
 The ledger names every open thread the session did not land as a
 task, each filed, handed or dropped first (`linear-automation.md` →

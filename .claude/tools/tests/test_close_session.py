@@ -1320,6 +1320,42 @@ class AdvisorSpecTests(unittest.TestCase):
                 self.assertIn("the issue body must say", result["refused"])
                 self.assertEqual(writer.calls, [])
 
+    def test_the_refusal_names_every_accepted_form(self):
+        _, result, _, _ = self._close(ns(), body="spec draft\n")
+        for form in close_session.SPEC_HOME_FORMS:
+            with self.subTest(form=form):
+                self.assertIn(repr(form), result["refused"])
+                # The refusal never advertises a wording the gate rejects.
+                self.assertTrue(close_session.names_spec_home(f"**Spec**: {form}"))
+        self.assertIn("this issue's body", result["refused"])
+
+    def test_the_natural_issue_body_wordings_are_accepted(self):
+        """The wordings five architect sessions were refused for."""
+        for body in (
+            "**Spec**: this issue's body\n",
+            "**Spec**: this issue’s body\n",
+            "**Spec**: the issue's body, above\n",
+            "The spec lives in this issue.\n",
+            "**Spec**: the Design spec section below\n",
+            "**Spec**: the body of this issue\n",
+            "**Spec**: this issue's description\n",
+            "**Spec**: this issue\n",
+        ):
+            with self.subTest(body=body):
+                self.assertTrue(close_session.names_spec_home(body))
+                rc, result, _, _ = self._close(ns(), body=body)
+                self.assertIsNone(result["refused"])
+                self.assertEqual(rc, 0)
+
+    def test_a_home_without_a_spec_mention_is_still_refused(self):
+        self.assertFalse(close_session.names_spec_home("see this issue's body"))
+
+    def test_a_spec_merely_for_this_issue_is_refused(self):
+        """A filed architect body says this before any spec exists."""
+        self.assertFalse(
+            close_session.names_spec_home("Write a design spec for this issue.")
+        )
+
 
 class SignalTabTests(unittest.TestCase):
     def test_the_signal_runs_and_a_failure_is_swallowed(self):

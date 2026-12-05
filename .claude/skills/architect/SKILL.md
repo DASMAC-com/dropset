@@ -106,8 +106,8 @@ python3 .claude/tools/session_dispatch.py [--wait <min>] \
 read for building an edge file. `--pairs`: a JSON list of
 `{"blocker": "ENG-<a>", "blocked": …}`.
 Comma-listed or repeated, `--blocker` / `--blocked` place their
-product, existing edges skipped. `inherit` bare
-prints the preview line; `--parent-children` places the set, every
+product, existing edges skipped. `inherit --dry-run`
+previews; `--parent-children` places the set, every
 strike flag repeatable. A `--body-dir` file is a
 `title:` line, optional `state:` /
 `milestone:` / `priority:` / `verb:` / `substrate:` / `parent:`
@@ -130,7 +130,7 @@ direction, settled decisions, the vocabulary the operator uses. Arguing
 architecture without it re-derives settled ground.
 
 ```sh
-python3 .claude/tools/planning_doc.py --section '^Current direction$'
+python3 .claude/tools/planning_doc.py --section '^Current direction'
 python3 .claude/tools/planning_doc.py --grep '<n>|<parent>' \
   --within '^(In-session notes|Notes for the next planning session)'
 ```
