@@ -60,7 +60,9 @@ class RenderTests(unittest.TestCase):
         return code, out.getvalue() + err.getvalue()
 
     def test_stale_sources_names_only_the_drifted_region(self):
-        (self.root / rs.SHARED_DIR / "other.md").write_text("Other.\n", encoding="utf-8")
+        (self.root / rs.SHARED_DIR / "other.md").write_text(
+            "Other.\n", encoding="utf-8"
+        )
         fresh = rs.render_text(
             self.root,
             "<!-- render:begin guard verb=plan -->\n<!-- render:end guard -->\n"

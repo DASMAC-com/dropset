@@ -492,7 +492,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    On `fail`, each `failing` entry is blocking; run each
    `failed_steps[].next_command` (open an `external` link), never
-   `gh api` a log; `fetch_failed` is not "nothing found"; a `lint_hook`
+   `gh api` a log. When that leaves the cause unread (a failure above
+   the tail, a step that printed nothing), take
+   `python3 .claude/tools/ci_runs.py job <run-id> --job <name>`: the
+   job's step timings, the failing step's failure lines and its tail,
+   in one read. `fetch_failed` is not "nothing found"; a `lint_hook`
    reproduces via `lint_paths.py`; file list:
    `gh pr view <number> --json files --jq '.files[].path'`. Re-draft
    (`mcp__github__update_pull_request`, `draft: true`), leave the issue

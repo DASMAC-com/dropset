@@ -123,8 +123,7 @@ class CheckpointTests(unittest.TestCase):
         skill = self.repo / ".claude" / "skills" / "x" / "SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text(
-            "# x\n\n<!-- render:begin blk -->\n\n"
-            f"{body}\n\n<!-- render:end blk -->\n",
+            f"# x\n\n<!-- render:begin blk -->\n\n{body}\n\n<!-- render:end blk -->\n",
             encoding="utf-8",
         )
         return ".claude/skills/x/SKILL.md"

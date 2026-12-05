@@ -1597,7 +1597,8 @@ class RenderedHunksTests(unittest.TestCase):
     def _diffs(self, path, header, *body):
         text = (
             f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
-            + f"{header}\n" + "".join(f"{line}\n" for line in body)
+            + f"{header}\n"
+            + "".join(f"{line}\n" for line in body)
         )
         return rd.review_tier.parse_diff(text)
 
@@ -1615,7 +1616,9 @@ class RenderedHunksTests(unittest.TestCase):
         )
 
     def test_an_edit_outside_the_region_or_outside_a_skill_is_not_flagged(self):
-        outside = self._diffs(self.SKILL, "@@ -8,2 +8,2 @@", " ", "-Old.", "+Own prose.")
+        outside = self._diffs(
+            self.SKILL, "@@ -8,2 +8,2 @@", " ", "-Old.", "+Own prose."
+        )
         self.assertEqual(self._hunks(outside), [])
         other = "docs/notes.md"
         elsewhere = self._diffs(other, "@@ -5,1 +5,1 @@", "-Old.", "+Shared line.")
