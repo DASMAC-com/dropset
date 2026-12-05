@@ -2779,13 +2779,13 @@ protect them.
 **The protection is a PAIR, and the second half is the one that
 actually carries it:**
 
-1. **The state machine keeps the board honest.** **In Progress**
-   while the session runs, **In Review** when the deliverable is
-   handed off, **Done only on the operator's ratification** —
-   never self-marked. (This also gates pruning, as it does for an
-   *implementation* worktree: per the table above, the worktree is
-   protected while the issue is In Progress or In Review and
-   eligible once it is Done or canceled.)
+1. **The state machine keeps the board honest.** **In Progress** while the spec
+   is drafted, **In Review** from the filing ask for a session with tasks to
+   file (otherwise when the deliverable is handed off), **Done only on the
+   operator's ratification** — never self-marked (`architect` → `closeout.md`).
+   (This also gates pruning, as it does for an *implementation* worktree: per
+   the table above, the worktree is protected while the issue is In Progress or
+   In Review and eligible once it is Done or canceled.)
 1. **Durable state reaches Linear BEFORE the handoff**, so the
    worktree's contents are expendable *by construction* at any
    moment the state could lie. This is the half that actually

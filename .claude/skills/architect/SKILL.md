@@ -222,8 +222,8 @@ absolute rule and they are not the same thing.
   `[Operator]` for an item the operator executes by hand
   (`docs/conventions/linear-automation.md` → "The issue token").
 - **Its own governing issue's state**, In Progress → In Review
-  at handoff. Never Done — that is the operator's. This is the
-  only state write the session makes on its own judgment.
+  at the filing ask (a parent) or handoff. Never Done: that is the
+  operator's. These are its only state writes.
 
 If no number governs the thread yet, **ask which issue governs**
 rather than picking one: which issue a design hangs off is the
@@ -399,10 +399,9 @@ checkbox review rounds, the one batch to Todo and the close gate.
 A no to the filing ask returns to stage 1. (A survey's empty list
 skips this stage; see "Work shapes".)
 
-**A session that cannot reach the operator stops at In Review**,
-its tasks not yet filed or still parked, the design written to the
-governing issue's spec section first (`linear_issue.py spec`) so a
-spec file is never the only copy.
+**A session that cannot reach the operator parks** at In Progress
+before the filing ask, In Review after it, the spec written to the
+issue first (`closeout.md`).
 
 **One read-back per round is the budget.** Re-reading the file
 to check whether it changed is the failure mode: a spec is
@@ -535,7 +534,7 @@ challenge at staging time is `schedule`'s.)
 ## Close-out
 
 **The close-out is its own branch: read [`closeout.md`](closeout.md)
-before you hand off** — the governing issue's three states (never
+before you hand off** — the governing issue's four states (never
 self-marked Done), the close tool and the two-channel handoff.
 
 ## A note on the shared substrate

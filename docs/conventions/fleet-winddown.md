@@ -15,7 +15,10 @@ every in-flight issue (state type `started`, the set `fleet go`
 reopens) and splits it with **no time argument**:
 
 - **finish**: the issue is In Review, so `review-pr` has already
-  handed off at the queue;
+  handed off at the queue, or an `architect` parent has put its
+  filing ask ([the parent's finisher rule](#the-parents-finisher-rule));
+  any other `architect` session listed here (an empty-list survey or
+  an audit at its close ask) parks at In Review as a pauser does;
 - **pause**: everything else, In Progress and chores included,
   however close the session thinks it is.
 
@@ -52,7 +55,8 @@ points here. Do this, in order, and start nothing new:
    merge stays linear (the next section); the first event needing
    local work or a retry stands you down at once. Once merged, run
    `post-merge` up to its Done question, leave the issue In Review,
-   and stand down.
+   and stand down. An `architect` parent follows
+   [its own rule](#the-parents-finisher-rule) instead.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
@@ -84,6 +88,27 @@ stand-down. A finisher that merges runs `post-merge` up to the
 Done question, leaves the issue In Review and stands down; tomorrow's
 `fleet go` reopens it to ask. Normal-hours behavior (`review-pr`'s
 queue watch) is unchanged.
+
+## The parent's finisher rule
+
+**A parent In Review keeps going to Done.** A parent is an `architect` design,
+or a survey with tasks, whose agreed spec ends in at least one task to file; it
+is In Review from the moment it puts the filing ask (`architect` →
+`closeout.md`). On the wind-down message it carries on with whatever is open —
+the filing ask, the filing, the review rounds with their folds, the batch to
+Todo, the handoff note, the close ask — and closes on the operator's Done that
+night. It starts nothing else. It stands down by park at In Review only when the
+operator does not answer an ask; on a no to the filing ask it is In Progress
+again and pauses. There is no time limit.
+
+The reason: such a session is normally a few turns from its end,
+and a parked one is reopened the next morning on a cold cache to
+spend those same turns. It differs from a PR finisher on purpose. A
+fold is done with the operator present in the tab, so it is not
+unattended work as a rebase is, and its Done is asked that night
+because that Done is what unblocks the children. The stand-down's
+step 1 and the linear-path rule above are the PR finisher's and are
+unchanged by this one.
 
 ## Pausers
 
@@ -233,6 +258,11 @@ progress"). It summarizes; the block above lists.
   for the first safe point.
 - A finisher still in the merge queue at the lane wipe loses nothing:
   its path is linear, with no local build.
+- A parent that dies with its filing ask on screen is In Review, so
+  the morning resume reopens it, and its first act puts the ask
+  again.
+- A parent's long review at shutdown is bounded only by the
+  operator, who can park it from any ask.
 - A build the process table missed fails and reruns. The lane is a
   cache.
 - A build probe that fails holds every lane; the day report's wipe
