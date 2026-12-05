@@ -28,7 +28,7 @@ so every invocation reduces to one allow-rule.
 Usage::
 
     python3 .claude/tools/planning_doc.py --headings
-    python3 .claude/tools/planning_doc.py --section 'Audit state'
+    python3 .claude/tools/planning_doc.py --section 'Collision clusters'
     python3 .claude/tools/planning_doc.py --grep 'slot duration' --context 2
     python3 .claude/tools/planning_doc.py --grep '2606|2600' --within '^Notes'
     python3 .claude/tools/planning_doc.py --out <scratchpad>/planning.md

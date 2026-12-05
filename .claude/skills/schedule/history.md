@@ -14,7 +14,7 @@ session's top hardening candidate by result size. The next
 bootstrap reproduced the same id by computation at near-zero
 cost.
 
-## Why the audit heartbeat writes no directive (step 6)
+## Why no audit directive is written
 
 An audit is a real capacity spend, and the directive path
 made it an invisible daily tax with three handoffs across two

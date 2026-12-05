@@ -177,29 +177,6 @@ Otherwise, the full bootstrap:
    ask. The legacy `Audit findings` drain rides that ask too
    (`linear-automation.md` → "The curator's branch procedures").
 
-1. **Run the audit heartbeat — every full bootstrap, unprompted.**
-   The document carries a bounded **audit-state table**, one row
-   per unit in `docs/conventions/audit-registry.md` (unit, last
-   audited, finding count, outcome pointer). A unit **stale** —
-   judged against the code, not the calendar: rewritten since its
-   last audit, while one untouched because its subsystem is
-   untouched is not urgent for being old — or one that just
-   settled, is about to be built on, or is suspect → **file an
-   audit issue**. Nothing qualifies →
-   **decline and record the reason** in the state of play. An
-   unrecorded non-decision is the failure this exists to catch.
-
-   An audit issue is a **Backlog** task, no milestone, naming one
-   registry **target**, its **scope**, its **rationale** (which
-   criterion fired, with evidence) and its **sequencing** as prose,
-   competing in the queue like any capacity spend — one that cannot
-   win that argument should not run this week. Title it
-   `[Architect/Bedrock]` (`[Architect/Anthropic]` for web search):
-   it runs as `architect`, never `task` (operator rule,
-   2026-09-11), and an old In Progress audit is live, not stalled
-   (`docs/conventions/linear-automation.md` → "An audit is a board
-   issue, not a directive"). It reaches this pool like any filing.
-
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-automation.md` → "Overlap is a
    cluster, never an ordering": per shared area, as prose, judged
@@ -223,9 +200,9 @@ Otherwise, the full bootstrap:
      makes `Notes for the next planning session` changed.
    - **`open`**: the **wholesale** rewrite — the preamble, then
      every section: the direction, fleet state, parked counts,
-     clusters, audit table with the heartbeat's decision, the upkeep
-     report verbatim through `End of upkeep report.`, every foreign
-     or unconsolidated note swept in.
+     clusters, the upkeep report verbatim through
+     `End of upkeep report.`, every foreign or unconsolidated note
+     swept in.
 
    Either way, keep each ruling note still owed, raising those past
    14 days in your tab. Write it in one call,
@@ -578,8 +555,7 @@ one message per turn that needs it:
 
 **It files only what it is handed** (ruling 38's three sources) — no yes first,
 Backlog, no edge, the sender acknowledged with the number (the convention's "Who
-files what") — plus the bootstrap's audit issue, the architect task below and a
-ruling note's task.
+files what") — plus the architect task below and a ruling note's task.
 
 ## Rebase adjudication
 

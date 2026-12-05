@@ -2433,7 +2433,7 @@ and its approvals ride the analyst's one ask. An alias would keep a
 name whose meaning changed from a session with a closing gate to a
 script. The 30-minute `/loop` cadence went with it and has no
 replacement; the daily pass and `upkeep.py prune --apply` by hand
-cover upkeep, and audits are curator-filed board work.
+cover upkeep, and audits are hand-filed board work.
 
 ### Architect sessions: temporary worktree, no PR
 

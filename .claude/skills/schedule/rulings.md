@@ -527,9 +527,8 @@ missing ruling or section, and on a live ruling no row reads.
    right.
 1. **Cost**: the spend cap is the standing fleet guard, and
    `fleet_cost.py` reconciles telemetry against the bill.
-1. **Weekly skills audit**: considered weekly through the audit
-   heartbeat, with the tier question asked first and the
-   tool-usage lens.
+1. **Skills audit**: filed by hand as an audit issue when wanted,
+   with the tier question asked first and the tool-usage lens.
 1. **Verbs**: `issue <n>` (bare number, idempotent; the one verb for
    every issue-keyed session, its role and substrate the title's
    issue token: a task, a chore, or an architect — the one

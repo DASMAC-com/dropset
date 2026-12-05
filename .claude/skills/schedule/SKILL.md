@@ -1,6 +1,6 @@
 ---
 name: schedule
-description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read, no audit heartbeat — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message; only one filing (a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
+description: Run a scheduler session — board work, the complement to a worktree implementation session, in the base repo and never a worktree. Warm-boots from the state of play the curator's start-of-day bootstrap writes to the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`) — no board read — and holds the fleet resume and first wave for the operator's start trigger in its one ask. Then reads the board and dispatches: Todo dispatched as standing authorization once the day is started, file collisions reconciled by reading, and every edge, priority or body change it wants sent to the curator, the board's one writer, by message; only one filing (a live-day chore, defect or operator item). Writes its checkpoint notes to the Planning document as it goes; at close-out it winds the fleet down and hands the curator the close-out rewrite.
 user-invocable: true
 model: fable
 ---
@@ -46,8 +46,6 @@ exactly these headings, in this order, and nothing else:
    held with reasons, and the parked counts.
 1. **Collision clusters** — the curator's first cut; this
    session's revisions go in its notes (step 1).
-1. **Audit state** — the bounded table, the curator's heartbeat
-   (`curate` → "Bootstrap: the state of play").
 1. **Session-metrics state** (step 7).
 1. **In-session notes** — this session's checkpoint notes, its one document
    write (step 6), beside the curator's dated notes whose task has not merged;
@@ -159,8 +157,8 @@ operator lever, never this mechanism.
 
 **1. Warm-boot from the state of play.** The start-of-day
 bootstrap — the landing check, the board read, Next and the
-holds, the parked counts, the audit heartbeat, the first cut of
-the collision clusters and the state-of-play write — is the
+holds, the parked counts, the first cut of the collision
+clusters and the state-of-play write — is the
 **curator's** (`curate` → "Bootstrap: the state of play"; ruling
 2), so this session reads the result and keeps the live day. Read
 the schedule slice of [`rulings.md`](rulings.md) first —
@@ -191,10 +189,9 @@ act) and say so. A proposal waits for the reopened session, never
 becomes this session's write — save the pinch (ruling 2), each
 pinch write recorded under `In-session notes` in the same turn.
 
-**No board read, no PR read, no audit heartbeat, no parked
-counts** at boot: each is in the curator's write — the fleet
-state, the counts, the clusters, the heartbeat's decision, the
-holds pending the operator's tick in the curator's tab. Then:
+**No board read, no PR read, no parked counts** at boot: each
+is in the curator's write — the fleet state, the counts, the
+clusters, the holds pending the operator's tick in the curator's tab. Then:
 
 - **Recite no operator list.** An operator action is asked for
   **when it binds**, in the tab that needs it, through

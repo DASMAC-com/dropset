@@ -26,7 +26,7 @@ DOC = "\n".join(
         "",
         "read this first",
         "",
-        "# Audit state",
+        "# Metrics state",
         "",
         "| unit | last | findings |",
         "| ---- | ---- | -------- |",
@@ -67,7 +67,7 @@ class ScopedReads(_Stubbed):
     def test_headings_prints_the_map_and_no_content(self):
         code, out, err = self._run("--headings")
         self.assertEqual(code, 0)
-        self.assertIn("Audit state", out)
+        self.assertIn("Metrics state", out)
         # The map is not the document: body prose must not come along.
         self.assertNotIn("never hardcode slot duration", out)
         # The accounting line goes to stderr, so stdout stays consumable.
@@ -77,7 +77,7 @@ class ScopedReads(_Stubbed):
     def test_a_section_returns_only_that_section(self):
         """The measured case: four short passages wanted out of a document
         covering the board schema, four tracks, feeds detail and more."""
-        code, out, _ = self._run("--section", "Audit state")
+        code, out, _ = self._run("--section", "Metrics state")
         self.assertEqual(code, 0)
         self.assertIn("| seam | 09-01 | 8 |", out)
         self.assertNotIn("read this first", out)
@@ -94,7 +94,7 @@ class ScopedReads(_Stubbed):
         self.assertNotIn("Board schema", out)
 
     def test_sections_takes_every_match(self):
-        _, out, _ = self._run("--sections", "^(Audit state|Board schema)$")
+        _, out, _ = self._run("--sections", "^(Metrics state|Board schema)$")
         self.assertIn("read this first", out)
         self.assertIn("| seam | 09-01 | 8 |", out)
         self.assertNotIn("never hardcode", out)
@@ -138,7 +138,7 @@ class Spill(_Stubbed):
             self.assertIn("never hardcode slot duration", written)
             # Zero echo: the content is in the file, not in the transcript.
             self.assertNotIn("never hardcode slot duration", out + err)
-            self.assertIn("Audit state", out)
+            self.assertIn("Metrics state", out)
 
     def test_the_spill_is_owner_only(self):
         with tempfile.TemporaryDirectory() as d:
@@ -173,7 +173,7 @@ class Spill(_Stubbed):
             self._run("--out", "")
 
 
-AUDIT_NEW = "# Audit state\n\n| unit | last | findings |\n| seam | 11-21 | 3 |\n\n"
+AUDIT_NEW = "# Metrics state\n\n| unit | last | findings |\n| seam | 11-21 | 3 |\n\n"
 
 
 class ReplaceSections(unittest.TestCase):
@@ -181,7 +181,7 @@ class ReplaceSections(unittest.TestCase):
 
     def test_the_result_is_byte_identical_to_the_wholesale_rewrite(self):
         stored = DOC + "\n"
-        start = stored.index("# Audit state")
+        start = stored.index("# Metrics state")
         end = stored.index("# Standing decisions")
         wholesale = stored[:start] + AUDIT_NEW + stored[end:]
         got, count = pd.replace_sections(stored, pd._file_blocks(AUDIT_NEW), [])
@@ -253,7 +253,7 @@ class ReplaceSections(unittest.TestCase):
         # stored heading — renders the same, but not the wholesale rewrite.
         tight = AUDIT_NEW.rstrip("\n") + "\n"
         stored = DOC + "\n"
-        start = stored.index("# Audit state")
+        start = stored.index("# Metrics state")
         end = stored.index("# Standing decisions")
         got, _ = pd.replace_sections(stored, pd._file_blocks(tight), [])
         self.assertEqual(got, stored[:start] + AUDIT_NEW + stored[end:])
@@ -263,25 +263,25 @@ class ReplaceSections(unittest.TestCase):
             DOC, pd._file_blocks(AUDIT_NEW), ["# Board schema"]
         )
         self.assertNotIn("read this first", got)
-        self.assertTrue(got.startswith("# Audit state"))
+        self.assertTrue(got.startswith("# Metrics state"))
         self.assertEqual(count, 2)
 
     def test_a_heading_must_match_exactly_not_by_prefix(self):
         with self.assertRaises(pd.PlanningDocError) as ctx:
-            pd.replace_sections(DOC, pd._file_blocks("# Audit\n\nx\n"), [])
+            pd.replace_sections(DOC, pd._file_blocks("# Metrics\n\nx\n"), [])
         self.assertIn("0 stored heading(s)", str(ctx.exception))
 
     def test_a_heading_matching_twice_is_refused(self):
-        twice = DOC + "\n# Audit state\n\nagain\n"
+        twice = DOC + "\n# Metrics state\n\nagain\n"
         with self.assertRaises(pd.PlanningDocError):
             pd.replace_sections(twice, pd._file_blocks(AUDIT_NEW), [])
 
     def test_depth_must_match_too(self):
         with self.assertRaises(pd.PlanningDocError):
-            pd.replace_sections(DOC, pd._file_blocks("## Audit state\n\nx\n"), [])
+            pd.replace_sections(DOC, pd._file_blocks("## Metrics state\n\nx\n"), [])
 
     def test_a_missing_final_newline_does_not_glue_the_next_heading(self):
-        got, _ = pd.replace_sections(DOC, pd._file_blocks("# Audit state\n\nx"), [])
+        got, _ = pd.replace_sections(DOC, pd._file_blocks("# Metrics state\n\nx"), [])
         self.assertIn("x\n\n# Standing decisions", got)
 
     def test_the_file_is_validated(self):
@@ -297,7 +297,7 @@ class ReplaceSections(unittest.TestCase):
         stored = "Header v1, 11-25\n\n" + DOC + "\n"
         new = "Header v2, 11-28\n\n" + AUDIT_NEW
         got, count = pd.replace_sections(stored, pd._file_blocks(new), [])
-        start = DOC.index("# Audit state")
+        start = DOC.index("# Metrics state")
         end = DOC.index("# Standing decisions")
         wholesale = "Header v2, 11-28\n\n" + DOC[:start] + AUDIT_NEW + DOC[end:] + "\n"
         self.assertEqual(got, wholesale)
@@ -308,7 +308,7 @@ class ReplaceSections(unittest.TestCase):
             DOC, pd._file_blocks("New header\n# Board schema\n\nx\n"), []
         )
         self.assertTrue(got.startswith("New header\n\n# Board schema\n\nx\n\n"))
-        self.assertIn("# Audit state", got)
+        self.assertIn("# Metrics state", got)
 
     def test_a_preamble_replaces_a_stored_doc_with_no_heading(self):
         # Nothing after it to keep a blank line for: the whole body goes.
@@ -586,7 +586,7 @@ class ReadBackMatch(unittest.TestCase):
 class ChangedHeadings(unittest.TestCase):
     def test_only_the_touched_section_is_named(self):
         after = pd.linear_patch.apply_ops(DOC, OPS)
-        self.assertEqual(pd.changed_headings(DOC, after), ["# Audit state"])
+        self.assertEqual(pd.changed_headings(DOC, after), ["# Metrics state"])
 
     def test_a_subsection_edit_names_the_subsection_not_its_parent(self):
         after = DOC.replace("is ratified", "is ratified and binding")
@@ -643,7 +643,7 @@ class PatchRun(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertEqual(calls[2][1], {"id": "doc-1", "content": composed})
         self.assertIn(f"hash {pd.content_hash(composed)}", err)
-        self.assertIn("changed: # Audit state", err)
+        self.assertIn("changed: # Metrics state", err)
         self.assertEqual(out, "")
         # Zero echo: neither the inserted row nor a carried section is printed.
         self.assertNotIn("feeds", err)
@@ -665,18 +665,18 @@ class PatchRun(unittest.TestCase):
     def test_a_concurrent_edit_that_already_made_the_change_writes_nothing(self):
         # A range rewrite whose target text the concurrent writer already
         # produced: it changes the first read, and is a no-op on the fresh one.
-        region = "# Audit state\n\nfresh table\n\n| seam | 09-01 | 8 |"
+        region = "# Metrics state\n\nfresh table\n\n| seam | 09-01 | 8 |"
         ops = [
             {
                 "op": "replace_range",
-                "start": "# Audit state",
+                "start": "# Metrics state",
                 "end": "| seam | 09-01 | 8 |",
                 # `end` is exclusive and survives, so the text stops short of it.
-                "text": "# Audit state\n\nfresh table\n\n",
+                "text": "# Metrics state\n\nfresh table\n\n",
             }
         ]
         fresh = DOC.replace(
-            "# Audit state\n\n| unit | last | findings |\n| ---- | ---- | -------- |\n"
+            "# Metrics state\n\n| unit | last | findings |\n| ---- | ---- | -------- |\n"
             "| seam | 09-01 | 8 |",
             region,
         )

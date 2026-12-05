@@ -249,23 +249,19 @@ close-out on the scheduler's `closed out, notes written`. Detail:
 
 ### An audit is a board issue, not a directive
 
-**No upkeep pass runs an audit.** The curator's start-of-day bootstrap
-files an **audit issue** — a Backlog task naming **one** audit-registry
-target, with scope, rationale and sequencing — and the session that
-pulls it runs exactly that as one scoped `audit-scope` run. Findings
-land **staged** (`Backlog` plus `Session pending`) and are ratified in
-the audit session's own tab through `ratify-staged`, never promoted by
-planning.
+**No upkeep pass runs an audit.** An audit runs only when someone
+files an **audit issue** by hand — a Backlog task naming **one**
+audit-registry target, with scope, rationale and sequencing — and the
+session that pulls it runs exactly that as one scoped `audit-scope`
+run. Findings land **staged** (`Backlog` plus `Session pending`) and
+are ratified in the audit session's own tab through `ratify-staged`,
+never promoted by planning.
 
-Cadence is the **audit heartbeat**: every curator bootstrap reads
-the Planning document's bounded **audit-state table** (one row per
-registry unit) and either files an audit issue or **declines with a
-recorded reason** — never an unrecorded non-decision. The random
-rotation survives only as an explicit `audit-scope --rotation N`. The
-**adversarial sub-agent fan-out is authorized by the invocation
-itself**: never substitute an inline pass or silently skip it; if the
-tooling is absent, stop and ask. Detail: the `audit-scope` and `curate`
-skills.
+The random rotation survives only as an explicit
+`audit-scope --rotation N`. The **adversarial sub-agent fan-out is
+authorized by the invocation itself**: never substitute an inline pass
+or silently skip it; if the tooling is absent, stop and ask. Detail:
+the `audit-scope` skill and `docs/conventions/linear-automation.md`.
 
 ### Trims are the analyst's, not a session's
 

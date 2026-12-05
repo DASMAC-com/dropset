@@ -89,18 +89,11 @@ These rules live here and in the bootstrap's write step; the
 document's one-line header points at the skills rather than
 restating them.
 
-## The audit-state table and the upkeep report
+## The upkeep report
 
-**The close-out carries the audit-state table forward — and
-writes no directive** (why: `schedule`'s
-[`history.md`](../schedule/history.md)). The table is state-shaped: a
-row is **replaced** when its unit is audited again, so its size is
-bounded by the registry, and the board holds the history. A table
-growing rows per audit has become the log it exists to avoid.
-**Update the rows for whatever landed today** — an audit issue
-pulled and completed sets its unit's date, count and pointer; one
-filed but unpulled changes nothing, since the row records what was
-audited, not scheduled. **Carry the upkeep report forward
-verbatim** — its heading through its `End of upkeep report.` line:
+**The close-out writes no audit directive** (why: `schedule`'s
+[`history.md`](../schedule/history.md)). **Carry the upkeep report
+forward verbatim** — its heading through its `End of upkeep report.`
+line:
 the tool splices only between the two and refuses a section whose
 end line is gone.

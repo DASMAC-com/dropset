@@ -17,7 +17,7 @@ rotations to run back to back; each samples afresh.
 
 **An ad-hoc invocation, never a default.** No skill runs it:
 the upkeep pass runs no audit, and auditing reaches the board as a
-curator-filed audit issue naming one target, run as a scoped
+hand-filed audit issue naming one target, run as a scoped
 `audit-scope`. The reason is **targeting, not cost** — a random rotation
 in a heavy-feature phase audits code about to be rewritten, and one pass
 filed fifteen parked findings, several against files open Backlog issues
@@ -27,8 +27,8 @@ already covered. Reach for it deliberately, when breadth is wanted.
 surface, ends each rotation with one `DONE` line, and after the last
 hands its findings to `SKILL.md` step 8's review. No `/loop`,
 no finding cap — the rotation *is* the bound. Nothing runs it on a
-cadence; the curator's audit heartbeat is what keeps the repo
-audited.
+cadence, and nothing runs any audit on one: an audit runs when
+someone files its issue.
 
 ## The seven units
 
