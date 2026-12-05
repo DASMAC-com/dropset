@@ -155,7 +155,9 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  * and dropping the rest, and none sent while the tab is hidden. So a busy
  * program cannot drive the tab's RPC traffic, and a hidden tab sends none; the
  * price is that a dropped notification's fills never reach the tape, the same
- * hole a hidden tab leaves for the time it was hidden.
+ * hole a hidden tab leaves for the time it was hidden. A read that hangs is
+ * abandoned after `RECENT_FILLS_READ_TIMEOUT_MS` and its fills skipped the
+ * same way, so one stuck `getTransaction` cannot freeze the tape.
  */
 export function useRecentFills(
   market: Address | null,
@@ -180,16 +182,21 @@ export function useRecentFills(
     const rpc = client.runtime.rpc;
     const rpcSubscriptions = client.runtime.rpcSubscriptions;
 
-    const fetchTransaction = (signature: Signature) =>
+    // `signal` is the read queue's: the effect's abort combined with the
+    // read's timeout, so a hung read rejects and the queue moves on.
+    const fetchTransaction = (signature: Signature, signal: AbortSignal) =>
       rpc
         .getTransaction(signature, {
           commitment: "finalized",
           encoding: "json",
           maxSupportedTransactionVersion: 0,
         })
-        .send({ abortSignal: abort.signal });
+        .send({ abortSignal: signal });
 
-    const ingest = async (signature: Signature): Promise<void> => {
+    const ingest = async (
+      signature: Signature,
+      signal: AbortSignal,
+    ): Promise<void> => {
       if (seen.has(signature)) return;
       seen.add(signature);
       if (seen.size > SEEN_LIMIT) {
@@ -213,15 +220,17 @@ export function useRecentFills(
       // for the life of the page rather than just the life of the chain. The
       // pane unmounts on every market switch (see the doc above), which is
       // exactly when an in-flight fetch gets aborted, so this is reachable
-      // traffic and not a theoretical race.
+      // traffic and not a theoretical race. A timed-out read lands here too:
+      // the fill is skipped (the queue's doc says why), and releasing the
+      // claim lets a repeat notification read it again.
       let tx: Awaited<ReturnType<typeof fetchTransaction>>;
       try {
-        tx = await fetchTransaction(signature);
+        tx = await fetchTransaction(signature, signal);
       } catch {
         seen.delete(signature);
         return;
       }
-      if (abort.signal.aborted) {
+      if (signal.aborted) {
         seen.delete(signature);
         return;
       }
@@ -258,7 +267,7 @@ export function useRecentFills(
         if (bucket) bucket.push(row);
         else byMarket.set(event.market, [row]);
       });
-      if (abort.signal.aborted) {
+      if (signal.aborted) {
         seen.delete(signature);
         return;
       }
@@ -281,7 +290,7 @@ export function useRecentFills(
     // subscription resets it, so a socket that keeps dropping right after
     // connecting climbs the curve and one that ran for a while does not.
     const backoff = createAppBackoff();
-    const reads = createFillReadQueue(ingest);
+    const reads = createFillReadQueue(ingest, { signal: abort.signal });
     const run = async (): Promise<void> => {
       while (!abort.signal.aborted) {
         try {
