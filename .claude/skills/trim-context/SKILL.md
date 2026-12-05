@@ -49,10 +49,11 @@ convention licenses. Read the day header (its flagged list), the
 also joins the header's list), the `## Wait` section (the day's
 ranked wait and its causes "for the analyst"), the `## Flows` section
 (the day's repeated judgment-free turn runs, ranked by the prefix
-replay one tool run would save), then every block under `## Sessions`:
-its top sinks, largest results,
-resident-prose share, hardening candidates with their cost kind, and
-its **Session account** — the session's own statement of what it
+replay one tool run would save), the `## Instruction load` section
+(one row per verb against its trailing median), then every block
+under `## Sessions`: its top sinks, largest results, instruction
+load, resident-prose share, hardening candidates with their cost
+kind, and its **Session account** — the session's own statement of what it
 would change, which says *why* where the numbers say *where*. A block
 reading "no account" still has its numbers.
 
@@ -82,6 +83,13 @@ bootstrap read does not). Weigh in this order:
 
 - **A flagged CI line** is a candidate like any other: name the
   workflow or job it would change.
+
+- **A flagged instruction-load line** is a candidate under these same
+  rules: a verb's median over its trailing median names the verb's
+  entry file or the pointer it follows, and a whole or cold read names
+  the file read. The `## Instruction load` rows are the evidence
+  (`docs/conventions/context-economy.md` → "The instruction-load
+  meter").
 
 - **A ranked section is read one way, whichever currency it ranks.**
   The token blocks rank sinks, and the `## Wait` section ranks

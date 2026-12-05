@@ -85,6 +85,7 @@ import ci_metrics
 import ci_verdicts
 import fleet_cost
 import flow_shapes
+import instruction_load
 import machine_load
 import session_metrics as sm
 import wait_ledger
@@ -475,7 +476,28 @@ def header_figures(sessions: list[SessionDigest]) -> dict:
     figures["rewarm"] = rewarm
     figures["rewarm_sessions"] = rewarm_sessions
     figures["models"] = dict(sorted(models.items(), key=lambda kv: -kv[1]))
+    figures[instruction_load.HISTORY_KEY] = instruction_load.verb_medians(
+        [(verb, load) for verb, _, load in load_rows(sessions)]
+    )
     return figures
+
+
+def load_rows(sessions: list[SessionDigest]) -> list[tuple[str, str, dict]]:
+    """``(verb, short id, instruction-load dict)`` per session counted in the
+    window. The figure is whole-session, so a session spanning two windows is
+    counted, with its figure so far, in each."""
+    rows = []
+    for s in sessions:
+        load = s.report.get("instruction_load")
+        if s.days and load is not None:
+            rows.append(
+                (
+                    s.head.verb or instruction_load.NO_VERB,
+                    sm.short_id(s.session_id),
+                    load.to_dict(),
+                )
+            )
+    return rows
 
 
 def _history_entries(directory: Path) -> list[dict]:
@@ -729,6 +751,9 @@ def session_block(s: SessionDigest) -> list[str]:
                 for r in sinks
             )
         )
+    load = report.get("instruction_load")
+    if load is not None:
+        lines.append(f"- **Instruction load**: {load.summary()}")
     resident: sm.ResidentProse = report["resident_prose"]
     if resident.token_turns:
         lines.append(
@@ -849,6 +874,10 @@ def render(
                 f"{issue} (`{sm.short_id(s.session_id)}`) built into a private "
                 f"target dir `{s.head.private_target}` — cargo pool race evidence"
             )
+    load_lines, load_flags = instruction_load.digest_section(
+        load_rows(sessions), history
+    )
+    flags += load_flags
     if ci is None:
         ci_lines = ["CI section not requested (`--ci` not passed)."]
     else:
@@ -865,6 +894,7 @@ def render(
         out += ["## Wait", "", *wait, ""]
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
+    out += ["## Instruction load", "", *load_lines, ""]
     out.append("## Sessions")
     out.append("")
     for s in sorted(sessions, key=lambda s: -(s.window_dollars or 0.0)):
@@ -953,6 +983,11 @@ def to_twin(
                 "cumulative_dollars": s.cumulative,
                 "estimate_dollars": s.estimate,
                 "private_target": s.head.private_target,
+                "instruction_load": (
+                    None
+                    if s.report.get("instruction_load") is None
+                    else s.report["instruction_load"].to_dict()
+                ),
                 "hardening_candidates": [
                     {
                         "signature": c.signature,

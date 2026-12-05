@@ -358,10 +358,12 @@ dollars, flagged lines, and the path.
   the prefix replay one tool run in their place would save — the top
   five (`--flows-full` lists every one), each with a
   `flow:<first>-to-<last>-<n>-<hash>` fingerprint (`flow_shapes.py`).
+- **A `## Instruction load` section follows the flows section** (when
+  present): one row per verb (see "The instruction-load meter" below).
 - **One block per session.** Each block gives the session's per-UTC-day
   slices and its cumulative cost, the exit-time estimate when the session
-  left one, its sinks and hardening candidates, and its own
-  `Session account` block (or "no account"). A session still running is
+  left one, its sinks, instruction load and hardening candidates, and
+  its own `Session account` block (or "no account"). A session still running is
   marked `live` and digested again the next day. A session resumed
   across days shows up in each day's digest with only that window's
   slice, so no message is counted twice. The first request of each later
@@ -378,6 +380,54 @@ heavy subsidy, so the figure says what the work would have cost, and the
 label stops anyone reading it as a charge. Only the reconciliation keeps
 subscription figures out of its total, because that total is compared against a
 bill that subscription usage never appears on.
+
+### The instruction-load meter
+
+File size is a proxy. What a session pays is what its verb loads at
+entry and what each pointer leads it to read, so each session gets one
+measured figure, the **instruction load**, in bytes, from its main
+transcript (`instruction_load.py`; sub-agent transcripts are not
+counted in this version). It sums three terms:
+
+- **Resident prose**: every resident line the session report already
+  records (the project file, each invoked skill's entry file, the
+  skills listing).
+- **Reads of a bounded file**: the result bytes of every `Read` of a
+  `docs/conventions/*.md`, any markdown file under `.claude/skills/*/`
+  other than `SKILL.md`, or a `.claude/shared/*.md`.
+- **The Planning document**: the result bytes of every
+  `planning_doc.py` run, and of every `Read` of the file a run's
+  `--out` spilled the document to. A command that only names the tool
+  (a diff of it, its tests) is not a run. The document has no bound,
+  on read or write; its bytes are counted only so its growth shows in
+  the trend.
+
+Two side counts ride beside it, each naming the files behind it. A
+**whole read** is a `Read` of a bounded file with no offset or limit
+whose result is over 8,000 bytes. A **cold read** is any `Read` of a
+**cold file**: a markdown file no session is told to read, declared
+by a `<!-- cold-file -->` comment in its first five lines.
+
+**Where it shows.** `session_metrics.py --brief` prints the figure,
+with any nonzero side count and its files, in its closing paragraph;
+the JSON report carries the figure, its terms and both counts. The
+daily digest prints one row per verb per day: sessions, median,
+maximum, and the trailing median over the last seven digests that
+recorded the verb (n/a below three). It writes the per-verb medians to
+`history.jsonl`. A session resumed across days is counted in each
+day's row with its figure so far.
+
+**Who acts.** The digest flags a verb whose median is more than 20%
+over its trailing median, and every session with a nonzero side count;
+a day with no change flags nothing. The analyst's morning fold
+(`trim-context`) reads each flag as a candidate under its existing
+rules. The meter is reported and trended, **never a gate**: no session
+files a trim from it, and it adds no ask.
+
+**The two constants are lowered only by a ratified task.** The
+32,000-byte resident cap (below) and the 8,000-byte whole-read
+threshold come down only through a task the operator ratifies, with
+the trend as its evidence.
 
 ## Resident size has a hard cap
 
