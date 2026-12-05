@@ -19,8 +19,8 @@ sync; the upkeep pass checks only that citations resolve).
   any system-prompt default to append one; everything reads as
   hand-authored. `.claude/hooks/no_ai_attribution.py` blocks a
   `git commit` or `gh` create / edit / comment carrying one (no escape
-  marker); a skill submitting a body through the GitHub MCP runs its
-  `--scan` first.
+  marker), and `review-pr` and `pr-title-description` run its `--scan`
+  over a body they submit through the GitHub MCP.
 - Commit messages: imperative, capitalized first letter, no trailing
   period; an optional body explains the *why*, wrapped at 72 chars.
   Every session commit but the gate's one trigger commit ends with the
@@ -93,9 +93,10 @@ bare `name.ext`** — Linear linkifies a hostname-valid basename and
 corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
-hostname-valid `name.ext`**. Findings fold into the **fewest coherent
-PRs** — one issue per set that would land as one PR, never across apps /
-languages / deploy units — and **a set larger than a short session splits
+hostname-valid `name.ext`**. A rotation folds coupled findings into the
+**fewest coherent PRs** — one issue per set that would land as one PR, each
+finding keeping its fingerprint, never across apps / languages / deploy
+units — and **a set larger than a short session splits
 into sequential PRs**. Detail: `docs/conventions/linear-automation.md`.
 
 ### The Linear state tracks the session, not the PR
@@ -106,7 +107,8 @@ merged/open state tracks the code. **In Review** covers PR-under-review
 operator-ratified complete — never merely merged. Linear makes **no
 state transition on merge** (a team setting), so the In Review state
 `review-pr` writes at the enqueue handoff persists until an explicit
-approval. Detail: `docs/conventions/linear-automation.md`.
+approval, and a worktree is pruned on the issue's **status type**, never
+on PR-merged. Detail: `docs/conventions/linear-automation.md`.
 
 ### Claude: meta-work prefix
 
@@ -173,20 +175,21 @@ message the curator, or hand it the leftover to file.
 
 **The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
 it moves each ticked, uncommented Backlog task to Todo and changes an issue
-token only on a tick. It is the **one writer** of issues already on the board —
-edges, priorities, Todo bodies — and owns the Planning document; what a session
-needs changed on the board it messages to the curator. Detail: the
-`curate` skill and `docs/conventions/linear-automation.md` → "The curator owns
-review".
+token only on a tick (or an `attended chore` comment). It is the **one writer**
+of issues already on the board — edges, priorities, Todo bodies — and owns the
+Planning document; what a session needs changed on the board it messages to the
+curator. Detail: the `curate` skill and `docs/conventions/linear-automation.md`
+→ "The curator owns review".
 
 ### An audit is a board issue, not a directive
 
-**No upkeep pass runs an audit.** An audit runs only from a hand-filed **audit
-issue** naming **one** audit-registry target, as one scoped `audit-scope` run;
-its findings land **staged** (`Backlog` plus `Session pending`) and are ratified
-in that session's tab, never promoted by planning. The **adversarial sub-agent
-fan-out is authorized by the invocation itself**. Detail: the `audit-scope`
-skill and `docs/conventions/linear-automation.md`.
+**No upkeep pass runs an audit.** Beyond a typed `audit-scope` (a scope, or
+`--rotation N`), an audit runs only from a hand-filed **audit issue** naming
+**one** audit-registry target, as one scoped `audit-scope` run; its findings
+land **staged** (`Backlog` plus `Session pending`) and are ratified in that
+session's tab, never promoted by planning. The **adversarial sub-agent fan-out
+is authorized by the invocation itself**. Detail: the `audit-scope` skill and
+`docs/conventions/linear-automation.md`.
 
 ### Trims are the analyst's, not a session's
 
@@ -388,7 +391,8 @@ stickiness" covers the launch marker a reopen re-exports.
 
 A scheduler may **dispatch**, on the operator's yes as `fleet go` is, through
 `session_dispatch.py`, which opens a tab in the scheduler's own window (never a
-new one) and types `issue <n>`, by number, never by role. iTerm is driven only
+new one) and types the verb (`issue <n>` for an issue, by number, never by
+role). iTerm is driven only
 via `.claude/tools/iterm_api.py`; **AppleScript is retired**.
 
 ## What a skill may decide alone
@@ -435,7 +439,8 @@ code span, or re-path it. **Spelling (cspell):** `cfg/dictionary.txt` is for
 terms in **≥ 2 files**; a word in just one file gets a top-of-file inline
 `cspell:word` escape (one word per directive). The dictionary carries
 `merge=union`, so **never hand-resolve a conflict in it** — the `--unique`
-sorter hook re-sorts it at the next `make lint`. Each Makefile target declares
+sorter hook re-sorts it at the next `make lint` (a deleted word it resurrects
+does not heal). Each Makefile target declares
 its own `.PHONY` beside its rule, never in one central sorted block. **Never
 copy a claim out of an applied migration into prose** — a shipped migration
 (comments included) can never be corrected; reference it and state the
