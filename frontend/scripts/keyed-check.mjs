@@ -26,9 +26,12 @@ const DRIVE_MS = Number(process.env.KEYED_CHECK_MS ?? 60_000);
 // Calls in the first part of the drive are the page load's burst; the rate is
 // judged over what follows.
 const LOAD_MS = 15_000;
-// A loaded tab's steady rate to the route, and the tolerance around it.
-const STEADY_PER_SEC = 0.07;
-const STEADY_TOLERANCE = 2;
+// A loaded /swap tab's steady rate to the route, as measured (see
+// RPC_PROXY_READ_LIMIT in lib/data/timings.ts), and the tolerance around it.
+const STEADY_PER_SEC = 1.6;
+// 1.25 puts the ceiling at the read bucket's 2/s refill: past it, one tab
+// alone would be refused.
+const STEADY_TOLERANCE = 1.25;
 const ROUTE = "/api/rpc";
 
 const BROWSERS = [
@@ -244,7 +247,10 @@ async function main() {
   // `api-key` as the key's parameter, not the `x-api-key` header name the
   // DFlow client sends through its own route.
   const [hostHits, keyHits] = await bundleHits([host, /(?<!x-)api-key/]);
-  check(hostHits === 0, `bundle files holding the provider's host: ${hostHits}`);
+  check(
+    hostHits === 0,
+    `bundle files holding the provider's host: ${hostHits}`,
+  );
   check(keyHits === 0, `bundle files holding "api-key": ${keyHits}`);
 
   // Its own process group, so the stop reaches the next server pnpm starts.
