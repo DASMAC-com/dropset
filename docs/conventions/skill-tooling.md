@@ -137,7 +137,7 @@ A `make` target is the usual interface, but not the only one:
 `review_diff.py`, `board_batch.py`, and
 `init_pr_branch.py` are all driven directly with `python3`. Where a
 skill does that, the allow-rule it needs is the **directory-wide**
-`Bash(python3 .claude/tools/:*)` rather than a per-tool rule, so that
+`Bash(python3 .claude/tools/*)` rather than a per-tool rule, so that
 one rule covers every tool however its arguments vary.
 
 Put that rule in the project scope like any other. A worktree needs no

@@ -299,7 +299,46 @@ Concrete rules:
   hazardous program. Ask `covers '<rule>'` first when you want to know
   whether a rule is already granted without writing anything. Both
   resolve the one shared file at the main checkout, so the result is
-  live in every worktree.
+  live in every worktree. `remove '<rule>'` (with `--dry-run`) deletes
+  an exact rule, every copy of it, under the same write lock.
+
+- **An interpreter or command-runner wildcard is never firmed.** A `Bash(...)`
+  rule led by an interpreter (`python3`, `node`, `bash`, `sh`, `zsh`, …, read by
+  basename and with any version suffix, after any `NAME=value` prefix) or a
+  command runner (`env`, `xargs`, `timeout`, …) grants arbitrary code once it
+  carries a wildcard: `Bash(python3 *)` is every program at once.
+  `allowlist.py add` refuses it and `cruft` flags it `over-broad`. Four forms
+  stand: a committed code directory (`.claude/tools/` or `.claude/hooks/`,
+  relative or under the main checkout), an exact script path outside a temp or
+  scratchpad root, a non-executing flag (`zsh -n:*`, `--version`, `-V`) and a
+  fully literal command (`Bash(xargs basename -a)`). Everything else — the bare
+  program, a flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another
+  directory or a script glob (`python3 scripts/x*`), any script under `/tmp`,
+  `/private/tmp`, `/var/folders` (or its `/private` real path) or a scratchpad,
+  a runner with a trailing wildcard, a `*` in the program word or a leading
+  assignment (`pyth*n3`, `FOO=* python3`, either of which can stand for an
+  interpreter) — is refused. **There is no ratified-exception mechanism for this
+  class.** A blanket rule is not coverage either: `covers` reports a script rule
+  under one as `covered: false`, naming the blanket in `shadowed_by`, and `add`
+  writes it, so a narrow rule can be firmed before the blanket comes out.
+
+  **Write the directory rule slash-star:**
+  `Bash(python3 .claude/tools/*)`. Claude Code's permissions docs make
+  a trailing `:*` exactly a trailing `*`, whose space is part of the
+  rule, so `Bash(python3 .claude/tools/:*)` needs a space after
+  `tools/` and matches no script there. The floor lets the `:*` text
+  stand, but it grants nothing. A mid-rule `*` matches any text, so the
+  slash-star rule also matches a `../` path out of the directory; it
+  is the directory form, not a sandbox.
+
+  **On an interpreter prompt, never answer "don't ask again".** That
+  answer is the path that mints the blanket rules; decline it and firm
+  the script path, or rewrite the command into a committed tool. Before
+  removing a blanket rule, `allowlist.py would-prompt --days N` replays
+  the window's interpreter- and runner-led commands without the
+  over-broad rules and ranks what would prompt: each shape, its count,
+  and the allowed-form rule that covers it or `no rule, by design`
+  (`--all` prints the full series).
 
   **Where firming lives:**
 
@@ -507,7 +546,7 @@ python3 .claude/tools/show_at_ref.py HEAD~5 src/lib.rs --slice 40:80
 
 It reuses `read_result.py`'s renderers, so `--headings` / `--section` /
 `--grep` / `--slice` / `--count` behave exactly as they do on a persisted
-tool result, and it rides the existing `python3 .claude/tools/:*` grant.
+tool result, and it rides the existing `python3 .claude/tools/*` grant.
 A mode is **required** — there is deliberately no print-it-all default,
 because that would rebuild the whole-file `git show` it replaces.
 

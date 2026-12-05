@@ -86,7 +86,7 @@ there. The Grep tool handles it and is the prescribed path — but it is not
 always offered, and the sessions that lacked it paid: one made **58 shell**
 ``grep`` **calls (≈8.7k)**, largely reading these very logs. Filtering in this
 process instead of printing the matched region into a tool result is the whole
-saving, and it rides the directory-wide ``Bash(python3 .claude/tools/:*)``
+saving, and it rides the directory-wide ``Bash(python3 .claude/tools/*)``
 allow-rule that every other tool here already uses.
 
 *Correction worth keeping, because the surrounding argument used to be wrong:*

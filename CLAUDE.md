@@ -420,7 +420,11 @@ you hand a sub-agent. Three opt-in `PreToolUse` guards enforce it:
 ad hoc (the dominant path), `fewer-permission-prompts` on demand, and
 the upkeep pass's roughly **monthly** refresh gate — the only periodic
 adder, which proposes for the analyst's one ask and reports cruft to
-prune. Do not reinstate a per-session pass.
+prune. Do not reinstate a per-session pass. **An interpreter or
+command-runner wildcard is never firmed** (`python3 *`, `bash -c:*`,
+`env:*`): `add` refuses it and `cruft` flags it, with no
+ratified-exception mechanism; never answer "don't ask again" on an
+interpreter prompt (`docs/conventions/shell-commands.md`).
 
 ## Local integrations and guard hooks
 

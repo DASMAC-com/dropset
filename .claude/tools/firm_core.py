@@ -4,8 +4,10 @@
 Pure-stdlib helpers behind ``allowlist.py`` (the firming and upkeep reader)
 and ``hook_wiring.py``. Turns a just-approved tool call into the
 reusable allow-rule it should have been (``generalize``), decides whether an
-allowlist already covers a rule (``is_covered``), and flags the one dangerous
-outcome the safety floor forbids (``is_bareverb_wildcard``).
+allowlist already covers a rule (``is_covered``), and flags the two dangerous
+outcomes the safety floor forbids: a hazardous verb's bare wildcard
+(``is_bareverb_wildcard``) and an interpreter or command-runner wildcard
+(``interpreter_wildcard_reason``).
 
 **The ``generalize`` half currently has no caller.** It served
 ``firm_last.py``, the fast-firm tool retired with the ``firm-perms`` skill on
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import re
@@ -428,6 +431,24 @@ def is_dead_glob(rule: str) -> bool:
     return inner.endswith(":*") and "*" in inner[:-2]
 
 
+def _bash_glob_covers(
+    pattern: str, inner: str, new_prefix: str, takes_args: bool
+) -> bool:
+    """Whether a Bash glob rule (a ``*`` the trailing-wildcard strip left in
+    place, as in ``python3 .claude/tools/*``) grants every command ``inner``
+    does. A ``*`` there matches any text, spaces included (Claude Code's
+    permissions docs), so a pattern ending in ``*`` absorbs the candidate's
+    trailing arguments too, as does a stripped trailing ``:*`` / `` *``
+    marker (``takes_args``, at a space); any other pattern covers only a
+    literal candidate it matches whole."""
+    body = ".*".join(re.escape(part) for part in pattern.split("*"))
+    if pattern.endswith("*"):
+        return re.fullmatch(body, new_prefix, re.DOTALL) is not None
+    if takes_args:
+        return re.fullmatch(body + "(?: .*)?", new_prefix, re.DOTALL) is not None
+    return "*" not in inner and re.fullmatch(body, inner, re.DOTALL) is not None
+
+
 def is_covered(rule: str, allow_rules: list[str]) -> bool:
     """Whether ``rule`` is already granted by ``allow_rules`` — by an exact
     match, or by a broader existing rule that subsumes it.
@@ -440,8 +461,18 @@ def is_covered(rule: str, allow_rules: list[str]) -> bool:
     A stored :func:`is_dead_glob` rule covers **nothing**, not even its exact
     twin: it matches no real command, so reporting it as coverage was a false
     answer that kept the live rule from ever being firmed.
+
+    A stored :func:`interpreter_wildcard_reason` rule covers nothing either:
+    ``Bash(python3 *)`` must not stop a narrow ``python3 <script>`` rule from
+    being firmed beneath it, or the blanket could never be removed without
+    re-prompting every script. (A bare-verb ``git:*`` still counts as
+    coverage; ``cruft`` flags it on its own.)
     """
-    allow_rules = [r for r in allow_rules if not is_dead_glob(r)]
+    allow_rules = [
+        r
+        for r in allow_rules
+        if not is_dead_glob(r) and interpreter_wildcard_reason(r) is None
+    ]
     if rule in allow_rules:
         return True
     parsed = _split_rule(rule)
@@ -457,6 +488,11 @@ def is_covered(rule: str, allow_rules: list[str]) -> bool:
                 continue
             ex_prefix = _bash_prefix(ex[1])
             if new_prefix == ex_prefix or new_prefix.startswith(ex_prefix + " "):
+                return True
+            takes_args = ex[1].endswith((":*", " *"))
+            if "*" in ex_prefix and _bash_glob_covers(
+                ex_prefix, inner, new_prefix, takes_args
+            ):
                 return True
         return False
 
@@ -482,6 +518,159 @@ def is_bareverb_wildcard(rule: str) -> bool:
         return False
     prefix = _bash_prefix(parsed[1]).strip()
     return prefix in NO_BARE_WILDCARD
+
+
+# The interpreter-class floor. `NO_BARE_WILDCARD` names hazardous *verbs*; an
+# interpreter or command runner is a hazard of a different kind — its argument
+# is arbitrary code — so a wildcard on one grants every program at once. The
+# live case was `Bash(python3 *)` in the shared allowlist: neither `add` nor
+# `cruft` saw it, because the two sets below were read only by
+# `generalize_bash`. `interpreter_wildcard_reason` is the one classifier, and it
+# is pattern-only (no guard import, no file read; the one git call, resolving
+# the main checkout, refuses when it fails), so it has no fail-open path.
+#
+# There is no ratified-exception mechanism for this class, by decision.
+
+#: The only directory wildcards an interpreter rule may carry: the committed
+#: code directories, relative or under the main checkout.
+COMMITTED_CODE_DIRS = (".claude/tools/", ".claude/hooks/")
+
+#: Flags that run no code. `-n` (parse only) is a shell's; the rest are any's.
+_NON_EXECUTING_FLAGS = {"--version", "-V"}
+_SHELL_PARSE_ONLY = ("sh", "bash", "zsh")
+
+#: Roots an interpreter must never run a script from: anything there is
+#: session-written code nobody has reviewed.
+#: Each with its macOS real path, since a script can be named by either.
+_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
+
+_UNSET = object()
+
+
+@functools.lru_cache(maxsize=1)
+def _main_checkout_text() -> str | None:
+    base = main_checkout()
+    return None if base is None else str(base)
+
+
+_ENV_ASSIGNMENT_RE = re.compile(r"[A-Za-z_]\w*=")
+
+
+def interpreter_class(words: list[str]) -> tuple[str, list[str]] | None:
+    """``(program, rest)`` when ``words`` lead with an interpreter or runner.
+
+    Leading ``NAME=value`` assignments are skipped (``FOO=1 python3 x``), the
+    program is read by basename (``/usr/bin/python3``), and a versioned name
+    counts as its interpreter (``python3.12``), so none of the three slips
+    past the floor.
+    """
+    i = 0
+    while i < len(words) and _ENV_ASSIGNMENT_RE.match(words[i]):
+        i += 1
+    if i >= len(words):
+        return None
+    name = os.path.basename(words[i].rstrip(":*"))
+    if name not in _INTERPRETERS and name not in _COMMAND_RUNNERS:
+        name = re.sub(r"[\d.]+$", "", name)
+        if name not in _INTERPRETERS:
+            return None
+    return name, words[i + 1 :]
+
+
+def is_temp_path(token: str) -> bool:
+    """Whether ``token`` sits under a temp or scratchpad root."""
+    if "scratchpad" in token:
+        return True
+    return any(token == root or token.startswith(root + "/") for root in _TEMP_ROOTS)
+
+
+def _committed_dir(path: str, base: str | None) -> bool:
+    """Whether ``path`` (ending ``/``) is a committed code directory."""
+    if path in COMMITTED_CODE_DIRS:
+        return True
+    if base is None:
+        return False
+    return any(path == f"{base.rstrip('/')}/{d}" for d in COMMITTED_CODE_DIRS)
+
+
+def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | None:
+    """The refused form ``rule`` takes, or ``None`` if it is not refused.
+
+    Only an **interpreter-class** rule — a ``Bash(...)`` rule whose first word
+    is in ``_INTERPRETERS`` or ``_COMMAND_RUNNERS`` — can be refused here; every
+    other rule returns ``None`` (``Bash(grep:*)`` is unaffected). The allowed
+    forms are a committed code directory (``python3 .claude/tools/*``), an
+    exact script path outside a temp root, a non-executing flag (``zsh -n:*``,
+    ``--version``, ``-V``), and a fully literal command (``xargs basename -a``).
+
+    ``main_checkout_dir`` names the main checkout for the absolute directory
+    form; left unset, it is resolved (once, through git) only when a rule
+    actually carries an absolute committed-directory path.
+    """
+    parsed = _split_rule(rule.strip()) if isinstance(rule, str) else None
+    if parsed is None or parsed[0] != "Bash":
+        return None
+    inner = parsed[1].strip()
+    words = inner.split()
+    # A `*` before the script word is checked before the class lookup: it can
+    # stand for an interpreter (`pyth*n3`, `/*/python3`) or for a whole
+    # command (`FOO=* python3 x.py` matches `FOO=1 python3 -c '…' python3
+    # x.py`), so the first word alone cannot place the rule outside the class.
+    i = 0
+    while i < len(words) and _ENV_ASSIGNMENT_RE.match(words[i]):
+        if "*" in words[i]:
+            return "wildcard in a leading assignment — can stand for any command"
+        i += 1
+    if i < len(words):
+        # Only the `:*` marker is stripped: a bare trailing star on the word
+        # (`py*`) is a glob over program names, and `py*` matches `python3`.
+        program = words[i][:-2] if words[i].endswith(":*") else words[i]
+        if not program or "*" in program:
+            return "wildcard in the program word — can match an interpreter"
+    lead = interpreter_class(words)
+    if lead is None:
+        return None
+    prog, rest = lead
+    runner = prog in _COMMAND_RUNNERS
+    if any(is_temp_path(tok.rstrip(":*")) for tok in rest):
+        return "interpreter script under a temp or scratchpad root"
+    if "*" not in inner:
+        return None  # fully literal: exactly one command
+    # Only the trailing `:*` / ` *` marker comes off: a star stuck to the
+    # script word (`scripts/x*`) is a glob over scripts, judged below.
+    head = _bash_prefix(inner).strip().split()
+    _, args = interpreter_class(head) or (prog, [])
+    if not args:
+        kind = "command-runner" if runner else "interpreter"
+        return f"bare {kind} wildcard — grants arbitrary code ({prog} *)"
+    if runner:
+        return "command runner with a trailing wildcard — grants any child command"
+    script = args[0]
+    if script.startswith("-"):
+        non_executing = script in _NON_EXECUTING_FLAGS or (
+            script == "-n" and prog in _SHELL_PARSE_ONLY
+        )
+        if non_executing and len(args) == 1:
+            return None
+        return f"flag-led interpreter wildcard ({prog} {script}) — runs inline code"
+    if "*" in script or script.endswith("/"):
+        directory = script.rstrip("*")
+        if directory.endswith("/") and len(args) == 1:
+            if directory.startswith("/"):
+                base = (
+                    _main_checkout_text()
+                    if main_checkout_dir is _UNSET
+                    else main_checkout_dir
+                )
+            else:
+                base = None
+            if _committed_dir(directory, base):
+                return None
+        return (
+            "interpreter directory or script glob outside .claude/tools/ and "
+            ".claude/hooks/ — grants every script it matches"
+        )
+    return None
 
 
 class SettingsError(Exception):
