@@ -84,6 +84,12 @@ export const BALANCE_REFETCH_DELAY_MS = 1_500;
 // arriving faster than that are dropped, oldest first (useRecentFills.ts).
 export const RECENT_FILLS_READ_SPACING_MS = 500;
 
+// The longest one of those reads may run before it is abandoned and the queue
+// moves to the next fill, so a read that never settles cannot freeze the tape.
+// Matches the genesis check's 10 s: a healthy `getTransaction` answers well
+// inside it, and a hung one is counted as a network failure by the breaker.
+export const RECENT_FILLS_READ_TIMEOUT_MS = 10_000;
+
 // ───────────── Order book ─────────────
 
 // Live-poll cadence for the on-chain order-book viz. One getAccountInfo +
