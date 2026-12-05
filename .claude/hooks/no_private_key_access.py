@@ -66,7 +66,9 @@ reference file, a recursive delete of a parent directory, an MCP tool that
 shells out, and a sub-agent or session without the wiring. The layer that
 holds there is the 1Password SSH agent's own per-key prompt: a signing
 request from any process names the key and the requesting process, and the
-operator refuses it.
+operator refuses it. The literal inline-code spellings (``python3 -c``,
+``sh -c``) have a partial backstop of their own, the inline-code deny rules
+(``local-integrations.md`` → "The inline-code deny rules").
 
 **Parsing** is the shared tokenizer, ``_shell_tokens.py`` beside this file:
 one quote-aware raw pass, one lex with an unquoted newline as a command

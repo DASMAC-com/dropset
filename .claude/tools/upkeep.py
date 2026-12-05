@@ -64,7 +64,8 @@ refuses the whole pass, since every later step assumes it.
 10. the open count of each parked milestone, with its direction since the
     previous stamp — the line the ``schedule`` bootstrap says;
 11. convention-reference check, hook-wiring check, the skill-size watch line
-    (``skill_size --utilization``), allowlist cruft, and the
+    (``skill_size --utilization``), allowlist cruft (the shared project-local
+    file, then the user-level one, every ``over-broad`` rule named), and the
     monthly refresh gate — mining the recent session digests when due and
     stamping the marker whatever the yield, writing no allow-rule;
 12. the fleet cost: ``fleet_cost local --by verb`` first, the last seven
@@ -180,6 +181,13 @@ DEPS_STATE_NAME = ".deps-audit-last.json"
 # every planning bootstrap pays to read it, not just this run's write.
 REPORT_CHAR_CAP = 6000
 LIST_CAP = 6
+# The list keys rendered whole, never cut to `LIST_CAP` and an "and N more"
+# count: an over-broad allow rule must reach the analyst's one ask by name.
+UNCAPPED_KEYS = frozenset({"over_broad"})
+# The `allowlist.py cruft` category for a blanket interpreter or runner rule.
+OVER_BROAD = "over-broad"
+# The user-level settings file, where a "don't ask again" prompt can also write.
+USER_SETTINGS = Path.home() / ".claude" / "settings.json"
 
 # The three kinds a step records, which the report groups by what the reader
 # does with a line: `attention` failed or carries a finding to act on, `changed`
@@ -196,6 +204,7 @@ FINDING_KEYS = (
     "closed",
     "missing",
     "cruft",
+    "over_broad",
     "candidates",
     "findings",
 )
@@ -322,6 +331,9 @@ class Ctx:
     # The environment the lanes step reads the cargo target root from (its
     # `CARGO_HOME`, `HOME`); None is the process's.
     cargo_env: dict[str, str] | None = None
+    # The user-level settings file the allowlist-user step reads; None is
+    # `USER_SETTINGS`.
+    user_settings: Path | None = None
 
     def tool(self, name: str, *args: str, timeout: float = TIMEOUT_TOOL):
         return self.run(
@@ -762,6 +774,86 @@ def mine_refresh_candidates(ctx: Ctx) -> tuple[list[str], int]:
     return [f"{sig} ({n} calls)" for sig, n in ranked], read
 
 
+def over_broad_rules(cruft: dict) -> list[str]:
+    """Every ``over-broad`` rule in a ``cruft`` result, by its text."""
+    return [f["rule"] for f in cruft.get("flagged", []) if f["category"] == OVER_BROAD]
+
+
+def home_path(path: Path) -> str:
+    """``path`` with the home directory spelled ``~``, so the report written to
+    the Planning document never carries the machine's user name."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home) :] if text.startswith(home + os.sep) else text
+
+
+def user_settings_state(path: Path) -> str | None:
+    """Why the user-level settings file cannot be audited, or ``None`` when it
+    is a JSON object whose ``permissions`` and ``permissions.allow`` (where
+    present) have the shapes Claude Code reads. The shape check is the gap
+    ``allowlist.load_allow`` leaves: a root that is not an object reads there
+    as an empty allowlist, and a non-object ``permissions`` raises."""
+    try:
+        if not path.exists():
+            return "missing"
+        if not path.is_file():
+            return "not a file"
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"unreadable ({type(exc).__name__})"
+    try:
+        settings = json.loads(text)
+    except ValueError:
+        return "unparseable (not JSON)"
+    if not isinstance(settings, dict):
+        return "unparseable (not a JSON object)"
+    permissions = settings.get("permissions", {})
+    if not isinstance(permissions, dict):
+        return "unparseable (permissions is not an object)"
+    if not isinstance(permissions.get("allow", []), list):
+        return "unparseable (permissions.allow is not a list)"
+    return None
+
+
+def step_user_allowlist(ctx: Ctx) -> None:
+    """``cruft`` over the user-level settings, where a "don't ask again" prompt
+    can also land a blanket interpreter rule. Only its ``over-broad`` rules are
+    findings: the other categories are tuned for the shared project file.
+
+    ``allowlist.py`` reads a missing file, and valid JSON of the wrong shape,
+    as an empty allowlist, which would record a clean line for a file it
+    could not read — so the file's state is settled here first and named
+    (:func:`user_settings_state`). Only a well-formed file reaches ``cruft``,
+    and its non-zero exit is named too. None of these is ever clean."""
+    path = ctx.user_settings or USER_SETTINGS
+    state = user_settings_state(path)
+    if state is not None:
+        ctx.record(
+            "allowlist-user", f"user-level settings {state}: {home_path(path)}", False
+        )
+        return
+    rc, out, err = ctx.tool("allowlist.py", "--settings", str(path), "cruft")
+    if rc != 0:
+        ctx.record(
+            "allowlist-user",
+            f"user-level settings unparseable: {first_line(err) or home_path(path)}",
+            False,
+        )
+        return
+    try:
+        cruft = json.loads(out)
+    except ValueError:
+        ctx.record("allowlist-user", "allowlist.py printed no JSON", False)
+        return
+    broad = over_broad_rules(cruft)
+    ctx.record(
+        "allowlist-user",
+        f"{len(broad)} over-broad rule(s) of {cruft.get('count', 0)} in the "
+        "user-level settings",
+        over_broad=broad,
+    )
+
+
 def step_checks(ctx: Ctx) -> None:
     refs = _json_tool(ctx, "convention-refs", "convention_refs.py", "--json")
     if refs is not None:
@@ -792,6 +884,13 @@ def step_checks(ctx: Ctx) -> None:
             f"{len(missing)} missing private-key deny rule(s)",
             missing=missing,
         )
+        # The inline-code deny rules, reported the same way: their own line.
+        inline = hooks.get("inline_deny_missing", [])
+        ctx.record(
+            "inline-deny",
+            f"{len(inline)} missing inline-code deny rule(s)",
+            missing=inline,
+        )
 
     # Exit 1 is the watch line being crossed, a finding rather than a failure —
     # but only when the tool printed the rows that say so; an exit 1 with no
@@ -809,12 +908,15 @@ def step_checks(ctx: Ctx) -> None:
 
     cruft = _json_tool(ctx, "allowlist", "allowlist.py", "cruft")
     if cruft is not None:
+        rest = [f for f in cruft["flagged"] if f["category"] != OVER_BROAD]
         ctx.record(
             "allowlist",
             # `count` is the whole allowlist; the shortlist is `flagged`.
             f"{len(cruft['flagged'])} cruft entry(ies) of {cruft['count']} rule(s)",
-            cruft=[f"{f['rule']} ({f['category']})" for f in cruft["flagged"]],
+            cruft=[f"{f['rule']} ({f['category']})" for f in rest],
+            over_broad=over_broad_rules(cruft),
         )
+    step_user_allowlist(ctx)
     due = _json_tool(ctx, "allowlist-refresh", "allowlist.py", "refresh-due")
     if due is None:
         return
@@ -1520,6 +1622,7 @@ LIST_KEYS = (
     "closed",
     "missing",
     "cruft",
+    "over_broad",
     "candidates",
     "findings",
     "rows",
@@ -1575,8 +1678,9 @@ def entry_lines(steps: list[dict], doc: bool) -> list[str]:
         lead = "  - " if doc else "      "
         for key in LIST_KEYS:
             items = s.get(key) or []
-            out += [f"{lead}{one_line(item)}" for item in items[:LIST_CAP]]
-            if len(items) > LIST_CAP:
+            cap = len(items) if key in UNCAPPED_KEYS else LIST_CAP
+            out += [f"{lead}{one_line(item)}" for item in items[:cap]]
+            if len(items) > cap:
                 out.append(f"{lead}and {len(items) - LIST_CAP} more")
     return out
 
