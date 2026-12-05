@@ -6,7 +6,8 @@ The frontend's route handlers read two server-only keys,
 `DFLOW_API_KEY` and `JUPITER_API_KEY`, which lift the per-IP limits a
 crowd behind one venue Wi-Fi would otherwise share (DFlow's only under
 the endpoint selector below). They follow the
-same boundary by a different mechanism: the consumer is a dev server,
+same boundary as `session-secrets.md` → "Session secrets" by a different
+mechanism: the consumer is a dev server,
 not a session, so `_ds_secrets` does not resolve them. Instead the
 git-ignored `frontend/.env.local` holds each as an `op://` reference
 under the consumer's own name, and whenever that file carries an

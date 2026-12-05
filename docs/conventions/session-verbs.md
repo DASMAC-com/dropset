@@ -88,7 +88,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   `.claude/worktrees/`, and it stays
   `locked` (`claude session <tag>`) after the process exits.
 
-  **It runs on Bedrock**, per the substrate rule above.
+  **It runs on Bedrock**, per the substrate rule (`session-helpers.md` →
+  "Substrate").
   `-n <tag>` names the session in the prompt box, the `/resume` picker
   and the terminal title, and it is **load-bearing for `fleet`**, whose
   already-open check matches that name (see `fleet` below).

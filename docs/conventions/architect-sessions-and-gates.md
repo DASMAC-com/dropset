@@ -288,7 +288,7 @@ Two survey-shape rules, both stated in the `architect` skill →
 **What did not change:** `schedule` is still a base-repo verb — the
 worktree home moved where these sessions run, not which provider
 they run against (`schedule`'s own move to Bedrock is the substrate
-section's, below).
+section's, `session-helpers.md` → "Substrate").
 
 `schedule` additionally **gates its launch on a usable
 AWS session** — see "The AWS login gate" below. No other verb does.
@@ -434,7 +434,8 @@ naming the recoveries — unlock the 1Password app, check Settings →
 Developer → "Integrate with 1Password CLI", run `op signin`, or, where
 it helps, launch `<verb> anthropic` — and stops. The probe is bounded
 by `DS_OP_READ_TIMEOUT` like every
-other launch-time read ("Every launch-time read is bounded", above): one
+other launch-time read (`session-secrets.md` → "Every launch-time read is
+bounded"): one
 whose approval prompt goes unanswered signs the CLI out and refuses
 with the timed-out wording.
 
