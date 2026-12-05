@@ -37,7 +37,7 @@ def setUpModule():
     # No hand-off unless a case asks for one (`test_secrets_handoff`): a session
     # running this suite holds real keys, and a pipe nobody reads would wait
     # out its bound in every `--apply` case.
-    patcher = mock.patch.object(secrets_handoff, "SENT", ())
+    patcher = mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
 

@@ -1932,11 +1932,9 @@ out would end it for every tab after.
 1Password authorizes one tty at a time, every tab a dispatcher opened used to
 raise its own approval prompt, and an unattended launch waited out its bound and
 refused. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
-tab they open whichever of the two sent secrets (the Linear key and the GitHub
-PAT) their own process holds, so after the operator's morning approval a
-dispatched tab needs no prompt for either. A Bedrock-substrate tab still reads
-its own bearer token from 1Password at launch until that token's travel lands,
-so it is not yet unattended. The mechanism lives in
+tab they open whichever session secrets their own process holds, so after the
+operator's morning approval a dispatched tab, Bedrock or subscription, needs no
+prompt. The mechanism lives in
 `.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take` in the
 shell init (the taker):
 
@@ -1950,10 +1948,21 @@ shell init (the taker):
   (`WRITE_TIMEOUT_S`), a pipe nobody opened is removed. Nothing is ever at
   rest.
 - **The fixed list** is `LINEAR_API_KEY`, `GITHUB_MCP_PAT` and
-  `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides. Adding a name is a design
-  change, not a patch. Only the first two are sent today; the Bedrock token's
-  name is accepted but left unexported, because its travel across substrates is
-  a separate change.
+  `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides, and all three travel.
+  Adding a name is a design change, not a patch.
+- **The Bedrock token travels whatever the substrate.** The taker never
+  exports it as `AWS_BEARER_TOKEN_BEDROCK`. It parks it in the hand-over
+  variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on a
+  Bedrock launch (after recording the prior value, so the restore treats it
+  like a read one). A subscription session keeps it parked, carried only to
+  pass on, so it cannot switch that session's substrate. The givers send
+  either variable under the token's own name. In the operator's shell, the
+  pre-launch and `fleet go` read it into a function-local export
+  (`_ds_handoff_bedrock_read`), scoped to the dispatch call. The destructive
+  guard refuses a named read of the hand-over variable too.
+- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional exported knob,
+  default on, read by both sides: no pipe is made or read, and every launch
+  reads 1Password itself.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
   `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
   calls it again (a no-op once taken). The read is bounded by
