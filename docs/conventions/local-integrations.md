@@ -1861,20 +1861,18 @@ once and resolves. If the wrapper ever changes which terminal
 1Password authorizes (a prompt on every read, or a read that never
 sees the approval), the fallback is a job-and-kill bound in zsh.
 
-The measured case, 2026-11-30: two task sessions and an architect,
-dispatched in one batch about two hours after the fleet launch, came
-up with `LINEAR_API_KEY` unset (a Linear 401) or never started; one
-dispatched 15 minutes later was fine. The cause is the dispatched tab's
-own read: `session_dispatch.py` types the verb into a fresh tab, so
-every dispatched launch runs `op read`, and two hours after the last
-approval the desktop-app authorization had long idled out (ten minutes),
-so each read raised an approval prompt with the operator away. An
-unanswered prompt fails the read, which returns nothing; `_ds_secrets`
-printed its warning into a tab nobody watched and launched anyway. The
-verb that never started was most likely still waiting on its prompt
-(nobody saw that tab). A race with
-another tab's `op signout` is not needed to explain it: past the idle
-window, every read prompts regardless.
+The measured case, 2026-11-30: two task sessions and an architect, dispatched in
+one batch about two hours after the fleet launch, came up with `LINEAR_API_KEY`
+unset (a Linear 401) or never started; one dispatched 15 minutes later was fine.
+The cause was the dispatched tab's own read: `session_dispatch.py` typed the
+verb into a fresh tab, so every dispatched launch then ran `op read` (before the
+hand-off below), and two hours after the last approval the desktop-app
+authorization had long idled out (ten minutes), so each read raised an approval
+prompt with the operator away. An unanswered prompt fails the read, which
+returns nothing; `_ds_secrets` printed its warning into a tab nobody watched and
+launched anyway. The verb that never started was most likely still waiting on
+its prompt (nobody saw that tab). A race with another tab's `op signout` is not
+needed to explain it: past the idle window, every read prompts regardless.
 
 **A rejected value that is set is re-read once.** The empty-value guard keeps an
 exported key for the tab's life, so a tab that read a token before a rotation
@@ -1929,6 +1927,66 @@ morning for the whole day would authorize every process in the login
 session against the whole account, agent shells included, and the
 launch's own sign-out could not survive it: the first launch to sign
 out would end it for every tab after.
+
+**A dispatched tab is handed its dispatcher's secrets instead.** Because
+1Password authorizes one tty at a time, every tab a dispatcher opened used to
+raise its own approval prompt, and an unattended launch waited out its bound and
+refused. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
+tab they open whichever of the two sent secrets (the Linear key and the GitHub
+PAT) their own process holds, so after the operator's morning approval a
+dispatched tab needs no prompt for either. A Bedrock-substrate tab still reads
+its own bearer token from 1Password at launch until that token's travel lands,
+so it is not yet unattended. The mechanism lives in
+`.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take` in the
+shell init (the taker):
+
+- **One named pipe per launch**, `handoff/<key>.fifo` under the
+  session-substrate directory beside the kick-off files, in a directory only the
+  user can enter (0700, owned by the user, never a symlink; the pipe itself
+  0600). The key is the kick-off file's: the issue number, or a daily verb's
+  name. `issue resume` (the picker) gets none. The giver makes the pipe before
+  it types the verb. A writer thread waits for the launcher to open it, writes
+  once and removes it. A few seconds after its verb is typed
+  (`WRITE_TIMEOUT_S`), a pipe nobody opened is removed. Nothing is ever at
+  rest.
+- **The fixed list** is `LINEAR_API_KEY`, `GITHUB_MCP_PAT` and
+  `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides. Adding a name is a design
+  change, not a patch. Only the first two are sent today; the Bedrock token's
+  name is accepted but left unexported, because its travel across substrates is
+  a separate change.
+- **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
+  `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
+  calls it again (a no-op once taken). The read is bounded by
+  `DS_HANDOFF_READ_TIMEOUT` seconds (an optional knob, default 5), with shell
+  tracing off. A payload over 16 KiB, or one with any line that is not
+  `NAME=<printable token>` for a listed name, is discarded whole. A carried
+  value fills only an empty variable, so a key pinned by hand still wins.
+  Anything still empty falls back to the bounded 1Password read above, and a
+  launch that needs no other read (an anthropic-substrate one handed both)
+  makes none and so no sign-out.
+- **The gate's re-read is unchanged.** A handed value rotated since the morning
+  is rejected and re-read once, like any held value; the one addition is its
+  notice, which names the secret and says the dispatcher holds a stale value,
+  so the operator can close and relaunch the dispatcher's session. Unattended,
+  that re-read times out and the launch refuses, naming the secret.
+- **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
+  The hand-off is keyed on the launch, never on the verb's name. A pipe with no
+  writer (its giver died) times out, is removed and falls back. So does a pipe
+  another process read first (the giver removes it after its one write, or the
+  launcher's read comes back empty). A pipe that vanishes under the giver drops
+  that launch alone. The two sides tolerate each other's absence. A
+  giver without the change opens a tab that finds no pipe. A launcher without
+  it ignores the pipe, which the giver removes at its timeout.
+
+**No value is ever shown.** A value moves only from the giver's environment to
+the pipe to the receiving shell's environment. It is never an argument, a typed
+line, a tool call's input or output, or a file's content. Neither giver prints
+one on any stream, dry run included (the dry run names the secrets it would
+hand over). Every error names the key or the secret, and an exception in the
+writer is reported by its class alone. The launcher prints nothing it read.
+`test_secrets_handoff.py` and the shell launcher suite search every output
+stream for the stub values over the success, timeout, dry-run and
+forced-exception paths.
 
 **A 1Password SSH prompt naming a private key, raised by any process
 but the cockpit (the mainnet cockpit TUI, whose prompts the operator

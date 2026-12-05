@@ -31,6 +31,7 @@ from pathlib import Path
 
 import iterm_api
 import machine_load
+import secrets_handoff
 import session_dispatch
 import verb_check
 
@@ -108,6 +109,10 @@ def setUpModule():
     for target, name, value in (
         (verb_check, "resolve", fake_resolve),
         (session_dispatch, "recorded_role", lambda _directory, _number: None),
+        # No hand-off unless a case asks for one (`SecretsHandoff`): a session
+        # running this suite holds real keys, and a pipe nobody reads would
+        # wait out its bound in every dispatch case.
+        (secrets_handoff, "SENT", ()),
     ):
         patcher = unittest.mock.patch.object(target, name, value)
         patcher.start()

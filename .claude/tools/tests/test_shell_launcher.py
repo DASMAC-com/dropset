@@ -1,3 +1,6 @@
+# cspell:word setopt
+# cspell:word unsetopt
+# cspell:word xtrace
 """Tests for the shared launcher ``_ds_claude`` and the issue verb in
 ``.claude/shell/init.zsh``.
 
@@ -539,6 +542,234 @@ class SecretsGateTest(unittest.TestCase):
         got, calls = self.launch("_ds_claude m", DS_SECRETS_VERIFY="0")
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls, ["claude"])
+
+
+#: Stub hand-off values; no output stream may carry one.
+HANDED = {
+    "LINEAR_API_KEY": "lin_api_HANDED_STUB1",
+    "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+}
+
+#: Reports what each secret holds without printing it.
+HELD = (
+    'print -r -- "linear=${${LINEAR_API_KEY:#lin_api_HANDED_STUB1}:-handed}'
+    " github=${${GITHUB_MCP_PAT:#good_HANDED_STUB2}:-handed}"
+    ' bedrock=${AWS_BEARER_TOKEN_BEDROCK:+set}"'
+)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+class HandoffTakeTest(unittest.TestCase):
+    """`_ds_handoff_take` against the real giver (`secrets_handoff.Handoff`)
+    over a real pipe. The `op` stub logs every 1Password call, so a test reads
+    which secrets came from the hand-off and which from 1Password."""
+
+    def launch(
+        self,
+        command: str,
+        *,
+        key: str | None = "1234",
+        env: dict | None = None,
+        data: bytes | None = None,
+        stale: bool = False,
+        stranger: bool = False,
+        stubs: str = OP_STUBS,
+        **extra: str,
+    ) -> tuple[subprocess.CompletedProcess, list[str], Path]:
+        import secrets_handoff
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "substrate"
+            state.mkdir()
+            handoff = None
+            if stale:
+                directory = secrets_handoff.handoff_dir(state)
+                directory.mkdir(mode=0o700)
+                os.mkfifo(secrets_handoff.fifo_path(state, "1234"), 0o600)
+            elif key:
+                handoff = secrets_handoff.Handoff(
+                    state, [key], env=HANDED if env is None else env, timeout=0.5
+                )
+                if data is not None:
+                    handoff._data = data
+                handoff.open()
+                if stranger:
+                    # Another process drains the pipe before the launcher
+                    # runs; the giver removes it after its one write.
+                    with open(secrets_handoff.fifo_path(state, key), "rb") as pipe:
+                        pipe.read()
+            stub = op_env(tmp)
+            got = run(
+                f"{stubs}_DS_SUBSTRATE_DIR='{state}'; {command}",
+                **stub,
+                **OP_REFS,
+                **TIERS,
+                **{"DS_HANDOFF_READ_TIMEOUT": "0.5", **extra},
+            )
+            if handoff:
+                handoff.finish()
+            pipes = list(secrets_handoff.handoff_dir(state).glob("*.fifo"))
+            calls = Path(stub["OP_LOG"]).read_text().splitlines()
+        for value in HANDED.values():
+            self.assertNotIn(value, got.stdout + got.stderr)
+        self.assertNotIn("HANDED_STUB", got.stdout + got.stderr)
+        return got, calls, pipes
+
+    def test_a_full_hand_off_makes_no_1password_read_and_no_signout(self) -> None:
+        got, calls, pipes = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}; _ds_claude m"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=handed github=handed", got.stdout)
+        self.assertEqual(calls, ["claude"])
+        self.assertEqual(pipes, [])
+
+    def test_tracing_is_off_while_the_pipe_is_read(self) -> None:
+        got, _, _ = self.launch(
+            "setopt xtrace; _ds_launch_key=1234; _ds_secrets; unsetopt xtrace"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+
+    def test_a_partial_hand_off_reads_only_the_missing_secret(self) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}; _ds_claude m",
+            env={"GITHUB_MCP_PAT": HANDED["GITHUB_MCP_PAT"]},
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=secret github=handed", got.stdout)
+        self.assertEqual(
+            calls,
+            [
+                "op read op://vault/linear/credential",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+
+    def test_a_typed_verb_with_no_pipe_reads_1password(self) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}", key=None
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=secret github=secret", got.stdout)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("hand-off", got.stderr)
+
+    def test_a_pipe_for_another_launch_is_not_read(self) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_launch_key=56; _ds_secrets; {HELD}", key="1234"
+        )
+        self.assertIn("linear=secret github=secret", got.stdout)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_pipe_another_process_read_first_falls_back(self) -> None:
+        got, calls, pipes = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}", stranger=True
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=secret github=secret", got.stdout)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(pipes, [])
+
+    def test_a_stale_pipe_times_out_is_removed_and_falls_back(self) -> None:
+        got, calls, pipes = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}", stale=True
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("no secrets hand-off for 1234 arrived within 0.5s", got.stderr)
+        self.assertIn("linear=secret github=secret", got.stdout)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(pipes, [])
+
+    def test_a_malformed_payload_is_discarded_whole(self) -> None:
+        good = b"LINEAR_API_KEY=lin_api_HANDED_STUB1\n"
+        for label, data in (
+            ("unknown name", good + b"EVIL=lin_api_HANDED_STUB1\n"),
+            ("a space", good + b"GITHUB_MCP_PAT=good_HANDED_STUB2 x\n"),
+            ("a repeat", good + good),
+            ("no equals", good + b"GITHUB_MCP_PAT\n"),
+            ("oversized", good + b"GITHUB_MCP_PAT=" + b"x" * 16400 + b"\n"),
+            # Whole lines, one byte over the cap, ending on a newline: a
+            # `$(…)` that stripped it would read the cap exactly and pass.
+            (
+                "one byte over, newline-ended",
+                good + b"GITHUB_MCP_PAT=" + b"x" * (16385 - len(good) - 16) + b"\n",
+            ),
+            ("a non-ASCII value", good + "GITHUB_MCP_PAT=café\n".encode()),
+            ("cut short, no final newline", good + b"GITHUB_MCP_PAT=good_HAND"),
+        ):
+            with self.subTest(label):
+                got, calls, _ = self.launch(
+                    f"_ds_launch_key=1234; _ds_secrets; {HELD}", data=data
+                )
+                self.assertIn("malformed — discarded whole", got.stderr)
+                self.assertIn("linear=secret github=secret", got.stdout)
+                self.assertEqual(len(calls), 2)
+
+    def test_the_bedrock_name_is_accepted_but_does_not_travel_yet(self) -> None:
+        data = (
+            b"LINEAR_API_KEY=lin_api_HANDED_STUB1\n"
+            b"GITHUB_MCP_PAT=good_HANDED_STUB2\n"
+            b"AWS_BEARER_TOKEN_BEDROCK=bedrock_HANDED_STUB3\n"
+        )
+        got, calls, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {HELD}", data=data
+        )
+        self.assertIn("linear=handed github=handed bedrock=\n", got.stdout)
+        self.assertEqual(calls, [])
+
+    def test_the_issue_verb_takes_its_pipe_before_anything_else(self) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_issue_line() {{ {HELD}; return 1; }}; issue 1234"
+        )
+        self.assertIn("linear=handed github=handed", got.stdout)
+        self.assertEqual(calls, [])
+
+    def test_a_stale_handed_value_is_re_read_once_naming_the_dispatcher(self) -> None:
+        stale = {
+            "LINEAR_API_KEY": "good_HANDED_STUB1",
+            "GITHUB_MCP_PAT": "old_HANDED_STUB2",
+        }
+        got, calls, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            env=stale,
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+            OP_VALUE="good",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn(
+            "GITHUB_MCP_PAT from the dispatcher's hand-off was rejected", got.stderr
+        )
+        self.assertIn("the dispatcher holds a stale value", got.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "probe",
+                "op read op://vault/github/credential",
+                "probe",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+
+    def test_an_unattended_stale_value_refuses_naming_the_secret(self) -> None:
+        stale = {
+            "LINEAR_API_KEY": "good_HANDED_STUB1",
+            "GITHUB_MCP_PAT": "old_HANDED_STUB2",
+        }
+        got, calls, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            env=stale,
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+            OP_VALUE="good",
+            OP_HANG_ON="github",
+        )
+        self.assertEqual(got.returncode, 1)
+        self.assertIn("read of GITHUB_MCP_PAT timed out", got.stderr)
+        self.assertIn("NOT launching", got.stderr)
+        self.assertNotIn("claude", calls)
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
