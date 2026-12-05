@@ -76,21 +76,18 @@ export function createFillReadQueue<T>(
     reading = true;
     lastStart = Date.now();
 
+    // The guard above returned on an aborted owner, so both listeners attach
+    // to signals that have not fired yet.
     const control = new AbortController();
     const onOwnerAbort = () => control.abort(owner?.reason);
-    if (owner?.aborted) onOwnerAbort();
-    else owner?.addEventListener("abort", onOwnerAbort, { once: true });
+    owner?.addEventListener("abort", onOwnerAbort, { once: true });
     const deadline = setTimeout(
       () =>
         control.abort(new DOMException("fill read timed out", "TimeoutError")),
       timeoutMs,
     );
     const abandoned = new Promise<void>((resolve) => {
-      if (control.signal.aborted) resolve();
-      else
-        control.signal.addEventListener("abort", () => resolve(), {
-          once: true,
-        });
+      control.signal.addEventListener("abort", () => resolve(), { once: true });
     });
 
     // Wrapped so a `read` that throws before returning its promise still
