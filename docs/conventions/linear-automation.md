@@ -389,7 +389,7 @@ So:
   hand to a scheduler session — and that work is invisible if the issue
   reads Done.
 - **For a design, In Review covers the filing and the review of its
-  tasks.** An `architect` session whose spec ends in tasks to file
+  tasks.** An `architect` design or survey whose spec ends in tasks to file
   writes In Review immediately before its filing ask and holds it
   while those tasks are ratified; In Progress is the spec drafting
   alone. The wind-down lists it as a finisher, and it keeps going

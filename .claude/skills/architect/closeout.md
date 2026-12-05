@@ -6,9 +6,9 @@ when the deliverable is ready to hand off.
 
 ## The governing issue, and its four states
 
-A **parent** is a session whose agreed spec ends in at least one
-task to file, a child design or a task alike. Its governing issue
-reads:
+A **parent** is a design, or a survey with tasks, whose agreed spec
+or findings record ends in at least one task to file, a child
+design or a task alike. Its governing issue reads:
 
 - **Todo** before the session opens.
 - **In Progress** while the spec is drafted, through every stage 1
@@ -16,9 +16,10 @@ reads:
 - **In Review** from the moment the session puts the filing ask,
   through the filing and for as long as the filed tasks are being
   ratified.
-- **Done** when the spec is on the Linear issue, every filed task
-  has left `Session pending`, and the worktree is closed — only on
-  the operator's close yes.
+- **Done** once the spec (or findings record) is on the Linear
+  issue and every filed task has left `Session pending` — only on
+  the operator's close yes, which runs the close tool: Done first,
+  then the worktree's removal ("Lifecycle").
 
 **The In Review write comes immediately before the filing ask**
 (`ratify-staged` → "The filing ask"); a failed write is retried,
@@ -60,7 +61,7 @@ The session id defaults to `CLAUDE_SESSION_ID`, with no `printenv`
 turn.
 
 A spec file left at the worktree root does not block this close, the
-In Review handoff or a park: the tool admits untracked root files on
+handoff or a park: the tool admits untracked root files on
 the advisor tier once the issue says where the spec lives in Linear
 (`docs/conventions/fleet-winddown.md` → "The stand-down act"). The
 gate reads the issue body (a park, the resume brief) for **one
@@ -124,10 +125,10 @@ ruling 2).
 **The close ask** is the last step, never a bare stop. Put it once
 the work is gated: a parent, the gate above passes; a survey with
 an empty list, the findings comment is posted; an audit,
-`audit-scope`'s close gate has passed. **While a task is still
-under `Session pending` there is no close ask**: put the review ask
-again; if the operator leaves, park at In Review with a resume
-brief naming what is open. Otherwise one `AskUserQuestion`,
+`audit-scope`'s close gate has passed. **While the filing ask is
+open or a task is still under `Session pending` there is no close
+ask**: put that ask again; if the operator leaves, park at In
+Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
 "Handoff complete: mark Done and delete the worktree?":
 
 - **Mark Done and close** — nothing is left here: write the
@@ -143,7 +144,7 @@ brief naming what is open. Otherwise one `AskUserQuestion`,
   Done**.
 
 **For a parent, Done is always first**, labeled "(Recommended)",
-and park second: a leftover is filed or handed before the ask
+and park second: a leftover is filed, handed or dropped before the ask
 (`linear-automation.md` → "Every leftover has a disposition before
 the close"), never a reason to park. For a survey or an audit,
 Done is first and recommended when everything is done; with

@@ -17,6 +17,8 @@ reopens) and splits it with **no time argument**:
 - **finish**: the issue is In Review, so `review-pr` has already
   handed off at the queue, or an `architect` parent has put its
   filing ask ([the parent's finisher rule](#the-parents-finisher-rule));
+  any other `architect` session listed here (an empty-list survey or
+  an audit at its close ask) parks at In Review as a pauser does;
 - **pause**: everything else, In Progress and chores included,
   however close the session thinks it is.
 
@@ -89,16 +91,15 @@ queue watch) is unchanged.
 
 ## The parent's finisher rule
 
-**A parent In Review keeps going to Done.** A parent is an
-`architect` session whose agreed spec ends in at least one task to
-file; it is In Review from the moment it puts the filing ask
-(`architect` → `closeout.md`). On the wind-down message it carries
-on with whatever is open — the filing ask, the filing, the review
-rounds with their folds, the batch to Todo, the handoff note, the
-close ask — and closes on the operator's Done that night. It starts
-nothing else. It stands down by park at In Review only when the
-operator does not answer an ask; on a no to the filing ask it is In
-Progress again and pauses. There is no time limit.
+**A parent In Review keeps going to Done.** A parent is an `architect` design,
+or a survey with tasks, whose agreed spec ends in at least one task to file; it
+is In Review from the moment it puts the filing ask (`architect` →
+`closeout.md`). On the wind-down message it carries on with whatever is open —
+the filing ask, the filing, the review rounds with their folds, the batch to
+Todo, the handoff note, the close ask — and closes on the operator's Done that
+night. It starts nothing else. It stands down by park at In Review only when the
+operator does not answer an ask; on a no to the filing ask it is In Progress
+again and pauses. There is no time limit.
 
 The reason: such a session is normally a few turns from its end,
 and a parked one is reopened the next morning on a cold cache to

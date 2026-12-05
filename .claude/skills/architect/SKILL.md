@@ -223,7 +223,7 @@ absolute rule and they are not the same thing.
   (`docs/conventions/linear-automation.md` → "The issue token").
 - **Its own governing issue's state**, In Progress → In Review
   at the filing ask (a parent) or handoff. Never Done: that is the
-  operator's. The session's only own-judgment state write.
+  operator's. These are its only state writes.
 
 If no number governs the thread yet, **ask which issue governs**
 rather than picking one: which issue a design hangs off is the
