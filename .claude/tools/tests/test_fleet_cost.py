@@ -940,10 +940,17 @@ class ByVerbTest(unittest.TestCase):
             # A session resumed past its bootstrap names no verb.
             "b/loose.jsonl": [prompt("carry on", str(base)), record("m4", str(base))],
         }.items():
-            path = projects / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("\n".join(lines) + "\n")
+            self._write(name, lines)
         self.projects = projects
+        self.base = base
+
+    def _write(self, name: str, lines: list[str]) -> None:
+        path = self.home / "projects" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n")
+
+    def _token(self, number: str, token: str) -> None:
+        (self.base / sm.SUBSTRATE_DIR / f"{number}.token").write_text(token + "\n")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -957,32 +964,148 @@ class ByVerbTest(unittest.TestCase):
             [
                 {
                     "verb": "task",
+                    "group": "build",
                     "dollars": 2 * ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
                 },
                 {
                     "verb": "schedule",
+                    "group": "board",
                     "dollars": ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
                 },
                 {
                     "verb": "unattributed",
+                    "group": "other",
                     "dollars": ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
                 },
             ],
         )
+        # Each group has one member, so the row is one line naming it.
         self.assertEqual(
             fc.render_verbs(rows),
-            "by verb: task {} (1) · schedule {} (1) · unattributed {} (1)".format(
-                fc.money(2 * ONE_MESSAGE),
-                fc.money(ONE_MESSAGE),
-                fc.money(ONE_MESSAGE),
-            ),
+            [
+                "by verb: build (task) {} (1) · board (schedule) {} (1) · "
+                "other (unattributed) {} (1)".format(
+                    fc.money(2 * ONE_MESSAGE),
+                    fc.money(ONE_MESSAGE),
+                    fc.money(ONE_MESSAGE),
+                )
+            ],
         )
+
+    def test_the_recorded_token_wins_over_the_prompt(self) -> None:
+        self._token("1651", "Task/Bedrock")
+        # A base-checkout chore finds its token through the prompt's issue.
+        self._token("2041", "Chore/Anthropic")
+        self._write(
+            "b/chore.jsonl",
+            [prompt("/chore 2041", str(self.base)), record("m5", str(self.base))],
+        )
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        keyed = {r["verb"]: r["group"] for r in rows}
+        self.assertEqual(keyed["Task/Bedrock"], "build")
+        self.assertEqual(keyed["Chore/Anthropic"], "chore")
+        self.assertNotIn("task", keyed)
+        self.assertNotIn("chore", keyed)
+        # A daily role carries no token and keeps the prompt key.
+        self.assertEqual(keyed["schedule"], "board")
+
+    def test_a_token_from_a_later_role_does_not_re_key_the_session(self) -> None:
+        # The number was relaunched as a chore after its task's worktree went:
+        # the task's own prompt still says what it was.
+        self._token("1651", "Chore/Bedrock")
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        self.assertEqual(rows[0]["verb"], "task")
+        self.assertEqual(fc.session_key("Task/Anthropic", "task"), "Task/Anthropic")
+        self.assertEqual(
+            fc.session_key("Architect/Bedrock", "explore"), "Architect/Bedrock"
+        )
+        self.assertEqual(fc.session_key("Chore/Bedrock", None), "Chore/Bedrock")
+        self.assertIsNone(fc.session_key(None, None))
+
+    def test_a_session_with_no_token_falls_back_to_the_prompt(self) -> None:
+        # A token for another issue does not reach this worktree's session.
+        self._token("1652", "Architect/Anthropic")
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        self.assertEqual(rows[0]["verb"], "task")
+        self.assertEqual(rows[0]["group"], "build")
+
+    def test_an_unknown_token_prints_under_its_own_name_in_other(self) -> None:
+        self._token("1651", "Review/Bedrock")
+        rows = fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY)
+        unknown = next(r for r in rows if r["verb"] == "Review/Bedrock")
+        self.assertEqual(unknown["group"], "other")
+        self.assertEqual(fc.group_of("Task/Elsewhere"), "other")
+        self.assertEqual(fc.group_of("Curate/Bedrock"), "other")
+        lines = fc.render_verbs(rows)
+        # `other` holds the unknown token and `unattributed`: two members.
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].startswith("  other: "), lines[1])
+        self.assertIn("Review/Bedrock", lines[1])
+        self.assertIn("unattributed", lines[1])
+
+    def test_only_a_group_of_two_or_more_prints_its_members(self) -> None:
+        self._token("1651", "Task/Bedrock")
+        # A second task, from before the record: marker, no token.
+        (self.base / sm.SUBSTRATE_DIR / "1700").write_text("bedrock\n")
+        worker = f"{self.base}/.claude/worktrees/1700"
+        self._write("w2/old.jsonl", [prompt("/init-pr", worker), record("m6", worker)])
+        lines = fc.render_verbs(fc.verb_breakdown(fc.walk(self.projects, [DAY]), DAY))
+        self.assertTrue(
+            lines[0].startswith(f"by verb: build {fc.money(3 * ONE_MESSAGE)} (2) · "),
+            lines[0],
+        )
+        # board and other have one member each, so only build gets a line.
+        self.assertIn("board (schedule)", lines[0])
+        self.assertIn("other (unattributed)", lines[0])
+        self.assertEqual(
+            lines[1:],
+            [
+                f"  build: Task/Bedrock {fc.money(2 * ONE_MESSAGE)} (1) · "
+                f"task {fc.money(ONE_MESSAGE)} (1)"
+            ],
+        )
+
+    def test_the_seven_day_row_counts_a_session_once(self) -> None:
+        worker = f"{self.base}/.claude/worktrees/1651"
+        self._write(
+            "w/task.jsonl",
+            [
+                prompt("/init-pr", worker),
+                record("m1", worker),
+                record("m7", worker, day="2026-10-12"),
+            ],
+        )
+        meter = fc.walk(self.projects, ["2026-10-12", DAY])
+        task = next(
+            r
+            for r in fc.verb_breakdown(meter, ["2026-10-12", DAY])
+            if r["verb"] == "task"
+        )
+        self.assertEqual(task["sessions"], 1)
+        self.assertEqual(task["dollars"], 3 * ONE_MESSAGE)
+
+    def test_the_reports_week_row_leaves_today_out(self) -> None:
+        # A curate session today: in today's row, never in the week's.
+        self._write(
+            "b/curate.jsonl",
+            [
+                prompt("/curate", str(self.base)),
+                record("m8", str(self.base), day="2026-10-14"),
+            ],
+        )
+        windows = fc.local_windows(hour("2026-10-14T17:00:00"), UTC)
+        meter = fc.walk(self.projects, [day for day, _, _ in windows])
+        report = fc.local_report(meter, windows, None, None, "off", UTC, True)
+        week = {r["verb"] for r in report["week"]["by_verb"]}
+        self.assertEqual(week, {"task", "schedule", "unattributed"})
+        today = {r["verb"] for r in report["days"][-1]["by_verb"]}
+        self.assertEqual(today, {"curate"})
 
     def test_an_unpriced_model_is_named_not_summed(self) -> None:
         meter = fc.walk(self.projects, [DAY])
@@ -996,8 +1119,8 @@ class ByVerbTest(unittest.TestCase):
         self.assertEqual(schedule["dollars"], ONE_MESSAGE)
         self.assertEqual(schedule["unpriced"], [UNPRICED_MODEL])
         self.assertIn(
-            f"schedule {fc.money(ONE_MESSAGE)} (1) + unpriced {UNPRICED_MODEL}",
-            fc.render_verbs([schedule]),
+            f"board (schedule) {fc.money(ONE_MESSAGE)} (1) + unpriced {UNPRICED_MODEL}",
+            fc.render_verbs([schedule])[0],
         )
 
     def test_local_prints_the_row_under_each_day_only_when_asked(self) -> None:
@@ -1015,7 +1138,12 @@ class ByVerbTest(unittest.TestCase):
         at = next(
             i for i, ln in enumerate(lines) if ln.startswith(f"  {DAY} yesterday")
         )
-        self.assertTrue(lines[at + 1].startswith("    by verb: task "), lines[at + 1])
+        self.assertTrue(
+            lines[at + 1].startswith("    by verb: build (task) "), lines[at + 1]
+        )
+        # The seven-day row rides under the week line.
+        week = next(i for i, ln in enumerate(lines) if ln.startswith("  last "))
+        self.assertTrue(lines[week + 1].startswith("    by verb: "), lines[week + 1])
         self.assertNotIn("by verb", run(False))
 
 

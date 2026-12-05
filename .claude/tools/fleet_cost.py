@@ -60,11 +60,16 @@ bucketed by the machine's own day:
     only as complete as the transcripts on disk, and the purge ages them out,
     so an older day can meter low where its bill does not. The settled
     ``reconcile`` stays UTC; this view is never reconciled. ``--by verb``
-    adds a row under each day: its spend by session verb (``task``,
-    ``chore``, ``architect``, ``schedule``, ``curate``, ``analyze``; ``explore``
-    for a session of that retired verb), Bedrock and subscription together at
-    Bedrock rates, read off each session's bootstrap prompt —
-    ``unattributed`` when its head names none.
+    adds a row under each day and one under the seven-day line: spend in
+    four groups — build (Task), design (Architect; the retired ``explore``),
+    board (``schedule``, ``curate``, ``analyze``; the retired
+    ``housekeeping``) and chore — each a subtotal, its members on a second
+    line when it has two or more, Bedrock and subscription together at
+    Bedrock rates. A session is keyed on the issue token its launch recorded
+    (``<n>.token``, ``Task/Bedrock``) first — unless its prompt names a role
+    in another group — its bootstrap prompt's verb second (a daily role, or a
+    session from before the record), ``unattributed`` last; an unknown token
+    or ``unattributed`` prints under its own name in an ``other`` group.
 
 **Substrate classes.** ``bedrock`` and ``subscription`` come from a marker: the
 session's own record (``sessions/<id>``, written when the launch creates
@@ -312,6 +317,65 @@ def session_verb_of_prompt(text: str) -> str | None:
         return "explore"
     command = (match.group(1) or match.group(2)).lower()
     return "task" if command == "init-pr" else RENAMED_VERBS.get(command, command)
+
+
+def recorded_token(cwd: str | None, issue: str | None) -> str | None:
+    """The issue token (``Task/Bedrock``) an issue-keyed launch recorded
+    beside its substrate marker (``<n>.token``, written by `issue <n>`'s new
+    launch and never by a reopen), or ``None``: a daily role, a session from
+    before the record, or an unreadable state directory.
+
+    The file is per issue, not per session, so it names the latest new launch
+    for that number, and :func:`session_key` keeps a session's prompt verb
+    when the two name different roles. A same-role session from before the
+    record takes the later launch's token, substrate included."""
+    match = re.fullmatch(r"ENG-(\d+)", issue or "")
+    if not cwd or not match:
+        return None
+    root = sm.base_repo_from_cwd(cwd) or Path(cwd)
+    return sm._read_marker(root / sm.SUBSTRATE_DIR / f"{match.group(1)}.token")
+
+
+# The by-verb row's groups, in print order: a token's verb half or a prompt
+# verb -> its group. A key in neither prints under its own name in `other`.
+VERB_GROUPS = {
+    "task": "build",
+    "architect": "design",
+    "explore": "design",
+    "schedule": "board",
+    "curate": "board",
+    "analyze": "board",
+    "housekeeping": "board",
+    "chore": "chore",
+}
+GROUP_ORDER = ("build", "design", "board", "chore", "other")
+OTHER_GROUP = "other"
+
+
+def group_of(key: str) -> str:
+    """The group a by-verb key prints under: a token by its verb half
+    (``Task/Bedrock`` -> ``build``), a prompt verb by name, never guessed."""
+    if "/" in key:
+        verb, _, substrate = key.partition("/")
+        if substrate.lower() not in ("bedrock", "anthropic"):
+            return OTHER_GROUP
+        group = VERB_GROUPS.get(verb.lower())
+        # A token names only a launch role; a board role carries none.
+        return group if group in ("build", "design", "chore") else OTHER_GROUP
+    return VERB_GROUPS.get(key, OTHER_GROUP)
+
+
+def session_key(token: str | None, verb: str | None) -> str | None:
+    """A session's by-verb key: its recorded token, unless its prompt names a
+    role in a different known group — the ``.token`` file is per number, so a
+    later launch under another role (a pruned task relaunched as a chore)
+    rewrites it, and the prompt still says what this session was. Else the
+    prompt verb, ``None`` (``unattributed``) when neither names one."""
+    if token is None:
+        return verb
+    if verb is not None and group_of(token) not in (OTHER_GROUP, group_of(verb)):
+        return verb
+    return token
 
 
 def service_for_model(model: str) -> str | None:
@@ -571,6 +635,7 @@ def walk(
             session = transcript.stem
             issue = issue_of(cwd) or prompted
             substrate = classify(cwd, session, issue)
+            verb = session_key(recorded_token(cwd, issue), verb)
             files = [
                 transcript,
                 *sorted((project / session / "subagents").glob("*.jsonl")),
@@ -1370,28 +1435,37 @@ def bucket_hours(
     return days, through
 
 
-def verb_breakdown(meter: Meter, day: str) -> list[dict]:
-    """One day's spend by session verb, Bedrock and subscription at Bedrock
-    rates, costliest first. Priced as :func:`day_summary` prices a substrate:
-    a zero-usage record (``<synthetic>``) is skipped, and a model with no rate
+def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
+    """Spend by session key — a recorded token, else the prompt verb — over
+    one day or several, Bedrock and subscription at Bedrock rates, costliest
+    first, each row naming its :func:`group_of`. A session spanning two of the
+    days counts once. Priced as :func:`day_summary` prices a substrate: a
+    zero-usage record (``<synthetic>``) is skipped, and a model with no rate
     is named in ``unpriced`` and left out of the dollars."""
+    wanted = {days} if isinstance(days, str) else set(days)
+    sessions: dict[str, set[str]] = {}
+    for (d, v), ids in meter.verb_sessions.items():
+        if d in wanted:
+            sessions.setdefault(v, set()).update(ids)
     out = []
-    for verb in sorted({v for d, v in meter.verb_sessions if d == day}):
+    for verb in sorted(sessions):
         dollars = 0.0
         unpriced: list[str] = []
         for (d, v, model), tokens in sorted(meter.by_verb.items()):
-            if d != day or v != verb or not tokens.billable():
+            if d not in wanted or v != verb or not tokens.billable():
                 continue
             priced = price(tokens, model)
             if priced is None:
-                unpriced.append(model)
+                if model not in unpriced:
+                    unpriced.append(model)
             else:
                 dollars += priced
         out.append(
             {
                 "verb": verb,
+                "group": group_of(verb),
                 "dollars": dollars,
-                "sessions": len(meter.verb_sessions[(day, verb)]),
+                "sessions": len(sessions[verb]),
                 "unpriced": unpriced,
             }
         )
@@ -1399,18 +1473,50 @@ def verb_breakdown(meter: Meter, day: str) -> list[dict]:
     return out
 
 
-def render_verbs(rows: list[dict]) -> str:
-    """``by verb: task $310 (6) · schedule $42 (1)``. Shared with upkeep."""
-    parts = [
-        "{} {} ({}){}".format(
-            r["verb"],
-            money(r["dollars"]),
-            r["sessions"],
-            " + unpriced " + ", ".join(r["unpriced"]) if r.get("unpriced") else "",
+def group_verbs(rows: list[dict]) -> list[dict]:
+    """:func:`verb_breakdown`'s rows as subtotals in :data:`GROUP_ORDER`, each
+    with its members (costliest first); an empty group is left out."""
+    groups: dict[str, dict] = {}
+    for r in rows:
+        g = groups.setdefault(
+            r.get("group") or group_of(r["verb"]),
+            {"dollars": 0.0, "sessions": 0, "unpriced": [], "members": []},
         )
-        for r in rows
-    ]
-    return "by verb: " + (" · ".join(parts) or "no session")
+        g["dollars"] += r["dollars"]
+        g["sessions"] += r["sessions"]
+        g["unpriced"] += [m for m in r.get("unpriced", []) if m not in g["unpriced"]]
+        g["members"].append(r)
+    return [{"group": name, **groups[name]} for name in GROUP_ORDER if name in groups]
+
+
+def _verb_cell(name: str, r: dict) -> str:
+    unpriced = " + unpriced " + ", ".join(r["unpriced"]) if r.get("unpriced") else ""
+    return f"{name} {money(r['dollars'])} ({r['sessions']}){unpriced}"
+
+
+def render_verbs(rows: list[dict]) -> list[str]:
+    """The grouped row, its subtotals first, then one indented line per group
+    of two or more members. Shared with upkeep::
+
+        by verb: build $310 (6) · board (schedule) $42 (1)
+          build: Task/Bedrock $300 (5) · task $10 (1)
+
+    A one-member group names its member in the subtotal, so an unknown token
+    keeps its name without a second line."""
+    groups = group_verbs(rows)
+    cells, lines = [], []
+    for g in groups:
+        members = g["members"]
+        name = g["group"]
+        if len(members) == 1 and members[0]["verb"] != name:
+            name = f"{name} ({members[0]['verb']})"
+        cells.append(_verb_cell(name, g))
+        if len(members) > 1:
+            lines.append(
+                f"  {g['group']}: "
+                + " · ".join(_verb_cell(m["verb"], m) for m in members)
+            )
+    return ["by verb: " + (" · ".join(cells) or "no session"), *lines]
 
 
 def local_report(
@@ -1423,7 +1529,8 @@ def local_report(
     by_verb: bool = False,
 ):
     """The ``local`` subcommand's structured result; ``by_verb`` adds each
-    day's :func:`verb_breakdown` as its ``by_verb`` list."""
+    day's :func:`verb_breakdown` as its ``by_verb`` list, and the seven
+    complete days' as the week's."""
     today = windows[-1][0]
     rows = []
     for day, _, _ in windows:
@@ -1446,6 +1553,13 @@ def local_report(
             row["by_verb"] = verb_breakdown(meter, day)
         rows.append(row)
     week = rows[:-1]
+    week_row = {
+        "billed": None if billed is None else sum(r["billed"] for r in week),
+        "metered": sum(r["metered"] for r in week),
+        "subscription": sum(r["subscription"] for r in week),
+    }
+    if by_verb:
+        week_row["by_verb"] = verb_breakdown(meter, [r["day"] for r in week])
     return {
         "zone": windows[-1][2].astimezone(tz).tzname(),
         "billed": billed_state,
@@ -1453,11 +1567,7 @@ def local_report(
         if through is None
         else through.astimezone(tz).strftime("%Y-%m-%d %H:%M"),
         "days": rows,
-        "week": {
-            "billed": None if billed is None else sum(r["billed"] for r in week),
-            "metered": sum(r["metered"] for r in week),
-            "subscription": sum(r["subscription"] for r in week),
-        },
+        "week": week_row,
         "unreadable_transcripts": meter.unreadable,
     }
 
@@ -1523,8 +1633,10 @@ def local_main(
     for row in report["days"]:
         lines.append(f"  {local_row(row, report['billed'])}")
         if "by_verb" in row:
-            lines.append(f"    {render_verbs(row['by_verb'])}")
+            lines += [f"    {line}" for line in render_verbs(row["by_verb"])]
     lines.append(f"  {local_week(report)}")
+    if "by_verb" in report["week"]:
+        lines += [f"    {line}" for line in render_verbs(report["week"]["by_verb"])]
     if meter.unreadable:
         lines.append(f"skipped {meter.unreadable} unreadable transcript(s)")
     print("\n".join(lines))

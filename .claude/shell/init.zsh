@@ -1730,6 +1730,12 @@ _ds_substrate_enter() {
 # An optional $3 tier (`advisor` | `helper`) is written to `<key>.tier`;
 # omitting it removes any such file, so the last launch that writes the marker decides
 # its resume tier.
+#
+# The issue token a NEW launch ran under (`Task/Bedrock`) is written to
+# `<key>.token` when the caller's `_ds_launch_token` is set — `issue`'s
+# new-launch path sets it, a reopen does not, so a resume never rewrites it and
+# a retitled issue keeps the token its money was spent as. `fleet_cost.py`'s
+# by-verb row keys a session on it before its bootstrap prompt.
 _ds_substrate_write() {
   local key="$1" substrate="$2" tier="$3"
   mkdir -p "$_DS_SUBSTRATE_DIR" 2>/dev/null || return 0
@@ -1738,6 +1744,9 @@ _ds_substrate_write() {
     print -r -- "$tier" >| "$_DS_SUBSTRATE_DIR/$key.tier" 2>/dev/null
   else
     rm -f "$_DS_SUBSTRATE_DIR/$key.tier" 2>/dev/null
+  fi
+  if [[ -n "$_ds_launch_token" ]]; then
+    print -r -- "$_ds_launch_token" >| "$_DS_SUBSTRATE_DIR/$key.token" 2>/dev/null
   fi
   return 0
 }
@@ -2210,6 +2219,9 @@ issue() {
       ;;
   esac
   print -r -- "$tag: $role on $substrate"
+  # Read by `_ds_substrate_write` (dynamic scope): the token this launch ran
+  # under, recorded beside the marker. The reopen branch above never sets it.
+  local _ds_launch_token="${(C)role}/${(C)substrate}"
   "_ds_${role}_start" "$tag" "$substrate"
 }
 
