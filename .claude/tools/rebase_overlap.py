@@ -113,7 +113,13 @@ from review_diff import (
     touches_generation_input,
 )
 from signing_probe import probe as signing_probe
-from skill_size import ENTRY_NAME, PROJECT_FILE, SKILLS_DIR
+from skill_size import (
+    CONVENTIONS_DIR,
+    DOC_BASELINE,
+    PROJECT_FILE,
+    SHARED_DIR,
+    SKILLS_DIR,
+)
 
 # `--rebase`'s exit codes beside 0 (rebased, or already up to date) and 1 (a
 # git or probe failure): the rebase was withheld on a predicted conflict, or it
@@ -130,6 +136,7 @@ LINT_CONFIG = frozenset(
         "cfg/pre-commit-lint.yml",
         ".pre-commit-config.yaml",
         "cfg/dictionary.txt",
+        DOC_BASELINE,
     }
 )
 
@@ -139,8 +146,11 @@ WASM_BINARY = "sdk/ts/src/wasm/dropset_interface_bg.wasm"
 
 
 def is_capped(path: str) -> bool:
-    """A file the ``skill-size`` hook caps: ``CLAUDE.md`` or a skill's entry
-    file, ``.claude/skills/<name>/SKILL.md`` (a sibling is uncapped).
+    """A file the ``skill-size`` hook caps: ``CLAUDE.md``, a skill's entry
+    file ``.claude/skills/<name>/SKILL.md``, or a bounded file — markdown
+    under ``docs/conventions/``, ``.claude/shared/`` or a skill directory.
+    A cold or closed file reads as capped too: re-running the hook costs less
+    than reading its marker here.
 
     Two edits that each fit the cap can merge to a result that does not, so an
     overlap here is checked on the merged tree before the enqueue ("Capped
@@ -149,8 +159,11 @@ def is_capped(path: str) -> bool:
     if path == PROJECT_FILE:
         return True
     head, _, name = path.rpartition("/")
-    parent, _, _ = head.rpartition("/")
-    return name == ENTRY_NAME and parent == SKILLS_DIR
+    if not name.endswith(".md"):
+        return False
+    if head in (CONVENTIONS_DIR, SHARED_DIR):
+        return True
+    return head.startswith(f"{SKILLS_DIR}/")
 
 
 def is_prose(path: str) -> bool:

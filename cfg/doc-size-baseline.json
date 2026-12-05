@@ -1,0 +1,24 @@
+{
+  "files": {
+    "docs/conventions/audit-registry.md": {
+      "ceiling": 35219,
+      "issue": "ENG-2668"
+    },
+    "docs/conventions/context-economy.md": {
+      "ceiling": 84205,
+      "issue": "ENG-2727"
+    },
+    "docs/conventions/github-mcp.md": {
+      "ceiling": 37471,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/linear-automation.md": {
+      "ceiling": 119373,
+      "issue": "ENG-2728"
+    },
+    "docs/conventions/local-integrations.md": {
+      "ceiling": 221236,
+      "issue": "ENG-2662"
+    }
+  }
+}

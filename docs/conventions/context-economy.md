@@ -448,16 +448,52 @@ as the `skill-size` lint hook, so CI enforces it. **The caps are byte
 budgets, not token budgets at an assumed ratio**: a session's measured
 bytes per token feeds `session_metrics.py`'s token figures and is never
 grounds for moving a cap.
-`make skill-size ARGS=--report` ranks the skills with their siblings,
-which are reported but never capped. **A size question at another ref
-takes the narrow form**: `wc -c` on the worktree file, or
+`make skill-size ARGS=--report` ranks the skills with their siblings'
+total, then lists the bounded files below. **A size question at another
+ref takes the narrow form**: `wc -c` on the worktree file, or
 `show_at_ref.py <ref> <path> --count` for the base. Never
 `git show <ref>:<path>`, which prints the whole blob whatever `--stat`
 or `--no-patch` says.
 
-**There are no exceptions.** No baseline, ceiling or admission path
-exists, so the only remedies for an over-cap file are to split it into
-siblings read at their trigger or to move its procedure into a tool.
+**There are no exceptions for A and B.** No baseline, ceiling or
+admission path exists for them, so the only remedies for an over-cap
+entry file are to split it into siblings read at their trigger or to
+move its procedure into a tool.
+
+**Bounded docs.** Class C splits three ways, and the same hook caps
+the first:
+
+- **Bounded:** every `docs/conventions/*.md`, every markdown file under
+  `.claude/skills/<name>/` except `SKILL.md`, and every
+  `.claude/shared/*.md` — the text a session is told to read by
+  pointer. Each is capped at **32,000 bytes**, as an entry file is.
+- **Cold:** a file no session is told to read. It says so with a
+  `<!-- cold-file: <why> -->` comment in its first five lines, and the
+  cap skips it. `review-pr`'s `history.md` is the example. A file
+  listed in `cfg/closed-files.json` is skipped too, since its own
+  ceiling already governs it.
+- **Out of scope:** product docs under `docs/` outside `conventions/`.
+
+**The doc baseline was seeded once and is closed.**
+`cfg/doc-size-baseline.json` froze every bounded file already over the
+cap when the bound arrived, each at its size then, naming the task that
+brings it under. No flag adds an entry or raises a ceiling. A
+hand-added entry or a raised ceiling is a blocking review finding.
+
+**Ceilings only move down.** The hook fails an entry's file over its
+ceiling. It also fails a ceiling more than 10 percent above its file's
+size, an entry whose file is now under the cap, and an entry naming no
+bounded file, and each failure names the fix:
+`python3 .claude/tools/skill_size.py --write`, which lowers each
+ceiling to the file's size plus 10 percent (never above the old one)
+and drops the entries that no longer need one. So the PR that shrinks a
+file lowers its ceiling in the same PR, and a file once under the cap
+stays under it.
+
+**At the bound, make room in the same PR.** A bounded file that would
+cross its cap or ceiling makes room for the addition: move evidence or
+history to a cold sibling, compress, or split a section into a new
+bounded file. A new exception is not an option.
 
 **The 95 percent watch** flags a file before it hits its cap: the
 `skill-size` hook notes, without failing, every subject above 95

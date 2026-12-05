@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Unit tests for ``skill_size.py`` (stdlib ``unittest``; no pytest).
 
-The load-bearing property is the **cap**: a subject over its cap fails, with
-no baseline or ceiling to excuse it, and the watch below the cap notes
-without failing. Each case builds a small embedded fixture tree in a temp
+The load-bearing property is the **cap**: an entry file, description or
+``CLAUDE.md`` over its cap fails with nothing to excuse it, and the watch below
+the cap notes without failing. A bounded doc fails at the same cap unless the
+closed doc baseline freezes it, and that baseline only ratchets down: slack and
+under-cap entries fail. Each case builds a small embedded fixture tree in a temp
 directory so nothing depends on the real skills' sizes.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -24,6 +27,12 @@ def skill(description: str, body_bytes: int) -> str:
     return head + "a" * max(0, body_bytes - len(head))
 
 
+def cold(size: int) -> str:
+    """A cold file of ``size`` bytes: the marker on its third line."""
+    head = "# ledger\n\n<!-- cold-file: provenance only -->\n"
+    return head + "h" * max(0, size - len(head))
+
+
 class Fixture(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -31,8 +40,9 @@ class Fixture(unittest.TestCase):
         self.put("CLAUDE.md", "p" * 100)
         self.put(".claude/skills/big/SKILL.md", skill("short", ss.ENTRY_CAP + 500))
         self.put(".claude/skills/small/SKILL.md", skill("short", 1_000))
-        # A sibling must never be measured as an entry file.
-        self.put(".claude/skills/small/history.md", "h" * (ss.ENTRY_CAP + 1))
+        # A sibling must never be measured as an entry file, and a cold one is
+        # skipped by the bounded-file cap.
+        self.put(".claude/skills/small/history.md", cold(ss.DOC_CAP + 1))
 
     def tearDown(self):
         self._tmp.cleanup()
@@ -152,7 +162,8 @@ class Check(Fixture):
         self.assertEqual(self.run_tool("--check")[0], 1)
 
     def test_the_retired_flags_are_refused(self):
-        for args in (["--write"], ["--admit", "x=ENG-1"], ["--baseline", "b"]):
+        # `--admit` stays refused: the doc baseline is closed after its seeding.
+        for args in (["--admit", "x=ENG-1"], ["--baseline", "b"]):
             with self.subTest(args=args), redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     ss.main(["--root", str(self.root), *args])
@@ -221,6 +232,148 @@ class Utilization(Fixture):
         self.assertEqual(self.run_tool("--utilization")[0], 0)
         self.shrink_big(at + 1)
         self.assertEqual(self.run_tool("--utilization")[0], 1)
+
+
+DOC = "docs/conventions/big.md"
+
+
+class Bounded(Fixture):
+    """The bounded class: convention docs, skill side files, shared prose."""
+
+    def setUp(self):
+        super().setUp()
+        self.shrink_big()
+
+    def baseline(self, entries: dict[str, tuple[int, str]]) -> None:
+        files = {
+            key: {"ceiling": ceiling, "issue": issue}
+            for key, (ceiling, issue) in entries.items()
+        }
+        self.put(ss.DOC_BASELINE, json.dumps({"files": files}))
+
+    def stored(self) -> dict:
+        text = (self.root / ss.DOC_BASELINE).read_text(encoding="utf-8")
+        return json.loads(text)["files"]
+
+    def test_each_bounded_tree_is_measured_and_entry_files_are_not(self):
+        for rel in (
+            "docs/conventions/a.md",
+            ".claude/skills/small/lenses/b.md",
+            ".claude/shared/c.md",
+            "docs/product.md",  # out of scope: not under conventions/
+            ".claude/skills/small/notes.txt",  # not markdown
+        ):
+            self.put(rel, "x" * 10)
+        bounded = {s.key for s in ss.collect(self.root) if s.bounded}
+        self.assertEqual(
+            bounded,
+            {
+                "docs/conventions/a.md",
+                ".claude/skills/small/lenses/b.md",
+                ".claude/shared/c.md",
+            },
+        )
+
+    def test_an_over_cap_bounded_file_fails_at_the_doc_cap(self):
+        self.put(DOC, "x" * ss.DOC_CAP)
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        self.put(DOC, "x" * (ss.DOC_CAP + 1))
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{DOC}: {ss.DOC_CAP + 1:,} bytes > cap", err)
+
+    def test_a_cold_file_is_skipped(self):
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        keys = {s.key for s in ss.collect(self.root)}
+        self.assertNotIn(".claude/skills/small/history.md", keys)
+
+    def test_the_cold_marker_counts_only_in_the_first_lines(self):
+        late = "\n" * ss.COLD_LINES + "<!-- cold-file: too late -->\n"
+        self.put(DOC, late + "x" * ss.DOC_CAP)
+        self.assertEqual(self.run_tool("--check")[0], 1)
+
+    def test_a_closed_file_is_skipped(self):
+        self.put(DOC, "x" * (ss.DOC_CAP + 1))
+        self.put(
+            "cfg/closed-files.json",
+            json.dumps({"files": {DOC: {"ceiling": 99_999, "issue": "ENG-1"}}}),
+        )
+        self.assertEqual(self.run_tool("--check")[0], 0)
+
+    def test_a_frozen_file_passes_at_its_ceiling_and_fails_above(self):
+        self.put(DOC, "x" * 40_000)
+        self.baseline({DOC: (40_000, "ENG-7")})
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        self.put(DOC, "x" * 40_001)
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("frozen 40,000-byte ceiling", err)
+        self.assertIn("cold sibling", err)
+
+    def test_slack_beyond_the_headroom_fails_naming_the_fix(self):
+        self.put(DOC, "x" * 40_000)
+        self.baseline({DOC: (44_000, "ENG-7")})  # exactly size + 10%
+        self.assertEqual(self.run_tool("--check")[0], 0)
+        self.baseline({DOC: (44_001, "ENG-7")})
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(ss.WRITE_COMMAND, err)
+        self.assertIn("lower it to 44,000", err)
+
+    def test_an_entry_under_the_cap_fails_naming_the_fix(self):
+        self.put(DOC, "x" * ss.DOC_CAP)
+        self.baseline({DOC: (ss.DOC_CAP, "ENG-7")})
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("now under the", err)
+        self.assertIn(ss.WRITE_COMMAND, err)
+
+    def test_an_entry_naming_no_bounded_file_fails(self):
+        self.baseline({"docs/conventions/gone.md": (40_000, "ENG-7")})
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("gone.md: doc-baseline entry names no bounded file", err)
+
+    def test_a_malformed_baseline_fails(self):
+        self.baseline({DOC: (40_000, "not-an-issue")})
+        self.assertEqual(self.run_tool("--check")[0], 1)
+
+    def test_write_lowers_to_the_headroom_and_never_raises(self):
+        self.put(DOC, "x" * 40_000)
+        self.put("docs/conventions/near.md", "x" * 40_000)
+        self.baseline(
+            {DOC: (60_000, "ENG-7"), "docs/conventions/near.md": (41_000, "ENG-8")}
+        )
+        self.assertEqual(self.run_tool("--write")[0], 0)
+        self.assertEqual(
+            self.stored(),
+            {
+                DOC: {"ceiling": 44_000, "issue": "ENG-7"},
+                "docs/conventions/near.md": {"ceiling": 41_000, "issue": "ENG-8"},
+            },
+        )
+        self.assertEqual(self.run_tool("--check")[0], 0)
+
+    def test_write_drops_under_cap_and_missing_entries_and_adds_none(self):
+        self.put(DOC, "x" * 1_000)
+        self.put("docs/conventions/over.md", "x" * (ss.DOC_CAP + 1))
+        self.baseline(
+            {DOC: (40_000, "ENG-7"), "docs/conventions/gone.md": (1, "ENG-8")}
+        )
+        self.assertEqual(self.run_tool("--write")[0], 0)
+        self.assertEqual(self.stored(), {})
+        # The over-cap file was never admitted, so it still fails.
+        self.assertEqual(self.run_tool("--check")[0], 1)
+
+    def test_report_and_utilization_list_bounded_files(self):
+        self.put(DOC, "x" * 40_000)
+        self.baseline({DOC: (40_000, "ENG-7")})
+        _, out, _ = self.run_tool("--report")
+        self.assertIn(f"{DOC}  (ceiling 40,000)", out)
+        code, out, err = self.run_tool("--utilization")
+        self.assertEqual(code, 1)
+        self.assertIn(f"skill-size:   {DOC}", err)
+        self.assertTrue(out.splitlines()[0].endswith(DOC))
 
 
 if __name__ == "__main__":

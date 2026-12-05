@@ -252,16 +252,24 @@ repos:
   repo: 'local'
 # Resident-size gate: skill entry files, skill descriptions and CLAUDE.md are
 # loaded into every session that reaches them, so each carries a hard byte cap
-# with no exception mechanism. `always_run` with `pass_filenames: false`
-# because the check is over the whole skill set; it reads only committed
-# files, so CI's lint workflow enforces it too. `verbose` so the watch's note
-# on a subject above 95 percent of its cap shows on a passing run.
+# with no exception mechanism. The bounded docs a session reads by pointer
+# (convention docs, skill side files, shared prose; cold and closed files
+# skipped) carry the same kind of cap, with the files over it when it arrived
+# frozen in the closed cfg/doc-size-baseline.json and ratcheted down. A
+# baseline ceiling left slack, or an entry whose file is now under the cap,
+# fails too, so the PR that shrinks a file lowers its ceiling. `always_run`
+# with `pass_filenames: false` because the check is over the whole set; it
+# reads only committed files, so CI's lint workflow enforces it too. `verbose`
+# so the watch's note on a subject above 95 percent of its cap shows on a
+# passing run.
 - hooks:
   - always_run: true
     entry: 'python3 .claude/tools/skill_size.py --check'
     id: 'skill-size'
     language: 'system'
-    name: 'Skill entry files, descriptions and CLAUDE.md stay under byte caps'
+    name: >-
+      Skill entry files, descriptions, CLAUDE.md and bounded docs stay under
+      byte caps
     pass_filenames: false
     verbose: true
   repo: 'local'
