@@ -18,7 +18,8 @@ is *not* the job — half of it is, and it is the half that leaves no
 trace when the other half is missing. A guard with no `PreToolUse` entry
 pointing at it never runs, while the repo goes on documenting it as a
 protection; the script sitting there in `.claude/hooks/` reads as
-evidence that it does. Two of the guards below spent an unknown stretch
+evidence that it does. Two of the guards (below and in
+`guard-hooks-edit-attribution-keys.md`) spent an unknown stretch
 in exactly that state, discovered only when someone asked an unrelated
 question about hook reach (2026-08-14).
 
@@ -88,7 +89,8 @@ to be filed. The script layer catches slips (see "The
 destructive-command guard hook" below) and the private-key guard's
 boundary is its deny rules, so a missing script must not brick a
 session.
-Every paste block below therefore probes the path first:
+Every paste block below and in `guard-hooks-edit-attribution-keys.md`
+therefore probes the path first:
 
 <!-- markdownlint-disable MD013 -->
 
@@ -259,8 +261,8 @@ documented protection that does not exist. That has happened: on
 leaving the **two** other guards that existed then inert — including the
 worktree edit-path guard, which exists specifically for worktree
 sessions. (`no_destructive_bash.py` is newer than that incident, which
-is why the count here is two and not three; the inventory above is
-six as of today.) Wire the ones you want using
+is why the count here is two and not three; the inventory in
+`local-integrations.md` is six as of today.) Wire the ones you want using
 the blocks in each guard's section below and in
 `guard-hooks-edit-attribution-keys.md`.
 

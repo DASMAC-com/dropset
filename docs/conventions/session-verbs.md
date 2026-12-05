@@ -92,7 +92,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   "Substrate").
   `-n <tag>` names the session in the prompt box, the `/resume` picker
   and the terminal title, and it is **load-bearing for `fleet`**, whose
-  already-open check matches that name (see `fleet` below).
+  already-open check matches that name (see `fleet-and-cargo-pool.md` →
+  "The fleet verbs").
   A task reopen finds the session through `resolve_session.py` — the
   tag's worktree, then the transcript whose cwd stamps point into it —
   never by the name. `/init-pr` runs the bootstrap without being
