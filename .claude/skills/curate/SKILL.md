@@ -193,19 +193,18 @@ Otherwise, the full bootstrap:
 
    - **`closed`**: a **delta** — the preamble plus only the
      sections the morning's reads changed, the rest carried byte for
-     byte. `In-session notes` is carried unread (the close-out swept
-     it); a foreign note that arrived overnight makes
+     byte; a foreign note that arrived overnight makes
      `Notes for the next planning session` changed.
    - **`open`**: the **wholesale** rewrite — the preamble, then
      every section: the direction, fleet state, parked counts,
      clusters, the upkeep report verbatim through
      `End of upkeep report.`, every foreign or unconsolidated note
-     swept in, `In-session notes` the one morning it is read.
+     swept in.
 
-   **A sweep deletes**: a handoff consolidated into its section is
-   removed from the notes whole, with no `Swept at` line and no
-   copy. Keep each ruling note still owed, raising those past
-   14 days in your tab. Write it in one call,
+   Either way `In-session notes` is carried unread; the close-out
+   sweeps it. **A sweep deletes**: a handoff consolidated into its
+   section is removed from the notes whole, with no `Swept at` line
+   and no copy. Write it in one call,
    `planning_doc.py replace-sections --file <path>` (a section the
    shape retires is a `--drop`), which reads the write back. Name
    the sections written in your summary.

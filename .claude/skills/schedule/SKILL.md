@@ -165,9 +165,9 @@ result and keeps the live day. Read the schedule slice of
 obeys, never the whole file. Then read the Planning document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
 prints only the heading map, and slice it by `--section`, never
-`In-session notes` (the analyst's; `Fleet start:` is a `--grep`). **The
+`In-session notes` but on a relaunch (its predecessor's checkpoint). **The
 document and the slice are each read once**; a later check is a `--section` or
-`--ruling <n>` read, never the whole body a second time.
+`--ruling <n>` read, never the whole body twice.
 
 **No `Bootstrap stamp` of today** means the curator's write has not
 landed. Run `ListAgents`: with a live `curate-<day>`, say

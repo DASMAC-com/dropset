@@ -134,7 +134,7 @@ python3 .claude/tools/planning_doc.py --section '^Current direction'
 ```
 
 That section is the whole bootstrap read ([`history.md`](history.md));
-`In-session notes` is the analyst's. A prior handoff a design turns on
+`In-session notes` is not read. A prior handoff a design turns on
 is a grep, on demand:
 `--grep '<n>|<parent>' --within '^Notes for the next'` (no parent:
 `'<n>'` alone; an empty alternative matches every line). Never
