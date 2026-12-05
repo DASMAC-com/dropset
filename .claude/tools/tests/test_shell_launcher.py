@@ -549,13 +549,23 @@ HANDED = {
     "LINEAR_API_KEY": "lin_api_HANDED_STUB1",
     "GITHUB_MCP_PAT": "good_HANDED_STUB2",
 }
+#: The two keys and the Bedrock token, as a Bedrock dispatcher hands them.
+HANDED_ALL = {**HANDED, "AWS_BEARER_TOKEN_BEDROCK": "bedrock_HANDED_STUB3"}
 
-#: Reports what each secret holds without printing it.
+#: Reports what each secret holds without printing it: `handed` for the
+#: handed value, the stub's `secret` for a 1Password read, empty when unset.
 HELD = (
     'print -r -- "linear=${${LINEAR_API_KEY:#lin_api_HANDED_STUB1}:-handed}'
     " github=${${GITHUB_MCP_PAT:#good_HANDED_STUB2}:-handed}"
-    ' bedrock=${AWS_BEARER_TOKEN_BEDROCK:+set}"'
+    " bedrock=${${AWS_BEARER_TOKEN_BEDROCK:#bedrock_HANDED_STUB3}:-${"
+    'AWS_BEARER_TOKEN_BEDROCK:+handed}}"'
 )
+#: The hand-over variable, the same way, and its parameter type.
+PARKED = (
+    'print -r -- "parked=${${_DS_HANDOFF_BEDROCK:#bedrock_HANDED_STUB3}:-${'
+    '${_DS_HANDOFF_BEDROCK:+handed}:-none}} type=${(t)_DS_HANDOFF_BEDROCK}"'
+)
+TOOLS = Path(__file__).resolve().parents[1]
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
@@ -706,17 +716,86 @@ class HandoffTakeTest(unittest.TestCase):
                 self.assertIn("linear=secret github=secret", got.stdout)
                 self.assertEqual(len(calls), 2)
 
-    def test_the_bedrock_name_is_accepted_but_does_not_travel_yet(self) -> None:
-        data = (
-            b"LINEAR_API_KEY=lin_api_HANDED_STUB1\n"
-            b"GITHUB_MCP_PAT=good_HANDED_STUB2\n"
-            b"AWS_BEARER_TOKEN_BEDROCK=bedrock_HANDED_STUB3\n"
-        )
+    def test_a_subscription_launch_parks_the_token_and_never_exports_it(
+        self,
+    ) -> None:
         got, calls, _ = self.launch(
-            f"_ds_launch_key=1234; _ds_secrets; {HELD}", data=data
+            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; {HELD}; "
+            f"{PARKED}",
+            env=HANDED_ALL,
         )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        # Absent from the exported Bedrock variable, held exported under the
+        # hand-over name for this session's own dispatches.
         self.assertIn("linear=handed github=handed bedrock=\n", got.stdout)
+        self.assertIn("parked=handed type=scalar-export\n", got.stdout)
         self.assertEqual(calls, [])
+
+    def test_the_parked_token_reaches_the_next_hand_off_under_its_own_name(
+        self,
+    ) -> None:
+        # The subscription session's own giver, run from its shell: the names
+        # it would hand a Bedrock tab, never a value.
+        giver = (
+            f"PYTHONPATH='{TOOLS}' command python3 -c "
+            "'import secrets_handoff; print(*secrets_handoff.payload()[1])'"
+        )
+        got, _, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; {giver}",
+            env=HANDED_ALL,
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn(
+            "LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK\n", got.stdout
+        )
+
+    def test_a_bedrock_tab_promotes_the_handed_token_and_reads_no_1password(
+        self,
+    ) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}; {PARKED}; "
+            f"_ds_substrate_unset; {HELD}",
+            env=HANDED_ALL,
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("bedrock=handed\n", got.stdout)
+        self.assertIn("parked=none type=\n", got.stdout)
+        # The restore treats the handed token like a read one.
+        held = [line for line in got.stdout.splitlines() if line.startswith("linear=")]
+        self.assertEqual(held[-1].split()[-1], "bedrock=")
+        self.assertEqual(calls, [])
+
+    def test_a_pinned_bedrock_token_wins_over_the_handed_one(self) -> None:
+        got, _, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
+            env=HANDED_ALL,
+            AWS_BEARER_TOKEN_BEDROCK="pinned",
+        )
+        self.assertIn("bedrock=pinned\n", got.stdout)
+
+    def test_the_bedrock_tab_off_switch_reads_1password_itself(self) -> None:
+        got, calls, pipes = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
+            env=HANDED_ALL,
+            DS_SECRETS_HANDOFF="0",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("linear=secret github=secret bedrock=secret\n", got.stdout)
+        self.assertEqual(len([c for c in calls if c.startswith("op read")]), 3)
+        self.assertNotIn("hand-off", got.stderr)
+        # Its pipe was never read; the giver's bound removed it.
+        self.assertEqual(pipes, [])
+
+    def test_a_parked_token_is_not_promoted_with_the_switch_off(self) -> None:
+        got, calls, _ = self.launch(
+            f"_ds_bedrock_env; {HELD}; {PARKED}",
+            key=None,
+            DS_SECRETS_HANDOFF="0",
+            _DS_HANDOFF_BEDROCK="bedrock_HANDED_STUB3",
+        )
+        self.assertIn("bedrock=secret\n", got.stdout)
+        self.assertIn("parked=none", got.stdout)
+        self.assertEqual(calls, ["op read op://vault/bedrock/credential"])
 
     def test_the_issue_verb_takes_its_pipe_before_anything_else(self) -> None:
         got, calls, _ = self.launch(
@@ -1040,6 +1119,47 @@ class FleetVerbTest(unittest.TestCase):
         got = run(stubs + "fleet down")
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("fleet_winddown.py", got.stdout)
+
+    #: The tool stub reports the hand-over variable without printing it.
+    HANDOVER_STUBS = (
+        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_op_signout() { :; }; "
+        'python3() { print -r -- "tool handover=${_DS_HANDOFF_BEDROCK:+set}'
+        ' type=${(t)_DS_HANDOFF_BEDROCK}"; }; '
+    )
+
+    def fleet(self, words: str, **env: str) -> tuple[str, list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = op_env(tmp)
+            got = run(
+                self.HANDOVER_STUBS
+                + f"fleet {words}; "
+                + 'print -r -- "after=${_DS_HANDOFF_BEDROCK:+set}"',
+                **stub,
+                **OP_REFS,
+                **{"OP_VALUE": "bedrock_HANDED_STUB9", **env},
+            )
+            calls = Path(stub["OP_LOG"]).read_text().splitlines()
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertNotIn("HANDED_STUB", got.stdout + got.stderr)
+        return got.stdout, calls
+
+    def test_go_reads_the_token_for_the_dispatch_call_alone(self) -> None:
+        out, calls = self.fleet("go")
+        # Exported to the dispatch call, gone from the operator's shell after.
+        self.assertIn("tool handover=set type=scalar-local-export\n", out)
+        self.assertIn("after=\n", out)
+        self.assertEqual(calls, ["op read op://vault/bedrock/credential"])
+
+    def test_a_held_token_needs_no_read(self) -> None:
+        _, calls = self.fleet("go", AWS_BEARER_TOKEN_BEDROCK="pinned")
+        self.assertEqual(calls, [])
+
+    def test_the_listing_and_the_off_switch_read_no_token(self) -> None:
+        for words, env in (("", {}), ("go", {"DS_SECRETS_HANDOFF": "0"})):
+            with self.subTest(words=words, env=env):
+                out, calls = self.fleet(words, **env)
+                self.assertIn("tool handover= ", out)
+                self.assertEqual(calls, [])
 
     def test_a_stray_word_is_refused(self) -> None:
         for words in ("go --over", "go --over-budget now", "stop", "down now"):

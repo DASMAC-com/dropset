@@ -43,11 +43,16 @@ LINEAR = "lin_api_STUB_VALUE_1"
 GITHUB = "github_pat_STUB_VALUE_2"
 BEDROCK = "BEDROCK_STUB_VALUE_3"
 STUBS = (LINEAR, GITHUB, BEDROCK)
+#: The two keys, with the Bedrock token's slots and the off switch blanked, so
+#: a session running this suite on Bedrock never hands its own token over.
 ENV = {
     "LINEAR_API_KEY": LINEAR,
     "GITHUB_MCP_PAT": GITHUB,
-    "AWS_BEARER_TOKEN_BEDROCK": BEDROCK,
+    "AWS_BEARER_TOKEN_BEDROCK": "",
+    secrets_handoff.HANDOVER: "",
+    secrets_handoff.SWITCH: "",
 }
+TWO_KEYS = f"LINEAR_API_KEY={LINEAR}\nGITHUB_MCP_PAT={GITHUB}\n"
 
 
 class Reader:
@@ -90,12 +95,46 @@ class Base(unittest.TestCase):
 
 
 class Payload(unittest.TestCase):
-    def test_carries_what_the_process_holds_and_never_the_bedrock_token(self):
+    def test_carries_what_the_process_holds(self):
         data, names = secrets_handoff.payload(ENV)
         self.assertEqual(names, ["LINEAR_API_KEY", "GITHUB_MCP_PAT"])
-        self.assertEqual(
-            data, f"LINEAR_API_KEY={LINEAR}\nGITHUB_MCP_PAT={GITHUB}\n".encode()
+        self.assertEqual(data, TWO_KEYS.encode())
+
+    def test_a_bedrock_session_hands_its_token_over(self):
+        data, names = secrets_handoff.payload(
+            {**ENV, "AWS_BEARER_TOKEN_BEDROCK": BEDROCK}
         )
+        self.assertEqual(names, list(secrets_handoff.NAMES))
+        self.assertEqual(
+            data, f"{TWO_KEYS}AWS_BEARER_TOKEN_BEDROCK={BEDROCK}\n".encode()
+        )
+
+    def test_a_subscription_session_hands_on_the_token_it_only_carries(self):
+        data, names = secrets_handoff.payload(
+            {**ENV, secrets_handoff.HANDOVER: BEDROCK}
+        )
+        self.assertIn("AWS_BEARER_TOKEN_BEDROCK", names)
+        # Under the token's own name, never the hand-over name.
+        self.assertIn(f"AWS_BEARER_TOKEN_BEDROCK={BEDROCK}\n".encode(), data)
+        self.assertNotIn(secrets_handoff.HANDOVER.encode(), data)
+
+    def test_the_exported_token_wins_over_the_carried_one(self):
+        data, _ = secrets_handoff.payload(
+            {
+                **ENV,
+                "AWS_BEARER_TOKEN_BEDROCK": BEDROCK,
+                secrets_handoff.HANDOVER: "other_STUB_VALUE_4",
+            }
+        )
+        self.assertIn(BEDROCK.encode(), data)
+        self.assertNotIn(b"other_STUB_VALUE_4", data)
+
+    def test_the_off_switch_hands_nothing_over(self):
+        env = {**ENV, "AWS_BEARER_TOKEN_BEDROCK": BEDROCK, secrets_handoff.SWITCH: "0"}
+        self.assertEqual(secrets_handoff.payload(env), (b"", []))
+        # Any other value leaves it on, default on.
+        _, names = secrets_handoff.payload({**env, secrets_handoff.SWITCH: "1"})
+        self.assertEqual(names, list(secrets_handoff.NAMES))
 
     def test_a_secret_the_process_lacks_is_left_to_the_launcher(self):
         data, names = secrets_handoff.payload({"GITHUB_MCP_PAT": GITHUB})
@@ -112,8 +151,9 @@ class Payload(unittest.TestCase):
         huge = "x" * (secrets_handoff.MAX_BYTES + 1)
         self.assertEqual(secrets_handoff.payload({"LINEAR_API_KEY": huge}), (b"", []))
 
-    def test_the_sent_names_are_on_the_fixed_list(self):
-        self.assertTrue(set(secrets_handoff.SENT) <= set(secrets_handoff.NAMES))
+    def test_the_bedrock_token_is_on_the_fixed_list(self):
+        self.assertIn(secrets_handoff.BEDROCK, secrets_handoff.NAMES)
+        self.assertNotIn(secrets_handoff.HANDOVER, secrets_handoff.NAMES)
 
 
 class HandoffTest(Base):
