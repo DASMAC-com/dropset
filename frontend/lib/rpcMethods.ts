@@ -4,7 +4,10 @@
 // public endpoint, so a library that starts calling a new method keeps
 // working on the free endpoint rather than failing at the route. The set is
 // what a full session sends: page load, picking a pair, a swap, and the vaults
-// page, the wallet and SDK libraries' own calls included.
+// page, the wallet and SDK libraries' own calls included. The route forwards
+// each call re-serialized, which rounds an integer past 2^53: none of these
+// methods takes one (slots and lengths stay far below it), so check a new
+// method's parameters before adding it.
 export const RPC_PROXY_METHODS: ReadonlySet<string> = new Set([
   "getAccountInfo",
   "getBalance",
