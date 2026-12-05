@@ -37,10 +37,7 @@ The flow is two user-facing skills: `/init-pr` → `/review-pr`
 Skill-to-skill handoffs prompt via `AskUserQuestion` with the
 recommended default **first** — except that an **in-band Todo task**
 enters `review-pr` and the enqueue unasked, its ratification being
-the pre-approval (the abridged-tier opt-down, a diff over the
-1,000-line split, an open design question, a session past ~100
-turns or a ~200k prefix — which recommends a fresh review session — a locked
-signer at the enqueue, or an auto-mode denial of it, still asks). Full detail:
+the pre-approval (a few named cases still ask). Full detail:
 `docs/conventions/commits-and-prs.md`.
 
 ## Linear automation
@@ -62,80 +59,31 @@ confusing the two forms gives a convincing false negative. Detail:
 
 ### Scheduler sessions
 
-Dispatch — reading the board, launching the unblocked Todo by priority, keeping
-the fleet moving — happens in a **scheduler session**, the complement to a
-worktree implementation session. It runs in the base repo (started and resumed
-with `schedule`, never a worktree), warm-boots from the state of play the
-**curator's** start-of-day bootstrap writes to the "Planning" Linear document
-(`LINEAR_PLANNING_DOC_ID`), and writes its checkpoint notes under the document's
-`In-session notes`. It writes no edge, priority or body: what it needs changed
-on the board it messages to the curator, which keeps the document. The
-`schedule` skill is its method; the document is the state. Detail — the env var,
-and where blocking edges are placed: `docs/conventions/linear-automation.md`. At
-close-out it **winds the fleet down** (`fleet down`): In Review finishes only
-while its path to merge is linear, the rest pauses, every session but the
-curator stands down, and `fleet go` reopens them tomorrow:
-`docs/conventions/fleet-winddown.md`.
+Dispatch — reading the board, launching the unblocked Todo by priority — happens
+in a **scheduler session** (`schedule`, in the base repo, never a worktree),
+which warm-boots from the "Planning" Linear document
+(`LINEAR_PLANNING_DOC_ID`). It writes no edge, priority or body; what it needs
+changed it messages to the curator. At close-out it **winds the fleet down**: a
+wind-down message names each session's verdict, **finish** (In Review, while its
+path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md`.
+Detail: the `schedule` skill and `docs/conventions/linear-automation.md`.
 
-### The architect session — the CEO hat
+### The architect session
 
-Long-horizon **design** conversations run in their own session: `schedule` keeps
-the board coherent, `architect` asks whether the thing on the board is the right
-thing to build. Launched with **`issue <n>`** on an `[Architect/…]` title
-(model-pinned, idempotent, one resumable session per governing issue, named
-`<n>`), it bootstraps from the Planning document and `schedule`'s rulings only,
-and makes **no scheduling writes**: it files its own tasks, moves its own issue
-to In Review, places only operator-ratified edges, re-prioritizes nothing and
-touches no other issue. It hands conclusions to the scheduler and the curator
-(which executes any board consequence) through the Planning document's
-`Notes for the next planning session` heading **and** a direct message. Detail:
-the `architect` skill.
-
-**Its worktree is TEMPORARY and the session is READ-ONLY toward the
-repo: no commits, no PR.** Durable state goes to **Linear**; anything
-repo-bound — a ratified spec included — lands via a **follow-up worker
-task**. It is the **one read-only advisor verb** (`explore` is retired
-into it): the issue body sets its shape — **design**, **survey** (a
-findings record, posted to the issue) or **audit** (`audit-scope`
-governs).
-
-**Spec trees.** A design may file child designs (`[Architect/…]` sub-issues). A
-parent's spec is presumptive; a parent that has filed children is Done, never
-reopened, and a child **appends its findings** after the parent's spec, the one
-exception to touching no other issue. The filing ask proposes by default that
-**the parent blocks its children** and that **children inherit the parent's
-blocked set**. **Done is not frozen**: frozen means no design beneath is open,
-computed by `spec_tree.py status`. Detail: the `architect` skill → "Spec trees:
-outline first, break down when due";
+`architect` asks whether the thing on the board is the right thing to build: the
+**one read-only advisor verb** (design, survey or audit, set by the issue body),
+launched with **`issue <n>`** on an `[Architect/…]` title. **Its worktree is
+temporary and it is read-only toward the repo: no commits, no PR.** Durable
+state goes to Linear, and anything repo-bound — a ratified spec included — lands
+via a **follow-up worker task**. It makes **no scheduling writes**: it files its
+own tasks on the operator's yes, places only ratified edges, re-prioritizes
+nothing and touches no issue but its own (a spec-tree child appending findings
+to its parent excepted). Its
+spec loop, spec trees, markers and close: the `architect` skill; the worktree
+mechanism: `docs/conventions/local-integrations.md` → "Architect sessions:
+temporary worktree, no PR"; the spec-tree edge defaults:
 `docs/conventions/linear-automation.md` → "Spec trees: two default edge
-proposals"; `schedule`'s rulings 12 and 39.
-
-**A spec FILE is optional; ratification is not — nothing filed before
-the operator's yes.** The spec loop is write → edits **in place** →
-read back **once**, ending in the task list; then `ratify-staged` files
-them under `Session pending` and moves the set to Todo in one batch on
-the operator's ticks. Say where the design lives in plain text. Open
-items carry greppable **`NEEDS-CONFIRM`** / **`NEEDS-FEEDBACK`**
-markers indexed at the top; **settled text carries no marker**.
-
-State is **In Progress** while drafting, **In Review** from the filing
-ask (or handoff), **Done only on the operator's close yes** —
-never self-marked; once gated, one close ask ends it (Done or park). With
-durable state in Linear *before* the handoff, the worktree is
-**expendable**: a spec file must never be the only copy of live work.
-Mechanism and naming rule: `docs/conventions/local-integrations.md` →
-"Architect sessions: temporary worktree, no PR".
-
-### Three more verbs
-
-**`/post-merge`** is the session close — `review-pr` enters it on a merged
-verdict, and it is typed for the ragged endings: a checklist, the cost and one
-Done question, never a self-marked Done. **`/harden`** turns a proven ad-hoc
-command shape into a committed, tested tool, consuming the candidates the daily
-digest already ranks; it refuses a shape with no measured recurrence.
-**`/root-cause`** is systematic debugging under two hard rules: no fix before
-the cause is investigated, and after three failed hypotheses the architecture is
-what gets questioned.
+proposals".
 
 ### Structured filing fields
 
@@ -146,11 +94,10 @@ corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
 hostname-valid `name.ext`**. A rotation folds coupled findings into the
-**fewest coherent PRs** — one issue per set that would land as one PR
-(same subsystem / crate / language-domain), each finding keeping its
-fingerprint, never across apps / languages / deploy units — and **a set
-larger than a short session splits into sequential PRs** of roughly 4–5
-findings. Detail: `docs/conventions/linear-automation.md`.
+**fewest coherent PRs** — one issue per set that would land as one PR, each
+finding keeping its fingerprint, never across apps / languages / deploy
+units — and **a set larger than a short session splits
+into sequential PRs**. Detail: `docs/conventions/linear-automation.md`.
 
 ### The Linear state tracks the session, not the PR
 
@@ -160,12 +107,8 @@ merged/open state tracks the code. **In Review** covers PR-under-review
 operator-ratified complete — never merely merged. Linear makes **no
 state transition on merge** (a team setting), so the In Review state
 `review-pr` writes at the enqueue handoff persists until an explicit
-approval. Before a session, **Backlog** with no milestone awaits review
-and **Todo** is approved. Since the state tracks the session, the
-upkeep pass prunes a worktree on the
-issue's **status type** (completed / canceled), never on PR-merged, and
-fleet resume picks up In Progress **or** In Review. Detail:
-`docs/conventions/linear-automation.md`.
+approval, and a worktree is pruned on the issue's **status type**, never
+on PR-merged. Detail: `docs/conventions/linear-automation.md`.
 
 ### Claude: meta-work prefix
 
@@ -205,9 +148,8 @@ other work by title or a plain GitHub link. The two carve-outs (the
 applied in order and atomically, so amending part of a body **never**
 requires re-sending it. `patch` is **update-only**, never passed
 alongside `description` / `content` (which replace wholesale), and
-capped at 50 ops. Each op takes its **own** argument names (`append` /
-`prepend` take `text`; `replace` takes `old_string` / `new_string`);
-the table is in the convention doc. Every `save_issue` call echoes the
+capped at 50 ops; each op's argument names are tabled in the convention
+doc. Every `save_issue` call echoes the
 full body, `patch` or not, so a body **append** goes through the zero-echo
 `.claude/tools/linear_issue.py append`, a checklist tick through
 `linear_issue.py tick`, and a **fold**'s ops file through
@@ -225,57 +167,36 @@ Anchors must match the **stored** text exactly once; Linear rewrites an
 with no milestone is reviewed and dispatchable, body frozen. The operator's
 Backlog → Todo move **is** the approval — the scheduler never makes it — and a
 fold into a Todo body drops it back. The dispatch gate is **state Todo plus
-unblocked**; the Next view shows the unblocked Todo. A **parking milestone** —
-`Session pending` (and the legacy `Audit findings`, retired once empty) — parks
-an issue in either state, so a filing skill sets **`Backlog` plus the milestone,
-in the creating call**, and promotion is **one write, the milestone clear**.
-`Follow-ups` is struck: filers land in Backlog and message the curator, or hand
-it the leftover to file. Every full bootstrap says each parked count **out
-loud**; a genuinely urgent stray (a broken guard) is promoted on the spot.
+unblocked**. A **parking milestone** — `Session pending` (and the legacy
+`Audit findings`) — parks an issue in either state, so a filing skill sets
+**`Backlog` plus the milestone, in the creating call**, and promotion is **one
+write, the milestone clear**. `Follow-ups` is struck: filers land in Backlog and
+message the curator, or hand it the leftover to file.
 
-**The curator owns review** — `curate`, a daily advisor-tier base-repo
-session the `schedule` pre-launch opens. It runs the start-of-day
-bootstrap (ending in `state of play written`), rules on irreconcilable
-rebases, walks the operator through the un-parked Backlog
-(`[Operator]` items included) four at a time in ascending issue
-order, and moves each ticked, uncommented task to Todo one at a time,
-the tick being the operator's move. It files only what it is handed
-and changes an issue token only on a tick (or an `attended chore`
-comment). It is the **one writer** of issues already on the board —
-edges, priorities, Todo bodies — and owns the Planning document,
-morning and evening: the last session of the day, it writes the
-close-out on the scheduler's `closed out, notes written`. Detail:
-`docs/conventions/linear-automation.md` → "The curator owns review".
+**The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
+it moves each ticked, uncommented Backlog task to Todo and changes an issue
+token only on a tick (or an `attended chore` comment). It is the **one writer**
+of issues already on the board — edges, priorities, Todo bodies — and owns the
+Planning document; what a session needs changed on the board it messages to the
+curator. Detail: the `curate` skill and `docs/conventions/linear-automation.md`
+→ "The curator owns review".
 
 ### An audit is a board issue, not a directive
 
-**No upkeep pass runs an audit.** An audit runs only when someone
-files an **audit issue** by hand — a Backlog task naming **one**
-audit-registry target, with scope, rationale and sequencing — and the
-session that pulls it runs exactly that as one scoped `audit-scope`
-run. Findings land **staged** (`Backlog` plus `Session pending`) and
-are ratified in the audit session's own tab through `ratify-staged`,
-never promoted by planning.
-
-The random rotation survives only as an explicit
-`audit-scope --rotation N`. The **adversarial sub-agent fan-out is
-authorized by the invocation itself**: never substitute an inline pass
-or silently skip it; if the tooling is absent, stop and ask. Detail:
-the `audit-scope` skill and `docs/conventions/linear-automation.md`.
+**No upkeep pass runs an audit.** Beyond a typed `audit-scope` (a scope, or
+`--rotation N`), an audit runs only from a hand-filed **audit issue** naming
+**one** audit-registry target, as one scoped `audit-scope` run; its findings
+land **staged** (`Backlog` plus `Session pending`) and are ratified in that
+session's tab, never promoted by planning. The **adversarial sub-agent fan-out
+is authorized by the invocation itself**. Detail: the `audit-scope` skill and
+`docs/conventions/linear-automation.md`.
 
 ### Trims are the analyst's, not a session's
 
-A session files **nothing that is only a trim**: what it kept running
-into goes in its `Session account` block, which the daily digest
-lifts. `trim-context`, the **fold analyst**, judges the whole day at
-once, dedups by fingerprint and Backlog title (folding a near-match
-into the existing issue), and files **small themed `Claude:` batches
-of ~4–5 parts** into Backlog, no milestone. A rejection filed Canceled
-with its reason is permanent. The **analyst** (`analyze`, its own tab)
-runs that fold each morning beside the curator, hands it the kill and
-merge candidates, opens the scheduler on the curator's
-`state of play written`, and asks
-the day's **one destructive question**. Detail:
+A session files **nothing that is only a trim**: what it kept running into goes
+in its `Session account` block, which the daily digest lifts for `trim-context`,
+the **fold analyst** that the analyst session (`analyze`) runs each morning.
+Detail:
 `docs/conventions/linear-automation.md`, `trim-context` and `analyze`.
 
 ### Blocking relations
@@ -321,28 +242,23 @@ against those, not per-PR.
 
 ## AWS infrastructure
 
-AWS resources are **CloudFormation YAML** under `infra/aws/`. Templates
-pass **both** `cfn-lint` and the repo's strict `yamllint`, so they are
-written to fit the latter — alphabetical keys, single-quoted strings,
-block style, folded block scalars for long ARNs. Documentation lookups
-go to the credential-free `aws-docs` MCP server; account actions go to
-the **AWS CLI** under an SSO profile, with the SigV4 `aws-mcp` server a
-**fallback even when healthy** — its one unique capability is
-`aws___retrieve_skill`, and its connection failures are **its own bug,
-not a substrate one**. Search the AWS docs before acting and keep to
-least privilege (deploys via the passed `*-cfn-deployment` role). The
-`*-agent-provisioning` role is **inert by decision**, so IAM-creating
-deploys run from the admin login; wiring the MCP to assume it is ruled
-out.
+AWS resources are **CloudFormation YAML** under `infra/aws/`. Templates pass
+**both** `cfn-lint` and the repo's strict `yamllint`, so they are written to fit
+the latter — alphabetical keys, single-quoted strings, block style, folded block
+scalars for long ARNs. Documentation lookups go to the credential-free
+`aws-docs` MCP server; account actions go to the **AWS CLI** under an SSO
+profile, with the SigV4 `aws-mcp` server a **fallback even when healthy** — its
+one unique capability is `aws___retrieve_skill`, and its connection failures are
+**its own bug, not a substrate one**. AWS publishes **no** propagation bound for
+an IAM change — verify by retrying the call. Search the AWS docs before acting
+and keep to least privilege (deploys via the passed `*-cfn-deployment` role).
+The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
+deploys run from the admin login; wiring the MCP to assume it is ruled out.
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on
-credentials that resolve (probe, log in, re-probe, refuse); `architect`
-deliberately does not. The profile is an **optional** `DS_AWS_PROFILE`
-in the untracked runtime config. The gate's `sts:GetCallerIdentity` is
-authorization-free: it rules out an **expired** session, not a live one
-lacking `ce:*`. AWS publishes **no** propagation bound for an IAM
-change — verify by retrying the call. Detail:
+credentials that resolve. The profile is an **optional**
+`DS_AWS_PROFILE` in the untracked runtime config. Detail:
 `docs/conventions/aws-infra.md` and
 `docs/conventions/local-integrations.md` → "The AWS login gate".
 
@@ -416,11 +332,9 @@ you hand a sub-agent. Three opt-in `PreToolUse` guards enforce it:
 `#destructive-ok`, plus a catastrophic deny no marker lifts). Detail:
 `docs/conventions/shell-commands.md`.
 
-**Firming has three homes and no per-session sweep**: `allowlist.py add`
-ad hoc (the dominant path), `fewer-permission-prompts` on demand, and
-the upkeep pass's roughly **monthly** refresh gate — the only periodic
-adder, which proposes for the analyst's one ask and reports cruft to
-prune. Do not reinstate a per-session pass. **An interpreter or
+**Firming has no per-session sweep**: `allowlist.py add` ad hoc,
+`fewer-permission-prompts` on demand, and the upkeep pass's roughly
+monthly refresh gate; do not reinstate a per-session pass. **An interpreter or
 command-runner wildcard is never firmed** (`python3 *`, `bash -c:*`,
 `env:*`): `add` refuses it and `cruft` flags it, with no
 ratified-exception mechanism; never answer "don't ask again" on an
@@ -429,10 +343,8 @@ interpreter prompt (`docs/conventions/shell-commands.md`).
 ## Local integrations and guard hooks
 
 The **user-local Claude Code configuration** the repo documents but
-does **not** commit: the compound-shell, **git-grep** (absolute;
-revision-scoped search is `show_at_ref.py`), destructive-command
-(best-effort advisory, not a policy boundary) and AI-attribution
-(inspects only message/body *values*) guards above; the **worktree
+does **not** commit: the compound-shell, **git-grep**, destructive-command
+and AI-attribution guards above; the **worktree
 edit-path guard** (blocks a file-mutating tool targeting a base-repo
 absolute path from a worktree session, and advises on a `Read` there);
 and the **private-key guard**
@@ -448,11 +360,9 @@ after every call, not only at idle points; an auto-compaction is a defect:
 the iTerm2 tab-color integration and the shell setup,
 including the **session secrets**, resolved from 1Password at launch
 (a dispatched tab is handed its dispatcher's over a one-shot pipe),
-never written to a config file, the CLI signed out after the reads. A
-1Password SSH prompt for a private key from anything but the cockpit
-(the mainnet cockpit TUI, its prompts biometric-approved; defined
-under the private-key guard in the detail doc below) is refused,
-commit signing excepted. Both settings files are git-ignored, so all
+never written to a config file. A 1Password SSH prompt for a private
+key from anything but the mainnet cockpit TUI is refused, commit
+signing excepted. Both settings files are git-ignored, so all
 of it is opt-in; `settings.local.json` is **one shared file resolved
 through worktrees to the main checkout**. A committed guard is **inert
 until wired**:
@@ -464,10 +374,7 @@ only the runtime config (model ids, 1Password coordinates, Linear ids,
 fleet knobs and the like) stays untracked, in the shell profile, its
 shape the committed
 `.claude/shell/runtime-config.manifest.json`, held to the code by
-`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`
-→ each guard's own section, "The inline-code deny rules", "iTerm2
-tab-color integration", "Shell setup", "Session secrets" and "Session
-helpers".
+`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`.
 
 ### Session substrate: capability, not attendance
 
@@ -482,20 +389,14 @@ Models are named by
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
 checks its own model. `docs/conventions/local-integrations.md` → "The
-verb table" maps each verb to its tier and default substrate.
+verb table" maps each verb to its tier and default substrate; "Substrate
+stickiness" covers the launch marker a reopen re-exports.
 
-A launch **records its substrate** in an untracked marker that a reopen
-re-exports (re-pinning the tier); an absent marker reads as
-**anthropic**, and an anthropic launch **clears** inherited Bedrock
-exports.
-
-A scheduler session may **dispatch** a ready task — `session_dispatch.py`
-opens a **tab in the dispatching session's own window** (never a new
-window) and types the
-verb (`issue <n>` for an issue, by number, never by role), authorized by
-the operator's yes as `fleet go` is; several verbs
-go in one call, separated by a bare `+`. iTerm is driven only via
-`.claude/tools/iterm_api.py`; **AppleScript is retired**.
+A scheduler may **dispatch**, on the operator's yes as `fleet go` is, through
+`session_dispatch.py`, which opens a tab in the scheduler's own window (never a
+new one) and types the verb (`issue <n>` for an issue, by number, never by
+role). iTerm is driven only
+via `.claude/tools/iterm_api.py`; **AppleScript is retired**.
 
 ## What a skill may decide alone
 
@@ -534,25 +435,21 @@ Refer to users in the abstract, never by name, in any committed doc or skill.
 commercial reasoning live in Linear and the Planning document; committed text
 states what exists or is about to be coded (process vocabulary excepted). **Rust
 intra-doc links are gated** by the `rustdoc` hook (workspace doc build,
-`-D warnings`). Two authoring rules follow, both because the failure surfaces
-somewhere other than the file you edit: a doc comment on an **IDL-captured**
-item takes a code span, never a link (Codama copies it verbatim into
-`sdk/rs/src/generated/`, where the path resolves to nothing), and **never widen
-an item's visibility** to make a link resolve — degrade it to a code span, or
-re-path it. **Spelling (cspell):** `cfg/dictionary.txt` is for terms in **≥ 2
-files**; a word in just one file gets a top-of-file inline `cspell:word` escape
-(one word per directive). The dictionary carries `merge=union`, so **never
-hand-resolve a conflict in it** — the `--unique` sorter hook re-sorts and
-de-duplicates at the next `make lint`, not at commit time (a deleted word it
-resurrects does not heal). A sorted list generates merge conflicts, so each
-Makefile target declares its own `.PHONY` beside its rule, never in one central
-sorted block. **Never copy a claim out of an applied migration into prose** —
-the runner hashes the raw bytes, so a shipped migration (comments included) can
-never be corrected. Reference the migration and state the *current* claim in the
-mutable doc; a shipped comment that proves wrong gets its correction recorded
-elsewhere with a back-reference. Immutability makes a migration the **least**
-authoritative statement of current behavior (`audit-scope`'s doc-freshness
-lens). Full detail: `docs/conventions/docs-and-style.md`.
+`-D warnings`): a doc comment on an **IDL-captured** item takes a code span,
+never a link (Codama copies it verbatim into `sdk/rs/src/generated/`), and
+**never widen an item's visibility** to make a link resolve — degrade it to a
+code span, or re-path it. **Spelling (cspell):** `cfg/dictionary.txt` is for
+terms in **≥ 2 files**; a word in just one file gets a top-of-file inline
+`cspell:word` escape (one word per directive). The dictionary carries
+`merge=union`, so **never hand-resolve a conflict in it** — the `--unique`
+sorter hook re-sorts it at the next `make lint` (a deleted word it resurrects
+does not heal). Each Makefile target declares
+its own `.PHONY` beside its rule, never in one central sorted block. **Never
+copy a claim out of an applied migration into prose** — a shipped migration
+(comments included) can never be corrected; reference it and state the
+*current* claim in the mutable doc, recording a wrong shipped comment's
+correction elsewhere with a back-reference. Full detail:
+`docs/conventions/docs-and-style.md`.
 
 ## Audit registry
 
