@@ -19,6 +19,8 @@ queue watch (the last step). Read this file when
 - **`dequeued`** → `classification.cause`: `transient`
   re-enqueue, saying why; `integration` never — blocking,
   re-draft, rebase, fix, re-run from step 2; `unknown` read
-  `next_command` first. Name the job.
+  `next_command` first, else `ci_runs.py job --pr <number>`, which
+  reads the newest queue run (never main's push runs, which skip the
+  job). Name the job.
 - **`timeout`** / `probe_failed` → report `last` and `error`,
   restart; never "queued and fine". `stopped` → act on it.

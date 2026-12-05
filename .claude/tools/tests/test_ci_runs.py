@@ -468,5 +468,308 @@ class WaitChecksTest(unittest.TestCase):
         )
 
 
+#: A run's jobs payload, trimmed to the fields `job` reads: one green job,
+#: one whose third step failed after printing, one whose step printed nothing.
+JOBS = {
+    "jobs": [
+        {
+            "id": 11, "name": "lint", "conclusion": "success",
+            "started_at": "2026-12-04T10:00:00Z",
+            "completed_at": "2026-12-04T10:00:40Z",
+            "steps": [{"number": 1, "name": "Set up job", "conclusion": "success",
+                       "started_at": "2026-12-04T10:00:00Z",
+                       "completed_at": "2026-12-04T10:00:40Z"}],
+        },
+        {
+            "id": 12, "name": "tools-tests", "conclusion": "failure",
+            "started_at": "2026-12-04T10:00:00Z",
+            "completed_at": "2026-12-04T10:02:15Z",
+            "steps": [
+                {"number": 1, "name": "Set up job", "conclusion": "success",
+                 "started_at": "2026-12-04T10:00:00Z",
+                 "completed_at": "2026-12-04T10:00:03Z"},
+                {"number": 2, "name": "Checkout", "conclusion": "success",
+                 "started_at": "2026-12-04T10:00:03Z",
+                 "completed_at": "2026-12-04T10:00:05Z"},
+                {"number": 3, "name": "Run make tools-tests", "conclusion": "failure",
+                 "started_at": "2026-12-04T10:00:06Z",
+                 "completed_at": "2026-12-04T10:02:15Z"},
+                {"number": 4, "name": "Post checkout", "conclusion": "skipped",
+                 "started_at": None, "completed_at": None},
+            ],
+        },
+        {
+            "id": 13, "name": "render-check", "conclusion": "failure",
+            "started_at": "2026-12-04T10:00:00Z",
+            "completed_at": "2026-12-04T10:00:09Z",
+            "steps": [{"number": 1, "name": "Run make render-check",
+                       "conclusion": "failure",
+                       "started_at": "2026-12-04T10:00:08Z",
+                       "completed_at": "2026-12-04T10:00:09Z"}],
+        },
+    ]
+}  # fmt: skip
+
+#: Job 12's log: setup and checkout lines, then the failing step's own.
+LOG_12 = "\N{BYTE ORDER MARK}" + "\n".join(
+    [
+        "2026-12-04T10:00:01.1234567Z Current runner version: '2.330.0'",
+        "2026-12-04T10:00:04.0000000Z Syncing repository: o/r",
+        "2026-12-04T10:00:06.5000000Z ##[group]Run make tools-tests",
+        "2026-12-04T10:02:14.0000000Z FAIL: test_a (tests.test_x.T.test_a)",
+        "2026-12-04T10:02:15.9000000Z ##[error]Process completed with exit code 2.",
+    ]
+)
+
+#: Job 13's log carries nothing stamped inside its failing step's window.
+LOG_13 = "2026-12-04T10:00:01.0000000Z Current runner version: '2.330.0'"
+
+
+class JobTest(unittest.TestCase):
+    def runner(self, extra=()):
+        return FakeRunner(
+            [
+                *extra,
+                ("runs/77/jobs", [(0, json.dumps(JOBS), "")]),
+                ("jobs/12/logs", [(0, LOG_12, "")]),
+                ("jobs/13/logs", [(0, LOG_13, "")]),
+            ]
+        )
+
+    def test_failed_jobs_get_step_timings_and_the_failing_steps_tail(self):
+        out = ci_runs.job_summary(self.runner(), REPO, "77", None, None, tail=2)
+        lines = out.splitlines()
+        self.assertEqual(
+            lines[0], "ci-runs | job | run 77 | 3 job(s), 2 failed | showing 2"
+        )
+        self.assertNotIn("== lint", out)
+        self.assertIn("== tools-tests | failure | 2m15s", out)
+        step = next(line for line in lines if "Run make tools-tests " in line)
+        self.assertIn("2m09s", step)
+        self.assertTrue(step.endswith("failure"))
+        self.assertIn("-- step 3 'Run make tools-tests', last 2 of 3 line(s)", out)
+        self.assertIn("   FAIL: test_a (tests.test_x.T.test_a)", out)
+        self.assertIn("##[error]Process completed with exit code 2.", out)
+        self.assertNotIn("Syncing repository", out)
+        self.assertIn("-- step 1 'Run make render-check' printed nothing", out)
+
+    def test_a_named_job_is_shown_even_when_green(self):
+        out = ci_runs.job_summary(self.runner(), REPO, "77", None, "LINT")
+        self.assertIn("== lint | success | 40s", out)
+        self.assertNotIn("tools-tests", out)
+        with self.assertRaises(ci_runs.Refused) as caught:
+            ci_runs.job_summary(self.runner(), REPO, "77", None, "nope")
+        self.assertIn("lint, tools-tests, render-check", str(caught.exception))
+
+    def test_no_run_id_reads_every_workflow_on_the_prs_newest_queue_commit(self):
+        # One queue entry starts a run per workflow within seconds; the newest
+        # single run (Semantic PR, here) is not the one whose job failed.
+        branch = "gh-readonly-queue/main/pr-5-bbb"
+        queue = runs_reply(
+            {"id": 70, "name": "Lint", "head_branch": "gh-readonly-queue/main/pr-5-aaa",
+             "head_sha": OLD, "created_at": "2026-12-04T09:00:00Z"},
+            {"id": 77, "name": "Lint", "head_branch": branch, "head_sha": HEAD,
+             "created_at": "2026-12-04T10:00:01Z"},
+            {"id": 79, "name": "Semantic PR", "head_branch": branch,
+             "head_sha": HEAD, "created_at": "2026-12-04T10:00:03Z"},
+            {"id": 78, "name": "Lint", "head_branch": "gh-readonly-queue/main/pr-55-c",
+             "head_sha": NEW, "created_at": "2026-12-04T11:00:00Z"},
+        )  # fmt: skip
+        green = {"jobs": [{"id": 31, "name": "Semantic PR", "conclusion": "success",
+                           "started_at": "2026-12-04T10:00:03Z",
+                           "completed_at": "2026-12-04T10:00:05Z"}]}  # fmt: skip
+        runner = self.runner(
+            [
+                ("actions/runs -f event=merge_group", [queue]),
+                ("runs/79/jobs", [(0, json.dumps(green), "")]),
+            ]
+        )
+        out = ci_runs.job_summary(runner, REPO, None, 5, None)
+        self.assertTrue(
+            out.startswith(f"ci-runs | job | run 77, 79 | {branch} @ {HEAD[:12]} |"),
+            out,
+        )
+        self.assertIn("4 job(s), 2 failed", out)
+        self.assertIn("== Lint / tools-tests | failure", out)
+        self.assertNotIn("runs/70/jobs", " ".join(map(" ".join, runner.calls)))
+        with self.assertRaises(ci_runs.Refused):
+            ci_runs.job_summary(self.runner(), REPO, None, None, None)
+
+    def test_a_pr_with_no_queue_run_of_its_own_is_told_to_pass_the_group_run(self):
+        runner = self.runner(
+            [("actions/runs -f event=merge_group", [runs_reply(
+                {"id": 78, "head_branch": "gh-readonly-queue/main/pr-55-c",
+                 "head_sha": NEW, "created_at": "2026-12-04T11:00:00Z"})])]
+        )  # fmt: skip
+        with self.assertRaises(ci_runs.Refused) as caught:
+            ci_runs.job_summary(runner, REPO, None, 5, None)
+        self.assertIn("pass the group run's id", str(caught.exception))
+        bare = self.runner([("actions/runs -f event=merge_group", [(0, "{}", "")])])
+        with self.assertRaises(ci_runs.Refused) as caught:
+            ci_runs.job_summary(bare, REPO, None, 5, None)
+        self.assertIn("no `workflow_runs`", str(caught.exception))
+
+    def test_another_event_filters_by_the_prs_head_branch(self):
+        runner = self.runner(
+            [
+                ("pulls/5", [pr_reply(HEAD, ref="eng-5")]),
+                ("event=pull_request", [runs_reply(
+                    {"id": 77, "name": "Lint", "head_branch": "eng-5",
+                     "head_sha": HEAD, "created_at": "2026-12-04T10:00:00Z"})]),
+            ]
+        )  # fmt: skip
+        out = ci_runs.job_summary(runner, REPO, None, 5, None, event="pull_request")
+        self.assertIn("run 77 | eng-5 @", out)
+        listing = next(c for c in runner.calls if "event=pull_request" in " ".join(c))
+        self.assertIn("branch=eng-5", listing)
+
+    def test_a_green_run_is_one_line_a_job(self):
+        green = {"jobs": [JOBS["jobs"][0]]}
+        runner = FakeRunner([("runs/77/jobs", [(0, json.dumps(green), "")])])
+        out = ci_runs.job_summary(runner, REPO, "77", None, None)
+        self.assertEqual(
+            out.splitlines(),
+            ["ci-runs | job | run 77 | 1 job(s), 0 failed | showing 0",
+             "   lint | success | 40s"],
+        )  # fmt: skip
+
+    def test_the_cli_prints_the_summary_and_refuses_on_stderr(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(ci_runs.main(["job", "77"], runner=self.runner()), 0)
+            self.assertEqual(ci_runs.main(["job"], runner=self.runner()), 1)
+        self.assertIn("run 77", out.getvalue())
+        self.assertIn("job | refused | pass a run id", err.getvalue())
+
+    def test_an_empty_log_is_a_failed_read_never_an_empty_step(self):
+        runner = FakeRunner(
+            [
+                ("runs/77/jobs", [(0, json.dumps(JOBS), "")]),
+                ("/logs", [(0, "", "")]),
+            ]
+        )
+        out = ci_runs.job_summary(runner, REPO, "77", None, None)
+        self.assertIn("log read failed: empty stdout", out)
+        self.assertNotIn("printed nothing", out)
+
+    def test_neighbors_sharing_a_second_are_cut_at_the_step_openers(self):
+        step = {"started_at": "2026-12-04T10:00:06Z",
+                "completed_at": "2026-12-04T10:00:08Z"}  # fmt: skip
+        log = "\n".join(
+            [
+                "2026-12-04T10:00:06.1000000Z previous step's last line",
+                "2026-12-04T10:00:06.2000000Z ##[group]Run make tools-tests",
+                "2026-12-04T10:00:08.4000000Z make: *** Error 2",
+                "2026-12-04T10:00:08.5000000Z Post job cleanup.",
+                "2026-12-04T10:00:08.6000000Z git config --unset …",
+            ]
+        )
+        self.assertEqual(
+            ci_runs.step_log(log, step),
+            ["##[group]Run make tools-tests", "make: *** Error 2"],
+        )
+
+    STEP = {"name": "Run make tools-tests", "started_at": "2026-12-04T10:00:06Z",
+            "completed_at": "2026-12-04T10:00:09Z"}  # fmt: skip
+
+    @staticmethod
+    def _log(*lines):
+        return "\n".join(
+            f"2026-12-04T10:00:{stamp}0000Z {text}" for stamp, text in lines
+        )
+
+    def test_a_composite_actions_inner_openers_never_cut_the_window(self):
+        # A workflow-named step: its opener carries the command, not the name,
+        # so only the opener's stamp tells the start from an inner step.
+        for name in ("Run make tools-tests", "Unit tests"):
+            with self.subTest(name=name):
+                log = self._log(
+                    ("06.200", "##[group]Run make tools-tests"),
+                    ("07.000", "##[group]Run inner step one"),
+                    ("09.100", "##[group]Run inner step two"),
+                    ("09.500", "FAIL: test_c"),
+                    ("09.900", "##[error]Process completed with exit code 1."),
+                )
+                lines = ci_runs.step_log(log, {**self.STEP, "name": name})
+                self.assertEqual(lines[0], "##[group]Run make tools-tests")
+                self.assertEqual(len(lines), 5)
+
+    def test_a_rounded_start_still_finds_the_steps_own_opener(self):
+        # The API rounded 10:00:05.6 up to :06, so the opener sits a second early.
+        log = self._log(
+            ("05.100", "previous step's tail"),
+            ("05.600", "##[group]Run make tools-tests"),
+            ("08.000", "make: *** Error 2"),
+        )
+        self.assertEqual(
+            ci_runs.step_log(log, self.STEP),
+            ["##[group]Run make tools-tests", "make: *** Error 2"],
+        )
+
+    def test_a_sub_second_neighbors_opener_cannot_displace_the_steps_own(self):
+        step = {"name": "Run make lint", "started_at": "2026-12-04T10:00:06Z",
+                "completed_at": "2026-12-04T10:00:06Z"}  # fmt: skip
+        log = self._log(
+            ("06.100", "##[group]Run make lint"),
+            ("06.300", "lint failed"),
+            ("06.600", "##[group]Run make next-step"),
+            ("06.700", "next step output"),
+        )
+        lines = ci_runs.step_log(log, step)
+        self.assertEqual(lines[:2], ["##[group]Run make lint", "lint failed"])
+
+    def test_a_step_with_no_opener_keeps_its_own_lines(self):
+        step = {"name": "Set up job", "started_at": "2026-12-04T10:00:00Z",
+                "completed_at": "2026-12-04T10:00:02Z"}  # fmt: skip
+        log = self._log(
+            ("00.100", "Current runner version: '2.330.0'"),
+            ("01.000", "##[error]Unable to resolve action `x/y@v1`"),
+            ("02.400", "Cleaning up orphan processes"),
+        )
+        self.assertEqual(
+            ci_runs.step_log(log, step),
+            ["Current runner version: '2.330.0'",
+             "##[error]Unable to resolve action `x/y@v1`"],
+        )  # fmt: skip
+
+    def test_the_tail_is_clamped_to_one_line(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ci_runs.main(["job", "77", "--tail", "0"], runner=self.runner())
+        self.assertEqual(code, 0)
+        self.assertIn("last 1 of 3 line(s)", out.getvalue())
+
+    def test_failure_lines_above_the_tail_are_lifted(self):
+        jobs = {"jobs": [JOBS["jobs"][1]]}
+        log = "\n".join(
+            [
+                "2026-12-04T10:00:06.5000000Z ##[group]Run make tools-tests",
+                "2026-12-04T10:00:30.0000000Z FAIL: test_b (tests.test_y.T.test_b)",
+                *(f"2026-12-04T10:01:{i:02d}.0000000Z ok {i}" for i in range(10)),
+                "2026-12-04T10:02:15.0000000Z ##[error]Process completed",
+            ]
+        )
+        runner = FakeRunner(
+            [("runs/77/jobs", [(0, json.dumps(jobs), "")]), ("/logs", [(0, log, "")])]
+        )
+        out = ci_runs.job_summary(runner, REPO, "77", None, None, tail=3)
+        self.assertIn("1 of 1 failure line(s) above the tail", out)
+        self.assertIn("   FAIL: test_b", out)
+        self.assertIn("last 3 of 13 line(s)", out)
+
+    def test_terminal_escapes_are_stripped_from_the_tail(self):
+        step = {"started_at": "2026-12-04T10:00:00Z",
+                "completed_at": "2026-12-04T10:00:01Z"}  # fmt: skip
+        log = "2026-12-04T10:00:00.5000000Z \x1b[31mFAIL\x1b[0m: test_a"
+        self.assertEqual(ci_runs.step_log(log, step), ["FAIL: test_a"])
+
+    def test_timestamps_parse_with_seven_digits_and_an_offset(self):
+        a = ci_runs._when("2026-12-04T10:00:01.1234567Z")
+        b = ci_runs._when("2026-12-04T02:00:01.123-08:00")
+        self.assertIsNotNone(a)
+        self.assertEqual(int(a.timestamp()), int(b.timestamp()))
+        self.assertIsNone(ci_runs._when("not a time"))
+
+
 if __name__ == "__main__":
     unittest.main()

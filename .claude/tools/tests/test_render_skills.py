@@ -59,6 +59,32 @@ class RenderTests(unittest.TestCase):
             code = rs.run(["render_skills.py", "--root", str(self.root)] + argv)
         return code, out.getvalue() + err.getvalue()
 
+    def test_stale_sources_names_only_the_drifted_region(self):
+        (self.root / rs.SHARED_DIR / "other.md").write_text(
+            "Other.\n", encoding="utf-8"
+        )
+        fresh = rs.render_text(
+            self.root,
+            "<!-- render:begin guard verb=plan -->\n<!-- render:end guard -->\n"
+            "\n<!-- render:begin other -->\n<!-- render:end other -->\n",
+            "t",
+        )
+        self.assertEqual(rs.stale_sources(self.root, fresh, "t"), [])
+        edited = fresh.replace("Other.", "Hand edit.")
+        self.assertEqual(rs.stale_sources(self.root, edited, "t"), ["other"])
+        spans = rs.regions(fresh)
+        self.assertEqual([s for s, _, _ in spans], ["guard", "other"])
+        lines = fresh.splitlines()
+        for source, begin, end in spans:
+            self.assertIn(f"render:begin {source}", lines[begin - 1])
+            self.assertIn(f"render:end {source}", lines[end - 1])
+
+    def test_is_skill_file_matches_only_rendered_entry_files(self):
+        self.assertTrue(rs.is_skill_file(".claude/skills/x/SKILL.md"))
+        for path in (".claude/skills/x/history.md", "docs/SKILL.md",
+                     ".claude/skills/x/y/SKILL.md"):  # fmt: skip
+            self.assertFalse(rs.is_skill_file(path), path)
+
     def test_an_empty_region_is_filled_from_the_source(self):
         path = self._skill(
             "a",

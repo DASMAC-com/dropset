@@ -234,9 +234,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
    verified, one claim a line, negatives included. A formula states
    width, rounding and saturate-or-wrap; quote expressions whole; hoist
    both ends of a wire format; a cross-lens risk once; a guard-fires
-   claim needs a run. Every `integrity` hit (`by_kind` counts all; past
-   the 20 listed, name the count) goes in the facts, then to the
-   operator: one `AskUserQuestion` per kind (restore / keep as
+   claim needs a run. Each `rendered_regions` entry goes in as a fact
+   that the hunk is a shared copy of its `source`: a fix lands there,
+   then `make render-skills`. Every `integrity` hit (`by_kind` counts
+   all; past the 20 listed, name the count) goes in the facts, then to
+   the operator: one `AskUserQuestion` per kind (restore / keep as
    justified / keep for another reason / leave open), the session's
    read as context, never a filter; recorded, never auto-fixed, never
    dismissed on a commit message's say-so.
@@ -490,7 +492,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    On `fail`, each `failing` entry is blocking; run each
    `failed_steps[].next_command` (open an `external` link), never
-   `gh api` a log; `fetch_failed` is not "nothing found"; a `lint_hook`
+   `gh api` a log. When that leaves the cause unread (a failure above
+   the tail, a step that printed nothing), take
+   `python3 .claude/tools/ci_runs.py job <run-id> --job <name>`: the
+   job's step timings, the failing step's failure lines and its tail,
+   in one read. `fetch_failed` is not "nothing found"; a `lint_hook`
    reproduces via `lint_paths.py`; file list:
    `gh pr view <number> --json files --jq '.files[].path'`. Re-draft
    (`mcp__github__update_pull_request`, `draft: true`), leave the issue
@@ -572,22 +578,26 @@ The one `AskUserQuestion` exists only to opt down; reached through
    the unsigned count.
 
    - **On approve**, the skill's one `gh` write (the MCP's merge
-     bypasses the queue):
+     bypasses the queue), backgrounded, since `--then-watch` carries
+     a confirmed entry straight into step 22's queue watch:
 
      ```sh
      python3 .claude/tools/wait_for_checks.py --enqueue <number> \
-       --reviewed-fingerprint <step-17 fingerprint>
+       --reviewed-fingerprint <step-17 fingerprint> --then-watch
      ```
 
+     A verdict with `mode: enqueue` never reached the watch:
      `refused` → re-review `git range-diff <base> <step-17 head> HEAD`
-     and pass its fingerprint. `queued`, `merged`,
-     `auto_merge_pending`, `probe_failed` → step 22; `not_queued`
-     re-runs once; `enqueue_failed` (report `attempts`) and exit 2
-     hold. A permission denial is no verdict: ask once (both
-     identifiers, "yes, retry the enqueue" first, "skip, I'll merge by
-     hand" second), then retry the same call once, after an asked
-     handoff too; a skip or second denial declines. Never route around
-     it (no other command, MCP merge or permission edit).
+     and pass its fingerprint; `not_queued` re-runs once;
+     `enqueue_failed` (report `attempts`) and exit 2 hold. `queued`,
+     `merged`, `auto_merge_pending` and `probe_failed` go on into the
+     watch, so the result is step 22's verdict (the enqueue's nested
+     under `enqueue`), read there without a second command. A
+     permission denial is no verdict: ask once (both identifiers, "yes,
+     retry the enqueue" first, "skip, I'll merge by hand" second), then
+     retry the same call once, after an asked handoff too; a skip or
+     second denial declines. Never route around it (no other command,
+     MCP merge or permission edit).
 
    - **On decline**, the PR stays ready, the issue In Review.
 
@@ -596,9 +606,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    session metrics were not captured.
 
 1. **Surface the merge-queue outcome** (enqueue approved). Watch the
-   queue yourself; the wait is never handed to the human. Immediately
-   after the enqueue, one `run_in_background` command, whose exit is
-   the wake-up:
+   queue yourself; the wait is never handed to the human. Step 20's
+   `--then-watch` run is the watch; a fresh one (a re-run, a resumed
+   session) is one `run_in_background` command, whose exit is the
+   wake-up:
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --queue <number>

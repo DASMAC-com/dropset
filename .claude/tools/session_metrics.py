@@ -4,8 +4,9 @@ a Claude Code session spent its tokens. The ``session-metrics`` skill, every
 session's closing tail, prints only ``--brief``; the full report is for mining
 a session by hand, and the daily digest carries it to the fold analyst.
 
-Given a ``--session-id`` (default ``$CLAUDE_SESSION_ID``, refused when both are
-absent), the tool resolves the session's on-disk transcript itself, reads it (and its sub-agent transcripts) in its **own** process — so the
+Given a ``--session-id`` (default ``$CLAUDE_SESSION_ID``, else the one
+transcript the cwd's project wrote in the last few minutes, refused when that
+is ambiguous or absent: :func:`resolve_session_id`), the tool resolves the session's on-disk transcript itself, reads it (and its sub-agent transcripts) in its **own** process — so the
 multi-megabyte file never enters the model's context — and prints a compact,
 ranked summary: what the session cost, session-wide token totals, how far its
 replayed prefix grew, how much of that prefix was resident instruction prose (see
@@ -85,6 +86,7 @@ import os
 import re
 import shlex
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -2549,6 +2551,36 @@ def aggregate(
 
 SESSION_ID_ENV = "CLAUDE_SESSION_ID"
 
+#: How recently a transcript must have been written to be the running
+#: session's. A live session appends to its transcript every turn, and the
+#: tool call asking is itself a turn, so its own file is seconds old.
+NEWEST_WINDOW_S = 300
+
+
+def newest_transcript_id(
+    cwd: Path | None = None, now: float | None = None
+) -> tuple[str | None, str | None]:
+    """The running session's id from its transcript, when no id was named.
+
+    The cwd's project directory's top-level ``*.jsonl`` files modified within
+    :data:`NEWEST_WINDOW_S`: exactly one is ``(stem, "newest")``; two or more
+    is ``(None, "ambiguous")`` (another session in the same directory, so
+    picking one would price the wrong session); none is ``(None, None)``.
+    """
+    directory = claude_home() / "projects" / slugify(cwd or Path.cwd())
+    floor = (time.time() if now is None else now) - NEWEST_WINDOW_S
+    try:
+        recent = [
+            p.stem
+            for p in directory.glob("*.jsonl")
+            if p.is_file() and p.stat().st_mtime >= floor
+        ]
+    except OSError:
+        return None, None
+    if len(recent) == 1:
+        return recent[0], "newest"
+    return None, ("ambiguous" if recent else None)
+
 
 def resolve_session_id(
     explicit: str | None, environ: dict[str, str] | None = None
@@ -2556,16 +2588,18 @@ def resolve_session_id(
     """The session id and the path that answered: ``(id, "flag")`` for an
     explicit ``--session-id``, ``(id, "env")`` for a non-empty
     ``$CLAUDE_SESSION_ID`` (every launch verb exports it), else
-    ``(None, None)`` — a ``--continue`` or picker resume names no id, so the
-    variable is empty there. Shared with ``close_session.py``, so the close
-    tail needs no ``printenv`` turn.
+    :func:`newest_transcript_id` — a ``--continue`` or picker resume names no
+    id, so the variable is empty there, and the transcript the session is
+    writing answers instead: ``(id, "newest")``, or ``(None, "ambiguous")`` /
+    ``(None, None)`` when it cannot. Shared with ``close_session.py``, so the
+    close tail needs no ``printenv`` turn and no id dug out by hand.
     """
     if explicit:
         return explicit, "flag"
     env = (os.environ if environ is None else environ).get(SESSION_ID_ENV, "")
     if env.strip():
         return env.strip(), "env"
-    return None, None
+    return newest_transcript_id()
 
 
 def short_id(session_id: str) -> str:
@@ -2812,13 +2846,17 @@ def main(argv: list[str] | None = None) -> int:
 
     session_id, source = resolve_session_id(args.session_id)
     if session_id is None:
-        parser.error(
-            f"no session id: pass --session-id or export {SESSION_ID_ENV} "
-            "(empty after a --continue or picker resume)"
+        why = (
+            f"more than one transcript in this directory's project was written "
+            f"in the last {NEWEST_WINDOW_S}s"
+            if source == "ambiguous"
+            else f"{SESSION_ID_ENV} is empty and no transcript in this "
+            f"directory's project was written in the last {NEWEST_WINDOW_S}s"
         )
-    if source == "env":
+        parser.error(f"no session id: {why}; pass --session-id")
+    if source in ("env", "newest"):
         # stderr, so a --json or --cost-line consumer reads stdout unchanged.
-        print(f"session id: {session_id} (via env)", file=sys.stderr)
+        print(f"session id: {session_id} (via {source})", file=sys.stderr)
     # The id is interpolated into a filename, so reject anything that could
     # escape the projects directory (a session id is always a bare UUID).
     if not session_id or "/" in session_id or "\\" in session_id or ".." in session_id:

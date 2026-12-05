@@ -115,6 +115,84 @@ class CheckpointTests(unittest.TestCase):
         # Nothing landed, so nothing it superseded is cancelled.
         self.assertEqual(self.cancels, [])
 
+    SKILL = ".claude/skills/x/SKILL.md"
+    SOURCE = ".claude/shared/blk.md"
+
+    def write_skill(self, body, source="Shared line."):
+        """A shared ``blk`` source and a skill rendering it with ``body``."""
+        shared = self.repo / ".claude" / "shared"
+        shared.mkdir(parents=True, exist_ok=True)
+        (shared / "blk.md").write_text(f"{source}\n", encoding="utf-8")
+        skill = self.repo / self.SKILL
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text(
+            f"# x\n\n<!-- render:begin blk -->\n\n{body}\n\n<!-- render:end blk -->\n",
+            encoding="utf-8",
+        )
+        return self.SKILL
+
+    def refused(self, *paths):
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint(*paths, sign=False)
+        self.assertEqual(caught.exception.code, 2)
+        return str(caught.exception)
+
+    def test_a_skill_in_sync_with_its_source_commits(self):
+        path = self.write_skill("Shared line.")
+        line = self.run_checkpoint(path, self.SOURCE, sign=False)
+        self.assertIn("| pushed origin/eng-1", line)
+
+    def test_a_hand_edit_in_a_rendered_region_is_refused_naming_the_source(self):
+        path = self.write_skill("Hand-edited line.")
+        message = self.refused(path, self.SOURCE)
+        self.assertIn(f"{path} is out of sync with {self.SOURCE}", message)
+        self.assertIn("make render-skills", message)
+        self.assertEqual(self.git("rev-list", "--all").strip(), "")
+
+    def test_the_staged_blob_is_judged_not_the_working_tree(self):
+        path = self.write_skill("Hand-edited line.")
+        self.git("add", path, self.SOURCE)
+        # Fixed on disk but not re-staged: the commit would still carry drift.
+        self.write_skill("Shared line.")
+        self.assertIn("out of sync", self.refused())
+
+    def test_a_staged_source_edit_with_no_re_render_is_refused(self):
+        self.run_checkpoint(self.write_skill("Shared line."), self.SOURCE, sign=False)
+        # Only the source is staged; the skill still holds the old text.
+        (self.repo / self.SOURCE).write_text("Changed line.\n", encoding="utf-8")
+        self.assertIn(f"{self.SKILL} is out of sync", self.refused(self.SOURCE))
+
+    def test_the_index_sources_are_judged_not_the_working_tree(self):
+        self.run_checkpoint(self.write_skill("Shared line."), self.SOURCE, sign=False)
+        # Re-rendered against an UNSTAGED source edit: the commit pairs the
+        # new skill text with the old indexed source.
+        self.write_skill("Changed line.", source="Changed line.")
+        self.assertIn("out of sync", self.refused(self.SKILL))
+        # Staged consistently, then edited further on disk: no false refusal.
+        self.git("add", self.SOURCE)
+        (self.repo / self.SOURCE).write_text("Third line.\n", encoding="utf-8")
+        line = self.run_checkpoint(self.SKILL, sign=False, text="fix: Sync x\n")
+        self.assertIn("| pushed origin/eng-1", line)
+
+    def test_a_skill_that_does_not_render_is_refused(self):
+        path = self.write_skill("Shared line.")
+        # The source was never staged, so the commit names a missing block.
+        self.assertIn(f"{path} does not render", self.refused(path))
+
+    def test_a_deleted_skill_is_skipped(self):
+        self.run_checkpoint(self.write_skill("Shared line."), self.SOURCE, sign=False)
+        self.git("rm", "-q", self.SKILL)
+        line = self.run_checkpoint(sign=False, text="chore: Drop x\n")
+        self.assertIn("| pushed origin/eng-1", line)
+
+    def test_a_marker_outside_a_skill_file_is_not_rendered(self):
+        (self.repo / "notes.md").write_text(
+            "<!-- render:begin nowhere -->\n<!-- render:end nowhere -->\n",
+            encoding="utf-8",
+        )
+        line = self.run_checkpoint("notes.md", sign=False)
+        self.assertIn("| pushed origin/eng-1", line)
+
     def fake_push(self, *failures):
         """Patch ``_git`` so the first pushes fail with ``failures`` in turn."""
         real = cp._git

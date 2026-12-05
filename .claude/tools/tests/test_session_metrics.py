@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -1851,6 +1852,26 @@ class SessionIdDefault(unittest.TestCase):
     """`--session-id` defaults to `$CLAUDE_SESSION_ID`, so the closing tail
     is one call; with neither, the tool refuses rather than guessing."""
 
+    def setUp(self):
+        # A hermetic Claude home, so the newest-transcript fallback never
+        # reads the running session's own live transcript.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = pathlib.Path(tmp.name)
+        (self.home / "projects").mkdir()
+        patcher = mock.patch.object(sm, "claude_home", lambda: self.home)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.project = self.home / "projects" / sm.slugify(pathlib.Path.cwd())
+
+    def _transcript(self, stem, age_s=0.0):
+        self.project.mkdir(parents=True, exist_ok=True)
+        path = self.project / f"{stem}.jsonl"
+        path.write_text("{}\n", encoding="utf-8")
+        when = time.time() - age_s
+        os.utime(path, (when, when))
+        return path
+
     def test_resolution_order(self):
         env = {"CLAUDE_SESSION_ID": "sid-env"}
         self.assertEqual(sm.resolve_session_id("sid-flag", env), ("sid-flag", "flag"))
@@ -1858,6 +1879,43 @@ class SessionIdDefault(unittest.TestCase):
         blank = {"CLAUDE_SESSION_ID": "  "}
         self.assertEqual(sm.resolve_session_id(None, blank), (None, None))
         self.assertEqual(sm.resolve_session_id(None, {}), (None, None))
+
+    def test_a_resume_falls_back_to_the_one_fresh_transcript(self):
+        self._transcript("sid-live")
+        self._transcript("sid-yesterday", age_s=sm.NEWEST_WINDOW_S + 60)
+        # A sub-agent transcript lives a level down and never counts.
+        nested = self.project / "sid-live" / "subagents"
+        nested.mkdir(parents=True)
+        (nested / "agent-1.jsonl").write_text("{}\n", encoding="utf-8")
+        self.assertEqual(sm.resolve_session_id(None, {}), ("sid-live", "newest"))
+        # A flag or the env still wins over the fallback.
+        env = {"CLAUDE_SESSION_ID": "sid-env"}
+        self.assertEqual(sm.resolve_session_id(None, env), ("sid-env", "env"))
+
+    def test_two_fresh_transcripts_are_ambiguous_and_refused(self):
+        self._transcript("sid-a")
+        self._transcript("sid-b", age_s=30)
+        self.assertEqual(sm.resolve_session_id(None, {}), (None, "ambiguous"))
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": ""}),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            sm.main(["--brief"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("more than one transcript", stderr.getvalue())
+
+    def test_the_fallback_id_is_named_on_stderr(self):
+        self._transcript("sid-live")
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": ""}),
+            contextlib.redirect_stderr(stderr),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            sm.main(["--cost-line"])
+        self.assertIn("session id: sid-live (via newest)", stderr.getvalue())
 
     def test_env_id_is_used_and_named_on_stderr(self):
         with tempfile.TemporaryDirectory() as tmp:

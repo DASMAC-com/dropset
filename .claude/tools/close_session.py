@@ -136,8 +136,10 @@ with. The gate is mechanical so the close question can run it first, as a
 leftovers on the live issue and needs no ledger.
 
 ``--session-id <uuid>`` (default ``$CLAUDE_SESSION_ID``, which every launch verb
-exports, so the close needs no ``printenv`` turn; with neither, the line is
-skipped and ``notes`` says so) adds the session's one-line cost estimate
+exports, so the close needs no ``printenv`` turn; after a resume left it
+empty, the one transcript this directory's project wrote in the last few
+minutes, via ``session_metrics.resolve_session_id``; when that is absent or
+ambiguous, the line is skipped and ``notes`` says so) adds the session's one-line cost estimate
 (``session_metrics.cost_line``) to the issue body, appended zero-echo once the
 state write is confirmed and before the removal. It is priced before the write,
 so a session that cannot be priced is known before anything changes. A session id that

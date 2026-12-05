@@ -2439,6 +2439,94 @@ class EnqueueTests(unittest.TestCase):
                     self.assertEqual(wfc.run(argv), code)
 
 
+class EnqueueThenWatchTests(unittest.TestCase):
+    """``--then-watch``: a confirmed entry carries on into the queue watch."""
+
+    def _stubs(self, conclusion, enqueued_at="2026-12-04T10:00:00Z", watched="merged"):
+        seen = {"watch": []}
+
+        def enqueue_fn(pr, repo, fp):
+            return {"mode": "enqueue", "conclusion": conclusion,
+                    "enqueued_at": enqueued_at}  # fmt: skip
+
+        def watch_fn(pr, repo, since=None, **kwargs):
+            seen["watch"].append({"pr": pr, "since": since, **kwargs})
+            return {"pr": pr, "mode": "queue", "conclusion": watched}
+
+        return enqueue_fn, watch_fn, seen
+
+    def test_a_confirmed_entry_is_watched_from_its_own_enqueue_time(self):
+        for conclusion in ("queued", "auto_merge_pending", "merged", "probe_failed"):
+            with self.subTest(conclusion=conclusion):
+                enq, watch, seen = self._stubs(conclusion)
+                v = wfc.enqueue_then_watch(
+                    285, REPO, "fp1", {"interval": 7}, enqueue_fn=enq, watch_fn=watch
+                )
+                self.assertEqual(v["mode"], "queue")
+                self.assertEqual(v["conclusion"], "merged")
+                self.assertEqual(v["enqueue"]["conclusion"], conclusion)
+                self.assertEqual(v["since_source"], "enqueue")
+                self.assertEqual(
+                    seen["watch"],
+                    [{"pr": 285, "since": "2026-12-04T10:00:00Z", "interval": 7}],
+                )
+
+    def test_an_unconfirmed_enqueue_returns_without_watching(self):
+        for conclusion in ("refused", "not_queued", "enqueue_failed"):
+            with self.subTest(conclusion=conclusion):
+                enq, watch, seen = self._stubs(conclusion)
+                v = wfc.enqueue_then_watch(285, REPO, "fp1", {}, enq, watch)
+                self.assertEqual(v["mode"], "enqueue")
+                self.assertEqual(seen["watch"], [])
+
+    def test_an_unparsable_enqueue_time_leaves_the_watch_to_default_it(self):
+        enq, watch, seen = self._stubs("queued", enqueued_at="soon")
+        wfc.enqueue_then_watch(285, REPO, "fp1", {}, enq, watch)
+        self.assertIsNone(seen["watch"][0]["since"])
+
+    def test_the_cli_exits_and_writes_on_the_watch_verdict(self):
+        argv = ["w", "--enqueue", "285", "--reviewed-fingerprint", "fp1",
+                "--then-watch", "--interval", "5"]  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            queue_file = Path(tmp) / "q.json"
+            for enqueued, watched, code, written in (
+                ("queued", "merged", 0, True),
+                ("queued", "dequeued", 1, True),
+                ("refused", None, 1, False),
+            ):
+                with self.subTest(enqueued=enqueued, watched=watched):
+                    queue_file.unlink(missing_ok=True)
+                    enq, watch, seen = self._stubs(enqueued, watched=watched)
+                    out = io.StringIO()
+                    with (
+                        mock.patch.object(wfc, "enqueue", enq),
+                        mock.patch.object(wfc, "watch_queue", watch),
+                        mock.patch.object(
+                            wfc, "queue_verdict_path_for", lambda pr: queue_file
+                        ),
+                        redirect_stdout(out),
+                    ):
+                        self.assertEqual(wfc.run(argv), code)
+                    self.assertEqual(queue_file.exists(), written)
+                    if watched == "merged":
+                        self.assertTrue(out.getvalue().startswith("merged: PR #285"))
+                    if seen["watch"]:
+                        self.assertEqual(seen["watch"][0]["interval"], 5)
+
+    def test_the_cli_refuses_then_watch_out_of_place(self):
+        for argv in (
+            ["--queue", "285", "--then-watch"],
+            ["--enqueue", "285", "--reviewed-fingerprint", "fp1", "--then-watch",
+             "--since", "2026-12-04T10:00:00Z"],
+            ["--enqueue", "285", "--reviewed-fingerprint", "fp1", "--then-watch",
+             "--no-watch"],
+        ):  # fmt: skip
+            with self.subTest(argv=argv):
+                with self.assertRaises(wfc.WaitForChecksError):
+                    with redirect_stdout(io.StringIO()):
+                        wfc.run(["w", *argv])
+
+
 class DismissNotificationsTests(unittest.TestCase):
     THREADS = [
         {
