@@ -221,7 +221,7 @@ The four rules specific to `init-pr`:
    Grep for the declaration first, then `Read` with `offset` /
    `limit`. Learning a sibling's *shape* — its trait seam, its
    constructor, a test helper — holds none of the four whole-read
-   licenses (`docs/conventions/context-economy.md` → "The levers").
+   licenses (`docs/conventions/context-economy-reading.md`).
    An early whole read is replayed on every later turn: five read in
    the first ~20 turns of a 201-turn session cost about 8M
    token-turns ([`history.md`](history.md) → "Exemplar whole reads").
@@ -304,7 +304,7 @@ The reminders neither states:
   `review_diff.py`'s `DIFF_EXCLUDES` names (lock files,
   `sdk/*/src/generated`, the IDL, `sdk/conformance`, the Grafana SQL
   mirror); their content is the generator's, owned by its gate where
-  it has one (`docs/conventions/context-economy.md` → "The levers").
+  it has one (`docs/conventions/context-economy-commands.md`).
 
 - **Probe in-flight overlap before building on a shared surface.**
   When the work reaches past the issue's own surface — the SDK, a
@@ -335,7 +335,7 @@ The reminders neither states:
   blocks — so take
   `run_quiet.py inspect <log> --grep '<re>' --max 3`, then slice one
   region; never a shell `grep`, least of all `-A` / `-B`
-  (`docs/conventions/context-economy.md` → "The levers").
+  (`docs/conventions/context-economy-commands.md`).
 
 - **Write the issue body on the zero-echo path.** The bootstrap read
   it without an echo; keep it that way. A body **append** (a progress
