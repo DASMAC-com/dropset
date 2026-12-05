@@ -461,8 +461,8 @@ tui-prebuild: check-toolchain program-keypair tui-prebuild-explorer
 # `docker` CLI so a no-Docker host (which falls back to the hosted explorer) is
 # unaffected. A `tui-prebuild` prerequisite, so `make tui` warms it too.
 # `--quiet-pull` drops the per-layer download progress cascade, keeping only the
-# final per-image line (per docs/conventions/context-economy.md — that cascade
-# is a top token sink when an agent runs this).
+# final per-image line (per docs/conventions/context-economy-commands.md —
+# that cascade is a top token sink when an agent runs this).
 .PHONY: tui-prebuild-explorer
 tui-prebuild-explorer:
 	@if command -v docker >/dev/null 2>&1; then \
@@ -832,7 +832,7 @@ demo-check:
 # reuse the cache. Pin or bump the version via the `image:` tag in
 # docker-compose.yml (with EXPLORER_REF in explorer.Dockerfile). Every `up`
 # target here passes `--quiet-pull` to drop the per-layer progress cascade
-# (per docs/conventions/context-economy.md).
+# (per docs/conventions/context-economy-commands.md).
 #
 # Every `up` here that can build appends `|| $(BUILD_HINT)`: one advisory
 # line on a non-zero exit, then the original status. The one exception is

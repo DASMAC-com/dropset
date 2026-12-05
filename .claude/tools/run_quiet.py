@@ -100,8 +100,8 @@ the runner printed for *that* run. A ``make-*.log`` wildcard matches every
 historical run in the directory, and resolving "the newest" silently picks a
 different run's log when two are in flight — both of which are how a reader ends
 up confidently diagnosing the wrong failure (see
-``docs/conventions/context-economy.md`` → "Inspect a run_quiet log by its
-printed path, not a glob").
+``docs/conventions/context-economy-commands.md`` → "Inspect a run_quiet log by
+its printed path, not a glob").
 
 Tests live in ``tests/test_run_quiet.py`` (stdlib ``unittest``), run via the
 repo's ``make tools-tests``.

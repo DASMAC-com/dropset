@@ -46,8 +46,8 @@ project's configured limit — both enforced by the `make lint` hook set
 **let the hook flag over-long lines** rather than pre-checking with a
 manual `grep -nE '^.{81,}$'`: the manual grep just re-buys a result
 `make lint` already produces, and its output lands in context (per
-`docs/conventions/context-economy.md` → "Don't hand-run a check a hook
-already owns").
+`docs/conventions/context-economy-commands.md` → "Don't hand-run a check
+a hook already owns").
 
 **Rewrap the whole paragraph in one `Edit`, never the flagged line.**
 Neither markdownlint nor mdformat rewraps a long line, so a manual

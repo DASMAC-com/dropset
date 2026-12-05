@@ -58,8 +58,9 @@ The summary line names the narrower flags, so the next call is a slice.
 Every mode prints to stdout and a one-line summary to stderr. Prefer the
 narrowest mode that answers the question — ``--headings`` to navigate,
 ``--section`` or ``--slice`` to read, ``--grep`` to locate, and ``--count`` when
-the question is merely *how many* (per ``docs/conventions/context-economy.md`` →
-"The levers": match the search shape to the question type). Standard library
+the question is merely *how many* (per
+``docs/conventions/context-economy-reading.md``: match the search shape to the
+question type). Standard library
 only. A Python skill-tool under ``.claude/tools/`` — deliberately **not** a Cargo
 workspace member (see ``CLAUDE.md`` → "Skill tooling"). Tests live in
 ``tests/test_read_result.py``, run via ``make tools-tests``.
@@ -358,7 +359,7 @@ def grep(lines: list[str], pattern: str, context: int) -> list[str]:
 
     ``context`` defaults to 0 on purpose: a persisted payload is exactly the
     place where a wide context window buys the file twice over, which is the
-    density rule in ``context-economy.md``.
+    density rule in ``context-economy-reading.md``.
     """
     try:
         rx = re.compile(pattern)
