@@ -674,7 +674,9 @@ class JobTest(unittest.TestCase):
 
     @staticmethod
     def _log(*lines):
-        return "\n".join(f"2026-12-04T10:00:{stamp}0000Z {text}" for stamp, text in lines)
+        return "\n".join(
+            f"2026-12-04T10:00:{stamp}0000Z {text}" for stamp, text in lines
+        )
 
     def test_a_composite_actions_inner_openers_never_cut_the_window(self):
         # A workflow-named step: its opener carries the command, not the name,

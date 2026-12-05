@@ -191,7 +191,9 @@ def render_drift() -> list[str]:
         if blob.returncode != 0 or "render:" not in blob.stdout:
             continue
         try:
-            rendered = render_skills.render_text(Path("."), blob.stdout, name, from_index)
+            rendered = render_skills.render_text(
+                Path("."), blob.stdout, name, from_index
+            )
             stale = render_skills.stale_sources(
                 Path("."), blob.stdout, name, from_index
             )
