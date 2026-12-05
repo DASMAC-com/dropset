@@ -46,7 +46,8 @@ only this check.
 
 **A named read of a session secret** is denied the same way. The three
 secrets the shell setup resolves at launch — `LINEAR_API_KEY`,
-`GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` (`SESSION_SECRETS`) — are
+`GITHUB_MCP_PAT`, `AWS_BEARER_TOKEN_BEDROCK` — and `_DS_HANDOFF_BEDROCK`, the
+token a subscription session carries to pass on (`SESSION_SECRETS`), are
 refused as a `printenv` operand and as a `$NAME` / `${NAME…}` word handed to
 `echo`, `printf` or `print`, through the same wrappers, pipelines and
 payloads. `printenv` on every other name still passes; the filing skills read
@@ -1335,9 +1336,15 @@ _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # The session secrets the shell setup resolves from 1Password at launch
 # (`docs/conventions/local-integrations.md`). A named read of one prints it
 # into the transcript as surely as a dump does, so `printenv <one of these>`
-# and a single-variable echo of one are denied too.
+# and a single-variable echo of one are denied too. `_DS_HANDOFF_BEDROCK` is
+# the Bedrock token under the name a subscription session carries it by.
 SESSION_SECRETS = frozenset(
-    {"LINEAR_API_KEY", "GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK"}
+    {
+        "LINEAR_API_KEY",
+        "GITHUB_MCP_PAT",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "_DS_HANDOFF_BEDROCK",
+    }
 )
 SECRET_REASON = "a read of the session secret `%s`"
 _ECHOES = frozenset({"echo", "printf", "print"})
@@ -2410,6 +2417,9 @@ def _self_test():
         ("printenv LINEAR_API_KEY", True),
         ("printenv GITHUB_MCP_PAT", True),
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
+        ("printenv _DS_HANDOFF_BEDROCK", True),
+        ('echo "$_DS_HANDOFF_BEDROCK"', True),
+        ('printf "%s\\n" "${_DS_HANDOFF_BEDROCK:-}"', True),
         ("printenv -- GITHUB_MCP_PAT 2>&1", True),
         ("sudo printenv LINEAR_API_KEY", True),
         ("env FOO=1 printenv AWS_BEARER_TOKEN_BEDROCK", True),
