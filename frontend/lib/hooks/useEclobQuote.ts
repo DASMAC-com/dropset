@@ -3,30 +3,33 @@
 import { quoteEclob } from "@dropset/sdk";
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
-import { QUOTE_DEBOUNCE_MS, QUOTE_REFRESH_MS } from "../data/timings";
-import { readGateClocks } from "../eclob/chainClock";
-import { resolveEclobRoute } from "../eclob/route";
+import {
+  MARKET_FEED_WAIT_MS,
+  QUOTE_DEBOUNCE_MS,
+  QUOTE_REFRESH_MS,
+} from "../data/timings";
+import { feedGatedLeg } from "../eclob/marketFeed";
 import { PLATFORM_FEE } from "../env";
 import { parseAmountToBase } from "../format/balance";
 import { getErrorMessage } from "../guards";
 import { formatAtomic, INITIAL_QUOTE, type QuoteState } from "../quote";
 import { RpcPausedError } from "../rpcBreaker";
 import { type PollNext, startPollChain } from "./pollChain";
+import { useRetainedFeed } from "./useMarketFeed";
+import { usePairMarket } from "./usePairMarket";
 
 // Quote the swap directly against our own market — the core-style, eCLOB-only
 // route, bypassing the aggregator entirely. The SDK's `quoteEclob` does the
 // work (simulating with the exact on-chain matching math, including the
 // platform fee the executor will declare); this hook is the React lifecycle
-// around it and the app's mint translation, which `resolveEclobRoute` here
-// applies before handing the route over.
+// around it.
 //
 // Only runs while `enabled` (route mode is eCLOB). Debounce on input change,
 // then re-simulate every QUOTE_REFRESH_MS so the quote tracks the maker bot
-// re-quoting the book. The simulation is local (WASM), so the per-tick network
-// hops are just the market account and the current slot. The chain-clock sync
-// below can add a third — a `getBlockTime` — but it is cached and throttled to
-// CLOCK_RESYNC_INTERVAL_SECS across every consumer, so it is far from every
-// tick.
+// re-quoting the book. The route, its bytes and the slot come from the market
+// feed (lib/eclob/marketFeed.ts) and the simulation is local (WASM), so the
+// only request a tick can cause is the chain clock's `getBlockTime`, cached
+// and throttled to CLOCK_RESYNC_INTERVAL_SECS across every consumer.
 export const useEclobQuote = (
   inputMint: string,
   outputMint: string,
@@ -36,6 +39,10 @@ export const useEclobQuote = (
 ): QuoteState => {
   const client = useSolanaClient();
   const [quote, setQuote] = useState<QuoteState>(INITIAL_QUOTE);
+  // Cached per unordered pair, and resolved already by the availability gate
+  // the caller holds `enabled` on, so this reads without a request.
+  const pair = usePairMarket(inputMint, outputMint, enabled);
+  const feed = useRetainedFeed(pair ? pair.market : null, enabled);
 
   useEffect(() => {
     if (!enabled) {
@@ -58,19 +65,27 @@ export const useEclobQuote = (
         return "stop";
       }
 
+      if (pair === null) {
+        // Terminal: no market exists for this pair. Re-simulating won't
+        // conjure one, so stop the chain until the inputs change.
+        setQuote({
+          ...INITIAL_QUOTE,
+          status: "error",
+          error: "No Dropset market for this pair",
+        });
+        return "stop";
+      }
+
       try {
-        const route = await resolveEclobRoute(rpc, inputMint, outputMint);
+        // The route and both clocks come from the market feed: the bytes it
+        // holds, its slot estimate, and the chain-checked wall clock (see
+        // lib/eclob/chainClock.ts — an unchecked device clock would let a
+        // skewed browser price levels the engine has already expired). Until
+        // the feed's first read lands there is nothing to price yet.
+        const gated =
+          pair && feed ? await feedGatedLeg(rpc, pair, feed, inputMint) : null;
         if (!isLive()) return "stop";
-        if (!route) {
-          // Terminal: no market exists for this pair. Re-simulating won't
-          // conjure one, so stop the chain until the inputs change.
-          setQuote({
-            ...INITIAL_QUOTE,
-            status: "error",
-            error: "No Dropset market for this pair",
-          });
-          return "stop";
-        }
+        if (!gated) return MARKET_FEED_WAIT_MS;
 
         // Quote with the platform fee the executor will actually declare
         // (lib/eclob/eclobSwap.ts) — same configured rate, same clamp to this
@@ -79,16 +94,9 @@ export const useEclobQuote = (
         // figure they never receive. The simulator composes both fees exactly
         // as the engine does, so this also keeps the quote and the fill in
         // agreement to the atom.
-        //
-        // The clocks keep the wall-clock half of the gate honest against the
-        // cluster — see lib/eclob/chainClock.ts. Quoting against an unchecked
-        // device clock would let a skewed browser price levels the engine has
-        // already expired.
-        const { nowSlot, nowUnix } = await readGateClocks(rpc);
-        if (!isLive()) return "stop";
-
+        const { leg, nowSlot, nowUnix } = gated;
         const q = await quoteEclob(rpc, {
-          leg: { route },
+          leg,
           amount: atomic,
           nowSlot,
           nowUnix,
@@ -166,6 +174,8 @@ export const useEclobQuote = (
     inputAmountDecimal,
     enabled,
     client,
+    pair,
+    feed,
   ]);
 
   return quote;
