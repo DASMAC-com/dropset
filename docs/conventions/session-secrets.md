@@ -98,9 +98,10 @@ so with the function bodies now committed there is nothing left for it
 to keep out.
 
 That same file carries the non-secret launch knobs too — the
-`DS_MODEL_*` tier table (the substrate section), `DS_AWS_PROFILE`
-(the AWS login gate) and `DS_CARGO_POOL` / `DS_CARGO_LANES` /
-`CARGO_BUILD_JOBS` (the cargo pool) — each
+`DS_MODEL_*` tier table (`session-helpers.md` → "Substrate"),
+`DS_AWS_PROFILE` (`architect-sessions-and-gates.md` → "The AWS login gate")
+and `DS_CARGO_POOL` / `DS_CARGO_LANES` / `CARGO_BUILD_JOBS`
+(`fleet-and-cargo-pool.md` → "The cargo pool") — each
 documented where its consumer is rather than listed twice here. They are
 untracked for different reasons: these `DS_OP_*` refs because they are
 credential coordinates, those because they name one machine's setup.

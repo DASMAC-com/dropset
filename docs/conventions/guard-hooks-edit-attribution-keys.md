@@ -83,7 +83,8 @@ it keeps the block and simply never advises.
 
 ## The AI-attribution guard hook
 
-The guards in `guard-hooks.md` and above check shell **form**, command
+The guards in `guard-hooks.md` and the worktree guard above check shell
+**form**, command
 **danger**, and edit **path**. This one checks authored **content**: it blocks a
 commit message or PR body that carries AI attribution, which
 `docs/conventions/commits-and-prs.md` forbids outright.

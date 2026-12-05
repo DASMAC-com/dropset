@@ -22,8 +22,9 @@ as reference implementations in this doc, which the operator copied into
 an untracked `~/.zshrc` — the same failure class as a guard hook with no
 wiring: documented, executable nowhere, and drifting with nobody able to
 see the drift. It was not hypothetical; the `paps` block published here
-never worked (below). Committing the functions makes this doc describe
-something that actually runs.
+never worked (`session-verbs.md` → "Why `schedule` computes a session id").
+Committing the functions makes this doc describe something that actually
+runs.
 
 **And the drift ran the other way too — check parity when committing a
 personal helper.** (This paragraph and the one above name the verbs by
