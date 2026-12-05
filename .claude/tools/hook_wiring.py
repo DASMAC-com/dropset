@@ -698,7 +698,7 @@ def render(result: dict) -> str:
         lines.append(
             f"hook-wiring | {inert} committed guard(s) never fire. Each "
             "guard's section in docs/conventions/guard-hooks.md or "
-            "guard-hooks-edit-attribution-keys.md "
+            "docs/conventions/guard-hooks-edit-attribution-keys.md "
             "carries the PreToolUse block to paste into the main checkout's "
             "settings; wiring is the operator's call, so nothing was written."
         )

@@ -1,6 +1,6 @@
 <!-- cspell:word isabs -->
 
-# Guard hooks: edit path, AI attribution and private keys
+# Guard hooks: edit path, AI attribution, private keys and deny rules
 
 ## The worktree edit-path guard hook
 
@@ -83,9 +83,9 @@ it keeps the block and simply never advises.
 
 ## The AI-attribution guard hook
 
-The guards above check shell **form**, command **danger**, and edit
-**path**. This one checks authored **content**: it blocks a commit
-message or PR body that carries AI attribution, which
+The guards in `guard-hooks.md` and above check shell **form**, command
+**danger**, and edit **path**. This one checks authored **content**: it blocks a
+commit message or PR body that carries AI attribution, which
 `docs/conventions/commits-and-prs.md` forbids outright.
 
 **Why a guard for a rule that was never once broken.** Confirmed

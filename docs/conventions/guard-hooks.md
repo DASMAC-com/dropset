@@ -261,7 +261,8 @@ worktree edit-path guard, which exists specifically for worktree
 sessions. (`no_destructive_bash.py` is newer than that incident, which
 is why the count here is two and not three; the inventory above is
 six as of today.) Wire the ones you want using
-the blocks in each guard's section below.
+the blocks in each guard's section below and in
+`guard-hooks-edit-attribution-keys.md`.
 
 **This doc states no per-guard wiring status, deliberately.** The
 paragraph above is history — the incident that prompted the check — not
@@ -385,10 +386,10 @@ the same matcher (matching `PreToolUse` hooks all run, order-independent):
 
 ## The destructive-command guard hook
 
-The two guards above check shell **form**; the worktree guard below
-checks edit **path**. None checks command **danger**, and that is the
-failure discovered latest and most expensively — a recursive delete or
-a force-push is noticed after it has run.
+The two guards above check shell **form**; the worktree guard
+(`guard-hooks-edit-attribution-keys.md`) checks edit **path**. None checks
+command **danger**, and that is the failure discovered latest and most
+expensively — a recursive delete or a force-push is noticed after it has run.
 
 `.claude/hooks/no_destructive_bash.py` closes that gap in **two
 tiers**:
