@@ -1,7 +1,7 @@
 {
   "files": {
     "docs/conventions/audit-registry.md": {
-      "ceiling": 35219,
+      "ceiling": 35216,
       "issue": "ENG-2668"
     },
     "docs/conventions/context-economy.md": {
@@ -9,16 +9,20 @@
       "issue": "ENG-2727"
     },
     "docs/conventions/github-mcp.md": {
-      "ceiling": 37471,
+      "ceiling": 37470,
       "issue": "ENG-2684"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 119373,
+      "ceiling": 119014,
       "issue": "ENG-2728"
     },
     "docs/conventions/local-integrations.md": {
-      "ceiling": 221236,
+      "ceiling": 222144,
       "issue": "ENG-2662"
+    },
+    "docs/conventions/shell-commands.md": {
+      "ceiling": 32047,
+      "issue": "ENG-2684"
     }
   }
 }
