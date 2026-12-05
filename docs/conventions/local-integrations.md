@@ -1977,7 +1977,11 @@ browser uses the DFlow key only under `DFLOW_ENDPOINT=production`, the
 explicit endpoint selector a mainnet production build must set; the
 key alone no longer selects DFlow's production endpoint, and the DFlow
 routes answer a 500 without it rather than falling back to the
-developer endpoint. The
+developer endpoint. The keyed RPC provider follows the same mechanism:
+`RPC_PROVIDER_URL` and `RPC_PROVIDER_WS_URL` hold its URLs whole (the
+key rides the query string) behind the app's own `POST /api/rpc`, and
+`make frontend-keyed-check` is the operator's keyed run that confirms
+none of it reaches a browser. No agent session holds that key. The
 placeholders, the selector's rules and the Vercel variables live in
 `frontend/.env.example`.
 
