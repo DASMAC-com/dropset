@@ -84,7 +84,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      re-run over those hunks, the summary reporting it. Irreconcilable:
      `SendMessage` the live `curate` session both intents and a
      proposal; with none or no reply within a turn, append the question
-     to the issue and park. List the files
+     to the issue and park. List the conflicted files
      (`git diff --name-only --diff-filter=U`), sizing each one's hunks
      before reading (`merge_completeness.py --path <file> --inspect`; an empty
      side prints the surviving diff to carry, never read the block)
@@ -109,12 +109,13 @@ The one `AskUserQuestion` exists only to opt down; reached through
    rebase not triaged first re-runs the triage with its `--from` (after
    one triaged here it is noise); `program` and
    `frontend_install` run `make program` and
-   `pnpm --dir frontend install` quietly first (off PATH,
-   `npx --yes pnpm@<pin>`, the pin `frontend/package.json`'s
+   `pnpm --dir frontend install` quietly first (pnpm off PATH:
+   `npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
    `packageManager`). A hot surface advises a narrower next PR. Key a
    skip to content, not a SHA: `tree_fingerprint.py record --check lint`
-   after green, `check` before a re-run (`fresh` skips); it serves
-   `tools-tests` and the artifact gates too, never CI or the queue.
+   after green, `check` before a re-run (`fresh` skips); the fingerprint
+   serves any tree-content-only check (`tools-tests`, the artifact
+   gates), never CI or the queue.
 
 1. **Check the Linear task, mark it In Progress, tick what's done.**
    The tag is the title scope, else the branch; with none, skip and
@@ -156,9 +157,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```
 
    - Narrow with `lint_paths.py --changed -- <hook-id>` or
-     `--files <paths> --`, backgrounded for a cargo-backed hook; no full
-     sweep between unless a hook is repo-global. Never edit the tree
-     while a backgrounded run is in flight.
+     `--files <paths> -- <hook-id>`, backgrounded for a cargo-backed hook; no
+     full sweep between unless a hook is repo-global. Never edit the tree while
+     a backgrounded run is in flight.
    - It absorbs rewrites, absent `node_modules` and broken hook
      environments; never gate on `UNVERIFIABLE locally`. SDK types are
      `tsc-sdk`. Commit any rewrite `git status --short` shows.
@@ -210,14 +211,15 @@ The one `AskUserQuestion` exists only to opt down; reached through
      tool, stop — never skip, never inline.
    - One diff for every lens; past `subdivide`, a one-tree lens takes
      an `--only '<glob>'` diff (own `--out`), a cross-file or prose
-     lens keeps the whole with its `--cap` lifted. Never `git diff`; a per-file
+     lens keeps the whole with its `--cap` lifted. Never `git diff` for a
+     lens diff; a per-file
      question takes `--only '<path>'`.
    - **Overlap**: decide on a substantial in-flight PR before spawning (wait, or
      proceed with the cost recorded); it gates a consolidation's straggler
-     fixes. Read its change once (`show_at_ref.py`; a generated family `--stat`
-     only); answer "do we collide?" from the diff. Ask peers (`ListAgents`) for
-     a pending amendment: fold it in, or say a re-spawn is coming; a late one
-     gets a scoped re-review.
+     fixes. Read its change once (`show_at_ref.py`; a generated family
+     `git diff --stat` only); answer "do we collide?" from the diff. Ask peers
+     (`ListAgents`) for a pending amendment: fold it in, or say a re-spawn is
+     coming; a late one gets a scoped re-review.
 
    Compose each brief with the tool (`--no-grep-tool` without
    Grep):
@@ -232,11 +234,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
    verified, one claim a line, negatives included. A formula states
    width, rounding and saturate-or-wrap; quote expressions whole; hoist
    both ends of a wire format; a cross-lens risk once; a guard-fires
-   claim needs a run. Every `integrity` hit goes in the facts, then to
-   the operator: one `AskUserQuestion` per kind (restore / keep as
-   justified / keep for another reason / leave open; `by_kind` counts
-   all, so past the 20 listed name the count), the session's read as
-   context, never a filter; recorded, never auto-fixed, never
+   claim needs a run. Every `integrity` hit (`by_kind` counts all; past
+   the 20 listed, name the count) goes in the facts, then to the
+   operator: one `AskUserQuestion` per kind (restore / keep as
+   justified / keep for another reason / leave open), the session's
+   read as context, never a filter; recorded, never auto-fixed, never
    dismissed on a commit message's say-so.
 
    Material by file (`<scratchpad>/lens-<name>.md`, shaped by the
@@ -274,7 +276,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```
 
    In flight, re-read no git, CI or agent state (`ListAgents` for a peer
-   excepted); say once you are waiting, then stop calling tools. Auto-skip a
+   excepted); do genuinely independent work, or say once you are waiting and
+   stop calling tools. Auto-skip a
    lens at zero findings over ten-plus dispatches, named; insurance lenses are
    exempt, the cross-check never gated. A resume is a report-now order; repeated
    529s back off once and probe with one lens, then relaunch or park, never
@@ -304,7 +307,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
    - **Group findings by file**: three or more take one section-map
-     read (`read_result.py --headings`; source, a declaration grep)
+     read (`read_result.py --headings` for markdown, a declaration grep
+     for source)
      and slice off it, tallied per file per session.
    - A changed signature, public type or field shape sweeps its call
      sites (`search_source.py '<symbol>' --files-only`) before
@@ -313,7 +317,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`docs/conventions/docs-and-style.md` → "Line length"); quick
      checks (a negative test included) go through `run_quiet.py`;
      edits through `Edit` / `Write`, never an inline `python3 -c` (a
-     rename counted by `replace_all: true`, a revert the inverse
+     rename's count from `replace_all: true`, a revert the inverse
      `Edit`).
 
 1. **Re-lint after fixes**: push and re-run step 4's call; a fast suite
@@ -367,7 +371,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      the mirror.
 
    - Batch independent mutations, test ones as program ones, into one
-     build; only one another would mask takes its own cycle.
+     build (sBPF for program ones), run and revert; only a mutation
+     another would mask takes its own cycle.
 
    - Mutation-verify a test added as a fix: with the defect
      restored it fails on its behavioral assertion, read by count
@@ -424,8 +429,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Verify the title passes `Semantic PR`**: a Conventional-Commits
    type, an `^ENG-[0-9]+$` scope, an `^[A-Z]` subject; a lone commit's
-   message must match it. If not, re-run `/pr-title-description`;
-   squash or reword the lone commit.
+   message must match it. A failing title re-runs
+   `/pr-title-description`; a failing lone commit is squashed or
+   reworded.
 
 1. **Confirm the PR still merges cleanly** (step 20 repeats it):
 
@@ -463,8 +469,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait
-   snapshots uncommitted work first (recovery: one `git apply` on
-   `snapshot.merge_base`; a `snapshot.error` is said):
+   snapshots uncommitted work first (recovery: one `git apply` of
+   `snapshot.path` on `snapshot.merge_base`; a `snapshot.error` is
+   said):
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --pr <number> \
@@ -549,9 +556,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    fingerprint).
 
    With the ask (or in-band line), move the tag to In Review (skipped only if no
-   tag resolved) in one write, no retry loop (on a disagreement verify once,
-   report it; `docs/conventions/linear-automation.md` → "Field-only writes go
-   through `board_batch.py`, not the MCP"), deferred ticks riding
+   tag resolved) in one write, no retry loop (if its result disagrees, verify
+   once, report it; `docs/conventions/linear-automation.md` → "Field-only writes
+   go through `board_batch.py`, not the MCP"), deferred ticks riding
    `linear_issue.py tick --state "In Review"`:
 
    ```sh
@@ -597,18 +604,15 @@ The one `AskUserQuestion` exists only to opt down; reached through
    python3 .claude/tools/wait_for_checks.py --queue <number>
    ```
 
-   It owns merged-versus-dequeued (`docs/conventions/github-mcp.md` →
-   "The merge-queue handoff"). Say once it is queued, then silent.
-   Exit 0 is `merged`: its line is the first of
-   `read_result.py <output> --tail 3`; a non-zero exit reads
-   `--field conclusion`, never a grep. Without background commands a
-   session cron runs it every ~12 minutes with `--timeout 540` (no
-   `--since`),
-   deleting itself on a terminal verdict, silent on a `timeout`; its
-   firing's result holds the stdout, so neither read applies. A
-   denied cron goes to the operator, never the wait. Your own
-   `MERGED` read beats any older verdict; never re-read the merge
-   ref.
+   It owns merged-versus-dequeued (`docs/conventions/github-mcp.md` → "The
+   merge-queue handoff"). Say once it is queued, then silent. Exit 0 is
+   `merged`: its line is the first of `read_result.py <output> --tail 3`; a
+   non-zero exit reads `--field conclusion`, never a grep. Without background
+   commands a session cron runs it every ~12 minutes with `--timeout 540`
+   (`--since` left to its default), deleting itself on a terminal verdict,
+   silent on a `timeout`; its firing's result holds the stdout, so neither read
+   applies. A denied cron goes to the operator, never the wait. Your own
+   `MERGED` read beats any older verdict; never re-read the merge ref.
 
    - **`merged`** → the issue stays In Review; enter `/post-merge`
      unasked with the merged line.
