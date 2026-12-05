@@ -3291,16 +3291,10 @@ file because `session_metrics.py` reads the marker as one bare word.
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
-**The launch's issue token rides beside it too.** A new `issue <n>`
-launch writes `<key>.token` (`Task/Bedrock`, `Chore/Anthropic`) through
-the same helper; a reopen never rewrites it, so a retitled issue keeps
-the token its money was spent as. `fleet_cost.py local --by verb` keys a
-session on it first, the bootstrap prompt second (the daily roles, and
-sessions from before the record), `unattributed` last, and prints build
-(Task), design (Architect), board (`schedule`, `curate`, `analyze`) and
-chore as subtotals, a group's members on a second line when it has two
-or more, and an unknown token by name under `other`. The upkeep report
-prints the row under yesterday and, over seven days, under the week line.
+A new `issue <n>` launch also writes `<key>.token` (`Task/Bedrock`),
+never rewritten by a reopen: `fleet_cost.py local --by verb` keys a
+session on it before the bootstrap prompt and prints build, design,
+board and chore subtotals (its docstring has the rules).
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`schedule`, `curate`, an architect,
