@@ -514,7 +514,8 @@ def _complete_relations(api_key: str, issues: list[dict]) -> list[dict]:
     listing would blind every bootstrap to the board for one busy issue, and
     marking its blocked state uncertain would leave the dispatch gate a
     question it cannot answer. Only an overflowing connection costs a read, so
-    an ordinary board pays nothing. Mutates and returns ``issues``.
+    an ordinary board pays nothing. A null connection is refused, never read
+    as empty (:func:`_listed_connection`). Mutates and returns ``issues``.
     """
     for issue in issues:
         for key, selection in _EDGE_NODES.items():
@@ -556,9 +557,9 @@ def _listed_connection(issue: dict, key: str) -> dict:
     conn = issue[key]
     if not isinstance(conn, dict) or not isinstance(conn.get("nodes", []), list):
         raise BoardBatchError(
-            f"{issue.get('identifier', 'an issue')} returned no {key} "
-            "connection on its listing read — unread, never reported as "
-            "unblocked"
+            f"{issue.get('identifier', 'an issue')} returned no readable "
+            f"{key} connection on its listing read — unread, never reported "
+            "as unblocked"
         )
     return conn
 
@@ -864,7 +865,7 @@ def index_by_number(issues: list[dict]) -> dict[int, dict]:
 RESOLVED_STATE_TYPES = ("completed", "canceled")
 
 
-def _live_blocker(node: dict, key: str) -> str | None:
+def _live_blocker(node: dict, key: str, owner: str) -> str | None:
     """A blocker's identifier, or ``None`` when it no longer blocks.
 
     The state filter is the whole point. A **completed** blocker is the steady
@@ -882,8 +883,8 @@ def _live_blocker(node: dict, key: str) -> str | None:
     ident = related.get("identifier") if isinstance(related, dict) else None
     if not ident:
         raise BoardBatchError(
-            f"a {node.get('type')} edge returned no readable {key} — unread, "
-            "never reported as unblocked"
+            f"{owner}'s {node.get('type')} edge returned no readable {key} — "
+            "unread, never reported as unblocked"
         )
     if (related.get("state") or {}).get("type") in RESOLVED_STATE_TYPES:
         return None
@@ -918,15 +919,16 @@ def blockers_of(issue: dict) -> list[str]:
                 f"{issue.get('identifier', 'an issue')}'s {key} read is "
                 "partial — refusing to judge it unblocked"
             )
+    owner = issue.get("identifier", "an issue")
     found: list[str] = []
     for node in conns["relations"].get("nodes", []):
         if node.get("type") == "blocked_by":
-            ident = _live_blocker(node, "relatedIssue")
+            ident = _live_blocker(node, "relatedIssue", owner)
             if ident and ident not in found:
                 found.append(ident)
     for node in conns["inverseRelations"].get("nodes", []):
         if node.get("type") == "blocks":
-            ident = _live_blocker(node, "issue")
+            ident = _live_blocker(node, "issue", owner)
             if ident and ident not in found:
                 found.append(ident)
     return found

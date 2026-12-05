@@ -327,7 +327,7 @@ class BlockedMarkerTests(unittest.TestCase):
                 with self.subTest(related=related, key=key):
                     issue = _issue(10)
                     issue[key] = {"nodes": [{"type": kind, side: related}]}
-                    with self.assertRaisesRegex(BoardBatchError, "unread"):
+                    with self.assertRaisesRegex(BoardBatchError, "ENG-10.*unread"):
                         bb.blockers_of(issue)
 
     def test_the_listing_query_selects_the_nested_state(self):
