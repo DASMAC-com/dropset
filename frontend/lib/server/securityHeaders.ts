@@ -20,13 +20,12 @@ import {
 export type Header = { key: string; value: string };
 
 // The browser-visible endpoints next.config.ts can see: the RPC and WS pair,
-// the optional primary pair, and any explicit API override. A relative
-// override is a route on the app's own origin, already 'self'.
+// and any explicit API override. A relative override is a route on the app's
+// own origin, already 'self', as is the keyed RPC route: its provider is
+// reached only by the server, so its host is never a source here.
 const ENDPOINT_VARS = [
   "NEXT_PUBLIC_RPC_URL",
   "NEXT_PUBLIC_WS_URL",
-  "NEXT_PUBLIC_PRIMARY_RPC_URL",
-  "NEXT_PUBLIC_PRIMARY_WS_URL",
   "NEXT_PUBLIC_DFLOW_QUOTE_URL",
   "NEXT_PUBLIC_DFLOW_ORDER_URL",
   "NEXT_PUBLIC_JUPITER_SEARCH_URL",

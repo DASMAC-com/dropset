@@ -474,18 +474,19 @@ describe("proxyFlags", () => {
     expect(proxyFlags({})).toEqual({
       NEXT_PUBLIC_DFLOW_PROXY: "",
       NEXT_PUBLIC_JUPITER_PROXY: "",
+      NEXT_PUBLIC_RPC_PROXY: "",
     });
-    expect(proxyFlags({ DFLOW_API_KEY: KEY })).toEqual({
+    expect(proxyFlags({ DFLOW_API_KEY: KEY })).toMatchObject({
       NEXT_PUBLIC_DFLOW_PROXY: "",
       NEXT_PUBLIC_JUPITER_PROXY: "",
     });
     expect(
       proxyFlags({ DFLOW_ENDPOINT: "production", DFLOW_API_KEY: KEY }),
-    ).toEqual({
+    ).toMatchObject({
       NEXT_PUBLIC_DFLOW_PROXY: "1",
       NEXT_PUBLIC_JUPITER_PROXY: "",
     });
-    expect(proxyFlags({ JUPITER_API_KEY: KEY })).toEqual({
+    expect(proxyFlags({ JUPITER_API_KEY: KEY })).toMatchObject({
       NEXT_PUBLIC_DFLOW_PROXY: "",
       NEXT_PUBLIC_JUPITER_PROXY: "1",
     });

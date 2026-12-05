@@ -16,12 +16,7 @@ import {
   WARMUP_SKIPPED,
   withoutWarmupRead,
 } from "./clientWarmup";
-import {
-  CLUSTER,
-  FALLBACK_RPC_URL,
-  FALLBACK_WS_URL,
-  PRIMARY_RPC_URL,
-} from "./env";
+import { CLUSTER, FALLBACK_RPC_URL, FALLBACK_WS_URL } from "./env";
 import { useAppEvent } from "./events";
 import {
   assertEndpointMatchesCluster,
@@ -66,20 +61,15 @@ const logger: ClientLogger = ({ level, message, data }) => {
 };
 
 // Fail fast on an endpoint that contradicts the cluster flag, and name the
-// live provider once per page load.
+// live provider once per page load. The keyed route is on the app's own
+// origin, which is loopback in development whatever its provider serves, so
+// it is left to the cluster gate's genesis check.
 if (typeof window !== "undefined") {
   assertEndpointMatchesCluster(
     "NEXT_PUBLIC_RPC_URL",
     FALLBACK_RPC_URL,
     CLUSTER,
   );
-  if (PRIMARY_RPC_URL) {
-    assertEndpointMatchesCluster(
-      "NEXT_PUBLIC_PRIMARY_RPC_URL",
-      PRIMARY_RPC_URL,
-      CLUSTER,
-    );
-  }
   console.info(providerNote());
 }
 

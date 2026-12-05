@@ -668,6 +668,20 @@ frontend-localnet: check-pnpm
 		NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899 \
 		NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8900 pnpm dev
 
+# The keyed RPC route's local check (frontend/scripts/keyed-check.mjs): builds
+# and starts the frontend with the proxy on (port 3100), drives the swap page
+# in a headless Chromium for a minute, and fails unless the browser sent
+# nothing to the provider's host, the client bundle holds neither that host
+# nor `api-key`, the route settles at its steady rate with nothing refused,
+# and the provider accepts a call carrying RPC_PROVIDER_ORIGIN and refuses
+# one without. The keyed run is the operator's: the provider's references sit
+# in .env.local and resolve under `op run` (FRONTEND_OP). Prints counts and
+# host names, never a URL. BROWSER overrides the Chromium it finds.
+.PHONY: frontend-keyed-check
+frontend-keyed-check: check-pnpm
+	cd frontend && pnpm install
+	cd frontend && $(FRONTEND_OP) node scripts/keyed-check.mjs
+
 # Run the decks deck dev server (port 3300, set in the dev script) and
 # open the browser once it's accepting connections.
 .PHONY: decks

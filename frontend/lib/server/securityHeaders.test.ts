@@ -64,25 +64,21 @@ describe("security headers", () => {
     expect(new Set(wide)).toEqual(exceptions);
   });
 
-  it("lists the RPC, WS and API origins, never a key", () => {
+  it("lists the RPC, WS and API origins, never the keyed provider", () => {
     const sources = connectSources({
       NEXT_PUBLIC_RPC_URL: "https://solana-rpc.publicnode.com",
       NEXT_PUBLIC_WS_URL: "wss://solana-rpc.publicnode.com",
-      NEXT_PUBLIC_PRIMARY_RPC_URL:
-        "https://mainnet.helius-rpc.com/?api-key=secret-key",
-      NEXT_PUBLIC_PRIMARY_WS_URL:
-        "wss://mainnet.helius-rpc.com/?api-key=secret-key",
+      RPC_PROVIDER_URL: "https://mainnet.helius-rpc.com/?api-key=secret-key",
+      RPC_PROVIDER_WS_URL: "wss://mainnet.helius-rpc.com/?api-key=secret-key",
       NEXT_PUBLIC_DFLOW_QUOTE_URL: "/api/dflow/quote",
     });
     expect(sources).toEqual([
       "https://solana-rpc.publicnode.com",
       "wss://solana-rpc.publicnode.com",
-      "https://mainnet.helius-rpc.com",
-      "wss://mainnet.helius-rpc.com",
       "https://dev-quote-api.dflow.net",
       "https://lite-api.jup.ag",
     ]);
-    expect(sources.join(" ")).not.toContain("secret-key");
+    expect(sources.join(" ")).not.toContain("helius");
   });
 
   it("puts every endpoint and connector source in the policy", () => {

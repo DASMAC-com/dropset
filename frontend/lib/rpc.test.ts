@@ -10,6 +10,7 @@ import {
   ClusterMismatchError,
   createClusterGate,
   createFailoverTransport,
+  createMethodRouter,
   endpointHost,
   genesisMatchesCluster,
   MAINNET_GENESIS_HASH,
@@ -366,54 +367,119 @@ describe("cluster gate", () => {
   });
 });
 
+describe("method router", () => {
+  it("sends a listed method to one side and any other to the other", async () => {
+    const listed = ok("route");
+    const unlisted = ok("public");
+    const t = createMethodRouter(listed, unlisted, new Set(["getSlot"]));
+    await expect(call(t)).resolves.toEqual({ result: "route" });
+    await expect(
+      t({ payload: { method: "getTokenLargestAccounts" } }),
+    ).resolves.toEqual({ result: "public" });
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(unlisted).toHaveBeenCalledTimes(1);
+  });
+});
+
 // The wiring the gate's claim rests on: both sides of the app runtime are
-// guarded, so neither can serve a read from another chain.
+// guarded, so neither can serve a read from another chain. The keyed route is
+// the primary, at its absolute URL on the page's origin.
 describe("app runtime", () => {
-  const runtimeWith = async (genesis: Record<string, string>) => {
+  const ROUTE = "https://app.test/api/rpc";
+  const FALLBACK = "https://fallback.test";
+  type Fake = (method: string) => unknown;
+  const runtimeWith = async (
+    genesis: Record<string, string>,
+    { proxy = true, fail = {} as Record<string, Fake> } = {},
+  ) => {
     vi.resetModules();
-    vi.stubEnv("NEXT_PUBLIC_RPC_URL", "https://fallback.test");
+    vi.stubGlobal("window", { location: { href: "https://app.test/swap" } });
+    vi.stubEnv("NEXT_PUBLIC_RPC_URL", FALLBACK);
     vi.stubEnv("NEXT_PUBLIC_WS_URL", "wss://fallback.test");
-    vi.stubEnv("NEXT_PUBLIC_PRIMARY_RPC_URL", "https://primary.test");
-    vi.stubEnv("NEXT_PUBLIC_PRIMARY_WS_URL", "wss://primary.test");
+    vi.stubEnv("NEXT_PUBLIC_RPC_PROXY", proxy ? "1" : "");
+    const sent: string[] = [];
     vi.doMock("@solana/kit", async (original) => ({
       ...(await original<typeof import("@solana/kit")>()),
       createDefaultRpcTransport: ({ url }: { url: string }) =>
-        (async ({ payload }: { payload: { id: string; method: string } }) =>
-          payload.method === "getGenesisHash"
+        (async ({ payload }: { payload: { id: string; method: string } }) => {
+          sent.push(`${url} ${payload.method}`);
+          fail[url]?.(payload.method);
+          return payload.method === "getGenesisHash"
             ? { jsonrpc: "2.0", id: payload.id, result: genesis[url] }
             : {
                 jsonrpc: "2.0",
                 id: payload.id,
                 result: { context: { slot: 1n }, value: url },
-              }) as unknown as RpcTransport,
+              };
+        }) as unknown as RpcTransport,
     }));
     const { createAppRuntime } = await import("./rpc");
-    return createAppRuntime();
+    return { runtime: createAppRuntime(), sent };
   };
-  const served = async (genesis: Record<string, string>) =>
+  const balance = async (runtime: Awaited<ReturnType<typeof runtimeWith>>) =>
     (
-      (await (
-        await runtimeWith(genesis)
-      ).rpc
+      (await runtime.runtime.rpc
         .getBalance("11111111111111111111111111111111" as never)
         .send()) as unknown as { value: string }
     ).value;
+  const served = async (genesis: Record<string, string>) =>
+    balance(await runtimeWith(genesis));
+  const mainnet = {
+    [ROUTE]: MAINNET_GENESIS_HASH,
+    [FALLBACK]: MAINNET_GENESIS_HASH,
+  };
 
   afterEach(() => {
     vi.doUnmock("@solana/kit");
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.resetModules();
   });
 
-  it("serves from the fallback when the primary is on another chain", async () => {
+  it("serves a listed method through the keyed route", async () => {
+    await expect(served(mainnet)).resolves.toBe(ROUTE);
+  });
+
+  it("sends an unlisted method to the public endpoint, never the route", async () => {
+    const app = await runtimeWith(mainnet);
+    await app.runtime.rpc.getVersion().send();
+    expect(app.sent).toContain(`${FALLBACK} getVersion`);
+    expect(app.sent.filter((s) => s.startsWith(ROUTE))).toEqual([]);
+  });
+
+  it("runs on the public endpoint alone with the route off", async () => {
+    const app = await runtimeWith(mainnet, { proxy: false });
+    await expect(balance(app)).resolves.toBe(FALLBACK);
+    expect(app.sent.filter((s) => s.startsWith(ROUTE))).toEqual([]);
+  });
+
+  it("opens the route's breaker on a 429 and fails over", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = await runtimeWith(mainnet, {
+      fail: {
+        [ROUTE]: (method) => {
+          if (method === "getBalance") throw httpError(429);
+        },
+      },
+    });
+    await expect(balance(app)).resolves.toBe(FALLBACK);
+    const before = app.sent.length;
+    // Open: the second call goes to the fallback with nothing sent to the
+    // route.
+    await expect(balance(app)).resolves.toBe(FALLBACK);
+    expect(app.sent.slice(before)).toEqual([`${FALLBACK} getBalance`]);
+    warn.mockRestore();
+  });
+
+  it("serves from the fallback when the route is on another chain", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(
       served({
-        "https://primary.test": "DevnetGenesis1111",
-        "https://fallback.test": MAINNET_GENESIS_HASH,
+        [ROUTE]: "DevnetGenesis1111",
+        [FALLBACK]: MAINNET_GENESIS_HASH,
       }),
-    ).resolves.toBe("https://fallback.test");
+    ).resolves.toBe(FALLBACK);
     error.mockRestore();
     warn.mockRestore();
   });
@@ -422,10 +488,7 @@ describe("app runtime", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(
-      served({
-        "https://primary.test": "DevnetGenesis1111",
-        "https://fallback.test": "DevnetGenesis1111",
-      }),
+      served({ [ROUTE]: "DevnetGenesis1111", [FALLBACK]: "DevnetGenesis1111" }),
     ).rejects.toThrow(/does not serve/);
     error.mockRestore();
     warn.mockRestore();

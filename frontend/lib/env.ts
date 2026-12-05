@@ -16,8 +16,9 @@ function required(name: string, value: string | undefined): string {
 }
 
 // The standing free endpoint (PublicNode on mainnet, the local validator on
-// localnet). Required: it serves every call when no primary is set, and is
-// the fallback behind one that is.
+// localnet). Required: it serves every call when the keyed route is off, and
+// is the fallback behind it when it is on. The websocket stays here either
+// way.
 export const FALLBACK_RPC_URL = mainnet(
   required("NEXT_PUBLIC_RPC_URL", process.env.NEXT_PUBLIC_RPC_URL),
 );
@@ -26,22 +27,13 @@ export const FALLBACK_WS_URL = required(
   process.env.NEXT_PUBLIC_WS_URL,
 );
 
-// The optional keyed primary (Helius for the demo). Deleting both from the
-// hosting env returns a deploy to the standing endpoint alone. The key ships in
-// the bundle, so it must be origin-restricted in the provider's dashboard;
-// see .env.example. Only the app's own runtime uses it (lib/rpc.ts): a
-// single-URL consumer such as the MetaMask connector keeps the standing
-// endpoint, since it may call from an origin the restriction refuses and
-// cannot fail over.
-const primaryRpc = process.env.NEXT_PUBLIC_PRIMARY_RPC_URL?.trim();
-const primaryWs = process.env.NEXT_PUBLIC_PRIMARY_WS_URL?.trim();
-if (!primaryRpc !== !primaryWs) {
-  throw new Error(
-    "Set NEXT_PUBLIC_PRIMARY_RPC_URL and NEXT_PUBLIC_PRIMARY_WS_URL together, or neither.",
-  );
-}
-export const PRIMARY_RPC_URL = primaryRpc ? mainnet(primaryRpc) : null;
-export const PRIMARY_WS_URL = primaryWs || null;
+// Whether the keyed provider sits behind the app's own `POST /api/rpc`.
+// next.config.ts sets the flag when the server-only provider URLs are set
+// (`proxyFlags` in lib/server/apiProxy.ts), so the key never reaches the
+// bundle. Off, the app runs on the standing endpoint alone. Only the app's
+// own runtime uses the route (lib/rpc.ts): a single-URL consumer such as the
+// MetaMask connector keeps the standing endpoint, since it cannot fail over.
+export const RPC_PROXY = process.env.NEXT_PUBLIC_RPC_PROXY === "1";
 
 // Which Solana cluster the app targets. Defaults to mainnet (production);
 // set NEXT_PUBLIC_CLUSTER=localnet to point at a local validator. Localnet
@@ -106,8 +98,8 @@ export const absoluteUrl = (url: string): string =>
   new URL(url, window.location.href).toString();
 
 // Max accounts per `getMultipleAccounts` call. Required, provider-specific
-// (PublicNode caps at 10 on their free tier). With a primary set, a call can
-// land on either provider, so this must fit the fallback's cap.
+// (PublicNode caps at 10 on their free tier). With the keyed route on, a call
+// can land on either provider, so this must fit the fallback's cap.
 const parsedBatchSize = Number.parseInt(
   required(
     "NEXT_PUBLIC_GET_MULTIPLE_ACCOUNTS_BATCH_SIZE",
