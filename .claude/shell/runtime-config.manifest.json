@@ -24,6 +24,7 @@
       "kind": "launcher-set",
       "name": "DS_ANALYZE_SCHEDULER",
       "required": false,
+      "successor": "DROPSET_ANALYZE_SCHEDULER",
       "verbs": [
         "analyze"
       ]
@@ -34,6 +35,7 @@
       "kind": "knob",
       "name": "DS_AWS_PROFILE",
       "required": false,
+      "successor": "DROPSET_AWS_PROFILE",
       "verbs": [
         "schedule"
       ]
@@ -60,6 +62,7 @@
       "kind": "toggle",
       "name": "DS_BEDROCK_PROBE",
       "required": false,
+      "successor": "DROPSET_BEDROCK_PROBE",
       "verbs": [
         "every Bedrock launch"
       ]
@@ -70,6 +73,7 @@
       "kind": "knob",
       "name": "DS_BEDROCK_REGION",
       "required": false,
+      "successor": "DROPSET_BEDROCK_REGION",
       "verbs": [
         "every Bedrock launch",
         "models check"
@@ -84,6 +88,7 @@
       "required_unless": {
         "DS_CARGO_POOL": "0"
       },
+      "successor": "DROPSET_CARGO_LANES",
       "verbs": [
         "every launch while the pool is on",
         "upkeep"
@@ -95,6 +100,7 @@
       "kind": "toggle",
       "name": "DS_CARGO_POOL",
       "required": false,
+      "successor": "DROPSET_CARGO_POOL",
       "verbs": [
         "every shell"
       ]
@@ -105,6 +111,7 @@
       "kind": "launcher-set",
       "name": "DS_CONFIG_UNEXPORTED",
       "required": false,
+      "successor": "DROPSET_CONFIG_UNEXPORTED",
       "verbs": [
         "schedule"
       ]
@@ -115,6 +122,7 @@
       "kind": "launcher-set",
       "name": "DS_DAILY_KIND",
       "required": false,
+      "successor": "DROPSET_DAILY_KIND",
       "verbs": [
         "schedule",
         "curate",
@@ -127,6 +135,7 @@
       "kind": "knob",
       "name": "DS_FLEET_BUILD_WAIT_S",
       "required": false,
+      "successor": "DROPSET_FLEET_BUILD_WAIT_S",
       "verbs": [
         "every launch",
         "session dispatch"
@@ -146,6 +155,7 @@
       "kind": "knob",
       "name": "DS_FLEET_CPU_LOAD_MAX",
       "required": true,
+      "successor": "DROPSET_FLEET_CPU_LOAD_MAX",
       "verbs": [
         "every launch",
         "session dispatch"
@@ -165,6 +175,7 @@
       "kind": "knob",
       "name": "DS_FLEET_RESERVE_GB",
       "required": false,
+      "successor": "DROPSET_FLEET_RESERVE_GB",
       "verbs": [
         "every launch",
         "session dispatch"
@@ -176,6 +187,7 @@
       "kind": "knob",
       "name": "DS_FLEET_TOTAL",
       "required": true,
+      "successor": "DROPSET_FLEET_TOTAL",
       "verbs": [
         "every launch",
         "session dispatch"
@@ -187,6 +199,7 @@
       "kind": "toggle",
       "name": "DS_ITERM_DISABLED",
       "required": false,
+      "successor": "DROPSET_ITERM_DISABLED",
       "verbs": [
         "session dispatch"
       ]
@@ -197,6 +210,7 @@
       "kind": "toggle",
       "name": "DS_SECRETS_VERIFY",
       "required": false,
+      "successor": "DROPSET_SECRETS_VERIFY",
       "verbs": [
         "every launch"
       ]
@@ -207,6 +221,7 @@
       "kind": "knob",
       "name": "DS_OP_READ_TIMEOUT",
       "required": false,
+      "successor": "DROPSET_OP_READ_TIMEOUT",
       "verbs": [
         "every launch"
       ]
@@ -221,6 +236,7 @@
       },
       "name": "DS_ITERM_PERM_DEBOUNCE_SECONDS",
       "required": false,
+      "successor": "DROPSET_ITERM_PERM_DEBOUNCE_SECONDS",
       "verbs": [
         "every launch"
       ]
@@ -231,6 +247,7 @@
       "kind": "model-id",
       "name": "DS_MODEL_ADVISOR",
       "required": true,
+      "successor": "DROPSET_MODEL_ADVISOR",
       "verbs": [
         "schedule",
         "curate",
@@ -243,6 +260,7 @@
       "kind": "knob",
       "name": "DS_MODEL_ADVISOR_SUBSTRATE",
       "required": false,
+      "successor": "DROPSET_MODEL_ADVISOR_SUBSTRATE",
       "verbs": [
         "schedule",
         "curate",
@@ -255,6 +273,7 @@
       "kind": "model-id",
       "name": "DS_MODEL_BACKGROUND",
       "required": false,
+      "successor": "DROPSET_MODEL_BACKGROUND",
       "verbs": [
         "every Bedrock launch"
       ]
@@ -265,6 +284,7 @@
       "kind": "model-id",
       "name": "DS_MODEL_EXECUTOR",
       "required": true,
+      "successor": "DROPSET_MODEL_EXECUTOR",
       "verbs": [
         "task",
         "analyze",
@@ -277,6 +297,7 @@
       "kind": "knob",
       "name": "DS_MODEL_EXECUTOR_SUBSTRATE",
       "required": false,
+      "successor": "DROPSET_MODEL_EXECUTOR_SUBSTRATE",
       "verbs": [
         "task",
         "analyze"
@@ -288,6 +309,7 @@
       "kind": "model-id",
       "name": "DS_MODEL_HELPER",
       "required": true,
+      "successor": "DROPSET_MODEL_HELPER",
       "verbs": [
         "chore",
         "every Bedrock launch"
@@ -299,6 +321,7 @@
       "kind": "knob",
       "name": "DS_MODEL_HELPER_SUBSTRATE",
       "required": false,
+      "successor": "DROPSET_MODEL_HELPER_SUBSTRATE",
       "verbs": [
         "chore"
       ]
@@ -309,6 +332,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_ACCOUNT",
       "required": true,
+      "successor": "DROPSET_OP_ACCOUNT",
       "verbs": [
         "every launch"
       ]
@@ -319,6 +343,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_BEDROCK_REF",
       "required": true,
+      "successor": "DROPSET_OP_BEDROCK_REF",
       "verbs": [
         "every Bedrock launch"
       ]
@@ -329,6 +354,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_GITHUB_REF",
       "required": true,
+      "successor": "DROPSET_OP_GITHUB_REF",
       "verbs": [
         "every launch"
       ]
@@ -339,6 +365,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_LINEAR_REF",
       "required": true,
+      "successor": "DROPSET_OP_LINEAR_REF",
       "verbs": [
         "every launch"
       ]
@@ -349,6 +376,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_PRIVATE_KEYS_VAULT",
       "required": false,
+      "successor": "DROPSET_OP_PRIVATE_KEYS_VAULT",
       "verbs": [
         "every session, read by the private-key guard hook"
       ]
@@ -359,6 +387,7 @@
       "kind": "secret-ref",
       "name": "DS_OP_PRIVATE_KEY_ITEMS",
       "required": false,
+      "successor": "DROPSET_OP_PRIVATE_KEY_ITEMS",
       "verbs": [
         "every session, read by the private-key guard hook"
       ]
@@ -369,6 +398,7 @@
       "kind": "launcher-set",
       "name": "DS_PLAN_DATE",
       "required": false,
+      "successor": "DROPSET_PLAN_DATE",
       "verbs": [
         "schedule",
         "curate",
@@ -381,6 +411,7 @@
       "kind": "toggle",
       "name": "DS_PLAN_TAB_RIGHTMOST",
       "required": false,
+      "successor": "DROPSET_PLAN_TAB_RIGHTMOST",
       "verbs": [
         "schedule",
         "analyze"
@@ -392,6 +423,7 @@
       "kind": "knob",
       "name": "DS_PR_POLL_S",
       "required": false,
+      "successor": "DROPSET_PR_POLL_S",
       "verbs": [
         "review-pr"
       ]
@@ -402,6 +434,7 @@
       "kind": "toggle",
       "name": "DS_PULL_DEBUG",
       "required": false,
+      "successor": "DROPSET_PULL_DEBUG",
       "verbs": [
         "cdds"
       ]
@@ -412,6 +445,7 @@
       "kind": "toggle",
       "name": "DS_SKIP_UPKEEP",
       "required": false,
+      "successor": "DROPSET_SKIP_UPKEEP",
       "verbs": [
         "schedule"
       ]
@@ -422,6 +456,7 @@
       "kind": "knob",
       "name": "DS_SPEC_MAX_LINES",
       "required": false,
+      "successor": "DROPSET_SPEC_MAX_LINES",
       "verbs": [
         "architect"
       ]
@@ -432,6 +467,7 @@
       "kind": "knob",
       "name": "DS_SPEC_MAX_OPEN_ITEMS",
       "required": false,
+      "successor": "DROPSET_SPEC_MAX_OPEN_ITEMS",
       "verbs": [
         "architect"
       ]
@@ -442,6 +478,7 @@
       "kind": "knob",
       "name": "DS_SPEC_MAX_ROUNDS",
       "required": false,
+      "successor": "DROPSET_SPEC_MAX_ROUNDS",
       "verbs": [
         "architect"
       ]
@@ -452,6 +489,7 @@
       "kind": "knob",
       "name": "DS_TODO_AGE_BUMP_DAYS",
       "required": false,
+      "successor": "DROPSET_TODO_AGE_BUMP_DAYS",
       "verbs": [
         "curate"
       ]
@@ -462,6 +500,7 @@
       "kind": "toggle",
       "name": "DS_UPKEEP_ARMED",
       "required": false,
+      "successor": "DROPSET_UPKEEP_ARMED",
       "verbs": [
         "upkeep"
       ]

@@ -16,25 +16,44 @@
 # and reads as unset to every subprocess. A plain assignment here is read by
 # the shell helpers alone. `runtime_config_check.py --static` holds this file
 # to that rule.
+#
+# The names are mid-migration from `DS_` to `DROPSET_`: each line shows its
+# new name first, then the old one the code still reads. Set both, to the same
+# value, until the rename lands; `--live` lists every new name still lacking,
+# every pair whose values differ, and every new name set without its old one
+# (which nothing reads yet).
 
 # --- Model tiers (required; no model id is committed) -----------------------
+DROPSET_MODEL_ADVISOR='<model-id>'
 DS_MODEL_ADVISOR='<model-id>'
+DROPSET_MODEL_EXECUTOR='<model-id>'
 DS_MODEL_EXECUTOR='<model-id>'
+DROPSET_MODEL_HELPER='<model-id>'
 DS_MODEL_HELPER='<model-id>'
 # Optional: Bedrock's background slot. Unset, Bedrock routes to the session's.
+DROPSET_MODEL_BACKGROUND='<model-id>'
 DS_MODEL_BACKGROUND='<model-id>'
 # Optional substrate overrides (defaults: advisor anthropic, the rest bedrock).
+# DROPSET_MODEL_ADVISOR_SUBSTRATE='bedrock'
 # DS_MODEL_ADVISOR_SUBSTRATE='bedrock'
+# DROPSET_MODEL_EXECUTOR_SUBSTRATE='anthropic'
 # DS_MODEL_EXECUTOR_SUBSTRATE='anthropic'
+# DROPSET_MODEL_HELPER_SUBSTRATE='anthropic'
 # DS_MODEL_HELPER_SUBSTRATE='anthropic'
 
 # --- 1Password coordinates (pointers, never values) -------------------------
+DROPSET_OP_ACCOUNT='<account>.1password.com'
 DS_OP_ACCOUNT='<account>.1password.com'
+DROPSET_OP_LINEAR_REF='op://<vault>/<item>/<field>'
 DS_OP_LINEAR_REF='op://<vault>/<item>/<field>'
+DROPSET_OP_GITHUB_REF='op://<vault>/<item>/<field>'
 DS_OP_GITHUB_REF='op://<vault>/<item>/<field>'
+DROPSET_OP_BEDROCK_REF='op://<vault>/<item>/<field>'
 DS_OP_BEDROCK_REF='op://<vault>/<item>/<field>'
 # The private-key guard hook reads these two, so they must be exported.
+export DROPSET_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
 export DS_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
+export DROPSET_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
 export DS_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
 
 # --- Linear ids (the filing skills read each with its own printenv) ---------
@@ -45,33 +64,55 @@ export LINEAR_PLANNING_DOC_ID='<document-id>'
 
 # --- Fleet budget (required; the repo pins none) ----------------------------
 # Live top-level `claude` clients of every class at once.
+export DROPSET_FLEET_TOTAL=16
 export DS_FLEET_TOTAL=16
 # The one-minute load average (cores in use) past which nothing new starts.
+export DROPSET_FLEET_CPU_LOAD_MAX=16
 export DS_FLEET_CPU_LOAD_MAX=16
 # Builds running at once across the fleet: the cargo pool's lane count.
+export DROPSET_CARGO_LANES=2
 export DS_CARGO_LANES=2
 # Compiler processes one build may run; cargo reads it from its environment.
 # The fleet's compiler ceiling is lanes × jobs: 16 here.
 export CARGO_BUILD_JOBS=8
 
 # --- Optional knobs and toggles (each at its repo default when unset) -------
+# export DROPSET_AWS_PROFILE='<sso-profile>' # `schedule`'s AWS gate; unset: the default
 # export DS_AWS_PROFILE='<sso-profile>' # `schedule`'s AWS gate; unset: the default
+# export DROPSET_FLEET_BUILD_WAIT_S=120 # a pool-lock wait refusing another builder
 # export DS_FLEET_BUILD_WAIT_S=120 # a pool-lock wait refusing another builder
+# export DROPSET_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # export DS_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
+# DROPSET_BEDROCK_REGION='us-west-2'
 # DS_BEDROCK_REGION='us-west-2'
+# DROPSET_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
 # DS_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
+# export DROPSET_PR_POLL_S=20           # seconds between every PR / queue poll
 # export DS_PR_POLL_S=20           # seconds between every PR / queue poll
+# export DROPSET_CARGO_POOL=0           # turn the cargo pool off
 # export DS_CARGO_POOL=0           # turn the cargo pool off
+# DROPSET_PLAN_TAB_RIGHTMOST=0          # leave the scheduler tab where it opens
 # DS_PLAN_TAB_RIGHTMOST=0          # leave the scheduler tab where it opens
+# DROPSET_ITERM_PERM_DEBOUNCE_SECONDS=5 # seconds a permission dialog waits before yellow
 # DS_ITERM_PERM_DEBOUNCE_SECONDS=5 # seconds a permission dialog waits before yellow
+# export DROPSET_UPKEEP_ARMED=1         # let the upkeep pass prune worktrees
 # export DS_UPKEEP_ARMED=1         # let the upkeep pass prune worktrees
+# export DROPSET_TODO_AGE_BUMP_DAYS=<days>  # Todo age before the curator's bump
 # export DS_TODO_AGE_BUMP_DAYS=<days>  # Todo age before the curator's bump
+# export DROPSET_SPEC_MAX_LINES=400     # spec lines before a break-down is due
 # export DS_SPEC_MAX_LINES=400     # spec lines before a break-down is due
+# export DROPSET_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
 # export DS_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
+# export DROPSET_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # export DS_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:
+# DROPSET_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
 # DS_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
+# DROPSET_BEDROCK_PROBE=1 issue <n>     # pay for the Bedrock pre-flight
 # DS_BEDROCK_PROBE=1 issue <n>     # pay for the Bedrock pre-flight
+# DROPSET_PULL_DEBUG=1 cdds             # say why a fast-forward did not run
 # DS_PULL_DEBUG=1 cdds             # say why a fast-forward did not run
+# export DROPSET_ITERM_DISABLED=1       # no iTerm tab driving (tests, headless)
 # export DS_ITERM_DISABLED=1       # no iTerm tab driving (tests, headless)
+# export DROPSET_SECRETS_VERIFY=0       # no launch secrets probe (tests, offline)
 # export DS_SECRETS_VERIFY=0       # no launch secrets probe (tests, offline)

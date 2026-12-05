@@ -355,5 +355,192 @@ class LiveTests(Fixture):
         )
 
 
+#: The fixture rows mid-rename: every `DS_` row carries its successor, and a
+#: launcher-set row carries one the report must leave out.
+RENAME_ROWS = [
+    dict(r, successor="DROPSET_" + r["name"][3:]) if r["name"].startswith("DS_") else r
+    for r in ROWS
+] + [
+    {
+        "name": "DS_KIND",
+        "kind": "launcher-set",
+        "required": False,
+        "default": None,
+        "successor": "DROPSET_KIND",
+    }
+]
+RENAME_EXAMPLE = (
+    "DROPSET_LANES=2\nDS_LANES=2\nDROPSET_MODEL='<model-id>'\n"
+    "DS_MODEL='<model-id>'\nDROPSET_REF='op://<vault>/<item>/<field>'\n"
+    "DS_REF='op://<vault>/<item>/<field>'\n# DROPSET_REGION=x\n# DS_REGION=x\n"
+    "# export DROPSET_WAIT=120\n# export DS_WAIT=120\n# DROPSET_POOL=0\n"
+    "# DS_POOL=0\n"
+)
+
+
+class RenameTests(Fixture):
+    OLD = {"DS_LANES": "2", "DS_MODEL": "claude-secret-model-1", "DS_WAIT": "300"}
+    NEW = {"DROPSET_" + k[3:]: v for k, v in OLD.items()}
+
+    def setUp(self):
+        super().setUp()
+        self.write_manifest(RENAME_ROWS)
+        self.put(".claude/shell/runtime-config.example.zsh", RENAME_EXAMPLE)
+        # The launcher-set row is read, so the static mode has it in sync.
+        self.put(".claude/tools/kind.py", 'kind = env.get("DS_KIND")\n')
+
+    def live(self, env):
+        code, out = self.call("--live", "--json", env=env)
+        return code, json.loads(out)
+
+    def test_old_only_lists_every_new_name_lacking_and_changes_nothing_else(self):
+        code, data = self.live(self.OLD)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            data["rename"]["lacking"],
+            ["DROPSET_LANES", "DROPSET_MODEL", "DROPSET_WAIT"],
+        )
+        self.assertEqual(data["rename"]["line"], "rename: 3 new names lacking")
+        # The config report is what it was before the rename existed.
+        self.write_manifest(ROWS)
+        _, before = self.live(self.OLD)
+        for key in ("line", "missing", "rows", "unknown"):
+            self.assertEqual(data[key], before[key], key)
+
+    def test_both_equal_prints_the_one_summary_line(self):
+        code, out = self.call("--live", env={**self.OLD, **self.NEW})
+        self.assertEqual(code, 0, out)
+        tail = out.split("rename: ", 1)[1].splitlines()
+        self.assertEqual(tail, ["every set name has its DROPSET_ pair, values agree"])
+
+    def test_both_different_names_the_pair_never_its_values(self):
+        env = {**self.OLD, **self.NEW, "DROPSET_MODEL": "claude-other-model-2"}
+        for argv in (["--live"], ["--live", "--json"]):
+            with self.subTest(argv=argv):
+                code, out = self.call(*argv, env=env)
+                self.assertEqual(code, 0, out)
+                self.assertIn("DS_MODEL / DROPSET_MODEL", out)
+                self.assertNotIn("claude-secret-model-1", out)
+                self.assertNotIn("claude-other-model-2", out)
+
+    def test_new_only_is_still_missing_since_nothing_reads_it(self):
+        code, data = self.live(self.NEW)
+        self.assertEqual(code, 1)
+        self.assertIn("DS_LANES", data["missing"])
+        self.assertIn("MISSING DS_MODEL", data["rows"])
+        self.assertEqual(data["rename"]["lacking"], [])
+        self.assertEqual(
+            data["rename"]["ahead"],
+            ["DROPSET_LANES", "DROPSET_MODEL", "DROPSET_WAIT"],
+        )
+        # A successor is known, never an unknown name.
+        self.assertEqual(data["unknown"], [])
+
+    def test_a_mixed_profile_prints_each_list_under_its_summary(self):
+        env = {
+            "DS_LANES": "2",
+            "DS_MODEL": "a",
+            "DROPSET_MODEL": "b",
+            "DROPSET_WAIT": "300",
+        }
+        code, out = self.call("--live", env=env)
+        self.assertEqual(code, 0, out)
+        tail = out[out.index("rename: ") :].splitlines()
+        self.assertEqual(
+            tail,
+            [
+                "rename: 1 new name lacking; 1 pair differs; "
+                "1 new name set ahead of its read",
+                "  lacking: DROPSET_LANES",
+                "  differs: DS_MODEL / DROPSET_MODEL",
+                "  ahead of its read: DROPSET_WAIT",
+            ],
+        )
+
+    def test_a_per_command_successor_line_needs_no_export(self):
+        # `DS_WAIT` is a tool read, yet a `NAME=v cmd` line is no profile line.
+        text = RENAME_EXAMPLE + "# DROPSET_WAIT=1 schedule\n# DS_WAIT=1 schedule\n"
+        self.put(".claude/shell/runtime-config.example.zsh", text)
+        code, out = self.call("--static")
+        self.assertEqual(code, 0, out)
+
+    def test_a_launcher_set_pair_is_left_out(self):
+        _, data = self.live({**self.OLD, **self.NEW, "DS_KIND": "fresh"})
+        self.assertEqual(
+            data["rename"]["line"],
+            "rename: every set name has its DROPSET_ pair, values agree",
+        )
+
+    def test_names_passes_each_successor_after_its_row(self):
+        out = self.call("--names")[1].split()
+        self.assertEqual(out[:2], ["DS_LANES", "DROPSET_LANES"])
+        self.assertNotIn("DROPSET_KIND", out)
+
+    def test_the_static_mode_is_in_sync(self):
+        code, out = self.call("--static")
+        self.assertEqual(code, 0, out)
+
+    def test_a_successor_read_early_fails(self):
+        self.put(".claude/tools/early.py", 'm = env.get("DROPSET_MODEL")\n')
+        self.put(
+            ".claude/shell/init.zsh",
+            SHELL + '# $DROPSET_WAIT in a comment is no read\necho "$DROPSET_LANES"\n',
+        )
+        code, out = self.call("--static")
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "early read: DROPSET_MODEL (.claude/tools/early.py:1) before its rename",
+            out,
+        )
+        self.assertIn("early read: DROPSET_LANES (.claude/shell/init.zsh:", out)
+        self.assertNotIn("DROPSET_WAIT", out)
+
+    def test_a_product_dropset_name_is_no_early_read(self):
+        self.put(".claude/tools/db.py", 'url = env.get("DROPSET_DB_URL")\n')
+        self.assertEqual(self.call("--static")[0], 0)
+
+    def test_the_example_shows_each_successor_first_and_exported_alike(self):
+        cases = {
+            "DS_LANES=2\n": "example gap: DROPSET_LANES (for DS_LANES)",
+            "DS_LANES=2\nDROPSET_LANES=2\n": "example order: DROPSET_LANES",
+            "# DROPSET_WAIT=120\n": "export gap: DROPSET_WAIT",
+        }
+        for drop_in, want in cases.items():
+            with self.subTest(want=want):
+                text = RENAME_EXAMPLE.replace("DROPSET_LANES=2\nDS_LANES=2\n", "")
+                if want.startswith("export"):
+                    text = RENAME_EXAMPLE.replace("# export DROPSET_WAIT=120\n", "")
+                text = drop_in + text
+                self.put(".claude/shell/runtime-config.example.zsh", text)
+                code, out = self.call("--static")
+                self.assertEqual(code, 1)
+                self.assertIn(want, out)
+
+    def test_a_live_ds_row_without_a_successor_fails_mid_migration(self):
+        rows = [
+            {k: v for k, v in r.items() if k != "successor"}
+            if r["name"] == "DS_REGION"
+            else r
+            for r in RENAME_ROWS
+        ]
+        self.write_manifest(rows)
+        code, out = self.call("--static")
+        self.assertEqual(code, 1)
+        self.assertIn("successor gap: DS_REGION names no DROPSET_ successor", out)
+        # --live still runs on it: the gap is a static problem only.
+        self.assertEqual(self.call("--live", env=self.OLD)[0], 0)
+
+    def test_a_successor_must_keep_the_suffix(self):
+        for row in (
+            dict(ROWS[1], successor="DROPSET_ZONE"),
+            dict(ROWS[1], kind="retired", successor="DROPSET_REGION"),
+            dict(ROWS[-1], successor="DROPSET_KEY"),
+        ):
+            with self.subTest(row=row["name"], kind=row["kind"]):
+                self.write_manifest([row])
+                code, _ = self.call("--names")
+                self.assertEqual(code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

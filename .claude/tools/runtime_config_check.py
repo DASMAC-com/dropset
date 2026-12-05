@@ -27,7 +27,12 @@ files, so CI enforces it (a lint hook beside ``skill-size``):
 * a row's optional ``maps_to`` (``{"file": ..., "name": ...}``, knob or toggle
   only) names the script variable the shell init hands it to: some shell init
   line must hand it over, and the script's own ``${name:-d}`` fallback must
-  equal the row's default.
+  equal the row's default;
+* a row's optional ``successor`` is its ``DROPSET_`` name, mid-migration from
+  the ``DS_`` prefix: known, not yet read. Once any row carries one, every
+  live ``DS_`` row must (a ``successor gap`` otherwise). No shell init line
+  or quoted tool literal may read it (an ``early read``), and the example
+  shows it above its old name, exported wherever the old one must be.
 
 A read through an indirection the scan cannot see (a name built at runtime)
 fails open on that one variable; ``--live`` then lists it as unknown when it
@@ -45,7 +50,14 @@ assignments reach it only through a caller that hands them over — the
 also names, in ``DS_CONFIG_UNEXPORTED``, each variable it had to export
 itself; a row a tool or hook reads that it names is reported ``UNEXPORTED``
 and counted missing, required or not, since every other Python child reads it
-unset. ``--names`` prints the row names that helper passes, one per line.
+unset. ``--names`` prints the row names that helper passes, one per line,
+each config row's ``successor`` included.
+
+``--live`` also reports the rename: each successor still unset where its old
+name is set, each pair whose two values differ (the names only, never the
+values) and each successor set while its old name is not, which nothing reads
+yet. Launcher-set rows are left out. One summary line when all three are
+empty. None of it changes the exit code: the code still reads the old names.
 
 Exit 0 clean, 1 drift (static) or a missing required or unexported tool-read
 row (live), 2 on an
@@ -88,6 +100,11 @@ NOT_CONFIG = ("launcher-set", "retired")
 #: Kinds whose repo default the static mode holds against the code's.
 DEFAULTED = ("knob", "toggle")
 
+#: The prefix the runtime-config names are moving to. It is not in `PREFIX`:
+#: product code reads `DROPSET_*` names of its own (the database URL), so only
+#: a row's `successor` is held to it, never every `DROPSET_` name in sight.
+NEW_PREFIX = "DROPSET_"
+OLD_PREFIX = "DS_"
 PREFIX = r"(?:DS|LINEAR|CARGO)_[A-Z0-9_]*[A-Z0-9]"
 NAME_RE = re.compile(rf"(?<![A-Za-z0-9_])({PREFIX})(?![A-Za-z0-9_])")
 QUOTED_RE = re.compile(rf"""["']({PREFIX})["']""")
@@ -96,8 +113,11 @@ SHELL_DEFAULT_RE = re.compile(rf"\$\{{({PREFIX}):-([^}}]*)\}}")
 #: `export`; a `NAME=v cmd` per-command prefix is matched apart, as no profile
 #: line.
 ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({PREFIX})=")
+#: The same two, for a successor name.
+NEW_NAME = rf"{NEW_PREFIX}[A-Z0-9_]*[A-Z0-9]"
+NEW_ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({NEW_NAME})=")
 PREFIX_LINE_RE = re.compile(
-    rf"""^#?\s*{PREFIX}=(?:'[^']*'|"[^"]*"|[^\s'"]\S*|)\s+[^#\s]"""
+    rf"""^#?\s*(?:{PREFIX}|{NEW_NAME})=(?:'[^']*'|"[^"]*"|[^\s'"]\S*|)\s+[^#\s]"""
 )
 #: The names `_ds_upkeep` had to export itself, space separated: assigned in
 #: the profile but not exported, so every other Python child reads them unset.
@@ -172,6 +192,18 @@ def load_manifest(path: Path) -> dict:
                 f'{name}: `maps_to` is a {{"file": ..., "name": ...}} map on a '
                 "knob or toggle row with a default"
             )
+        successor = row.get("successor")
+        # Only the prefix moves: the suffix is the name an operator knows, and
+        # a retired row gets no new name.
+        if successor is not None and (
+            row.get("kind") == "retired"
+            or not name.startswith(OLD_PREFIX)
+            or successor != NEW_PREFIX + name.removeprefix(OLD_PREFIX)
+        ):
+            raise ManifestError(
+                f"{name}: `successor` is {NEW_PREFIX}<suffix> on a live "
+                f"{OLD_PREFIX} row"
+            )
         if name in seen:
             raise ManifestError(f"{name}: listed twice")
         seen.add(name)
@@ -208,6 +240,46 @@ def scan(root: Path) -> Reads:
     return reads
 
 
+def successors(manifest: dict) -> dict[str, str]:
+    """Each row's successor name, keyed by its old name."""
+    return {
+        r["name"]: r["successor"] for r in manifest["variables"] if r.get("successor")
+    }
+
+
+def early_reads(manifest: dict, root: Path) -> list[str]:
+    """A successor read before its rename: a whole name on a non-comment shell
+    init line, or a quoted literal in a tool or hook (this check excepted,
+    tests excluded). `scan` cannot see these, since `PREFIX` leaves
+    ``DROPSET_`` out."""
+    new = set(successors(manifest).values())
+    if not new:
+        return []
+    word = re.compile(
+        rf"(?<![A-Za-z0-9_])({NEW_PREFIX}[A-Z0-9_]*[A-Z0-9])(?![A-Za-z0-9_])"
+    )
+    quoted = re.compile(rf"""["']({NEW_PREFIX}[A-Z0-9_]*[A-Z0-9])["']""")
+    problems: list[str] = []
+    for rel in SHELL_FILES:
+        path = root / rel
+        if not path.exists():
+            continue
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for name in set(word.findall(line)) & new:
+                problems.append(f"early read: {name} ({rel}:{n}) before its rename")
+    for directory in PYTHON_DIRS:
+        for path in sorted((root / directory).glob("*.py")):
+            if path.name == Path(__file__).name:
+                continue
+            rel = path.relative_to(root)
+            for n, line in enumerate(path.read_text().splitlines(), 1):
+                for name in set(quoted.findall(line)) & new:
+                    problems.append(f"early read: {name} ({rel}:{n}) before its rename")
+    return problems
+
+
 def tool_reads(reads: Reads) -> set[str]:
     """The names a Python tool or hook reads, which only an EXPORTED variable
     reaches: a plain profile assignment satisfies the shell's own checks and
@@ -231,16 +303,49 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
         if row["kind"] not in NOT_CONFIG and name not in named:
             problems.append(f"example gap: {name} is not in {EXAMPLE}")
     exported = tool_reads(reads)
+    renamed = successors(manifest)
+    # A successor stands for its old name: it must be exported wherever the
+    # old one must, ready for the read that moves to it.
+    old_of = {new: old for old, new in renamed.items()}
     for line in example.splitlines():
         match = ASSIGN_RE.match(line)
-        if not match or match[1] or PREFIX_LINE_RE.match(line):
+        new = NEW_ASSIGN_RE.match(line)
+        if PREFIX_LINE_RE.match(line):
             continue
-        name = match[2]
-        if name in exported and rows.get(name, {}).get("kind") not in NOT_CONFIG:
+        if match and not match[1]:
+            name = match[2]
+        elif new and not new[1] and new[2] in old_of:
+            name = new[2]
+        else:
+            continue
+        old = old_of.get(name, name)
+        if old in exported and rows.get(old, {}).get("kind") not in NOT_CONFIG:
             problems.append(
                 f"export gap: {name} is read by a tool or hook, so {EXAMPLE} "
                 "must show it exported"
             )
+    # Mid-migration (any row names a successor), every live `DS_` row names
+    # its new name, so a row added
+    # meanwhile cannot slip past the rename. A static problem, not a manifest
+    # error: `--live` and `--names` keep working on a manifest missing one.
+    for name, row in sorted(rows.items()):
+        if (
+            renamed
+            and name.startswith(OLD_PREFIX)
+            and row["kind"] != "retired"
+            and not row.get("successor")
+        ):
+            problems.append(
+                f"successor gap: {name} names no {NEW_PREFIX} successor in {MANIFEST}"
+            )
+    first = _first_assignments(example)
+    for old, new in sorted(renamed.items()):
+        if rows[old]["kind"] in NOT_CONFIG:
+            continue
+        if new not in first:
+            problems.append(f"example gap: {new} (for {old}) is not in {EXAMPLE}")
+        elif old in first and first[new] > first[old]:
+            problems.append(f"example order: {new} must come before {old}")
     for name in sorted(reads.sites):
         if name not in rows and name not in external:
             problems.append(f"undocumented read: {name} ({reads.sites[name][0]})")
@@ -265,6 +370,16 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
                 f"default drift: {name} manifest {want!r}, code {sorted(code)}"
             )
     return problems
+
+
+def _first_assignments(example: str) -> dict[str, int]:
+    """The line index of each name's first assignment in the example."""
+    first: dict[str, int] = {}
+    for n, line in enumerate(example.splitlines()):
+        for regex in (ASSIGN_RE, NEW_ASSIGN_RE):
+            if match := regex.match(line):
+                first.setdefault(match[2], n)
+    return first
 
 
 def _shell_defaults(text: str, target: str) -> set[str]:
@@ -381,6 +496,70 @@ def live_rows(
     return missing, lines, unknown
 
 
+@dataclass
+class Rename:
+    """Where a profile stands on the ``DS_`` → ``DROPSET_`` move."""
+
+    #: Successors unset while the old name is set: still to add.
+    lacking: list[str] = field(default_factory=list)
+    #: Old names whose successor holds a different value.
+    differing: list[str] = field(default_factory=list)
+    #: Successors set while the old name is not: nothing reads them yet.
+    ahead: list[str] = field(default_factory=list)
+
+    def lines(self) -> list[str]:
+        out = [f"lacking: {n}" for n in self.lacking]
+        out += [f"differs: {n}" for n in self.differing]
+        out += [f"ahead of its read: {n}" for n in self.ahead]
+        return out
+
+    def summary(self) -> str:
+        if not (self.lacking or self.differing or self.ahead):
+            return f"rename: every set name has its {NEW_PREFIX} pair, values agree"
+        parts = []
+        if self.lacking:
+            parts.append(_count(self.lacking, "new name", "lacking"))
+        if self.differing:
+            parts.append(_count(self.differing, "pair", "differs", "differ"))
+        if self.ahead:
+            parts.append(
+                _count(
+                    self.ahead,
+                    "new name",
+                    "set ahead of its read",
+                    "set ahead of their read",
+                )
+            )
+        return "rename: " + "; ".join(parts)
+
+
+def _count(items: list, noun: str, verb: str, plural_verb: str = "") -> str:
+    """``1 pair differs`` / ``2 pairs differ``; a participle verb stays put."""
+    if len(items) == 1:
+        return f"1 {noun} {verb}"
+    return f"{len(items)} {noun}s {plural_verb or verb}"
+
+
+def rename_report(manifest: dict, env) -> Rename:
+    """The rename's progress in `env`, launcher-set rows left out: the launcher
+    sets those for one child, so a profile never carries either name. A pair
+    that differs is named by its old name, its values never printed — an
+    opaque kind's would leak."""
+    report = Rename()
+    for row in manifest["variables"]:
+        new = row.get("successor")
+        if not new or row["kind"] in NOT_CONFIG:
+            continue
+        old_value, new_value = env.get(row["name"], ""), env.get(new, "")
+        if old_value and not new_value:
+            report.lacking.append(new)
+        elif new_value and not old_value:
+            report.ahead.append(new)
+        elif old_value != new_value:
+            report.differing.append(f"{row['name']} / {new}")
+    return report
+
+
 def live_summary(missing: list[str], lines: list[str], unknown: list[str]) -> str:
     """One report line, leading with any missing required or unexported row."""
     pinned = sum(1 for line in lines if line.startswith("pinned:"))
@@ -420,12 +599,15 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         for row in manifest["variables"]:
             if row["kind"] not in NOT_CONFIG:
                 print(row["name"])
+                if row.get("successor"):
+                    print(row["successor"])
         return 0
     if args.static:
         example = root / EXAMPLE
         text = example.read_text() if example.exists() else ""
         problems = static_problems(manifest, scan(root), text)
         problems += mapping_problems(manifest, root)
+        problems += early_reads(manifest, root)
         for line in problems:
             print(line)
         if not problems:
@@ -433,12 +615,23 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
                 f"runtime config manifest: {len(manifest['variables'])} rows, in sync"
             )
         return 1 if problems else 0
-    missing, lines, unknown = live_rows(
-        manifest, os.environ if env is None else env, tool_reads(scan(root))
-    )
+    env = os.environ if env is None else env
+    missing, lines, unknown = live_rows(manifest, env, tool_reads(scan(root)))
     line = live_summary(missing, lines, unknown)
+    rename = rename_report(manifest, env)
     if args.json:
-        out = {"line": line, "missing": missing, "rows": lines, "unknown": unknown}
+        out = {
+            "line": line,
+            "missing": missing,
+            "rename": {
+                "ahead": rename.ahead,
+                "differing": rename.differing,
+                "lacking": rename.lacking,
+                "line": rename.summary(),
+            },
+            "rows": lines,
+            "unknown": unknown,
+        }
         print(json.dumps(out))
     else:
         print(line)
@@ -446,6 +639,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             print(f"  {row}")
         for name in unknown:
             print(f"  unknown: {name}")
+        print(rename.summary())
+        for row in rename.lines():
+            print(f"  {row}")
     return 1 if missing else 0
 
 
