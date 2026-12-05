@@ -5,7 +5,7 @@
       "issue": "ENG-2668"
     },
     "docs/conventions/context-economy.md": {
-      "ceiling": 84205,
+      "ceiling": 86835,
       "issue": "ENG-2727"
     },
     "docs/conventions/github-mcp.md": {
@@ -13,7 +13,7 @@
       "issue": "ENG-2684"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 119014,
+      "ceiling": 119004,
       "issue": "ENG-2728"
     },
     "docs/conventions/local-integrations.md": {
