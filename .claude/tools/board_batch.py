@@ -873,11 +873,18 @@ def _live_blocker(node: dict, key: str) -> str | None:
     a *spurious* edge, and per ``CLAUDE.md`` that is the expensive direction: a
     missing edge costs a rebase, a spurious one costs work never being scheduled
     at all, because the operator's available view is the unblocked Todo.
+
+    A blocking edge whose ``key`` issue came back null, or without an
+    identifier, is refused rather than dropped: dropping it would list the
+    blocked issue as available on an edge it never read.
     """
-    related = node.get(key) or {}
-    ident = related.get("identifier")
+    related = node.get(key)
+    ident = related.get("identifier") if isinstance(related, dict) else None
     if not ident:
-        return None
+        raise BoardBatchError(
+            f"a {node.get('type')} edge returned no readable {key} — unread, "
+            "never reported as unblocked"
+        )
     if (related.get("state") or {}).get("type") in RESOLVED_STATE_TYPES:
         return None
     return ident

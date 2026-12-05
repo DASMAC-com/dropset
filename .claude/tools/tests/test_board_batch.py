@@ -317,6 +317,19 @@ class BlockedMarkerTests(unittest.TestCase):
         }
         self.assertEqual(bb.blockers_of(issue), ["ENG-8"])
 
+    def test_a_blocking_edge_with_no_readable_issue_is_refused(self):
+        # Dropped, the edge's blocker vanished and the issue listed unblocked.
+        for related in (None, {}, {"identifier": None}):
+            for key, kind, side in (
+                ("inverseRelations", "blocks", "issue"),
+                ("relations", "blocked_by", "relatedIssue"),
+            ):
+                with self.subTest(related=related, key=key):
+                    issue = _issue(10)
+                    issue[key] = {"nodes": [{"type": kind, side: related}]}
+                    with self.assertRaisesRegex(BoardBatchError, "unread"):
+                        bb.blockers_of(issue)
+
     def test_the_listing_query_selects_the_nested_state(self):
         # The filter is worthless if the query does not fetch what it filters on.
         self.assertIn("state { type }", bb._ISSUES_QUERY)
