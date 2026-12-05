@@ -148,37 +148,62 @@ def shape(path: Path) -> str:
 
 
 def render_drift() -> list[str]:
-    """One line per staged skill file whose rendered region drifted.
+    """One line per skill file the commit would land out of sync with its
+    shared sources.
 
     A hand edit inside a ``render:begin`` region passes every local check
-    but ``make render-check``, then breaks main's ``tools-tests`` once it
-    merges. The **staged** blob of each staged ``.claude/skills/*/SKILL.md``
-    carrying a marker is rendered against the working tree's
-    ``.claude/shared/`` sources; a file that does not render at all is drift
-    too. Deleted files are skipped.
+    but ``make render-check``, then fails only at the merge queue's
+    ``tools-tests``, a review cycle late. The check judges what the commit
+    holds: each candidate's **index** blob is rendered against the **index**
+    copies of ``.claude/shared/`` (a loader seam on
+    ``render_skills.render_text``), never the working tree, and compared
+    whole, as ``make render-check`` compares. The candidates are the staged
+    ``.claude/skills/*/SKILL.md`` files, plus every tracked one when any
+    ``.claude/shared/*.md`` is staged, since a source edit with no re-render
+    stages no skill file at all. A file that does not render (an unclosed
+    region, a source missing from the index) is drift too; a skill deleted
+    by the commit is skipped.
     """
     import render_skills
 
-    top = _git("rev-parse", "--show-toplevel")
-    root = Path(top.stdout.strip() or ".")
-    names = _git("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+    staged = _git("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+    names = [n for n in staged.stdout.split("\0") if n]
+    shared = render_skills.SHARED_DIR.as_posix() + "/"
+    candidates = [n for n in names if render_skills.is_skill_file(n)]
+    if any(n.startswith(shared) for n in names):
+        tracked = _git("ls-files", "-z", "--", ".claude/skills/*/SKILL.md")
+        candidates += [
+            n
+            for n in tracked.stdout.split("\0")
+            if n and render_skills.is_skill_file(n) and n not in candidates
+        ]
+
+    def from_index(source: str) -> str:
+        path = f"{shared}{source}.md"
+        blob = _git("show", f":{path}")
+        if blob.returncode != 0:
+            raise render_skills.RenderError(f"no shared block {source!r} in the index")
+        return blob.stdout
+
     problems: list[str] = []
-    for name in filter(None, names.stdout.split("\0")):
-        if not render_skills.is_skill_file(name):
-            continue
+    for name in candidates:
         blob = _git("show", f":{name}")
-        if blob.returncode != 0 or "render:begin" not in blob.stdout:
+        if blob.returncode != 0 or "render:" not in blob.stdout:
             continue
         try:
-            stale = render_skills.stale_sources(root, blob.stdout, name)
+            rendered = render_skills.render_text(Path("."), blob.stdout, name, from_index)
+            stale = render_skills.stale_sources(
+                Path("."), blob.stdout, name, from_index
+            )
         except render_skills.RenderError as exc:
             problems.append(f"{name} does not render ({exc})")
             continue
-        if stale:
-            sources = ", ".join(
-                str(render_skills.SHARED_DIR / f"{s}.md") for s in stale
-            )
-            problems.append(f"{name} hand-edits a region rendered from {sources}")
+        if rendered == blob.stdout:
+            continue
+        # A render copies everything outside its regions, so a drifted file
+        # names a source; the bare form is only a guard on that invariant.
+        sources = ", ".join(f"{shared}{s}.md" for s in stale) or "its render"
+        problems.append(f"{name} is out of sync with {sources}")
     return problems
 
 

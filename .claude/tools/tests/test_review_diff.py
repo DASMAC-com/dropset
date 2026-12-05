@@ -1625,8 +1625,27 @@ class RenderedHunksTests(unittest.TestCase):
         self.assertEqual(self._hunks(elsewhere, path=other), [])
 
     def test_a_pure_deletion_inside_the_region_is_flagged_by_its_anchor(self):
-        diffs = self._diffs(self.SKILL, "@@ -5,2 +5,0 @@", "-Gone.", "-Gone too.")
-        self.assertEqual(len(self._hunks(diffs)), 1)
+        # Git anchors `+N,0` on the line before the removal: deleting the
+        # first inner line anchors on the begin marker itself (line 3).
+        for header, flagged in (
+            ("@@ -4,1 +3,0 @@", 1),  # just after render:begin
+            ("@@ -6,2 +5,0 @@", 1),  # mid-region
+            ("@@ -8,1 +7,0 @@", 0),  # just after render:end
+        ):
+            with self.subTest(header=header):
+                diffs = self._diffs(self.SKILL, header, "-Gone.")
+                self.assertEqual(len(self._hunks(diffs)), flagged)
+
+    def test_review_shape_carries_the_rendered_regions(self):
+        sentinel = [{"path": self.SKILL, "source": "s", "lines": [1, 1]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            diff = Path(tmp) / "d.txt"
+            diff.write_text("", encoding="utf-8")
+            with mock.patch.object(rd, "rendered_hunks", lambda diffs: sentinel):
+                shape = rd.review_shape(
+                    diff, [{"path": self.SKILL, "changes": 1}], 1, False, 0, None
+                )
+        self.assertIs(shape["rendered_regions"], sentinel)
 
 
 class OverlappingPrsTests(unittest.TestCase):

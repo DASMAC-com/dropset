@@ -1772,7 +1772,8 @@ def rendered_hunks(diffs, read=None) -> list[dict]:
     with every skill that renders it, so a lens reading the hunk must know a
     fix belongs in the source (then ``make render-skills``), never the copy.
     A hunk counts when an added line falls strictly between the markers, or
-    a pure deletion's anchor does. One entry per hunk: ``path``, ``source``
+    a pure deletion's anchor (the line before it) is the begin marker or
+    inside. One entry per hunk: ``path``, ``source``
     (the shared file) and ``lines`` (the post-image span).
     """
     import render_skills
@@ -1787,11 +1788,14 @@ def rendered_hunks(diffs, read=None) -> list[dict]:
             continue
         spans = render_skills.regions(post)
         for hunk in fd.hunks:
-            touched = [n for n, _ in hunk.added] or (
-                [hunk.new_start] if hunk.removed else []
-            )
+            added = [n for n, _ in hunk.added]
+            # A pure deletion's `+N,0` anchor is the line BEFORE the removed
+            # lines, so a deletion just after the begin marker anchors on it.
+            anchor = hunk.new_start if hunk.removed and not added else None
             for source, begin, end in spans:
-                if any(begin < n < end for n in touched):
+                if any(begin < n < end for n in added) or (
+                    anchor is not None and begin <= anchor < end
+                ):
                     found.append(
                         {
                             "path": fd.path,

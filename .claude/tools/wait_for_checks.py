@@ -3165,6 +3165,10 @@ def enqueue_then_watch(
     if since is not None and _parse_time(since) is None:
         since = None
     verdict = watch_fn(pr, repo, since=since, **watch_kwargs)
+    if since is not None:
+        # The watch labels any `since` it is handed a flag's; this one is
+        # the enqueue's own time.
+        verdict["since_source"] = "enqueue"
     verdict["enqueue"] = first
     return verdict
 

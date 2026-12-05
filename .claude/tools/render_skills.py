@@ -104,8 +104,14 @@ def load_block(root: Path, source: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def render_text(root: Path, text: str, label: str) -> str:
-    """Return ``text`` with every marked region refilled from its source."""
+def render_text(root: Path, text: str, label: str, loader=None) -> str:
+    """Return ``text`` with every marked region refilled from its source.
+
+    ``loader(source)`` returns a source's text in place of reading
+    ``<root>/.claude/shared/<source>.md`` (:func:`load_block`), the one file
+    a render reads, so a caller can render against another tree, such as
+    the git index, and raises :class:`RenderError` for a missing source.
+    """
     lines = text.splitlines(keepends=True)
     out: list[str] = []
     index = 0
@@ -144,7 +150,8 @@ def render_text(root: Path, text: str, label: str) -> str:
                 f"{label}: unclosed render:begin {source!r} at line {index + 1}"
             )
 
-        block = substitute(load_block(root, source), values, source)
+        raw = loader(source) if loader is not None else load_block(root, source)
+        block = substitute(raw, values, source)
         out.append(line)
         # A blank line on each side of the content, because `mdformat` inserts
         # one between an HTML comment and an adjacent paragraph. Emitting it
@@ -186,11 +193,15 @@ def regions(text: str) -> list[tuple[str, int, int]]:
     return found
 
 
-def stale_sources(root: Path, text: str, label: str) -> list[str]:
+def stale_sources(root: Path, text: str, label: str, loader=None) -> list[str]:
     """The sources whose rendered region in ``text`` differs from a fresh
-    render, in file order, once each. Raises :class:`RenderError` when the
-    text does not render at all (an unclosed region, a missing source)."""
-    rendered = render_text(root, text, label)
+    render, in file order, once each (``loader`` as in :func:`render_text`).
+    A render copies every line outside a region verbatim, so a drifted text
+    always names at least one source here; a caller gating on drift still
+    compares whole texts, as ``make render-check`` does, and uses this only
+    to name the regions. Raises :class:`RenderError` when
+    the text does not render at all (an unclosed region, a missing source)."""
+    rendered = render_text(root, text, label, loader)
     if rendered == text:
         return []
     before, after = text.splitlines(), rendered.splitlines()

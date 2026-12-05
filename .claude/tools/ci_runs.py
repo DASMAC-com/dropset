@@ -57,9 +57,11 @@ It prints each step's name, duration and conclusion for the run's failed jobs
 the tail (a failing batch can sit above any tail) and its last ``--tail`` log
 lines, cut from the job log by the step's time window and its neighbors'
 opening lines — and says so when the step printed nothing, which an empty
-fetch never reads as. With no run id it reads the PR's newest
-``merge_group`` run (``--event`` picks another), since ``main``'s push runs
-skip the job a dequeue is diagnosed from. Exit 0 on a read, 1 on a refusal.
+fetch never reads as. With nothing failed and no ``--job`` it prints one
+line a job. With no run id it reads every ``merge_group`` run on the PR's
+newest queue commit, one per workflow (``--event`` picks another event),
+since ``main``'s push runs skip the job a dequeue is diagnosed from. Exit 0
+on a read, 1 on a refusal.
 
 ``trigger`` and ``cancel-stale`` print one verdict line starting ``ci-runs |``
 and exit 0 on success, 1 on a refusal (a locked signer, another branch, a
@@ -364,9 +366,13 @@ JOB_EVENT = "merge_group"
 #: so a printed tail never carries one into a tool result.
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
-#: The line each kind of step's log opens with: a run or action step, a
-#: post step, the job's own completion.
-STEP_OPENERS = ("##[group]Run ", "Post job cleanup.", "Cleaning up orphan processes")
+#: The line a run or action step's log opens with, followed by its command
+#: or action (the step's name, unless the workflow renamed it).
+RUN_OPENER = "##[group]Run "
+
+#: The lines a post step's and the job's own completion open with; either
+#: ends a failed step's window.
+STEP_ENDERS = ("Post job cleanup.", "Cleaning up orphan processes")
 
 #: A line naming a failure: a unittest or nextest verdict, a `run_quiet.py`
 #: cross, an Actions error annotation.
@@ -410,9 +416,19 @@ def _step_name(step: dict) -> str:
     return name if len(name) <= STEP_NAME_WIDTH else name[: STEP_NAME_WIDTH - 1] + "…"
 
 
-def queue_run(runner: Runner, repo: str, pr: int, event: str = JOB_EVENT) -> dict:
-    """The newest ``event`` run for ``pr``: a queue run's head branch is
-    ``gh-readonly-queue/<base>/pr-<n>-<sha>``, any other's the PR's head."""
+def queue_runs(
+    runner: Runner, repo: str, pr: int, event: str = JOB_EVENT
+) -> list[dict]:
+    """Every ``event`` run on ``pr``'s newest head commit, one per workflow.
+
+    One queue entry starts a run in **each** workflow that triggers on
+    ``merge_group``, all within seconds, so the newest single run is
+    usually not the one whose job failed: every run sharing the newest
+    run's ``head_sha`` is returned. A queue run's head branch is
+    ``gh-readonly-queue/<base>/pr-<n>-<sha>``; any other run's is the PR's
+    head branch. A PR queued inside a group headed by another PR has no
+    ``pr-<n>`` run of its own, so the refusal says to pass the group run's id.
+    """
     branch = None if event == JOB_EVENT else read_pr(runner, repo, pr)[0]
     argv = ["gh", "api", "-X", "GET", f"repos/{repo}/actions/runs",
             "-f", f"event={event}", "-f", "per_page=100"]  # fmt: skip
@@ -429,38 +445,54 @@ def queue_run(runner: Runner, repo: str, pr: int, event: str = JOB_EVENT) -> dic
         and (branch or f"/pr-{pr}-" in str(r.get("head_branch") or ""))
     ]
     if not mine:
-        raise Refused(f"no {event} run for PR {pr} in the newest 100")
-    return max(mine, key=lambda r: str(r.get("created_at") or ""))
+        raise Refused(
+            f"no {event} run for PR {pr} in the newest 100 (a PR queued inside "
+            "another PR's group has none of its own: pass the group run's id)"
+        )
+    newest = max(mine, key=lambda r: str(r.get("created_at") or ""))
+    return [r for r in mine if r.get("head_sha") == newest.get("head_sha")]
 
 
 def step_log(log: str, step: dict) -> list[str]:
     """The job-log lines inside ``step``'s time window, stamps stripped.
 
     A job log is one stream of ``<timestamp> <text>`` lines; a step's own
-    lines are the ones stamped between its start and its end (the API's
-    stamps are whole seconds, so the end is widened by one). A step with no times
-    yields nothing.
+    lines are the ones stamped between its start and its end. The API's
+    stamps are whole seconds (truncated or rounded, unstated), so the window
+    is widened a second each way, and neighbors sharing its edge seconds are
+    cut by their opening lines:
+
+    - a ``##[group]Run`` stamped in the window's first two seconds starts
+      the step again, dropping what came before; the one matching the step's
+      own name wins, so a sub-second neighbor's opener cannot displace it;
+    - a ``##[group]Run`` later in the window is a composite action's inner
+      step (or a neighbor in the last second) and is kept, never a cut;
+    - a post step's or the job's closing line (:data:`STEP_ENDERS`) ends it,
+      since a failed step is followed by skipped steps and the post steps.
+
+    A step with no times yields nothing.
     """
     began, ended = _when(step.get("started_at")), _when(step.get("completed_at"))
     if began is None or ended is None:
         return []
+    floor, reset_until = began - timedelta(seconds=1), began + timedelta(seconds=1)
     ended += timedelta(seconds=1)
+    own = f"{RUN_OPENER}{str(step.get('name', '')).removeprefix('Run ')}"
     lines: list[str] = []
-    opened = False
+    found_own = False
     for raw in log.splitlines():
         # A job log opens with a byte-order mark.
         stamp, _, text = raw.lstrip("\N{BYTE ORDER MARK}").partition(" ")
         when = _when(stamp)
-        if when is None or not began <= when < ended:
+        if when is None or not floor <= when < ended:
             continue
         text = ANSI_RE.sub("", text)
-        # Whole-second stamps let neighbors share the window's first and
-        # last seconds: the first opener starts this step (dropping the
-        # previous step's tail), the next one ends it.
-        if text.startswith(STEP_OPENERS):
-            if opened:
+        if text.startswith(STEP_ENDERS):
+            if lines:
                 break
-            opened, lines = True, []
+        elif text.startswith(RUN_OPENER) and when < reset_until and not found_own:
+            lines = []
+            found_own = text.strip() == own
         lines.append(text)
     return lines
 
@@ -474,38 +506,68 @@ def job_summary(
     tail: int = JOB_TAIL,
     event: str = JOB_EVENT,
 ) -> str:
-    """``job``: each step's name, duration and conclusion for the run's failed
-    jobs (or the ``job`` whose name contains the given text), then each
-    failing step's last ``tail`` log lines. With no ``run_id``, the newest
-    ``event`` run for ``pr``."""
+    """``job``: each step's name, duration and conclusion for the failed jobs
+    (or the ``job`` whose name contains the given text), then each failing
+    step's failure lines above the tail and its last ``tail`` log lines.
+    With no ``run_id``, every ``event`` run on ``pr``'s newest head commit
+    (:func:`queue_runs`), their jobs read together and each named by its
+    workflow, and the header names the branch and commit picked."""
+    picked = ""
     if run_id is None:
         if pr is None:
             raise Refused("pass a run id, or --pr to find its newest queue run")
-        found = queue_run(runner, repo, pr, event)
-        run_id = str(found.get("id"))
-    data = _json(
-        runner,
-        ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"],
-    )
-    jobs = data.get("jobs") if isinstance(data, dict) else None
-    if not isinstance(jobs, list) or not jobs:
-        raise Refused(f"run {run_id} listed no jobs")
+        runs = queue_runs(runner, repo, pr, event)
+        run_ids = [str(r.get("id")) for r in runs]
+        workflow = {str(r.get("id")): str(r.get("name") or "") for r in runs}
+        picked = (
+            f" | {runs[0].get('head_branch')} @ "
+            f"{str(runs[0].get('head_sha') or '')[:12]}"
+        )
+    else:
+        run_ids, workflow = [str(run_id)], {}
+    jobs: list[dict] = []
+    for rid in run_ids:
+        data = _json(
+            runner,
+            ["gh", "api", f"repos/{repo}/actions/runs/{rid}/jobs?per_page=100"],
+        )
+        listed = data.get("jobs") if isinstance(data, dict) else None
+        if not isinstance(listed, list):
+            raise Refused(f"run {rid} returned no `jobs`")
+        jobs += [
+            {**j, "_workflow": workflow.get(rid, "")}
+            for j in listed
+            if isinstance(j, dict)
+        ]
+    label = ", ".join(run_ids)
+    if not jobs:
+        raise Refused(f"run {label} listed no jobs")
     if job is not None:
         chosen = [j for j in jobs if job.lower() in str(j.get("name", "")).lower()]
         if not chosen:
             names = ", ".join(str(j.get("name")) for j in jobs)
-            raise Refused(f"no job matching {job!r} in run {run_id} ({names})")
+            raise Refused(f"no job matching {job!r} in run {label} ({names})")
     else:
-        chosen = [j for j in jobs if j.get("conclusion") == "failure"] or jobs
+        chosen = [j for j in jobs if j.get("conclusion") == "failure"]
+    failed = sum(j.get("conclusion") == "failure" for j in jobs)
     out = [
-        f"{PREFIX} job | run {run_id} | {len(jobs)} job(s), "
-        f"{sum(j.get('conclusion') == 'failure' for j in jobs)} failed | "
-        f"showing {len(chosen)}"
+        f"{PREFIX} job | run {label}{picked} | {len(jobs)} job(s), "
+        f"{failed} failed | showing {len(chosen)}"
     ]
+    if not chosen:
+        # Nothing failed and no job named: one line a job, never every step
+        # of a green run (`--job` asks for one job's steps).
+        out += [
+            f"   {j['_workflow'] + ' / ' if j.get('_workflow') else ''}"
+            f"{j.get('name')} | {j.get('conclusion') or j.get('status')} | "
+            f"{_duration(j.get('started_at'), j.get('completed_at'))}"
+            for j in jobs
+        ]
     for j in chosen:
         steps = [s for s in j.get("steps") or [] if isinstance(s, dict)]
+        where = f"{j['_workflow']} / " if j.get("_workflow") else ""
         out.append(
-            f"== {j.get('name')} | {j.get('conclusion') or j.get('status')} | "
+            f"== {where}{j.get('name')} | {j.get('conclusion') or j.get('status')} | "
             f"{_duration(j.get('started_at'), j.get('completed_at'))}"
         )
         names = {id(s): _step_name(s) for s in steps}

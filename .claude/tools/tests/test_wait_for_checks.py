@@ -2465,6 +2465,7 @@ class EnqueueThenWatchTests(unittest.TestCase):
                 self.assertEqual(v["mode"], "queue")
                 self.assertEqual(v["conclusion"], "merged")
                 self.assertEqual(v["enqueue"]["conclusion"], conclusion)
+                self.assertEqual(v["since_source"], "enqueue")
                 self.assertEqual(
                     seen["watch"],
                     [{"pr": 285, "since": "2026-12-04T10:00:00Z", "interval": 7}],

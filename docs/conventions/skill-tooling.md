@@ -343,12 +343,14 @@ committed-but-unwired guard hook. Unlike `hook-wiring`, this one reads
 only committed files, so it is checkable in CI.
 
 CI is too late for a hand edit, which passes every local check and
-then breaks main's `tools-tests` once merged, so the check also runs
-earlier, twice. `commit_push.py` renders each staged skill file
-carrying a marker and refuses the checkpoint on drift, naming the
-`.claude/shared/` source to edit instead. `review_diff.py` lists every
-hunk inside a rendered region under `rendered_regions`, so the lens
-briefs say the region is shared.
+fails only at the merge queue's `tools-tests`, a review cycle late, so
+the check also runs earlier, twice. `commit_push.py` renders what the
+commit holds, each staged skill file's index copy against the index
+copies of `.claude/shared/`, and every tracked skill file when a source
+is staged, so a source edit with no re-render is caught too; it refuses
+the checkpoint on drift, naming the source to edit instead.
+`review_diff.py` lists every hunk inside a rendered region under
+`rendered_regions`, so the lens briefs say the region is shared.
 
 Substitution is a flat `{{name}}` replace and nothing more: no logic,
 no inheritance, no partials. **A block that needs a conditional is not
