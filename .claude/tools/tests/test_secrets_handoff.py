@@ -30,7 +30,13 @@ import iterm_api
 import secrets_handoff
 import session_dispatch
 import verb_check
-from tests.test_session_dispatch import fake_resolve, stub_gate
+from tests.test_session_dispatch import (
+    FLEET,
+    Readings,
+    fake_resolve,
+    reading,
+    stub_gate,
+)
 
 #: The stub values; no output stream may ever carry one.
 LINEAR = "lin_api_STUB_VALUE_1"
@@ -344,8 +350,19 @@ class Givers(Base):
         self.assertEqual(session_dispatch.handoff_key(["curate"]), "curate")
 
     def fleet(self, state: Path, apply: bool = True):
+        """Run `fleet_resume.py` over one in-flight issue. As in
+        `test_fleet_resume.Cli`, the runtime config is a path that does not
+        exist and the machine reads green, so the gate keeps the patched knobs
+        rather than the real profile's."""
         out, err = io.StringIO(), io.StringIO()
         with (
+            unittest.mock.patch.dict(os.environ, {"LINEAR_PROJECT_ID": "p", **FLEET}),
+            unittest.mock.patch.object(
+                session_dispatch,
+                "runtime_config_path",
+                lambda: state / "absent-zshrc",
+            ),
+            unittest.mock.patch.object(session_dispatch, "probe", Readings(reading())),
             unittest.mock.patch.object(
                 fleet_resume,
                 "_post",
@@ -366,9 +383,6 @@ class Givers(Base):
             unittest.mock.patch.object(
                 fleet_resume, "annotate_merged", return_value=None
             ),
-            unittest.mock.patch.object(
-                session_dispatch, "probe", return_value={"exit": 3}
-            ),
             redirect_stdout(out),
             redirect_stderr(err),
         ):
@@ -380,10 +394,7 @@ class Givers(Base):
 
     def test_a_fleet_resume_dry_run_makes_no_pipe_and_shows_no_value(self):
         self.tabs(self.state)
-        with unittest.mock.patch.dict(
-            os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
-        ):
-            rc, out, err = self.fleet(self.state, apply=False)
+        rc, out, err = self.fleet(self.state, apply=False)
         self.assertEqual(rc, 0, err)
         self.assertIn("read-only", err)
         self.assertFalse(secrets_handoff.handoff_dir(self.state).exists())
@@ -395,12 +406,7 @@ class Givers(Base):
         def boom(*_args):
             raise ValueError(f"{LINEAR} {os.environ}")
 
-        with (
-            unittest.mock.patch.dict(
-                os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
-            ),
-            unittest.mock.patch.object(secrets_handoff.os, "write", boom),
-        ):
+        with unittest.mock.patch.object(secrets_handoff.os, "write", boom):
             rc, out, err = self.fleet(self.state)
         self.assertEqual(rc, 0, err)
         self.assertIn("fleet-resume: secrets hand-off failed (ValueError)", err)
@@ -408,10 +414,7 @@ class Givers(Base):
 
     def test_fleet_resume_hands_each_resumed_tab_its_pipe(self):
         self.tabs(self.state)
-        with unittest.mock.patch.dict(
-            os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
-        ):
-            rc, out, err = self.fleet(self.state)
+        rc, out, err = self.fleet(self.state)
         self.assertEqual(rc, 0, err)
         self.assertEqual(json.loads(out)["opened"], 1)
         self.assertIn(GITHUB.encode(), self.readers[0].join())
@@ -420,10 +423,7 @@ class Givers(Base):
 
     def test_fleet_resume_with_no_launcher_times_out_quietly(self):
         self.tabs(self.state, launch=False)
-        with unittest.mock.patch.dict(
-            os.environ, {"LINEAR_PROJECT_ID": "p", "DS_FLEET_TOTAL": "16"}
-        ):
-            rc, out, err = self.fleet(self.state)
+        rc, out, err = self.fleet(self.state)
         self.assertEqual(rc, 0, err)
         self.assertIn("889 (LINEAR_API_KEY, GITHUB_MCP_PAT) not taken", err)
         self.assertFalse(secrets_handoff.fifo_path(self.state, "889").exists())
