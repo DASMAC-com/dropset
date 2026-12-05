@@ -223,10 +223,10 @@ async function main() {
 
     // The websocket client's keepalive `ping` frames are reported but not
     // budgeted: they hold the socket open and call no method on the node.
-    const keepalives = counts.get("ping") ?? 0;
+    const pings = counts.get("ping") ?? 0;
     counts.delete("ping");
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
-    console.log(`  (keepalive pings, not counted: ${keepalives})`);
+    console.log(`  (keepalive pings, not counted: ${pings})`);
     const rate = total / args.seconds;
     const budget = BUDGETS[args.mode];
     for (const [method, n] of [...counts].sort((a, b) => b[1] - a[1])) {
