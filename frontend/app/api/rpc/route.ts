@@ -6,5 +6,6 @@ export const runtime = "nodejs";
 
 export const POST = (req: Request): Promise<Response> => forwardRpc(req);
 
-// Any other method is answered by the same handler, which refuses it.
+// GET (and HEAD, which Next answers through it) reaches the same handler,
+// which refuses it with a JSON 405; any other method gets Next's own 405.
 export const GET = POST;

@@ -26,6 +26,10 @@ const DRIVE_MS = Number(process.env.KEYED_CHECK_MS ?? 60_000);
 // Calls in the first part of the drive are the page load's burst; the rate is
 // judged over what follows.
 const LOAD_MS = 15_000;
+if (!(DRIVE_MS > LOAD_MS)) {
+  console.error(`keyed-check: KEYED_CHECK_MS must exceed ${LOAD_MS}`);
+  process.exit(2);
+}
 // A loaded /swap tab's steady rate to the route, as measured (see
 // RPC_PROXY_READ_LIMIT in lib/data/timings.ts), and the tolerance around it.
 const STEADY_PER_SEC = 1.6;
@@ -107,6 +111,11 @@ async function bundleHits(needles) {
   return hits;
 }
 
+const withoutProvider = (env) =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) => !name.startsWith("RPC_PROVIDER_")),
+  );
+
 // A minimal DevTools client: one browser socket, flattened page sessions.
 async function devtools(userDataDir, browser) {
   const child = spawn(
@@ -119,7 +128,9 @@ async function devtools(userDataDir, browser) {
       "--no-default-browser-check",
       "about:blank",
     ],
-    { stdio: "ignore" },
+    // The browser needs none of the provider's variables; keep the key out
+    // of its environment.
+    { stdio: "ignore", env: withoutProvider(process.env) },
   );
   const portFile = join(userDataDir, "DevToolsActivePort");
   for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
@@ -153,6 +164,9 @@ async function devtools(userDataDir, browser) {
     // Resolves once the browser has exited, so its profile can be removed.
     close: () => {
       ws.close();
+      if (child.exitCode !== null || child.signalCode !== null) {
+        return Promise.resolve();
+      }
       const exited = new Promise((resolve) => child.once("exit", resolve));
       child.kill();
       return exited;
@@ -256,6 +270,19 @@ async function main() {
   );
   check(keyHits === 0, `bundle files holding "api-key": ${keyHits}`);
 
+  // A server already on the port would answer the probe below in place of
+  // the build just made, and the new one would die on the taken port.
+  if (
+    await fetch(`http://localhost:${PORT}/`).then(
+      () => true,
+      () => false,
+    )
+  ) {
+    console.error(
+      `keyed-check: something already answers on port ${PORT}; stop it, or set KEYED_CHECK_PORT`,
+    );
+    process.exit(2);
+  }
   // Its own process group, so the stop reaches the next server pnpm starts.
   const server = spawn("pnpm", ["start", "-p", String(PORT)], {
     stdio: ["ignore", "ignore", "inherit"],
@@ -280,7 +307,11 @@ async function main() {
     );
     check(tally.refused === 0, `route calls refused: ${tally.refused}`);
   } finally {
-    process.kill(-server.pid);
+    try {
+      process.kill(-server.pid);
+    } catch {
+      // Already gone when it crashed at start; keep the error that says so.
+    }
   }
   await domainRule(provider);
 

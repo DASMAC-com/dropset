@@ -26,4 +26,4 @@ export const RPC_PROXY_METHODS: ReadonlySet<string> = new Set([
 export const RPC_SEND_METHOD = "sendTransaction";
 
 // The route's path on the app's own origin.
-export const RPC_PROXY_ROUTE = "/api/rpc";
+export const RPC_PROXY_PATH = "/api/rpc";

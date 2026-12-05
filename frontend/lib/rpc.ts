@@ -23,7 +23,7 @@ import {
   RpcPausedError,
   setAppEndpoints,
 } from "./rpcBreaker";
-import { RPC_PROXY_METHODS, RPC_PROXY_ROUTE } from "./rpcMethods";
+import { RPC_PROXY_METHODS, RPC_PROXY_PATH } from "./rpcMethods";
 
 // Solana mainnet-beta's genesis hash, the chain's permanent identity. Mirrors
 // the TUI's `MAINNET_GENESIS_HASH` (tui/src/cluster.rs).
@@ -99,7 +99,7 @@ export function createMethodRouter(
 // route is off or there is no page (a server render, which sends no RPC).
 const primaryUrl = (): string | null =>
   RPC_PROXY && typeof window !== "undefined"
-    ? absoluteUrl(RPC_PROXY_ROUTE)
+    ? absoluteUrl(RPC_PROXY_PATH)
     : null;
 
 // The app's RPC transport, built once per page. With the keyed route on, a
@@ -176,7 +176,7 @@ export const SUBSCRIPTIONS_RPC_URL = FALLBACK_RPC_URL;
 export function providerNote(): string {
   const fallback = endpointHost(FALLBACK_RPC_URL);
   return RPC_PROXY
-    ? `[rpc] ${CLUSTER}: primary the keyed route (${RPC_PROXY_ROUTE}), fallback ${fallback}`
+    ? `[rpc] ${CLUSTER}: primary the keyed route (${RPC_PROXY_PATH}), fallback ${fallback}`
     : `[rpc] ${CLUSTER}: ${fallback} (no primary configured)`;
 }
 

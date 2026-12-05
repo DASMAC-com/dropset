@@ -83,6 +83,17 @@ describe("forwardRpc refusals", () => {
     expect(seen).toEqual([]);
   });
 
+  it("refuses a body that is not declared JSON", async () => {
+    const seen = stubUpstream(() => json({}));
+    for (const type of ["text/plain", ""]) {
+      const res = await send(
+        post(rpcCall("getSlot"), { "content-type": type }),
+      );
+      expect(res.status).toBe(415);
+    }
+    expect(seen).toEqual([]);
+  });
+
   it("admits a same-origin browser request and a non-browser one", async () => {
     stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
     const cases: Record<string, string>[] = [
@@ -107,6 +118,7 @@ describe("forwardRpc refusals", () => {
     });
     const streamed = new Request("https://app.test/api/rpc", {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: stream,
       duplex: "half",
     } as RequestInit);
@@ -172,21 +184,35 @@ describe("forwardRpc refusals", () => {
 });
 
 describe("forwardRpc forwarding", () => {
-  it("sends the body unchanged with the site's origin, refusing redirects", async () => {
+  it("sends the call with the site's origin and the caller's signal, refusing redirects", async () => {
     const seen = stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
     const body = rpcCall("getBalance");
-    const res = await send(post(body));
+    const req = post(body);
+    const res = await send(req);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ jsonrpc: "2.0", id: 1, result: 7 });
     expect(seen).toHaveLength(1);
     const [sent] = seen as [Seen];
     expect(sent.url).toBe(ENV.RPC_PROVIDER_URL);
     expect(sent.init.method).toBe("POST");
-    expect(sent.init.body).toBe(body);
+    expect(JSON.parse(sent.init.body as string)).toEqual(JSON.parse(body));
     expect(sent.init.redirect).toBe("error");
+    expect(sent.init.signal).toBe(req.signal);
     expect((sent.init.headers as Record<string, string>).origin).toBe(
       "https://dropset.test",
     );
+  });
+
+  it("forwards the call it judged, never a second method key", async () => {
+    const seen = stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
+    // JSON.parse keeps the last duplicate: the route judges getSlot, and the
+    // provider must receive only getSlot, whatever its own parser keeps.
+    const body =
+      '{"jsonrpc":"2.0","id":1,"method":"getProgramAccounts","params":[],"method":"getSlot"}';
+    expect((await send(post(body))).status).toBe(200);
+    const [sent] = seen as [Seen];
+    expect(sent.init.body).not.toContain("getProgramAccounts");
+    expect(JSON.parse(sent.init.body as string).method).toBe("getSlot");
   });
 
   it.each([
