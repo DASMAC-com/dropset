@@ -317,6 +317,19 @@ class BlockedMarkerTests(unittest.TestCase):
         }
         self.assertEqual(bb.blockers_of(issue), ["ENG-8"])
 
+    def test_a_blocking_edge_with_no_readable_issue_is_refused(self):
+        # Dropped, the edge's blocker vanished and the issue listed unblocked.
+        for related in (None, {}, {"identifier": None}):
+            for key, kind, side in (
+                ("inverseRelations", "blocks", "issue"),
+                ("relations", "blocked_by", "relatedIssue"),
+            ):
+                with self.subTest(related=related, key=key):
+                    issue = _issue(10)
+                    issue[key] = {"nodes": [{"type": kind, side: related}]}
+                    with self.assertRaisesRegex(BoardBatchError, "ENG-10.*unread"):
+                        bb.blockers_of(issue)
+
     def test_the_listing_query_selects_the_nested_state(self):
         # The filter is worthless if the query does not fetch what it filters on.
         self.assertIn("state { type }", bb._ISSUES_QUERY)
@@ -459,6 +472,25 @@ class NestedRelationsPagingTests(unittest.TestCase):
                         bb.fetch_issues("k", "proj")
                 self.assertIn("ENG-10", str(caught.exception))
                 self.assertIn("unread", str(caught.exception))
+
+    def test_a_null_nested_connection_on_the_listing_is_refused_not_unblocked(self):
+        """The listing-side twin of the completion read's null: a selected
+        connection that comes back null, or with null nodes, read as empty and
+        listed the issue unblocked."""
+        for key in ("relations", "inverseRelations"):
+            for null in (None, {"pageInfo": {"hasNextPage": False}, "nodes": None}):
+                with self.subTest(key=key, null=null):
+                    listing = self._overflowing_listing()
+                    issue = listing["issues"]["nodes"][0]
+                    issue["inverseRelations"]["pageInfo"]["hasNextPage"] = False
+                    issue[key] = null
+                    with mock.patch.object(bb, "_post", return_value=listing):
+                        with self.assertRaisesRegex(BoardBatchError, "unread"):
+                            bb.fetch_issues("k", "proj")
+                    with self.assertRaisesRegex(BoardBatchError, "ENG-10"):
+                        bb.blockers_of(issue)
+                    with self.assertRaisesRegex(BoardBatchError, "unread"):
+                        format_listing([issue])
 
     def test_the_view_and_aged_reads_complete_too(self):
         def view_post(calls):

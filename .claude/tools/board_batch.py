@@ -514,11 +514,12 @@ def _complete_relations(api_key: str, issues: list[dict]) -> list[dict]:
     listing would blind every bootstrap to the board for one busy issue, and
     marking its blocked state uncertain would leave the dispatch gate a
     question it cannot answer. Only an overflowing connection costs a read, so
-    an ordinary board pays nothing. Mutates and returns ``issues``.
+    an ordinary board pays nothing. A null connection is refused, never read
+    as empty (:func:`_listed_connection`). Mutates and returns ``issues``.
     """
     for issue in issues:
         for key, selection in _EDGE_NODES.items():
-            conn = issue.get(key) or {}
+            conn = _listed_connection(issue, key)
             if not (conn.get("pageInfo") or {}).get("hasNextPage"):
                 continue
             if not issue.get("id"):
@@ -539,6 +540,28 @@ def _complete_relations(api_key: str, issues: list[dict]) -> list[dict]:
                 ),
             }
     return issues
+
+
+def _listed_connection(issue: dict, key: str) -> dict:
+    """The listing's ``key`` connection on ``issue``, refusing a null one.
+
+    The twin of :func:`_edge_connection` on the listing side. A key the read
+    never selected is absent and reads as no edges, so a path that skips
+    ``relations`` still lists. A key that is present but null (or whose
+    ``nodes`` is null) was selected and came back unread: read as empty, its
+    zero nodes would judge the issue complete and list it unblocked, so it is
+    refused instead.
+    """
+    if key not in issue:
+        return {}
+    conn = issue[key]
+    if not isinstance(conn, dict) or not isinstance(conn.get("nodes", []), list):
+        raise BoardBatchError(
+            f"{issue.get('identifier', 'an issue')} returned no readable "
+            f"{key} connection on its listing read — unread, never reported "
+            "as unblocked"
+        )
+    return conn
 
 
 def _edge_connection(data: dict, key: str, issue: dict) -> dict:
@@ -842,7 +865,7 @@ def index_by_number(issues: list[dict]) -> dict[int, dict]:
 RESOLVED_STATE_TYPES = ("completed", "canceled")
 
 
-def _live_blocker(node: dict, key: str) -> str | None:
+def _live_blocker(node: dict, key: str, owner: str) -> str | None:
     """A blocker's identifier, or ``None`` when it no longer blocks.
 
     The state filter is the whole point. A **completed** blocker is the steady
@@ -851,11 +874,18 @@ def _live_blocker(node: dict, key: str) -> str | None:
     a *spurious* edge, and per ``CLAUDE.md`` that is the expensive direction: a
     missing edge costs a rebase, a spurious one costs work never being scheduled
     at all, because the operator's available view is the unblocked Todo.
+
+    A blocking edge whose ``key`` issue came back null, or without an
+    identifier, is refused rather than dropped: dropping it would list the
+    blocked issue as available on an edge it never read.
     """
-    related = node.get(key) or {}
-    ident = related.get("identifier")
+    related = node.get(key)
+    ident = related.get("identifier") if isinstance(related, dict) else None
     if not ident:
-        return None
+        raise BoardBatchError(
+            f"{owner}'s {node.get('type')} edge returned no readable {key} — "
+            "unread, never reported as unblocked"
+        )
     if (related.get("state") or {}).get("type") in RESOLVED_STATE_TYPES:
         return None
     return ident
@@ -879,22 +909,26 @@ def blockers_of(issue: dict) -> list[str]:
     read lists a blocked issue as available — the missing edge the dispatch gate
     would act on. The listing reads complete every such connection first
     (:func:`_complete_relations`), so this fires only on a read that skipped it.
+    A connection that is present but null is refused the same way
+    (:func:`_listed_connection`).
     """
-    for key in _EDGE_NODES:
-        if (((issue.get(key) or {}).get("pageInfo")) or {}).get("hasNextPage"):
+    conns = {key: _listed_connection(issue, key) for key in _EDGE_NODES}
+    for key, conn in conns.items():
+        if (conn.get("pageInfo") or {}).get("hasNextPage"):
             raise BoardBatchError(
                 f"{issue.get('identifier', 'an issue')}'s {key} read is "
                 "partial — refusing to judge it unblocked"
             )
+    owner = issue.get("identifier", "an issue")
     found: list[str] = []
-    for node in (issue.get("relations") or {}).get("nodes") or []:
+    for node in conns["relations"].get("nodes", []):
         if node.get("type") == "blocked_by":
-            ident = _live_blocker(node, "relatedIssue")
+            ident = _live_blocker(node, "relatedIssue", owner)
             if ident and ident not in found:
                 found.append(ident)
-    for node in (issue.get("inverseRelations") or {}).get("nodes") or []:
+    for node in conns["inverseRelations"].get("nodes", []):
         if node.get("type") == "blocks":
-            ident = _live_blocker(node, "issue")
+            ident = _live_blocker(node, "issue", owner)
             if ident and ident not in found:
                 found.append(ident)
     return found
