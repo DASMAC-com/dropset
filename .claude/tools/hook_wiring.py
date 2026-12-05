@@ -11,7 +11,7 @@ files are still links into the checkout.
 A guard script under ``.claude/hooks/`` does **nothing** until a ``PreToolUse``
 entry in a settings file points at it. The scripts are committed; the wiring
 deliberately is not (``settings.json`` and ``settings.local.json`` are both
-git-ignored, per ``docs/conventions/local-integrations.md``). That combination
+git-ignored, per ``docs/conventions/guard-hooks.md``). That combination
 is exactly the condition under which a guard sits committed and inert
 indefinitely with nobody noticing — the repo documents a protection, the script
 is right there, and **nothing anywhere checks that the two are connected**.
@@ -96,7 +96,7 @@ import iterm_deploy
 # exist — a missing file is a normal outcome, not an error.
 #
 # The two repo-scoped files resolve **through a worktree to the main checkout**
-# (see local-integrations.md → "How settings files resolve across worktrees"),
+# (see guard-hooks.md → "How settings files resolve across worktrees"),
 # so they are read from the base repo rather than the cwd. Reading them from a
 # worktree would find nothing and report every guard unwired — a false alarm
 # that would train the reader to ignore this tool.
@@ -164,7 +164,7 @@ REQUIRE_ALL_TOOLS = frozenset({"no_private_key_access.py"})
 # deny rule is evaluated ahead of every allow and is not consulted by the
 # auto-mode classifier, so it holds with no script running — which is why its
 # absence is reported exactly like an unwired guard. The paste block in
-# local-integrations.md → "The private-key guard hook" must list exactly these;
+# guard-hooks-edit-attribution-keys.md → "The private-key guard hook" must list exactly these;
 # `test_hook_wiring.py` pins the two together.
 #
 # Two path-rule facts shape the file rules. An `Edit(...)` rule covers every
@@ -189,8 +189,9 @@ REQUIRED_DENY_RULES = (
 # prompt wrote into a settings file still cannot run `python3 -c`. A backstop,
 # not a boundary — a prefix rule does not see `python3 -I -c`, `bash -lc`,
 # `env python3 -c`, an absolute interpreter path, or a here-string.
-# The paste block in local-integrations.md → "The inline-code deny rules" must
-# list exactly these; `test_hook_wiring.py` pins the two together.
+# The paste block in guard-hooks-edit-attribution-keys.md → "The inline-code
+# deny rules" must list exactly these; `test_hook_wiring.py` pins the two
+# together.
 REQUIRED_INLINE_DENY_RULES = (
     "Bash(python3 -c:*)",
     "Bash(python -c:*)",
@@ -696,7 +697,8 @@ def render(result: dict) -> str:
         lines.append("")
         lines.append(
             f"hook-wiring | {inert} committed guard(s) never fire. Each "
-            "guard's section in docs/conventions/local-integrations.md "
+            "guard's section in docs/conventions/guard-hooks.md or "
+            "guard-hooks-edit-attribution-keys.md "
             "carries the PreToolUse block to paste into the main checkout's "
             "settings; wiring is the operator's call, so nothing was written."
         )
@@ -712,7 +714,7 @@ def render(result: dict) -> str:
         lines.append(
             f"fail-open | {len(result['fail_closed'])} guard(s) block every call "
             "once their script path is gone (a removed worktree). Prefix each "
-            "command with the probe in docs/conventions/local-integrations.md → "
+            "command with the probe in docs/conventions/guard-hooks.md → "
             '"Wiring fails open"; nothing was written.'
         )
     else:
@@ -726,7 +728,8 @@ def render(result: dict) -> str:
         lines.append(
             f"deny-rules | {len(result['deny_missing'])} private-key deny "
             "rule(s) are in no settings file. The permissions.deny block to "
-            'paste is in docs/conventions/local-integrations.md → "The '
+            "paste is in docs/conventions/guard-hooks-edit-attribution-keys.md "
+            '→ "The '
             'private-key guard hook"; nothing was written.'
         )
     else:
@@ -741,8 +744,8 @@ def render(result: dict) -> str:
         lines.append(
             f"inline-deny | {len(inline)} inline-code deny rule(s) are in no "
             "settings file. The permissions.deny block to paste is in "
-            'docs/conventions/local-integrations.md → "The inline-code deny '
-            'rules"; nothing was written.'
+            "docs/conventions/guard-hooks-edit-attribution-keys.md → "
+            '"The inline-code deny rules"; nothing was written.'
         )
     else:
         lines.append("inline-deny | every inline-code deny rule is in force")

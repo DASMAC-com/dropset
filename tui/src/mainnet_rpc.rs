@@ -44,7 +44,7 @@ pub const PUBLIC_MAINNET_RPC: &str = "https://api.mainnet-beta.solana.com";
 
 /// Where the operator reads how the variable is set.
 pub const RPC_DOC: &str =
-    "docs/conventions/local-integrations.md, \"The cockpit's mainnet RPC URL\"";
+    "docs/conventions/frontend-and-cockpit-keys.md, \"The cockpit's mainnet RPC URL\"";
 
 /// The prefix that marks a 1Password secret reference.
 const REFERENCE_PREFIX: &str = "op://";
@@ -370,7 +370,7 @@ mod tests {
             let err = format!("{:#}", result.unwrap_err());
             assert!(err.contains("never typed"), "{value}: {err}");
             assert!(
-                err.contains("local-integrations.md"),
+                err.contains("frontend-and-cockpit-keys.md"),
                 "names the doc: {err}"
             );
             assert!(!err.contains("SUPERSECRET"), "echoed the value: {err}");

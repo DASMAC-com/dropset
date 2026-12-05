@@ -82,7 +82,7 @@ firm the script path instead:
   which no amount of pattern-matching on the rule alone can see. The live case:
   the allowlist carried
   ``Bash(git -C /…/worktrees/* grep:*)`` while ``CLAUDE.md`` and
-  ``local-integrations.md`` say the git-grep guard has **no escape hatch** and
+  ``guard-hooks.md`` say the git-grep guard has **no escape hatch** and
   is "kept absolute on purpose". The entry is inert — the guard blocks at the
   ``PreToolUse`` layer regardless of what the allowlist permits, and a guard
   block is not a permission question — but it is *misleading*, reading as
@@ -120,7 +120,7 @@ firm the script path instead:
 Defaults ``--settings`` to ``.claude/settings.local.json`` in the cwd, and
 **resolves that default through a worktree to the main checkout** when the cwd
 has no such file. Claude Code itself resolves the file that way, so a worktree
-legitimately has none of its own — see ``docs/conventions/local-integrations.md``
+legitimately has none of its own — see ``docs/conventions/guard-hooks.md``
 → "How settings files resolve across worktrees". A missing file is therefore
 the *normal* case for a worktree, not a usage error, and reads treat it as an
 empty allowlist. Stdlib only; a Python skill-tool under ``.claude/tools/`` —
@@ -157,7 +157,7 @@ _HOOKS_DIR = Path(__file__).resolve().parent.parent / "hooks"
 # design* — so an absolute `/Users/<name>/…` is the correct and only possible
 # form there, not drift. Worse, the flagged set was dominated by load-bearing
 # rules: the `git -C <base>` entries the base-repo reads rely on,
-# the `~/.zshrc` reads the local-integrations doc tells you to make,
+# the `~/.zshrc` reads the session-secrets doc tells you to make,
 # and the `python3 <base>/.claude/tools/*` skill-tooling entry point. Removing
 # any of them breaks the workflow it serves, so a human had to reject nearly
 # the whole list by hand — which is the work the check was meant to remove.

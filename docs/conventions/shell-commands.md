@@ -489,7 +489,7 @@ tell an `rm` being run from one being quoted.
 
 Their behavior and the exact `settings.json` wiring live with the
 other local integrations in
-[local-integrations](local-integrations.md).
+[guard-hooks](guard-hooks.md).
 
 Baseline permission allow-rules (the `Bash(prefix:*)` globs this doc's
 rules produce) go in `.claude/settings.json` or `settings.local.json` —
@@ -497,7 +497,7 @@ rules produce) go in `.claude/settings.json` or `settings.local.json` —
 `settings.local.json` is **one shared file resolved through worktrees
 to the main checkout**, so a firmed rule is live in every worktree at
 once and there is nothing to propagate; see
-[local-integrations](local-integrations.md) → "How settings files
+[guard-hooks](guard-hooks.md) → "How settings files
 resolve across worktrees".
 
 ## Why the `git grep` ban stays absolute

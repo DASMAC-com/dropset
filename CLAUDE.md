@@ -123,7 +123,7 @@ ask (or handoff), **Done only on the operator's close yes** —
 never self-marked; once gated, one close ask ends it (Done or park). With
 durable state in Linear *before* the handoff, the worktree is
 **expendable**: a spec file must never be the only copy of live work.
-Mechanism and naming rule: `docs/conventions/local-integrations.md` →
+Mechanism and naming rule: `docs/conventions/architect-sessions-and-gates.md` →
 "Architect sessions: temporary worktree, no PR".
 
 ### Three more verbs
@@ -344,7 +344,7 @@ authorization-free: it rules out an **expired** session, not a live one
 lacking `ce:*`. AWS publishes **no** propagation bound for an IAM
 change — verify by retrying the call. Detail:
 `docs/conventions/aws-infra.md` and
-`docs/conventions/local-integrations.md` → "The AWS login gate".
+`docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
 ## Skill tooling
 
@@ -461,10 +461,11 @@ only the runtime config (model ids, 1Password coordinates, Linear ids,
 fleet knobs and the like) stays untracked, in the shell profile, its
 shape the committed
 `.claude/shell/runtime-config.manifest.json`, held to the code by
-`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`
-→ each guard's own section, "The inline-code deny rules", "iTerm2
-tab-color integration", "Shell setup", "Session secrets" and "Session
-helpers".
+`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`,
+the index to the guard hooks (`guard-hooks.md`,
+`guard-hooks-edit-attribution-keys.md`, the inline-code deny rules
+included), `iterm-integration.md`, `session-secrets.md` and
+`session-helpers.md`.
 
 ### Session substrate: capability, not attendance
 
@@ -478,7 +479,7 @@ Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
-checks its own model. `docs/conventions/local-integrations.md` → "The
+checks its own model. `docs/conventions/session-helpers.md` → "The
 verb table" maps each verb to its tier and default substrate.
 
 A launch **records its substrate** in an untracked marker that a reopen
