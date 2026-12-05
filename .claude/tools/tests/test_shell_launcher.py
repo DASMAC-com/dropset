@@ -765,6 +765,32 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertEqual(held[-1].split()[-1], "bedrock=")
         self.assertEqual(calls, [])
 
+    def test_a_fresh_hand_off_replaces_a_parked_token(self) -> None:
+        got, _, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; {PARKED}",
+            env=HANDED_ALL,
+            # Not a `HANDED_STUB`, so the assertion below, not the search,
+            # is what catches a stale token kept.
+            _DS_HANDOFF_BEDROCK="stale0",
+        )
+        self.assertIn("parked=handed type=scalar-export\n", got.stdout)
+
+    def test_the_parked_token_lives_only_as_long_as_the_client(self) -> None:
+        # The stub client reports what it inherited; the tab's shell after it.
+        client = (
+            'claude() { print -r -- "client=${_DS_HANDOFF_BEDROCK:+set}'
+            ' type=${(t)_DS_HANDOFF_BEDROCK}"; }; '
+        )
+        got, _, _ = self.launch(
+            f"_ds_launch_key=1234; _ds_secrets; _ds_subscription_guard x; "
+            f"_ds_claude m; {PARKED}",
+            env=HANDED_ALL,
+            stubs=client,
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("client=set type=scalar-local-export\n", got.stdout)
+        self.assertIn("parked=none type=\n", got.stdout)
+
     def test_a_pinned_bedrock_token_wins_over_the_handed_one(self) -> None:
         got, _, _ = self.launch(
             f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
@@ -1148,6 +1174,16 @@ class FleetVerbTest(unittest.TestCase):
         # Exported to the dispatch call, gone from the operator's shell after.
         self.assertIn("tool handover=set type=scalar-local-export\n", out)
         self.assertIn("after=\n", out)
+        self.assertEqual(calls, ["op read op://vault/bedrock/credential"])
+
+    def test_go_under_tracing_shows_no_value(self) -> None:
+        # `fleet` and the read turn tracing off; the helper checks the streams.
+        out, _ = self.fleet("go; setopt xtrace; fleet go; unsetopt xtrace")
+        self.assertIn("tool handover=set", out)
+
+    def test_a_timed_out_read_skips_the_hand_off_and_still_dispatches(self) -> None:
+        out, calls = self.fleet("go", OP_HANG_ON="bedrock")
+        self.assertIn("tool handover= ", out)
         self.assertEqual(calls, ["op read op://vault/bedrock/credential"])
 
     def test_a_held_token_needs_no_read(self) -> None:
