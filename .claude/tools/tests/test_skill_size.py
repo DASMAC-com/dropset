@@ -370,10 +370,49 @@ class Bounded(Fixture):
         self.baseline({DOC: (40_000, "ENG-7")})
         _, out, _ = self.run_tool("--report")
         self.assertIn(f"{DOC}  (ceiling 40,000)", out)
+        # A frozen file is listed, marked `=`, and never flagged by the watch.
+        code, out, err = self.run_tool("--utilization")
+        self.assertEqual((code, err), (0, ""))
+        first = out.splitlines()[0]
+        self.assertTrue(first.startswith("=") and first.endswith(DOC))
+
+    def test_an_unfrozen_bounded_file_above_the_watch_is_flagged(self):
+        self.put(DOC, "x" * (ss.DOC_CAP * ss.WATCH_PERCENT // 100 + 1))
         code, out, err = self.run_tool("--utilization")
         self.assertEqual(code, 1)
         self.assertIn(f"skill-size:   {DOC}", err)
-        self.assertTrue(out.splitlines()[0].endswith(DOC))
+        self.assertTrue(out.splitlines()[0].startswith("!"))
+
+    def test_an_under_cap_entry_drops_even_below_a_hand_set_ceiling(self):
+        # A ceiling below the cap only comes from a hand edit; the fix is still
+        # dropping the entry, never making room.
+        self.put(DOC, "x" * 20_000)
+        self.baseline({DOC: (10_000, "ENG-7")})
+        _, _, err = self.run_tool("--check")
+        self.assertIn("now under the", err)
+        self.assertNotIn("Make room", err)
+
+    def test_write_leaves_an_unchanged_baseline_untouched(self):
+        self.put(DOC, "x" * 40_000)
+        self.put(
+            ss.DOC_BASELINE,
+            '{"files": {"%s": {"ceiling": 40000, "issue": "ENG-7"}}}' % DOC,
+        )
+        before = (self.root / ss.DOC_BASELINE).read_bytes()
+        self.assertEqual(self.run_tool("--write")[0], 0)
+        self.assertEqual((self.root / ss.DOC_BASELINE).read_bytes(), before)
+
+    def test_a_malformed_closed_files_entry_leaves_its_file_measured(self):
+        # closed_files.py's own hook reports the malformed entry; here the file
+        # simply loses its skip and is capped like any bounded file.
+        self.put(DOC, "x" * (ss.DOC_CAP + 1))
+        self.put(
+            "cfg/closed-files.json",
+            json.dumps({"files": {DOC: {"ceiling": "big", "issue": "ENG-1"}}}),
+        )
+        code, _, err = self.run_tool("--check")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{DOC}: {ss.DOC_CAP + 1:,} bytes > cap", err)
 
 
 if __name__ == "__main__":

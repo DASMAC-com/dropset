@@ -374,10 +374,10 @@ cost lever".
 
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
 files and this file at 32,000 bytes, descriptions at 1,024, with no
-exceptions: split an over-cap file or tool it. Convention docs and
-skill side files carry the same 32,000 cap (a cold file is skipped),
-today's over-cap ones frozen in a closed baseline whose ceilings only
-fall. Same doc → "Resident size has a hard cap".
+exceptions: split an over-cap file or tool it. Convention docs, skill
+side files and shared prose carry the same cap (cold and closed files
+skipped), those over it at its start frozen in a closed baseline whose
+ceilings only fall. Same doc → "Resident size has a hard cap".
 
 Per call, request the narrowest thing that answers the question, read
 large files by slice (Grep, then `Read` with `offset`/`limit`), route

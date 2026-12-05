@@ -105,6 +105,7 @@ import os
 import subprocess
 import sys
 
+import closed_files
 from review_diff import (
     ReviewDiffError,
     _git,
@@ -137,6 +138,8 @@ LINT_CONFIG = frozenset(
         ".pre-commit-config.yaml",
         "cfg/dictionary.txt",
         DOC_BASELINE,
+        # Its keys are the closed files skill-size skips.
+        closed_files.DEFAULT_BASELINE,
     }
 )
 

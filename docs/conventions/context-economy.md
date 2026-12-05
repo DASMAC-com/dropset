@@ -466,17 +466,16 @@ the first:
 - **Bounded:** every `docs/conventions/*.md`, every markdown file under
   `.claude/skills/<name>/` except `SKILL.md`, and every
   `.claude/shared/*.md` — the text a session is told to read by
-  pointer. Each is capped at **32,000 bytes**, as an entry file is.
+  pointer. Each is capped at **32,000 bytes**, as an entry file is,
+  except a file in `cfg/closed-files.json`, whose ceiling governs it.
 - **Cold:** a file no session is told to read. It says so with a
   `<!-- cold-file: <why> -->` comment in its first five lines, and the
-  cap skips it. `review-pr`'s `history.md` is the example. A file
-  listed in `cfg/closed-files.json` is skipped too, since its own
-  ceiling already governs it.
+  cap skips it. `review-pr`'s `history.md` is the example.
 - **Out of scope:** product docs under `docs/` outside `conventions/`.
 
 **The doc baseline was seeded once and is closed.**
 `cfg/doc-size-baseline.json` froze every bounded file already over the
-cap when the bound arrived, each at its size then, naming the task that
+cap when it arrived, each at its size then, naming the task that
 brings it under. No flag adds an entry or raises a ceiling. A
 hand-added entry or a raised ceiling is a blocking review finding.
 
@@ -495,14 +494,13 @@ cross its cap or ceiling makes room for the addition: move evidence or
 history to a cold sibling, compress, or split a section into a new
 bounded file. A new exception is not an option.
 
-**The 95 percent watch** flags a file before it hits its cap: the
-`skill-size` hook notes, without failing, every subject above 95
-percent, on every lint run. `make skill-size ARGS=--utilization` prints
-size, cap and percent per subject and exits nonzero naming each one
-above the watch; the upkeep pass parses its rows, `trim_levers.py`
-calls the same `utilization()`, and a flagged file becomes a
-compression task through the normal meta filing flow. The watch is a
-warning, never a lowered cap.
+**The 95 percent watch** flags a file before it hits its cap: the `skill-size`
+hook notes, without failing, every subject above 95 percent but a frozen one, on
+every lint run. `make skill-size ARGS=--utilization` prints size, cap and
+percent per subject and exits nonzero naming each unfrozen one above the watch;
+the upkeep pass parses its rows, `trim_levers.py` calls the same
+`utilization()`, and a flagged file becomes a compression task through the
+normal meta filing flow. The watch is a warning, never a lowered cap.
 
 The memory index lives under the home directory, which CI does not
 have, so its cap runs in the **local tier**: `.claude/tools/memory_audit.py`

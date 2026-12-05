@@ -254,8 +254,8 @@ repos:
 # loaded into every session that reaches them, so each carries a hard byte cap
 # with no exception mechanism. The bounded docs a session reads by pointer
 # (convention docs, skill side files, shared prose; cold and closed files
-# skipped) carry the same kind of cap, with the files over it when it arrived
-# frozen in the closed cfg/doc-size-baseline.json and ratcheted down. A
+# skipped) carry the same kind of cap; files already over it are frozen in
+# the closed cfg/doc-size-baseline.json and ratcheted down. A
 # baseline ceiling left slack, or an entry whose file is now under the cap,
 # fails too, so the PR that shrinks a file lowers its ceiling. `always_run`
 # with `pass_filenames: false` because the check is over the whole set; it

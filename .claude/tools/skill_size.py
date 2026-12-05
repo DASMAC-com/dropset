@@ -23,8 +23,9 @@ session is told to read by pointer. Two kinds of bounded file are skipped:
   (``closed_files.py``) already governs it.
 
 Product docs under ``docs/`` outside ``conventions/`` are out of scope.
-``--report`` lists the rest of class C, uncapped: a per-skill *total* would
-penalize the progressive loading the budget exists to encourage.
+``--report`` adds each skill's sibling total, uncapped (a per-skill *total*
+cap would penalize the progressive loading the budget exists to encourage),
+and lists the bounded files.
 
 **Bytes, not tokens or lines — and no conversion between them.** Bytes are
 what ``wc -c`` reports, need no tokenizer, and do not move when the model does.
@@ -39,7 +40,7 @@ subject larger than its cap; an over-cap entry file is split into siblings or
 its procedure moved into a tool, never excused.
 
 **The doc baseline: seeded once, closed, ratcheted down.** The bounded files
-already over the cap when the bound arrived are frozen in
+already over the cap when it arrived are frozen in
 ``cfg/doc-size-baseline.json`` (the ``closed_files.py`` shape: a ``ceiling``
 and the retiring ``issue`` per entry). The baseline is closed: no flag adds an
 entry or raises a ceiling, and a hand edit that does either is a blocking
@@ -54,8 +55,10 @@ old ceiling) and drops every entry that no longer needs one.
 subject without a ceiling above ``WATCH_PERCENT`` of its cap, so a file nearing
 the cap is flagged on every lint run before it blocks a commit.
 ``--utilization`` prints size, cap and percent for every subject and exits
-nonzero listing each one above the watch; the upkeep pass parses its rows, and
-``trim_levers.py`` calls ``utilization()`` directly.
+nonzero listing each one without a ceiling above the watch (a frozen subject's
+row is marked ``=`` and never flagged: it already names its retiring issue);
+the upkeep pass parses its rows, and ``trim_levers.py`` calls
+``utilization()`` directly.
 
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
@@ -279,16 +282,17 @@ def _frozen(subject: Subject) -> list[str]:
     """The failures for one subject carrying a doc-baseline ceiling."""
     ceiling = subject.ceiling
     assert ceiling is not None
+    # Under the cap first: such an entry goes whatever its ceiling says.
+    if subject.size <= subject.cap:
+        return [
+            f"{subject.key}: {subject.size:,} bytes, now under the "
+            f"{subject.cap:,} cap — run `{WRITE_COMMAND}` to drop its entry"
+        ]
     if subject.size > ceiling:
         return [
             f"{subject.key}: {subject.size:,} bytes > its frozen {ceiling:,}-byte "
             "ceiling. Make room in this PR: move evidence or history to a cold "
             "sibling, compress, or split a section into a new bounded file"
-        ]
-    if subject.size <= subject.cap:
-        return [
-            f"{subject.key}: {subject.size:,} bytes, now under the "
-            f"{subject.cap:,} cap — run `{WRITE_COMMAND}` to drop its entry"
         ]
     if ceiling > headroom(subject.size):
         return [
@@ -372,16 +376,22 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
 def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     """Return ``(lines, flagged)``: every subject's use of its cap, and the
     keys above ``WATCH_PERCENT``. Lines run highest percent first.
+
+    A frozen subject (one with a doc-baseline ceiling) is marked ``=`` and
+    never flagged: it already names its retiring issue, and ``--check``
+    governs it against its ceiling.
     """
     rows = sorted(subjects, key=lambda subject: (-percent(subject), subject.key))
     lines: list[str] = []
     flagged: list[str] = []
     for subject in rows:
-        over = percent(subject) > WATCH_PERCENT
+        frozen = subject.ceiling is not None
+        over = not frozen and percent(subject) > WATCH_PERCENT
         if over:
             flagged.append(subject.key)
+        mark = "=" if frozen else "!" if over else " "
         lines.append(
-            f"{'!' if over else ' '} {percent(subject):5.1f}%  {subject.size:>9,} / "
+            f"{mark} {percent(subject):5.1f}%  {subject.size:>9,} / "
             f"{subject.cap:>9,}  {subject.key}"
         )
     return lines, flagged
@@ -406,13 +416,15 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--utilization",
         action="store_true",
-        help=f"size / cap per subject; fail on any above {WATCH_PERCENT}%%",
+        help=f"size / cap per subject; fail on any without a ceiling above "
+        f"{WATCH_PERCENT}%%",
     )
     mode.add_argument(
         "--write",
         action="store_true",
         help=f"lower each doc-baseline ceiling to its file's size plus "
-        f"{DOC_HEADROOM_PERCENT}%%; drop entries no longer over the cap",
+        f"{DOC_HEADROOM_PERCENT}%%; drop entries no longer over the cap or "
+        "naming no bounded file",
     )
     parser.add_argument(
         "--all", action="store_true", help="with --report: every row, not the top 10"

@@ -618,9 +618,10 @@ def skill_size_fingerprint(key: str) -> str:
     hostname-valid file names (linkified by Linear, which corrupts the key).
     ``.claude/skills/<name>/SKILL.md`` is ``skill-size:<name>``, its
     description ``skill-size:<name>-description``, and ``CLAUDE.md``
-    ``skill-size:claude-md``. A bounded file is its directory's name and its
-    stem: ``docs/conventions/aws-infra.md`` is ``skill-size:doc-aws-infra``,
-    ``.claude/shared/x.md`` ``skill-size:shared-x``, and a skill side file
+    ``skill-size:claude-md``. A bounded file is a prefix naming its tree, then
+    its path below it: ``docs/conventions/aws-infra.md`` is
+    ``skill-size:doc-aws-infra``, ``.claude/shared/x.md``
+    ``skill-size:shared-x``, and a skill side file
     ``.claude/skills/<name>/lenses/x.md`` ``skill-size:<name>-lenses-x``."""
     path, _, part = key.partition("#")  # `skill_size.DESCRIPTION_SUFFIX`
     if path == skill_size.PROJECT_FILE:
@@ -645,10 +646,10 @@ def skill_size_fingerprint(key: str) -> str:
 def skill_size_candidates(root) -> list[tuple[str, str]]:
     """``(fingerprint, utilization line)`` for every subject above
     ``skill_size.WATCH_PERCENT`` of its cap — the list upkeep's skill-size
-    watch line reports, measured at HEAD. A doc-baseline entry is no
-    candidate: its file already names its retiring issue."""
-    subjects = [s for s in skill_size.collect(root) if s.ceiling is None]
-    lines, flagged = skill_size.utilization(subjects)
+    watch line reports, measured at HEAD. A doc-baseline entry is never
+    flagged, so it is no candidate: its file already names its retiring
+    issue."""
+    lines, flagged = skill_size.utilization(skill_size.collect(root))
     # Every candidate is flagged, so its `!` marker says nothing.
     by_key = {line.rsplit(maxsplit=1)[-1]: line.lstrip("! ") for line in lines}
     return [(skill_size_fingerprint(key), by_key[key]) for key in flagged]
