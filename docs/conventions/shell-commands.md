@@ -307,10 +307,12 @@ Concrete rules:
   basename and with any version suffix, after any `NAME=value` prefix) or a
   command runner (`env`, `xargs`, `timeout`, …) grants arbitrary code once it
   carries a wildcard: `Bash(python3 *)` is every program at once.
-  `allowlist.py add` refuses it and `cruft` flags it `over-broad`. Four forms
+  `allowlist.py add` refuses it and `cruft` flags it `over-broad`. Five forms
   stand: a committed code directory (`.claude/tools/` or `.claude/hooks/`,
   relative or under the main checkout), an exact script path outside a temp or
-  scratchpad root, a non-executing flag (`zsh -n:*`, `--version`, `-V`) and a
+  scratchpad root, a non-executing flag (`zsh -n:*`, `--version`, `-V`), a
+  runner's lookup (`command -v:*` and `command -V:*`, which only report where a
+  name resolves and run nothing; every other `command` form stays refused) and a
   fully literal command (`Bash(xargs basename -a)`). Everything else — the bare
   program, a flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another
   directory or a script glob (`python3 scripts/x*`), any script under `/tmp`,

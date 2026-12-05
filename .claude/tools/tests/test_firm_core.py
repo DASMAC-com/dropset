@@ -107,9 +107,24 @@ class GeneralizeBash(unittest.TestCase):
             "xargs rm",
             "nohup cargo run",
             "timeout 5 cargo test",
+            "command ls",
+            "command -p ls",
         ]:
             with self.subTest(cmd=cmd):
                 self.assertIsNone(fc.generalize("Bash", {"command": cmd}))
+                self.assertIsNone(fc.generalize("Bash", {"command": cmd}, exact=True))
+
+    def test_a_command_lookup_is_firmed(self):
+        for cmd, rule in [
+            ("command -v pnpm", "Bash(command -v:*)"),
+            ("command -V cargo", "Bash(command -V:*)"),
+        ]:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(fc.generalize("Bash", {"command": cmd}), rule)
+                self.assertEqual(
+                    fc.generalize("Bash", {"command": cmd}, exact=True),
+                    f"Bash({cmd}:*)",
+                )
 
     def test_global_flag_kept_before_subcommand(self):
         self.assertEqual(

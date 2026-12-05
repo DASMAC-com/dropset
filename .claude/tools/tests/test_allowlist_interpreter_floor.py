@@ -106,6 +106,29 @@ class ClassifierTests(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIsNone(_reason(rule))
 
+    def test_a_command_lookup_stands(self):
+        for rule in (
+            "Bash(command -v:*)",
+            "Bash(command -v *)",
+            "Bash(command -V:*)",
+            "Bash(command -v python3:*)",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIsNone(_reason(rule))
+                self.assertIsNone(allowlist._over_broad_reason(rule))
+
+    def test_every_other_command_form_is_still_refused(self):
+        for rule in (
+            "Bash(command:*)",
+            "Bash(command -p:*)",
+            "Bash(command python3:*)",
+            "Bash(command -p -v:*)",
+            "Bash(command -v*)",
+            "Bash(env -v:*)",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIsNotNone(_reason(rule))
+
     def test_parse_only_is_a_shell_flag_alone(self):
         self.assertIsNotNone(_reason("Bash(python3 -n:*)"))
         self.assertIsNotNone(_reason("Bash(zsh -n -c:*)"))
@@ -370,6 +393,16 @@ class WouldPromptTests(unittest.TestCase):
             ],
         )
         self.assertEqual(out["firmable"], 2)
+
+    def test_a_command_lookup_suggests_its_rule_and_others_do_not(self):
+        commands = ["command -v pnpm", "command -v cargo", "command ls"]
+        with tempfile.TemporaryDirectory() as d:
+            projects = self._projects(d, commands)
+            out = allowlist.would_prompt([], projects, 7, now=self.NOW)
+        by_shape = {s["shape"]: s for s in out["shapes"]}
+        self.assertEqual(by_shape["Bash(command -v:*)"]["count"], 2)
+        self.assertEqual(by_shape["Bash(command -v:*)"]["rule"], "Bash(command -v:*)")
+        self.assertIsNone(by_shape["command <child command>"]["rule"])
 
     def test_the_window_excludes_older_commands(self):
         with tempfile.TemporaryDirectory() as d:

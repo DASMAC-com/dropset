@@ -275,7 +275,8 @@ def generalize_bash(command: str) -> str | None:
     """Generalize a Bash command into a ``Bash(<prefix>:*)`` rule, or ``None`` if
     the command can't reduce to a safe rule (a compound/redirect, a ``cd``, a
     ``jq``, a command-runner like ``sudo`` / ``env``, or an interpreter
-    inline-code one-liner).
+    inline-code one-liner). A runner's lookup (``command -v pnpm``) is the
+    one runner form kept, as ``Bash(command -v:*)``.
     """
     command = command.strip()
     if not command or _has_compound(command):
@@ -287,6 +288,8 @@ def generalize_bash(command: str) -> str | None:
     if not tokens:
         return None
     prog = tokens[0]
+    if is_runner_lookup(prog, tokens[1:]):
+        return _live_bash_rule(f"{prog} {tokens[1]}")
     if prog in _REFUSE_PROGRAMS:
         return None
     if prog in _INTERPRETERS:
@@ -322,7 +325,8 @@ def _make_verbatim_bash(command: str) -> str | None:
     command = command.strip()
     if not command or _has_compound(command):
         return None
-    if command.split(" ", 1)[0] in _REFUSE_PROGRAMS:
+    words = command.split()
+    if words[0] in _REFUSE_PROGRAMS and not is_runner_lookup(words[0], words[1:]):
         return None
     return _live_bash_rule(command)
 
@@ -539,6 +543,26 @@ COMMITTED_CODE_DIRS = (".claude/tools/", ".claude/hooks/")
 _NON_EXECUTING_FLAGS = {"--version", "-V"}
 _SHELL_PARSE_ONLY = ("sh", "bash", "zsh")
 
+#: Runner flags that only look a program up and run nothing: `command -v`
+#: prints where a name resolves, `command -V` describes it. Every other form
+#: of a runner stays refused.
+_RUNNER_LOOKUP_FLAGS = {"command": {"-v", "-V"}}
+
+
+def is_runner_lookup(prog: str, args: list[str]) -> bool:
+    """Whether ``prog args`` is a runner's lookup-only form (``command -v``).
+
+    Only the first argument decides: the words after a lookup flag are names
+    to resolve, never a child command, so ``command -v:*`` grants no code.
+    Only the ``:*`` marker comes off the flag: ``-v*`` is a glob that also
+    matches other flags, and stays refused.
+    """
+    if not args:
+        return False
+    flag = args[0][:-2] if args[0].endswith(":*") else args[0]
+    return flag in _RUNNER_LOOKUP_FLAGS.get(prog, ())
+
+
 #: Roots an interpreter must never run a script from: anything there is
 #: session-written code nobody has reviewed.
 #: Each with its macOS real path, since a script can be named by either.
@@ -601,7 +625,8 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
     other rule returns ``None`` (``Bash(grep:*)`` is unaffected). The allowed
     forms are a committed code directory (``python3 .claude/tools/*``), an
     exact script path outside a temp root, a non-executing flag (``zsh -n:*``,
-    ``--version``, ``-V``), and a fully literal command (``xargs basename -a``).
+    ``--version``, ``-V``), a runner's lookup (``command -v:*``,
+    ``command -V:*``), and a fully literal command (``xargs basename -a``).
 
     ``main_checkout_dir`` names the main checkout for the absolute directory
     form; left unset, it is resolved (once, through git) only when a rule
@@ -632,6 +657,8 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
         return None
     prog, rest = lead
     runner = prog in _COMMAND_RUNNERS
+    if runner and is_runner_lookup(prog, rest):
+        return None  # a lookup (`command -v`) runs nothing
     if any(is_temp_path(tok.rstrip(":*")) for tok in rest):
         return "interpreter script under a temp or scratchpad root"
     if "*" not in inner:
