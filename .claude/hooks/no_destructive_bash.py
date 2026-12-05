@@ -2419,6 +2419,7 @@ def _self_test():
         ("printenv AWS_BEARER_TOKEN_BEDROCK", True),
         ("printenv _DS_HANDOFF_BEDROCK", True),
         ('echo "$_DS_HANDOFF_BEDROCK"', True),
+        ('printf "%s\\n" "${_DS_HANDOFF_BEDROCK:-}"', True),
         ("printenv -- GITHUB_MCP_PAT 2>&1", True),
         ("sudo printenv LINEAR_API_KEY", True),
         ("env FOO=1 printenv AWS_BEARER_TOKEN_BEDROCK", True),

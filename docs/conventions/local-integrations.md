@@ -1934,7 +1934,7 @@ raise its own approval prompt, and an unattended launch waited out its bound and
 refused. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
 tab they open whichever session secrets their own process holds, so after the
 operator's morning approval a dispatched tab, Bedrock or subscription, needs no
-prompt. The mechanism lives in
+prompt for a secret its dispatcher holds. The mechanism lives in
 `.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take` in the
 shell init (the taker):
 
@@ -1955,14 +1955,16 @@ shell init (the taker):
   variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on a
   Bedrock launch (after recording the prior value, so the restore treats it
   like a read one). A subscription session keeps it parked, carried only to
-  pass on, so it cannot switch that session's substrate. The givers send
+  pass on, so it cannot switch that session's substrate, and only for the
+  client's life (`_ds_claude` scopes it). A fresh hand-off replaces a parked
+  token. The givers send
   either variable under the token's own name. In the operator's shell, the
   pre-launch and `fleet go` read it into a function-local export
   (`_ds_handoff_bedrock_read`), scoped to the dispatch call. The destructive
   guard refuses a named read of the hand-over variable too.
-- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional exported knob,
-  default on, read by both sides: no pipe is made or read, and every launch
-  reads 1Password itself.
+- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
+  read by both sides (the shell init exports it, so the giver sees it): no pipe
+  is made or read, and every launch reads 1Password itself.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
   `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
   calls it again (a no-op once taken). The read is bounded by
@@ -1971,13 +1973,16 @@ shell init (the taker):
   `NAME=<printable token>` for a listed name, is discarded whole. A carried
   value fills only an empty variable, so a key pinned by hand still wins.
   Anything still empty falls back to the bounded 1Password read above, and a
-  launch that needs no other read (an anthropic-substrate one handed both)
-  makes none and so no sign-out.
-- **The gate's re-read is unchanged.** A handed value rotated since the morning
-  is rejected and re-read once, like any held value; the one addition is its
-  notice, which names the secret and says the dispatcher holds a stale value,
-  so the operator can close and relaunch the dispatcher's session. Unattended,
-  that re-read times out and the launch refuses, naming the secret.
+  launch handed every secret it needs makes no read and so no sign-out.
+- **The gate's re-read is unchanged.** A handed Linear key or GitHub PAT
+  rotated since the morning is rejected and re-read once, like any held value;
+  the one addition is its notice, which names the secret and says the
+  dispatcher holds a stale value, so the operator can close and relaunch the
+  dispatcher's session. Unattended, that re-read times out and the launch
+  refuses, naming the secret. **A handed Bedrock token is never re-read**: the
+  gate has no Bedrock probe, so a token rotated mid-day keeps failing in every
+  Bedrock tab that dispatcher opens. Relaunch the dispatcher, or set the off
+  switch.
 - **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
   The hand-off is keyed on the launch, never on the verb's name. A pipe with no
   writer (its giver died) times out, is removed and falls back. So does a pipe
@@ -3038,8 +3043,9 @@ with the timed-out wording.
   directory is resume state, and nothing here deletes from it.
 - **`<verb> anthropic` is offered in the refusal only where it is a way
   round**: a daily role whose shell already holds the session keys, so
-  the Bedrock token is the one read left. The pre-launch's new tabs
-  read every key afresh, so it never offers it there.
+  the Bedrock token is the one read left. The pre-launch reads the
+  Bedrock token for its tabs' hand-off whatever the word, so it never
+  offers it there.
 - **It is a shell gate in the operator's own terminal, never an agent
   step**: the private-key guard keeps `op` out of agent sessions, and
   nothing read is written to a file or exported beyond what the launch
@@ -3110,7 +3116,8 @@ escape.
 
 **What a Bedrock launch exports:** `CLAUDE_CODE_USE_BEDROCK=1`,
 `AWS_REGION`, `ENABLE_PROMPT_CACHING_1H=1`, and
-`AWS_BEARER_TOKEN_BEDROCK` resolved from 1Password at launch. Every
+`AWS_BEARER_TOKEN_BEDROCK` resolved from 1Password at launch, or promoted
+from the dispatcher's hand-off (see "Session secrets"). Every
 Bedrock launch also binds the sub-agent slots to tiers — the `haiku`
 one only when the background tier is set — scoped to the one `claude`
 command (see "Model tiers").

@@ -211,6 +211,23 @@ class HandoffTest(Base):
         )
         self.assert_shows_no_value(*notes)
 
+    def test_a_carried_bedrock_token_is_handed_and_never_shown(self):
+        # A subscription dispatcher: the token in flight from `HANDOVER`.
+        carried = {**ENV, secrets_handoff.HANDOVER: BEDROCK}
+        handoff = self.handoff(["1234", "56"], env=carried)
+        handoff.open()
+        reader = Reader(secrets_handoff.fifo_path(self.state, "1234"))
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            notes = handoff.finish()
+        self.assertEqual(
+            reader.join(), f"{TWO_KEYS}AWS_BEARER_TOKEN_BEDROCK={BEDROCK}\n".encode()
+        )
+        # The taken note and the timed-out one both name the token, never it.
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(all("AWS_BEARER_TOKEN_BEDROCK" in note for note in notes))
+        self.assert_shows_no_value(*notes, out.getvalue(), err.getvalue())
+
     def test_a_stale_pipe_from_a_dead_giver_is_replaced(self):
         directory = secrets_handoff.handoff_dir(self.state)
         directory.mkdir(mode=0o700)

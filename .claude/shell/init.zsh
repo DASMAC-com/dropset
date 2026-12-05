@@ -503,6 +503,9 @@ _ds_secrets() {
 # change, not a patch.
 typeset -ga _DS_HANDOFF_NAMES=(LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
 typeset -g _DS_HANDOFF_MAX=16384
+# The off switch is read by both sides, and the giver (a Python process) sees
+# only an exported value, so a switch the runtime config set is exported here.
+(( ${+DS_SECRETS_HANDOFF} )) && export DS_SECRETS_HANDOFF
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
 typeset -ga _ds_handed=()
@@ -592,8 +595,8 @@ _ds_handoff_take() {
     typeset -gx "$name=${got[$name]}"
     _ds_handed+=("$name")
   done
-  if [[ -n "${got[AWS_BEARER_TOKEN_BEDROCK]}" && -z "$AWS_BEARER_TOKEN_BEDROCK" &&
-    -z "$_DS_HANDOFF_BEDROCK" ]]; then
+  # A fresh hand-off replaces a parked token; one pinned by hand still wins.
+  if [[ -n "${got[AWS_BEARER_TOKEN_BEDROCK]}" && -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
     typeset -gx _DS_HANDOFF_BEDROCK="${got[AWS_BEARER_TOKEN_BEDROCK]}"
   fi
   return 0
@@ -765,7 +768,8 @@ _ds_op_signout() {
 # typed substrate word) is `anthropic` — which is what makes `<verb> anthropic`
 # a real way round a failing token read in a shell already holding the session
 # keys. `--always` probes whenever coordinates are set — the pre-launch's,
-# since the tabs it opens are new shells that read everything again. It runs in
+# since it reads the Bedrock token for its tabs' hand-off, and the tabs, new
+# shells, read the keys this shell does not hold. It runs in
 # the operator's own terminal, never in an agent session (the private-key guard
 # blocks `op` there).
 _ds_op_gate() {
@@ -802,7 +806,8 @@ _ds_op_gate() {
   fi
   # `<verb> anthropic` is offered only where it is a way round: this shell
   # already holds the session keys, so the Bedrock token is the one read left.
-  # The pre-launch's new tabs read every key afresh, so there it never is.
+  # The pre-launch reads the Bedrock token for its tabs' hand-off whatever the
+  # word, so there it never is.
   local alt=''
   [[ -z "$always" && "$word" != anthropic &&
     ! ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) &&
@@ -1058,7 +1063,15 @@ _ds_daily_sid() {
 # does not verify refuses here; the `issue resume` picker, the one launch
 # that bypasses this function, runs the same gate itself.
 _ds_claude() {
+  setopt localoptions noxtrace noverbose
   local secrets_ok=1
+  # A parked Bedrock token (`_ds_handoff_take`) lives only as long as this
+  # client: moved from the tab's shell into this command's scope, so it is gone
+  # once the session exits.
+  local parked="${_DS_HANDOFF_BEDROCK-}"
+  unset _DS_HANDOFF_BEDROCK
+  [[ -n "$parked" ]] && local -x _DS_HANDOFF_BEDROCK="$parked"
+  parked=''
   _ds_secrets_gate || secrets_ok=0
   _ds_op_signout
   (( secrets_ok )) || { _ds_substrate_unset; return 1; }
@@ -1935,13 +1948,16 @@ _ds_bedrock_env() {
   unset ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL
   unset ANTHROPIC_DEFAULT_SONNET_MODEL CLAUDE_CODE_SUBAGENT_MODEL
 
-  # Resolved at launch, never held in a long-lived shell — the same lazy shape,
+  # Resolved at launch, or handed over by the dispatcher (below), never held in
+  # a long-lived shell of its own — the same lazy shape,
   # the same bound and the same empty-value override as `_ds_secrets`, for the
   # same reasons, read before `_ds_claude` signs the CLI out.
   #
   # A token the dispatcher handed over (`_ds_handoff_take`) is promoted first,
   # after the prior value is recorded, so the restore treats it like a read
-  # one, and it leaves the hand-over variable so one place holds it.
+  # one. It is the dispatcher's copy, held since that session launched, so it
+  # is no fresher than the dispatcher. The hand-over variable is cleared on
+  # every Bedrock launch, promoted or not, so one place holds the token.
   local timed_out=''
   if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -n "$_DS_HANDOFF_BEDROCK" &&
     "$DS_SECRETS_HANDOFF" != 0 ]]; then
