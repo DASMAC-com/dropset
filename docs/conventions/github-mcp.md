@@ -395,7 +395,7 @@ header, read from `GITHUB_MCP_PAT` — never a committed file or
 `~/.claude.json`. Unlike the plain `LINEAR_*` ids, the token is a
 **secret**, so it is not written into `~/.zshrc` either: a
 `_ds_secrets` helper resolves it from 1Password at session launch (see
-[local-integrations](local-integrations.md) → "Session secrets"), and
+[session-secrets](session-secrets.md) → "Session secrets"), and
 the registration below only references the variable, expanded when a
 session starts. So a rotated token needs no config edit: replace the
 value in the same 1Password item, and every launch's secrets gate
@@ -506,7 +506,7 @@ allow-rule per read tool covers all of its methods. They go in
 `settings.local.json` like any other rule, which is **one shared file
 resolved through worktrees to the main checkout** — so firming them
 once makes them live in every worktree, with nothing to propagate
-(see `local-integrations.md` → "How settings files resolve across
+(see `guard-hooks.md` → "How settings files resolve across
 worktrees"). Write one with
 `python3 .claude/tools/allowlist.py add '<rule>'`.
 

@@ -27,7 +27,7 @@ __pycache__/
 
 # Claude Code local config. The repo does not enforce hooks or
 # permissions — it documents how to wire them (see
-# docs/conventions/local-integrations.md → "Wiring the compound-shell
+# docs/conventions/guard-hooks.md → "Wiring the compound-shell
 # guard"). settings.json (hook wiring + any baseline perms) and
 # settings.local.json (the per-machine permission allowlist) are both
 # user-local; the hook *script* under .claude/hooks/ stays committed.

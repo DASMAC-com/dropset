@@ -156,7 +156,7 @@ a tab. The mark outlives the client: it is a parked mark
 it rather than clearing it, and a park with `--no-exit` or over a stale lock
 keeps it through that client's later exit. The attend shortcut or any plain
 `--mark`, a new session on the tab, the window reset, and the reorderer once a
-new tab reuses the tty clear it (local-integrations convention → "The
+new tab reuses the tty clear it (iterm-integration convention → "The
 scripts").
 
 **An advisor session's spec file does not block the park.** When the worktree's
@@ -214,7 +214,7 @@ build probe decides, not the scheduler.
 
 The morning wipe in the upkeep pass stays as the **backstop**. It
 covers a day with no close-out, a lane the wind-down held, and
-anything built by hand overnight (`local-integrations.md` → "The
+anything built by hand overnight (`fleet-and-cargo-pool.md` → "The
 cargo pool").
 
 ## The day report

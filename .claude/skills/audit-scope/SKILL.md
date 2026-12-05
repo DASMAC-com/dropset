@@ -87,7 +87,7 @@ issue token sets the role and substrate: `[Architect/Bedrock]` by
 default, `[Architect/Anthropic]` for an audit that needs web
 research. The mechanism, its reasoning, and what the worktree's
 protection does and does not cover are owned by
-`docs/conventions/local-integrations.md` → "Architect sessions:
+`docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
 temporary worktree, no PR". Don't restate them here. Audit
 findings stage under `Session pending` and run `ratify-staged`,
 as every architect session's tasks do.

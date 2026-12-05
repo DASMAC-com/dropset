@@ -1333,7 +1333,7 @@ def classify(cmd, _depth=0):
 # not variables.
 _DUMP_DECLARERS = frozenset({"export", "declare", "typeset"})
 # The session secrets the shell setup resolves from 1Password at launch
-# (`docs/conventions/local-integrations.md`). A named read of one prints it
+# (`docs/conventions/session-secrets.md`). A named read of one prints it
 # into the transcript as surely as a dump does, so `printenv <one of these>`
 # and a single-variable echo of one are denied too.
 SESSION_SECRETS = frozenset(

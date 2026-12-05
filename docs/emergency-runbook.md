@@ -209,4 +209,4 @@ The TUI then accepts only an `http(s)://127.0.0.1` or `localhost` endpoint
 whose genesis is not mainnet-beta, so typing `yes` signs nothing real, and
 every line it logs carries `rehearsal=1`.
 
-[rpc-url]: conventions/local-integrations.md#the-cockpits-mainnet-rpc-url
+[rpc-url]: conventions/frontend-and-cockpit-keys.md#the-cockpits-mainnet-rpc-url

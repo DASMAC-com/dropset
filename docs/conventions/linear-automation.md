@@ -27,7 +27,7 @@ export LINEAR_PLANNING_DOC_ID=…
 # `Bearer` — see "Two ways to reach Linear's MCP" below; the
 # bare form 401s there. It is NOT set here, though: it is a
 # secret, so it is resolved from 1Password at session launch.
-# See local-integrations.md, "Session secrets".
+# See session-secrets.md, "Session secrets".
 ```
 
 Skills read these at run time with a bare `printenv`, **one variable
@@ -142,7 +142,7 @@ claude mcp add --transport http --scope user linear \
 ```
 
 `LINEAR_API_KEY` already resolves into every session from 1Password
-(local-integrations.md → "Session secrets"), so this adds no secret,
+(session-secrets.md → "Session secrets"), so this adds no secret,
 no new coordinate, and no custody question.
 
 ### The `Bearer` prefix is the whole trick
@@ -1209,7 +1209,7 @@ the subscription, and an architect thread titled
 starts an architect session on Bedrock — both typed as `issue <n>`.
 `issue` refuses a title with no token (add one), an `[Operator]` mark,
 a malformed bracket and an unreadable title; a reopen reads no title
-at all. The verb table it reads against is in `local-integrations.md`
+at all. The verb table it reads against is in `session-helpers.md`
 → "The verb table". `issue` is the only typed verb for an issue: the
 role-typed `task`, `chore` and `architect` are removed with no alias.
 
@@ -1267,7 +1267,7 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   `post-merge` runs it as a `--dry-run` before asking the close
   question. The order is load-bearing: once the
   close removes the worktree, guard wiring that predates "Wiring
-  fails open" (`local-integrations.md`) blocks every Bash and file
+  fails open" (`guard-hooks.md`) blocks every Bash and file
   write, so nothing can be filed afterwards except through raw MCP.
   An In Review handoff keeps its leftovers on the live issue and
   needs no ledger.

@@ -6,7 +6,7 @@
   },
   "variables": [
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The cargo pool",
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The cargo pool",
       "default": null,
       "kind": "knob",
       "name": "CARGO_BUILD_JOBS",
@@ -19,7 +19,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
       "name": "DS_ANALYZE_SCHEDULER",
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The AWS login gate",
+      "anchor": "docs/conventions/architect-sessions-and-gates.md \u2192 The AWS login gate",
       "default": null,
       "kind": "knob",
       "name": "DS_AWS_PROFILE",
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "retired",
       "name": "DS_BEDROCK_FAST_MODEL",
@@ -49,7 +49,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "retired",
       "name": "DS_BEDROCK_MODEL",
@@ -57,7 +57,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Substrate: which provider a session runs against",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": null,
       "kind": "toggle",
       "name": "DS_BEDROCK_PROBE",
@@ -68,7 +68,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Substrate: which provider a session runs against",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": "us-west-2",
       "kind": "knob",
       "name": "DS_BEDROCK_REGION",
@@ -80,7 +80,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Lanes",
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": null,
       "kind": "knob",
       "name": "DS_CARGO_LANES",
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The cargo pool",
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The cargo pool",
       "default": "1",
       "kind": "toggle",
       "name": "DS_CARGO_POOL",
@@ -106,7 +106,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "launcher-set",
       "name": "DS_CONFIG_UNEXPORTED",
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
       "name": "DS_DAILY_KIND",
@@ -130,7 +130,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": "120",
       "kind": "knob",
       "name": "DS_FLEET_BUILD_WAIT_S",
@@ -142,7 +142,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "retired",
       "name": "DS_FLEET_CAP",
@@ -150,7 +150,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "knob",
       "name": "DS_FLEET_CPU_LOAD_MAX",
@@ -162,7 +162,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "retired",
       "name": "DS_FLEET_LOAD_PER_CORE",
@@ -170,7 +170,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": "physical memory \u00f7 8",
       "kind": "knob",
       "name": "DS_FLEET_RESERVE_GB",
@@ -182,7 +182,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "knob",
       "name": "DS_FLEET_TOTAL",
@@ -194,7 +194,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 iTerm2 tab-color integration",
+      "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": null,
       "kind": "toggle",
       "name": "DS_ITERM_DISABLED",
@@ -205,7 +205,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "toggle",
       "name": "DS_SECRETS_VERIFY",
@@ -216,7 +216,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": "60",
       "kind": "knob",
       "name": "DS_OP_READ_TIMEOUT",
@@ -227,7 +227,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": "5",
       "kind": "knob",
       "name": "DS_HANDOFF_READ_TIMEOUT",
@@ -238,7 +238,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 iTerm2 tab-color integration",
+      "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": "5",
       "kind": "knob",
       "maps_to": {
@@ -253,7 +253,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_ADVISOR",
@@ -266,7 +266,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Substrate: which provider a session runs against",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": "anthropic",
       "kind": "knob",
       "name": "DS_MODEL_ADVISOR_SUBSTRATE",
@@ -279,7 +279,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_BACKGROUND",
@@ -290,7 +290,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_EXECUTOR",
@@ -303,7 +303,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Substrate: which provider a session runs against",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": "bedrock",
       "kind": "knob",
       "name": "DS_MODEL_EXECUTOR_SUBSTRATE",
@@ -315,7 +315,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Model tiers: the role \u2192 model table",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_HELPER",
@@ -327,7 +327,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Substrate: which provider a session runs against",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
       "default": "bedrock",
       "kind": "knob",
       "name": "DS_MODEL_HELPER_SUBSTRATE",
@@ -338,7 +338,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_ACCOUNT",
@@ -349,7 +349,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_BEDROCK_REF",
@@ -360,7 +360,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_GITHUB_REF",
@@ -371,7 +371,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_LINEAR_REF",
@@ -382,7 +382,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Wiring the private-key guard",
+      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_PRIVATE_KEYS_VAULT",
@@ -393,7 +393,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Wiring the private-key guard",
+      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_PRIVATE_KEY_ITEMS",
@@ -404,7 +404,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
       "name": "DS_PLAN_DATE",
@@ -417,7 +417,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": "1",
       "kind": "toggle",
       "name": "DS_PLAN_TAB_RIGHTMOST",
@@ -453,7 +453,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session helpers (`.claude/shell/init.zsh`)",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Session helpers (`.claude/shell/init.zsh`)",
       "default": null,
       "kind": "toggle",
       "name": "DS_PULL_DEBUG",
@@ -464,7 +464,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "toggle",
       "name": "DS_SKIP_UPKEEP",
@@ -519,7 +519,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 The family, one line each",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "toggle",
       "name": "DS_UPKEEP_ARMED",
@@ -530,7 +530,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "launcher-set",
       "name": "LINEAR_API_KEY",
