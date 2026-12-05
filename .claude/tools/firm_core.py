@@ -275,7 +275,8 @@ def generalize_bash(command: str) -> str | None:
     """Generalize a Bash command into a ``Bash(<prefix>:*)`` rule, or ``None`` if
     the command can't reduce to a safe rule (a compound/redirect, a ``cd``, a
     ``jq``, a command-runner like ``sudo`` / ``env``, or an interpreter
-    inline-code one-liner).
+    inline-code one-liner). A runner's lookup (``command -v pnpm``) is the
+    one runner form kept, as ``Bash(command -v:*)``.
     """
     command = command.strip()
     if not command or _has_compound(command):
@@ -287,6 +288,8 @@ def generalize_bash(command: str) -> str | None:
     if not tokens:
         return None
     prog = tokens[0]
+    if is_runner_lookup(prog, tokens[1:]):
+        return _live_bash_rule(f"{prog} {tokens[1]}")
     if prog in _REFUSE_PROGRAMS:
         return None
     if prog in _INTERPRETERS:
@@ -322,7 +325,8 @@ def _make_verbatim_bash(command: str) -> str | None:
     command = command.strip()
     if not command or _has_compound(command):
         return None
-    if command.split(" ", 1)[0] in _REFUSE_PROGRAMS:
+    words = command.split()
+    if words[0] in _REFUSE_PROGRAMS and not is_runner_lookup(words[0], words[1:]):
         return None
     return _live_bash_rule(command)
 
