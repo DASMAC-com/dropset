@@ -80,7 +80,7 @@ own tasks on the operator's yes, places only ratified edges, re-prioritizes
 nothing and touches no issue but its own (a spec-tree child appending findings
 to its parent excepted). Its
 spec loop, spec trees, markers and close: the `architect` skill; the worktree
-mechanism: `docs/conventions/local-integrations.md` → "Architect sessions:
+mechanism: `docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
 temporary worktree, no PR"; the spec-tree edge defaults:
 `docs/conventions/linear-automation.md` → "Spec trees: two default edge
 proposals".
@@ -250,7 +250,7 @@ deploys run from the admin login; wiring the MCP to assume it is ruled out.
 credentials that resolve. The profile is an **optional**
 `DS_AWS_PROFILE` in the untracked runtime config. Detail:
 `docs/conventions/aws-infra.md` and
-`docs/conventions/local-integrations.md` → "The AWS login gate".
+`docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
 ## Skill tooling
 
@@ -380,7 +380,7 @@ Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
 untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
-checks its own model. `docs/conventions/local-integrations.md` → "The
+checks its own model. `docs/conventions/session-helpers.md` → "The
 verb table" maps each verb to its tier and default substrate; "Substrate
 stickiness" covers the launch marker a reopen re-exports.
 

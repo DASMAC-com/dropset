@@ -501,7 +501,7 @@ if throughput headroom ever justifies it.
 **The `issue <n>` verb does this for you** — `.claude/shell/init.zsh` exports
 the set below, resolves the key from 1Password at launch, and hands the
 model to `claude` for that one command rather than exporting it. See
-`docs/conventions/local-integrations.md` → "Session helpers" for the
+`docs/conventions/session-helpers.md` → "Session helpers" for the
 verb table and the substrate rule that decides which verbs get these
 exports at all. What follows is the equivalent by hand, for debugging a
 launch that misbehaves:
@@ -526,7 +526,7 @@ process that does not need it.
 **The model string is runtime config, not code, and not a stack
 value.** The launcher reads a role-named tier from that same untracked
 file (`DS_MODEL_EXECUTOR` for a task; the full table is in the
-local-integrations convention) and uses it verbatim, window suffix
+session-helpers convention) and uses it verbatim, window suffix
 included; **no model id is pinned anywhere in the repo**, so a new
 model is a runtime-config edit only. A first-party id
 (`claude-<family>-<version>`) is portable: Claude Code maps it to the

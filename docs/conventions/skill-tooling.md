@@ -145,7 +145,7 @@ one rule covers every tool however its arguments vary.
 Put that rule in the project scope like any other. A worktree needs no
 copy of its own: `settings.local.json` is one shared file resolved
 through worktrees to the main checkout, so a rule firmed anywhere is
-live everywhere (see [local-integrations](local-integrations.md) →
+live everywhere (see [guard-hooks](guard-hooks.md) →
 "How settings files resolve across worktrees"). The criterion for
 promoting a rule to `~/.claude/settings.json` is **cross-*repo*
 portability** — you want it in other projects too — and nothing to do

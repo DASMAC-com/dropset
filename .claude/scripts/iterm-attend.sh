@@ -3,7 +3,7 @@
 # first press clears it to neutral, the next sets it green again, and so on.
 # Bound to a keyboard shortcut via iTerm2's Run Coprocess action. Requires
 # .zshrc to register the $ITERM_SESSION_ID -> tty mapping (see the
-# local-integrations convention doc).
+# session-secrets convention doc, "Shell setup").
 #
 # Usage: iterm-attend.sh [--tty <path>] [--mark [--parked]]
 #

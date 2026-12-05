@@ -10,5 +10,5 @@
 # wrapper's path into the workspace crates' fingerprints (and only theirs), so
 # a wrapper at a per-checkout path gives each checkout its own slots while the
 # dependencies stay shared. It does nothing else. `_ds_cargo_pool` in init.zsh
-# exports it; see docs/conventions/local-integrations.md → "The cargo pool".
+# exports it; see docs/conventions/fleet-and-cargo-pool.md → "The cargo pool".
 exec "$@"

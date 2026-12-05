@@ -6,7 +6,7 @@ The pool (``_ds_cargo_pool`` in ``.claude/shell/init.zsh``) points every dropset
 checkout's cargo at one of ``DS_CARGO_LANES`` directories under the cargo target
 root — ``dropset`` for lane 0, ``dropset-<i>`` for lane ``i``. Nothing else ever
 removes from them, and they grow without bound (see
-``docs/conventions/local-integrations.md`` → "The cargo pool"), so the daily
+``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool"), so the daily
 upkeep pass runs this tool and the wipe is the bound.
 
 Usage::
@@ -22,7 +22,7 @@ behind.
 
 **A private target directory** is ``dropset-<n>`` for an issue number ``n`` of
 at least :data:`PRIVATE_MIN` — the ``CARGO_TARGET_DIR`` a session gives itself
-when the pool misbehaves (``docs/conventions/local-integrations.md`` → "The
+when the pool misbehaves (``docs/conventions/fleet-and-cargo-pool.md`` → "The
 cargo pool"). ``close_session.py`` removes the closing issue's own
 (:func:`remove_private`); this wipe never touches one whose issue is not in
 ``--closed-issues`` (the numbers whose status type is completed or canceled,

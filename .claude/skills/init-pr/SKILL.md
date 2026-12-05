@@ -20,7 +20,7 @@ decide whether to commit signed — it never stops the run.
 
 There is **no model check**: `issue <n>`, launching a task, pins the
 executor tier's model and refuses to start when it does not resolve
-(see `docs/conventions/local-integrations.md` → "The verb table"), so
+(see `docs/conventions/session-helpers.md` → "The verb table"), so
 a turn spent asking which model is running buys nothing.
 
 The measured incidents behind the rules below live in
@@ -357,7 +357,7 @@ The reminders neither states:
   first.** When `RUSTC_WORKSPACE_WRAPPER` does not name this
   worktree's own wrapper, rebuild under the right key, never a clean:
   `cargo clean -p` wipes that crate for every checkout on the lane
-  (`docs/conventions/local-integrations.md` → "The cargo pool").
+  (`docs/conventions/fleet-and-cargo-pool.md` → "The cargo pool").
 
 - **`replace_all` is safe only when search and replacement are
   disjoint.** A replacement that contains the search string rewrites
@@ -388,7 +388,7 @@ The reminders neither states:
   sessions (`issue <n>`, `fleet`, `session_dispatch.py`'s grammar).
   Its tests are `.claude/scripts/test_ds_substrate.py`, outside the
   `.claude/tools/tests` tree a scoped search reaches
-  (`docs/conventions/local-integrations.md` → "Substrate
+  (`docs/conventions/session-helpers.md` → "Substrate
   stickiness"; [`history.md`](history.md) → "Verb edits").
 
 ## Steps

@@ -30,7 +30,7 @@ Runtime: needs iTerm2's Python API enabled (Prefs → General → Magic → Enab
 Python API) and the `iterm2` package. Run it as a long-lived script — drop it in
 `~/Library/Application Support/iTerm2/Scripts/AutoLaunch/` (iTerm2 manages its
 venv) or run it by hand in a venv with `iterm2` installed. See the
-local-integrations convention doc.
+iterm-integration convention doc.
 """
 
 # cspell:word ttys
