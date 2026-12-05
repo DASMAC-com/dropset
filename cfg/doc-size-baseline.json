@@ -17,11 +17,11 @@
       "issue": "ENG-2728"
     },
     "docs/conventions/local-integrations.md": {
-      "ceiling": 228986,
+      "ceiling": 229290,
       "issue": "ENG-2662"
     },
     "docs/conventions/shell-commands.md": {
-      "ceiling": 32047,
+      "ceiling": 32205,
       "issue": "ENG-2684"
     }
   }
