@@ -984,16 +984,17 @@ def clip_line(text: str, rx: re.Pattern[str], window: int) -> str:
     overlapping windows merged and every cut marked with an ellipsis. A line
     no longer than ``window`` is returned whole; a line with no match (a
     ``--context`` neighbor) keeps its first ``window`` characters. Each match
-    gets its own window, so k distant matches print about k windows; a
+    gets its own window, so k distant matches print about k windows. A
     zero-length match (``x*``, a trailing ``|``) anchors none, which would
-    otherwise span the whole line."""
+    otherwise span the whole line, unless no match has width (a lookahead
+    such as ``(?=ENG-1)``): then the first one anchors the window."""
     if len(text) <= window:
         return text
     half = window // 2
+    matches = list(rx.finditer(text))
+    wide = [m for m in matches if m.start() != m.end()]
     spans: list[list[int]] = []
-    for m in rx.finditer(text):
-        if m.start() == m.end():
-            continue
+    for m in wide or matches[:1]:
         lo, hi = max(0, m.start() - half), min(len(text), m.end() + half)
         if spans and lo <= spans[-1][1]:
             spans[-1][1] = max(spans[-1][1], hi)

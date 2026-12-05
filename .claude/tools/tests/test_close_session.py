@@ -1337,6 +1337,9 @@ class AdvisorSpecTests(unittest.TestCase):
             "**Spec**: the issue's body, above\n",
             "The spec lives in this issue.\n",
             "**Spec**: the Design spec section below\n",
+            "**Spec**: the body of this issue\n",
+            "**Spec**: this issue's description\n",
+            "**Spec**: this issue\n",
         ):
             with self.subTest(body=body):
                 self.assertTrue(close_session.names_spec_home(body))

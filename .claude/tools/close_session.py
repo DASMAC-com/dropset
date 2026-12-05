@@ -209,13 +209,15 @@ BRIEF_RE = re.compile(r"resume brief", re.IGNORECASE)
 # Five architect sessions were refused for natural wordings ("this issue's
 # body", "the Design spec section of this issue"), three reading this source
 # to learn the words, so the issue-body forms are spelled several ways and the
-# refusal lists every one (SPEC_HOME_FORMS). "this issue" needs a placement
-# word: bare, it passes "write a design spec for this issue", the unwritten
-# body the gate exists to stop.
+# refusal lists the canonical ones (SPEC_HOME_FORMS). "this issue" needs a
+# placement word or a field colon ("**Spec**: this issue"): bare, it passes
+# "write a design spec for this issue", the unwritten body the gate exists to
+# stop. The gate is lexical, so a body phrased as an instruction ("record the
+# spec in this issue") still passes; it narrows the hole, never closes it.
 SPEC_RE = re.compile(r"\bspecs?\b", re.IGNORECASE)
 SPEC_HOME_RE = re.compile(
-    r"\b(?:linear|comment|document|issue(?:['’]s)? body|(?:in|on) this issue"
-    r"|design spec section)\b",
+    r"(?:\b(?:linear|comment|document|issue(?:['’]s)? (?:body|description)"
+    r"|(?:in|on|of) this issue|design spec section)|:\s*this issue)\b",
     re.IGNORECASE,
 )
 SPEC_HOME_FORMS = (

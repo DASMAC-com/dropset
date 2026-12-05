@@ -210,6 +210,12 @@ class GrepWindow(unittest.TestCase):
         self.assertIn("2606", out)
         self.assertLess(len(out), 60)
 
+    def test_a_lookahead_only_pattern_still_anchors_the_window(self):
+        rx = pd.re.compile("(?=ENG-2606)")
+        out = pd.clip_line(_FILLER + "ENG-2606 here. " + _FILLER, rx, 40)
+        self.assertIn("ENG-2606", out)
+        self.assertLess(len(out), 60)
+
     def test_a_long_context_neighbor_keeps_its_head(self):
         out, _ = self._run("--grep", "short line", "--context", "2")
         neighbor = out.splitlines()[0]
