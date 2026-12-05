@@ -122,7 +122,9 @@ freshness lens call it so the periodic and PR paths cannot drift),
 `get_document` has no slice accessor and returns a document that only
 grows, so one measured read was a session's largest main-loop result at
 ≈7.9k for four short passages; ask a live scheduler first, use
-this when none is live), `check_home_paths.py` (the
+this when none is live; its `--headings` map prints each section's
+bytes and marks one over `DS_PLANNING_SECTION_MAX_BYTES`, so growth
+is visible), `check_home_paths.py` (the
 committed-agent-material hygiene guard, wired
 as a scoped pre-commit hook), and `lens_preamble.py` (composes a lens
 brief from the [sub-agent brief](sub-agent-brief.md) plus a skill's own

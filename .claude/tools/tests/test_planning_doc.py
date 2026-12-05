@@ -74,6 +74,54 @@ class ScopedReads(_Stubbed):
         self.assertIn("Planning", err)
         self.assertIn("heading(s)", err)
 
+    def test_headings_print_each_section_s_size_in_bytes(self):
+        code, out, err = self._run("--headings")
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        # `# Board schema` runs to `# Metrics state`: four lines, each with
+        # its newline — 15 + 1 + 16 + 1 bytes.
+        self.assertEqual(lines[0], "1:Board schema | 33 B")
+        # A parent's size takes in its subsection.
+        decisions = next(line for line in lines if "Standing decisions" in line)
+        program = next(line for line in lines if "Program and timing" in line)
+        size = lambda line: int(line.split(" | ")[1].split()[0])  # noqa: E731
+        self.assertGreater(size(decisions), size(program))
+        self.assertNotIn("OVER", out)
+        self.assertIn("0 section(s) over 16000 B", err)
+
+    def test_a_section_past_the_knob_is_marked_over_never_refused(self):
+        env = {**ENV, pd.SECTION_BOUND_ENV: "40"}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True):
+            with redirect_stdout(out), redirect_stderr(err):
+                code = pd.run(["planning_doc.py", "--headings"])
+        self.assertEqual(code, 0)
+        over = [line for line in out.getvalue().splitlines() if "OVER 40" in line]
+        self.assertEqual(
+            [line.split(" | ")[0] for line in over],
+            [
+                "5:Metrics state",
+                "11:Standing decisions",
+                "15:  Program and timing",
+            ],
+        )
+        self.assertIn("3 section(s) over 40 B", err.getvalue())
+
+    def test_a_bad_knob_falls_back_to_the_default_with_a_note(self):
+        for raw in ("lots", "0", "-5"):
+            bound, note = pd.section_bound({pd.SECTION_BOUND_ENV: raw})
+            self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
+            self.assertIn(pd.SECTION_BOUND_ENV, note)
+        self.assertEqual(pd.section_bound({}), (pd.SECTION_BOUND_DEFAULT, None))
+
+    def test_the_manifest_row_carries_the_committed_default(self):
+        manifest = Path(pd.__file__).resolve().parents[1] / (
+            "shell/runtime-config.manifest.json"
+        )
+        rows = json.loads(manifest.read_text(encoding="utf-8"))["variables"]
+        row = next(r for r in rows if r["name"] == pd.SECTION_BOUND_ENV)
+        self.assertEqual(row["default"], str(pd.SECTION_BOUND_DEFAULT))
+
     def test_a_section_returns_only_that_section(self):
         """The measured case: four short passages wanted out of a document
         covering the board schema, four tracks, feeds detail and more."""

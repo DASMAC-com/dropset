@@ -117,6 +117,15 @@ the rewrite. One document reached the next bootstrap carrying
 The bootstrap-side rewrite was adopted at plan-20, which did the
 consolidating rewrite mid-session on the operator's flag.
 
+**Why checkpoints, not per-message writes** (step 6). One measured
+day wrote about 25 patches, one per peer message, each a turn at a
+200k-plus prefix.
+
+**Why the bootstrap skips `In-session notes`** (step 1). On
+2026-12-03 the operator ruled that the section is the analyst's
+alone; an architect's three-section bootstrap read had measured
+96.7KB of the document.
+
 ## Scope posture and re-scopes (step 4)
 
 The scope posture lives here rather than in an implementation

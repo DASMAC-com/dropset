@@ -92,15 +92,14 @@ precedes a dispatched verb.
 
 ## Bootstrap: the state of play
 
-**The curator runs the start-of-day bootstrap** (ruling 2, amended
-2026-10-30). The heavy payload — the board, the PR list, the
-upkeep report — belongs in the session with the fewest turns after
-it, and the scheduler, which carries the day's messages and every
-dispatch, warm-boots from what this writes. "Start of day" means
-the operator's `schedule`, not a clock: its pre-launch opens this tab
-beside the analyst's, and the bootstrap starts at once. It runs
-**unattended until its write** — no ask before the state of play
-is written, because the scheduler's start trigger waits on it.
+**The curator runs the start-of-day bootstrap** (ruling 2). The heavy payload —
+the board, the PR list, the upkeep report — belongs in the session with the
+fewest turns after it, and the scheduler, which carries the day's messages and
+every dispatch, warm-boots from what this writes. "Start of day" means the
+operator's `schedule`, not a clock: its pre-launch opens this tab beside the
+analyst's, and the bootstrap starts at once. It runs **unattended until its
+write** — no ask before the state of play is written, because the scheduler's
+start trigger waits on it.
 
 **Warm or full.** Resolve the document's id with its own bare
 call, then spill it:
@@ -194,17 +193,18 @@ Otherwise, the full bootstrap:
 
    - **`closed`**: a **delta** — the preamble plus only the
      sections the morning's reads changed, the rest carried byte for
-     byte.
-     `In-session notes` holding more than unlanded rulings counts as
-     changed and is swept; a foreign note that arrived overnight
-     makes `Notes for the next planning session` changed.
+     byte. `In-session notes` is carried unread (the close-out swept
+     it); a foreign note that arrived overnight makes
+     `Notes for the next planning session` changed.
    - **`open`**: the **wholesale** rewrite — the preamble, then
      every section: the direction, fleet state, parked counts,
      clusters, the upkeep report verbatim through
      `End of upkeep report.`, every foreign or unconsolidated note
-     swept in.
+     swept in, `In-session notes` the one morning it is read.
 
-   Either way, keep each ruling note still owed, raising those past
+   **A sweep deletes**: a handoff consolidated into its section is
+   removed from the notes whole, with no `Swept at` line and no
+   copy. Keep each ruling note still owed, raising those past
    14 days in your tab. Write it in one call,
    `planning_doc.py replace-sections --file <path>` (a section the
    shape retires is a `--drop`), which reads the write back. Name
@@ -257,9 +257,7 @@ Then state, in a few lines:
 - **The posture** for the day — **hold**, **expand** or **cut** —
   defaulted from the document's direction, saying which you took.
 - **The ranking criteria**: relevance to the document's direction;
-  whether the fix republishes the program; whether it changes an
-  account layout (a layout change lands before the ceremony); the
-  resulting window.
+  the resulting window.
 
 **Rank the pool.** Priority in Backlog is review order, so the
 Urgent set leads, and `Claude:` meta work rides in it, ahead of
