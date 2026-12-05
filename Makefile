@@ -682,6 +682,16 @@ frontend-keyed-check: check-pnpm
 	cd frontend && pnpm install
 	cd frontend && $(FRONTEND_OP) node scripts/keyed-check.mjs
 
+# Count the JSON-RPC requests one swap tab sends to the public mainnet endpoint
+# over a minute, failing above the market feed's budget. Needs no secret: it
+# serves the frontend against PublicNode itself and drives a local
+# Chromium-family browser headless. RPC_RATE_MODE=poll checks the poll
+# fallback's budget instead of the push one.
+RPC_RATE_MODE ?= push
+.PHONY: frontend-rpc-rate
+frontend-rpc-rate: check-pnpm
+	cd frontend && node scripts/rpc-rate-check.mjs --mode $(RPC_RATE_MODE)
+
 # Run the decks deck dev server (port 3300, set in the dev script) and
 # open the browser once it's accepting connections.
 .PHONY: decks

@@ -103,14 +103,36 @@ export const RECENT_FILLS_READ_TIMEOUT_MS = 10_000;
 
 // ───────────── Order book ─────────────
 
-// Live-poll cadence for the on-chain order-book viz. One getAccountInfo +
-// getSlot per tick against the local (or mainnet) RPC, plus an occasional
-// getBlockTime (expiry is dual-domain: the slot comes from the chain, the
-// wall clock from the device, chain-checked and corrected on a ramp as it
-// drifts out of tolerance — see lib/eclob/chainClock.ts). 1 s reads as live —
-// the maker bot's flashed depth appears within a tick — without hammering
-// the node the way the alpha viz's 500 ms poll did.
-export const ORDER_BOOK_REFRESH_MS = 1_000;
+// The market feed (lib/eclob/marketFeed.ts): one `accountSubscribe` on the
+// shown market's account replaces the book and quote polls, so a healthy tab
+// sends only the safety-net read below, about 0.07 requests a second, plus the
+// chain clock's throttled getBlockTime.
+
+// How often the held bytes are re-decoded against both clocks, so a level
+// expires on screen between pushes. Local work only: no request.
+export const ORDER_BOOK_DECODE_MS = 1_000;
+// A getAccountInfo while the subscription is live, repairing a lost
+// notification within this window.
+export const MARKET_FEED_SAFETY_NET_MS = 15_000;
+// How long a feed with no consumers (or in a hidden tab) stays open, so
+// leaving the swap page and returning shows the last book at once and sends
+// nothing.
+export const MARKET_FEED_LINGER_MS = 30_000;
+// Consecutive socket failures before the feed falls back to polling.
+export const MARKET_FEED_SOCKET_FAILURES = 3;
+// The fallback's getAccountInfo cadence: 3 s against a remote endpoint, about
+// 0.33 requests a second, and 1 s against a local validator.
+export const MARKET_FEED_POLL_REMOTE_MS = 3_000;
+export const MARKET_FEED_POLL_LOCAL_MS = 1_000;
+// How soon a quote tick looks again when the feed has not read the account
+// yet. Local only: it waits on the feed, not on the network.
+export const MARKET_FEED_WAIT_MS = 250;
+// While polling, how often the feed tries the socket again.
+export const MARKET_FEED_SOCKET_RETRY_MS = 60_000;
+// The shortest span between two slot anchors that yields a pace reading for
+// the slot estimate. Two anchors a beat apart share a slot and would read as
+// a stalled chain.
+export const SLOT_PACE_MIN_SPAN_MS = 2_000;
 
 // ───────────── Vaults ─────────────
 
@@ -158,7 +180,7 @@ export const CLOCK_SAFETY_MARGIN_SECS = 2;
 // How long one chain reading serves before another is taken. Skew drifts at
 // parts-per-million, so a reading stays good far longer than a poll tick —
 // and without this every consumer's tick would issue its own `getBlockTime`,
-// which on the swap page (a 1 s book poll plus two 2 s quote polls) is ~2.5
+// which on the swap page (a 1 s book re-decode plus a 2 s quote tick) is ~1.5
 // calls a second of a method several providers rate-limit or disable. One
 // reading serves every consumer until it ages out.
 export const CLOCK_RESYNC_INTERVAL_SECS = 30;
@@ -212,9 +234,9 @@ export const SLOT_SAFETY_MARGIN_SLOTS = 4;
 // uniform draw between half the delay and the whole of it, so tabs that
 // failed together do not retry together. A poll chain's base is its own
 // interval; everything else starts here. Every retry timer that waits on the
-// RPC endpoint uses it: a breaker's open window, the trades tape's
-// re-subscribe, a failed balance fetch's retry, the eCLOB availability probe,
-// the cluster gate's genesis probe and MetaMask's endpoint check.
+// RPC endpoint uses it: a breaker's open window, the trades tape's and the
+// market feed's re-subscribes, a failed balance fetch's retry, the pair-market
+// probe, the cluster gate's genesis probe and MetaMask's endpoint check.
 export const BACKOFF_BASE_MS = 2_000;
 // Where the curve stops growing against a remote endpoint: at most one trial
 // call every 30 to 60 s is what a blocked provider sees from a tab (calls for

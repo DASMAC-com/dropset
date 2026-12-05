@@ -10,6 +10,7 @@ import {
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
 import {
+  MARKET_FEED_WAIT_MS as FEED_WAIT_MS,
   MIN_TOKENS_TO_FETCH,
   QUOTE_DEBOUNCE_MS,
   QUOTE_REFRESH_MS,
@@ -22,14 +23,15 @@ import {
   projectedRemaining,
   recordResponse,
 } from "../dflow/rateLimitBudget";
-import { readGateClocks } from "../eclob/chainClock";
-import { eclobRouteInput } from "../eclob/route";
+import { feedGatedLeg } from "../eclob/marketFeed";
 import { absoluteUrl, DFLOW_QUOTE_URL, PLATFORM_FEE } from "../env";
 import { parseAmountToBase } from "../format/balance";
 import { getErrorMessage } from "../guards";
 import { INITIAL_QUOTE, type QuoteState } from "../quote";
 import { RpcPausedError } from "../rpcBreaker";
 import { type PollNext, startPollChain } from "./pollChain";
+import { useRetainedFeed } from "./useMarketFeed";
+import { usePairMarket } from "./usePairMarket";
 
 // The "Best route" quote: ask the SDK router to price both our own book and
 // the DFlow aggregator, and report whichever wins. Replaces the app's former
@@ -59,6 +61,11 @@ export const useRouterQuote = (
 ): QuoteState => {
   const client = useSolanaClient();
   const [quote, setQuote] = useState<QuoteState>(INITIAL_QUOTE);
+  // Only a pair with a market has a feed. The lookup is cached per unordered
+  // pair and already answered by the caller's availability gate.
+  const withBook = enabled && eclobAvailable;
+  const pair = usePairMarket(inputMint, outputMint, withBook);
+  const feed = useRetainedFeed(pair ? pair.market : null, withBook);
 
   useEffect(() => {
     if (!enabled) {
@@ -98,13 +105,29 @@ export const useRouterQuote = (
       }));
 
       try {
-        // Our own book is priced against the on-chain mints (mock mints on
-        // localnet); the aggregator prices the real ones. They coincide on
-        // mainnet, which is the only cluster where this path runs today —
-        // localnet forces the eCLOB-only route.
-        const eclobLeg = eclobAvailable
-          ? eclobRouteInput(inputMint, outputMint)
-          : null;
+        // Our own book is priced off the market feed: the route for this
+        // direction, the bytes the feed holds and its slot estimate, so the
+        // leg sends no Solana RPC (lib/eclob/marketFeed.ts). The wall clock
+        // is checked against the cluster, corrected on a ramp as the device
+        // drifts out of tolerance (lib/eclob/chainClock.ts). An
+        // aggregator-only tick reads neither, which on mainnet today, where
+        // we have no market yet, is every tick.
+        //
+        // The SDK takes the leg and its clocks as one object, so that pairing
+        // is structural rather than a convention this hook has to remember:
+        // there is no way to price our book without naming the wall clock
+        // that gates it, and no clock to supply when there is no book.
+        let gatedEclob: GatedEclobLeg | null = null;
+        if (eclobAvailable) {
+          gatedEclob =
+            pair && feed
+              ? await feedGatedLeg(rpc, pair, feed, inputMint)
+              : null;
+          if (!isLive()) return "stop";
+          // Wait for the feed's first read rather than quote the aggregator
+          // alone and flip venues a beat later.
+          if (!gatedEclob) return FEED_WAIT_MS;
+        }
 
         // Resolve the platform fee through the app's own per-mint cache rather
         // than letting the router re-derive it: handing the router the raw
@@ -117,23 +140,6 @@ export const useRouterQuote = (
           ? await resolveFeeAccount(rpc, outputMint)
           : null;
         if (!isLive()) return "stop";
-
-        // Only our own book needs the clocks, so an aggregator-only tick reads
-        // neither — which on mainnet today, where we have no market yet, is
-        // every tick. When the leg is live the slot comes from the chain and
-        // the wall clock is checked against it, corrected on a ramp as the
-        // device drifts out of tolerance. See lib/eclob/chainClock.ts.
-        //
-        // The SDK takes the leg and its clocks as one object, so that pairing
-        // is structural rather than a convention this hook has to remember:
-        // there is no way to price our book without naming the wall clock
-        // that gates it, and no clock to supply when there is no book.
-        let gatedEclob: GatedEclobLeg | null = null;
-        if (eclobLeg) {
-          const { nowSlot, nowUnix } = await readGateClocks(rpc);
-          if (!isLive()) return "stop";
-          gatedEclob = { leg: eclobLeg, nowSlot, nowUnix };
-        }
 
         const { best, aggregator } = await quoteBestRoute(rpc, {
           amount: atomic,
@@ -245,6 +251,8 @@ export const useRouterQuote = (
     enabled,
     eclobAvailable,
     client,
+    pair,
+    feed,
   ]);
 
   return quote;

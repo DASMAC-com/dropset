@@ -192,7 +192,8 @@ function OrderBookView({
 }
 
 // Live order-book panel for the current pair. Reads the pair from the swap
-// store, polls the book from chain via the SDK, and renders nothing until a
+// store, reads the book from the market feed's account subscription, decoded
+// via the SDK, and renders nothing until a
 // market actually exists for the pair — so it only appears when there is a
 // live market to show (and stays out of the layout otherwise).
 //

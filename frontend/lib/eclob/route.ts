@@ -18,28 +18,17 @@ import { CLUSTER } from "../env";
 
 type Rpc = SolanaClientRuntime["rpc"];
 
-// Coalesces concurrent resolutions of the same pair. On a pair change the quote
-// timer, the order-book poll, and the availability probe all resolve the same
-// pair in the same tick; without this they fan out into three identical
-// lookups. Transient by construction — the entry is dropped as soon as the
-// lookup settles, so each tick still reads the market account fresh.
+// Coalesces concurrent resolutions of the same pair. Transient by
+// construction — the entry is dropped as soon as the lookup settles.
 //
-// Deliberately *not* a persistent cache, though the pair→market mapping looks
-// eminently cacheable. An `EclobRoute` carries `marketData`: the market
-// account's raw bytes — the live order book — captured at resolve time, and
-// both the quote (`quoteEclob` → `simulateSwap`) and the swap builder price
-// off exactly those bytes. Memoizing a route beyond its own tick would freeze
-// the book: `useEclobQuote` would re-simulate identical bytes forever while
-// the wall clock advanced out from under them (so levels would expire and the
-// quote would decay to "no liquidity"), and `eclobSwap`'s `minOut` would be
-// sized against page-load-time depth instead of current depth — a slippage
-// floor that silently loosens the longer a tab stays open.
-//
-// Only the route's *identity* (market, orientation, mints, token programs) is
-// durable. Caching just that would still have to fetch the account for fresh
-// bytes and for `maxPlatformFeeBps`, which is header-decoded from them, so it
-// would save at most one `getAccountInfo` on the reverse-orientation pair —
-// not worth holding a second, partial route shape.
+// A resolved route is never cached here. An `EclobRoute` carries `marketData`:
+// the market account's raw bytes — the live order book — captured at resolve
+// time, and both the quote and the swap builder price off exactly those bytes.
+// Memoizing a route would freeze the book, and size `eclobSwap`'s `minOut`
+// against page-load-time depth. The durable half, the route's *identity*
+// (market, orientation, mints, token programs), is cached per unordered pair
+// in ./pairMarket.ts, and the live bytes come from the market feed
+// (./marketFeed.ts), so the swap page's quotes and book need no resolve.
 const inFlight = new Map<string, Promise<EclobRoute | null>>();
 
 const dedupKey = (fromMint: string, toMint: string): string =>
@@ -57,19 +46,10 @@ export { platformFeeBpsFor };
 // stopping short of the SDK lookup. It also names the cluster, which fixes the
 // program the SDK looks the market up under.
 //
-// Extracted because two callers need it and only one of them wants a resolved
-// route. `resolveEclobRoute` below goes on to do the market search; the router
-// quote hook needs exactly this shape *unresolved*, to hand the SDK's router
-// as one leg among several — so it cannot simply call the resolver, and before
-// this it restated the gate and all four translations inline. Two copies of
-// "which pairs are routable, and under which mints" is the kind of duplication
-// that goes wrong quietly: a new mint kind or a changed localnet substitution
-// has to land in both, or the two callers disagree about what is tradable.
-//
 // Returns null on exactly the conditions that rule a pair out before any chain
 // read — a missing or degenerate pair, or either side not being a supported
 // stablecoin.
-export function eclobRouteInput(
+function eclobRouteInput(
   fromMint: string,
   toMint: string,
 ): EclobRouteInput | null {
@@ -92,13 +72,12 @@ export function eclobRouteInput(
 // The SDK takes mints in *on-chain* terms, while callers pass the real
 // (display) mints — so `onchainMint` / `onchainTokenProgram` translate at this
 // boundary. Both are the identity on mainnet. Passing the token programs
-// explicitly also spares the SDK two mint-account reads per call, which
-// matters on the quote timer.
+// explicitly also spares the SDK two mint-account reads per call.
 //
 // Returns null when either token isn't a supported stablecoin, the pair is
 // degenerate, or no market exists for it on this cluster. Concurrent lookups of
-// one pair are coalesced; nothing is cached across ticks — see `inFlight` above
-// for why a route must not outlive its own resolution.
+// one pair are coalesced; nothing is cached — see `inFlight` above for why a
+// route must not outlive its own resolution.
 export async function resolveEclobRoute(
   rpc: Rpc,
   fromMint: string,

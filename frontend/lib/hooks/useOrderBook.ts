@@ -1,23 +1,27 @@
 "use client";
 
-import { type DropsetMarketView, fetchDropsetMarketView } from "@dropset/sdk";
+import {
+  type DropsetMarketView,
+  decodeDropsetMarketView,
+  initSimulator,
+} from "@dropset/sdk";
 import type { Address } from "@solana/kit";
 import { useSolanaClient } from "@solana/react-hooks";
 import { useEffect, useState } from "react";
 import { stablecoinDecimals, stablecoinMint } from "../data/currencies";
-import { ORDER_BOOK_REFRESH_MS } from "../data/timings";
-import { readGateClocks } from "../eclob/chainClock";
-import { resolveEclobRoute } from "../eclob/route";
-import { type PollNext, startPollChain } from "./pollChain";
+import { ORDER_BOOK_DECODE_MS } from "../data/timings";
+import { feedGateClocks } from "../eclob/marketFeed";
+import { useFeedSnapshot, useRetainedFeed } from "./useMarketFeed";
+import { usePairMarket } from "./usePairMarket";
 
 // One side of the pair, resolved to the market's own base/quote orientation.
 export type BookToken = { symbol: string; decimals: number };
 
 export type OrderBookState = {
-  // "idle" before the first resolve lands (so the panel can stay hidden
-  // rather than flash an empty book); "no-market" when no eCLOB market
-  // exists for the pair on this cluster (the panel stays hidden);
-  // "ready" once a book has been polled at least once.
+  // "idle" before the first decode lands (so the panel can stay hidden rather
+  // than flash an empty book); "no-market" when no eCLOB market exists for the
+  // pair on this cluster (the panel stays hidden); "ready" once a book has
+  // been decoded at least once.
   status: "idle" | "no-market" | "ready";
   view: DropsetMarketView | null;
   // The resolved market account. Exposed so a consumer that watches the same
@@ -25,9 +29,8 @@ export type OrderBookState = {
   // filter on it without re-resolving the route itself.
   market: Address | null;
   // The market's own base/quote in display terms. Orientation is a property
-  // of the market, not of the direction being traded: the resolve runs against
-  // the canonical pair (see below), so these are invariant under a from/to
-  // flip. Null until the market resolves.
+  // of the market, not of the direction being traded, so these are invariant
+  // under a from/to flip. Null until the market resolves.
   base: BookToken | null;
   quote: BookToken | null;
 };
@@ -45,20 +48,16 @@ const tokenFor = (symbol: string): BookToken => ({
   decimals: stablecoinDecimals(symbol),
 });
 
-// Live-poll the on-chain order book for the selected pair, reading the book
-// straight from the market account via the SDK (no indexer).
-// `fetchDropsetMarketView` reconstructs it through the same WASM binding the
-// swap simulator uses — the engine's own decode rather than a TS mirror of
-// it — so the ladder rendered here and the quote shown on the swap path
-// agree by construction. It instantiates that binding itself, so there is no
-// init step to sequence here. Resolves the market once (both orientations,
-// like the eCLOB quote route), then re-fetches the book every
-// ORDER_BOOK_REFRESH_MS so the maker bot's flashed depth appears live.
+// The on-chain order book for the selected pair, read from the market feed
+// (lib/eclob/marketFeed.ts): one account subscription pushes the market's
+// bytes, and this hook decodes them through the SDK's WASM binding — the
+// engine's own decode, the one the swap simulator uses — so the ladder and the
+// quote agree by construction. It sends no request of its own.
 //
-// The loop is the shared poll chain (lib/hooks/pollChain.ts): paused while
-// the tab is hidden, and guarded so a tab-refocus can't leave two chains live
-// and double the RPC cadence. It self-heals through a transient RPC error
-// rather than freezing.
+// Expiry is dual-domain, so the held bytes are re-decoded every
+// ORDER_BOOK_DECODE_MS against both clocks: a level expires on screen
+// between pushes on a quiet market, with the slot taken from the feed's
+// estimate rather than a `getSlot`. Paused while the tab is hidden.
 export function useOrderBook(
   fromStablecoin: string,
   toStablecoin: string,
@@ -66,97 +65,64 @@ export function useOrderBook(
 ): OrderBookState {
   const client = useSolanaClient();
   const [state, setState] = useState<OrderBookState>(INITIAL);
+  const pair = usePairMarket(
+    stablecoinMint(fromStablecoin),
+    stablecoinMint(toStablecoin),
+    enabled,
+  );
+  const market = pair ? pair.market : null;
+  const feed = useRetainedFeed(market, enabled);
+  const { data } = useFeedSnapshot(feed);
 
-  // The book belongs to the market, not to the direction it is being traded
-  // in, so the poll is keyed on the *unordered* pair. Flipping from/to
-  // resolves the same market account (the route search covers both
-  // orientations) and the take-side compensation below lands on the same
-  // base/quote, so a flip has nothing to re-fetch and nothing to redraw.
+  // The book belongs to the market, not to the direction it is traded in: the
+  // pair lookup is keyed on the unordered pair, so a from/to flip lands on the
+  // same market and orientation and has nothing to re-read or redraw.
   //
-  // Keying on the ordered pair instead made the swap-arrow button tear the
-  // whole panel down: the effect re-ran, reset to "idle", and the panel
-  // un-hid only after a fresh resolve plus first fetch — blanking the ladder
-  // and the trades tape, and letting the swap card reflow into the column
-  // they had vacated.
-  const inOrder = fromStablecoin <= toStablecoin;
-  const pairA = inOrder ? fromStablecoin : toStablecoin;
-  const pairB = inOrder ? toStablecoin : fromStablecoin;
-
+  // A pair switch clears the prior book, so the previous market's ladder never
+  // sits beside the new pair's swap panel; the panel stays hidden until the
+  // new market's first decode lands.
   useEffect(() => {
-    // Clear any prior pair's book on every (re)run. Without this, a pair
-    // switch leaves the previous market's ladder and symbols on screen (status
-    // stays "ready") through the whole resolve + first-fetch round-trip —
-    // showing the wrong pair's book beside the swap panel. Resetting hides the
-    // panel until the new market's first poll lands. A direction flip is not a
-    // pair switch, and by the keying above never re-runs this effect at all.
-    setState(INITIAL);
-    if (!enabled) return;
-    const rpc = client.runtime.rpc;
-    // Named for the canonical pair, not for from/to: the resolver takes them
-    // positionally and reports `side` relative to that ordering, so calling
-    // them from/to here would read as the user's direction when it isn't.
-    const mintA = stablecoinMint(pairA);
-    const mintB = stablecoinMint(pairB);
+    if (!enabled) {
+      setState(INITIAL);
+      return;
+    }
+    if (pair === null) {
+      setState({ ...INITIAL, status: "no-market" });
+      return;
+    }
+    if (!pair || !feed || !data) {
+      setState((s) => (s.market === market ? s : INITIAL));
+      return;
+    }
+    const fromIsBase = pair.baseDisplayMint === stablecoinMint(fromStablecoin);
+    const base = tokenFor(fromIsBase ? fromStablecoin : toStablecoin);
+    const quote = tokenFor(fromIsBase ? toStablecoin : fromStablecoin);
+    let cancelled = false;
 
-    // Resolved once the market is found: its address plus the base/quote
-    // tokens oriented by the take side. Cached so each poll tick is a single
-    // account fetch, not a re-resolution of both orientations.
-    let market: Address | null = null;
-    let base: BookToken | null = null;
-    let quote: BookToken | null = null;
-
-    const fire = async (isLive: () => boolean): Promise<PollNext> => {
+    const decode = async () => {
+      if (document.visibilityState !== "visible") return;
       try {
-        if (market === null) {
-          const route = await resolveEclobRoute(rpc, mintA, mintB);
-          if (!isLive()) return "stop";
-          if (!route) {
-            // No market for this pair *yet* — on localnet the bootstrap may
-            // not have seeded it when the page first loads. Keep polling so
-            // the book appears on its own once the market exists, rather than
-            // freezing until a manual refresh remounts the hook. The panel
-            // stays hidden while status is "no-market".
-            setState({ ...INITIAL, status: "no-market" });
-            return "again";
-          }
-          market = route.market;
-          // sell ⇒ base=pairA, quote=pairB; buy ⇒ base=pairB, quote=pairA.
-          // Resolved against the canonical ordering, so this lands on the
-          // market's own base/quote whichever way the user is trading it.
-          base = tokenFor(route.side === "sell" ? pairA : pairB);
-          quote = tokenFor(route.side === "sell" ? pairB : pairA);
-        }
-
-        // Read the clocks here rather than letting the fetch resolve the slot,
-        // so the gate and the account fetch are pinned to the same
-        // `finalized` commitment. One getSlot either way; the sync's own read
-        // is throttled, not per-tick. See lib/eclob/chainClock.ts.
-        const { nowSlot, nowUnix } = await readGateClocks(rpc);
-        if (!isLive()) return "stop";
-
-        const view = await fetchDropsetMarketView(rpc, market, {
-          commitment: "finalized",
-          nowSlot,
-          nowUnix,
-        });
-        if (!isLive()) return "stop";
-        setState({ status: "ready", view, market, base, quote });
-        return "again";
+        await initSimulator();
+        const clocks = await feedGateClocks(client.runtime.rpc, feed);
+        if (cancelled || !clocks) return;
+        const view = decodeDropsetMarketView(
+          data,
+          clocks.nowSlot,
+          clocks.nowUnix,
+        );
+        setState({ status: "ready", view, market: pair.market, base, quote });
       } catch {
-        // A failed read shouldn't freeze the book: keep polling, backing off
-        // on the curve, so it self-heals once the endpoint answers. The last
-        // good view stays on screen.
-        return "failed";
+        // A malformed read leaves the last good book on screen; the next push
+        // or safety-net read replaces it.
       }
     };
-
-    const chain = startPollChain({
-      intervalMs: ORDER_BOOK_REFRESH_MS,
-      initialDelayMs: 0,
-      fire,
-    });
-    return chain.stop;
-  }, [pairA, pairB, enabled, client]);
+    void decode();
+    const timer = window.setInterval(() => void decode(), ORDER_BOOK_DECODE_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [enabled, pair, market, feed, data, client, fromStablecoin, toStablecoin]);
 
   return state;
 }

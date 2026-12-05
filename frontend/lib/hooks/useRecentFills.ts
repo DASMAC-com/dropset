@@ -139,8 +139,8 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  * survive because they live in the module-level store below, **not** because
  * the socket is continuous: `useOrderBook` resets to `idle` on a pair change,
  * which unmounts the whole panel and with it this hook, so a market switch
- * does still tear the socket down and re-subscribe. Fills landing inside that
- * resolve-and-first-fetch window are missed. A direction flip is the case that
+ * does still tear the socket down and re-subscribe. Fills landing before the
+ * new market's feed first reads its account are missed. A direction flip is the case that
  * no longer remounts, and there the socket genuinely is continuous.
  *
  * What this still cannot show is history from before the socket opened: a live
