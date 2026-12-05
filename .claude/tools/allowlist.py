@@ -20,16 +20,17 @@ precedes the subcommand (``allowlist.py --settings PATH covers RULE``).
 **The interpreter-class floor.** A ``Bash(...)`` rule led by an interpreter
 (``python3``, ``node``, ``bash`` …) or a command runner (``env``, ``xargs``,
 ``timeout`` …) grants arbitrary code once it carries a wildcard, so ``add``
-refuses and ``cruft`` flags (``over-broad``) every such wildcard except four
+refuses and ``cruft`` flags (``over-broad``) every such wildcard except five
 allowed forms: the committed code directories (``python3 .claude/tools/*``,
 ``.claude/hooks/``, relative or under the main checkout; a ``:*`` there
 stands but matches no script, see ``rule_matches``), an exact script
 path outside a temp or scratchpad root, a non-executing flag (``zsh -n:*``,
-``--version``, ``-V``) and a fully literal command. The classifier is
-``firm_core.interpreter_wildcard_reason``. There is **no ratified-exception
-mechanism** for this class, and a "don't ask again" answer on an interpreter
-prompt is exactly the path that mints one, so decline it and firm the script
-path instead:
+``--version``, ``-V``), a runner's lookup (``command -v:*`` and
+``command -V:*``, which run nothing) and a fully literal command. The
+classifier is ``firm_core.interpreter_wildcard_reason``. There is **no
+ratified-exception mechanism** for this class, and a "don't ask again" answer
+on an interpreter prompt is exactly the path that mints one, so decline it and
+firm the script path instead:
 
 * ``covers RULE`` — is ``RULE`` already granted by the
   allowlist (exactly, or subsumed by a broader existing rule)? Prints
@@ -743,7 +744,9 @@ def _shape(command: str) -> tuple[str, str | None]:
     name, args = firm_core.interpreter_class(words) or (words[0], words[1:])
     head = " ".join(words[: len(words) - len(args)])
     second = args[0] if args else ""
-    if name in firm_core._COMMAND_RUNNERS:
+    if name in firm_core._COMMAND_RUNNERS and not firm_core.is_runner_lookup(
+        name, args
+    ):
         return f"{name} <child command>", None
     # A script in a committed code directory is covered by the directory
     # rule, so one rule stands for every tool rather than a rule per script.
