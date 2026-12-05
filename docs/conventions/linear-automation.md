@@ -413,14 +413,13 @@ explicit approval.
 
 ## An audit is a board issue, not a directive
 
-Auditing is **hand-filed board work**. It is not a step in any
-automated pass, and no skill reads an audit directive from the Planning
-document. An audit runs only when someone files an audit issue; the
-curator's daily audit heartbeat that once filed them was retired by the
-operator's ruling of 2026-12-03 as little used. An audit is a real
-capacity spend, and the audits that matter are **issue-shaped**: they
-carry scope, rationale,
-sequencing, and accreted operator scope the way real work does.
+Auditing is **hand-filed board work**. It is not a step in any automated pass,
+and no skill reads an audit directive from the Planning document. An audit runs
+only when someone files an audit issue; the curator's daily audit heartbeat that
+once filed them was retired by the operator's ruling of 2026-12-03 as little
+used. An audit is a real capacity spend, and the audits that matter are
+**issue-shaped**: they carry scope, rationale, sequencing, and accreted operator
+scope the way real work does.
 
 **The audit issue.** A first-class **Backlog** task carrying:
 
