@@ -429,6 +429,19 @@
       ]
     },
     {
+      "anchor": ".claude/tools/planning_doc.py",
+      "default": "16000",
+      "kind": "knob",
+      "name": "DS_PLANNING_SECTION_MAX_BYTES",
+      "required": false,
+      "successor": "DROPSET_PLANNING_SECTION_MAX_BYTES",
+      "verbs": [
+        "curate",
+        "schedule",
+        "architect"
+      ]
+    },
+    {
       "anchor": ".claude/skills/review-pr/SKILL.md",
       "default": "20",
       "kind": "knob",

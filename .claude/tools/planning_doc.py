@@ -37,6 +37,10 @@ Usage::
 (``--window <chars>`` resizes it; ``--full-line`` prints the line whole),
 since many sections are one long line per paragraph.
 
+``--headings`` prints each section's size in bytes beside its line number,
+marking ``OVER <bound>`` past ``DS_PLANNING_SECTION_MAX_BYTES`` (default
+:data:`SECTION_BOUND_DEFAULT`); it reports and never refuses a write.
+
 ``--out`` spills the whole content to a file and prints only a heading map, for
 when several sections are wanted: slice that file with ``read_result.py``
 afterwards rather than re-fetching.
@@ -127,6 +131,14 @@ import read_result
 #: Hex digits of the sha256 printed as a body's hash — enough to tell two
 #: versions of one document apart, short enough to carry in a later command.
 HASH_LEN = 12
+
+#: The knob bounding one section's size in ``--headings``. A section past it
+#: is marked ``OVER``, never refused: the map reports growth, a write never
+#: consults it. The handoff notes measured 54.8KB, swept text still in them,
+#: when no read showed a size.
+SECTION_BOUND_ENV = "DS_PLANNING_SECTION_MAX_BYTES"
+#: Its committed default; the manifest row's ``default`` must equal it.
+SECTION_BOUND_DEFAULT = 16000
 
 _DOC_QUERY = """
 query Doc($id: String!) {
@@ -1025,6 +1037,40 @@ def clip_grep(out: list[str], pattern: str, window: int) -> tuple[list[str], int
     return kept, clipped
 
 
+def section_bound(env=os.environ) -> tuple[int, str | None]:
+    """The ``OVER`` bound in bytes, and a note when the knob was unusable."""
+    raw = env.get(SECTION_BOUND_ENV)
+    if raw is None:
+        return SECTION_BOUND_DEFAULT, None
+    try:
+        bound = int(raw)
+    except ValueError:
+        bound = 0
+    if bound > 0:
+        return bound, None
+    return SECTION_BOUND_DEFAULT, (
+        f"{SECTION_BOUND_ENV} is {raw!r}, not a positive integer; "
+        f"using {SECTION_BOUND_DEFAULT}"
+    )
+
+
+def sized_headings(lines: list[str], bound: int) -> list[str]:
+    """The heading map, each line with its section's UTF-8 size in bytes.
+
+    A section runs to the next heading of its depth or shallower, so a
+    parent's size includes its subsections. A size past ``bound`` is marked
+    ``OVER <bound>``.
+    """
+    heads = list(read_result.iter_headings(lines))
+    out = []
+    for n, (i, depth, text) in enumerate(heads):
+        end = next((j for j, d, _ in heads[n + 1 :] if d <= depth), len(lines))
+        size = sum(len(line.encode("utf-8")) + 1 for line in lines[i:end])
+        mark = f" OVER {bound}" if size > bound else ""
+        out.append(f"{i + 1}:{'  ' * (depth - 1)}{text} | {size} B{mark}")
+    return out
+
+
 def run(argv: list[str]) -> int:
     if argv[1:2] == ["replace-sections"]:
         return run_replace(argv[2:])
@@ -1127,8 +1173,15 @@ def run(argv: list[str]) -> int:
             f"{len(out)} heading(s) — slice it with read_result.py"
         )
     elif args.headings:
-        out = read_result.headings(lines)
-        summary = f"{title} | {len(out)} heading(s) of {len(lines)} line(s)"
+        bound, note = section_bound()
+        if note:
+            print(f"planning-doc | {note}", file=sys.stderr)
+        out = sized_headings(lines, bound)
+        over = sum(line.endswith(f" OVER {bound}") for line in out)
+        summary = (
+            f"{title} | {len(out)} heading(s) of {len(lines)} line(s), "
+            f"{len(content.encode('utf-8'))} B; {over} section(s) over {bound} B"
+        )
     elif args.section is not None:
         block, start = read_result.section(lines, args.section)
         out = block
@@ -1138,8 +1191,8 @@ def run(argv: list[str]) -> int:
         out = block
         summary = f"{title} | {count} section(s), {len(block)} line(s)"
     elif args.within is not None:
-        # The architect's bootstrap needs only the lines naming its own issue
-        # out of the two notes sections, which grow without bound: a whole
+        # An architect wanting a prior handoff needs only the lines naming its
+        # own issue out of the handoff notes, which grow without bound: a whole
         # three-section `--sections` read including them measured 69-89KB and
         # was spilled each time. Line numbers are relative to the concatenated
         # block, and a `--context` window can run across a section seam.

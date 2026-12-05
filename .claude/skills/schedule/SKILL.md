@@ -155,21 +155,19 @@ operator lever, never this mechanism.
 
 ## Steps
 
-**1. Warm-boot from the state of play.** The start-of-day
-bootstrap — the landing check, the board read, Next and the
-holds, the parked counts, the first cut of the collision
-clusters and the state-of-play write — is the
-**curator's** (`curate` → "Bootstrap: the state of play"; ruling
-2), so this session reads the result and keeps the live day. Read
-the schedule slice of [`rulings.md`](rulings.md) first —
-`python3 .claude/tools/rulings.py --verb schedule`, the rules this
-session obeys, never the whole file. Then read the Planning
-document with
-`python3 .claude/tools/planning_doc.py --out <scratch>`,
-which spills it and prints only the heading map, and slice it by
-`--section`. **The document and the slice are each read once**; a
-later check is a `--section` or `--ruling <n>` read, never the
-whole body in context a second time.
+**1. Warm-boot from the state of play.** The start-of-day bootstrap — the
+landing check, the board read, Next and the holds, the parked counts, the first
+cut of the collision clusters and the state-of-play write — is the **curator's**
+(`curate` → "Bootstrap: the state of play"; ruling 2), so this session reads the
+result and keeps the live day. Read the schedule slice of
+[`rulings.md`](rulings.md) first —
+`python3 .claude/tools/rulings.py --verb schedule`, the rules this session
+obeys, never the whole file. Then read the Planning document with
+`python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
+prints only the heading map, and slice it by `--section`, never
+`In-session notes` but on a relaunch (its predecessor's checkpoint). **The
+document and the slice are each read once**; a later check is a `--section` or
+`--ruling <n>` read, never the whole body twice.
 
 **No `Bootstrap stamp` of today** means the curator's write has not
 landed. Run `ListAgents`: with a live `curate-<day>`, say
@@ -489,8 +487,7 @@ writing back has dropped its main deliverable — the board shows
 wave, a proposal sent or answered, and the close-out. Buffer the
 decisions in between and land them in one append at the next
 checkpoint, as terse lines rather than prose paragraphs the
-curator's rewrite will delete. One measured day wrote about 25 patches,
-one per peer message, each a turn at a 200k-plus prefix. A
+curator's rewrite will delete ([`history.md`](history.md)). A
 decision another seat must see **at once** (a curator ruling
 it depends on, a hold that stops a dispatch) is still written
 immediately.

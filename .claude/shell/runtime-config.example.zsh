@@ -105,6 +105,8 @@ export CARGO_BUILD_JOBS=8
 # export DS_SPEC_MAX_LINES=400     # spec lines before a break-down is due
 # export DROPSET_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
 # export DS_SPEC_MAX_OPEN_ITEMS=12 # inline NEEDS- markers before one is due
+# export DROPSET_PLANNING_SECTION_MAX_BYTES=16000 # Planning section size marked OVER
+# export DS_PLANNING_SECTION_MAX_BYTES=16000 # Planning section size marked OVER
 # export DROPSET_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # export DS_SPEC_MAX_ROUNDS=5      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:

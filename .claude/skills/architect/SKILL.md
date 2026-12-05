@@ -49,9 +49,9 @@ included — lands via a **follow-up worker task**, not from
 here. The durable record of everything decided is **Linear**.
 
 The failure this guards against is a spec file being the **only
-copy of live work**; an open PR protecting it was superseded on
-2026-09-14 by **durable state in Linear**. So if you reach for
-`git commit` or `gh pr create`, the answer is a Linear task.
+copy of live work**, and **durable state in Linear** is the guard
+([`history.md`](history.md)). So if you reach for `git commit` or
+`gh pr create`, the answer is a Linear task.
 
 **Keyed on the issue, the worktree is pruner-eligible** once the
 issue is Done or canceled, kept while In Progress or In Review;
@@ -131,15 +131,14 @@ architecture without it re-derives settled ground.
 
 ```sh
 python3 .claude/tools/planning_doc.py --section '^Current direction'
-python3 .claude/tools/planning_doc.py --grep '<n>|<parent>' \
-  --within '^(In-session notes|Notes for the next planning session)'
 ```
 
-The notes sections are read **only by that grep** (no parent:
-`'<n>'` alone — an empty alternative matches every line); the
-three-section read measured 69–89KB, spilled, for three or four
-lines. Never `get_document` or the whole body; a board-state
-section a design turns on is one `--section`.
+That section is the whole bootstrap read ([`history.md`](history.md));
+`In-session notes` is not read. A prior handoff a design turns on
+is a grep, on demand:
+`--grep '<n>|<parent>' --within '^Notes for the next'` (no parent:
+`'<n>'` alone; an empty alternative matches every line). Never
+`get_document` or the whole body; any other section is one `--section`.
 
 The governing issue's **comments** are spilled, never listed. The
 MCP comment list is not used for a governing issue: its whole
@@ -301,15 +300,13 @@ genuinely warranted; a short design can be written into that body's spec section
 instead. Either way it goes through the read-back loop below.
 
 **The file is an iteration medium; Linear is the record.** Filing is not
-ratifying: on 2026-10-19 a session filed seven tasks and handed
-off without the operator ever seeing the design.
+ratifying.
 
-**Nothing is filed during the spec stage.** The 2102 shape filed
-tasks as the design settled; it retired because the operator then
-reviewed a moving set. Now the spec ends with the task list it
-will file, and the tasks are filed only on the filing yes, parked
+**Nothing is filed during the spec stage**, so the operator never
+reviews a moving set. The spec ends with the task list it will
+file, and the tasks are filed only on the filing yes, parked
 under `Session pending` so the review inbox never sees them
-before the operator has.
+before the operator has. Both incidents: [`history.md`](history.md).
 
 When you do write one, it goes at the **worktree root**, never
 under a repo-shaped path (ruling 12), named

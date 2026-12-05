@@ -39,8 +39,8 @@ writes.
    ```
 
 If this session is not live at the close, nothing is lost: the
-notes are already in the document, and the next morning's bootstrap
-rewrite consolidates them.
+notes are already in the document, carried unread by the next
+morning's bootstrap and swept at the next close-out.
 
 ## The deliverable: the whole document, section-patched
 
@@ -48,11 +48,14 @@ rewrite consolidates them.
 shape `schedule` → "The Planning document is the living state" names and nothing
 else: superseded phases, dated addenda and the scheduler's notes disappear into
 their sections (it is still no append log: `In-session notes` is swept, keeping
-only the dated notes whose task has not merged), and no ruling, doctrine or
-method text survives outside `In-session notes`. A decision the scheduler did
-not checkpoint is not in the notes and is lost; write only what the notes and
-the board show. Carry no operator-actions list: an open operator action is an
-`[Operator]` issue, never document text.
+only the dated notes whose task has not merged, and a ruling note owed past 14
+days is raised in your tab, since no bootstrap reads the section), and no
+ruling, doctrine or method text survives outside `In-session notes`. A handoff
+consolidated from `Notes for the next planning session` is deleted, never
+annotated `Swept at` (SKILL → "Write the state of play"). A decision the
+scheduler did not checkpoint is not in the notes and is lost; write only what
+the notes and the board show. Carry no operator-actions list: an open operator
+action is an `[Operator]` issue, never document text.
 
 **The day report** goes under `Session-metrics state`, carried from
 the scheduler's last checkpoint: the PRs merged today, the spend
