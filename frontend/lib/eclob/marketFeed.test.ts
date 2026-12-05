@@ -264,6 +264,30 @@ describe("market feed", () => {
     expect(subscribe).toHaveBeenCalledTimes(4);
   });
 
+  it("polls until the subscriptions gate opens, then subscribes", async () => {
+    const h = harness();
+    let allowed = false;
+    const gateListeners = new Set<() => void>();
+    h.deps.socketAllowed = () => allowed;
+    h.deps.onSocketAllowedChange = (l) => {
+      gateListeners.add(l);
+      return () => gateListeners.delete(l);
+    };
+    const feed = createMarketFeed(MARKET, h.deps);
+    feed.retain();
+    await settle();
+    expect(feed.snapshot().status).toBe("polling");
+    // A gate change that leaves it closed does not cut the wait short.
+    for (const l of gateListeners) l();
+    await settle();
+    expect(h.deps.read).toHaveBeenCalledTimes(1);
+    allowed = true;
+    for (const l of gateListeners) l();
+    await settle();
+    expect(h.deps.subscribe).toHaveBeenCalledTimes(1);
+    expect(feed.snapshot().status).toBe("live");
+  });
+
   it("polls at once when the subscribe is refused", async () => {
     const subscribe = vi.fn(async () => {
       throw new Error("Method not found");

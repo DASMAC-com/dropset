@@ -5,7 +5,7 @@
 // dependency: it serves the frontend against the standing free endpoint, drives
 // a Chromium-family browser headless over the DevTools protocol, and counts
 // every JSON-RPC call the page makes over HTTP (a batch counts each entry) and
-// over the websocket.
+// over the websocket, the socket client's keepalive pings aside.
 //
 //   node scripts/rpc-rate-check.mjs [--mode push|poll] [--seconds 60]
 //     [--warmup 20] [--url http://localhost:3000/swap] [--browser <path>]
@@ -21,7 +21,13 @@
 // about 0.33.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -59,9 +65,10 @@ const findBrowser = (explicit) => {
   return path;
 };
 
-async function waitForPage(url, timeoutMs) {
+async function waitForPage(url, timeoutMs, check = () => {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    check();
     try {
       const res = await fetch(url);
       if (res.ok) return;
@@ -83,11 +90,30 @@ function startDevServer(port) {
     NEXT_PUBLIC_PRIMARY_RPC_URL: "",
     NEXT_PUBLIC_PRIMARY_WS_URL: "",
   };
-  return spawn("pnpm", ["exec", "next", "dev", "-p", String(port)], {
+  const log = join(tmpdir(), `rpc-rate-check-next-${port}.log`);
+  const out = openSync(log, "w");
+  const proc = spawn("pnpm", ["exec", "next", "dev", "-p", String(port)], {
     env,
-    stdio: "ignore",
+    stdio: ["ignore", out, out],
     detached: true,
   });
+  let exited = null;
+  proc.on("exit", (code) => {
+    exited = code;
+  });
+  return {
+    pid: proc.pid,
+    log,
+    // Throws once the server has died, naming its log.
+    check: () => {
+      if (exited !== null) {
+        const tail = readFileSync(log, "utf8").trim().split("\n").slice(-15);
+        throw new Error(
+          `next dev exited (code ${exited}); log ${log}:\n${tail.join("\n")}`,
+        );
+      }
+    },
+  };
 }
 
 async function launchBrowser(path) {
@@ -162,7 +188,7 @@ async function main() {
   let browser = null;
   try {
     console.log(`waiting for ${url}`);
-    await waitForPage(url, 180_000);
+    await waitForPage(url, 180_000, server?.check);
     browser = await launchBrowser(findBrowser(args.browser));
     const res = await fetch(
       `http://127.0.0.1:${browser.port}/json/new?about:blank`,
@@ -195,7 +221,12 @@ async function main() {
     counting = false;
     page.close();
 
+    // The websocket client's keepalive `ping` frames are reported but not
+    // budgeted: they hold the socket open and call no method on the node.
+    const keepalives = counts.get("ping") ?? 0;
+    counts.delete("ping");
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    console.log(`  (keepalive pings, not counted: ${keepalives})`);
     const rate = total / args.seconds;
     const budget = BUDGETS[args.mode];
     for (const [method, n] of [...counts].sort((a, b) => b[1] - a[1])) {
@@ -220,8 +251,13 @@ async function main() {
       browser.proc.kill();
       rmSync(browser.profile, { recursive: true, force: true });
     }
-    // The dev server runs in its own process group; take the whole group.
-    if (server?.pid) process.kill(-server.pid);
+    // The dev server runs in its own process group; take the whole group,
+    // which is already gone if the server died.
+    try {
+      if (server?.pid) process.kill(-server.pid);
+    } catch {
+      // ESRCH: nothing left to stop.
+    }
   }
 }
 

@@ -231,6 +231,13 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
     }
   };
 
+  // Fires only when the gate change opened the socket: the gate also
+  // notifies on its other transitions, which must not cut a poll wait short.
+  const gateOpened = (listener: () => void) =>
+    deps.onSocketAllowedChange(() => {
+      if (deps.socketAllowed()) listener();
+    });
+
   const loop = async (signal: AbortSignal) => {
     let failures = 0;
     let pollUntil = 0;
@@ -249,7 +256,7 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
         await delay(
           untilSocket > 0 ? Math.min(wait, untilSocket) : wait,
           signal,
-          deps.socketAllowed() ? undefined : deps.onSocketAllowedChange,
+          deps.socketAllowed() ? undefined : gateOpened,
         );
         continue;
       }
