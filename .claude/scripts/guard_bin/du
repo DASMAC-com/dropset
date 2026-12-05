@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+# cspell:word commonpath
+# cspell:word execv
+# cspell:word pathsep
+# cspell:word realpath
+# cspell:word shutil
+# cspell:word startswith
+"""The `du` every zsh-driven suite reaches first on PATH (`hermetic_env`).
+
+A launcher a case forgets to stub can run the real disk digest, whose dozen
+concurrent `du` probes walk the operator's home: a load of 44 from two
+concurrent `make tools-tests` runs. This refuses any path outside
+`DS_DU_GUARD_ROOT`, the temp root, before it is walked, and names it on
+stderr; a path inside the root runs the real `du`. A backstop for `du`
+alone: the digest also walks directories in Python, so the protection is
+each suite's `_ds_disk_report` stub, and this only catches a missed one's
+`du` probes.
+"""
+
+import os
+import shutil
+import sys
+
+root = os.path.realpath(os.environ.get("DS_DU_GUARD_ROOT") or "/nonexistent")
+here = os.path.dirname(os.path.realpath(__file__))
+#: Options whose value is the next argument, not a path (`du -k -d 1 <dir>`).
+VALUED = {"-d", "-B", "-I", "-t"}
+paths, args = [], iter(sys.argv[1:])
+for arg in args:
+    if arg in VALUED:
+        next(args, None)
+    elif not arg.startswith("-"):
+        paths.append(arg)
+# No operand walks the working directory, which is the repo for these suites.
+paths = paths or ["."]
+outside = [p for p in paths if os.path.commonpath([root, os.path.realpath(p)]) != root]
+if outside:
+    sys.stderr.write(
+        "du guard: refused %s, outside the test temp root %s\n"
+        % (" ".join(outside), root)
+    )
+    sys.exit(2)
+rest = os.pathsep.join(
+    p
+    for p in os.environ.get("PATH", "").split(os.pathsep)
+    if p and os.path.realpath(p) != here
+)
+real = shutil.which("du", path=rest)
+if real is None:
+    sys.stderr.write("du guard: no real du on PATH\n")
+    sys.exit(127)
+os.execv(real, [real] + sys.argv[1:])

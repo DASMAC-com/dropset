@@ -27,7 +27,7 @@ INIT = REPO / ".claude" / "shell" / "init.zsh"
 sys.path.insert(0, str(REPO / ".claude" / "tools"))
 
 import resolve_session as rs  # noqa: E402
-from zsh_test_env import hermetic_env  # noqa: E402
+from zsh_test_env import GUARD_BIN, hermetic_env  # noqa: E402
 
 # No case may reach a real iTerm tab, whatever it forgets to stub: inherited by
 # every zsh this spawns (`iterm_api.DISABLED_ENV`).
@@ -46,6 +46,8 @@ _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { : }
 _ds_aws_login() { : }
 _ds_upkeep() { print -r -- upkeep >> "$STATE/upkeep-calls" }
+# The real digest walks the operator's home with a dozen `du` probes.
+_ds_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # Every case here is a warm day; the pre-launch has its own class below.
 _ds_plan_fresh_day() { return 1 }
 if [[ -n "$MIDNIGHT" ]]; then
@@ -94,7 +96,11 @@ def op_env(root: Path) -> dict[str, str]:
     stub.write_text(_OP_BIN)
     stub.chmod(0o755)
     return {
-        "PATH": f"{bin_dir}:{os.path.dirname(sys.executable)}:{os.environ['PATH']}",
+        # Merged after `hermetic_env`, so it re-adds the `du` guard itself.
+        "PATH": os.pathsep.join(
+            [str(bin_dir), str(GUARD_BIN), os.path.dirname(sys.executable)]
+            + [os.environ["PATH"]]
+        ),
         "DS_OP_READ_TIMEOUT": "0.5",
     }
 
@@ -172,6 +178,12 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(self._plan(cycles=2).returncode, 0)
         self.assertEqual(len(self._launches()), 3)
         self.assertFalse((self.state / "upkeep-calls").exists())
+
+    def test_a_warm_schedule_prints_the_disk_digest_once(self):
+        # Once per launch, not per cycle: the relaunch loop sits past it.
+        self.assertEqual(self._plan(cycles=2).returncode, 0)
+        disk = (self.state / "disk-calls").read_text().splitlines()
+        self.assertEqual(disk, ["disk"])
 
     def test_analyze_is_a_daily_role_of_its_own(self):
         result = self._plan(cycles=0, verb="analyze")
@@ -650,6 +662,8 @@ _ds_live_guard() { : }
 # The real AWS gate reads this machine's credentials, so `schedule` would pass here
 # and refuse on a runner with an `aws` but no login.
 _ds_aws_login() { : }
+# The real digest walks the operator's home with a dozen `du` probes.
+_ds_disk_report() { print -r -- disk >> "$STATE/disk-calls" }
 # A warm day, so `schedule` reaches its daily role; the pre-launch has its own class.
 _ds_plan_fresh_day() { return 1 }
 _ds_session() {

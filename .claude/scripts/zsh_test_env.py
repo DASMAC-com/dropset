@@ -16,8 +16,12 @@ Not a `test_*` module, so discovery skips it; the suites import it bare, since
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+
+#: Holds the `du` that refuses any path outside the temp root; first on PATH.
+GUARD_BIN = Path(__file__).resolve().parent / "guard_bin"
 
 #: Every inherited name with one of these prefixes is dropped: the runtime config
 #: and helper state (`DS_*`, `_DS_*`), the model pins (`ANTHROPIC_*`,
@@ -45,6 +49,8 @@ def hermetic_env(
     which is how a case sets a `DS_*` knob it means to test. `DS_ITERM_DISABLED`
     is forced on so no case can reach a real iTerm tab (`iterm_api.DISABLED_ENV`),
     and `DS_SECRETS_VERIFY=0` so no launch runs the network secrets probe.
+    One thing outranks `env`: `GUARD_BIN` is prepended to whatever PATH results,
+    so a `du` of any path outside the temp root is refused before it walks.
     """
     drop = set(SCRUBBED_NAMES) | set(also_scrub)
     child = {
@@ -62,4 +68,8 @@ def hermetic_env(
     # the gate itself sets it back through `env`.
     child["DS_SECRETS_VERIFY"] = "0"
     child.update(env or {})
+    # After `env`, so a case that rebuilds PATH still reaches the guard first:
+    # no case may walk the operator's disk with `du` (`guard_bin/du`).
+    child["PATH"] = os.pathsep.join([str(GUARD_BIN), child.get("PATH", "")])
+    child["DS_DU_GUARD_ROOT"] = os.path.realpath(tempfile.gettempdir())
     return child
