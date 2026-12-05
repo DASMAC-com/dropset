@@ -496,9 +496,9 @@ Two rules keep the cap from turning into deletion:
 
 ## The levers
 
-The sections above bound how many turns replay a result; the levers
-bound what a single call returns. They live in three bounded siblings,
-each read at its trigger:
+Session length bounds how many turns replay a result; the levers bound
+what a single call returns. They live in three bounded siblings, each
+read at its trigger:
 
 - [`context-economy-reading.md`](context-economy-reading.md) — searching
   and reading files: the narrowest form, search scope, `--context`

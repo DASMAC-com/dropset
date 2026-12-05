@@ -332,7 +332,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
 - **Polls multiply payload.** A read issued once is cheap; the same
   read polled across a CI / merge wait is paid per poll *and* per
   later turn — that's why `review-pr`'s waits use the compact `gh`
-  reads above rather than the full-object MCP calls.
+  reads ([`github-mcp.md`](github-mcp.md)) rather than the full-object
+  MCP calls.
 
 - **When the question is "does property P hold across N sites",
   write the checker — do not dump the sites.** This is the one lever

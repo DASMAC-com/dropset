@@ -359,7 +359,7 @@ def grep(lines: list[str], pattern: str, context: int) -> list[str]:
 
     ``context`` defaults to 0 on purpose: a persisted payload is exactly the
     place where a wide context window buys the file twice over, which is the
-    density rule in ``context-economy.md``.
+    density rule in ``context-economy-reading.md``.
     """
     try:
         rx = re.compile(pattern)
