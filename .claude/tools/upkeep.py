@@ -967,15 +967,19 @@ def cost_day_line(day: str, summary: dict) -> str:
 
 
 def local_cost_rows(local: dict) -> list[str]:
-    """The local-day table, yesterday's by-verb row under its line: the one
-    full day the operator acts on, so the other days stay one line each."""
+    """The local-day table, yesterday's by-verb row under its line — the one
+    full day the operator acts on, so the other days stay one line each — and
+    the seven days' under the week line."""
     state = local.get("billed", "")
     rows = []
     for row in local.get("days", []):
         rows.append(fleet_cost.local_row(row, state))
         if row.get("label") == "yesterday" and "by_verb" in row:
-            rows.append("  " + fleet_cost.render_verbs(row["by_verb"]))
+            rows += ["  " + line for line in fleet_cost.render_verbs(row["by_verb"])]
     rows.append(fleet_cost.local_week(local))
+    week = local.get("week") or {}
+    if "by_verb" in week:
+        rows += ["  " + line for line in fleet_cost.render_verbs(week["by_verb"])]
     return rows
 
 
@@ -1735,7 +1739,8 @@ def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
         money(week.get("metered", 0.0)),
         money(week.get("subscription", 0.0)),
     ]
-    out.append((f"{fleet_cost.LOCAL_DAYS} days", cells, {}))
+    # The week's own row, so its by-verb row rides under it.
+    out.append((f"{fleet_cost.LOCAL_DAYS} days", cells, {**week, "label": "week"}))
     return out
 
 
@@ -1781,10 +1786,13 @@ def cost_lines(steps: list[dict], doc: bool) -> list[str]:
                     f"  {label:<{label_w}}  "
                     + "  ".join(f"{c:>{w}}" for c, w in zip(cells, widths))
                 )
-            # Yesterday's by-verb row, the one full day the operator acts on.
-            if row.get("label") == "yesterday" and "by_verb" in row:
-                verbs = fleet_cost.render_verbs(row["by_verb"])
-                lines.append(f"  - {verbs}" if doc else f"    {verbs}")
+            # Yesterday's by-verb row, the one full day the operator acts on,
+            # and the seven days' under the week line.
+            if row.get("label") in ("yesterday", "week") and "by_verb" in row:
+                for verbs in fleet_cost.render_verbs(row["by_verb"]):
+                    # A group's member line nests under the subtotals.
+                    bullet = "    - " if verbs.startswith(" ") else "  - "
+                    lines.append(bullet + verbs.strip() if doc else f"    {verbs}")
     elif "local-cost" in by_name:
         lines.append(("- " if doc else "  ") + "no local-day table this run")
     fleet = by_name.get("fleet-cost")

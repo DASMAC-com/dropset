@@ -258,7 +258,7 @@ class ReportTests(unittest.TestCase):
         )
         self.assertEqual(rows[3].split(), ["11-25", "to", "27", "—", "—", "—"])
         self.assertEqual(rows[4].split()[0], "yesterday")
-        self.assertEqual(rows[5], "    by verb: task $118.00 (15)")
+        self.assertEqual(rows[5], "    by verb: build (task) $118.00 (15)")
         # A named day keeps its own row at zero spend, never folded into a range.
         self.assertEqual(
             rows[6].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
@@ -893,7 +893,7 @@ class PassTests(unittest.TestCase):
                 # `--by verb` fills every day; upkeep prints yesterday's.
                 "by_verb": [
                     {"verb": "task", "dollars": 80.0, "sessions": 3},
-                    {"verb": "plan", "dollars": 20.0, "sessions": 2},
+                    {"verb": "schedule", "dollars": 20.0, "sessions": 2},
                 ],
             }
 
@@ -911,6 +911,11 @@ class PassTests(unittest.TestCase):
                     "billed": 560.0 if on else None,
                     "metered": 630.0,
                     "subscription": 70.0,
+                    "by_verb": [
+                        {"verb": "Task/Bedrock", "dollars": 500.0, "sessions": 9},
+                        {"verb": "task", "dollars": 60.0, "sessions": 2},
+                        {"verb": "schedule", "dollars": 70.0, "sessions": 7},
+                    ],
                 },
                 "unreadable_transcripts": unreadable,
             }
@@ -998,19 +1003,27 @@ class PassTests(unittest.TestCase):
             "at Bedrock rates (sessions), the subscription not billed",
         )
         self.assertEqual(
-            local["days"][-2],
+            local["days"][-4],
             "2026-10-08 today so far: billed $5.00 | metered $90.00 (4) | subscription "
             "$10.00 (1)",
         )
         self.assertEqual(
-            local["days"][-1],
+            local["days"][-3],
             "last 7 days: billed $560.00 | metered $630.00 | subscription $70.00",
         )
-        # Yesterday alone carries its by-verb row, under its own line.
+        # Yesterday alone of the days carries its by-verb row, under its own
+        # line; the seven days' rides under the week line, a two-member group
+        # with its members on a second line.
+        yesterday = "  by verb: build (task) $80.00 (3) · board (schedule) $20.00 (2)"
+        week = [
+            "  by verb: build $560.00 (11) · board (schedule) $70.00 (7)",
+            "    build: Task/Bedrock $500.00 (9) · task $60.00 (2)",
+        ]
         verb_rows = [r for r in local["days"] if "by verb" in r]
-        self.assertEqual(verb_rows, ["  by verb: task $80.00 (3) · plan $20.00 (2)"])
+        self.assertEqual(verb_rows, [yesterday, week[0]])
         at = local["days"].index(verb_rows[0])
         self.assertTrue(local["days"][at - 1].startswith("2026-10-07 yesterday:"))
+        self.assertEqual(local["days"][-2:], week)
         # The COST block is an aligned table with no session counts, every day
         # in it past the list cap, yesterday's by-verb row under its line.
         block = self.report.split("\nCOST (")[1].split("\n\n")[0].splitlines()
@@ -1020,10 +1033,11 @@ class PassTests(unittest.TestCase):
             block[2].split(), ["Thu", "10-01", "$80.00", "$90.00", "$10.00"]
         )
         self.assertEqual(block[8].split()[0], "yesterday")
-        self.assertEqual(block[9], "    by verb: task $80.00 (3) · plan $20.00 (2)")
+        self.assertEqual(block[9], "  " + yesterday)
         self.assertEqual(
             block[11].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
         )
+        self.assertEqual(block[12:14], ["  " + line for line in week])
         self.assertEqual(len({len(row) for row in block[1:9]}), 1)
         self.assertNotIn("(4)", "\n".join(block[:9]))
 

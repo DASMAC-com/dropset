@@ -867,6 +867,45 @@ class IssueVerbTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("resume: []", got.stderr)
 
+    #: A start that records its marker the way the real ones do, then prints
+    #: the token file beside it.
+    WRITE = (
+        '_ds_{role}_start() {{ _ds_substrate_write "$1" "$2" {tier}; '
+        'print -r -- "token: $(<$_DS_SUBSTRATE_DIR/$1.token)"; }}; '
+    )
+
+    def test_a_new_launch_records_its_issue_token(self) -> None:
+        """`fleet_cost.py`'s by-verb key: the role and substrate the title's
+        token named, written beside the marker by the tier file's helper."""
+        for line, tier, token in (
+            ("task bedrock", "", "Task/Bedrock"),
+            ("chore anthropic", "helper", "Chore/Anthropic"),
+            ("architect anthropic", "advisor", "Architect/Anthropic"),
+        ):
+            role = line.split()[0]
+            with self.subTest(line=line):
+                got = self.issue(
+                    self.WRITE.format(role=role, tier=tier)
+                    + f'_ds_issue_line() {{ REPLY="{line}"; }}; issue 999995'
+                )
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertIn(f"token: {token}\n", got.stdout)
+
+    def test_a_reopen_never_rewrites_the_token(self) -> None:
+        """The architect reopen re-enters its start, which rewrites the marker
+        but not the token: the launch's token is what the money was spent as."""
+        got = self.issue(
+            self.WRITE.format(role="architect", tier="advisor")
+            + "_ds_issue_recorded() { return 0; }; "
+            + 'print -r -- Architect/Bedrock >| "$_DS_SUBSTRATE_DIR/999995.token"; '
+            + '_ds_issue_line() { REPLY="task anthropic"; }; issue 999995',
+            marker="bedrock",
+            tier="advisor",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("(reopen)", got.stdout)
+        self.assertIn("token: Architect/Bedrock\n", got.stdout)
+
     def test_nothing_recorded_starts_the_titles_role(self) -> None:
         for line in ("task bedrock", "chore anthropic", "architect anthropic"):
             role, substrate = line.split()

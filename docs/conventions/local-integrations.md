@@ -3291,6 +3291,17 @@ file because `session_metrics.py` reads the marker as one bare word.
 The bare `issue resume` picker cannot know
 which session will be chosen, so it resumes unpinned.
 
+**The launch's issue token rides beside it too.** A new `issue <n>`
+launch writes `<key>.token` (`Task/Bedrock`, `Chore/Anthropic`) through
+the same helper; a reopen never rewrites it, so a retitled issue keeps
+the token its money was spent as. `fleet_cost.py local --by verb` keys a
+session on it first, the bootstrap prompt second (the daily roles, and
+sessions from before the record), `unattributed` last, and prints build
+(Task), design (Architect), board (`schedule`, `curate`, `analyze`) and
+chore as subtotals, a group's members on a second line when it has two
+or more, and an unknown token by name under `other`. The upkeep report
+prints the row under yesterday and, over seven days, under the week line.
+
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`schedule`, `curate`, an architect,
 a chore) and a task's own launch, which now passes a fresh
@@ -3725,7 +3736,7 @@ renames — see "Architect sessions" for the naming table.)
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
   substrate record is written on create, so the pricing tools meter it as any
-  other session, and `fleet_cost.py` groups it under `analyze`. A **free**
+  other session, and `fleet_cost.py` keys it `analyze`, in `board`. A **free**
   daily-role verb, whose reopen refuses while a live client holds it, as
   `schedule`'s does. It runs the 1Password sign-in gate but no AWS gate and no
   upkeep pass (the pre-launch ran both). Its tab carries `ds_role=analyze`:

@@ -303,7 +303,7 @@ all measured over the Opus 5.5 fleet days:
   last seven days and today by the machine's local midnight: billed from
   Cost Explorer's hourly buckets (it needs the payer account's hourly
   preference, and says so when it is off), beside the meter, with
-  yesterday's spend by session verb under its line. Then it calls
+  spend by verb group under yesterday and the week. Then it calls
   `reconcile`, one line per UTC day (`10-28: $463 billed, drift +4.5%`),
   and the bootstrap says those lines out loud, so a rate change or a
   metering bug is flagged as soon as its day settles (D-2). The day's
