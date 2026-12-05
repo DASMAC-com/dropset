@@ -133,8 +133,9 @@ operator lever, never this mechanism: an automatic one is a defect.
   arriving message, and withholds every ask while due until the hold is
   recorded; its `cycle due` line comes once per crossing, and whatever is
   mid-flight, the hold and the ask come next. `due` fires on dollars (250k at
-  the advisor read rate; tokens if unpriced). Unwired (`make hook-wiring`), run
-  `plan_cycle.py check` by hand before every ask, filing and dispatch.
+  the advisor read rate; tokens if unpriced). Unwired (`make hook-wiring`;
+  wiring in `docs/conventions/cycle-due-hook.md`), run `plan_cycle.py check`
+  by hand before every ask, filing and dispatch.
 
 - **The hold, then the ask.** Message each live sender the hold line the
   `cycle due` line quotes, and `plan_cycle.py hold NAME...` (bare when none is

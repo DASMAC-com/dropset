@@ -443,7 +443,8 @@ marker), beside them the **inline-code deny rules** (the literal
 interpreter allow, not a boundary). The daily upkeep pass names every
 `over-broad` allow rule in the shared project-local and user-level
 settings. Also the **cycle-due hook** (the daily roles' cycle check
-after every call, not only at idle points; an auto-compaction is a defect),
+after every call, not only at idle points; an auto-compaction is a defect:
+`docs/conventions/cycle-due-hook.md`),
 the iTerm2 tab-color integration and the shell setup,
 including the **session secrets**, resolved from 1Password at launch
 (a dispatched tab is handed its dispatcher's over a one-shot pipe),
