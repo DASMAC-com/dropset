@@ -260,8 +260,10 @@ class Handoff:
                     "reads 1Password itself"
                 )
         self._pending.clear()
-        if self.taken:
+        # In dispatch order, not the order the launchers happened to read.
+        taken = [key for key in self.keys if key in self.taken]
+        if taken:
             notes.append(
-                f"secrets handed to {', '.join(self.taken)} ({', '.join(self.names)})"
+                f"secrets handed to {', '.join(taken)} ({', '.join(self.names)})"
             )
         return notes

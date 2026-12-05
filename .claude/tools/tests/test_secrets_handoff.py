@@ -145,6 +145,20 @@ class HandoffTest(Base):
         )
         self.assert_shows_no_value(*notes)
 
+    def test_the_note_names_keys_in_dispatch_order_whoever_reads_first(self):
+        handoff = self.handoff(["1234", "schedule"])
+        handoff.open()
+        # The second tab's launcher drains its pipe before the first starts.
+        Reader(secrets_handoff.fifo_path(self.state, "schedule")).join()
+        first = Reader(secrets_handoff.fifo_path(self.state, "1234"))
+        notes = handoff.finish()
+        first.join()
+        self.assertEqual(handoff.taken, ["schedule", "1234"])
+        self.assertEqual(
+            notes,
+            ["secrets handed to 1234, schedule (LINEAR_API_KEY, GITHUB_MCP_PAT)"],
+        )
+
     def test_no_reader_times_out_and_removes_the_pipe(self):
         handoff = self.handoff(["1234"])
         handoff.open()
