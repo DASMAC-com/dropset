@@ -323,17 +323,30 @@ class RerunVerdictTests(unittest.TestCase):
         self.assertFalse(no["run"])
 
     def test_a_capped_overlap_names_the_skill_size_hook(self):
-        for path in ("CLAUDE.md", ".claude/skills/schedule/SKILL.md"):
+        for path in (
+            "CLAUDE.md",
+            ".claude/skills/schedule/SKILL.md",
+            # Bounded files: a side file, a convention doc, shared prose.
+            ".claude/skills/schedule/history.md",
+            ".claude/skills/review-pr/lenses/completeness.md",
+            "docs/conventions/aws-infra.md",
+            ".claude/shared/task-scratch.md",
+        ):
             v = self._rerun([path], overlap=[path])["skill_size"]
             self.assertTrue(v["run"], path)
             self.assertIn("-- skill-size", v["reason"])
             self.assertIn(path, v["reason"])
 
+    def test_both_size_baselines_are_lint_config(self):
+        for path in ("cfg/doc-size-baseline.json", "cfg/closed-files.json"):
+            self.assertIn(path, ro.LINT_CONFIG)
+
     def test_an_uncapped_or_base_only_file_skips_the_skill_size_check(self):
         for path in (
-            ".claude/skills/schedule/history.md",
             "docs/CLAUDE.md",
-            ".claude/skills/schedule/sub/SKILL.md",
+            "docs/product.md",
+            "docs/conventions/sub/x.md",
+            ".claude/skills/schedule/tool.py",
         ):
             self.assertFalse(self._rerun([path], overlap=[path])["skill_size"]["run"])
         # The base growing a capped file this branch never touched is the base's

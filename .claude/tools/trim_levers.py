@@ -618,12 +618,24 @@ def skill_size_fingerprint(key: str) -> str:
     hostname-valid file names (linkified by Linear, which corrupts the key).
     ``.claude/skills/<name>/SKILL.md`` is ``skill-size:<name>``, its
     description ``skill-size:<name>-description``, and ``CLAUDE.md``
-    ``skill-size:claude-md``."""
+    ``skill-size:claude-md``. A bounded file is a prefix naming its tree, then
+    its path below it: ``docs/conventions/aws-infra.md`` is
+    ``skill-size:doc-aws-infra``, ``.claude/shared/x.md``
+    ``skill-size:shared-x``, and a skill side file
+    ``.claude/skills/<name>/lenses/x.md`` ``skill-size:<name>-lenses-x``."""
     path, _, part = key.partition("#")  # `skill_size.DESCRIPTION_SUFFIX`
     if path == skill_size.PROJECT_FILE:
         slug = "claude-md"
+    elif path.startswith(f"{skill_size.CONVENTIONS_DIR}/"):
+        slug = "doc-" + path.rsplit("/", 1)[-1].removesuffix(".md")
+    elif path.startswith(f"{skill_size.SHARED_DIR}/"):
+        slug = "shared-" + path.rsplit("/", 1)[-1].removesuffix(".md")
     else:
-        slug = path.removeprefix(f"{skill_size.SKILLS_DIR}/").split("/")[0]
+        rel = path.removeprefix(f"{skill_size.SKILLS_DIR}/")
+        name, _, side = rel.partition("/")
+        slug = name
+        if side != skill_size.ENTRY_NAME:
+            slug += "-" + side.removesuffix(".md").replace("/", "-")
     if part:
         slug += f"-{part}"
     # A skill directory may carry `_`, which the slug pattern refuses.
@@ -634,7 +646,9 @@ def skill_size_fingerprint(key: str) -> str:
 def skill_size_candidates(root) -> list[tuple[str, str]]:
     """``(fingerprint, utilization line)`` for every subject above
     ``skill_size.WATCH_PERCENT`` of its cap — the list upkeep's skill-size
-    watch line reports, measured at HEAD."""
+    watch line reports, measured at HEAD. A doc-baseline entry is never
+    flagged, so it is no candidate: its file already names its retiring
+    issue."""
     lines, flagged = skill_size.utilization(skill_size.collect(root))
     # Every candidate is flagged, so its `!` marker says nothing.
     by_key = {line.rsplit(maxsplit=1)[-1]: line.lstrip("! ") for line in lines}

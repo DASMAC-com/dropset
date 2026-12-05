@@ -1433,10 +1433,12 @@ dockerfile-stages:
 	python3 .claude/tools/dockerfile_stages.py $(ARGS)
 
 # Hard byte caps on what every session carries: skill entry files, skill
-# descriptions and CLAUDE.md, with no exceptions. Run by the `skill-size`
-# pre-commit hook too, so `make lint` (and CI) covers it. `ARGS=--report` ranks
-# the skills, siblings included; `ARGS=--utilization` lists every subject's
-# percent of its cap.
+# descriptions and CLAUDE.md, with no exceptions, and the bounded docs read by
+# pointer, frozen over the cap only in the closed cfg/doc-size-baseline.json.
+# Run by the `skill-size` pre-commit hook too, so `make lint` (and CI) covers
+# it. `ARGS=--report` ranks the skills, siblings included, then the bounded
+# files; `ARGS=--utilization` lists every subject's percent of its cap;
+# `ARGS=--write` ratchets the doc baseline down.
 .PHONY: skill-size
 skill-size:
 	python3 .claude/tools/skill_size.py $(ARGS)

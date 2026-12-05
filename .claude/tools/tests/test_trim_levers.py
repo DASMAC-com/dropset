@@ -322,6 +322,11 @@ class SkillSizeTests(unittest.TestCase):
             ),
             "CLAUDE.md": "skill-size:claude-md",
             ".claude/skills/Odd_Name/SKILL.md": "skill-size:odd-name",
+            "docs/conventions/aws-infra.md": "skill-size:doc-aws-infra",
+            ".claude/shared/task-scratch.md": "skill-size:shared-task-scratch",
+            ".claude/skills/review-pr/lenses/completeness.md": (
+                "skill-size:review-pr-lenses-completeness"
+            ),
         }
         for key, want in cases.items():
             with self.subTest(key=key):
@@ -344,6 +349,21 @@ class SkillSizeTests(unittest.TestCase):
         self.assertEqual([fp for fp, _ in got], ["skill-size:big"])
         self.assertIn(".claude/skills/big/SKILL.md", got[0][1])
         self.assertFalse(got[0][1].startswith("!"))
+
+    def test_a_doc_baseline_entry_is_no_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._tree(tmp, {"small": 1_000})
+            docs = root / "docs" / "conventions"
+            docs.mkdir(parents=True)
+            (docs / "frozen.md").write_text("x" * 40_000)
+            (docs / "near.md").write_text("x" * 31_900)
+            (root / "cfg").mkdir()
+            (root / "cfg" / "doc-size-baseline.json").write_text(
+                '{"files": {"docs/conventions/frozen.md": '
+                '{"ceiling": 40000, "issue": "ENG-7"}}}'
+            )
+            got = tl.skill_size_candidates(root)
+        self.assertEqual([fp for fp, _ in got], ["skill-size:doc-near"])
 
     def test_the_cli_appends_each_key_to_the_probe_keys_file(self):
         with tempfile.TemporaryDirectory() as tmp:

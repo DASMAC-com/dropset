@@ -1,5 +1,7 @@
 # `review-pr` history ledger
 
+<!-- cold-file: provenance only, never told to a session -->
+
 The measured incidents behind the rules in [`SKILL.md`](SKILL.md),
 kept here so the entry file states each rule once. Provenance only;
 not loaded on invocation. The entry file grew 60k → 84k → 212k → 292k

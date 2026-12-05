@@ -12,9 +12,20 @@ results and reports the first two as its resident-instruction-prose line:
 * **Class C** — sibling files, convention docs, tool results: read at a
   trigger, ranked by ``session_metrics.py`` like any other tool result.
 
-This tool caps A and B, and only **reports** C (``--report``): a sibling is a
-tool result and is already ranked, and a per-skill *total* would penalize the
-progressive loading the budget exists to encourage.
+This tool caps A and B with no exception, and caps the **bounded** files of
+class C — every ``docs/conventions/*.md``, every markdown file under a skill
+directory but its ``SKILL.md``, and every ``.claude/shared/*.md`` — the docs a
+session is told to read by pointer. Two kinds of bounded file are skipped:
+
+* a **cold** file, one no session is told to read, which says so with the
+  ``COLD_MARKER`` comment in its first ``COLD_LINES`` lines;
+* a **closed** file, listed in ``cfg/closed-files.json``, whose own ceiling
+  (``closed_files.py``) already governs it.
+
+Product docs under ``docs/`` outside ``conventions/`` are out of scope.
+``--report`` adds each skill's sibling total, uncapped (a per-skill *total*
+cap would penalize the progressive loading the budget exists to encourage),
+and lists the bounded files.
 
 **Bytes, not tokens or lines — and no conversion between them.** Bytes are
 what ``wc -c`` reports, need no tokenizer, and do not move when the model does.
@@ -24,17 +35,30 @@ calibrates one per session for its token-turn line) is never a reason to move
 a cap. A rendered ``.claude/shared/`` region counts in full: rendering solves
 sync, not size.
 
-**One cap per subject, no exceptions.** ``--check`` fails any subject larger
-than its cap. There is no baseline, ceiling or admission path: an over-cap
-file is split into siblings or its procedure moved into a tool, never
-excused.
+**One cap per subject, no exceptions** — for A and B. ``--check`` fails any
+subject larger than its cap; an over-cap entry file is split into siblings or
+its procedure moved into a tool, never excused.
+
+**The doc baseline: seeded once, closed, ratcheted down.** The bounded files
+already over the cap when it arrived are frozen in
+``cfg/doc-size-baseline.json`` (the ``closed_files.py`` shape: a ``ceiling``
+and the retiring ``issue`` per entry). The baseline is closed: no flag adds an
+entry or raises a ceiling, and a hand edit that does either is a blocking
+review finding. ``--check`` fails an entry's file over its ceiling, and also
+fails a ceiling left more than ``DOC_HEADROOM_PERCENT`` above its file's size,
+an entry whose file is now under the cap, and an entry naming no bounded file —
+so the PR that shrinks a file lowers its ceiling too. ``--write`` is the fix:
+it lowers each ceiling to the file's size plus that headroom (never above the
+old ceiling) and drops every entry that no longer needs one.
 
 **A watch below the cap.** ``--check`` also notes, without failing, every
-subject above ``WATCH_PERCENT`` of its cap, so a file nearing the cap is
-flagged on every lint run before it blocks a commit. ``--utilization`` prints
-size, cap and percent for every subject and exits nonzero listing each one
-above the watch; the upkeep pass parses its rows, and ``trim_levers.py``
-calls ``utilization()`` directly.
+subject without a ceiling above ``WATCH_PERCENT`` of its cap, so a file nearing
+the cap is flagged on every lint run before it blocks a commit.
+``--utilization`` prints size, cap and percent for every subject and exits
+nonzero listing each one without a ceiling above the watch (a frozen subject's
+row is marked ``=`` and never flagged: it already names its retiring issue);
+the upkeep pass parses its rows, and ``trim_levers.py`` calls
+``utilization()`` directly.
 
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
@@ -48,18 +72,34 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+import closed_files
+
 ENTRY_CAP = 32_000
 DESCRIPTION_CAP = 1_024
 PROJECT_CAP = 32_000
+DOC_CAP = 32_000
 
 # The watch: `--check` notes and `--utilization` fails a subject above this
 # percent of its cap. A warning, never a lowered cap.
 WATCH_PERCENT = 95
 
+# A doc-baseline ceiling may sit at most this percent above its file's size.
+DOC_HEADROOM_PERCENT = 10
+
 PROJECT_FILE = "CLAUDE.md"
 SKILLS_DIR = ".claude/skills"
 ENTRY_NAME = "SKILL.md"
 DESCRIPTION_SUFFIX = "#description"
+CONVENTIONS_DIR = "docs/conventions"
+SHARED_DIR = ".claude/shared"
+DOC_BASELINE = "cfg/doc-size-baseline.json"
+
+# A cold file names itself in an HTML comment opening with this token, within
+# its first `COLD_LINES` lines: `<!-- cold-file: why no session reads it -->`.
+COLD_MARKER = re.compile(r"<!--\s*cold-file\b")
+COLD_LINES = 5
+
+WRITE_COMMAND = "python3 .claude/tools/skill_size.py --write"
 
 # YAML block-scalar header: `>` or `|`, then an optional chomping indicator and
 # an optional indentation digit (1-9) in either order (`>-`, `|+`, `>2`, `>2-`,
@@ -68,11 +108,17 @@ _BLOCK_SCALAR_RE = re.compile(r"^[>|](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$")
 
 
 class Subject(NamedTuple):
-    """One capped thing: a file, or one skill's description."""
+    """One capped thing: a file, or one skill's description.
+
+    ``bounded`` marks a class C file; ``ceiling`` is its doc-baseline entry's
+    ceiling, ``None`` for every subject the baseline does not name.
+    """
 
     key: str
     size: int
     cap: int
+    bounded: bool = False
+    ceiling: int | None = None
 
 
 def description_value(text: str) -> str | None:
@@ -104,6 +150,53 @@ def description_value(text: str) -> str | None:
     return None
 
 
+def is_cold(path: Path) -> bool:
+    """Whether ``path`` carries the cold-file marker in its first lines."""
+    with path.open(encoding="utf-8") as handle:
+        for _, line in zip(range(COLD_LINES), handle):
+            if COLD_MARKER.search(line):
+                return True
+    return False
+
+
+def closed_keys(root: Path) -> set[str]:
+    """The paths ``cfg/closed-files.json`` names (empty when it is absent)."""
+    path = root / closed_files.DEFAULT_BASELINE
+    if not path.is_file():
+        return set()
+    entries, _ = closed_files.load_baseline(path)
+    return set(entries)
+
+
+def bounded_files(root: Path) -> list[Path]:
+    """Every bounded file under ``root`` that is neither cold nor closed."""
+    found: set[Path] = set()
+    found.update((root / CONVENTIONS_DIR).glob("*.md"))
+    found.update((root / SHARED_DIR).glob("*.md"))
+    skills = root / SKILLS_DIR
+    if skills.is_dir():
+        for skill_dir in (p for p in skills.iterdir() if p.is_dir()):
+            found.update(
+                p for p in skill_dir.rglob("*.md") if p != skill_dir / ENTRY_NAME
+            )
+    closed = closed_keys(root)
+    return sorted(
+        path
+        for path in found
+        if path.is_file()
+        and path.relative_to(root).as_posix() not in closed
+        and not is_cold(path)
+    )
+
+
+def load_doc_baseline(root: Path) -> tuple[dict[str, dict], list[str]]:
+    """``(entries, errors)`` from the doc baseline; empty when it is absent."""
+    path = root / DOC_BASELINE
+    if not path.is_file():
+        return {}, []
+    return closed_files.load_baseline(path)
+
+
 def collect(root: Path) -> list[Subject]:
     """Measure every capped subject under ``root``, in a stable order."""
     subjects: list[Subject] = []
@@ -111,7 +204,7 @@ def collect(root: Path) -> list[Subject]:
     if project.is_file():
         subjects.append(Subject(PROJECT_FILE, project.stat().st_size, PROJECT_CAP))
     # `*/SKILL.md` only: a sibling (a history ledger, a reference doc) is class
-    # C and must never be measured as an entry file.
+    # C, measured below as a bounded file, never as an entry file.
     for entry in sorted((root / SKILLS_DIR).glob(f"*/{ENTRY_NAME}")):
         rel = entry.relative_to(root).as_posix()
         subjects.append(Subject(rel, entry.stat().st_size, ENTRY_CAP))
@@ -124,6 +217,19 @@ def collect(root: Path) -> list[Subject]:
                     DESCRIPTION_CAP,
                 )
             )
+    entries, _ = load_doc_baseline(root)
+    for path in bounded_files(root):
+        rel = path.relative_to(root).as_posix()
+        entry = entries.get(rel)
+        subjects.append(
+            Subject(
+                rel,
+                path.stat().st_size,
+                DOC_CAP,
+                bounded=True,
+                ceiling=entry["ceiling"] if entry else None,
+            )
+        )
     return subjects
 
 
@@ -132,17 +238,29 @@ def percent(subject: Subject) -> float:
     return 100 * subject.size / subject.cap
 
 
-def check(subjects: list[Subject]) -> tuple[list[str], list[str]]:
+def headroom(size: int) -> int:
+    """The highest ceiling a doc-baseline entry may hold for a ``size`` file."""
+    return size + size * DOC_HEADROOM_PERCENT // 100
+
+
+def check(
+    subjects: list[Subject], entries: dict[str, dict] | None = None
+) -> tuple[list[str], list[str]]:
     """Return ``(failures, notices)`` for the measured subjects.
 
-    A failure is a subject over its cap. A notice is a subject within its cap
-    but above the ``WATCH_PERCENT`` watch: harmless today, and the next
-    compression task before it blocks a commit.
+    A failure is a subject over its cap without a ceiling, a frozen file
+    over its ceiling, or a stale doc-baseline entry (slack beyond the
+    headroom, a file now under the cap, or no bounded file at its key). A
+    notice is a subject without a ceiling within its cap but above the
+    ``WATCH_PERCENT`` watch: harmless today, and the next compression task
+    before it blocks a commit.
     """
     failures: list[str] = []
     notices: list[str] = []
     for subject in subjects:
-        if subject.size > subject.cap:
+        if subject.ceiling is not None:
+            failures.extend(_frozen(subject))
+        elif subject.size > subject.cap:
             failures.append(
                 f"{subject.key}: {subject.size:,} bytes > cap {subject.cap:,}"
             )
@@ -151,11 +269,61 @@ def check(subjects: list[Subject]) -> tuple[list[str], list[str]]:
                 f"{subject.key}: {subject.size:,} bytes, {percent(subject):.1f}% "
                 f"of its {subject.cap:,} cap (watch {WATCH_PERCENT}%)"
             )
+    measured = {subject.key for subject in subjects if subject.bounded}
+    for key in sorted(set(entries or {}) - measured):
+        failures.append(
+            f"{key}: doc-baseline entry names no bounded file (deleted, moved, "
+            f"cold or closed) — run `{WRITE_COMMAND}` to drop it"
+        )
     return failures, notices
 
 
+def _frozen(subject: Subject) -> list[str]:
+    """The failures for one subject carrying a doc-baseline ceiling."""
+    ceiling = subject.ceiling
+    assert ceiling is not None
+    # Under the cap first: such an entry goes whatever its ceiling says.
+    if subject.size <= subject.cap:
+        return [
+            f"{subject.key}: {subject.size:,} bytes, now under the "
+            f"{subject.cap:,} cap — run `{WRITE_COMMAND}` to drop its entry"
+        ]
+    if subject.size > ceiling:
+        return [
+            f"{subject.key}: {subject.size:,} bytes > its frozen {ceiling:,}-byte "
+            "ceiling. Make room in this PR: move evidence or history to a cold "
+            "sibling, compress, or split a section into a new bounded file"
+        ]
+    if ceiling > headroom(subject.size):
+        return [
+            f"{subject.key}: ceiling {ceiling:,} is more than "
+            f"{DOC_HEADROOM_PERCENT}% above its {subject.size:,} bytes — run "
+            f"`{WRITE_COMMAND}` to lower it to {headroom(subject.size):,}"
+        ]
+    return []
+
+
+def write(root: Path, entries: dict[str, dict]) -> dict[str, dict]:
+    """Ratchet the doc baseline down: never add an entry, never raise one.
+
+    Each entry whose bounded file is still over the cap keeps
+    ``min(ceiling, headroom(size))``; every other entry is dropped.
+    """
+    sizes = {subject.key: subject.size for subject in collect(root) if subject.bounded}
+    tightened: dict[str, dict] = {}
+    for key, entry in entries.items():
+        size = sizes.get(key)
+        if size is None or size <= DOC_CAP:
+            continue
+        tightened[key] = {
+            "ceiling": min(entry["ceiling"], headroom(size)),
+            "issue": entry["issue"],
+        }
+    return tightened
+
+
 def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
-    """Per-skill sizes, largest entry file first, siblings reported not capped."""
+    """Per-skill sizes, largest entry file first, then the bounded files."""
     by_key = {subject.key: subject for subject in subjects}
     rows: list[tuple[int, str]] = []
     skills = root / SKILLS_DIR
@@ -188,9 +356,19 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
     project = by_key.get(PROJECT_FILE)
     if project is not None:
         lines.append(f"  {PROJECT_FILE:<24} {project.size:>14,}  (cap {project.cap:,})")
+    bounded = sorted((s for s in subjects if s.bounded), key=lambda s: (-s.size, s.key))
+    lines.append(f"  bounded files (cap {DOC_CAP:,}, cold and closed files skipped):")
+    for subject in bounded[:limit]:
+        flag = "*" if subject.size > subject.cap else " "
+        frozen = (
+            f"  (ceiling {subject.ceiling:,})" if subject.ceiling is not None else ""
+        )
+        lines.append(f"{flag}   {subject.size:>9,}  {subject.key}{frozen}")
+    if limit is not None and len(bounded) > limit:
+        lines.append(f"    … {len(bounded) - limit} more (--all)")
     lines.append(
         f"  caps: entry {ENTRY_CAP:,}, description {DESCRIPTION_CAP:,}, "
-        f"project {PROJECT_CAP:,}; * = entry over cap"
+        f"project {PROJECT_CAP:,}, bounded {DOC_CAP:,}; * = over cap"
     )
     return lines
 
@@ -198,16 +376,22 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
 def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     """Return ``(lines, flagged)``: every subject's use of its cap, and the
     keys above ``WATCH_PERCENT``. Lines run highest percent first.
+
+    A frozen subject (one with a doc-baseline ceiling) is marked ``=`` and
+    never flagged: it already names its retiring issue, and ``--check``
+    governs it against its ceiling.
     """
     rows = sorted(subjects, key=lambda subject: (-percent(subject), subject.key))
     lines: list[str] = []
     flagged: list[str] = []
     for subject in rows:
-        over = percent(subject) > WATCH_PERCENT
+        frozen = subject.ceiling is not None
+        over = not frozen and percent(subject) > WATCH_PERCENT
         if over:
             flagged.append(subject.key)
+        mark = "=" if frozen else "!" if over else " "
         lines.append(
-            f"{'!' if over else ' '} {percent(subject):5.1f}%  {subject.size:>9,} / "
+            f"{mark} {percent(subject):5.1f}%  {subject.size:>9,} / "
             f"{subject.cap:>9,}  {subject.key}"
         )
     return lines, flagged
@@ -216,30 +400,52 @@ def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="skill_size.py",
-        description="Hard byte caps on skill entry files, descriptions and CLAUDE.md.",
+        description="Hard byte caps on skill entry files, descriptions, CLAUDE.md "
+        "and the bounded docs.",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--check",
         action="store_true",
-        help=f"fail on any over-cap subject, note any above {WATCH_PERCENT}%% "
-        "(default)",
+        help=f"fail on any over-cap subject or stale doc-baseline entry, note "
+        f"any above {WATCH_PERCENT}%% (default)",
     )
     mode.add_argument(
-        "--report", action="store_true", help="per-skill sizes, siblings included"
+        "--report", action="store_true", help="per-skill sizes, then bounded files"
     )
     mode.add_argument(
         "--utilization",
         action="store_true",
-        help=f"size / cap per subject; fail on any above {WATCH_PERCENT}%%",
+        help=f"size / cap per subject; fail on any without a ceiling above "
+        f"{WATCH_PERCENT}%%",
+    )
+    mode.add_argument(
+        "--write",
+        action="store_true",
+        help=f"lower each doc-baseline ceiling to its file's size plus "
+        f"{DOC_HEADROOM_PERCENT}%%; drop entries no longer over the cap or "
+        "naming no bounded file",
     )
     parser.add_argument(
-        "--all", action="store_true", help="with --report: every skill, not the top 10"
+        "--all", action="store_true", help="with --report: every row, not the top 10"
     )
     parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
     args = parser.parse_args(argv)
+
+    entries, errors = load_doc_baseline(args.root)
+    if errors:
+        for line in errors:
+            print(f"skill-size: {line}", file=sys.stderr)
+        return 1
+
+    if args.write:
+        tightened = write(args.root, entries)
+        if tightened != entries:
+            closed_files.dump_baseline(args.root / DOC_BASELINE, tightened)
+        print(f"skill-size: {len(tightened)} doc-baseline entries in {DOC_BASELINE}")
+        return 0
 
     subjects = collect(args.root)
     if args.report:
@@ -260,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"skill-size:   {key}", file=sys.stderr)
         return 1
 
-    failures, notices = check(subjects)
+    failures, notices = check(subjects, entries)
     for notice in notices:
         print(f"skill-size: note: {notice}", file=sys.stderr)
     if not failures:
@@ -268,9 +474,10 @@ def main(argv: list[str] | None = None) -> int:
     for failure in failures:
         print(f"skill-size: {failure}", file=sys.stderr)
     print(
-        f"\nskill-size: {len(failures)} subject(s) over their resident-size cap. "
-        "Move material into a sibling read at its trigger, or into a tool — "
-        "there is no exception to admit.",
+        f"\nskill-size: {len(failures)} failure(s). An entry file, description "
+        "or CLAUDE.md over its cap moves material into a sibling or a tool; a "
+        "bounded file makes room in the same PR. There is no exception to "
+        f"admit, and the doc baseline ({DOC_BASELINE}) is closed.",
         file=sys.stderr,
     )
     return 1
