@@ -453,16 +453,16 @@ tui-prebuild: check-toolchain program-keypair tui-prebuild-explorer
 		mkdir -p target/debug && \
 		cp $(TUI_BOTS:%=$(CARGO_TARGET)/debug/%) target/debug/)
 
-# Warm the local explorer's Docker image so the `docker compose up` the TUI
-# runs in the background at launch is instant. `create` resolves the image the
-# same way `up` will — pull the CI-published tag, or build from source as a
-# fallback — but without starting it, and it is a no-op when the image is
-# already cached (so it never fails offline on a warm cache). Guarded on a
-# `docker` CLI so a no-Docker host (which falls back to the hosted explorer) is
-# unaffected. A `tui-prebuild` prerequisite, so `make tui` warms it too.
-# `--quiet-pull` drops the per-layer download progress cascade, keeping only the
-# final per-image line (per docs/conventions/context-economy-commands.md — that
-# cascade is a top token sink when an agent runs this).
+# Warm the local explorer's Docker image so the `docker compose up` the TUI runs
+# in the background at launch is instant. `create` resolves the image the same
+# way `up` will — pull the CI-published tag, or build from source as a fallback
+# — but without starting it, and it is a no-op when the image is already cached
+# (so it never fails offline on a warm cache). Guarded on a `docker` CLI so a
+# no-Docker host (which falls back to the hosted explorer) is unaffected. A
+# `tui-prebuild` prerequisite, so `make tui` warms it too. `--quiet-pull` drops
+# the per-layer download progress cascade, keeping only the final per-image line
+# (per docs/conventions/context-economy-commands.md — that cascade is a top
+# token sink when an agent runs this).
 .PHONY: tui-prebuild-explorer
 tui-prebuild-explorer:
 	@if command -v docker >/dev/null 2>&1; then \
