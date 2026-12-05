@@ -1309,13 +1309,46 @@ class PassTests(unittest.TestCase):
         self.assertEqual(step["kind"], upkeep.ATTENTION)
 
     def test_an_unparseable_user_level_file_is_named_never_clean(self):
+        # The cruft stub would answer clean; the file's own state must win.
+        clean = (0, json.dumps({"count": 0, "flagged": []}), "")
+        for contents, reason in (
+            ("{not json", "not JSON"),
+            ("[]", "not a JSON object"),
+            ("null", "not a JSON object"),
+            ('{"permissions": []}', "permissions is not an object"),
+            (
+                '{"permissions": {"allow": "Bash(x)"}}',
+                "permissions.allow is not a list",
+            ),
+        ):
+            with self.subTest(contents=contents):
+                step = self._user_allowlist_step(clean, contents=contents)
+                self.assertFalse(step["ok"])
+                self.assertIn(
+                    f"user-level settings unparseable ({reason})", step["line"]
+                )
+                self.assertEqual(step["kind"], upkeep.ATTENTION)
+
+    def test_a_directory_at_the_user_level_path_is_not_a_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = make_ctx(FakeRun())
+            ctx.user_settings = Path(tmp)
+            run_pass(ctx)
+        step = next(s for s in ctx.steps if s["step"] == "allowlist-user")
+        self.assertFalse(step["ok"])
+        self.assertIn("user-level settings not a file", step["line"])
+
+    def test_a_failed_cruft_run_on_a_well_formed_file_is_named(self):
         step = self._user_allowlist_step(
-            (1, "", "error: cannot parse settings.json: Expecting value"),
-            contents="{not json",
+            (1, "", "error: cannot parse settings.json: Permission denied")
         )
         self.assertFalse(step["ok"])
-        self.assertIn("user-level settings unparseable", step["line"])
-        self.assertIn("cannot parse", step["line"])
+        self.assertIn("user-level settings unparseable: error: cannot", step["line"])
+
+    def test_the_home_directory_is_spelled_with_a_tilde(self):
+        inside = Path.home() / ".claude" / "settings.json"
+        self.assertEqual(upkeep.home_path(inside), "~/.claude/settings.json")
+        self.assertEqual(upkeep.home_path(Path("/etc/x.json")), "/etc/x.json")
 
     def test_the_user_level_cruft_run_names_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1421,6 +1454,38 @@ class PassTests(unittest.TestCase):
         self.assertEqual(steps["deny-rules"]["missing"], ["Bash(op:*)"])
         # A report predating the fail-closed field reads as none.
         self.assertEqual(steps["fail-open"]["closed"], [])
+        # A report predating the inline-code tuple reads as none missing.
+        self.assertEqual(steps["inline-deny"]["missing"], [])
+
+    def test_missing_inline_deny_rules_get_their_own_line(self):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            if len(cmd) > 1 and Path(cmd[1]).name == "hook_wiring.py":
+                report = {
+                    "unwired": [],
+                    "mismatched": {},
+                    "misdirected": {},
+                    "deny_missing": [],
+                    "inline_deny_missing": ["Bash(node -e:*)"],
+                }
+                return 1, json.dumps(report), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        steps = {s["step"]: s for s in ctx.steps}
+        self.assertEqual(
+            steps["inline-deny"]["line"], "1 missing inline-code deny rule(s)"
+        )
+        self.assertEqual(steps["inline-deny"]["missing"], ["Bash(node -e:*)"])
+        self.assertEqual(steps["inline-deny"]["kind"], upkeep.ATTENTION)
+        self.assertEqual(steps["deny-rules"]["kind"], upkeep.CLEAN)
+        # Recorded beside deny-rules, ahead of the allowlist lines a long
+        # over-broad list could push below the report's cap.
+        names = [s["step"] for s in ctx.steps]
+        self.assertEqual(names.index("inline-deny"), names.index("deny-rules") + 1)
+        self.assertLess(names.index("inline-deny"), names.index("allowlist-user"))
 
     def test_fail_closed_guards_get_their_own_line(self):
         base_run = FakeRun()

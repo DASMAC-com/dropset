@@ -438,11 +438,11 @@ absolute path from a worktree session, and advises on a `Read` there);
 and the **private-key guard**
 with its `permissions.deny` rules (no agent session or sub-agent
 touches the mainnet keys or runs a mainnet operation; no escape
-marker), beside them the **inline-code deny rules** (`python3 -c`,
-`sh -c`, `node -e` and kin: a backstop holding inline code shut even
-under a blanket interpreter allow, not a boundary), and the upkeep
-pass names every `over-broad` allow rule in either settings file.
-Also the iTerm2 tab-color integration and the shell setup,
+marker), beside them the **inline-code deny rules** (the literal
+`python3 -c`, `sh -c`, `node -e` and kin: a backstop under a blanket
+interpreter allow, not a boundary). The daily upkeep pass names every
+`over-broad` allow rule in the shared project-local and user-level
+settings. Also the iTerm2 tab-color integration and the shell setup,
 including the **session secrets**, resolved from 1Password at launch,
 never written to a config file, the CLI signed out after the reads. A
 1Password SSH prompt for a private key from anything but the cockpit

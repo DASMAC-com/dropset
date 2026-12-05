@@ -258,8 +258,11 @@ Gather, each in as few calls as it needs:
   tag against the work you know is live: an unfinished one is a no.
 
 - **The upkeep report's other destructive items**, from the
-  section in context: allowlist cruft and permission-refresh
-  candidates, when listed.
+  section in context: allowlist cruft, every `over-broad` rule
+  listed under `allowlist` (the shared project-local file) or
+  `allowlist-user` (the user-level `~/.claude/settings.json`), and
+  permission-refresh candidates, when listed. An over-broad rule is
+  always its own item, the recommended answer its removal.
 
 - **Memories**, from step 3: the whole store, each verdict with its
   fact beside the name.
@@ -276,9 +279,11 @@ spare. Apply only what is ticked:
 - **Purge**: the same dry-run command with `--apply` added, this yes
   its approval, then print its final line (dirs deleted, bytes
   freed).
-- **Allowlist cruft**: remove the approved entries from
-  `<base>/.claude/settings.local.json` with the Edit tool, then an
-  exit-code-only parse check.
+- **Allowlist cruft and over-broad rules**: remove each approved
+  entry from the file its step names, with the Edit tool —
+  `<base>/.claude/settings.local.json` for `allowlist`,
+  `~/.claude/settings.json` for `allowlist-user` — then an
+  exit-code-only parse check of each file edited.
 - **Permission-refresh candidates**: `allowlist.py add` per approved
   rule.
 - **Memories**: delete each chosen memory file **and** its

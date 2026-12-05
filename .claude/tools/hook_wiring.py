@@ -184,10 +184,11 @@ REQUIRED_DENY_RULES = (
     *(f"Edit({path})" for path in REFERENCE_FILES),
 )
 
-# The `permissions.deny` rules that hold inline interpreter code shut: a deny
+# The `permissions.deny` rules for the literal inline-code spellings: a deny
 # outranks every allow, so a blanket `Bash(python3 *)` that a "don't ask again"
 # prompt wrote into a settings file still cannot run `python3 -c`. A backstop,
-# not a boundary — a prefix rule does not see `python3 -I -c` or a here-string.
+# not a boundary — a prefix rule does not see `python3 -I -c`, `bash -lc`,
+# `env python3 -c`, an absolute interpreter path, or a here-string.
 # The paste block in local-integrations.md → "The inline-code deny rules" must
 # list exactly these; `test_hook_wiring.py` pins the two together.
 REQUIRED_INLINE_DENY_RULES = (

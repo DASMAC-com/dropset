@@ -768,7 +768,9 @@ class InlineDenyRuleTests(RepoFixture):
                 deny=[*hw.REQUIRED_DENY_RULES, *rules],
             ),
         )
+        local = self.repo / ".claude" / "settings.local.json"
         before = sorted(p.name for p in (self.repo / ".claude").iterdir())
+        before_bytes = local.read_bytes()
         out = io.StringIO()
         with (
             mock.patch.object(hw, "USER_SETTINGS", self.no_user),
@@ -783,6 +785,8 @@ class InlineDenyRuleTests(RepoFixture):
         # The check writes nothing.
         after = sorted(p.name for p in (self.repo / ".claude").iterdir())
         self.assertEqual(before, after)
+        self.assertEqual(local.read_bytes(), before_bytes)
+        self.assertFalse(self.no_user.exists())
 
     def test_every_inline_rule_present_reads_in_force(self):
         result = hw.scan(self.repo, self.no_user)

@@ -839,9 +839,9 @@ four adversarial review rounds each found a quoting shape it misread,
 so treat it as the loud first layer, never the last one. There
 the layer that holds is the **1Password SSH agent's own per-key
 prompt**: a signing request from any process names the key and the
-requesting process, and the operator refuses it. Inline interpreter
-code (`python3 -c`, `sh -c` and the like) is held shut by a separate
-backstop, "The inline-code deny rules" below.
+requesting process, and the operator refuses it. The literal
+inline-code spellings (`python3 -c`, `sh -c` and the like) have a
+separate, partial backstop, "The inline-code deny rules" below.
 
 ### Wiring the private-key guard
 
@@ -952,9 +952,9 @@ the `Bash(x *)` spelling of a prefix rule is accepted for `Bash(x:*)`.
 A blanket interpreter allow rule (`Bash(python3 *)`) can reach a
 settings file through the harness's own "don't ask again" prompt, which
 no repo tool sees at write time. A deny rule is evaluated ahead of
-every allow and holds in auto mode, so six of them keep inline code
-shut even while such an allow rule exists. They go in the user-level
-settings, beside the private-key block:
+every allow and holds in auto mode, so six of them refuse the literal
+inline-code spellings even while such an allow rule exists. They go in
+the user-level settings, beside the private-key block:
 
 ```json
 {
@@ -971,14 +971,19 @@ settings, beside the private-key block:
 }
 ```
 
-They are a **backstop, not a boundary**: a prefix rule does not see
-`python3 -I -c`, a here-string, or code in a script file. No skill,
-tool or hook authors one of these shapes as a Bash-tool command; a
+They are a **backstop, not a boundary**: a prefix rule matches only
+the literal leading words, so it does not see `python3 -I -c`,
+combined flags (`bash -lc`), a wrapper or path spelling
+(`env python3 -c`, `/usr/bin/python3 -c`, `python3.12 -c`), another
+eval flag (`node -p`, `node --eval`), stdin (`python3 -`,
+`bash -s`), a here-string, or code in a script file. No skill, tool
+or hook authors one of the six shapes as a Bash-tool command; a
 Makefile recipe `make` runs is not a Bash-tool command and is
 unaffected.
 
 `make hook-wiring` reports a missing one as `DENY-MISSING` under its
-own `inline-deny` summary line, and exits 1. Its rule table
+own `inline-deny` summary line, and exits 1; the upkeep pass records
+it as its own `inline-deny` line beside `deny-rules`. Its rule table
 (`REQUIRED_INLINE_DENY_RULES` in `.claude/tools/hook_wiring.py`) and
 the block above are pinned equal by `test_hook_wiring.py`; change both
 together. As with the private-key rules, a rule in any settings scope
@@ -987,10 +992,13 @@ counts.
 The allow side is watched too: the daily upkeep pass runs
 `allowlist.py cruft` over the user-level settings file as well as the
 shared project-local one, and lists every `over-broad` rule by its
-text, uncapped, under `allowlist` and `allowlist-user`, so a returned
-wildcard reaches the analyst's one ask. A missing or unparseable
-user-level file is a failed `allowlist-user` line naming that state,
-never a clean one.
+text, exempt from the per-list cap (the report's overall length cap
+still applies, and these lines sit after every deny line), under
+`allowlist` and `allowlist-user`, so a returned wildcard reaches the
+analyst's one ask, which removes an approved rule from the file its
+line names. A user-level file that is missing, not a file,
+unreadable, or not a settings-shaped JSON object is a failed
+`allowlist-user` line naming that state, never a clean one.
 
 ## iTerm2 tab-color integration
 

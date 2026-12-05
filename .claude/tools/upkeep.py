@@ -779,24 +779,64 @@ def over_broad_rules(cruft: dict) -> list[str]:
     return [f["rule"] for f in cruft.get("flagged", []) if f["category"] == OVER_BROAD]
 
 
+def home_path(path: Path) -> str:
+    """``path`` with the home directory spelled ``~``, so the report written to
+    the Planning document never carries the machine's user name."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home) :] if text.startswith(home + os.sep) else text
+
+
+def user_settings_state(path: Path) -> str | None:
+    """Why the user-level settings file cannot be audited, or ``None`` when it
+    is a JSON object whose ``permissions`` and ``permissions.allow`` (where
+    present) have the shapes Claude Code reads. The shape check is the gap
+    ``allowlist.load_allow`` leaves: a root that is not an object reads there
+    as an empty allowlist, and a non-object ``permissions`` raises."""
+    try:
+        if not path.exists():
+            return "missing"
+        if not path.is_file():
+            return "not a file"
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"unreadable ({type(exc).__name__})"
+    try:
+        settings = json.loads(text)
+    except ValueError:
+        return "unparseable (not JSON)"
+    if not isinstance(settings, dict):
+        return "unparseable (not a JSON object)"
+    permissions = settings.get("permissions", {})
+    if not isinstance(permissions, dict):
+        return "unparseable (permissions is not an object)"
+    if not isinstance(permissions.get("allow", []), list):
+        return "unparseable (permissions.allow is not a list)"
+    return None
+
+
 def step_user_allowlist(ctx: Ctx) -> None:
     """``cruft`` over the user-level settings, where a "don't ask again" prompt
     can also land a blanket interpreter rule. Only its ``over-broad`` rules are
     findings: the other categories are tuned for the shared project file.
 
-    ``allowlist.py`` reads a missing file as an empty allowlist, which would
-    record a clean line for a file that is not there, so absence is checked
-    here and named; an unparseable file is the tool's non-zero exit, named
-    the same way. Neither is ever clean."""
+    ``allowlist.py`` reads a missing file, and valid JSON of the wrong shape,
+    as an empty allowlist, which would record a clean line for a file it
+    could not read — so the file's state is settled here first and named
+    (:func:`user_settings_state`). Only a well-formed file reaches ``cruft``,
+    and its non-zero exit is named too. None of these is ever clean."""
     path = ctx.user_settings or USER_SETTINGS
-    if not path.is_file():
-        ctx.record("allowlist-user", f"user-level settings missing: {path}", False)
+    state = user_settings_state(path)
+    if state is not None:
+        ctx.record(
+            "allowlist-user", f"user-level settings {state}: {home_path(path)}", False
+        )
         return
     rc, out, err = ctx.tool("allowlist.py", "--settings", str(path), "cruft")
     if rc != 0:
         ctx.record(
             "allowlist-user",
-            f"user-level settings unparseable: {first_line(err) or path}",
+            f"user-level settings unparseable: {first_line(err) or home_path(path)}",
             False,
         )
         return
@@ -843,6 +883,13 @@ def step_checks(ctx: Ctx) -> None:
             "deny-rules",
             f"{len(missing)} missing private-key deny rule(s)",
             missing=missing,
+        )
+        # The inline-code deny rules, reported the same way: their own line.
+        inline = hooks.get("inline_deny_missing", [])
+        ctx.record(
+            "inline-deny",
+            f"{len(inline)} missing inline-code deny rule(s)",
+            missing=inline,
         )
 
     # Exit 1 is the watch line being crossed, a finding rather than a failure —
