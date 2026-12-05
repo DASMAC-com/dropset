@@ -11,9 +11,10 @@ are not counted in this version):
 * the result bytes of every ``Read`` of a **bounded file**: any
   ``docs/conventions/*.md``, any markdown file under ``.claude/skills/*/``
   other than ``SKILL.md``, and any ``.claude/shared/*.md``;
-* the result bytes of every ``planning_doc.py`` call. The Planning document
-  has no bound, on read or write; its bytes are counted only so its growth
-  shows in the trend.
+* the result bytes of every ``planning_doc.py`` run, and of every ``Read``
+  of a file an earlier run spilled the document to with ``--out``. The
+  Planning document has no bound, on read or write; its bytes are counted
+  only so its growth shows in the trend.
 
 Two side counts ride beside it, each naming the files behind it:
 
@@ -63,13 +64,18 @@ _BOUNDED_RES = (
     re.compile(r"(?:^|/)\.claude/shared/[^/]+\.md$"),
 )
 _SKILL_ENTRY_RE = re.compile(r"(?:^|/)\.claude/skills/[^/]+/SKILL\.md$")
-# A run of `planning_doc.py`: the script as the interpreter's argument (any
-# wrapper in front, `run_quiet.py --` included) or as the command itself.
-# A command that only names the file — a diff of it, its tests, a search for
-# it — is not a read of the document.
+# A run of `planning_doc.py`: the script as a Python interpreter's argument
+# (whatever wraps the interpreter, `run_quiet.py --` included) or as the
+# command itself. A command that only names the file — a diff of it, its
+# tests, a search for it — is not a read of the document.
 _PLANNING_RUN_RE = re.compile(
-    r"(?:^|[;&|]\s*|\bpython3?(?:\s+-\S+)*\s+)(?:\S*/)?planning_doc\.py(?=\s|$)"
+    r"(?:^|[;&|]\s*|\bpython(?:3(?:\.\d+)?)?(?:\s+-\S+)*\s+)"
+    r"(?:\S*/)?planning_doc\.py(?=\s|$)"
 )
+# `--out <path>` spills the document to a file and prints only its heading
+# map; the session then reads the spill, so a `Read` of it is counted as the
+# document's bytes too.
+_SPILL_RE = re.compile(r"--out(?:=|\s+)(\S+)")
 
 
 def is_bounded(path: str) -> bool:
@@ -188,7 +194,16 @@ class Tracker:
     def __init__(self) -> None:
         self._pending: dict[str, _Pending] = {}
         self._seen_results: set[str] = set()
+        # The `--out` paths of earlier `planning_doc.py` runs, as typed
+        # (relative or absolute).
+        self._spills: set[str] = set()
         self.load = InstructionLoad()
+
+    def _is_spill(self, path: str) -> bool:
+        return any(
+            path == spill or path.endswith("/" + spill.lstrip("/"))
+            for spill in self._spills
+        )
 
     def observe_tool_use(self, tool_use_id: str, name: str, input_obj) -> None:
         if not isinstance(input_obj, dict) or tool_use_id in self._seen_results:
@@ -204,6 +219,9 @@ class Tracker:
             command = input_obj.get("command")
             if isinstance(command, str) and is_planning_doc_run(command):
                 self._pending[tool_use_id] = _Pending("planning")
+                spill = _SPILL_RE.search(command)
+                if spill:
+                    self._spills.add(spill.group(1).strip("'\"").removeprefix("./"))
 
     def observe_tool_result(self, tool_use_id: str, byte_len: int, text) -> None:
         call = self._pending.pop(tool_use_id, None)
@@ -211,6 +229,9 @@ class Tracker:
             return
         self._seen_results.add(tool_use_id)
         if call.kind == "planning":
+            self.load.planning_doc_bytes += byte_len
+            return
+        if self._is_spill(call.path):
             self.load.planning_doc_bytes += byte_len
             return
         short = _short(call.path)

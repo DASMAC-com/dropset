@@ -102,6 +102,7 @@ class Classification(unittest.TestCase):
         for command in (
             "python3 .claude/tools/planning_doc.py --headings",
             "python3 -I .claude/tools/planning_doc.py --section Notes",
+            "python3.12 .claude/tools/planning_doc.py --headings",
             "python3 .claude/tools/run_quiet.py -- python3 "
             ".claude/tools/planning_doc.py --out x.md",
             ".claude/tools/planning_doc.py --headings",
@@ -230,6 +231,37 @@ class SessionFigure(unittest.TestCase):
         agg.ingest_main_line(instructions("r" * 100))
         load = agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"]
         self.assertEqual(load.brief_clause(), "instruction load 100 B")
+
+    def test_a_read_of_the_planning_spill_counts_as_the_document(self):
+        spill = "/w/.claude/worktrees/9/.claude/scratch/planning.md"
+        agg = sm.SessionAggregator()
+        for line in (
+            assistant(
+                "s1",
+                [
+                    use(
+                        "p1",
+                        "Bash",
+                        command="python3 .claude/tools/planning_doc.py "
+                        "--out .claude/scratch/planning.md",
+                    )
+                ],
+            ),
+            result("p1", "h" * 40),
+            assistant(
+                "s2",
+                [
+                    use("r1", "Read", file_path=spill, offset=1, limit=80),
+                    use("r2", "Read", file_path="/w/.claude/scratch/other.md"),
+                ],
+            ),
+            result("r1", "d" * 2_000),
+            result("r2", "o" * 3_000),
+        ):
+            agg.ingest_main_line(line)
+        load = agg.finish(sm.SUBSTRATE_BEDROCK)["instruction_load"]
+        self.assertEqual(load.planning_doc_bytes, 2_040)
+        self.assertEqual(load.bounded_read_bytes, 0)
 
 
 def load_dict(n: int, whole=(), cold=()) -> dict:

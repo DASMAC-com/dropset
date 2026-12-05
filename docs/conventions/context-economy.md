@@ -396,8 +396,11 @@ counted in this version). It sums three terms:
   `docs/conventions/*.md`, any markdown file under `.claude/skills/*/`
   other than `SKILL.md`, or a `.claude/shared/*.md`.
 - **The Planning document**: the result bytes of every
-  `planning_doc.py` call. The document has no bound, on read or
-  write; its bytes are counted only so its growth shows in the trend.
+  `planning_doc.py` run, and of every `Read` of the file a run's
+  `--out` spilled the document to. A command that only names the tool
+  (a diff of it, its tests) is not a run. The document has no bound,
+  on read or write; its bytes are counted only so its growth shows in
+  the trend.
 
 Two side counts ride beside it, each naming the files behind it. A
 **whole read** is a `Read` of a bounded file with no offset or limit
