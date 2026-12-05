@@ -33,7 +33,7 @@ Usage::
     python3 .claude/tools/planning_doc.py --grep '2606|2600' --within '^Notes'
     python3 .claude/tools/planning_doc.py --out <scratchpad>/planning.md
 
-``--grep`` clips each line to about 300 characters around its matches
+``--grep`` clips each line to about 300 characters around each match
 (``--window <chars>`` resizes it; ``--full-line`` prints the line whole),
 since many sections are one long line per paragraph.
 
@@ -983,12 +983,17 @@ def clip_line(text: str, rx: re.Pattern[str], window: int) -> str:
     """``text`` cut to ``window`` characters around each match of ``rx``,
     overlapping windows merged and every cut marked with an ellipsis. A line
     no longer than ``window`` is returned whole; a line with no match (a
-    ``--context`` neighbor) keeps its first ``window`` characters."""
+    ``--context`` neighbor) keeps its first ``window`` characters. Each match
+    gets its own window, so k distant matches print about k windows; a
+    zero-length match (``x*``, a trailing ``|``) anchors none, which would
+    otherwise span the whole line."""
     if len(text) <= window:
         return text
     half = window // 2
     spans: list[list[int]] = []
     for m in rx.finditer(text):
+        if m.start() == m.end():
+            continue
         lo, hi = max(0, m.start() - half), min(len(text), m.end() + half)
         if spans and lo <= spans[-1][1]:
             spans[-1][1] = max(spans[-1][1], hi)
@@ -1072,7 +1077,7 @@ def run(argv: list[str]) -> int:
         type=int,
         default=None,
         metavar="CHARS",
-        help=f"clip each --grep line to CHARS around its matches "
+        help=f"clip each --grep line to CHARS around each match "
         f"(default {GREP_WINDOW})",
     )
     parser.add_argument(

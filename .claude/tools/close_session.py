@@ -209,10 +209,12 @@ BRIEF_RE = re.compile(r"resume brief", re.IGNORECASE)
 # Five architect sessions were refused for natural wordings ("this issue's
 # body", "the Design spec section of this issue"), three reading this source
 # to learn the words, so the issue-body forms are spelled several ways and the
-# refusal lists every one (SPEC_HOME_FORMS).
+# refusal lists every one (SPEC_HOME_FORMS). "this issue" needs a placement
+# word: bare, it passes "write a design spec for this issue", the unwritten
+# body the gate exists to stop.
 SPEC_RE = re.compile(r"\bspecs?\b", re.IGNORECASE)
 SPEC_HOME_RE = re.compile(
-    r"\b(?:linear|comment|document|issue(?:['’]s)? body|this issue"
+    r"\b(?:linear|comment|document|issue(?:['’]s)? body|(?:in|on) this issue"
     r"|design spec section)\b",
     re.IGNORECASE,
 )
@@ -222,7 +224,7 @@ SPEC_HOME_FORMS = (
     "a document",
     "the issue body",
     "this issue's body",
-    "this issue",
+    "in this issue",
     "the Design spec section",
 )
 # The park's bounded wait for its client to exit after SIGTERM, in seconds.

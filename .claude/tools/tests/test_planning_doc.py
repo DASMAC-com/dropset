@@ -204,6 +204,28 @@ class GrepWindow(unittest.TestCase):
         split = pd.clip_line("a" * 100 + "X" + "b" * 100 + "X" + "c" * 100, rx, 20)
         self.assertIn(" … ", split)
 
+    def test_a_zero_length_match_does_not_disable_the_clip(self):
+        rx = pd.re.compile("2606|")
+        out = pd.clip_line(_FILLER + "ENG-2606 here. " + _FILLER, rx, 40)
+        self.assertIn("2606", out)
+        self.assertLess(len(out), 60)
+
+    def test_a_long_context_neighbor_keeps_its_head(self):
+        out, _ = self._run("--grep", "short line", "--context", "2")
+        neighbor = out.splitlines()[0]
+        self.assertTrue(neighbor.startswith("3:the scheduler dispatched"))
+        self.assertEqual(len(neighbor), len("3:") + pd.GREP_WINDOW + 1)
+
+    def test_a_non_positive_window_is_refused(self):
+        for window in ("0", "-5"):
+            with self.subTest(window=window):
+                with mock.patch.dict(os.environ, ENV, clear=True):
+                    with redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit):
+                            pd.run(
+                                ["planning_doc.py", "--grep", "x", "--window", window]
+                            )
+
     def test_window_and_full_line_are_exclusive(self):
         with mock.patch.dict(os.environ, ENV, clear=True):
             with redirect_stderr(io.StringIO()):

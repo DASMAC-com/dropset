@@ -43,7 +43,7 @@ the advisor tier once the issue says where the spec lives in Linear
 (`docs/conventions/fleet-winddown.md` → "The stand-down act"). The
 gate reads the issue body (a park, the resume brief) for **one
 paragraph** naming the spec beside its home — Linear, a comment, a
-document, the issue body, this issue, or the Design spec section — so
+document, the issue body, in this issue, or the Design spec section — so
 write that line before the close: `**Spec**: this issue's body`.
 
 The ledger names every open thread the session did not land as a
