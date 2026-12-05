@@ -81,11 +81,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
      Mechanical (generated, lock, formatting, union-merge files,
      the sorted dictionary): silently. Semantic: toward both
      intents, from the sibling's commit and issue; step 5's lenses
-     re-run over those hunks. Irreconcilable: `SendMessage` the
-     live `curate` session both intents and a proposal; with none or
-     no reply within a turn, append the question to the issue and park.
-     Size each file's hunks before reading
-     (`merge_completeness.py --path <file> --inspect`; an empty
+     re-run over those hunks, the summary reporting it. Irreconcilable:
+     `SendMessage` the live `curate` session both intents and a
+     proposal; with none or no reply within a turn, append the question
+     to the issue and park. List the conflicted files
+     (`git diff --name-only --diff-filter=U`), sizing each one's hunks
+     before reading (`merge_completeness.py --path <file> --inspect`; an empty
      side prints the surviving diff to carry, never read the block)
      and audit every resolution, sorted lists above all, without
      `--inspect`. Format each resolution before
@@ -107,11 +108,14 @@ The one `AskUserQuestion` exists only to opt down; reached through
    still stand", `true` re-runs `review_diff.py` too; a `warning` on a
    rebase not triaged first re-runs the triage with its `--from` (after
    one triaged here it is noise); `program` and
-   `frontend_install` run `make program` and the frontend install
-   (`npx` pin off PATH) quietly first. A hot surface advises a
-   narrower next PR. Key a skip to content, not a SHA:
-   `tree_fingerprint.py record --check lint` after green, `check`
-   before a re-run (`fresh` skips).
+   `frontend_install` run `make program` and
+   `pnpm --dir frontend install` quietly first (pnpm off PATH:
+   `npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
+   `packageManager`). A hot surface advises a narrower next PR. Key a
+   skip to content, not a SHA: `tree_fingerprint.py record --check lint`
+   after green, `check` before a re-run (`fresh` skips); the fingerprint
+   serves any tree-content-only check (`tools-tests`, the artifact
+   gates), never CI or the queue.
 
 1. **Check the Linear task, mark it In Progress, tick what's done.**
    The tag is the title scope, else the branch; with none, skip and
@@ -152,8 +156,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    python3 .claude/tools/verify_head.py
    ```
 
-   - Narrow with `lint_paths.py --changed -- <hook-id>`; no full sweep
-     between unless a hook is repo-global. Never edit the tree while
+   - Narrow with `lint_paths.py --changed -- <hook-id>` or
+     `--files <paths> -- <hook-id>`, backgrounded for a cargo-backed hook; no
+     full sweep between unless a hook is repo-global. Never edit the tree while
      a backgrounded run is in flight.
    - It absorbs rewrites, absent `node_modules` and broken hook
      environments; never gate on `UNVERIFIABLE locally`. SDK types are
@@ -170,11 +175,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
      `.claude/tools/` or `market-data/grafana/` diff runs
      `make tools-tests` whole before pushing (macOS-only tests take
      `unittest.skipUnless`).
-   - Logs through `run_quiet.py inspect --grep` (`--max 3` on a
-     cascade), configs by grep (`docs/conventions/context-economy.md`
-     → "The levers"). Match checks to the edit: an unchanged tree
-     asserts, copy-only needs lint alone, `tsc --noEmit` runs once
-     after the TypeScript edits; never hand-verify the gate's work.
+   - Logs through `run_quiet.py inspect <log> --grep 'Failed|error\['` (a hook
+     log at the default ceiling, `--max 3` on a cascade);
+     `cfg/pre-commit-lint.yml` and the workflow are grepped as indexes
+     (`docs/conventions/context-economy.md` → "The levers"). Match checks to the
+     edit: an unchanged tree asserts, copy-only needs lint alone, `tsc --noEmit`
+     runs once after the TypeScript edits; never hand-verify the gate's work.
    - A reported failure is real: fix the mechanical, commit, confirm
      scoped; the rest is blocking.
 
@@ -189,9 +195,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    - **`ready` is the gate**: a stale base → rebase (step 2), re-run; a
      disjoint drift needs none. The tool owns every path list; an
-     unlisted generated family joins `DIFF_EXCLUDES` in this PR.
-   - **Echo `tier`, or override it naming the field**, upward freely;
-     the summary names tier, override and gate-added lenses.
+     unlisted generated family joins `DIFF_EXCLUDES` in this PR, the
+     material naming its paths until then.
+   - **Echo `tier`, or override it naming the field and a reason**,
+     upward freely; the summary names tier, override with its reason,
+     and gate-added lenses.
      `reduced-move` gives `move-fidelity` the straggler list, plus a
      lens only for new logic; `reduced-rewiring` is judged on shape
      (`mirrored_literal`); a meta-tier helper with real logic keeps
@@ -199,18 +207,19 @@ The one `AskUserQuestion` exists only to opt down; reached through
      reduced tier holds *because* of the excerpt rule.
    - **Gates only add; never drop a listed lens. The cross-check is
      required at every tier**, `ask_to_skip` (trivial) offering one
-     opt-out question. With no `Agent` tool, stop — never skip,
-     never inline.
+     opt-out question, "run it" first, recommended. With no `Agent`
+     tool, stop — never skip, never inline.
    - One diff for every lens; past `subdivide`, a one-tree lens takes
-     an `--only '<glob>'` diff (own `--out`), a cross-file lens keeps
-     the whole with its `--cap` lifted. Never `git diff`; a per-file
+     an `--only '<glob>'` diff (own `--out`), a cross-file or prose
+     lens keeps the whole with its `--cap` lifted. Never `git diff` for a
+     lens diff; a per-file
      question takes `--only '<path>'`.
-   - **Overlap**: decide on a substantial in-flight PR before spawning
-     (wait, or proceed with the cost recorded); it gates a
-     consolidation's straggler fixes. Read its change once
-     (`show_at_ref.py`); answer "do we collide?" from the diff. Ask
-     peers (`ListAgents`) for a pending amendment: fold it in, or say a
-     re-spawn is coming; a late one gets a scoped re-review.
+   - **Overlap**: decide on a substantial in-flight PR before spawning (wait, or
+     proceed with the cost recorded); it gates a consolidation's straggler
+     fixes. Read its change once (`show_at_ref.py`; a generated family
+     `git diff --stat` only); answer "do we collide?" from the diff. Ask peers
+     (`ListAgents`) for a pending amendment: fold it in, or say a re-spawn is
+     coming; a late one gets a scoped re-review.
 
    Compose each brief with the tool (`--no-grep-tool` without
    Grep):
@@ -225,22 +234,28 @@ The one `AskUserQuestion` exists only to opt down; reached through
    verified, one claim a line, negatives included. A formula states
    width, rounding and saturate-or-wrap; quote expressions whole; hoist
    both ends of a wire format; a cross-lens risk once; a guard-fires
-   claim needs a run. Each `integrity` hit goes in the facts, then to
-   the operator: one `AskUserQuestion` per kind (restore / keep as
+   claim needs a run. Every `integrity` hit (`by_kind` counts all; past
+   the 20 listed, name the count) goes in the facts, then to the
+   operator: one `AskUserQuestion` per kind (restore / keep as
    justified / keep for another reason / leave open), the session's
-   read as context, never a filter; recorded, never auto-fixed.
+   read as context, never a filter; recorded, never auto-fixed, never
+   dismissed on a commit message's say-so.
 
    Material by file (`<scratchpad>/lens-<name>.md`, shaped by the
    lens's "What you are handed"). What the main loop read goes in as
    an excerpt with line numbers, with any file → symbol map; name a
    region before a whole read. At most three sub-questions (answer
-   what you can), a cap the ask fits. Hoist into the main loop every
-   repo-wide grep (`--files-only`), the convention probe (empty skips
-   the lens), `convention_refs.py`, the freshness lens's two sections,
-   known negatives, a credential sweep before security, a straggler
-   sweep for each new or consolidated identifier, and the dead-code
-   grep; the facts name the hook covering each language. Run each
-   lens's "checks to run" before step 7.
+   what you can), a cap the ask fits; completeness gets `test_shape`.
+   Hoist into the main loop every repo-wide grep (`--files-only`,
+   `--ext md` for prose, the identifier's consumers included), the
+   convention probe (`search_source.py --files-only` over
+   `docs/conventions/` and `CLAUDE.md`; empty is a catalogue line and
+   skips the lens), `convention_refs.py`, the freshness lens's two
+   sections, known negatives, a credential sweep before security, a
+   straggler sweep for each new or consolidated identifier, and the
+   dead-code grep; the facts name the hook covering each language and
+   any that could not run. Run each lens's "checks to run" before
+   step 7.
 
    The spawn gate is one call, alone, just before spawning:
 
@@ -250,23 +265,24 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --brief <scratchpad>/brief-<lens>.md --facts <scratchpad>/facts.md
    ```
 
-   Commit, push, spawn the lenses in parallel in one message, each
-   prompt three lines:
+   Pass every brief (`--brief` repeats); on a refusal, re-emit and
+   re-check. Commit, push, spawn the lenses in parallel in one message,
+   each prompt three lines:
 
    ```txt
    Read <scratchpad>/brief-<name>.md first — it is your brief.
-   Then read <scratchpad>/lens-<name>.md, the material for your lens.
+   Then read <scratchpad>/lens-<name>.md and the diff <diff path>.
    Then: <scope line, and at most three sub-questions>
    ```
 
-   In flight, re-read no git, CI or agent state (`ListAgents` for a
-   peer excepted). Auto-skip a lens at
-   zero findings over ten-plus dispatches, named; insurance lenses are
-   exempt, the cross-check never gated. A resume is a report-now order;
-   repeated 529s back off once and probe with one lens, never inline or
-   looped. A trim proposal here argues against `history.md` →
-   "Exemplars". Two-plus lenses reporting →
-   `review_summary.py --dedup <file>`.
+   In flight, re-read no git, CI or agent state (`ListAgents` for a peer
+   excepted); do genuinely independent work, or say once you are waiting and
+   stop calling tools. Auto-skip a
+   lens at zero findings over ten-plus dispatches, named; insurance lenses are
+   exempt, the cross-check never gated. A resume is a report-now order; repeated
+   529s back off once and probe with one lens, then relaunch or park, never
+   inline or looped. A trim proposal here argues against `history.md` →
+   "Exemplars". Two-plus lenses reporting → `review_summary.py --dedup <file>`.
 
 1. **Adversarial cross-check**, every tier. Re-check freshness
    first (probe signing before a forced re-rebase); `--base` is bare,
@@ -291,12 +307,18 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **A doc fix is a new claim**: verify it; a CLI default against
      `--help`.
    - **Group findings by file**: three or more take one section-map
-     read and slice off it, tallied per file per session.
-   - A changed signature sweeps its call sites before compiling.
+     read (`read_result.py --headings` for markdown, a declaration grep
+     for source)
+     and slice off it, tallied per file per session.
+   - A changed signature, public type or field shape sweeps its call
+     sites (`search_source.py '<symbol>' --files-only`) before
+     compiling.
    - Line length is one `rewrap.py <path> --line N` per block
      (`docs/conventions/docs-and-style.md` → "Line length"); quick
      checks (a negative test included) go through `run_quiet.py`;
-     edits through `Edit` / `Write`, never an inline `python3 -c`.
+     edits through `Edit` / `Write`, never an inline `python3 -c` (a
+     rename's count from `replace_all: true`, a revert the inverse
+     `Edit`).
 
 1. **Re-lint after fixes**: push and re-run step 4's call; a fast suite
    runs whole, wrapped, at checkpoints.
@@ -348,7 +370,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      trigger misses; a `.github/`-only diff green on head takes CI as
      the mirror.
 
-   - Batch independent program mutations into one sBPF build.
+   - Batch independent mutations, test ones as program ones, into one
+     build (sBPF for program ones), run and revert; only a mutation
+     another would mask takes its own cycle.
 
    - Mutation-verify a test added as a fix: with the defect
      restored it fails on its behavioral assertion, read by count
@@ -362,7 +386,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - `file:line` citations are a final pass
      (`docs/conventions/docs-and-style.md`).
 
-   - One cargo target per worktree at a time\*\*, waited on, never
+   - One cargo target per worktree at a time, waited on, never
      raced; suites only once fixes land, backgrounded beside
      `verify_head.py`, which recovers the E0463 doctest race. After a
      plain `make test` failing only that way, this prints the retry:
@@ -405,7 +429,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Verify the title passes `Semantic PR`**: a Conventional-Commits
    type, an `^ENG-[0-9]+$` scope, an `^[A-Z]` subject; a lone commit's
-   message must match it.
+   message must match it. A failing title re-runs
+   `/pr-title-description`; a failing lone commit is squashed or
+   reworded.
 
 1. **Confirm the PR still merges cleanly** (step 20 repeats it):
 
@@ -443,7 +469,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait
-   snapshots uncommitted work first (a `snapshot.error` is said):
+   snapshots uncommitted work first (recovery: one `git apply` of
+   `snapshot.path` on `snapshot.merge_base`; a `snapshot.error` is
+   said):
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --pr <number> \
@@ -465,7 +493,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `gh api` a log; `fetch_failed` is not "nothing found"; a `lint_hook`
    reproduces via `lint_paths.py`; file list:
    `gh pr view <number> --json files --jq '.files[].path'`. Re-draft
-   (`draft: true`), report, never call the run finished.
+   (`mcp__github__update_pull_request`, `draft: true`), leave the issue
+   where it is, report, never call the run finished.
 
 1. **Print the review summary**, before the merge-queue prompt: write
    the session-only facts (`review_summary.py --schema`), then render;
@@ -509,7 +538,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      dev DB applied keeps it; a wrong renumber wedges that database.
    - **A rebase-only re-run may enqueue unverified** when
      `rerun.may_enqueue_unverified` holds and the own diff is unchanged
-     since its last green pass: step 17, enqueue, say so.
+     since its last green pass: step 17, enqueue, the summary saying
+     the re-verify was skipped and why.
    - **`rerun.skill_size`** → `lint_paths.py --changed -- skill-size`
      on the rebased tree first.
 
@@ -525,10 +555,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
    its yes re-running step 17's `gate` first (a re-sign keeps the
    fingerprint).
 
-   With the ask (or in-band line), move the tag to In Review in one
-   write, no retry loop (`docs/conventions/linear-automation.md` →
-   "Field-only writes go through `board_batch.py`, not the MCP"),
-   deferred ticks riding `linear_issue.py tick --state "In Review"`:
+   With the ask (or in-band line), move the tag to In Review (skipped only if no
+   tag resolved) in one write, no retry loop (if its result disagrees, verify
+   once, report it; `docs/conventions/linear-automation.md` → "Field-only writes
+   go through `board_batch.py`, not the MCP"), deferred ticks riding
+   `linear_issue.py tick --state "In Review"`:
 
    ```sh
    python3 .claude/tools/board_batch.py state \
@@ -551,12 +582,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
      `refused` → re-review `git range-diff <base> <step-17 head> HEAD`
      and pass its fingerprint. `queued`, `merged`,
      `auto_merge_pending`, `probe_failed` → step 22; `not_queued`
-     re-runs once; `enqueue_failed` and exit 2 hold. A permission
-     denial is no verdict: ask once (both identifiers, "yes, retry
-     the enqueue" first, "skip, I'll merge by hand" second), then retry
-     the same call once, after an asked handoff too; a skip or
-     second denial declines. Never route around it (no other command,
-     MCP merge or permission edit).
+     re-runs once; `enqueue_failed` (report `attempts`) and exit 2
+     hold. A permission denial is no verdict: ask once (both
+     identifiers, "yes, retry the enqueue" first, "skip, I'll merge by
+     hand" second), then retry the same call once, after an asked
+     handoff too; a skip or second denial declines. Never route around
+     it (no other command, MCP merge or permission edit).
 
    - **On decline**, the PR stays ready, the issue In Review.
 
@@ -565,29 +596,29 @@ The one `AskUserQuestion` exists only to opt down; reached through
    session metrics were not captured.
 
 1. **Surface the merge-queue outcome** (enqueue approved). Watch the
-   queue yourself; the wait is never handed to the human. One
-   backgrounded command, whose exit is the wake-up:
+   queue yourself; the wait is never handed to the human. Immediately
+   after the enqueue, one `run_in_background` command, whose exit is
+   the wake-up:
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --queue <number>
    ```
 
-   It owns merged-versus-dequeued (`docs/conventions/github-mcp.md` →
-   "The merge-queue handoff"). Say once it is queued, then silent.
-   Exit 0 is `merged`: its line is the first of
-   `read_result.py <output> --tail 3`; a non-zero exit reads
-   `--field conclusion`, never a grep. Without background commands a
-   session cron runs it every ~12 minutes with `--timeout 540`,
-   deleting itself on a terminal verdict, silent on a `timeout`; its
-   firing's result holds the stdout, so neither read applies. A
-   denied cron goes to the operator, never the wait. Your own
-   `MERGED` read beats any older verdict; never re-read the merge
-   ref.
+   It owns merged-versus-dequeued (`docs/conventions/github-mcp.md` → "The
+   merge-queue handoff"). Say once it is queued, then silent. Exit 0 is
+   `merged`: its line is the first of `read_result.py <output> --tail 3`; a
+   non-zero exit reads `--field conclusion`, never a grep. Without background
+   commands a session cron runs it every ~12 minutes with `--timeout 540`
+   (`--since` left to its default), deleting itself on a terminal verdict,
+   silent on a `timeout`; its firing's result holds the stdout, so neither read
+   applies. A denied cron goes to the operator, never the wait. Your own
+   `MERGED` read beats any older verdict; never re-read the merge ref.
 
    - **`merged`** → the issue stays In Review; enter `/post-merge`
      unasked with the merged line.
    - **Any other verdict** (`closed`, `not_queued`,
      `auto_merge_waiting`, `queued_no_group`, `conflicting`,
      `dequeued`, `timeout`, `probe_failed`, `stopped`) → read
-     [`queue-verdicts.md`](queue-verdicts.md) and act on its branch;
-     never report "queued and fine".
+     [`queue-verdicts.md`](queue-verdicts.md) and act on its branch
+     (the re-enqueue decision is yours); never report "queued and
+     fine".

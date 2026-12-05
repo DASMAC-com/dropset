@@ -95,7 +95,7 @@ step's heading is listed under every step whose rules draw on it.
 
 - **Merged stacked base.** A review ran end-to-end against a stacked
   base that had already merged, went green on CI, and only turned
-  `CONFLICTING` at the step-15 merge-clean check. Recovery cost a
+  `CONFLICTING` at the step-16 merge-clean check. Recovery cost a
   `git rebase --onto` plus a full re-run of `make lint`, `make test`
   and `make test-no-teardown` (~25 minutes) — which is why the check
   sits in step 1, before anything expensive.
@@ -1245,7 +1245,7 @@ to move and by how much.
   ask, so the yes sits where the classifier can see it, then one
   retry of the same call.
 
-## Step 21: session metrics
+## Step 21: the post-merge close
 
 - **firm-perms retired.** The capture gate used to carry a second
   question, whether to run a `firm-perms` sweep. Measured 2026-09-10:
