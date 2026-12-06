@@ -1910,11 +1910,11 @@ shell under the tab would inherit it. So once the launch's reads are done — th
 Bedrock bearer token included — `_ds_claude` runs `op signout --account` once,
 before `claude` starts (`fleet` and the bare `issue resume` picker do the same).
 It runs only when a read did, so a key pinned by hand costs no signout. A
-refusal inside `_ds_claude`, the secrets gate's included, signs out first; a
-launch that refuses before reaching it (a verb or argument check, or the
-`schedule` pre-launch's AWS gate) or never reaches it (the pre-launch itself,
-whose tabs open elsewhere) leaves the tab warm until the next launch signs out
-or the terminal session idles out, and no agent starts on that path. A failed
+refusal inside `_ds_claude`, the secrets gate's included, signs out first, and
+`issue` signs out on every exit, its starts' early refusals included; a daily
+verb refusing before it (the `schedule` pre-launch's AWS gate) or never
+reaching it (the pre-launch, whose tabs open elsewhere) leaves the tab warm
+until a later launch signs out or it idles out; no agent starts there. A failed
 signout warns and does not stop the launch. Agents keep using 1Password exactly
 as before, through the make targets that wrap their consumer in `op run`; the
 first such run in a session prompts the operator again — the frontend dev server

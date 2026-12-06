@@ -1,0 +1,78 @@
+# cspell:word whoami
+"""The ``issue`` verb's grammar as ONE case table, read by both of its sides.
+
+The shell's ``issue`` (``.claude/shell/init.zsh``) and
+``session_dispatch.validate`` each parse the words after ``issue``. Two
+mirrored fixture lists let them drift. This table is the only list: each row
+names the words and the verdict expected from EACH side, and
+``test_shell_launcher`` and ``test_session_dispatch`` both run every row, so
+a form one side starts accepting fails the other side's row.
+
+The sides may disagree in one direction only, the one
+``validate``'s docstring names as cheap: a form the shell takes that the
+dispatcher refuses costs a hand-typed launch. The reverse, a form the
+dispatcher types that the shell refuses, opens a tab onto an error, so no row
+may say ``shell=False, dispatch=True`` (``test_no_row_is_dispatch_only``).
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+
+class Case(NamedTuple):
+    words: tuple[str, ...]
+    shell: bool
+    dispatch: bool
+
+
+def both(*words: str) -> Case:
+    return Case(words, True, True)
+
+
+def neither(*words: str) -> Case:
+    return Case(words, False, False)
+
+
+def shell_only(*words: str) -> Case:
+    return Case(words, True, False)
+
+
+CASES: tuple[Case, ...] = (
+    both("1234"),
+    both("eng-1234"),
+    # Padding is base ten on the shell side (`10#`), not octal.
+    both("0123"),
+    both("eng-0123"),
+    # The picker.
+    both("resume"),
+    neither(),
+    # Zero-like: not a Linear issue number.
+    neither("0"),
+    neither("00"),
+    neither("eng-0"),
+    neither("eng-00"),
+    # Worded tags.
+    neither("my-thing"),
+    neither("main"),
+    neither("eng-"),
+    neither("-1"),
+    # No role or substrate word, no `fresh`, no number after `resume`.
+    neither("bedrock", "1234"),
+    neither("1234", "anthropic"),
+    neither("1234", "fresh"),
+    neither("resume", "88"),
+    neither("issue", "1234"),
+    # Shapes `\Z` and `re.ASCII` exist to refuse. The shell takes the
+    # newline-ended one only because `$(_ds_tag_of …)` strips the newline, so
+    # it launches 1234, the number the words name.
+    shell_only("1234\n"),
+    neither("١٢٣"),
+    neither("1234; echo pwned"),
+    neither("$(whoami)"),
+    # The shell lowercases and strips the pre-rename prefixes, so it reaches
+    # an old worktree a hand-typed reopen names; the dispatcher never types one.
+    shell_only("ENG-1234"),
+    shell_only("ceo-1234"),
+    shell_only("exp-1234"),
+)

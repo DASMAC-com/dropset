@@ -12,12 +12,15 @@ and nothing is launched. Skipped where ``zsh`` is absent.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests import issue_grammar
 
 INIT = Path(__file__).resolve().parents[2] / "shell" / "init.zsh"
 
@@ -967,6 +970,30 @@ class IssueVerbTest(unittest.TestCase):
                 self.assertNotIn("start:", got.stderr)
                 self.assertNotIn("resume:", got.stderr)
 
+    def test_issue_follows_the_shared_grammar_table(self) -> None:
+        """The shell's column of the table `session_dispatch`'s test reads too:
+        a form is accepted when a start or the resume route is reached."""
+        reach = "".join(
+            f"_ds_{fn}() {{ print -r -- REACHED; }}; "
+            for fn in ("task_start", "chore_start", "architect_start", "task_resume")
+        )
+        lines = [reach, '_ds_issue_line() { REPLY="task bedrock"; }; ']
+        for i, case in enumerate(issue_grammar.CASES):
+            words = " ".join(shlex.quote(w) for w in case.words)
+            lines.append(
+                f'[[ "$(issue {words} 2>/dev/null)" == *REACHED* ]] '
+                f"&& print -r -- 'case {i} 1' || print -r -- 'case {i} 0'; "
+            )
+        got = self.issue("".join(lines))
+        verdicts = dict(
+            line.split()[1:]
+            for line in got.stdout.splitlines()
+            if line.startswith("case ")
+        )
+        for i, case in enumerate(issue_grammar.CASES):
+            with self.subTest(words=case.words):
+                self.assertEqual(verdicts.get(str(i)), str(int(case.shell)), got.stderr)
+
     def test_bare_resume_is_the_picker(self) -> None:
         got = self.issue("issue resume")
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -1217,8 +1244,8 @@ class IssueRefusalSignoutTest(unittest.TestCase):
     def test_a_launch_signs_out_only_in_the_launcher(self) -> None:
         """After a launch the exit path finds no pending read: one sign-out."""
         got = self.issue(
-            '_ds_claude() { _ds_op_signout; print -u2 launched; }; '
-            '_ds_session() { _ds_claude; }; '
+            "_ds_claude() { _ds_op_signout; print -u2 launched; }; "
+            "_ds_session() { _ds_claude; }; "
             + self.TITLE.format(line="chore bedrock")
             + "issue 999995"
         )

@@ -34,6 +34,7 @@ import machine_load
 import secrets_handoff
 import session_dispatch
 import verb_check
+from tests import issue_grammar
 
 GIB = machine_load.GIB
 
@@ -162,35 +163,22 @@ def stub_gate(case, *readings, bodies=None, config="", blockers=None):
 
 
 class Grammar(unittest.TestCase):
-    def test_issue_by_number_or_tag(self):
-        for argv in (["issue", "1234"], ["issue", "eng-1234"]):
-            with self.subTest(argv=argv):
-                self.assertEqual(session_dispatch.validate(argv), argv)
+    def test_issue_follows_the_shared_grammar_table(self):
+        """The dispatcher's column of the table the shell's test reads too."""
+        for case in issue_grammar.CASES:
+            argv = ["issue", *case.words]
+            with self.subTest(words=case.words):
+                if case.dispatch:
+                    self.assertEqual(session_dispatch.validate(argv), argv)
+                else:
+                    with self.assertRaises(ValueError):
+                        session_dispatch.validate(argv)
 
-    def test_issue_resume_alone_is_the_picker(self):
-        self.assertEqual(
-            session_dispatch.validate(["issue", "resume"]), ["issue", "resume"]
-        )
-
-    def test_issue_takes_no_role_or_substrate_word(self):
-        # The title's issue token names both, so a word here is no form.
-        for argv in (
-            ["issue"],
-            ["issue", "bedrock", "1234"],
-            ["issue", "1234", "anthropic"],
-            ["issue", "resume", "88"],
-            ["issue", "issue", "1234"],
-            ["issue", "main"],
-        ):
-            with self.subTest(argv=argv), self.assertRaises(ValueError):
-                session_dispatch.validate(argv)
-
-    def test_issue_rejects_zero_like_the_shell_does(self):
-        """The shell refuses `issue 0` at launch, so a dispatch typing it would
-        open a tab onto that refusal."""
-        for argv in (["issue", "0"], ["issue", "eng-0"], ["issue", "00"]):
-            with self.subTest(argv=argv), self.assertRaises(ValueError):
-                session_dispatch.validate(argv)
+    def test_no_issue_form_is_dispatch_only(self):
+        """A form typed into a tab the shell would refuse opens onto an error."""
+        for case in issue_grammar.CASES:
+            with self.subTest(words=case.words):
+                self.assertTrue(case.shell or not case.dispatch)
 
     def test_the_removed_verbs_are_unknown(self):
         """`task`, `chore` and `architect` are gone from the shell with no
