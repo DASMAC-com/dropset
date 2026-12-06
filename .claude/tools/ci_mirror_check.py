@@ -69,12 +69,14 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
         "brand-assets/**",
         "decks/**",
         "frontend/**",
+        "package.json",
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
-        "sdk/codama/**",
         "sdk/ts/**",
     ),
-    "rust": (*review_diff.RUST_REACHABLE, "programs/**", "sdk/idl/**"),
+    # A non-Rust file under programs/ or sdk/ stays unclaimed, so it reaches
+    # every class: the release tree under programs/ is a tools-test input.
+    "rust": review_diff.RUST_REACHABLE,
     "tools": (
         ".claude/**",
         ".github/scripts/**",

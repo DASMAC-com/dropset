@@ -415,8 +415,8 @@ class ReachTest(unittest.TestCase):
 
 class CommittedTreeTest(unittest.TestCase):
     def test_the_committed_reach_tables_match_the_action(self):
-        # The class table is `review_diff.RUST_REACHABLE`-derived for rust, so
-        # this also catches an edit there the action did not follow.
+        # The rust class is `review_diff.RUST_REACHABLE`, so this also
+        # catches an edit there the action did not follow.
         action = (ROOT / cmc.REACH_ACTION).read_text()
         filters, _ = cmc.parse_reach_action(action)
         self.assertEqual(sorted(filters["rust"]), sorted(cmc.REMOTE_CLASSES["rust"]))
