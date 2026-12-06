@@ -10,10 +10,12 @@ import {
 } from "@solana/kit";
 import type { Backoff } from "../backoff";
 import {
+  MARKET_FEED_FLOOR_RESET_RUN,
   MARKET_FEED_LINGER_MS,
   MARKET_FEED_POLL_LOCAL_MS,
   MARKET_FEED_POLL_REMOTE_MS,
   MARKET_FEED_SAFETY_NET_MS,
+  MARKET_FEED_SLOT_SKEW_MAX,
   MARKET_FEED_SOCKET_FAILURES,
   MARKET_FEED_SOCKET_RETRY_MS,
   SLOT_PACE_EARLY_READS,
@@ -53,6 +55,10 @@ export type FeedSnapshot = {
 // null when the account does not exist at that slot.
 export type AccountUpdate = { slot: number; data: Uint8Array | null };
 
+// Where an update came from: an HTTP read (snapshot, safety net, poll) or a
+// socket notification. Each reports its own endpoint's finalized slot.
+type UpdateSource = "read" | "push";
+
 // ───────────── Slot estimate ─────────────
 
 // The finalized slot now, without a `getSlot`: anchored on every read's
@@ -74,6 +80,9 @@ export type SlotEstimate = {
   // The last anchored slot: a slot that exists, for `getBlockTime`.
   lastAnchor: () => number | null;
   hasPace: () => boolean;
+  // Forget every anchor and the pace: the feed found its floor was a bad
+  // read, which would otherwise hold the estimate (and its pace) there.
+  reset: () => void;
 };
 
 const MAX_ANCHORS = 8;
@@ -106,6 +115,10 @@ export function createSlotEstimate(): SlotEstimate {
     },
     lastAnchor: () => anchors.at(-1)?.slot ?? null,
     hasPace: () => pace !== null,
+    reset: () => {
+      anchors.length = 0;
+      pace = null;
+    },
   };
 }
 
@@ -184,17 +197,55 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
   };
 
   // A notification or read replaces the held bytes unless it is older than
-  // them: each carries the whole account, so there is no diff to merge.
-  const apply = (update: AccountUpdate) => {
-    if (snap.slot !== null && update.slot < snap.slot) return;
+  // them: each carries the whole account, so there is no diff to merge. A
+  // null `data` at a slot not older is the account gone, published as such.
+  //
+  // One bad `context.slot` must not freeze the bytes, so the floor is
+  // guarded both ways. An update more than MARKET_FEED_SLOT_SKEW_MAX past
+  // the slot estimate is dropped once the estimate has a pace. Before then a
+  // bad slot can land; MARKET_FEED_FLOOR_RESET_RUN older updates in a row,
+  // each from the source that set the floor (whose finalized slot never goes
+  // back) or that skew behind it, prove the floor wrong, and the newest of
+  // them replaces it with the estimate restarted. An older update from the
+  // other source, a few slots behind, is routine lag and counts for nothing.
+  let floorSource: UpdateSource | null = null;
+  let olderRun: {
+    count: number;
+    newest: AccountUpdate;
+    source: UpdateSource;
+  } | null = null;
+  const accept = (update: AccountUpdate, source: UpdateSource) => {
+    olderRun = null;
+    floorSource = source;
     slot.anchor(update.slot, deps.nowMs());
-    publish({ slot: update.slot, data: update.data ?? snap.data });
+    publish({ slot: update.slot, data: update.data });
+  };
+  const apply = (update: AccountUpdate, source: UpdateSource) => {
+    const nowSlot = slot.hasPace() ? slot.at(deps.nowMs()) : null;
+    if (nowSlot !== null && update.slot > nowSlot + MARKET_FEED_SLOT_SKEW_MAX)
+      return;
+    if (snap.slot === null || update.slot >= snap.slot) {
+      accept(update, source);
+      return;
+    }
+    const counts =
+      source === floorSource ||
+      snap.slot - update.slot > MARKET_FEED_SLOT_SKEW_MAX;
+    if (!counts) return;
+    const run = olderRun;
+    olderRun =
+      run && run.newest.slot > update.slot
+        ? { ...run, count: run.count + 1 }
+        : { count: (run?.count ?? 0) + 1, newest: update, source };
+    if (olderRun.count < MARKET_FEED_FLOOR_RESET_RUN) return;
+    slot.reset();
+    accept(olderRun.newest, olderRun.source);
   };
 
   const readOnce = async (signal: AbortSignal): Promise<boolean> => {
     try {
       const update = await deps.read();
-      if (!signal.aborted) apply(update);
+      if (!signal.aborted) apply(update, "read");
       return true;
     } catch {
       return false;
@@ -257,7 +308,7 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
       while (!signal.aborted) {
         const result = await next;
         if (result.done || signal.aborted) break;
-        apply(result.value);
+        apply(result.value, "push");
         next = notifications.next();
         next.catch(() => {});
       }

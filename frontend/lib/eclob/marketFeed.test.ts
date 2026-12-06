@@ -355,6 +355,77 @@ describe("market feed", () => {
     expect(subscribe).toHaveBeenCalledTimes(1);
     expect(h.feed.snapshot()).toMatchObject({ status: "polling", slot: 100 });
   });
+
+  it("publishes a deleted account as no data", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100, with bytes
+    h.streams[0]?.push({ slot: 101, data: null });
+    await settle();
+    expect(h.feed.snapshot()).toMatchObject({ slot: 101, data: null });
+  });
+});
+
+describe("slot floor", () => {
+  it("resets a floor an inflated push set once that source goes back", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    const stream = h.streams[0];
+    stream?.push({ slot: 10_000, data: bytes(1) });
+    await settle();
+    stream?.push({ slot: 101, data: bytes(101) });
+    await settle();
+    // One older push is routine; the floor holds.
+    expect(h.feed.snapshot()).toMatchObject({ slot: 10_000, data: bytes(1) });
+    stream?.push({ slot: 103, data: bytes(103) });
+    stream?.push({ slot: 102, data: bytes(102) });
+    await settle();
+    // The third resets it, to the newest of the run, and restarts the estimate.
+    expect(h.feed.snapshot()).toMatchObject({ slot: 103, data: bytes(103) });
+    expect(h.feed.slot.lastAnchor()).toBe(103);
+    stream?.push({ slot: 104, data: bytes(104) });
+    await settle();
+    expect(h.feed.snapshot().slot).toBe(104);
+  });
+
+  it("counts reads far behind an inflated push toward the reset", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    h.streams[0]?.push({ slot: 10_000, data: bytes(1) });
+    await settle();
+    // No pace yet, so the early reads at 2, 4 and 6 s find slots 101 to 103.
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(h.feed.snapshot().slot).toBe(10_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(h.feed.snapshot()).toMatchObject({ slot: 103, data: bytes(103) });
+  });
+
+  it("ignores reads a few slots behind a push", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle();
+    h.streams[0]?.push({ slot: 200, data: bytes(2) });
+    await settle();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(h.deps.read).toHaveBeenCalledTimes(4);
+    expect(h.feed.snapshot()).toMatchObject({ slot: 200, data: bytes(2) });
+  });
+
+  it("drops an update far past the slot estimate once it has a pace", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    await vi.advanceTimersByTimeAsync(2_000); // early read at 101: a pace
+    expect(h.feed.slot.hasPace()).toBe(true);
+    h.streams[0]?.push({ slot: 10_000, data: bytes(1) });
+    await settle();
+    expect(h.feed.snapshot().slot).toBe(101);
+    h.streams[0]?.push({ slot: 102, data: bytes(102) });
+    await settle();
+    expect(h.feed.snapshot()).toMatchObject({ slot: 102, data: bytes(102) });
+  });
 });
 
 describe("slot estimate", () => {
@@ -386,6 +457,17 @@ describe("slot estimate", () => {
     s.anchor(1_000, 0);
     s.anchor(990, 5_000);
     expect(s.lastAnchor()).toBe(1_000);
+  });
+
+  it("forgets its anchors and pace on a reset", () => {
+    const s = createSlotEstimate();
+    s.anchor(1_000, 0);
+    s.anchor(1_025, 10_000);
+    s.reset();
+    expect(s.at(10_000)).toBeNull();
+    expect(s.hasPace()).toBe(false);
+    s.anchor(990, 12_000);
+    expect(s.lastAnchor()).toBe(990);
   });
 });
 
