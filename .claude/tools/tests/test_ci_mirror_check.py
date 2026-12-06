@@ -289,7 +289,138 @@ class CheckTest(unittest.TestCase):
         self.assertOneFinding(problems, "ci-mirror.json", "`clippy`")
 
 
+REACH_ACTION = """\
+---
+name: 'Reach'
+runs:
+  steps:
+  - continue-on-error: true
+    id: 'claimed'
+    uses: 'example/paths-filter@x'
+    with:
+      filters: |
+        every:
+        - 'tool.py'
+        rust:
+        - '**/*.rs'
+        tools:
+        - '.claude/**'
+  - continue-on-error: true
+    id: 'unclaimed'
+    uses: 'example/paths-filter@x'
+    with:
+      filters: |
+        unclaimed:
+        - '**'
+        - '!tool.py'
+        - '!**/*.rs'
+        - '!.claude/**'
+      predicate-quantifier: 'every'
+  using: 'composite'
+"""
+
+REACH_YML = """\
+---
+jobs:
+  clippy:
+    name: 'Lint (clippy)'
+    steps:
+    - uses: 'actions/checkout@v6'
+    - id: 'reach'
+      uses: './.github/actions/reach'
+      with:
+        classes: 'rust'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'cargo clippy'
+  plain:
+    name: 'Plain'
+    steps:
+    - run: 'true'
+name: 'Lint'
+"""
+
+CLASSES = {"every": ("tool.py",), "rust": ("**/*.rs",), "tools": (".claude/**",)}
+REACH = {"lint.yml:clippy": ("rust",)}
+
+
+def reach(workflow=REACH_YML, action=REACH_ACTION, classes=None, table=None):
+    return cmc.check_reach(
+        {"lint.yml": workflow},
+        action,
+        CLASSES if classes is None else classes,
+        REACH if table is None else table,
+    )
+
+
+class ReachTest(unittest.TestCase):
+    def test_parse_reach_action(self):
+        filters, quantifier = cmc.parse_reach_action(REACH_ACTION)
+        self.assertEqual(filters["rust"], ["**/*.rs"])
+        self.assertEqual(filters["unclaimed"][0], "**")
+        self.assertEqual(quantifier["tools"], "some")
+        self.assertEqual(quantifier["unclaimed"], "every")
+
+    def test_reach_jobs(self):
+        jobs = cmc.reach_jobs(REACH_YML)
+        self.assertEqual(list(jobs), ["clippy"])
+        self.assertEqual(jobs["clippy"].steps[0].classes, ("rust",))
+        self.assertEqual(jobs["clippy"].gated, 1)
+
+    def test_in_sync_fixture_is_clean(self):
+        self.assertEqual(reach(), [])
+
+    def test_a_class_glob_drift(self):
+        classes = {**CLASSES, "rust": ("**/*.rs", "Cargo.lock")}
+        problems = reach(classes=classes)
+        self.assertTrue(any("`rust` differs" in p for p in problems), problems)
+        self.assertTrue(any("`unclaimed`" in p for p in problems), problems)
+
+    def test_an_unclaimed_filter_missing_a_negation(self):
+        action = REACH_ACTION.replace("        - '!.claude/**'\n", "")
+        problems = reach(action=action)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("`unclaimed`", problems[0])
+
+    def test_an_unclaimed_filter_without_every(self):
+        action = REACH_ACTION.replace("      predicate-quantifier: 'every'\n", "")
+        problems = reach(action=action)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("'every'", problems[0])
+
+    def test_a_job_naming_another_class(self):
+        workflow = REACH_YML.replace("classes: 'rust'", "classes: 'tools'")
+        problems = reach(workflow=workflow)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("lint.yml:clippy", problems[0])
+        self.assertIn("['tools']", problems[0])
+
+    def test_a_reach_step_gating_nothing(self):
+        workflow = REACH_YML.replace("steps.reach.outputs.hit", "env.X")
+        problems = reach(workflow=workflow)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("gates no step", problems[0])
+
+    def test_a_table_job_without_the_step(self):
+        problems = reach(table={**REACH, "lint.yml:plain": ("tools",)})
+        self.assertEqual(
+            problems, ["lint.yml:plain runs no ./.github/actions/reach step"]
+        )
+
+    def test_an_unlisted_job_running_the_step(self):
+        problems = reach(table={})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("does not list it", problems[0])
+
+
 class CommittedTreeTest(unittest.TestCase):
+    def test_the_committed_reach_tables_match_the_action(self):
+        # The class table is `review_diff.RUST_REACHABLE`-derived for rust, so
+        # this also catches an edit there the action did not follow.
+        action = (ROOT / cmc.REACH_ACTION).read_text()
+        filters, _ = cmc.parse_reach_action(action)
+        self.assertEqual(sorted(filters["rust"]), sorted(cmc.REMOTE_CLASSES["rust"]))
+
     def test_the_committed_manifest_is_in_sync(self):
         problems, summary = cmc.check_tree(ROOT)
         self.assertEqual(problems, [])

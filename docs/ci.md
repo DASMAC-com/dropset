@@ -596,3 +596,63 @@ failing jobs, as `ci:local-green-remote-red`, and the reverse as
 so pairing that stopped matching reads as zero of zero rather than as a
 clean record. More than one gated PR in ten paying that loop over a
 week re-opens what the local suite runs.
+
+## 9. Step-level change gates
+
+CI runs what a change reaches, and the merge queue runs everything.
+`test.yml` does this with its `Detect changes` job and `code` filter
+(section 6). The other heavy jobs do it with one step, the composite
+action `.github/actions/reach`: `Lint (clippy)`, `Lint (rustdoc)` and
+`Lint (tools-tests)` in `lint.yml`, `SDK`, `Frontend`, and the decks
+build inside `Lint`. Each job runs the action right after checkout,
+naming the classes its heavy steps serve, and conditions every later
+step on its `hit` output. On a `pull_request` run that reaches none of
+those classes, the job starts, skips those steps and reports success
+in seconds.
+
+| Job                               | Classes              |
+| --------------------------------- | -------------------- |
+| `Lint (clippy)`, `Lint (rustdoc)` | `rust`               |
+| `Lint (tools-tests)`              | `tools`              |
+| `SDK`                             | `rust` or `frontend` |
+| `Frontend`, `Lint`'s decks build  | `frontend`           |
+
+A changed file reaches a class when it matches that class's globs, the
+`every` list (the tool sources the clippy and rustdoc hooks run
+through), or **no class at all**. That last rule makes the gate
+fail-closed. A new tree, a workflow file or the action itself reaches
+every class, so forgetting to claim a path over-runs and never skips.
+Docs and markdown are claimed by `tools`, since some tools tests read
+the committed docs. A docs-only PR therefore runs the tools tests and
+builds neither Rust nor the frontend.
+
+- **The queue runs every step.** The action's filter steps run only on
+  `pull_request`. On `merge_group` and `push` their outputs are empty,
+  and an empty output reads as a hit. That is the unscoped backstop the
+  local gate's scoping relies on.
+- **An error over-runs.** The filter steps are `continue-on-error`, so a
+  paths-filter or API failure also leaves the outputs empty and runs
+  everything. Every gated job carries `pull-requests: read`, which the
+  filter needs to list a PR's files.
+- **Step level only.** A job-level `if:` would report success with no run
+  at all, and a trigger `paths` filter would leave a required check
+  pending (`docs/conventions/github-mcp.md` → "Required status checks").
+  No required check was added, renamed or removed, so the ruleset is
+  untouched.
+- **The race reads these greens like the `code` filter's.** A gated job's
+  green settles the local stage it mirrors (section 7). That is sound,
+  because the remote skip and the local scoping answer the same
+  question of reach.
+- **One definition, held by the CI-mirror check.** The classes' globs
+  live once in the action, in a `claimed` filter per class and an
+  `unclaimed` deny-list of every claimed glob. `ci_mirror_check.py`
+  holds them equal to its `REMOTE_CLASSES` table, whose `rust` class is
+  `review_diff.RUST_REACHABLE` plus `programs/**` and `sdk/idl/**`. It
+  also holds each job's `classes` input to `REMOTE_REACH`, so a job that
+  names another class, gates no step, or runs the action unlisted fails
+  lint. The local gate's own reach classes are being added to the
+  CI-mirror manifest separately. Once they land, `REMOTE_CLASSES` is
+  the table to point at them; until then the two are kept in step by
+  hand. A remote filter
+  cannot see a Rust fixture hit, a test reading a frontend file, so the
+  queue is what catches one.
