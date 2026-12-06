@@ -606,16 +606,14 @@ builds neither Rust nor the frontend.
   green settles the local stage it mirrors (section 7). That is sound,
   because the remote skip and the local scoping answer the same
   question of reach.
-- **One definition, held by the CI-mirror check.** The classes' globs
-  live once in the action, in a `claimed` filter per class and an
-  `unclaimed` deny-list of every claimed glob. `ci_mirror_check.py`
-  holds them equal to its `REMOTE_CLASSES` table, whose `rust` class is
-  `review_diff.RUST_REACHABLE` plus `programs/**` and `sdk/idl/**`. It
-  also holds each job's `classes` input to `REMOTE_REACH`, so a job that
-  names another class, gates no step, or runs the action unlisted fails
-  lint. The local gate's own reach classes are being added to the
-  CI-mirror manifest separately. Once they land, `REMOTE_CLASSES` is
-  the table to point at them; until then the two are kept in step by
-  hand. A remote filter
-  cannot see a Rust fixture hit, a test reading a frontend file, so the
-  queue is what catches one.
+- **One definition, held by the CI-mirror check.** The classes' globs live once
+  in the action, in a `claimed` filter per class and an `unclaimed` deny-list of
+  every claimed glob. `ci_mirror_check.py` holds them equal to its
+  `REMOTE_CLASSES` table, whose `rust` class is `review_diff.RUST_REACHABLE`
+  itself. It also holds each job's `classes` input to `REMOTE_REACH`, so a job
+  that names another class, gates no step, or runs the action unlisted fails
+  lint. The local gate's own reach classes are being added to the CI-mirror
+  manifest separately. Once they land, `REMOTE_CLASSES` is the table to point at
+  them; until then the two are kept in step by hand. A remote filter cannot see
+  a Rust fixture hit, a test reading a frontend file, so the queue is what
+  catches one.
