@@ -240,20 +240,19 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   so a worktree it just pruned is never reported, and before the
   scheduler on a warm `schedule`. It is **advisory** — it prints the
   exact command that clears each bucket and runs none. The default is
-  a headline (free space on the data volume, a low-space warning, and
-  a line when local Time Machine snapshots pin deleted blocks) and
-  the **five** biggest buckets by claimable size; `--all` lists every
-  bucket over the 500 MB floor. The pool covers the dev-tool caches,
-  Docker (never `--volumes`), `~/Library/Caches` (Sparkle update
-  payloads named as a pattern), a small `Application Support`
+  a headline (free space, a low-space warning, a note when local Time
+  Machine snapshots pin deleted blocks), the **five** biggest buckets
+  of 5 GB or more and a count of the rest, wrapped at 100 columns;
+  `--all` lists every bucket over the 500 MB floor. The pool covers
+  the dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`
+  (Sparkle payloads by pattern), a small `Application Support`
   allow-list, the rustup toolchains (manual, with a pinned-by and
-  removal-candidate sub-list) and worktrees, which print only when
-  suspect and untouched for five days. The probes run at once, each
-  with a 10 s timeout, under one whole-run budget of 15 s (`--budget`),
-  so the digest costs about fifteen seconds at worst; a timed-out probe
-  prints `unavailable`, a failed `git worktree list` reports no
-  worktree rather than guessing, and a failed digest never stops the
-  launch.
+  removal-candidate sub-list) and worktrees (`--all`, if suspect and
+  untouched for five days). The probes run at once, each with a 10 s
+  timeout, under one whole-run budget of 15 s (`--budget`), so the
+  digest costs about fifteen seconds at worst; a timed-out probe is
+  `unavailable`, a failed `git worktree list` reports no worktree
+  rather than guessing, and a failed digest never stops the launch.
 
   Four things it makes deterministic, each of which used to be a
   manual step the operator could forget:

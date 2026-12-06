@@ -2,9 +2,6 @@
 # cspell:word Wispr
 # cspell:word KMGT
 # cspell:word autoremove
-# cspell:word tmutil
-# cspell:word thinlocalsnapshots
-# cspell:word deletelocalsnapshots
 # cspell:word listlocalsnapshots
 """Advisory disk-usage digest printed before a planning session launches.
 
@@ -14,18 +11,23 @@ bucket. It READS and PRINTS; it never deletes, and every command it prints is
 for the operator to copy.
 
 Default output: one headline line (free space on the data volume, a low-space
-warning, a Time Machine snapshot line when local snapshots pin deleted blocks),
-then the FIVE biggest buckets ranked by claimable size, then only the notes
-that apply today (Docker, Solana, the rustup sub-list, suspect worktrees).
-``--all`` prints every bucket over the floor.
+warning, a Time Machine snapshot note listing its two commands when local
+snapshots pin deleted blocks), then the FIVE biggest buckets of 5 GB or more
+ranked by claimable size, each with its command alone on the line under it,
+then only the notes the printed buckets call for (Docker, Solana, quit-first,
+the rustup sub-list), then one line counting the buckets left out. A bucket
+under 5 GB or whose probe failed is one of those, as are the uv cache and the
+suspect worktrees. ``--all`` prints every bucket over the floor, the
+unavailable ones and the suspect worktrees. No line runs past 100 columns
+(``line_width``).
 
 Every probe has its own timeout (``--timeout``, 10 s), they all run at once,
 and the whole run has a budget (``--budget``, the timeout plus 5 s) past which
 nothing is waited on, so the report never blocks the launch: a timed-out probe
-prints ``unavailable``, a tool that is not installed or a Docker daemon that is
+prints ``unavailable`` under ``--all``, a tool that is not installed or a Docker daemon that is
 not running is a skipped row, a failed `git worktree list` skips the orphan
-tests, and a bucket under the floor (500 MB) or absent is omitted, never
-printed as zero.
+tests, and a bucket under the floor (500 MB) or absent is omitted even under
+``--all``, never printed as zero.
 
 The candidate pool:
 
@@ -67,12 +69,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import line_width
 import prune_worktrees
 
 GB = 1024**3
 MB = 1024**2
+# `--all`'s floor; the default print shows only buckets at or over SHOW_FLOOR.
 FLOOR = 500 * MB
+SHOW_FLOOR = 5 * GB
 TOP = 5
+BUCKET_COL = 44  # the bucket column's widest; a longer name sits on its own line
+# Dev-tool buckets printed only under `--all` (the suspect-worktree rows are too).
+ALL_ONLY_TOOLS = frozenset({"uv cache"})
 LOW_FREE = 100 * GB
 LOW_PCT = 90
 STALE_DAYS = 5
@@ -86,7 +94,8 @@ TIMED_OUT = -2  # a probe that ran out of time: its row prints `unavailable`
 NOT_RUN = -1  # a probe whose tool is not installed: its row is skipped
 UNAVAILABLE = "unavailable"
 SPARKLE = "org.sparkle-project.Sparkle/PersistentDownloads"
-QUIT = "quit the app, then "
+# The note key of a row whose app must quit before its cache is cleared.
+QUIT = "quit"
 # `~/Library/Caches` children another row already covers, or a tool owns.
 TOOL_CACHES = {
     "Homebrew": None,  # the brew row's own dry run
@@ -102,7 +111,7 @@ DEV_TOOLS = (
         "Shared cargo target",
         ".cargo/target",
         "all but the next build's warm set",
-        "cargo clean, or delete only debug/incremental",
+        "cargo clean",
         "",
     ),
     ("pre-commit cache", ".cache/pre-commit", "all", "pre-commit clean", ""),
@@ -134,6 +143,7 @@ NOTES = {
         "Solana: clearing the cache leaves the linked sbpf rustup toolchain"
         " dangling until the next `cargo build-sbf` re-fetches and re-links it."
     ),
+    QUIT: "Quit an app before clearing its cache.",
 }
 DOCKER_TYPES = {
     "Images": ("Docker images", "docker image prune -a"),
@@ -154,7 +164,8 @@ class Row:
     claimable: int  # bytes, the ranking key
     claimable_text: str
     command: str  # "" = report-only, no command printed
-    note: str = ""
+    note: str = ""  # a NOTES key, printed once when any row naming it prints
+    all_only: bool = False  # printed only under `--all`
 
 
 # --- probes ------------------------------------------------------------------
@@ -248,7 +259,7 @@ def brew_row(rc: int, out: str) -> Row | None:
         size,
         size,
         "what the dry run frees",
-        "brew cleanup -s, then brew autoremove",
+        "brew cleanup -s",
     )
 
 
@@ -275,7 +286,8 @@ def cache_rows(sizes: dict[str, int], caches: Path, extra: dict[str, int]) -> li
                     got,
                     got,
                     "all",
-                    f"{QUIT}rm -rf {quote(sparkle)}",
+                    f"rm -rf {quote(sparkle)}",
+                    QUIT,
                 )
             )
             continue
@@ -287,12 +299,13 @@ def cache_rows(sizes: dict[str, int], caches: Path, extra: dict[str, int]) -> li
                     size,
                     got,
                     human(got) + " in Data",
-                    f"{QUIT}rm -rf {quote(p / 'Data')}",
+                    f"rm -rf {quote(p / 'Data')}",
+                    QUIT,
                 )
             )
             continue
         rows.append(
-            Row(f"App cache {name}", size, size, "all", f"{QUIT}rm -rf {quote(p)}")
+            Row(f"App cache {name}", size, size, "all", f"rm -rf {quote(p)}", QUIT)
         )
     return rows
 
@@ -378,7 +391,7 @@ def rustup_report(
         total,
         claim,
         human(claim) + " unpinned",
-        "manual, see the rustup list",
+        "per toolchain, below",
     )
     return row, lines
 
@@ -438,8 +451,7 @@ def suspect_worktrees(
                 (
                     d,
                     f"issue {state}",
-                    "from the base checkout, python3 .claude/tools/upkeep.py"
-                    " prune --apply (prunes every finished worktree)",
+                    "python3 .claude/tools/upkeep.py prune --apply",
                 )
             )
         elif (d / "target").is_dir():
@@ -484,11 +496,12 @@ def headline(volume: str, snapshots: int, statvfs=os.statvfs) -> list[str]:
         line += " — LOW"
     lines = [line]
     if snapshots:
-        lines.append(
-            f"  {snapshots} local Time Machine snapshot(s) pin deleted blocks, so"
-            " freed space may not show as free: `tmutil thinlocalsnapshots /"
-            " <bytes> 4`, or `tmutil deletelocalsnapshots <date>`"
-        )
+        lines += [
+            f"  {snapshots} local Time Machine snapshot(s) pin deleted blocks"
+            " (freed space may not show); either of:",
+            "    - tmutil thinlocalsnapshots / <bytes> 4",
+            "    - tmutil deletelocalsnapshots <date>",
+        ]
     return lines
 
 
@@ -508,13 +521,26 @@ def human(size: int | None) -> str:
 
 
 def select(rows: list[Row], show_all: bool) -> list[Row]:
-    """Rows over the floor, ranked by claimable size; the top five unless
-    ``show_all``. Unavailable rows follow, never taking a top-five slot."""
-    known = [r for r in rows if r.size is not None and r.size >= FLOOR]
+    """Under ``show_all``, every row over the floor ranked by claimable size,
+    the unavailable ones after it. By default, the top five of those at or
+    over ``SHOW_FLOOR``, with no unavailable row and no ``all_only`` one."""
+    floor = FLOOR if show_all else SHOW_FLOOR
+    known = [
+        r
+        for r in rows
+        if r.size is not None and r.size >= floor and (show_all or not r.all_only)
+    ]
     known.sort(key=lambda r: (-r.claimable, -(r.size or 0), r.bucket))
-    if not show_all:
-        known = known[:TOP]
-    return known + [r for r in rows if r.size is None]
+    if show_all:
+        return known + [r for r in rows if r.size is None]
+    return known[:TOP]
+
+
+def omitted(rows: list[Row], shown: list[Row]) -> int:
+    """The buckets the default print leaves out that ``--all`` would show:
+    over the floor or unavailable, and not shown."""
+    every = select(rows, show_all=True)
+    return sum(1 for r in every if r not in shown)
 
 
 def render(
@@ -525,37 +551,49 @@ def render(
     sizes: dict[str, int | None],
     show_all: bool,
 ) -> str:
+    """The digest: the headline, then a bucket / size / claimable table with
+    each bucket's command alone on the line under it, then only the notes
+    its printed buckets call for. No line runs past ``line_width.WIDTH``."""
     shown = select(rows, show_all)
-    table = [("Bucket", "Size", "Claimable", "Clear with")] + [
-        (
-            r.bucket,
-            human(r.size),
-            r.claimable_text,
-            r.command or "report only, no command",
-        )
-        for r in shown
+    table = [("Bucket", "Size", "Claimable")] + [
+        (r.bucket, human(r.size), r.claimable_text) for r in shown
     ]
-    widths = [max(len(t[i]) for t in table) for i in range(3)]
-    out = list(head) + [""]
-    for t in table:
-        out.append(
-            "  ".join(c.ljust(widths[i]) for i, c in enumerate(t[:3])) + "  " + t[3]
-        )
+    # A bucket named past BUCKET_COL (a path) takes a line of its own, so one
+    # long name never widens every row.
+    widths = [
+        min(BUCKET_COL, max(len(t[0]) for t in table)),
+        max(len(t[1]) for t in table),
+    ]
+
+    def cells(t: tuple[str, str, str]) -> list[str]:
+        name = t[0] if len(t[0]) <= widths[0] else ""
+        rest = f"{name:<{widths[0]}}  {t[1]:<{widths[1]}}  {t[2]}"
+        return [rest] if name or not t[0] else [t[0], rest]
+
+    out = list(head) + [""] + cells(table[0])
+    for r, t in zip(shown, table[1:]):
+        out += cells(t)
+        out.append(f"    {r.command or 'report only'}")
     notes = {r.note for r in shown if r.note}
-    for key in ("docker", "solana"):
+    for key in ("docker", "solana", QUIT):
         if key in notes:
             out.append(f"  {NOTES[key]}")
-    if rustup and (show_all or any(r.bucket == "rustup toolchains" for r in shown)):
+    if rustup and any(r.bucket == "rustup toolchains" for r in shown):
         out.append("rustup toolchains:")
         out.extend(rustup)
-    if worktrees:
+    # Suspect worktrees are `--all`'s, beside their bucket row.
+    if worktrees and show_all:
         out.append("Suspect worktrees:")
         for path, reason, cmd in worktrees:
             size = human(sizes.get(str(path))) if path.exists() else "gone"
-            out.append(f"  {quote(path)} ({size}): {reason} — {cmd}")
+            out.append(f"  {quote(path)} ({size}): {reason}")
+            out.append(f"    {cmd}")
     if not show_all:
-        out.append("(top five by claimable size; --all for every bucket)")
-    return "\n".join(out)
+        out.append(
+            f"({omitted(rows, shown)} bucket(s) omitted: under 5 GB, past the top"
+            " five, unavailable or --all only; --all for every bucket)"
+        )
+    return "\n".join(line_width.fit_all(out))
 
 
 # --- gather ------------------------------------------------------------------
@@ -645,6 +683,7 @@ def gather(
                         word,
                         cmd,
                         note,
+                        all_only=bucket in ALL_ONLY_TOOLS,
                     )
                 )
         for c in CLAUDE_CACHES:
@@ -657,7 +696,8 @@ def gather(
                         size,
                         size or 0,
                         "all",
-                        f"quit the Claude app, then rm -rf {quote(p)}",
+                        f"rm -rf {quote(p)}",
+                        QUIT,
                     )
                 )
         vm = support / "Claude" / "vm_bundles"
@@ -740,7 +780,14 @@ def gather(
             sizes.update({k: get(f, None) for k, f in f_more.items()})
             total = sum(sizes.get(str(p)) or 0 for p, _, _ in suspects)
             rows.append(
-                Row("Worktrees", total, total, "the suspect ones", "per entry, below")
+                Row(
+                    "Worktrees",
+                    total,
+                    total,
+                    "the suspect ones",
+                    "per entry, below",
+                    all_only=True,
+                )
             )
         rc, out = get(f_tm, (TIMED_OUT, ""))
         snaps = snapshot_count(out) if rc == 0 else 0

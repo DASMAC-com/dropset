@@ -1494,23 +1494,41 @@ def _verb_cell(name: str, r: dict) -> str:
     return f"{name} {money(r['dollars'])} ({r['sessions']}){unpriced}"
 
 
+def _group_cell(g: dict) -> str:
+    """A group's subtotal cell. A one-member group names its member, so an
+    unknown token keeps its name without a members line."""
+    members = g["members"]
+    name = g["group"]
+    if len(members) == 1 and members[0]["verb"] != name:
+        name = f"{name} ({members[0]['verb']})"
+    return _verb_cell(name, g)
+
+
+def verb_tree(rows: list[dict]) -> list[tuple[int, str]]:
+    """:func:`render_verbs`' cells as a list, one ``(depth, cell)`` per line:
+    each group's subtotal at depth 0, then, for a group of two or more, its
+    members at depth 1. Upkeep prints it as nested items, so no row runs as
+    wide as the sum of its cells."""
+    out = []
+    for g in group_verbs(rows):
+        out.append((0, _group_cell(g)))
+        if len(g["members"]) > 1:
+            out += [(1, _verb_cell(m["verb"], m)) for m in g["members"]]
+    return out
+
+
 def render_verbs(rows: list[dict]) -> list[str]:
     """The grouped row, its subtotals first, then one indented line per group
-    of two or more members. Shared with upkeep::
+    of two or more members (upkeep prints :func:`verb_tree` instead)::
 
         by verb: build $310 (6) · board (schedule) $42 (1)
           build: Task/Bedrock $300 (5) · task $10 (1)
-
-    A one-member group names its member in the subtotal, so an unknown token
-    keeps its name without a second line."""
+    """
     groups = group_verbs(rows)
     cells, lines = [], []
     for g in groups:
         members = g["members"]
-        name = g["group"]
-        if len(members) == 1 and members[0]["verb"] != name:
-            name = f"{name} ({members[0]['verb']})"
-        cells.append(_verb_cell(name, g))
+        cells.append(_group_cell(g))
         if len(members) > 1:
             lines.append(
                 f"  {g['group']}: "
