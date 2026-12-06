@@ -304,7 +304,10 @@ describe("forward", () => {
     const route: ProxyRoute = {
       upstream: DFLOW_QUOTE_UPSTREAM,
       validate,
-      limiter: clientLimiter({ capacity: 2, refillPerSec: 0.25 }),
+      limiter: clientLimiter({
+        person: { capacity: 2, refillPerSec: 0.25 },
+        room: { capacity: 20, refillPerSec: 2.5 },
+      }),
     };
     const from = (ip: string) =>
       new Request("https://app.test/api/route?amount=1", {

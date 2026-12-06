@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { proxyFlags, rpcProvider } from "./apiProxy";
+import { RPC_PROXY_READ_LIMIT, RPC_PROXY_SEND_LIMIT } from "../data/timings";
 import { clientLimiter } from "./clientLimit";
 import { forwardRpc, RPC_BODY_MAX_BYTES, type RpcLimiters } from "./rpcProxy";
 
@@ -39,8 +40,8 @@ const post = (body: string, headers: Record<string, string> = {}) =>
   });
 
 const fresh = (): RpcLimiters => ({
-  reads: clientLimiter({ capacity: 60, refillPerSec: 2 }),
-  sends: clientLimiter({ capacity: 5, refillPerSec: 0.2 }),
+  reads: clientLimiter(RPC_PROXY_READ_LIMIT),
+  sends: clientLimiter(RPC_PROXY_SEND_LIMIT),
 });
 
 const send = (req: Request, env: Record<string, string> = ENV) =>
@@ -158,8 +159,14 @@ describe("forwardRpc refusals", () => {
   it("limits reads and sends on their own buckets, with retry-after", async () => {
     stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: "sig" }));
     const limiters: RpcLimiters = {
-      reads: clientLimiter({ capacity: 2, refillPerSec: 0.5 }),
-      sends: clientLimiter({ capacity: 1, refillPerSec: 0.2 }),
+      reads: clientLimiter({
+        person: { capacity: 2, refillPerSec: 0.5 },
+        room: { capacity: 20, refillPerSec: 5 },
+      }),
+      sends: clientLimiter({
+        person: { capacity: 1, refillPerSec: 0.2 },
+        room: { capacity: 10, refillPerSec: 2 },
+      }),
     };
     const from = (method: string) =>
       forwardRpc(post(rpcCall(method), { "x-real-ip": "203.0.113.5" }), {

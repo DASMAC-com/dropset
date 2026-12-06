@@ -17,26 +17,49 @@ export const QUOTE_REFRESH_MS = 2_000;
 export const DFLOW_BUCKET_CAPACITY = 60;
 export const DFLOW_REFILL_PER_SEC = 1;
 
-// Per-caller limits on the keyed /api/dflow/* routes (lib/server/clientLimit.ts),
-// sized from the app's own call rate. A visible tab quotes once per
-// QUOTE_REFRESH_MS (0.5/s) and typing at most once per QUOTE_DEBOUNCE_MS
-// (2/s): a 1/s refill carries two steady tabs from one address, and the
-// capacity carries half a minute of continuous retyping. /order is one call
-// per swap submitted, so five back to back and one per 10 s after is far
-// past a person's pace.
-export const DFLOW_PROXY_QUOTE_LIMIT = { capacity: 30, refillPerSec: 1 };
-export const DFLOW_PROXY_ORDER_LIMIT = { capacity: 5, refillPerSec: 0.1 };
+// The keyed routes limit each caller twice (lib/server/clientLimit.ts): as a
+// person, by session cookie, and as a room, by address. A room holds
+// ROOM_SIZE people: several phones on one Wi-Fi share an address, so its
+// bucket is ROOM_SIZE person buckets, both in capacity and in refill.
+export const ROOM_SIZE = 10;
+const withRoom = (person: { capacity: number; refillPerSec: number }) => ({
+  person,
+  room: {
+    capacity: person.capacity * ROOM_SIZE,
+    refillPerSec: person.refillPerSec * ROOM_SIZE,
+  },
+});
 
-// Per-caller limits on the keyed /api/rpc route, the same buckets. A visible
-// /swap tab sends about 1.6 calls a second through the route once loaded (the
-// order book each ORDER_BOOK_REFRESH_MS, the quote each QUOTE_REFRESH_MS, the
-// chain clock's slot read), and a /vaults tab about 3.9. The 2/s refill
-// carries one /swap tab per address; past it, the extra calls fail over to
-// the public endpoint. The capacity carries a page load's burst. Sends spend
-// their own bucket: five back to back and one per 5 s after, a person's pace
-// with room for a retry.
-export const RPC_PROXY_READ_LIMIT = { capacity: 60, refillPerSec: 2 };
-export const RPC_PROXY_SEND_LIMIT = { capacity: 5, refillPerSec: 0.2 };
+// Per-person limits on the keyed /api/dflow/* routes, sized from the app's
+// own call rate. A visible tab quotes once per QUOTE_REFRESH_MS (0.5/s) and
+// typing at most once per QUOTE_DEBOUNCE_MS (2/s): a 1/s refill carries two
+// steady tabs, and the capacity carries half a minute of continuous
+// retyping. /order is one call per swap submitted, so five back to back and
+// one per 10 s after is far past a person's pace.
+export const DFLOW_PROXY_QUOTE_LIMIT = withRoom({
+  capacity: 30,
+  refillPerSec: 1,
+});
+export const DFLOW_PROXY_ORDER_LIMIT = withRoom({
+  capacity: 5,
+  refillPerSec: 0.1,
+});
+
+// Per-person limits on the keyed /api/rpc route. Measured headless against a
+// stand-in upstream, a loaded /vaults tab reads about 3.9 calls a second
+// through the route, the heaviest page, and a /swap tab about 1.6. The 4/s
+// refill runs one /vaults tab without a refusal, or two /swap tabs; past it,
+// the extra calls fail over to the public endpoint. The capacity carries a
+// page load's burst. Sends spend their own buckets: five back to back and one
+// per 5 s after, a person's pace with room for a retry.
+export const RPC_PROXY_READ_LIMIT = withRoom({
+  capacity: 60,
+  refillPerSec: 4,
+});
+export const RPC_PROXY_SEND_LIMIT = withRoom({
+  capacity: 5,
+  refillPerSec: 0.2,
+});
 
 // Defensive floor for projected `remaining` tokens. Drop below this and
 // the timer defers another cycle rather than risk a 429.

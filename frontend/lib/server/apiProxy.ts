@@ -16,7 +16,7 @@ import {
   JUPITER_SEARCH_URLS,
   type UpstreamUrls,
 } from "../upstreams";
-import { type ClientLimiter, clientAddress } from "./clientLimit";
+import type { ClientLimiter } from "./clientLimit";
 
 // An unresolved 1Password reference. Locally the key's variable holds one in
 // the git-ignored .env.local, and `make frontend` resolves it through `op run`;
@@ -137,8 +137,9 @@ export const fail = (
 // same-origin) is refused, so no other page can spend the key through its
 // visitors' browsers; a non-browser client omits the header and is not
 // stopped by this. What bounds that client is the route's limiter, when it
-// has one: a caller over it gets a 429 with `retry-after` before its query
-// is checked or the key read. HEAD, which Next answers through the GET
+// has one: a caller over its person bucket or its address's room bucket gets
+// a 429 with `retry-after` (the longer of the two waits) before its query is
+// checked or the key read. HEAD, which Next answers through the GET
 // handler, is refused too, since it would spend quota for nothing.
 export async function forward(
   route: ProxyRoute,
@@ -151,7 +152,7 @@ export async function forward(
     return fail(403, "Cross-site requests are not proxied");
   }
 
-  const wait = route.limiter?.take(clientAddress(req)) ?? null;
+  const wait = route.limiter?.take(req) ?? null;
   if (wait !== null) {
     return fail(429, `Too many requests; retry in ${wait}s`, {
       "retry-after": String(wait),

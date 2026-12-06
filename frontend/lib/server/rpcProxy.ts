@@ -14,11 +14,7 @@ import {
   rpcProvider,
   unreachable,
 } from "./apiProxy";
-import {
-  type ClientLimiter,
-  clientAddress,
-  clientLimiter,
-} from "./clientLimit";
+import { type ClientLimiter, clientLimiter } from "./clientLimit";
 
 // One JSON-RPC call is a few hundred bytes; a `sendTransaction` carries at
 // most a 1232-byte transaction, base64 encoded. Anything near this is not the
@@ -93,7 +89,8 @@ const JSON_TYPE = /^application\/json\b/i;
 // body of at most `RPC_BODY_MAX_BYTES` (413) holding one call (400); a method
 // on `RPC_PROXY_METHODS`, else a JSON-RPC "method not found" in a 200, the
 // shape the browser's RPC client reads as a call's own error; the caller's
-// bucket for that method (429 with `retry-after`). Only then is the provider
+// person and room buckets for that method (429 with `retry-after`, see
+// lib/server/clientLimit.ts). Only then is the provider
 // read and the call sent upstream, with the site's `Origin` and the caller's
 // abort signal. What goes upstream is the parsed call re-serialized, never
 // the caller's raw text: a body naming `method` twice is judged on the key
@@ -141,7 +138,7 @@ export async function forwardRpc(
 
   const bucket =
     call.method === RPC_SEND_METHOD ? limiters.sends : limiters.reads;
-  const wait = bucket.take(clientAddress(req));
+  const wait = bucket.take(req);
   if (wait !== null) {
     return fail(429, `Too many requests; retry in ${wait}s`, {
       "retry-after": String(wait),
