@@ -1950,21 +1950,7 @@ shell init (the taker):
 - **The fixed list** is `LINEAR_API_KEY`, `GITHUB_MCP_PAT` and
   `AWS_BEARER_TOKEN_BEDROCK`, in code on both sides, and all three travel.
   Adding a name is a design change, not a patch.
-- **The Bedrock token travels whatever the substrate.** The taker never
-  exports it as `AWS_BEARER_TOKEN_BEDROCK`. It parks it in the hand-over
-  variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on a
-  Bedrock launch (after recording the prior value, so the restore treats it
-  like a read one). A subscription session keeps it parked, carried only to
-  pass on, so it cannot switch that session's substrate, and only for the
-  client's life (`_ds_claude` scopes it). A fresh hand-off replaces a parked
-  token. The givers send
-  either variable under the token's own name. In the operator's shell, the
-  pre-launch and `fleet go` read it into a function-local export
-  (`_ds_handoff_bedrock_read`), scoped to the dispatch call. The destructive
-  guard refuses a named read of the hand-over variable too.
-- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
-  read by both sides (the shell init exports it, so the giver sees it): no pipe
-  is made or read, and every launch reads 1Password itself.
+- **The Bedrock token and the off switch:** `secrets-handoff.md`.
 - **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
   `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
   calls it again (a no-op once taken). The read is bounded by
@@ -1979,10 +1965,9 @@ shell init (the taker):
   the one addition is its notice, which names the secret and says the
   dispatcher holds a stale value, so the operator can close and relaunch the
   dispatcher's session. Unattended, that re-read times out and the launch
-  refuses, naming the secret. **A handed Bedrock token is never re-read**: the
-  gate has no Bedrock probe, so a token rotated mid-day keeps failing in every
-  Bedrock tab that dispatcher opens. Relaunch the dispatcher, or set the off
-  switch.
+  refuses, naming the secret. **A handed Bedrock token is never re-read** (no
+  Bedrock probe): a rotated one fails in that dispatcher's tabs until it is
+  relaunched or the switch is set.
 - **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
   The hand-off is keyed on the launch, never on the verb's name. A pipe with no
   writer (its giver died) times out, is removed and falls back. So does a pipe
@@ -3116,8 +3101,8 @@ escape.
 
 **What a Bedrock launch exports:** `CLAUDE_CODE_USE_BEDROCK=1`,
 `AWS_REGION`, `ENABLE_PROMPT_CACHING_1H=1`, and
-`AWS_BEARER_TOKEN_BEDROCK` resolved from 1Password at launch, or promoted
-from the dispatcher's hand-off (see "Session secrets"). Every
+`AWS_BEARER_TOKEN_BEDROCK` resolved from 1Password at launch, or handed
+over. Every
 Bedrock launch also binds the sub-agent slots to tiers — the `haiku`
 one only when the background tier is set — scoped to the one `claude`
 command (see "Model tiers").

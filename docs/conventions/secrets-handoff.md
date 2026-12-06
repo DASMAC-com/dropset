@@ -1,0 +1,22 @@
+# Secrets hand-off: the Bedrock token and the off switch
+
+Two rules of the session secrets hand-off, kept apart from
+`docs/conventions/local-integrations.md` → "Session secrets", which holds the
+rest of the mechanism (the pipe, the fixed list, the taker, the gate's re-read)
+and points here.
+
+- **The Bedrock token travels whatever the substrate.** The taker never
+  exports it as `AWS_BEARER_TOKEN_BEDROCK`. It parks it in the hand-over
+  variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on a
+  Bedrock launch (after recording the prior value, so the restore treats it
+  like a read one). A subscription session keeps it parked, carried only to
+  pass on, so it cannot switch that session's substrate, and only for the
+  client's life (`_ds_claude` scopes it). A fresh hand-off replaces a parked
+  token. The givers send
+  either variable under the token's own name. In the operator's shell, the
+  pre-launch and `fleet go` read it into a function-local export
+  (`_ds_handoff_bedrock_read`), scoped to the dispatch call. The destructive
+  guard refuses a named read of the hand-over variable too.
+- **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
+  read by both sides (the shell init exports it, so the giver sees it): no pipe
+  is made or read, and every launch reads 1Password itself.

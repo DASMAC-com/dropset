@@ -238,7 +238,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/local-integrations.md \u2192 Session secrets",
+      "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
       "default": "on",
       "kind": "knob",
       "name": "DS_SECRETS_HANDOFF",
