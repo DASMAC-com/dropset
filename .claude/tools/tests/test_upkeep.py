@@ -502,7 +502,22 @@ PARKED = {
 }
 
 
-def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False):
+def planning_fixture(direction=100, fleet=200):
+    """A Planning document whose two top-level sections hold ``direction`` and
+    ``fleet`` characters, a nested heading inside the second."""
+
+    def body(heading, size, extra=""):
+        head = f"# {heading}\n{extra}"
+        return head + "x" * (size - len(head) - 1) + "\n"
+
+    return (
+        "Preamble line\n"
+        + body("Current direction and checkpoints", direction)
+        + (body("Fleet state", fleet, "## Nested report\n"))
+    )
+
+
+def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False, planning=None):
     ctx = Ctx(
         base=Path(BASE),
         armed=armed,
@@ -512,6 +527,7 @@ def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False):
         lookup=lookup
         or (lambda nums: {10: "completed", 11: "started", 12: "canceled"}),
         parked=parked or (lambda: dict(PARKED)),
+        planning=planning or planning_fixture,
     )
     from prune_worktrees import parse_worktrees
 
@@ -823,7 +839,7 @@ class PassTests(unittest.TestCase):
         same = {"Audit findings": 0, "Session pending": 2, "Curator pending": 1}
         step, result = self._parked_step(previous=same)
         done = render(result).split("DONE (")[1].split("\n\n")[0]
-        self.assertIn("parked  Audit findings 0 (unchanged)", done)
+        self.assertRegex(done, r"parked +Audit findings 0 \(unchanged\)")
 
     def test_the_first_pass_has_no_previous_count(self):
         step, _ = self._parked_step()
@@ -850,6 +866,66 @@ class PassTests(unittest.TestCase):
         step = next(s for s in ctx.steps if s["step"] == "parked")
         self.assertFalse(step["ok"])
         self.assertIn("no parked-count lookup", step["line"])
+
+    def _planning_step(self, planning=None):
+        ctx = make_ctx(FakeRun(), planning=planning)
+        result = run_pass(ctx)
+        return next(s for s in ctx.steps if s["step"] == "planning"), result
+
+    def test_planning_sizes_count_characters_per_top_level_section(self):
+        doc = planning_fixture(direction=100, fleet=200)
+        total, sections = upkeep.planning_sizes(doc)
+        self.assertEqual(total, len(doc))
+        # The nested heading stays inside its parent; the preamble is in the
+        # total alone.
+        self.assertEqual(
+            sections,
+            [
+                ("Current direction and checkpoints", 100, 8_000),
+                ("Fleet state", 200, None),
+            ],
+        )
+
+    def test_planning_under_its_targets_prints_under_done(self):
+        step, result = self._planning_step()
+        self.assertEqual(step["kind"], upkeep.CHANGED)
+        self.assertNotIn("OVER", step["line"])
+        self.assertIn("(target 60,000)", step["line"])
+        self.assertEqual(
+            step["sections"][0],
+            "Current direction and checkpoints: 100 chars (target 8,000)",
+        )
+        done = render(result).split("DONE (")[1].split("\n\n")[0]
+        self.assertIn("Fleet state: 200 chars", done)
+
+    def test_an_over_target_section_is_marked_and_needs_a_look(self):
+        step, result = self._planning_step(
+            planning=lambda: planning_fixture(direction=9_000)
+        )
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertTrue(step["ok"], "a size is advisory, never a failure")
+        self.assertEqual(
+            step["sections"][0],
+            "Current direction and checkpoints: 9,000 chars (target 8,000) OVER",
+        )
+        # The total stays under its own target, so only the section is marked.
+        self.assertNotIn("OVER", step["line"])
+        for doc in (False, True):
+            look = render(result, doc=doc).split("NEEDS A LOOK (")[1]
+            self.assertIn("9,000 chars (target 8,000) OVER", look.split("\n\n")[0])
+
+    def test_an_over_target_total_is_marked(self):
+        step, _ = self._planning_step(planning=lambda: planning_fixture(fleet=61_000))
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertIn("(target 60,000) OVER", step["line"])
+
+    def test_an_unreachable_planning_read_is_a_failed_line(self):
+        def down():
+            raise RuntimeError("connection refused")
+
+        step, _ = self._planning_step(planning=down)
+        self.assertFalse(step["ok"])
+        self.assertIn("Linear unreachable", step["line"])
 
     def _skill_size_step(self, rc, out):
         base_run = FakeRun()
@@ -2012,7 +2088,8 @@ class PreflightTests(unittest.TestCase):
         # AWS gates no whole step: the reconcile is skipped inside `step_cost`.
         # The prune reads status from Linear, so it skips too, fail closed.
         self.assertEqual(
-            set(upkeep.preflight_skips(auth)), {"board", "prune", "parked"}
+            set(upkeep.preflight_skips(auth)),
+            {"board", "prune", "parked", "planning"},
         )
 
     def test_an_expired_aws_session_skips_the_reconcile_but_keeps_the_local_day(self):

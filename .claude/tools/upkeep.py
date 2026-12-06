@@ -62,7 +62,10 @@ refuses the whole pass, since every later step assumes it.
     manifest: one line leading with any missing required row, then the pinned
     and unknown counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
-    previous stamp — the line the ``schedule`` bootstrap says;
+    previous stamp — the line the ``schedule`` bootstrap says; then (its own
+    ``planning`` step) the Planning document's size in characters per top-level
+    section and in total, an over-target line marked ``OVER`` against the
+    advisory ``PLANNING_*_TARGET`` constants, never a failure;
 11. convention-reference check, hook-wiring check, the skill-size watch line
     (``skill_size --utilization``), allowlist cruft (the shared project-local
     file, then the user-level one, every ``over-broad`` rule named), and the
@@ -161,6 +164,7 @@ import linear_api
 import planning_doc
 import prune_conversations
 import prune_worktrees
+import read_result
 import session_digest
 
 TOOLS = Path(__file__).resolve().parent
@@ -182,8 +186,9 @@ DEPS_STATE_NAME = ".deps-audit-last.json"
 REPORT_CHAR_CAP = 6000
 LIST_CAP = 6
 # The list keys rendered whole, never cut to `LIST_CAP` and an "and N more"
-# count: an over-broad allow rule must reach the analyst's one ask by name.
-UNCAPPED_KEYS = frozenset({"over_broad"})
+# count: an over-broad allow rule must reach the analyst's one ask by name, and
+# every Planning section's size the curator's close-out.
+UNCAPPED_KEYS = frozenset({"over_broad", "sections"})
 # The `allowlist.py cruft` category for a blanket interpreter or runner rule.
 OVER_BROAD = "over-broad"
 # The user-level settings file, where a "don't ask again" prompt can also write.
@@ -313,6 +318,8 @@ class Ctx:
     lookup: Callable[[list[int]], dict[int, str]] | None = None
     # () -> {milestone: open count}; raises when Linear is unreachable.
     parked: Callable[[], dict[str, int]] | None = None
+    # () -> the Planning document's body; raises when Linear is unreachable.
+    planning: Callable[[], str] | None = None
     steps: list[dict] = field(default_factory=list)
     data: dict = field(default_factory=dict)
     # Where the per-step progress lines go — stderr from the CLI, None (silent)
@@ -422,6 +429,50 @@ def linear_parked() -> dict[str, int]:
         if name in counts:
             counts[name] += 1
     return counts
+
+
+def linear_planning() -> str:
+    """The Planning document's stored body, through the bare-key path."""
+    key = linear_api.env_var("LINEAR_API_KEY")
+    _, content = planning_doc.fetch(key, linear_api.env_var("LINEAR_PLANNING_DOC_ID"))
+    return content
+
+
+# The Planning document's size targets, in characters. ADVISORY only: an over
+# line is marked for the curator's close-out to answer (a delete or a one-line
+# reason), never a failure, an exit code or a refused write (the 12-03 ruling).
+PLANNING_TOTAL_TARGET = 60_000
+PLANNING_DIRECTION_TARGET = 8_000
+# The direction section, matched by its heading's leading words.
+PLANNING_DIRECTION_HEADING = "Current direction"
+
+
+def planning_sizes(content: str) -> tuple[int, list[tuple[str, int, int | None]]]:
+    """``(total, [(heading, chars, target)])``: the document's length and each
+    top-level section's, a section running to the next top-level heading, so
+    it includes its subsections. ``target`` is None for a section with none."""
+    lines = content.splitlines(keepends=True)
+    heads = list(read_result.iter_headings([ln.rstrip("\n") for ln in lines]))
+    top = min((d for _, d, _ in heads), default=0)
+    tops = [(i, text) for i, d, text in heads if d == top]
+    out = []
+    for n, (i, text) in enumerate(tops):
+        end = tops[n + 1][0] if n + 1 < len(tops) else len(lines)
+        target = (
+            PLANNING_DIRECTION_TARGET
+            if text.startswith(PLANNING_DIRECTION_HEADING)
+            else None
+        )
+        out.append((text, sum(len(ln) for ln in lines[i:end]), target))
+    return len(content), out
+
+
+def size_line(name: str, chars: int, target: int | None) -> str:
+    """``name: 9,120 chars (target 8,000) OVER`` — the mark on an over line."""
+    if target is None:
+        return f"{name}: {chars:,} chars"
+    mark = " OVER" if chars > target else ""
+    return f"{name}: {chars:,} chars (target {target:,}){mark}"
 
 
 # --- steps -----------------------------------------------------------------
@@ -718,6 +769,30 @@ def step_parked(ctx: Ctx) -> None:
         # parked counts aloud (the schedule rulings' parked-hygiene rule), so they
         # are never one roll-call name.
         kind=CHANGED,
+    )
+
+
+def step_planning(ctx: Ctx) -> None:
+    """The Planning document's size per top-level section and in total. Never
+    ``clean``: the lines are what the curator's close-out answers, so they
+    print every run, under NEEDS A LOOK when one is over its target."""
+    if ctx.planning is None:
+        ctx.record("planning", "no Planning document read configured", False)
+        return
+    try:
+        content = ctx.planning()
+    except Exception as e:  # noqa: BLE001 — a failed read is a line, not a crash
+        ctx.record("planning", f"Linear unreachable ({first_line(str(e))})", False)
+        return
+    total, sections = planning_sizes(content)
+    over = total > PLANNING_TOTAL_TARGET or any(
+        t is not None and c > t for _, c, t in sections
+    )
+    ctx.record(
+        "planning",
+        size_line("total", total, PLANNING_TOTAL_TARGET),
+        kind=ATTENTION if over else CHANGED,
+        sections=[size_line(*s) for s in sections],
     )
 
 
@@ -1334,6 +1409,7 @@ STEPS = (
     # Early for the same reason: a missing required knob refuses launches.
     ("config", step_config),
     ("parked", step_parked),
+    ("planning", step_planning),
     ("checks", step_checks),
     ("cost", step_cost),
     ("digest", step_digest),
@@ -1359,6 +1435,10 @@ STEP_LABELS = {
     ),
     "parked": (
         "parked milestone counts",
+        f"per-call timeout {linear_api.REQUEST_TIMEOUT}s",
+    ),
+    "planning": (
+        "Planning document section sizes",
         f"per-call timeout {linear_api.REQUEST_TIMEOUT}s",
     ),
     "checks": ("convention and wiring checks", f"per-call timeout {TIMEOUT_TOOL}s"),
@@ -1389,7 +1469,7 @@ PRUNE_STEPS = ("prs", "board", "prune", "notifications")
 GH_STEPS = ("prs", "board", "notifications", "deps")
 # `prune` decides on the issue's status type read from Linear, so without the
 # key it skips outright, fail closed, rather than reporting nothing to clean.
-LINEAR_STEPS = ("board", "prune", "parked")
+LINEAR_STEPS = ("board", "prune", "parked", "planning")
 REAUTH = {
     "gh": "gh auth login",
     "linear": "export LINEAR_API_KEY",
@@ -1630,6 +1710,7 @@ LIST_KEYS = (
     "candidates",
     "findings",
     "rows",
+    "sections",
 )
 
 
@@ -2170,6 +2251,7 @@ def run(argv: list[str]) -> int:
         dismiss=True,
         lookup=linear_lookup,
         parked=linear_parked,
+        planning=linear_planning,
         progress=to_stderr,
     )
     ctx.data["trees"] = trees
