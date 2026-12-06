@@ -5,7 +5,8 @@ import { securityHeaders } from "./lib/server/securityHeaders";
 
 const nextConfig: NextConfig = {
   // No managed AGENTS.md: the dev and start servers otherwise write one into
-  // frontend/ on every run. The repo's agent rules live in CLAUDE.md.
+  // frontend/ whenever it is missing. The repo's agent rules live in
+  // CLAUDE.md.
   agentRules: false,
   // Whether the browser calls the keyed route handlers or the public endpoints
   // directly, derived from the server-only keys without exposing them.
