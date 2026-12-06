@@ -833,9 +833,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         # Run only what the branch reaches, so a docs-only diff pays no
         # minutes of builds (or a pool race); the merge queue runs it all.
-        plan = reach_plan(
-            rows, hooks, diff_files(), _git(["rev-parse", "--show-toplevel"]) or None
-        )
+        # No toplevel means the fixture scan cannot run: skip nothing.
+        root = _git(["rev-parse", "--show-toplevel"])
+        plan = reach_plan(rows, hooks, diff_files() if root else None, root or None)
         skipped = plan.verdict
         stages, buckets = full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
         mode = "full"

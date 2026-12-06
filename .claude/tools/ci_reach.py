@@ -11,8 +11,9 @@ Class    Reached by
 rust     the affected set ``cargo_scope.test_seeds`` computes (Rust
          source, its data inputs, the program build's inputs, and a
          fixture some Rust file reads)
-program  a path outside the test workflow's ``code`` filter
-         (``review_diff.touches_ci_code``), as CI gates those jobs
+program  a path the test workflow's ``code`` filter passes (one its
+         excludes miss: ``review_diff.touches_ci_code``), as CI gates
+         those jobs
 frontend :data:`FRONTEND_PATHS`
 tools    :data:`TOOLS_PATHS`
 always   every branch
@@ -23,7 +24,7 @@ Two rules keep a gap from ever skipping a check:
 * **A path no class claims reaches every class** (:func:`claims` is empty).
   :data:`ALWAYS_PATHS` is the claim that a path needs only the file-level
   hooks, so a docs path is claimed rather than unclaimed.
-* **A change to the gate's own inputs reaches every class**
+* **A change to the gate's own inputs or the Makefile reaches every class**
   (:data:`EVERY_CLASS_PATHS`), as does an empty file list: HEAD on its base is
   the tree a ``merge_group`` run checks in full.
 
@@ -56,17 +57,21 @@ FRONTEND_PATHS = (
 
 #: What ``make tools-tests`` reads: the Python trees it discovers, the shell
 #: helpers its substrate tests source, the rendered skills and their shared
-#: prose (the render and size checks), and the Makefile its wrappers live in.
+#: prose (the render and size checks), and the agent-convention prose its
+#: tests read from the real tree (the hook-wiring paste blocks, the size
+#: caps, the convention citations). Other docs stay file-level only.
 TOOLS_PATHS = (
     *review_diff.TOOLS_TESTS_INPUTS,
     "programs/dropset/release/**",
     ".claude/shell/**",
     ".claude/skills/**",
     ".claude/shared/**",
-    "Makefile",
+    "docs/conventions/**",
+    "CLAUDE.md",
 )
 
-#: Paths that need only the file-level lint hooks: prose and the dictionary.
+#: Paths that need only the file-level lint hooks: prose, the dictionary and
+#: the CloudFormation templates (``cfn-lint`` is file-level).
 ALWAYS_PATHS = (
     "docs/**",
     "**/*.md",
@@ -75,15 +80,16 @@ ALWAYS_PATHS = (
     "infra/aws/**",
 )
 
-#: The gate's own inputs: a change to the mapping reaches everything.
+#: The gate's own inputs, and the Makefile every target's recipe lives in: a
+#: change to any of them reaches everything.
 EVERY_CLASS_PATHS = (
     "cfg/ci-mirror.json",
     ".claude/tools/ci_mirror.py",
     ".claude/tools/ci_reach.py",
     ".claude/tools/verify_head.py",
     ".claude/tools/cargo_scope.py",
+    "Makefile",
 )
-
 ALL = frozenset(ci_mirror.CLASSES)
 
 

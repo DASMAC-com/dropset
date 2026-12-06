@@ -28,7 +28,9 @@ class ClaimsTest(unittest.TestCase):
             ("decks/pages/a.tsx", {"frontend", "always"}),
             ("sdk/rs/src/lib.rs", {"rust", "program", "always"}),
             ("db-schema/migrations/0001_x.sql", {"rust", "program", "always"}),
-            ("Makefile", {"rust", "program", "tools", "always"}),
+            ("Makefile", set(ci_reach.ALL)),
+            ("docs/conventions/shell-commands.md", {"tools", "always"}),
+            ("CLAUDE.md", {"tools", "always"}),
             (".dockerignore", {"program", "always"}),
         ):
             with self.subTest(path=path):
@@ -79,19 +81,52 @@ class ReachedTest(unittest.TestCase):
         )
 
 
+#: The trees whose tracked files no class claims (each reaches every class),
+#: as their first two path segments: lint and CI configuration, the node
+#: infrastructure and the client generator. A new entry is a decision: claim
+#: the tree, or add it here.
+UNCLAIMED = {
+    ".github/workflows",
+    "cfg/audit.toml",
+    "cfg/closed-files.json",
+    "cfg/cspell.yml",
+    "cfg/doc-size-baseline.json",
+    "cfg/markdownlint.yml",
+    "cfg/pnpm-audit.toml",
+    "cfg/pre-commit-lint.yml",
+    "cfg/sqlfluff-dashboards.cfg",
+    "cfg/sqlfluff.cfg",
+    "cfg/taplo.toml",
+    "cfg/yamllint.yml",
+    "infra/node",
+    "sdk/codama",
+}
+
+
 class EveryTrackedFileTest(unittest.TestCase):
-    def test_every_tracked_file_resolves_to_a_class_or_to_all(self):
-        out = subprocess.run(
+    @classmethod
+    def setUpClass(cls):
+        cls.tracked = subprocess.run(
             ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
         ).stdout.splitlines()
-        self.assertTrue(out)
-        known = set(ci_mirror.CLASSES)
-        for path in out:
-            got = ci_reach.reached([path])
-            # An unclaimed path resolves to every class; a claimed one to
-            # `always` plus what claims it. Never to nothing, never to junk.
-            self.assertIn("always", got, path)
-            self.assertLessEqual(got, known, path)
+
+    def test_every_tracked_file_resolves_to_a_class_or_to_all(self):
+        self.assertTrue(self.tracked)
+        unclaimed = set()
+        for path in self.tracked:
+            claimed = ci_reach.claims(path)
+            if claimed:
+                self.assertIn("always", claimed, path)
+                self.assertEqual(ci_reach.reached([path]), claimed, path)
+            else:
+                self.assertEqual(ci_reach.reached([path]), ci_reach.ALL, path)
+                unclaimed.add("/".join(path.split("/")[:2]))
+        self.assertEqual(sorted(unclaimed), sorted(UNCLAIMED))
+
+    def test_a_docs_only_branch_reaches_no_rust_on_the_real_tree(self):
+        # The production path: the fixture scan reads the real tree.
+        got = ci_reach.reached(["docs/ci.md", "README.md"], str(ROOT))
+        self.assertEqual(got, {"always"})
 
 
 if __name__ == "__main__":

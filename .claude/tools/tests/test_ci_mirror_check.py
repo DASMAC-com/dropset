@@ -281,6 +281,13 @@ class CheckTest(unittest.TestCase):
                     run(rows=[ROWS[0], bad, ROWS[2]]), "ci-mirror.json", says
                 )
 
+    def test_a_hook_gated_on_always_is_a_finding(self):
+        text = json.dumps({"contexts": ROWS, "hooks": {"clippy": "always"}})
+        problems = cmc.check(
+            {"lint.yml": LINT_YML, "test.yml": TEST_YML}, text, MAKEFILE, DOC
+        )
+        self.assertOneFinding(problems, "ci-mirror.json", "`clippy`")
+
 
 class CommittedTreeTest(unittest.TestCase):
     def test_the_committed_manifest_is_in_sync(self):

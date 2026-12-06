@@ -299,7 +299,7 @@ CI runs only the first:
   every tracked and untracked file, with `clippy` and `rustdoc` over the
   whole workspace, the commands `lint.yml` runs under
   `pre-commit run --all-files`. Together with CI it is the source of truth.
-  It runs at the merge gate only, and there its `clippy`, `rustdoc` and
+  Locally it runs at the merge gate only, and there its `clippy`, `rustdoc` and
   frontend hooks run only when the branch reaches their class; the
   file-level hooks always run.
 - **`make lint-abridged`** is the iteration form: only this branch's files
@@ -469,24 +469,26 @@ resolves the branch's files (the merge-base diff plus the uncommitted
 tree) to classes, and the gate runs a target only when one of its
 classes is reached:
 
-| Class      | Reached by                                                                  | Targets                                                    |
-| ---------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `rust`     | the affected set `cargo_scope.py` computes (section 6)                      | `clippy`, `rustdoc`, `sdk-test`                            |
-| `program`  | a path outside the test workflow's `code` filter, as CI gates it            | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
-| `frontend` | frontend, SDK TypeScript, decks and brand-asset sources                     | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
-| `tools`    | Python under the tools-tests trees, the shell helpers, skills, the Makefile | `tools-tests`                                              |
-| `always`   | every branch                                                                | `lint`'s file-level hooks                                  |
+| Class      | Reached by                                                                                                                               | Targets                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                   | `clippy`, `rustdoc`, `sdk-test`                            |
+| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                          | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
+| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                              | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
+| `tools`    | Python under the tools-tests trees, the release scripts, the shell helpers, skills and shared prose, `docs/conventions/` and `CLAUDE.md` | `tools-tests`                                              |
+| `always`   | every branch                                                                                                                             | `lint`'s file-level hooks                                  |
 
 `lint` always runs; the hooks the manifest's top-level `hooks` object
 names (`clippy` and `rustdoc` under `rust`, the frontend checks under
 `frontend`) reach it as pre-commit's `SKIP` when their class is not
 reached. Three rules keep a gap from skipping a check: a path no class
-claims (prose and the dictionary are claimed by `always`) reaches every
-class, so does a change to the manifest, `verify_head.py`,
-`cargo_scope.py`, `ci_mirror.py` or `ci_reach.py`, and so does an empty
-diff or a git failure. The gate prints one line per skipped target or
-hook with its class and the branch's, and the verdict carries
-`skipped=<targets>,lint:<hook>`.
+claims (prose, the dictionary and `infra/aws/` are claimed by `always`)
+reaches every class, so does a change to the manifest, the `Makefile`,
+`verify_head.py`, `cargo_scope.py`, `ci_mirror.py` or `ci_reach.py`, and
+so does an empty diff or a git failure. The gate prints one line per
+skipped target or hook with its class and the branch's, and the verdict
+carries `skipped=<targets>,lint:<hook>`. The convention docs and
+`CLAUDE.md` claim `tools` because the tools tests read them from the
+tree; other prose reaches only the file-level hooks.
 
 The trade, accepted: the merge queue still runs everything in full, so a
 wrong local skip costs one dequeue and a rerun, never a red main. This

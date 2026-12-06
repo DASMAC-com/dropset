@@ -16,8 +16,9 @@ drifting. It fails, one line per finding, when:
   does not list;
 - a row names a workflow that does not gate the queue;
 - a row names a ``ci`` or ``local`` target the Makefile does not define;
-- a row carries no reach class for a ``local`` target, or an unknown one
-  (``ci_mirror.parse`` refuses it, so the finding names the parse error).
+- a row carries no reach class for a ``local`` target, or an unknown one,
+  or the top-level ``hooks`` object names a class that is unknown or
+  ``always`` (``ci_mirror.parse`` refuses both; the finding names why).
 
 Otherwise it exits 0 with one summary line. The YAML walk is line-based and
 deliberately minimal: top-level ``on`` / ``jobs`` keys, job ids at indent 2,
