@@ -520,7 +520,7 @@ def iterm_drift(repo: Path, scripts_dir: Path, autolaunch_dir: Path) -> dict:
     return {"deployed": True, "drift": dict(sorted(drift.items()))}
 
 
-def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
+def scan(repo: Path, user_settings: Path | None = None) -> dict:
     """Report which committed hooks are wired, and by which settings file.
 
     Matching is by **base name in executable position** within a hook's command
@@ -542,6 +542,11 @@ def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
     * ``UNWIRED`` — no reference at all (a bare mention in an argument is not
       a reference).
     """
+    # Resolved at call time, not as the parameter's default: a default binds
+    # once at definition, so patching ``USER_SETTINGS`` never reached it and
+    # the operator's real user settings leaked into every test run.
+    if user_settings is None:
+        user_settings = USER_SETTINGS
     loaded: dict[str, dict] = {}
     for name in REPO_SETTINGS:
         loaded[f".claude/{name}"] = load_settings(repo / ".claude" / name)
@@ -726,8 +731,8 @@ def render(result: dict) -> str:
         lines.append(
             f"deny-rules | {len(result['deny_missing'])} private-key deny "
             "rule(s) are in no settings file. The permissions.deny block to "
-            'paste is in docs/conventions/local-integrations.md → "The '
-            'private-key guard hook"; nothing was written.'
+            "paste is in docs/conventions/local-integrations.md → "
+            '"The private-key guard hook"; nothing was written.'
         )
     else:
         lines.append("deny-rules | every private-key deny rule is in force")
@@ -741,8 +746,8 @@ def render(result: dict) -> str:
         lines.append(
             f"inline-deny | {len(inline)} inline-code deny rule(s) are in no "
             "settings file. The permissions.deny block to paste is in "
-            'docs/conventions/local-integrations.md → "The inline-code deny '
-            'rules"; nothing was written.'
+            "docs/conventions/local-integrations.md → "
+            '"The inline-code deny rules"; nothing was written.'
         )
     else:
         lines.append("inline-deny | every inline-code deny rule is in force")

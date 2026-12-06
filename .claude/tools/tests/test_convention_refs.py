@@ -242,6 +242,94 @@ class ScanFixture(_Fixture, unittest.TestCase):
         self.assertEqual(result["checked"], 0)
 
 
+class CodeCiterForms(unittest.TestCase):
+    """The forms a tool docstring and a Makefile comment write a citation in."""
+
+    def test_a_double_backtick_path_is_a_citation(self):
+        got = cr.citations('See ``CLAUDE.md`` → "Context economy".\n', comments=True)
+        self.assertEqual(got, [("CLAUDE.md", "Context economy")])
+
+    def test_a_bare_path_is_a_citation(self):
+        got = cr.citations(
+            '# docs/conventions/thing.md → "A real section".\n', comments=True
+        )
+        self.assertEqual(got, [("docs/conventions/thing.md", "A real section")])
+
+    def test_unbalanced_backticks_are_not_a_citation(self):
+        """One backtick opening and two closing is no house form, and taking
+        it would let a stray code span start a citation."""
+        self.assertEqual(cr.citations('`CLAUDE.md`` → "Context economy"\n'), [])
+
+    def test_a_comment_citation_wrapped_across_lines_joins(self):
+        """Without folding the `#` away, the anchor's second half carries the
+        next line's marker and a resolving citation reads as dangling."""
+        got = cr.citations(
+            '# see docs/conventions/thing.md → "A real\n#   section".\n',
+            comments=True,
+        )
+        self.assertEqual(cr.normalize(got[0][1]), "a real section")
+
+    def test_an_empty_comment_line_breaks_the_paragraph(self):
+        got = cr.citations(
+            '# see `CLAUDE.md` →\n#\n# "Context economy".\n', comments=True
+        )
+        self.assertEqual(got, [])
+
+
+class CodeCiterScan(_Fixture, unittest.TestCase):
+    """A tool docstring and a Makefile comment are scanned like a skill."""
+
+    def _tool(self, body):
+        (self.repo / ".claude" / "tools").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".claude" / "tools" / "demo.py").write_text(body, encoding="utf-8")
+
+    def _makefile(self, body):
+        (self.repo / "Makefile").write_text(body, encoding="utf-8")
+
+    def test_a_resolving_docstring_citation_passes(self):
+        self._tool(
+            '"""Demo.\n\nPer ``docs/conventions/thing.md`` → "A real\nsection".\n"""\n'
+        )
+        result = cr.scan(self.repo)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["dangling"], [])
+
+    def test_a_dangling_docstring_citation_fails(self):
+        """The live instance: a doc split moved a section into a sibling file
+        and the quiet-runner tool's docstring kept citing the parent."""
+        self._tool('"""Demo.\n\nPer ``thing.md`` → "A section that moved".\n"""\n')
+        result = cr.scan(self.repo)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["dangling"][0]["citer"], ".claude/tools/demo.py")
+        self.assertEqual(result["dangling"][0]["kind"], "missing-anchor")
+
+    def test_a_resolving_makefile_comment_passes(self):
+        self._makefile(
+            "# Lanes are keyed per checkout (docs/conventions/thing.md →\n"
+            '# "A real section").\nall:\n\t@true\n'
+        )
+        result = cr.scan(self.repo)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["dangling"], [])
+
+    def test_a_dangling_makefile_comment_fails(self):
+        self._makefile(
+            '# See `docs/conventions/thing.md` -> "A section that\n# moved".\n'
+        )
+        result = cr.scan(self.repo)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["dangling"][0]["citer"], "Makefile")
+
+    def test_a_tool_in_the_tests_tree_is_not_scanned(self):
+        """Test sources quote dangling citations on purpose; the glob is
+        one level deep so they never reach the scan."""
+        (self.repo / ".claude" / "tools" / "tests").mkdir(parents=True)
+        (self.repo / ".claude" / "tools" / "tests" / "test_demo.py").write_text(
+            "X = 'See `thing.md` → \"nope\"'\n", encoding="utf-8"
+        )
+        self.assertEqual(cr.scan(self.repo)["checked"], 0)
+
+
 class Cli(_Fixture, unittest.TestCase):
     def _run(self, argv):
         out, err = io.StringIO(), io.StringIO()
