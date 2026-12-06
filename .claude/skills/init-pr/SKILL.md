@@ -252,8 +252,8 @@ The reminders neither states:
   `python3 -m unittest <path>` gets wrong. `make tools-tests` whole
   stays the checkpoint run.
 
-- **Lint the changed set** with one bare command; full `make lint`
-  only before committing and at the end:
+- **Lint the changed set** with one bare command; the full form runs
+  at the gate only:
 
   ```sh
   python3 .claude/tools/run_quiet.py -- \

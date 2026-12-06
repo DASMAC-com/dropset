@@ -61,12 +61,15 @@ the whole fall-through inside one Bash call::
 manifest's distinct local targets (``cfg/ci-mirror.json``, read by
 ``ci_mirror.py``) in manifest order: ``lint`` first, then ``decks-build``,
 ``tools-tests``, ``test`` and the rest, each its own process group as
-above, the E0463 recovery kept for the ``test`` stage. A target mirroring
-only ``test.yml`` jobs is skipped when no file in the merge-base diff (plus
-the uncommitted tree) passes that workflow's ``code`` path filter, as CI
-skips their steps (:func:`unreached_targets`): the skipped targets are
-printed before the race and the verdict carries ``skipped=<targets>``; a
-git failure skips nothing. CI settles a stage
+above, the E0463 recovery kept for the ``test`` stage. **Only what the
+branch reaches runs** (:func:`reach_plan`): the merge-base diff plus the
+uncommitted tree resolves to the manifest's reach classes (``ci_reach.py``),
+and a target none of whose classes is reached is skipped, as is a
+reach-gated ``lint`` hook (``clippy``, ``rustdoc``, the frontend checks,
+passed as pre-commit's ``SKIP``); the file-level hooks always run. Each skip
+prints one line before the race, and the verdict carries
+``skipped=<targets>,lint:<hook>``; a git failure or an unclaimed path skips
+nothing. CI settles a stage
 only when every context that target mirrors is
 green, and the verdict line carries ``mode=full`` after the SHA. A context
 with no local mirror (``Frontend``, ``Detect changes``, ``Semantic PR``) is
@@ -116,8 +119,8 @@ from pathlib import Path
 from typing import Callable
 
 import ci_mirror
+import ci_reach
 import ci_verdicts
-import review_diff
 import wait_for_checks as wfc
 
 #: The two checks, in local run order, and the make target each runs.
@@ -193,14 +196,27 @@ UNREACHABLE = "not-consulted(unreachable) - run make lint and make test"
 SKIPPED_BY_TRAILER = "not-consulted(skipped-by-trailer)"
 
 
+#: The ``lint`` target, whose reach-gated hooks a gate run can skip.
+LINT_TARGET = "lint"
+
+
 def full_plan(
-    rows: list[ci_mirror.Row], skip: frozenset[str] = frozenset()
+    rows: list[ci_mirror.Row],
+    skip: frozenset[str] = frozenset(),
+    skip_hooks: tuple[str, ...] = (),
 ) -> tuple[tuple[tuple[str, list[str]], ...], Buckets]:
     """``--full``'s stages, one per distinct local target in the manifest
     less ``skip``, and each stage's CI check: exactly the contexts that
-    target mirrors."""
+    target mirrors. ``skip_hooks`` reaches the lint stage as pre-commit's
+    ``SKIP``, which ``lint_paths.py`` keeps."""
     targets = [t for t in ci_mirror.local_targets(rows) if t not in skip]
-    stages = tuple((t, ["make", t]) for t in targets)
+
+    def cmd(t: str) -> list[str]:
+        if t == LINT_TARGET and skip_hooks:
+            return ["env", f"SKIP={','.join(skip_hooks)}", "make", t]
+        return ["make", t]
+
+    stages = tuple((t, cmd(t)) for t in targets)
     buckets: Buckets = {}
     for t in targets:
         contexts = ci_mirror.contexts_for(rows, t)
@@ -519,22 +535,44 @@ def diff_files(base: str = "origin/main") -> list[str] | None:
     return sorted(set(filter(None, files)))
 
 
-def unreached_targets(rows: list[ci_mirror.Row], files: list[str]) -> list[str]:
-    """The local targets CI would skip for ``files``: every row naming one
-    is a ``test.yml`` job, gated on the workflow's ``code`` path filter, and
-    no file passes that filter (``review_diff.touches_ci_code``, which holds
-    the filter's one mirror and its parity test). This assumes every
-    ``test.yml`` job with a local mirror is gated on ``code``, as all are
-    today. An empty diff skips nothing: it is HEAD on its base, the tree a
-    ``merge_group`` or ``main`` run checks in full."""
-    if not files or review_diff.touches_ci_code(files):
-        return []
-    gated = Path(review_diff.TESTS_WORKFLOW).name
-    return [
-        t
-        for t in ci_mirror.local_targets(rows)
-        if all(r.workflow == gated for r in rows if t in r.local)
+@dataclass(frozen=True)
+class ReachPlan:
+    """What a gate run skips: targets and lint hooks out of reach, each with
+    its one printed line."""
+
+    targets: list[str]
+    hooks: list[str]
+    lines: list[str]
+
+    @property
+    def verdict(self) -> list[str]:
+        """The verdict's ``skipped=`` entries: targets, then ``lint:<hook>``."""
+        return [*self.targets, *(f"{LINT_TARGET}:{h}" for h in self.hooks)]
+
+
+def reach_plan(
+    rows: list[ci_mirror.Row],
+    hooks: dict[str, str],
+    files: list[str] | None,
+    root: str | None = None,
+) -> ReachPlan:
+    """Resolve ``files`` to reach classes (``ci_reach.reached``) and name
+    every target and gated hook none of whose classes is reached."""
+    classes = ci_reach.reached(files, root)
+    have = ",".join(c for c in ci_mirror.CLASSES if c in classes)
+    targets = ci_reach.unreached_targets(rows, classes)
+    gated = ci_reach.skipped_hooks(hooks, classes)
+    lines = [
+        f"verify-head: skipped {t} (reach "
+        f"{','.join(sorted(ci_mirror.target_classes(rows, t)))}; branch reaches {have})"
+        for t in targets
     ]
+    lines += [
+        f"verify-head: skipped {LINT_TARGET} hook {h} (reach {hooks[h]}; "
+        f"branch reaches {have})"
+        for h in gated
+    ]
+    return ReachPlan(targets, gated, lines)
 
 
 def skipped_by_trailer(sha: str) -> bool:
@@ -789,21 +827,20 @@ def main(argv: list[str] | None = None) -> int:
     if opts.full:
         try:
             rows = ci_mirror.load()
+            hooks = ci_mirror.load_hooks()
         except ci_mirror.ManifestError as exc:
             print(f"verify-head: bad CI-mirror manifest: {exc}", file=sys.stderr)
             return 2
-        # The same skip CI's `code` filter makes, so a diff with no reach
-        # into the Rust suites pays no minutes of builds (or a pool race).
-        files = diff_files()
-        if files is not None:
-            skipped = unreached_targets(rows, files)
-        stages, buckets = full_plan(rows, frozenset(skipped))
+        # Run only what the branch reaches, so a docs-only diff pays no
+        # minutes of builds (or a pool race); the merge queue runs it all.
+        plan = reach_plan(
+            rows, hooks, diff_files(), _git(["rev-parse", "--show-toplevel"]) or None
+        )
+        skipped = plan.verdict
+        stages, buckets = full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
         mode = "full"
-        if skipped:
-            print(
-                f"verify-head: skipped (no diff reach): {', '.join(skipped)}",
-                flush=True,
-            )
+        for line in plan.lines:
+            print(line, flush=True)
 
     sha = read_head()
     if not sha:

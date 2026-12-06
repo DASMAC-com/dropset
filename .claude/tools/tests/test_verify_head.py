@@ -23,6 +23,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import ci_mirror
+import ci_reach
 from unittest import mock
 
 import verify_head as vh
@@ -417,15 +418,32 @@ class SkipTrailerTest(unittest.TestCase):
         )
 
 
+def _reach(**classes):
+    return tuple((t.replace("_", "-"), frozenset(cs)) for t, cs in classes.items())
+
+
 MANIFEST = [
-    ci_mirror.Row("Lint", "lint.yml", ("tools-tests",), ("lint", "tools-tests")),
-    ci_mirror.Row("Lint (clippy)", "lint.yml", (), ("lint",)),
-    ci_mirror.Row("Tests", "test.yml", ("program",), ("test",)),
     ci_mirror.Row(
-        "Tests (Postgres)", "test.yml", ("test-postgres",), ("test-postgres",)
+        "Lint",
+        "lint.yml",
+        ("tools-tests",),
+        ("lint", "tools-tests"),
+        _reach(lint=["always"], tools_tests=["tools"]),
+    ),
+    ci_mirror.Row("Lint (clippy)", "lint.yml", (), ("lint",), _reach(lint=["rust"])),
+    ci_mirror.Row(
+        "Tests", "test.yml", ("program",), ("test",), _reach(test=["program"])
+    ),
+    ci_mirror.Row(
+        "Tests (Postgres)",
+        "test.yml",
+        ("test-postgres",),
+        ("test-postgres",),
+        _reach(test_postgres=["program"]),
     ),
     ci_mirror.Row("Semantic PR", "semantic-pr.yml", (), ()),
 ]
+HOOKS = {"clippy": "rust", "tsc": "frontend"}
 
 
 class FullModeTest(unittest.TestCase):
@@ -485,31 +503,66 @@ class FullModeTest(unittest.TestCase):
         )
         self.assertIn("test-postgres=local:green[", line)
 
-    def test_a_diff_with_no_rust_reach_skips_the_gated_targets(self):
-        rows = ci_mirror.load()
-        tools_only = [".claude/tools/upkeep.py", "cfg/ci-mirror.json", "README.md"]
-        skipped = vh.unreached_targets(rows, tools_only)
+    def plan(self, files):
+        """The committed manifest's plan for ``files``: stages run, verdict."""
+        rows, hooks = ci_mirror.load(), ci_mirror.load_hooks()
+        plan = vh.reach_plan(rows, hooks, files)
+        stages, _ = vh.full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
+        return dict(stages), plan
+
+    def test_a_docs_only_branch_runs_the_file_level_hooks_and_nothing_else(self):
+        stages, plan = self.plan(["docs/ci.md", "README.md"])
         self.assertEqual(
-            skipped, ["test", "test-no-teardown", "test-parity", "test-postgres"]
+            stages,
+            {"lint": ["env", "SKIP=biome,clippy,rustdoc,tsc,tsc-sdk", "make", "lint"]},
         )
-        stages, buckets = vh.full_plan(rows, frozenset(skipped))
         self.assertEqual(
-            [n for n, _ in stages], ["lint", "decks-build", "tools-tests", "sdk-test"]
+            plan.verdict[-5:],
+            ["lint:biome", "lint:clippy", "lint:rustdoc", "lint:tsc", "lint:tsc-sdk"],
         )
-        self.assertNotIn("test", buckets)
-        # One Rust file reaches every gated target again.
+        self.assertEqual(len(plan.lines), len(plan.verdict))
+        self.assertIn(
+            "verify-head: skipped tools-tests (reach tools; branch reaches always)",
+            plan.lines,
+        )
+
+    def test_a_python_tool_branch_adds_the_tools_tests(self):
+        stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci.md"])
+        self.assertEqual(list(stages), ["lint", "tools-tests"])
+        self.assertIn("clippy", plan.hooks)
+
+    def test_a_rust_crate_branch_adds_clippy_rustdoc_and_the_reached_tests(self):
+        stages, plan = self.plan(["sdk/rs/src/lib.rs"])
         self.assertEqual(
-            vh.unreached_targets(rows, [*tools_only, "sdk/rs/src/lib.rs"]), []
+            list(stages),
+            ["lint", "test", "test-no-teardown", "test-parity", "test-postgres",
+             "sdk-test"],
+        )  # fmt: skip
+        self.assertEqual(plan.hooks, ["biome", "tsc", "tsc-sdk"])
+        self.assertNotIn("clippy", stages["lint"][1])
+
+    def test_an_unclaimed_path_runs_everything(self):
+        for files in (["cfg/pre-commit-lint.yml"], ["docs/x.md", "cfg/new.yml"], []):
+            with self.subTest(files=files):
+                stages, plan = self.plan(files)
+                self.assertEqual(plan.verdict, [])
+                self.assertEqual(
+                    list(stages), ci_mirror.local_targets(ci_mirror.load())
+                )
+                self.assertEqual(stages["lint"], ["make", "lint"])
+        # git could not say: nothing is skipped either.
+        self.assertEqual(self.plan(None)[1].verdict, [])
+
+    def test_the_verdict_carries_the_skips(self):
+        plan = vh.reach_plan(MANIFEST, HOOKS, [".claude/tools/x.py"])
+        self.assertEqual(
+            plan.verdict, ["test", "test-postgres", "lint:clippy", "lint:tsc"]
         )
-        # A target that also mirrors an ungated job always runs.
-        mixed = [*MANIFEST, ci_mirror.Row("SDK", "sdk.yml", (), ("test",))]
-        self.assertNotIn("test", vh.unreached_targets(mixed, tools_only))
-        self.assertEqual(vh.unreached_targets(mixed, tools_only), ["test-postgres"])
-        # An empty diff is HEAD on its base: skip nothing, as merge_group does.
-        self.assertEqual(vh.unreached_targets(rows, []), [])
         r = vh.Race(sha=SHA, outcome="GREEN", ci_note="consulted", mode="full")
-        r.order, r.skipped = ["lint"], skipped[:2]
-        self.assertIn(" skipped=test,test-no-teardown wall=", vh.render(r, 1))
+        r.order, r.skipped = ["lint"], plan.verdict
+        self.assertIn(
+            " skipped=test,test-postgres,lint:clippy,lint:tsc wall=", vh.render(r, 1)
+        )
 
     def test_diff_files_unions_branch_uncommitted_and_untracked(self):
         repo = Path(tempfile.mkdtemp())
@@ -557,7 +610,11 @@ class FullModeTest(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
-            mock.patch.object(vh, "diff_files", return_value=[".claude/x.py"]), \
+            mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
+            mock.patch.object(ci_reach.cargo_scope, "test_seeds", return_value=[]), \
+            mock.patch.object(
+                vh, "diff_files", return_value=[".claude/tools/x.py"]
+            ), \
             mock.patch.object(vh, "race", side_effect=race), \
             mock.patch.object(vh, "read_head", return_value=SHA), \
             mock.patch.object(vh, "local_only_reason", return_value=""), \
@@ -568,9 +625,18 @@ class FullModeTest(unittest.TestCase):
         self.assertEqual(raced["order"], ["lint", "tools-tests"])
         lines = out.getvalue().splitlines()
         self.assertEqual(
-            lines[0], "verify-head: skipped (no diff reach): test, test-postgres"
+            lines[:4],
+            [
+                "verify-head: skipped test (reach program; branch reaches tools,always)",
+                "verify-head: skipped test-postgres (reach program; "
+                "branch reaches tools,always)",
+                "verify-head: skipped lint hook clippy (reach rust; "
+                "branch reaches tools,always)",
+                "verify-head: skipped lint hook tsc (reach frontend; "
+                "branch reaches tools,always)",
+            ],
         )
-        self.assertIn(" skipped=test,test-postgres ", lines[1])
+        self.assertIn(" skipped=test,test-postgres,lint:clippy,lint:tsc ", lines[4])
 
     def test_the_committed_manifest_loads_into_a_plan(self):
         stages, buckets = vh.full_plan(ci_mirror.load())
