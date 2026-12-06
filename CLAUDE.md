@@ -78,9 +78,9 @@ state goes to Linear, and anything repo-bound — a ratified spec included — l
 via a **follow-up worker task**. It makes **no scheduling writes**: it files its
 own tasks on the operator's yes, places only ratified edges, re-prioritizes
 nothing and touches no issue but its own (a spec-tree child appending findings
-to its parent excepted). Its
-spec loop, spec trees, markers and close: the `architect` skill; the worktree
-mechanism: `docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
+to its parent excepted). Its spec loop, spec trees, markers and close: the
+`architect` skill; the worktree mechanism:
+`docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
 temporary worktree, no PR"; the spec-tree edge defaults:
 `docs/conventions/linear-automation.md` → "Spec trees: two default edge
 proposals".
