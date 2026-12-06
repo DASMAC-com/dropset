@@ -109,14 +109,16 @@ def setUpModule():
     for target, name, value in (
         (verb_check, "resolve", fake_resolve),
         (session_dispatch, "recorded_role", lambda _directory, _number: None),
-        # No hand-off unless a case asks for one (`SecretsHandoff`): a session
-        # running this suite holds real keys, and a pipe nobody reads would
-        # wait out its bound in every dispatch case.
-        (secrets_handoff, "SENT", ()),
     ):
         patcher = unittest.mock.patch.object(target, name, value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
+    # No hand-off unless a case asks for one (`SecretsHandoff`): a session
+    # running this suite holds real keys, and a pipe nobody reads would wait
+    # out its bound in every dispatch case. The off switch is the lever.
+    patcher = unittest.mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 class Readings:

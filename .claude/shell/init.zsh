@@ -503,6 +503,9 @@ _ds_secrets() {
 # change, not a patch.
 typeset -ga _DS_HANDOFF_NAMES=(LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
 typeset -g _DS_HANDOFF_MAX=16384
+# The off switch is read by both sides, and the giver (a Python process) sees
+# only an exported value, so a switch the runtime config set is exported here.
+(( ${+DS_SECRETS_HANDOFF} )) && export DS_SECRETS_HANDOFF
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
 typeset -ga _ds_handed=()
@@ -526,8 +529,17 @@ typeset -ga _ds_handed=()
 # or one with any line that is not `NAME=<printable token>` for a listed
 # name, is discarded whole. What it carries fills only an EMPTY variable, so
 # a value pinned by hand still wins. Anything left empty is read from
-# 1Password by `_ds_secrets`, bounded, as before. The Bedrock token's name is
-# on the list but its travel is not on yet: it is accepted and left unexported.
+# 1Password by `_ds_secrets`, bounded, as before.
+#
+# The Bedrock token travels whatever the substrate, but this side never
+# exports it as `AWS_BEARER_TOKEN_BEDROCK`: the substrate is not decided yet,
+# and that variable is what a Bedrock launch reads. It is parked in the
+# hand-over variable `_DS_HANDOFF_BEDROCK`, which `_ds_bedrock_env` promotes on
+# a Bedrock launch. On the subscription it stays parked, carried only so this
+# session's own dispatches can pass it on (`secrets_handoff.py`).
+#
+# `DS_SECRETS_HANDOFF=0` is the off switch, read by both sides: no pipe is
+# read, and every launch reads 1Password itself.
 #
 # Nothing it read is ever printed: every message names the key or the case.
 _ds_handoff_take() {
@@ -536,6 +548,7 @@ _ds_handoff_take() {
   local -A got
   [[ -n "$key" ]] || return 0
   _ds_launch_key=''
+  [[ "$DS_SECRETS_HANDOFF" == 0 ]] && return 0
   fifo="$_DS_SUBSTRATE_DIR/handoff/$key.fifo"
   [[ -p "$fifo" ]] || return 0
   bound="${DS_HANDOFF_READ_TIMEOUT:-5}"
@@ -582,6 +595,29 @@ _ds_handoff_take() {
     typeset -gx "$name=${got[$name]}"
     _ds_handed+=("$name")
   done
+  # A fresh hand-off replaces a parked token; one pinned by hand still wins.
+  if [[ -n "${got[AWS_BEARER_TOKEN_BEDROCK]}" && -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
+    typeset -gx _DS_HANDOFF_BEDROCK="${got[AWS_BEARER_TOKEN_BEDROCK]}"
+  fi
+  return 0
+}
+
+# Internal: READ THE BEDROCK TOKEN FOR ONE DISPATCH CALL in the operator's own
+# shell — the pre-launch's and `fleet go`'s — into `_DS_HANDOFF_BEDROCK`, which
+# the CALLER declares `local -x`. The token then reaches that dispatch's
+# hand-off and leaves with the caller's scope, never exported in the
+# operator's shell. A token this shell already holds needs no read.
+#
+# Best-effort: a read that times out names what it skips and the dispatch
+# goes on, its Bedrock tabs reading 1Password themselves. The off switch
+# (`DS_SECRETS_HANDOFF=0`) reads nothing.
+_ds_handoff_bedrock_read() {
+  setopt localoptions noxtrace noverbose
+  [[ "$DS_SECRETS_HANDOFF" == 0 ]] && return 0
+  [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -z "$_DS_HANDOFF_BEDROCK" ]] || return 0
+  [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_BEDROCK_REF" ]] || return 0
+  local _ds_op_skipping="the Bedrock token's hand-off"
+  _ds_op_read _DS_HANDOFF_BEDROCK DS_OP_BEDROCK_REF
   return 0
 }
 
@@ -732,7 +768,8 @@ _ds_op_signout() {
 # typed substrate word) is `anthropic` — which is what makes `<verb> anthropic`
 # a real way round a failing token read in a shell already holding the session
 # keys. `--always` probes whenever coordinates are set — the pre-launch's,
-# since the tabs it opens are new shells that read everything again. It runs in
+# since it reads the Bedrock token for its tabs' hand-off, and the tabs, new
+# shells, read the keys this shell does not hold. It runs in
 # the operator's own terminal, never in an agent session (the private-key guard
 # blocks `op` there).
 _ds_op_gate() {
@@ -769,7 +806,8 @@ _ds_op_gate() {
   fi
   # `<verb> anthropic` is offered only where it is a way round: this shell
   # already holds the session keys, so the Bedrock token is the one read left.
-  # The pre-launch's new tabs read every key afresh, so there it never is.
+  # The pre-launch reads the Bedrock token for its tabs' hand-off whatever the
+  # word, so there it never is.
   local alt=''
   [[ -z "$always" && "$word" != anthropic &&
     ! ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) &&
@@ -1025,7 +1063,15 @@ _ds_daily_sid() {
 # does not verify refuses here; the `issue resume` picker, the one launch
 # that bypasses this function, runs the same gate itself.
 _ds_claude() {
+  setopt localoptions noxtrace noverbose
   local secrets_ok=1
+  # A parked Bedrock token (`_ds_handoff_take`) lives only as long as this
+  # client: moved from the tab's shell into this command's scope, so it is gone
+  # once the session exits.
+  local parked="${_DS_HANDOFF_BEDROCK-}"
+  unset _DS_HANDOFF_BEDROCK
+  [[ -n "$parked" ]] && local -x _DS_HANDOFF_BEDROCK="$parked"
+  parked=''
   _ds_secrets_gate || secrets_ok=0
   _ds_op_signout
   (( secrets_ok )) || { _ds_substrate_unset; return 1; }
@@ -1867,6 +1913,8 @@ _ds_resume_tier() {
 # No MODEL is exported here, nor any sub-agent slot: `_ds_claude` hands them to
 # `claude` for that one command, the same way on both substrates.
 _ds_bedrock_env() {
+  # Tracing off: a traced copy of the token prints its value.
+  setopt localoptions noxtrace noverbose
   # Background is the one tier that only NOTES an unset value: its failures
   # degrade auxiliary niceties only, and with `ANTHROPIC_MODEL` set Claude Code
   # routes background tasks to the session's model instead.
@@ -1900,10 +1948,23 @@ _ds_bedrock_env() {
   unset ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL
   unset ANTHROPIC_DEFAULT_SONNET_MODEL CLAUDE_CODE_SUBAGENT_MODEL
 
-  # Resolved at launch, never held in a long-lived shell — the same lazy shape,
+  # Resolved at launch, or handed over by the dispatcher (below), never held in
+  # a long-lived shell of its own — the same lazy shape,
   # the same bound and the same empty-value override as `_ds_secrets`, for the
   # same reasons, read before `_ds_claude` signs the CLI out.
+  #
+  # A token the dispatcher handed over (`_ds_handoff_take`) is promoted first,
+  # after the prior value is recorded, so the restore treats it like a read
+  # one. It is the dispatcher's copy, held since that session launched, so it
+  # is no fresher than the dispatcher. The hand-over variable is cleared on
+  # every Bedrock launch, promoted or not, so one place holds the token.
   local timed_out=''
+  if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -n "$_DS_HANDOFF_BEDROCK" &&
+    "$DS_SECRETS_HANDOFF" != 0 ]]; then
+    export AWS_BEARER_TOKEN_BEDROCK="$_DS_HANDOFF_BEDROCK"
+    _ds_handed+=(AWS_BEARER_TOKEN_BEDROCK)
+  fi
+  unset _DS_HANDOFF_BEDROCK
   if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_BEDROCK_REF" ]]; then
     if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
       _ds_op_read AWS_BEARER_TOKEN_BEDROCK DS_OP_BEDROCK_REF || timed_out=1
@@ -2792,7 +2853,7 @@ _ds_plan_fresh_day() {
 # not open runs in this tab instead; a curator that did not open is dispatched
 # by the analyst as its first act, which finds no `curate-<day>` live.
 _ds_plan_prelaunch() {
-  setopt localoptions extendedglob
+  setopt localoptions extendedglob noxtrace noverbose
   local day="$1" word="$2" out rc line clients='' curate_tab='' analyze_tab=''
   local curator="curate-${${day[7,8]}#0}"
   local -a opened
@@ -2806,6 +2867,11 @@ _ds_plan_prelaunch() {
   _ds_disk_report
   mkdir -p "$_DS_SUBSTRATE_DIR" &&
     print -r -- "schedule${word:+ $word}" >| "$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
+  # The Bedrock token for the tabs' hand-off, scoped to this function
+  # (`_ds_handoff_bedrock_read`): the curator and analyst carry it on to the
+  # scheduler and the workers whatever their own substrate.
+  local -x _DS_HANDOFF_BEDROCK="${_DS_HANDOFF_BEDROCK-}"
+  _ds_handoff_bedrock_read
   # Both streams: a driver that fails part-way lists the tabs it DID open on
   # stderr, and those must not be launched a second time here.
   out="$(python3 "$_DS_REPO/.claude/tools/session_dispatch.py" \
@@ -3205,8 +3271,13 @@ _ds_architect_start() {
 # finishes, the rest pauses) and the two message texts the scheduler sends.
 # Read-only; see docs/conventions/fleet-winddown.md.
 fleet() {
+  setopt localoptions noxtrace noverbose
   _ds_base || return 1
   _ds_secrets || return 1
+  # The Bedrock token too, for `go`'s hand-off, scoped to this call
+  # (`_ds_handoff_bedrock_read`); the listing and `down` open no tab.
+  local -x _DS_HANDOFF_BEDROCK="${_DS_HANDOFF_BEDROCK-}"
+  [[ "$1" == go ]] && _ds_handoff_bedrock_read
   # The tool needs only the exported key, and each tab it opens is a launch
   # that signs out on its own.
   _ds_op_signout

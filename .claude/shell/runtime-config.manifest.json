@@ -238,6 +238,19 @@
       ]
     },
     {
+      "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
+      "default": "on",
+      "kind": "knob",
+      "name": "DS_SECRETS_HANDOFF",
+      "required": false,
+      "successor": "DROPSET_SECRETS_HANDOFF",
+      "verbs": [
+        "every launch",
+        "fleet",
+        "schedule"
+      ]
+    },
+    {
       "anchor": "docs/conventions/local-integrations.md \u2192 iTerm2 tab-color integration",
       "default": "5",
       "kind": "knob",

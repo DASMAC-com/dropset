@@ -29,10 +29,19 @@ pipe, so it reads 1Password itself: the hand-off is keyed on the launch, never
 on the verb's name.
 
 **The payload** is one ``NAME=value`` line per secret. ``NAMES`` is the fixed
-list. Adding a name is a design change, not a patch. The taker discards a
-payload whole if it is over ``MAX_BYTES`` or names anything else. ``SENT`` is
-the subset this side hands over today. The Bedrock token's name is on the list,
-but whether it should travel across substrates is a separate, later change.
+list, and every name on it travels. Adding a name is a design change, not a
+patch. The taker discards a payload whole if it is over ``MAX_BYTES`` or names
+anything else.
+
+**The Bedrock token travels whatever the substrate.** A Bedrock session holds
+it as ``AWS_BEARER_TOKEN_BEDROCK``. A subscription session that carries it only
+to pass it on holds it as ``HANDOVER`` instead, because an exported Bedrock
+variable is what a Bedrock launch reads. The payload names it
+``AWS_BEARER_TOKEN_BEDROCK`` either way, and the taker parks it under
+``HANDOVER`` until a Bedrock launch promotes it.
+
+**The off switch** is ``SWITCH`` set to ``0``: this side makes no pipe, the
+taker reads none, and every launch reads 1Password itself.
 
 **No value is ever shown.** A value moves only from this process's environment
 to the pipe. It is never an argument, a typed line or a file's content. Every
@@ -53,9 +62,15 @@ from pathlib import Path
 #: (`_DS_HANDOFF_NAMES`) must match it.
 NAMES = ("LINEAR_API_KEY", "GITHUB_MCP_PAT", "AWS_BEARER_TOKEN_BEDROCK")
 
-#: The names this side actually hands over. The Bedrock token stays behind
-#: until its cross-substrate handling lands.
-SENT = ("LINEAR_API_KEY", "GITHUB_MCP_PAT")
+#: Where a subscription session holds the Bedrock token it carries only to pass
+#: on (`_DS_HANDOFF_BEDROCK` in the shell), so it cannot switch the substrate.
+HANDOVER = "_DS_HANDOFF_BEDROCK"
+
+#: The Bedrock token's payload name, read from ``HANDOVER`` when it is unset.
+BEDROCK = "AWS_BEARER_TOKEN_BEDROCK"
+
+#: The off switch, the same knob the taker reads: ``0`` turns the hand-off off.
+SWITCH = "DS_SECRETS_HANDOFF"
 
 #: The largest payload the taker accepts (`_DS_HANDOFF_MAX` in the shell).
 MAX_BYTES = 16384
@@ -90,10 +105,17 @@ def payload(env=None) -> tuple[bytes, list[str]]:
     """The bytes to hand over and the names they carry, from ``env``
     (this process's environment when `None`). A name that is unset, empty or
     not a printable token is left out, and the launcher reads it from 1Password.
+    The Bedrock token is read from ``HANDOVER`` when its own name is unset. With
+    the off switch set, nothing is handed over.
     """
     env = os.environ if env is None else env
-    names = [name for name in SENT if _printable(env.get(name, ""))]
-    data = "".join(f"{name}={env[name]}\n" for name in names).encode("ascii")
+    if env.get(SWITCH) == "0":
+        return b"", []
+    values = {name: env.get(name, "") for name in NAMES}
+    if not _printable(values[BEDROCK]):
+        values[BEDROCK] = env.get(HANDOVER, "")
+    names = [name for name in NAMES if _printable(values[name])]
+    data = "".join(f"{name}={values[name]}\n" for name in names).encode("ascii")
     if len(data) > MAX_BYTES:
         return b"", []
     return data, names
