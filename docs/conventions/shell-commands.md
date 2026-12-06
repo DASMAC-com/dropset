@@ -309,13 +309,13 @@ Concrete rules:
   carries a wildcard: `Bash(python3 *)` is every program at once.
   `allowlist.py add` refuses it and `cruft` flags it `over-broad`. Five forms
   stand: a committed code directory (`.claude/tools/` or `.claude/hooks/`,
-  relative or under the main checkout), an exact script path outside a temp or
-  scratchpad root, a non-executing flag (`zsh -n:*`, `--version`, `-V`), a
-  runner's lookup (`command -v:*` and `command -V:*`, which only report where a
-  name resolves and run nothing; every other `command` form stays refused) and a
-  fully literal command (`Bash(xargs basename -a)`). Everything else — the bare
-  program, a flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another
-  directory or a script glob (`python3 scripts/x*`), any script under `/tmp`,
+  relative or under the main checkout), an exact script outside the temp paths
+  below, a non-executing flag (`zsh -n:*`, `--version`, `-V`), a runner's lookup
+  (`command -v:*` and `command -V:*`, which only report where a name resolves
+  and run nothing; any other `command` form is refused) and a fully literal
+  command (`Bash(xargs basename -a)`). Everything else — the bare program, a
+  flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another directory or
+  a script glob (`python3 scripts/x*`), any script or argument under `/tmp`,
   `/var/folders` (or their `/private` real paths), a scratchpad or
   `.claude/scratch/`, a runner with a trailing wildcard, a `*` in the program
   word or a leading assignment (`pyth*n3`, `FOO=* python3`: either can stand for

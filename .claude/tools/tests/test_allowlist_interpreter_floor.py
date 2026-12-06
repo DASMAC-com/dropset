@@ -74,6 +74,9 @@ class ClassifierTests(unittest.TestCase):
             "Bash(python3 /Users/me/.claude/scratchpad/x.py:*)": "temp or scratchpad",
             "Bash(python3 .claude/scratch/x.py:*)": "temp or scratchpad",
             "Bash(python3 ./.claude/scratch/x.py)": "temp or scratchpad",
+            "Bash(python3 .claude/tools/x.py --out .claude/scratch)": (
+                "temp or scratchpad"
+            ),
             "Bash(python3 /r/.claude/worktrees/9/.claude/scratch/x.py:*)": (
                 "temp or scratchpad"
             ),

@@ -822,8 +822,9 @@ def step_user_allowlist(ctx: Ctx) -> None:
 
     ``allowlist.py`` reads a missing file as an empty allowlist, which would
     record a clean line for a file that is not there — so the file's state is
-    settled here first and named (:func:`user_settings_state`). Only a well-formed file reaches ``cruft``,
-    and its non-zero exit is named too. None of these is ever clean."""
+    settled here first and named (:func:`user_settings_state`). Only a
+    well-formed file reaches ``cruft``, and its non-zero exit is named too.
+    None of these is ever clean."""
     path = ctx.user_settings or USER_SETTINGS
     state = user_settings_state(path)
     if state is not None:

@@ -619,8 +619,11 @@ def is_temp_path(token: str) -> bool:
     scratch directory (``.claude/scratch/``, relative or absolute)."""
     if "scratchpad" in token:
         return True
-    if token.removeprefix("./").startswith(_SCRATCH_DIR) or (
-        "/" + _SCRATCH_DIR in token
+    # The trailing slash makes the bare directory (`--out .claude/scratch`)
+    # match the same segment as a file under it.
+    slashed = token if token.endswith("/") else token + "/"
+    if slashed.removeprefix("./").startswith(_SCRATCH_DIR) or (
+        "/" + _SCRATCH_DIR in slashed
     ):
         return True
     return any(token == root or token.startswith(root + "/") for root in _TEMP_ROOTS)
