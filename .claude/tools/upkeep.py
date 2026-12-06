@@ -790,9 +790,9 @@ def home_path(path: Path) -> str:
 def user_settings_state(path: Path) -> str | None:
     """Why the user-level settings file cannot be audited, or ``None`` when it
     is a JSON object whose ``permissions`` and ``permissions.allow`` (where
-    present) have the shapes Claude Code reads. The shape check is the gap
-    ``allowlist.load_allow`` leaves: a root that is not an object reads there
-    as an empty allowlist, and a non-object ``permissions`` raises."""
+    present) have the shapes Claude Code reads. ``allowlist.load_allow``
+    refuses the same shapes, but checking them here names the file's state in
+    the report line rather than in a tool's error."""
     try:
         if not path.exists():
             return "missing"
@@ -820,10 +820,9 @@ def step_user_allowlist(ctx: Ctx) -> None:
     can also land a blanket interpreter rule. Only its ``over-broad`` rules are
     findings: the other categories are tuned for the shared project file.
 
-    ``allowlist.py`` reads a missing file, and valid JSON of the wrong shape,
-    as an empty allowlist, which would record a clean line for a file it
-    could not read — so the file's state is settled here first and named
-    (:func:`user_settings_state`). Only a well-formed file reaches ``cruft``,
+    ``allowlist.py`` reads a missing file as an empty allowlist, which would
+    record a clean line for a file that is not there — so the file's state is
+    settled here first and named (:func:`user_settings_state`). Only a well-formed file reaches ``cruft``,
     and its non-zero exit is named too. None of these is ever clean."""
     path = ctx.user_settings or USER_SETTINGS
     state = user_settings_state(path)
