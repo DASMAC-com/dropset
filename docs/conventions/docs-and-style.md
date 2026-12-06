@@ -189,8 +189,7 @@ bars or ticks and never both — false for the coinbase source, whose
 candle and ticker binaries share a source label deliberately — with the
 correction stated in 0010 because 0009 cannot be touched.
 
-The auditing counterpart is in `audit-scope`'s doc-freshness dimension:
-a migration's immutability makes it the *least* authoritative statement
+A migration's immutability makes it the *least* authoritative statement
 of current behavior, which inverts the usual instinct to trust the
 schema.
 

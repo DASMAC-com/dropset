@@ -560,7 +560,6 @@
       "required": true,
       "verbs": [
         "linear-task",
-        "audit-scope",
         "trim-context",
         "schedule"
       ]
@@ -586,7 +585,6 @@
       "required": true,
       "verbs": [
         "linear-task",
-        "audit-scope",
         "trim-context",
         "schedule",
         "upkeep"
@@ -600,7 +598,6 @@
       "required": true,
       "verbs": [
         "linear-task",
-        "audit-scope",
         "trim-context",
         "schedule"
       ]

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Run an architect session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design, survey or audit) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
+description: Run an architect session, launched with `issue <n>` on its `[Architect/…]` governing issue — the one read-only advisor verb, whose body sets its shape (design or survey) — is the thing on the board the right thing to build? Bootstraps from the Planning document only. Two reviewed stages: a spec (an optional file the operator edits in place, NEEDS- markers on open items) ending in the task list, with nothing filed before the operator's yes; then the tasks, filed Backlog plus the `Session pending` milestone and ratified per task through the shared `ratify-staged` skill, moving to Todo in one batch on the operator's final yes. Makes no scheduling writes of its own: it files its own tasks, places only the edges the filing yes ratified, and moves its own issue to In Review, then hands conclusions to planning through the Planning document's notes and a direct message. Runs in a temporary worktree but is READ-ONLY toward the repo — no commits, no PR.
 user-invocable: true
 model: fable
 ---
@@ -31,7 +31,7 @@ spec work, so a thread with no governing issue files or names
 one first. The verb is **idempotent**: it creates the session if
 absent and reopens it if present. One verb, no resume twin. It
 is also the **only read-only advisor role**: `explore` is retired
-into it, its survey and audit work now the shapes below.
+into it, its survey work now a shape below.
 
 The session, its tab and its worktree are all the **bare
 number** (`1572`), the name every issue-keyed session carries.
@@ -159,7 +159,7 @@ PR checks.** Those are bookkeeping duties and they
 belong to `schedule`. Booting is roughly **twenty times cheaper** than
 `schedule`, and every token not spent on board state is left for the thinking.
 
-## Work shapes: design, survey, audit
+## Work shapes: design, survey
 
 **The issue body decides the shape** — no launcher flag, no mode
 word. **State the shape in your first message**, beside the scope
@@ -187,15 +187,8 @@ posture, so a misread is corrected before any work.
    ~300 words, one line per finding (slug, severity, one-line
    claim, appendix heading), deduped against the sibling lenses its
    brief names; slice an appendix only by that heading.
-1. **Audit** — the body names one audit-registry target. Run
-   `audit-scope`, which **governs wholesale**: no spec loop, the
-   findings filed staged, the issue held In Progress while the
-   findings loop is open, entry to `ratify-staged` at the review
-   rounds. The audit shape may skip the rulings read at bootstrap.
-
-A body naming an audit-registry target is always an audit. Every
-limit below — no scheduling writes, nothing on another issue,
-never self-marking Done — binds the survey and audit shapes too.
+   Every limit below — no scheduling writes, nothing on another
+   issue, never self-marking Done — binds the survey shape too.
 
 ## No SCHEDULING writes — but it files its own output
 
@@ -333,7 +326,7 @@ an artifact:
 ### The loop: two stages, spec then tasks
 
 Both stages are **mandatory** for a design, file or no file (a
-survey's empty list skips stage 2; an audit follows `audit-scope`).
+survey's empty list skips stage 2).
 
 **Stage 1, the spec:**
 
@@ -467,7 +460,7 @@ altitude. Outline rounds edit it in place and are not counted. Once the altitude
 is answered the same file becomes the spec and the count starts
 (`spec_markers.py reset-rounds <spec>`); an unanswered altitude is asked again,
 never assumed. An overview stays at decision level, its task list mostly child
-designs. A survey and an audit are unchanged.
+designs. A survey is unchanged.
 
 **Break-down.** The marker check reports lines, open items and
 rounds against three runtime knobs (`DS_SPEC_MAX_*`). On
@@ -508,8 +501,7 @@ spec file, or the findings record — never only in the
 conversation. **A design** carries
 all three below. **A survey** requires its **sources** and its
 **not-found list**, and carries the three below only where it
-recommends something. **An audit** carries what `audit-scope`
-requires.
+recommends something.
 
 - **The gap between current and intended state** — stated
   plainly, in the system's own terms.

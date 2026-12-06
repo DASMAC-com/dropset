@@ -80,7 +80,7 @@ what to file.
      every path the fix will edit sits under
      `.claude/**`, `CLAUDE.md`, or `docs/conventions/**` —
      prepend the **`Claude:`** prefix (e.g. "Claude:
-     Harden the audit dedup key"), per `CLAUDE.md` →
+     Harden the filing dedup key"), per `CLAUDE.md` →
      "Claude: meta-work prefix". Anything also touching
      product / on-chain / SDK / frontend code gets no
      prefix.
@@ -223,9 +223,8 @@ what to file.
    It prints `identifier  title` lines and nothing else; with
    several candidate titles, repeat `--query` (or pass
    `--queries-file`) for one grouped block per query in one call.
-   Every
-   other filing skill's dedup step (`audit-scope`) runs this
-   same probe and should use it too.
+   Every other filing skill's dedup step runs this same probe
+   and should use it too.
 
    Treat a **title** match as sufficient to investigate and
    a title mismatch as sufficient to proceed — only

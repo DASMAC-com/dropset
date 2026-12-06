@@ -35,8 +35,8 @@ outlives the issue.
 ## The entry gate: one opt-down question
 
 Step 0, the only interactive gate before the merge-queue handoff.
-Invoking this skill pre-approves the regular fan-out, as invoking
-`audit-scope` does its own; no spawn question is asked, here or later.
+Invoking this skill pre-approves the regular fan-out; no spawn
+question is asked, here or later.
 The one `AskUserQuestion` exists only to opt down; reached through
 `init-pr`'s handoff, that question is this gate.
 

@@ -2551,13 +2551,13 @@ and its approvals ride the analyst's one ask. An alias would keep a
 name whose meaning changed from a session with a closing gate to a
 script. The 30-minute `/loop` cadence went with it and has no
 replacement; the daily pass and `upkeep.py prune --apply` by hand
-cover upkeep, and audits are hand-filed board work.
+cover upkeep.
 
 ### Architect sessions: temporary worktree, no PR
 
 **Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
-and audits included — runs in its own worktree, but that worktree is TEMPORARY
-WORKING STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
+included — runs in its own worktree, but that worktree is TEMPORARY WORKING
+STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
 Durable state is captured in **Linear**; a spec file is **optional** but the
 operator's ratification is not — nothing is filed before the operator's yes to
 the filing ask; the tasks are then filed **Backlog** plus the
@@ -2566,8 +2566,7 @@ one checkbox per task, until every one is ticked and uncommented and the whole
 set moves to **Todo** in one batch on that answer — never on the session's own
 judgment — and anything repo-bound lands later via a **follow-up worker task**.
 This is the canonical statement of the mechanism; the `architect` and `schedule`
-skills state their own duties and point here rather than redescribing it, and so
-does `audit-scope`, which every audit runs through.
+skills state their own duties and point here rather than redescribing it.
 
 Operator ruling, **2026-09-14**, superseding the 09-11 shape
 recorded on ENG-1367.
@@ -2801,18 +2800,9 @@ is what the ruling forbids, and it is both stronger and more
 useful than "keep the issue honest," because it holds even when
 the issue state is wrong.
 
-For an audit the pair is already satisfied by design: findings
-land as staged issues under `Session pending`, which is durable
-from the moment they are filed, so the worktree holds nothing
-irreplaceable at any point.
-
-**Two exits, and only one involves a fold:**
-
-- **A spec** is handed to the curator, the body's one reviser, which
-  copies it into the implementing issue's body; delete the file.
-- **Audit findings** are already durable as staged Linear
-  issues, so there is nothing to fold — the session runs
-  `ratify-staged`, closes, and the worktree is simply expendable.
+**The exit is a fold:** a spec is handed to the curator, the body's one
+reviser, which copies it into the implementing issue's body; delete the
+file.
 
 **The read-back protocol** — stage 1 writes the design (a file or the issue
 body) ending in its task list, names where it is in plain text, lets the
@@ -3075,8 +3065,8 @@ token's substrate**: `[Architect/Anthropic]` for that need,
 `[Architect/Bedrock]` otherwise.
 Sub-agents are *not* a differentiator:
 Opus-spawning-Opus sub-agents are verified working on Bedrock.
-Survey and audit work left the subscription once an audit's sub-agent
-fan-out (ten at 1.0M–2.3M input each) spent the session window and
+Survey work left the subscription once a sub-agent fan-out (ten at
+1.0M–2.3M input each) spent the session window and
 most of the weekly one. `schedule`
 left it so a scheduler session is priced: on the subscription it has no dollar
 figure. `schedule anthropic` is its way back.
@@ -3513,9 +3503,9 @@ renames — see "Architect sessions" for the naming table.)
   worktree (with its warning on the architect path) or a
   tag nothing resolves (the picker) still opens in the base.
 
-- **`explore` is RETIRED into the architect role** — its research and
-  audit work are the `architect` skill's survey and audit shapes,
-  chosen by the issue body, and its web-research escape is the
+- **`explore` is RETIRED into the architect role** — its research
+  work is the `architect` skill's survey shape, chosen by the issue
+  body, and its web-research escape is the
   `[Architect/Anthropic]` token (see "Architect sessions: temporary
   worktree, no PR" above). A session launched with no initial prompt
   **sits idle until a human types something**, silently (measured on

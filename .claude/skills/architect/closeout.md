@@ -26,7 +26,7 @@ design or a task alike. Its governing issue reads:
 and the ask is never put under In Progress. A no to the filing ask
 writes In Progress again and returns to stage 1. A survey with an
 empty task list writes In Review when its findings comment is
-posted. The audit shape keeps `audit-scope`'s own state rules.
+posted.
 
 Nothing refuses a park and no tool refuses a state write: this is
 prose. The morning resume reopens every In Review session, and a
@@ -116,16 +116,15 @@ filed, findings on the issue". Planning treats a handoff
 its filing ask, so once `ratify_staged.py gate` passes over every
 filed id, `/session-metrics` (the shared tail), the Planning note
 and the scheduler message go out with **no state write**, and the
-close ask follows in the same turn. A survey with an empty list,
-or an audit, moves the governing issue to In Review as part of the
-handoff instead, running `/session-metrics` immediately before that
+close ask follows in the same turn. A survey with an empty list
+moves the governing issue to In Review as part of the handoff
+instead, running `/session-metrics` immediately before that
 write. The curator executes every board consequence (`schedule`
 ruling 2).
 
 **The close ask** is the last step, never a bare stop. Put it once
 the work is gated: a parent, the gate above passes; a survey with
-an empty list, the findings comment is posted; an audit,
-`audit-scope`'s close gate has passed. **While the filing ask is
+an empty list, the findings comment is posted. **While the filing ask is
 open or a task is still under `Session pending` there is no close
 ask**: put that ask again; if the operator leaves, park at In
 Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
@@ -143,15 +142,14 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
   description says **every child stays blocked until this issue is
   Done**.
 
-**For a parent, Done is always first**, labeled "(Recommended)",
-and park second: a leftover is filed, handed or dropped before the ask
-(`linear-automation.md` → "Every leftover has a disposition before
-the close"), never a reason to park. For a survey or an audit,
-Done is first and recommended when everything is done; with
-something left that still allows a close later (a follow-up
-awaiting the operator), park is first and recommended, and the
-question names what is left. Following the final review answer, it
-is a second ask licensing a different thing.
+**For a parent, Done is always first**, labeled "(Recommended)", and park
+second: a leftover is filed, handed or dropped before the ask
+(`linear-automation.md` → "Every leftover has a disposition before the close"),
+never a reason to park. For a survey, Done is first and recommended when
+everything is done; with something left that still allows a close later (a
+follow-up awaiting the operator), park is first and recommended, and the
+question names what is left. Following the final review answer, it is a second
+ask licensing a different thing.
 
 **A session that cannot reach the operator before the spec is
 agreed parks at In Progress**, the spec written to the governing

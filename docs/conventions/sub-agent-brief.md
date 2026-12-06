@@ -155,8 +155,8 @@ as the one above.
 >   `node_modules/`.
 
 **Findings-returning agents also get the self-deflation clause.** When
-the agent's job is to *return findings* — an audit dimension, a review
-lens — append this to its brief. It is the cheapest noise gate
+the agent's job is to *return findings* — a review lens, a survey
+lane — append this to its brief. It is the cheapest noise gate
 available: five dimension agents once returned **46** findings and two
 skeptics (~2.7M input) killed **37**, an ~80% false-positive rate at the
 producing stage, with three findings re-filing the audited artifact's own
@@ -179,8 +179,8 @@ stated design intent.
 **A findings agent's model tier is the spawning skill's call** — passed
 as `model` on the `Agent` call, or inherited from the launcher's
 sub-agent default when none is passed — never chosen by the agent
-itself. `audit-scope` step 1 is the worked instance: judging lanes take
-the default, mechanical lanes pass `sonnet`.
+itself: judging lanes take the default, and a read-only mechanical lane
+may pass `sonnet`.
 
 **Pass the material inline.** Whatever the agent must reason over —
 the diff, the commit log, the issue set — goes **in the prompt**, so
@@ -216,9 +216,8 @@ is free to add a tighter *subject* scope on top — a diff reviewer, for
 instance, should be told to "review only from the diff and commit log
 below; dependency and toolchain sources are out of scope — flag it in
 your findings instead of scanning." That narrows *where the agent
-looks*; the shell rules stay exactly as written. An audit agent, by
-contrast, is *meant* to range over the whole codebase, so it gets the
-brief without any narrowing.
+looks*; the shell rules stay exactly as written. A survey agent meant
+to range over the whole codebase gets the brief without any narrowing.
 
 **State the negative scope, not just the positive one.** An agent
 told only what to review will still wander off-lens — a code reviewer

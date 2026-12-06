@@ -10,8 +10,7 @@ deterministic acts in that loop:
   state? A **canceled** match is a recorded rejection and suppresses the lever
   permanently; an open match is a batch to fold into rather than a sibling to
   file. Titles and urls only — never a body. It takes any number of keys in one
-  call — ``audit-scope``'s dedup probes a whole finding set this way — and
-  prints ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key,
+  call, so a dedup probes a whole finding set at once, and prints ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key,
   exiting 1 when any key is ``NONE``.
 - ``compose`` — the batch bodies, from a parts file the analyst writes: one
   ``## <fingerprint> | <title>`` section per part. It numbers the parts, demotes
