@@ -1172,6 +1172,23 @@ def _blocker_query(count: int) -> str:
     return f"query IssueBlockers({params}) {{\n{body}\n}}"
 
 
+def _blocker_alias(data: dict, n: int, number: str) -> dict:
+    """The ``i{n}`` alias of a blocker read, refusing a null one.
+
+    The alias twin of `board_batch`'s ``_edge_connection``: a null alias (the
+    issue unread, or its visibility lost) read as ``{}`` would take the
+    absent-key branch, count zero blockers and admit the task as unblocked. It
+    is refused as unread, so the caller's catch reports a skipped check.
+    """
+    node = data.get(f"i{n}")
+    if not isinstance(node, dict):
+        raise board_batch.BoardBatchError(
+            f"ENG-{number} returned no issue on its blocker read — unread, "
+            "never reported as unblocked"
+        )
+    return node
+
+
 def open_blockers(
     numbers: list[str], api_key: str | None = None, post=None
 ) -> tuple[dict[str, list[str]], str | None]:
@@ -1200,7 +1217,7 @@ def open_blockers(
         variables = {f"i{n}": f"ENG-{number}" for n, number in enumerate(numbers)}
         data = post(api_key, _blocker_query(len(numbers)), variables)
         issues = board_batch._complete_relations(
-            api_key, [data.get(f"i{n}") or {} for n in range(len(numbers))]
+            api_key, [_blocker_alias(data, n, numbers[n]) for n in range(len(numbers))]
         )
         found = {
             number: board_batch.blockers_of(issue)

@@ -1718,6 +1718,23 @@ class LiveBlockers(unittest.TestCase):
         self.assertIn("no LINEAR_API_KEY", note)
         self.assertEqual(session_dispatch.open_blockers([None], api_key=""), ({}, None))
 
+    def test_a_null_alias_is_a_skipped_check_never_unblocked(self):
+        edge = {"type": "blocks", "issue": {"identifier": "ENG-9"}}
+
+        def post(*_args):
+            return {"i0": {"inverseRelations": {"nodes": [edge]}}, "i1": None}
+
+        got, note = session_dispatch.open_blockers(
+            ["2626", "2627"], api_key="k", post=post
+        )
+        self.assertEqual(got, {})
+        self.assertIn("Linear unread: ENG-2627 returned no issue", note)
+        # An alias missing from the reply is refused the same way.
+        got, note = session_dispatch.open_blockers(
+            ["2626", "2627"], api_key="k", post=lambda *_a: {"i0": None}
+        )
+        self.assertIn("Linear unread: ENG-2626 returned no issue", note)
+
     # An issue whose first edge page overflowed: no blocker on it, more to read.
     _OVERFLOWED = {
         "id": "uuid-1",
