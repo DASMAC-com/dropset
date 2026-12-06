@@ -176,7 +176,8 @@ export const MARKET_FEED_SLOT_SKEW_MAX = 150;
 // it. One older update is routine (a snapshot racing a notification), and a
 // single endpoint's finalized slot never goes back, so three in a row mean the
 // floor is the bad read: under a minute of safety-net reads, nine seconds of
-// polls.
+// polls. The same run of updates past the estimate means the estimate is
+// wrong, and the last of them is taken.
 export const MARKET_FEED_FLOOR_RESET_RUN = 3;
 
 // ───────────── Vaults ─────────────

@@ -202,19 +202,24 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
   //
   // One bad `context.slot` must not freeze the bytes, so the floor is
   // guarded both ways. An update more than MARKET_FEED_SLOT_SKEW_MAX past
-  // the slot estimate is dropped once the estimate has a pace. Before then a
-  // bad slot can land; MARKET_FEED_FLOOR_RESET_RUN older updates in a row,
+  // the slot estimate is dropped once the estimate has a pace, unless
+  // MARKET_FEED_FLOOR_RESET_RUN arrive in a row: then the estimate is the
+  // thing that is wrong, and since a dropped update anchors nothing it could
+  // never catch up, so the last of them is taken with the estimate restarted.
+  // Before a pace a bad slot can land; that many older updates in a row,
   // each from the source that set the floor (whose finalized slot never goes
   // back) or that skew behind it, prove the floor wrong, and the newest of
   // them replaces it with the estimate restarted. An older update from the
   // other source, a few slots behind, is routine lag and counts for nothing.
   let floorSource: UpdateSource | null = null;
+  let aheadRun = 0;
   let olderRun: {
     count: number;
     newest: AccountUpdate;
     source: UpdateSource;
   } | null = null;
   const accept = (update: AccountUpdate, source: UpdateSource) => {
+    aheadRun = 0;
     olderRun = null;
     floorSource = source;
     slot.anchor(update.slot, deps.nowMs());
@@ -222,8 +227,13 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
   };
   const apply = (update: AccountUpdate, source: UpdateSource) => {
     const nowSlot = slot.hasPace() ? slot.at(deps.nowMs()) : null;
-    if (nowSlot !== null && update.slot > nowSlot + MARKET_FEED_SLOT_SKEW_MAX)
+    if (nowSlot !== null && update.slot > nowSlot + MARKET_FEED_SLOT_SKEW_MAX) {
+      aheadRun += 1;
+      if (aheadRun < MARKET_FEED_FLOOR_RESET_RUN) return;
+      slot.reset();
+      accept(update, source);
       return;
+    }
     if (snap.slot === null || update.slot >= snap.slot) {
       accept(update, source);
       return;

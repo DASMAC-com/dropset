@@ -426,6 +426,23 @@ describe("slot floor", () => {
     await settle();
     expect(h.feed.snapshot()).toMatchObject({ slot: 102, data: bytes(102) });
   });
+
+  it("follows the chain when the estimate itself has fallen behind", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    await vi.advanceTimersByTimeAsync(2_000); // early read at 101: a pace
+    const stream = h.streams[0];
+    stream?.push({ slot: 5_000, data: bytes(1) });
+    stream?.push({ slot: 5_001, data: bytes(2) });
+    await settle();
+    expect(h.feed.snapshot().slot).toBe(101);
+    stream?.push({ slot: 5_002, data: bytes(3) });
+    await settle();
+    // The third in a row is the chain, not a bad read.
+    expect(h.feed.snapshot()).toMatchObject({ slot: 5_002, data: bytes(3) });
+    expect(h.feed.slot.lastAnchor()).toBe(5_002);
+  });
 });
 
 describe("slot estimate", () => {
