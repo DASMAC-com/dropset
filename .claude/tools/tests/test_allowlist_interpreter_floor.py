@@ -72,6 +72,11 @@ class ClassifierTests(unittest.TestCase):
             "Bash(python3 /tmp/x.py)": "temp or scratchpad",
             "Bash(python3 /var/folders/ab/x.py:*)": "temp or scratchpad",
             "Bash(python3 /Users/me/.claude/scratchpad/x.py:*)": "temp or scratchpad",
+            "Bash(python3 .claude/scratch/x.py:*)": "temp or scratchpad",
+            "Bash(python3 ./.claude/scratch/x.py)": "temp or scratchpad",
+            "Bash(python3 /r/.claude/worktrees/9/.claude/scratch/x.py:*)": (
+                "temp or scratchpad"
+            ),
             "Bash(timeout 60 cargo test:*)": "command runner",
             "Bash(xargs basename:*)": "command runner",
             "Bash(bash /private/var/folders/xx/T/s.sh:*)": "temp or scratchpad",

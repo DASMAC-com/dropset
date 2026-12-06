@@ -52,6 +52,7 @@ cfgs
 cfnlint
 chainlink
 chpwd
+cksum
 claudecode
 clickhouse
 clippy

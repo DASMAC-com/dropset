@@ -425,6 +425,14 @@ def is_dead_glob(rule: str) -> bool:
     carrying that literal star — in practice, none (Claude Code warns about
     each one at startup). File-access rules are unaffected: their ``*`` /
     ``**`` really are globs. A non-string entry is not a rule and is not dead.
+
+    Probed on Claude Code 2.1.337 (12-06), a headless ``dontAsk`` run whose
+    only allow rule came from ``--settings``, against ``cksum -o 1 README.md``:
+    no rule and ``Bash(cksum -o * README.md:*)`` were both denied, while
+    ``Bash(cksum -o 1 README.md:*)`` and ``Bash(cksum -o * README.md)`` (no
+    trailing marker) both ran. So the documented any-position ``*`` holds only
+    without the ``:*`` suffix, which is the form this function leaves live and
+    :func:`_bash_glob_covers` matches.
     """
     if not isinstance(rule, str):
         return False
@@ -568,6 +576,11 @@ def is_runner_lookup(prog: str, args: list[str]) -> bool:
 #: Each with its macOS real path, since a script can be named by either.
 _TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 
+#: The per-worktree task scratch directory (git-ignored, session-written), as
+#: a path segment: it is named relative to a checkout or under one, so it is
+#: matched anywhere in the token rather than as a root.
+_SCRATCH_DIR = ".claude/scratch/"
+
 _UNSET = object()
 
 
@@ -602,8 +615,13 @@ def interpreter_class(words: list[str]) -> tuple[str, list[str]] | None:
 
 
 def is_temp_path(token: str) -> bool:
-    """Whether ``token`` sits under a temp or scratchpad root."""
+    """Whether ``token`` sits under a temp or scratchpad root, or in a task
+    scratch directory (``.claude/scratch/``, relative or absolute)."""
     if "scratchpad" in token:
+        return True
+    if token.removeprefix("./").startswith(_SCRATCH_DIR) or (
+        "/" + _SCRATCH_DIR in token
+    ):
         return True
     return any(token == root or token.startswith(root + "/") for root in _TEMP_ROOTS)
 

@@ -260,7 +260,11 @@ def load_allow(path: Path) -> list[str]:
     location should run the path through :func:`resolve_settings_path` first.)
     An unreadable or malformed file still raises ``AllowlistError`` — that is a
     real defect, and silently treating a corrupt file as empty would hide it.
-    A well-formed file with no ``permissions.allow`` array yields an empty list.
+    A well-formed file with no ``permissions`` key, or a ``permissions`` object
+    with no ``allow`` key, yields an empty list. A file of the wrong **shape**
+    is malformed too: a root that is not an object, a ``permissions`` that is
+    not an object, or an ``allow`` that is not an array raises, since reading
+    it as empty would report a clean allowlist for a broken file.
     """
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
@@ -269,9 +273,14 @@ def load_allow(path: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         raise AllowlistError(f"cannot parse {path}: {exc}") from exc
     if not isinstance(settings, dict):
-        return []
-    allow = settings.get("permissions", {}).get("allow")
-    return [r for r in allow if isinstance(r, str)] if isinstance(allow, list) else []
+        raise AllowlistError(f"malformed {path}: the root is not an object")
+    permissions = settings.get("permissions", {})
+    if not isinstance(permissions, dict):
+        raise AllowlistError(f"malformed {path}: `permissions` is not an object")
+    allow = permissions.get("allow", [])
+    if not isinstance(allow, list):
+        raise AllowlistError(f"malformed {path}: `permissions.allow` is not an array")
+    return [r for r in allow if isinstance(r, str)]
 
 
 def covers(rule: str, allow: list[str]) -> dict:

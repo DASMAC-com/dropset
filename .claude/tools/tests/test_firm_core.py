@@ -226,6 +226,20 @@ class DeadGlob(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertFalse(fc.is_dead_glob(rule))
 
+    def test_the_probed_pair(self):
+        """The 12-06 harness probe (recorded on ``is_dead_glob``): the same
+        mid-pattern star is dead with the ``:*`` suffix and live without it."""
+        self.assertTrue(fc.is_dead_glob("Bash(cksum -o * README.md:*)"))
+        self.assertFalse(fc.is_dead_glob("Bash(cksum -o * README.md)"))
+        self.assertTrue(
+            fc.is_covered("Bash(cksum -o 1 README.md)", ["Bash(cksum -o * README.md)"])
+        )
+        self.assertFalse(
+            fc.is_covered(
+                "Bash(cksum -o 1 README.md:*)", ["Bash(cksum -o * README.md:*)"]
+            )
+        )
+
     def test_file_access_globs_are_real(self):
         self.assertFalse(fc.is_dead_glob("Read(/r/.claude/worktrees/*/src/**)"))
 

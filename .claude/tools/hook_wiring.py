@@ -520,7 +520,7 @@ def iterm_drift(repo: Path, scripts_dir: Path, autolaunch_dir: Path) -> dict:
     return {"deployed": True, "drift": dict(sorted(drift.items()))}
 
 
-def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
+def scan(repo: Path, user_settings: Path | None = None) -> dict:
     """Report which committed hooks are wired, and by which settings file.
 
     Matching is by **base name in executable position** within a hook's command
@@ -542,6 +542,11 @@ def scan(repo: Path, user_settings: Path = USER_SETTINGS) -> dict:
     * ``UNWIRED`` — no reference at all (a bare mention in an argument is not
       a reference).
     """
+    # Resolved at call time, not bound as the default: a default would freeze
+    # the module's path at import, so a patched `USER_SETTINGS` (the tests')
+    # would still read the operator's real user file.
+    if user_settings is None:
+        user_settings = USER_SETTINGS
     loaded: dict[str, dict] = {}
     for name in REPO_SETTINGS:
         loaded[f".claude/{name}"] = load_settings(repo / ".claude" / name)

@@ -75,12 +75,38 @@ class LoadTests(unittest.TestCase):
             with self.assertRaises(AllowlistError):
                 load_allow(Path(p))
 
-    def test_malformed_allow_is_empty(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "settings.local.json")
-            with open(p, "w", encoding="utf-8") as fh:
-                json.dump({"permissions": {}}, fh)
-            self.assertEqual(load_allow(Path(p)), [])
+    def test_absent_keys_are_empty(self):
+        """A missing ``permissions`` or ``allow`` key is a settings file with
+        nothing allowed yet, not a malformed one."""
+        for settings in ({}, {"permissions": {}}):
+            with self.subTest(settings=settings):
+                with tempfile.TemporaryDirectory() as d:
+                    p = os.path.join(d, "settings.local.json")
+                    with open(p, "w", encoding="utf-8") as fh:
+                        json.dump(settings, fh)
+                    self.assertEqual(load_allow(Path(p)), [])
+
+    def test_wrong_shape_errors(self):
+        """Valid JSON of the wrong shape is malformed: read as empty, it would
+        give ``add``, ``covers`` and the cruft run a clean answer for a broken
+        file (and a non-object ``permissions`` used to raise a traceback)."""
+        cases = {
+            "[]": "root",
+            "null": "root",
+            '{"permissions": []}': "`permissions`",
+            '{"permissions": "x"}': "`permissions`",
+            '{"permissions": {"allow": {}}}': "`permissions.allow`",
+            '{"permissions": {"allow": null}}': "`permissions.allow`",
+        }
+        for text, needle in cases.items():
+            with self.subTest(text=text):
+                with tempfile.TemporaryDirectory() as d:
+                    p = os.path.join(d, "settings.local.json")
+                    with open(p, "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                    with self.assertRaises(AllowlistError) as caught:
+                        load_allow(Path(p))
+                    self.assertIn(needle, str(caught.exception))
 
 
 class ResolveSettingsPathTests(unittest.TestCase):
