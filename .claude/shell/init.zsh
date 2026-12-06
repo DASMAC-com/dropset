@@ -2215,7 +2215,19 @@ unfunction task chore architect 2>/dev/null
 # No substrate word, no `fresh`: a session keeps its substrate for life.
 # `issue resume` with no number is the resume picker, which still reaches a
 # session whose worktree was pruned.
+#
+# EVERY EXIT SIGNS THE 1PASSWORD CLI OUT. A launch signs out in `_ds_claude`,
+# but a refusal before it (an unresolved tier, a base-repo or substrate-enter
+# refusal, no session id, a refused title) has no launch to do it, and the
+# read that title check made would stay warm in the tab. So `_ds_op_signout`
+# runs in an `always` block around the whole verb, the one exit path every
+# start shares; after a launch it is a no-op, its read flag already cleared.
 issue() {
+  { _ds_issue_launch "$@" } always { _ds_op_signout }
+}
+
+# Internal: the body of `issue`, which signs out however this returns.
+_ds_issue_launch() {
   if [[ "$1" == resume ]]; then
     if [[ -n "$2" ]]; then
       print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
@@ -2275,7 +2287,6 @@ issue() {
     task|chore|architect) ;;
     *)
       print -ru2 -- "issue: the title guard named no launch role ('$REPLY')"
-      _ds_op_signout
       return 1
       ;;
   esac
@@ -2313,18 +2324,14 @@ _ds_issue_recorded() {
 # Internal: the `<role> <substrate>` the title's issue token names for a NEW
 # `issue` launch, set in REPLY (read in the caller's shell, so the secrets it
 # reads are not lost in a subshell). Non-zero refuses, the guard's reason on
-# stderr; a refusal signs the 1Password CLI out first, since no launch follows
-# to do it.
+# stderr; `issue`'s exit path signs the 1Password CLI out.
 _ds_issue_line() {
   local line
   REPLY=''
   # A timed-out read has already said NOT launching and signed out.
   _ds_secrets || return 1
   line="$(python3 "$_DS_REPO/.claude/tools/verb_check.py" "$1")"
-  if [[ $? -ne 0 || -z "$line" ]]; then
-    _ds_op_signout
-    return 1
-  fi
+  [[ $? -eq 0 && -n "$line" ]] || return 1
   REPLY="$line"
 }
 

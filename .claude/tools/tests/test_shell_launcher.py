@@ -1121,6 +1121,113 @@ class IssueVerbTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+class IssueRefusalSignoutTest(unittest.TestCase):
+    """Every refusal `issue <n>` makes before `_ds_claude` signs the
+    1Password CLI out exactly once, through the verb's one exit path, with
+    the real start internals running."""
+
+    #: A sign-out that, like the real one, acts only on a pending read; the
+    #: rest pass, so each case below breaks exactly one step.
+    STUBS = (
+        "_ds_op_signout() { [[ -n $_DS_OP_READ ]] || return 0; "
+        '_DS_OP_READ=""; print -u2 "signed out"; }; '
+        "_ds_base() { :; }; _ds_secrets() { :; }; _ds_substrate_enter() { :; }; "
+        "_ds_model_probe() { :; }; _ds_claude() { print -u2 launched; }; "
+        "_ds_claude_pooled() { print -u2 launched; }; _ds_session() { print -u2 launched; }; "
+    )
+
+    #: A new launch's title read, as a 1Password read that ran.
+    TITLE = '_ds_issue_line() {{ _DS_OP_READ=1; REPLY="{line}"; }}; '
+
+    CASES = (
+        ("task, unresolved tier", "task bedrock", "", {"DS_MODEL_EXECUTOR": ""}),
+        ("task, base-repo refusal", "task bedrock", "_ds_base() { return 1; }; ", {}),
+        (
+            "task, substrate-enter refusal",
+            "task bedrock",
+            "_ds_substrate_enter() { return 1; }; ",
+            {},
+        ),
+        ("task, no session id", "task bedrock", "_ds_new_sid() { :; }; ", {}),
+        ("chore, unresolved tier", "chore bedrock", "", {"DS_MODEL_HELPER": ""}),
+        (
+            "chore, substrate-enter refusal",
+            "chore bedrock",
+            "_ds_substrate_enter() { return 1; }; ",
+            {},
+        ),
+        (
+            "chore, model probe refusal",
+            "chore bedrock",
+            "_ds_model_probe() { return 1; }; ",
+            {},
+        ),
+        ("architect, unresolved tier", "architect bedrock", "", {}),
+        (
+            "architect, substrate-enter refusal",
+            "architect bedrock",
+            "_ds_substrate_enter() { return 1; }; ",
+            {"DS_MODEL_ADVISOR": "claude-adv-1[1m]"},
+        ),
+        ("no launch role", "bogus bedrock", "", {}),
+    )
+
+    def issue(self, command: str, *, marker: bool = False, **env: str):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "substrate"
+            state.mkdir()
+            if marker:
+                (state / "999995").write_text("bedrock\n")
+            return run(
+                f"_DS_SUBSTRATE_DIR={state}; {self.STUBS}{command}",
+                CLAUDE_CONFIG_DIR=d,
+                **{**TIERS, **env},
+            )
+
+    def assert_signed_out_once(self, got: subprocess.CompletedProcess) -> None:
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertEqual(got.stderr.count("signed out"), 1, got.stderr)
+        self.assertNotIn("launched", got.stderr)
+
+    def test_each_new_launch_refusal_signs_out(self) -> None:
+        for name, line, breaks, env in self.CASES:
+            with self.subTest(name):
+                got = self.issue(
+                    self.TITLE.format(line=line) + breaks + "issue 999995", **env
+                )
+                self.assert_signed_out_once(got)
+
+    def test_a_refused_title_signs_out(self) -> None:
+        got = self.issue("_ds_issue_line() { _DS_OP_READ=1; return 1; }; issue 999995")
+        self.assert_signed_out_once(got)
+
+    def test_a_reopen_refusal_after_a_read_signs_out(self) -> None:
+        """A Bedrock reopen reads its token entering the substrate; the
+        resolver's `refuse` then returns before any launch."""
+        got = self.issue(
+            "_ds_issue_recorded() { return 0; }; "
+            "_ds_substrate_enter() { _DS_OP_READ=1; }; "
+            'python3() { [[ "$*" == *resolve_session.py* ]] && print refuse; }; '
+            "issue 999995",
+            marker=True,
+        )
+        self.assert_signed_out_once(got)
+        self.assertIn("(reopen)", got.stdout)
+
+    def test_a_launch_signs_out_only_in_the_launcher(self) -> None:
+        """After a launch the exit path finds no pending read: one sign-out."""
+        got = self.issue(
+            '_ds_claude() { _ds_op_signout; print -u2 launched; }; '
+            '_ds_session() { _ds_claude; }; '
+            + self.TITLE.format(line="chore bedrock")
+            + "issue 999995"
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.stderr.count("signed out"), 1, got.stderr)
+        self.assertIn("launched", got.stderr)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 class FleetVerbTest(unittest.TestCase):
     """`fleet` hands each accepted form to the resume tool, and only those."""
 
