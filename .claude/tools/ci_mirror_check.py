@@ -15,7 +15,11 @@ drifting. It fails, one line per finding, when:
   → "Required status checks") has no row, or a row names a context the mirror
   does not list;
 - a row names a workflow that does not gate the queue;
-- a row names a ``ci`` or ``local`` target the Makefile does not define.
+- a row names a ``ci`` or ``local`` target the Makefile does not define;
+- the step-level change gate drifts (:func:`check_reach`): the reach
+  action's filters differ from :data:`REMOTE_CLASSES`, or a job's reach
+  step names other classes than :data:`REMOTE_REACH` gives it, gates no
+  step, or sits in a job the table does not list.
 
 Otherwise it exits 0 with one summary line. The YAML walk is line-based and
 deliberately minimal: top-level ``on`` / ``jobs`` keys, job ids at indent 2,
@@ -36,9 +40,61 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import ci_mirror
+import review_diff
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = Path(".github") / "workflows"
+REACH_ACTION = Path(".github") / "actions" / "reach" / "action.yml"
+REACH_USES = "./.github/actions/reach"
+REACH_GATE = "steps.reach.outputs.hit"
+
+#: The remote reach classes: the globs each class claims in the reach
+#: action's ``claimed`` filter. ``every`` is the tool sources the clippy and
+#: rustdoc hooks run through, which reach every class. A path none of them
+#: claims reaches every class, the action's ``unclaimed`` filter. The local
+#: gate's classes move into the CI-mirror manifest separately; when they land,
+#: this table is the one to point at them (docs/ci.md, "9. Step-level change
+#: gates").
+REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
+    "every": (
+        ".claude/tools/cargo_scope.py",
+        ".claude/tools/lint_paths.py",
+        ".claude/tools/review_diff.py",
+        ".claude/tools/review_tier.py",
+    ),
+    "frontend": (
+        "brand-assets/**",
+        "decks/**",
+        "frontend/**",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "sdk/codama/**",
+        "sdk/ts/**",
+    ),
+    "rust": (*review_diff.RUST_REACHABLE, "programs/**", "sdk/idl/**"),
+    "tools": (
+        ".claude/**",
+        ".github/scripts/**",
+        "docs/**",
+        "**/*.md",
+        "cfg/dictionary.txt",
+    ),
+}
+
+#: ``<workflow>:<job id>`` to the classes its reach step names: the job's
+#: heavy steps run when the diff reaches any of them.
+REMOTE_REACH: dict[str, tuple[str, ...]] = {
+    # `Frontend`.
+    "frontend.yml:frontend": ("frontend",),
+    # `Lint`: only its decks build is gated; the hooks always run.
+    "lint.yml:lint": ("frontend",),
+    # `Lint (clippy)` and `Lint (rustdoc)`.
+    "lint.yml:lint-rust": ("rust",),
+    # `Lint (tools-tests)`.
+    "lint.yml:lint-tools": ("tools",),
+    # `SDK`: the Rust crates and the TS client both.
+    "sdk.yml:sdk": ("frontend", "rust"),
+}
 MANIFEST = Path("cfg") / "ci-mirror.json"
 MAKEFILE = Path("Makefile")
 RULESET_DOC = Path("docs") / "conventions" / "github-mcp.md"
@@ -304,6 +360,162 @@ def check(
     return problems
 
 
+@dataclass
+class ReachStep:
+    classes: tuple[str, ...] | None = None
+
+
+@dataclass
+class ReachJob:
+    steps: list[ReachStep] = field(default_factory=list)
+    gated: int = 0  # lines naming the reach step's output
+
+
+def parse_reach_action(text: str) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """The reach action's path filters (name to globs, every step's), and
+    each filter's ``predicate-quantifier`` (``some`` when its step sets
+    none)."""
+    filters: dict[str, list[str]] = {}
+    quantifier: dict[str, str] = {}
+    step: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if re.match(r"^  - ", line):
+            step = []
+        quant = re.match(r"^\s+predicate-quantifier:\s*(.+)$", line)
+        if quant:
+            for name in step:
+                quantifier[name] = _unquote(quant.group(1))
+            continue
+        block = re.match(r"^(\s+)filters:\s*\|", line)
+        if not block:
+            continue
+        col = len(block.group(1))
+        current = None
+        while i < len(lines) and (not lines[i].strip() or _indent(lines[i]) > col):
+            entry = lines[i].strip()
+            i += 1
+            name = re.match(r"^([\w-]+):$", entry)
+            if name:
+                current = name.group(1)
+                filters[current] = []
+                quantifier[current] = "some"
+                step.append(current)
+            elif entry.startswith("- ") and current is not None:
+                filters[current].append(_unquote(entry[2:]))
+    return filters, quantifier
+
+
+def reach_jobs(text: str) -> dict[str, ReachJob]:
+    """Each job that runs the reach action: its reach steps' ``classes``,
+    and how many of its lines read the action's ``hit`` output."""
+    jobs: dict[str, ReachJob] = {}
+    section = None
+    job = None
+    for line in text.splitlines():
+        top = _TOP_KEY_RE.match(line)
+        if top:
+            section, job = top.group(2), None
+            continue
+        if section != "jobs":
+            continue
+        job_match = _JOB_RE.match(line)
+        if job_match:
+            job = job_match.group(1)
+            continue
+        if job is None:
+            continue
+        uses = re.match(r"^\s*(?:-\s+)?uses:\s*(.+)$", line)
+        if uses and _unquote(uses.group(1)) == REACH_USES:
+            jobs.setdefault(job, ReachJob()).steps.append(ReachStep())
+            continue
+        classes = re.match(r"^\s+classes:\s*(.+)$", line)
+        if classes and job in jobs and jobs[job].steps[-1].classes is None:
+            jobs[job].steps[-1].classes = tuple(
+                sorted(_unquote(classes.group(1)).split())
+            )
+        if REACH_GATE in line and job in jobs:
+            jobs[job].gated += 1
+    return jobs
+
+
+def check_reach(
+    workflows: dict[str, str],
+    action: str,
+    classes: dict[str, tuple[str, ...]] = REMOTE_CLASSES,
+    reach: dict[str, tuple[str, ...]] = REMOTE_REACH,
+) -> list[str]:
+    """Every drift between the step-level change gate and its tables.
+
+    The action's ``claimed`` filters must hold exactly each class's globs,
+    and its ``unclaimed`` filter must be ``**`` less every claimed glob under
+    the ``every`` quantifier. Each table job must run the action once, with
+    its classes, and gate at least one step on ``hit``; a job the table does
+    not list must not run it.
+    """
+    problems: list[str] = []
+    filters, quantifier = parse_reach_action(action)
+    for name, globs in classes.items():
+        have = filters.get(name)
+        if have is None:
+            problems.append(f"{REACH_ACTION} has no `{name}` filter")
+        elif sorted(have) != sorted(globs):
+            missing = sorted(set(globs) - set(have))
+            extra = sorted(set(have) - set(globs))
+            problems.append(
+                f"{REACH_ACTION} filter `{name}` differs from REMOTE_CLASSES "
+                f"(missing {missing}, extra {extra})"
+            )
+        elif quantifier.get(name) != "some":
+            problems.append(
+                f"{REACH_ACTION} filter `{name}` must use the default "
+                f"predicate-quantifier"
+            )
+    want = sorted(["**", *(f"!{g}" for globs in classes.values() for g in globs)])
+    unclaimed = filters.get("unclaimed")
+    if unclaimed is None or sorted(unclaimed) != want:
+        problems.append(
+            f"{REACH_ACTION} filter `unclaimed` must be '**' less every claimed glob"
+        )
+    elif quantifier.get("unclaimed") != "every":
+        problems.append(
+            f"{REACH_ACTION} filter `unclaimed` needs predicate-quantifier 'every'"
+        )
+    for name in sorted(set(filters) - set(classes) - {"unclaimed"}):
+        problems.append(f"{REACH_ACTION} filter `{name}` is not in REMOTE_CLASSES")
+
+    gated_classes = set(classes) - {"every"}
+    found = {
+        f"{wf}:{job}": rj
+        for wf, text in sorted(workflows.items())
+        for job, rj in reach_jobs(text).items()
+    }
+    for key, want_classes in sorted(reach.items()):
+        unknown = sorted(set(want_classes) - gated_classes)
+        if unknown:
+            problems.append(f"REMOTE_REACH {key} names unknown class(es) {unknown}")
+        rj = found.get(key)
+        if rj is None:
+            problems.append(f"{key} runs no {REACH_USES} step")
+            continue
+        if len(rj.steps) != 1:
+            problems.append(f"{key} runs {REACH_USES} {len(rj.steps)} times")
+        for step in rj.steps:
+            if step.classes != tuple(sorted(want_classes)):
+                problems.append(
+                    f"{key} reach step names classes {list(step.classes or ())}, "
+                    f"REMOTE_REACH gives {sorted(want_classes)}"
+                )
+        if not rj.gated:
+            problems.append(f"{key} gates no step on {REACH_GATE}")
+    for key in sorted(set(found) - set(reach)):
+        problems.append(f"{key} runs {REACH_USES} but REMOTE_REACH does not list it")
+    return problems
+
+
 def check_tree(root: Path) -> tuple[list[str], str]:
     """The findings over a checkout, and the summary line for a clean run."""
     workflows = {
@@ -318,6 +530,7 @@ def check_tree(root: Path) -> tuple[list[str], str]:
         (root / MAKEFILE).read_text(),
         (root / RULESET_DOC).read_text(),
     )
+    problems += check_reach(workflows, (root / REACH_ACTION).read_text())
     gating = sum(parse_workflow(t).gates_queue for t in workflows.values())
     rows = [] if problems else ci_mirror.parse(manifest)
     summary = (

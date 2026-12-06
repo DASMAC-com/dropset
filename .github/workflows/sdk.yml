@@ -17,17 +17,28 @@ jobs:
     # Every GITHUB_TOKEN use here is a read (checkout, and the setup and
     # install actions' public release lookups); pin that rather than inherit
     # the repository default, since pnpm and cargo run third-party scripts.
+    # `pull-requests: read` is the reach step's, which lists a PR's files.
     permissions:
       contents: 'read'
+      pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
     - uses: 'actions/checkout@v6'
+    # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
+    # every step below runs only when the PR's files reach the Rust crates or
+    # the TS client, and always on merge_group and push.
+    - id: 'reach'
+      uses: './.github/actions/reach'
+      with:
+        classes: 'frontend rust'
     # Compiler version comes from the workspace `rust-toolchain.toml`; see the
     # note in lint.yml for why this action and why `cache` / `rustflags` are
     # neutralized. The wasm target stays declared here rather than in the
     # toolchain file: this is the only job that needs it, and putting it in the
     # file would download the wasm std in all six jobs.
-    - uses: >- # v1.17.0
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: >- # v1.17.0
         actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
       with:
         cache: false
@@ -40,27 +51,37 @@ jobs:
     # Restore-only, for the reason spelled out in lint.yml: this is both the
     # fastest job and the one with the thinnest dependency set, so it is the
     # likeliest to win the first-writer race and the worst entry to freeze.
-    - uses: >- # v2.9.3
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
         cache-on-failure: true
         save-if: false
         shared-key: 'rust-test-${{ runner.os }}'
-    - uses: >- # v6.0.10
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: >- # v6.0.10
         pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       with:
         package_json_file: 'frontend/package.json'
-    - uses: 'actions/setup-node@v6'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: 'actions/setup-node@v6'
       with:
         cache: 'pnpm'
         cache-dependency-path: 'pnpm-lock.yaml'
         node-version-file: 'frontend/.node-version'
-    - run: 'pnpm install --frozen-lockfile'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'pnpm install --frozen-lockfile'
     # The generated TS + Rust clients must match a fresh codegen from the
     # checked-in IDL — no manual edits, no drift (cf. the CPI-bindings
     # check on dropset-beta). Regenerate, then stage + diff so additions
     # and deletions fail the gate too, not just in-place modifications.
-    - name: 'Generated clients match the IDL'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Generated clients match the IDL'
       run: |
         make sdk
         git add -A -- sdk/ts/src/generated sdk/rs/src/generated
@@ -71,20 +92,32 @@ jobs:
     # Regenerate from the math-core examples and fail on drift, so a
     # hand-edited vector or an un-regenerated generator / `Price` change
     # can't pin stale expectations while CI stays green.
-    - name: 'Conformance vectors are fresh'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Conformance vectors are fresh'
       run: 'make check-conformance-vectors'
     # TypeScript SDK: typecheck + cross-language conformance vectors, then
     # the publish build. The build emits dist/ only for the published npm
     # package (the workspace consumes raw TS), so nothing else exercises it
     # — run it here so a broken tsup/exports/dts config fails the gate.
-    - run: 'pnpm --filter @dropset/sdk run check'
-    - run: 'pnpm --filter @dropset/sdk test'
-    - run: 'pnpm --filter @dropset/sdk run build'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'pnpm --filter @dropset/sdk run check'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'pnpm --filter @dropset/sdk test'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'pnpm --filter @dropset/sdk run build'
     # Off-chain Rust crates (no program .so needed): unit tests + the
     # math-core conformance vectors, plus the WASM target build over
     # `dropset-interface` (its `wasm` feature pulls in math-core's).
-    - run: 'cargo test -p dropset-math-core -p dropset-interface -p dropset-sdk'
-    - run: 'cargo build -p dropset-interface --features wasm --target
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'cargo test -p dropset-math-core -p dropset-interface -p dropset-sdk'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'cargo build -p dropset-interface --features wasm --target
             wasm32-unknown-unknown'
     # Execute the WASM `simulate_swap` binding the TS client calls (the step
     # above only *builds* it). `wasm-pack test --node` runs the binding
@@ -95,7 +128,9 @@ jobs:
     # Pinned so the generated wasm-bindgen glue is reproducible — the
     # freshness gate below diffs that glue against a fresh build, so the
     # wasm-pack (hence wasm-bindgen) version must be stable.
-    - uses: >- # v2.88.0
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: >- # v2.88.0
         taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32
       with:
         tool: 'wasm-pack@0.15.0'
@@ -110,7 +145,9 @@ jobs:
     # before this one precisely so it sees the committed artifact rather than
     # the one `make wasm` regenerates here). Note that the `wasm-pack test`
     # below does NOT cover it: that compiles the binding fresh from source.
-    - name: 'Committed WASM glue matches a fresh build'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Committed WASM glue matches a fresh build'
       run: |
         make wasm
         git add -A -- sdk/ts/src/wasm
@@ -118,7 +155,9 @@ jobs:
         sdk/ts/src/wasm/dropset_interface.js \
         sdk/ts/src/wasm/dropset_interface.d.ts \
         sdk/ts/src/wasm/dropset_interface_bg.wasm.d.ts
-    - run: 'wasm-pack test --node sdk/interface --test wasm_conformance
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'wasm-pack test --node sdk/interface --test wasm_conformance
             --features wasm'
 name: 'SDK'
 'on':
