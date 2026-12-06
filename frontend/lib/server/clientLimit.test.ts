@@ -112,21 +112,27 @@ describe("clientLimiter", () => {
     const refused = cookies.map(() => 0);
     for (let t = 0; t < forMs; t += everyMs) {
       cookies.forEach((c, i) => {
-        if (limiter.take(req(c), t) !== null) refused[i] += 1;
+        if (limiter.take(req(c), t) !== null)
+          refused[i] = (refused[i] ?? 0) + 1;
       });
     }
     return refused;
   };
 
   it("passes ten people on one address at the app's rate", () => {
-    // A quote per QUOTE_REFRESH_MS on the quote route, and a /vaults tab's
-    // measured 3.9 reads a second on the RPC route.
+    // A quote per QUOTE_REFRESH_MS on the quote route, and 3.9 reads a second
+    // on the RPC route, past a loaded /vaults tab's measured 2.6.
     const cases: [ClientLimits, number][] = [
       [DFLOW_PROXY_QUOTE_LIMIT, QUOTE_REFRESH_MS],
       [RPC_PROXY_READ_LIMIT, 1000 / 3.9],
     ];
     for (const [limits, everyMs] of cases) {
-      const refused = steady(clientLimiter(limits), people(ROOM_SIZE), everyMs, 600_000);
+      const refused = steady(
+        clientLimiter(limits),
+        people(ROOM_SIZE),
+        everyMs,
+        600_000,
+      );
       expect(refused).toEqual(Array(ROOM_SIZE).fill(0));
     }
   });
@@ -140,7 +146,8 @@ describe("clientLimiter", () => {
       if (limiter.take(req(looper), t) === null) looperPassed += 1;
       if (t % QUOTE_REFRESH_MS === 0) {
         rest.forEach((c, i) => {
-          if (limiter.take(req(c), t) !== null) refused[i] += 1;
+          if (limiter.take(req(c), t) !== null)
+            refused[i] = (refused[i] ?? 0) + 1;
         });
       }
     }
@@ -150,13 +157,15 @@ describe("clientLimiter", () => {
     expect(refused).toEqual(Array(ROOM_SIZE - 1).fill(0));
   });
 
-  it("holds every cookieless caller on an address to one person", () => {
+  it("holds every caller without a cookie on an address to one person", () => {
     const limiter = clientLimiter(DFLOW_PROXY_QUOTE_LIMIT);
     const { capacity } = DFLOW_PROXY_QUOTE_LIMIT.person;
-    for (let i = 0; i < capacity; i++) expect(limiter.take(req(), 0)).toBeNull();
-    // A second cookieless phone on the same Wi-Fi shares the spent bucket.
+    for (let i = 0; i < capacity; i++)
+      expect(limiter.take(req(), 0)).toBeNull();
+    // A second phone without one on the same Wi-Fi shares the spent bucket.
     expect(limiter.take(req(), 0)).toBe(1);
-    // A person with a cookie there, and a cookieless caller elsewhere, do not.
+    // A person with a cookie there, and a caller without one elsewhere, do
+    // not.
     expect(limiter.take(req(newSessionId()), 0)).toBeNull();
     expect(limiter.take(req(undefined, "198.51.100.1"), 0)).toBeNull();
   });

@@ -45,15 +45,18 @@ export const DFLOW_PROXY_ORDER_LIMIT = withRoom({
   refillPerSec: 0.1,
 });
 
-// Per-person limits on the keyed /api/rpc route. Measured headless against a
-// stand-in upstream, a loaded /vaults tab reads about 3.9 calls a second
-// through the route, the heaviest page, and a /swap tab about 1.6. The 4/s
-// refill runs one /vaults tab without a refusal, or two /swap tabs; past it,
-// the extra calls fail over to the public endpoint. The capacity carries a
-// page load's burst. Sends spend their own buckets: five back to back and one
-// per 5 s after, a person's pace with room for a retry.
+// Per-person limits on the keyed /api/rpc route, sized from headless drives
+// against a stand-in upstream (`make frontend-keyed-check`, with
+// KEYED_CHECK_PAGE). With the market feed on, a loaded /swap tab reads about
+// 0.1 calls a second through the route; /vaults is the heaviest page, about
+// 80 calls in its first seconds (at most 59 in any 2 s) and about 2.6 a
+// second after. The capacity carries one /vaults load with room to spare,
+// and the 4/s refill runs a /vaults tab after it without a refusal; past
+// either, the extra calls fail over to the public endpoint. Sends spend their
+// own buckets: five back to back and one per 5 s after, a person's pace with
+// room for a retry.
 export const RPC_PROXY_READ_LIMIT = withRoom({
-  capacity: 60,
+  capacity: 120,
   refillPerSec: 4,
 });
 export const RPC_PROXY_SEND_LIMIT = withRoom({
