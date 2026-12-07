@@ -36,10 +36,12 @@ Usage::
     python3 .claude/tools/gate_slots.py run [--measure] -- make lint
     python3 .claude/tools/gate_slots.py status
 
-``run`` exits with the command's status, or 2 on a refused ``DROPSET_GATE_SLOTS``.
-``--measure`` prints one ``gate-slots: measured`` line when the command ends:
-its wall time, CPU time, mean cores (CPU over wall, exact) and peak cores
-(the highest per-second ``ps`` sample of its process tree), the figure the
+``run`` exits with the command's status and ``status`` with 0; either exits
+2 on a refused ``DROPSET_GATE_SLOTS``. ``--measure`` prints one
+``gate-slots: measured`` line when the command ends: its wall time, CPU
+time, mean cores (the CPU time of the reaped descendants, the sampler's own
+``ps`` runs included, over the wall) and peak cores (the highest
+per-second ``ps`` sample of the command's process tree), the figure the
 operator sets ``DROPSET_GATE_SLOTS`` from.
 ``--state-dir`` overrides the substrate directory (the tests' seam).
 Standard library only (``docs/conventions/skill-tooling.md``). Tests:
@@ -57,13 +59,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Iterator, TextIO
+from typing import Callable, Iterator, Mapping, MutableMapping, TextIO
 
 import machine_load
 
 SLOTS_ENV = "DROPSET_GATE_SLOTS"
 HELD_ENV = "DROPSET_GATE_SLOT_HELD"
-DEFAULT = "4"
 OFF = "off"
 SUBDIR = "gate-slots"
 POLL_S = 2.0
@@ -74,8 +75,10 @@ class SlotConfigError(ValueError):
     pass
 
 
-def slot_count(env) -> int | None:
-    """``DROPSET_GATE_SLOTS`` as a count, or ``None`` when slots are off."""
+def slot_count(env: Mapping[str, str]) -> int | None:
+    """``DROPSET_GATE_SLOTS`` as a count, or ``None`` when slots are off.
+    The default stays a quoted ``(name, default)`` literal, the form the
+    runtime-config check reads a tool's default from."""
     raw = env.get("DROPSET_GATE_SLOTS", "4").strip()
     if raw == OFF:
         return None
@@ -89,6 +92,10 @@ def slot_count(env) -> int | None:
 
 def slot_dir(state_dir: Path | None = None) -> Path:
     return (state_dir or machine_load.default_state_dir()) / SUBDIR
+
+
+def slot_path(directory: Path, i: int) -> Path:
+    return directory / f"slot-{i}.lock"
 
 
 def worktree_name() -> str:
@@ -112,14 +119,31 @@ def _try(path: Path) -> int | None:
     except BlockingIOError:
         os.close(fd)
         return None
+    except BaseException:
+        os.close(fd)
+        raise
     return fd
+
+
+def _held_by_ancestor(value: str) -> bool:
+    """Whether ``DROPSET_GATE_SLOT_HELD``'s slot is really locked. A stale
+    value (a shell opened inside a finished run) names a slot anyone can
+    take, and must not turn slots off for everything started from it."""
+    path = Path(value)
+    if not path.exists():
+        return False
+    fd = _try(path)
+    if fd is None:
+        return True
+    os.close(fd)
+    return False
 
 
 def holders(directory: Path, count: int) -> list[str]:
     """The holder text of each slot currently locked by another process."""
     held = []
     for i in range(count):
-        path = directory / f"slot-{i}.lock"
+        path = slot_path(directory, i)
         if not path.exists():
             continue
         fd = _try(path)
@@ -140,7 +164,7 @@ def wait_line(waited: float, held: list[str], count: int) -> str:
 
 @contextlib.contextmanager
 def hold(
-    env=None,
+    env: MutableMapping[str, str] | None = None,
     state_dir: Path | None = None,
     name: str | None = None,
     out: TextIO | None = None,
@@ -150,10 +174,12 @@ def hold(
     """Hold one slot for the ``with`` body, exporting it in ``env``.
 
     Yields the slot's path, or ``None`` when no slot was taken (slots off, or
-    a parent already holds one). Raises :class:`SlotConfigError` before any
-    wait on a refused count."""
+    an ancestor really holds the slot ``DROPSET_GATE_SLOT_HELD`` names; a
+    stale value is ignored). Raises :class:`SlotConfigError` before any wait
+    on a refused count."""
     env = os.environ if env is None else env
-    if env.get(HELD_ENV):
+    inherited = env.get(HELD_ENV)
+    if inherited and _held_by_ancestor(inherited):
         yield None
         return
     count = slot_count(env)
@@ -168,7 +194,7 @@ def hold(
     reported: float | None = None
     while True:
         for i in range(count):
-            path = directory / f"slot-{i}.lock"
+            path = slot_path(directory, i)
             fd = _try(path)
             if fd is None:
                 continue
@@ -178,7 +204,10 @@ def hold(
                 env[HELD_ENV] = str(path)
                 yield path
             finally:
-                env.pop(HELD_ENV, None)
+                if inherited:
+                    env[HELD_ENV] = inherited
+                else:
+                    env.pop(HELD_ENV, None)
                 os.close(fd)
             return
         now = clock()
@@ -193,8 +222,9 @@ def hold(
 
 
 def tree_cores(table: str, root: int) -> float:
-    """The cores ``root``'s descendants use, from a ``ps -o pid=,ppid=,pcpu=``
-    table (macOS's ``%cpu`` is a decaying average, so a sample smooths)."""
+    """The cores ``root`` and its descendants use, from a
+    ``ps -o pid=,ppid=,pcpu=`` table (macOS's ``%cpu`` is a decaying average,
+    so a sample smooths)."""
     children: dict[int, list[int]] = {}
     pcpu: dict[int, float] = {}
     for line in table.splitlines():
@@ -213,15 +243,17 @@ def tree_cores(table: str, root: int) -> float:
         if pid in seen:
             continue
         seen.add(pid)
-        total += pcpu.get(pid, 0.0) if pid != root else 0.0
+        total += pcpu.get(pid, 0.0)
         stack.extend(children.get(pid, []))
     return total / 100
 
 
 def measured(cmd: list[str], interval: float = 1.0) -> tuple[int, str]:
     """Run ``cmd``, sampling its process tree: ``(status, summary line)``.
-    The mean is exact (the reaped descendants' CPU time over the wall); the
-    peak is the highest sampled ``ps`` reading."""
+    The mean is the reaped descendants' CPU time over the wall (the sampler's
+    own ``ps`` runs included; a process that outlives its parent or a server
+    outside the tree is missed); the peak is the highest sampled ``ps`` reading of
+    the command's own tree, which the sampler is not part of."""
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     began = time.monotonic()
     proc = subprocess.Popen(cmd)
@@ -233,7 +265,7 @@ def measured(cmd: list[str], interval: float = 1.0) -> tuple[int, str]:
             text=True,
             check=False,
         ).stdout
-        peak = max(peak, tree_cores(table, os.getpid()))
+        peak = max(peak, tree_cores(table, proc.pid))
         samples += 1
         time.sleep(interval)
     wall = time.monotonic() - began

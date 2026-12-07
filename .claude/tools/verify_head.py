@@ -865,7 +865,14 @@ def main(argv: list[str] | None = None) -> int:
         return _verify(opts, sha, stages, buckets, mode, skipped)
 
 
-def _verify(opts, sha: str, stages, buckets, mode: str, skipped) -> int:
+def _verify(
+    opts: argparse.Namespace,
+    sha: str,
+    stages: tuple[tuple[str, list[str]], ...],
+    buckets: Buckets,
+    mode: str,
+    skipped: list[str],
+) -> int:
     started: list[Stage] = []
     deferred: list[int] = []
     spawning = False

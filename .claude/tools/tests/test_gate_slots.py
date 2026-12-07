@@ -9,6 +9,7 @@ the holder's slot. Run via ``make tools-tests``.
 
 from __future__ import annotations
 
+import io
 import os
 import signal
 import subprocess
@@ -58,6 +59,55 @@ class InProcess(unittest.TestCase):
         with gs.hold(env, self.state), gs.hold(env, self.state) as inner:
             self.assertIsNone(inner)
 
+    def test_a_stale_held_value_is_ignored_and_restored(self):
+        stale = gs.slot_path(self.state, 9)
+        stale.touch()  # exists, but nobody holds its lock
+        env = {gs.SLOTS_ENV: "1", gs.HELD_ENV: str(stale)}
+        with gs.hold(env, self.state) as path:
+            self.assertIsNotNone(path)
+            self.assertEqual(env[gs.HELD_ENV], str(path))
+        self.assertEqual(env[gs.HELD_ENV], str(stale))
+
+    def test_the_wait_line_repeats_with_the_time_waited(self):
+        directory = self.state / gs.SUBDIR
+        directory.mkdir(parents=True)
+        # A second open file description conflicts under flock even within
+        # one process, so this fd blocks hold() the way another session would.
+        blocker = [gs._try(gs.slot_path(directory, 0))]
+        self.assertIsNotNone(blocker[0])
+        self.addCleanup(lambda: blocker[0] is not None and os.close(blocker[0]))
+        gs.slot_path(directory, 0).write_text("2701 (pid 9)\n")
+        now = [0.0]
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += 31.0
+            if len(sleeps) == 5:  # free the slot at 155 s
+                os.close(blocker[0])
+                blocker[0] = None
+
+        out = io.StringIO()
+        with gs.hold(
+            {gs.SLOTS_ENV: "1"},
+            self.state,
+            out=out,
+            clock=lambda: now[0],
+            sleep=sleep,
+        ) as path:
+            self.assertIsNotNone(path)
+        self.assertEqual(sleeps, [gs.POLL_S] * 5)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(
+            [line.split(" for ")[0] for line in lines],
+            [
+                "gate-slots: waiting 0s",
+                "gate-slots: waiting 62s",
+                "gate-slots: waiting 124s",
+            ],
+        )
+        self.assertTrue(all("held by 2701 (pid 9)" in line for line in lines))
+
     def test_off_takes_no_slot(self):
         with gs.hold({gs.SLOTS_ENV: "off"}, self.state) as path:
             self.assertIsNone(path)
@@ -73,17 +123,17 @@ class InProcess(unittest.TestCase):
 
 
 class Measure(unittest.TestCase):
-    def test_tree_cores_sums_the_descendants_alone(self):
+    def test_tree_cores_sums_the_root_and_its_descendants(self):
         table = "\n".join(
             [
-                "  10     1  50.0",  # the root: not counted
+                "  10     1  50.0",  # the root (the measured command)
                 "  11    10 100.0",
                 "  12    11 150.0",
-                "  13     1 300.0",  # not a descendant
+                "  13     1 300.0",  # a sibling, e.g. the sampler's own ps
                 "garbage",
             ]
         )
-        self.assertEqual(gs.tree_cores(table, 10), 2.5)
+        self.assertEqual(gs.tree_cores(table, 10), 3.0)
 
     def test_measured_reports_the_status_and_the_cores(self):
         status, line = gs.measured(["sh", "-c", "exit 3"], interval=0.01)
@@ -147,10 +197,15 @@ class AcrossProcesses(unittest.TestCase):
         self.wait_held()
         log = self.tmp / "second.log"
         second = self.run_slot("true", out=log)
-        time.sleep(1.0)
+        # Poll for the wait line rather than sleeping a fixed time: a loaded
+        # machine (the one this guards) can take seconds to start the child.
+        deadline = time.monotonic() + 20
+        while "gate-slots: waiting" not in log.read_text():
+            self.assertIsNone(second.poll(), "the second run did not wait")
+            self.assertLess(time.monotonic(), deadline, "no wait line")
+            time.sleep(0.05)
         self.assertIsNone(second.poll(), "the second run did not wait")
-        self.assertIn("gate-slots: waiting", log.read_text())
-        self.assertIn("held by", log.read_text())
+        self.assertRegex(log.read_text(), r"held by \S+ \(pid \d+\)")
         gate.touch()
         self.assertEqual(first.wait(timeout=20), 0)
         self.assertEqual(second.wait(timeout=20), 0)

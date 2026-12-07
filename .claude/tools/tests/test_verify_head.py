@@ -594,13 +594,6 @@ class FullModeTest(unittest.TestCase):
         # No merge base to diff from: unknown, so nothing is skipped.
         self.assertIsNone(vh.diff_files("no-such-ref"))
 
-    slots_held = 0
-
-    @contextlib.contextmanager
-    def no_slot(self):
-        self.slots_held += 1
-        yield None
-
     def test_a_refused_slot_count_is_a_usage_error_before_any_stage(self):
         err = io.StringIO()
         with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
@@ -622,6 +615,7 @@ class FullModeTest(unittest.TestCase):
         for sig, handler in handlers.items():
             self.addCleanup(signal.signal, sig, handler)
         raced = {}
+        hold = mock.MagicMock(return_value=contextlib.nullcontext())
 
         def race(sha, *_a, order, mode, **_k):
             raced["order"] = order
@@ -641,10 +635,10 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "local_only_reason", return_value=""), \
             mock.patch.object(vh, "sample_fleet"), \
             mock.patch.object(vh, "_git", return_value="dirty"), \
-            mock.patch.object(vh.gate_slots, "hold", self.no_slot), \
+            mock.patch.object(vh.gate_slots, "hold", hold), \
             redirect_stdout(out):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 0)
-        self.assertEqual(self.slots_held, 1)
+        hold.assert_called_once_with()
         self.assertEqual(raced["order"], ["lint", "tools-tests"])
         lines = out.getvalue().splitlines()
         self.assertEqual(

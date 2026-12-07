@@ -547,13 +547,14 @@ tests). At most N heavy runs are in progress on the machine at once:
 - **Nesting.** The holder exports `DROPSET_GATE_SLOT_HELD` to its children, and
   a run that finds it set takes no slot, so the gate's own `tools-tests`
   stage never waits on the gate's slot.
-- **The number.** `DROPSET_GATE_SLOTS` (runtime config, read at each run, so a
-  change needs no relaunch): default `4`, `off` for no slots; zero or a
-  non-number is refused by name, exit 2 before any stage.
-  `gate_slots.py status` prints the count and the holders, and
-  `gate_slots.py run --measure -- <cmd>` prints a run's mean cores (CPU
-  time over wall, exact) and peak cores (the highest per-second `ps`
-  sample of its tree), the figure to set N from.
+- **The number.** `DROPSET_GATE_SLOTS` (runtime config, read at each run, so
+  a change needs no relaunch): default `4`, `off` for no slots; anything
+  but a whole number of at least 1 is refused by name, exit 2 before any
+  stage. `gate_slots.py status` prints the count and the holders, and
+  `gate_slots.py run --measure -- <cmd>` prints a run's mean cores (the
+  reaped descendants' CPU time over wall, the sampler's own `ps` runs
+  included) and peak cores (the highest per-second `ps` sample of the
+  command's tree), the figure to set N from.
 
 Measured on the 18-core machine, 2026-12-06, with other sessions live: a
 docs-only gate (`make lint`, the reach-gated hooks skipped) ran 56 s at a
