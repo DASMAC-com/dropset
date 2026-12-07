@@ -120,6 +120,9 @@ def setUpModule():
     patcher = unittest.mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+    # Nor the operator's architects' cap: a case that wants one sets it, so
+    # no other case reads the real process table.
+    os.environ.pop(session_dispatch.ARCHITECT_KNOB, None)
 
 
 class Readings:
@@ -1010,17 +1013,33 @@ class Admission(unittest.TestCase):
     def test_machine_checks_hold_free_verbs_too(self):
         red = reading(
             slots=0,
-            reasons=["load"],
+            reasons=["pressure"],
             free_slots=0,
-            free_reasons=["load"],
+            free_reasons=["pressure"],
         )
         result, _ = gate([slot(["schedule"])], red)
         self.assertEqual(result.admitted, [])
         self.assertEqual(
             session_dispatch.held_lines(result),
             [
-                "held  schedule (free): load 30.0 (limit 16)",
-                "would free a slot: load falling under 16",
+                "held  schedule (free): kernel pressure warn",
+                "would free a slot: kernel pressure back to normal",
+            ],
+        )
+
+    def test_a_batch_held_on_load_admits_its_free_slots(self):
+        # The probe refuses only the building class on load.
+        loaded = reading(slots=0, reasons=["load"])
+        result, probe = gate(batch(), loaded)
+        self.assertEqual(probe.calls, 1)
+        self.assertEqual(names(result.admitted), ["issue 2230", "issue 2240"])
+        self.assertEqual(
+            session_dispatch.held_lines(result),
+            [
+                "held  issue 2163 (task): load 30.0 (limit 16)",
+                "held  issue 2160 (task): same",
+                "held  issue 2241 (chore, builds: make demo): same",
+                "would free a slot: load falling under 16; any builder closing",
             ],
         )
 
@@ -1423,12 +1442,21 @@ class Place(unittest.TestCase):
     def _place(self, results, minutes=5, slots=None):
         now = [0.0]
         calls, events = [], []
+        self.placed_seen = []
         slots = slots or [slot(["task", "1"])]
 
-        def gater(remaining, _directory, over_budget=False, reserve=False, limit=None):
+        def gater(
+            remaining,
+            _directory,
+            over_budget=False,
+            reserve=False,
+            limit=None,
+            placed=(),
+        ):
             self.assertEqual((reserve, limit), (True, 1))
             calls.append(now[0])
             events.append(("read", [s.command for s in remaining]))
+            self.placed_seen.append([s.command for s in placed])
             got = results[min(len(calls), len(results)) - 1]
             if got is None:  # admit the first remaining
                 return session_dispatch.Gate(remaining[:1], [], [], [], [])
@@ -1487,6 +1515,9 @@ class Place(unittest.TestCase):
                 ("launch", "task 2"),
             ],
         )
+        # Each reading is handed what the batch already placed, so the
+        # architects' cap counts a launch whose client is not yet live.
+        self.assertEqual(self.placed_seen, [[], ["task 1"]])
 
 
 class Reservations(unittest.TestCase):
@@ -1813,7 +1844,232 @@ class LiveBlockers(unittest.TestCase):
         self.assertEqual(held, ["held  issue 6: blocked by ENG-1"])
 
 
+#: Architect issue numbers in `ROLES`, beyond the ones the batch fixture uses.
+ARCHITECTS = ("9", "11", "56", "1572")
+
+
+class Architects(unittest.TestCase):
+    """The architects' cap (`DROPSET_FLEET_ARCHITECT_TOTAL`)."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.dir = Path(scratch.name)
+        self.pids: set[int] = set()
+
+    def record(self, key, pid, tier="advisor", cls="free", live=True):
+        (self.dir / f"{key}.class").write_text(f"{cls} {pid}\n")
+        if tier is not None:
+            (self.dir / f"{key}.tier").write_text(f"{tier}\n")
+        if live:
+            self.pids.add(pid)
+
+    def gate(self, slots, *readings, cap="2", over_budget=False, **kw):
+        env = (
+            dict(FLEET)
+            if cap is None
+            else {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": cap}
+        )
+        return session_dispatch.gate(
+            slots,
+            self.dir,
+            over_budget=over_budget,
+            env=env,
+            reader=Readings(*(readings or (reading(),))),
+            processes=lambda: self.pids,
+            **kw,
+        )
+
+    def architects(self, *numbers):
+        return [slot(["issue", n]) for n in numbers]
+
+    def test_only_live_issue_keyed_advisor_records_count(self):
+        self.record("9", 101)
+        self.record("eng-11", 102)
+        self.record("56", 103, live=False)  # a dead record
+        self.record("schedule-6", 104)  # day-keyed, advisor tier
+        self.record("curate-6", 105)
+        self.record("2163", 106, tier=None, cls="building")  # a task
+        self.record("34", 107, tier="helper")  # a chore
+        self.assertEqual(
+            session_dispatch.live_architects(self.dir, self.pids), {"9", "11"}
+        )
+
+    def test_the_cap_holds_an_architect_and_names_its_remedy(self):
+        self.record("9", 101)
+        self.record("11", 102)
+        result = self.gate(self.architects("2230") + [slot(["issue", "2163"])])
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+        self.assertEqual(
+            session_dispatch.held_lines(result),
+            [
+                "held  issue 2230 (architect, free): architects (2 of 2)",
+                "would free a slot: an architect session closing",
+            ],
+        )
+        self.assertEqual(result.architects, {"9", "11"})
+        self.assertTrue(session_dispatch._architects_bind(result))
+
+    def test_architects_admitted_earlier_in_the_batch_count(self):
+        self.record("9", 101)
+        result = self.gate(self.architects("2230", "56", "1572"))
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(
+            [why for _, why in result.held],
+            ["architects (2 of 2)", "architects (2 of 2)"],
+        )
+
+    def test_a_placed_architect_counts_before_its_client_is_live(self):
+        placed = self.architects("2230")
+        result = self.gate(self.architects("56", "1572"), placed=placed)
+        self.assertEqual(names(result.admitted), ["issue 56"])
+        self.assertEqual(result.held[0][1], "architects (2 of 2)")
+
+    def test_a_cap_below_the_live_count_closes_nothing_and_holds_new_ones(self):
+        for n, key in enumerate(ARCHITECTS):
+            self.record(key, 200 + n)
+        result = self.gate(self.architects("2230"), cap="2")
+        self.assertEqual(result.admitted, [])
+        self.assertEqual(result.held[0][1], "architects (4 of 2)")
+
+    def test_unset_means_the_total_alone_and_the_clients_line_as_today(self):
+        for n, key in enumerate(ARCHITECTS):
+            self.record(key, 200 + n)
+        result = self.gate(self.architects("2230"), reading(free=4), cap=None)
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(result.clients, "clients 5 of 20 (builders 0, free 5)")
+
+    def test_the_clients_line_gains_the_count(self):
+        self.record("9", 101)
+        result = self.gate(
+            self.architects("2230") + [slot(["issue", "2163"])],
+            reading(building=6, free=2),
+            cap="4",
+        )
+        self.assertEqual(
+            result.clients,
+            "clients 10 of 20 (builders 7, free 3, architects 2 of 4)",
+        )
+
+    def test_an_architect_still_spends_the_total(self):
+        result = self.gate(
+            self.architects("2230", "56"), reading(total=1, building=0), cap="4"
+        )
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertIn("clients of the total 1", result.held[0][1])
+
+    def test_a_malformed_value_holds_every_architect_naming_it(self):
+        result = self.gate(
+            self.architects("2230") + [slot(["issue", "2163"])], cap="four"
+        )
+        self.assertEqual(names(result.admitted), ["issue 2163"])
+        self.assertEqual(
+            result.held[0][1],
+            "DROPSET_FLEET_ARCHITECT_TOTAL='four' is not a non-negative whole number",
+        )
+        self.assertEqual(result.remedies, ["the knob set in the runtime config"])
+        # A non-ASCII digit passes `str.isdigit` but not `int`: still refused.
+        held = self.gate(self.architects("2230"), cap="²").held
+        self.assertIn("is not a non-negative whole number", held[0][1])
+
+    def test_the_cap_is_read_from_the_runtime_config(self):
+        profile = self.dir / "zshrc"
+        profile.write_text("export DROPSET_FLEET_ARCHITECT_TOTAL=3\n")
+        env, notes = session_dispatch.fleet_env(
+            {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": "1"}, profile
+        )
+        self.assertEqual(env["DROPSET_FLEET_ARCHITECT_TOTAL"], "3")
+        self.assertIn("DROPSET_FLEET_ARCHITECT_TOTAL: this shell holds 1", notes[0])
+
+    def test_an_unreadable_process_table_holds_architects_and_says_why(self):
+        def broken():
+            raise machine_load.NoReading("ps exited 1")
+
+        result = session_dispatch.gate(
+            self.architects("2230"),
+            self.dir,
+            env={**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": "2"},
+            reader=Readings(reading()),
+            processes=broken,
+        )
+        self.assertEqual(result.admitted, [])
+        self.assertIn("could not be counted (ps exited 1)", result.held[0][1])
+
+    def test_no_machine_reading_still_applies_the_cap(self):
+        self.record("9", 101)
+        self.record("11", 102)
+        result = self.gate(self.architects("2230"), NO_READING)
+        self.assertEqual(result.admitted, [])
+        self.assertEqual(result.held[0][1], "architects (2 of 2)")
+
+    def test_over_budget_lifts_the_cap_and_says_so(self):
+        self.record("9", 101)
+        self.record("11", 102)
+        result = self.gate(self.architects("2230"), over_budget=True)
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(
+            session_dispatch.held_lines(result),
+            [
+                "over budget, admitted anyway: issue 2230 (architect, free): "
+                "architects (2 of 2)"
+            ],
+        )
+
+    def test_over_budget_with_no_reading_still_reports_the_lift(self):
+        self.record("9", 101)
+        self.record("11", 102)
+        result = self.gate(self.architects("2230"), NO_READING, over_budget=True)
+        self.assertEqual(names(result.admitted), ["issue 2230"])
+        self.assertEqual(len(result.overridden), 1)
+
+    def test_a_run_names_the_finished_architects(self):
+        stub_gate(self, reading())
+        directory = session_dispatch.state_dir()
+        (directory / "9.class").write_text("free 101\n")
+        (directory / "9.tier").write_text("advisor\n")
+        asked = []
+
+        def finished(only=None):
+            asked.append(only)
+            return ["9 (In Review)"]
+
+        for target, name, value in (
+            (session_dispatch, "live_claude_pids", lambda: {101}),
+            (session_dispatch, "finished_sessions", finished),
+            (iterm_api, "session_names", lambda: []),
+        ):
+            patcher = unittest.mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = unittest.mock.patch.dict(
+            os.environ, {"DROPSET_FLEET_ARCHITECT_TOTAL": "1"}
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            rc = session_dispatch.run(["issue", "2230"])
+        self.assertEqual(rc, 0)
+        self.assertIn(
+            "held  issue 2230 (architect, free): architects (1 of 1)", out.getvalue()
+        )
+        self.assertIn(
+            "finished architects (idle tab, issue handed off): 9 (In Review)",
+            out.getvalue(),
+        )
+        self.assertEqual(asked, [{"9"}])
+
+
 class Finished(unittest.TestCase):
+    def test_only_architects_are_named_when_narrowed(self):
+        def post(_key, _query, variables):
+            return {k: {"state": {"name": "Done"}} for k in variables}
+
+        got = session_dispatch.finished_sessions(
+            ["✳ 914", "✳ 915"], api_key="k", post=post, only={"915"}
+        )
+        self.assertEqual(got, ["915 (Done)"])
+
     def test_only_idle_issue_keyed_tabs_are_read(self):
         names = ["✳ 914", "◐ 915", "916", "⠂ 917", "schedule-24", "✳ claude 2.1.5"]
         self.assertEqual(session_dispatch.idle_tags(names), ["914", "916"])

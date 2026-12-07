@@ -40,12 +40,15 @@ def setUpModule():
     patcher = mock.patch.dict(os.environ, {secrets_handoff.SWITCH: "0"})
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+    # Nor the operator's architects' cap: the cases that want one set it.
+    os.environ.pop(fr.session_dispatch.ARCHITECT_KNOB, None)
 
 
-def _issue(identifier="ENG-889", state="In Progress", title="A task"):
+def _issue(identifier="ENG-889", state="In Progress", title="A task", priority=None):
     return {
         "identifier": identifier,
         "title": title,
+        "priority": priority,
         "state": {"name": state, "type": "started"},
     }
 
@@ -209,6 +212,19 @@ class Plan(unittest.TestCase):
             with self.assertRaises(fr.FleetResumeError) as caught:
                 fr.plan("key", "proj")
         self.assertIn("no cursor", str(caught.exception))
+
+    def test_the_resume_list_is_in_priority_order_none_last(self):
+        issues = [
+            _issue("ENG-1", priority=0),
+            _issue("ENG-2", priority=3),
+            _issue("ENG-3", priority=1),
+            _issue("ENG-4"),
+            _issue("ENG-5", priority=3),
+        ]
+        result = self._plan(issues, set())
+        self.assertEqual(
+            [e["tag"] for e in result["resume"]], ["3", "2", "5", "1", "4"]
+        )
 
     def test_it_follows_the_cursor(self):
         pages = [_page([_issue("ENG-1")], True, "c1"), _page([_issue("ENG-2")])]
@@ -761,6 +777,62 @@ class Cli(unittest.TestCase):
         )
         self.assertEqual(parsed["opened"], 2)
         self.assertIn("no machine reading", err)
+
+    def _architects_in_flight(self, *argv, cap="2", live=("9",)):
+        """Three architects to resume (priorities 3, 1, 2) and the live ones
+        `live` names, each with its `.class` and `.tier` records."""
+        for n, tag in enumerate(("101", "102", "103", *live)):
+            (self.state / f"{tag}.class").write_text(f"free {5000 + n}\n")
+            (self.state / f"{tag}.tier").write_text("advisor\n")
+            (self.state / tag).write_text("bedrock\n")  # the substrate marker
+        pids = {5003 + n for n in range(len(live))}
+        issues = [
+            _issue("ENG-101", priority=3),
+            _issue("ENG-102", priority=1),
+            _issue("ENG-103", priority=2),
+        ]
+        env = {fr.session_dispatch.ARCHITECT_KNOB: cap} if cap is not None else {}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(fr, "_post", return_value=_page(issues)),
+            mock.patch.object(fr, "live_tags", return_value=set(live)),
+            mock.patch.object(
+                fr.session_dispatch, "live_claude_pids", return_value=pids
+            ),
+            mock.patch.object(
+                fr.iterm_api, "open_tabs", side_effect=lambda c: ["/dev/a"] * len(c)
+            ) as opened,
+            mock.patch.object(fr, "mark_attention", return_value=True),
+        ):
+            code, out, err = self._run(*argv)
+        return code, json.loads(out), err, opened
+
+    def test_resumed_architects_meet_the_cap_in_priority_order(self):
+        code, parsed, err, opened = self._architects_in_flight("--apply", cap="2")
+        self.assertEqual(code, 0)
+        # One live architect (9) leaves one slot: the urgent resume takes it.
+        opened.assert_called_once_with(["issue 102"])
+        self.assertEqual(
+            [(e["tag"], e["reason"]) for e in parsed["held"]],
+            [("103", "architects (2 of 2)"), ("101", "architects (2 of 2)")],
+        )
+        self.assertIn("held  issue 103 (architect, free): architects (2 of 2)", err)
+        self.assertIn("would free a slot: an architect session closing", err)
+        self.assertIn("architects 2 of 2)", err)
+
+    def test_unset_resumes_every_architect(self):
+        code, parsed, _, opened = self._architects_in_flight("--apply", cap=None)
+        opened.assert_called_once_with(["issue 102", "issue 103", "issue 101"])
+        self.assertEqual(parsed["held"], [])
+
+    def test_over_budget_resumes_every_architect_and_says_so(self):
+        code, parsed, err, opened = self._architects_in_flight(
+            "--apply", "--over-budget", cap="1"
+        )
+        opened.assert_called_once_with(["issue 102", "issue 103", "issue 101"])
+        self.assertIn(
+            "over budget, admitted anyway: issue 102 (architect, free): architects", err
+        )
 
     def test_a_missing_env_var_raises_a_user_facing_error(self):
         with mock.patch.dict(os.environ, {"LINEAR_API_KEY": ""}):

@@ -32,7 +32,11 @@ files, so CI enforces it (a lint hook beside ``skill-size``):
   the ``DS_`` prefix: known, not yet read. Once any row carries one, every
   live ``DS_`` row must (a ``successor gap`` otherwise). No shell init line
   or quoted tool literal may read it (an ``early read``), and the example
-  shows it above its old name, exported wherever the old one must be.
+  shows it above its old name, exported wherever the old one must be;
+* a row NAMED ``DROPSET_`` (a knob new since the move began, with no old
+  name) is held like a ``DS_`` row, matched by its whole name since the
+  prefix scan leaves ``DROPSET_`` out: read somewhere, in the example, and
+  exported there when a tool reads it.
 
 A read through an indirection the scan cannot see (a name built at runtime)
 fails open on that one variable; ``--live`` then lists it as unknown when it
@@ -216,8 +220,31 @@ def load_manifest(path: Path) -> dict:
     return data
 
 
-def scan(root: Path) -> Reads:
+def native_names(manifest: dict) -> set[str]:
+    """The rows named in the new prefix from the start (no `DS_` name to
+    move from). `PREFIX` leaves ``DROPSET_`` out, so each is matched by its
+    whole name rather than by the prefix."""
+    return {
+        r["name"] for r in manifest["variables"] if r["name"].startswith(NEW_PREFIX)
+    }
+
+
+def _whole(names: set[str]) -> re.Pattern | None:
+    if not names:
+        return None
+    joined = "|".join(sorted(map(re.escape, names)))
+    return re.compile(rf"(?<![A-Za-z0-9_])({joined})(?![A-Za-z0-9_])")
+
+
+def scan(root: Path, native: set[str] = frozenset()) -> Reads:
+    """Every read of a prefixed name, and of each `native` row by name."""
     reads = Reads()
+    whole = _whole(set(native))
+    quoted = (
+        re.compile(rf"""["']({"|".join(sorted(map(re.escape, native)))})["']""")
+        if native
+        else None
+    )
     for rel in SHELL_FILES:
         path = root / rel
         if not path.exists():
@@ -225,7 +252,7 @@ def scan(root: Path) -> Reads:
         for n, line in enumerate(path.read_text().splitlines(), 1):
             if line.lstrip().startswith("#"):
                 continue
-            for name in NAME_RE.findall(line):
+            for name in NAME_RE.findall(line) + (whole.findall(line) if whole else []):
                 reads.add(name, f"{rel}:{n}")
             for name, value in SHELL_DEFAULT_RE.findall(line):
                 reads.default(name, value)
@@ -233,7 +260,10 @@ def scan(root: Path) -> Reads:
         for path in sorted((root / directory).glob("*.py")):
             rel = path.relative_to(root)
             for n, line in enumerate(path.read_text().splitlines(), 1):
-                for name in QUOTED_RE.findall(line):
+                found = QUOTED_RE.findall(line)
+                if quoted and path.name != Path(__file__).name:
+                    found += quoted.findall(line)
+                for name in found:
                     reads.add(name, f"{rel}:{n}")
                 for name, value in TOOL_DEFAULT_RE.findall(line):
                     reads.default(name, value)
@@ -298,7 +328,10 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
     rows = {r["name"]: r for r in manifest["variables"]}
     external = manifest["external"]
     problems: list[str] = []
+    native = native_names(manifest)
     named = set(NAME_RE.findall(example))
+    if whole := _whole(native):
+        named |= set(whole.findall(example))
     for name, row in sorted(rows.items()):
         if row["kind"] not in NOT_CONFIG and name not in named:
             problems.append(f"example gap: {name} is not in {EXAMPLE}")
@@ -314,7 +347,7 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
             continue
         if match and not match[1]:
             name = match[2]
-        elif new and not new[1] and new[2] in old_of:
+        elif new and not new[1] and (new[2] in old_of or new[2] in native):
             name = new[2]
         else:
             continue
@@ -605,7 +638,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     if args.static:
         example = root / EXAMPLE
         text = example.read_text() if example.exists() else ""
-        problems = static_problems(manifest, scan(root), text)
+        problems = static_problems(manifest, scan(root, native_names(manifest)), text)
         problems += mapping_problems(manifest, root)
         problems += early_reads(manifest, root)
         for line in problems:
@@ -616,7 +649,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             )
         return 1 if problems else 0
     env = os.environ if env is None else env
-    missing, lines, unknown = live_rows(manifest, env, tool_reads(scan(root)))
+    missing, lines, unknown = live_rows(
+        manifest, env, tool_reads(scan(root, native_names(manifest)))
+    )
     line = live_summary(missing, lines, unknown)
     rename = rename_report(manifest, env)
     if args.json:

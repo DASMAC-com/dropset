@@ -436,8 +436,9 @@ It admits one verb per fresh reading, under a machine-wide lock and
 a reservation ledger shared with `fleet go`. It prints each
 `verb -> tty` line as the tab opens, a `held` line per verb the
 machine refused (a hold on the total also names the **finished**
-sessions: idle tab, issue In Review or Done), then a roll-call of
-open sessions — the confirmation to relay. **Only one dispatch call
+sessions: idle tab, issue In Review or Done; a hold on the architects'
+cap, `architects (N of C)`, names the finished architects), then a
+roll-call of open sessions — the confirmation to relay. **Only one dispatch call
 is in flight at a time**: the tool refuses a second `--wait` form
 while one is open, and only serializes a plain dispatch, so the
 rule is yours to keep. **Never retry a held verb by hand**: re-dispatch the

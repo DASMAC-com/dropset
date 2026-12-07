@@ -89,6 +89,18 @@ says why — unless the total itself is unset, which holds the whole batch and
 names the variable. `fleet_resume.py` runs the same gate over its resume list,
 which is why the gate is public here rather than inlined in `run`.
 
+**Architects have a cap of their own**, `DROPSET_FLEET_ARCHITECT_TOTAL`
+(optional; unset, the total alone binds), since an architect needs the
+operator's attention more than a task does. An architect still spends one of
+the total. The live ones are counted from the launch records, not the probe,
+so the cap holds with no machine reading: a `<n>.class` whose pid is a live
+`claude`, keyed on an issue number, beside a `<n>.tier` reading `advisor` —
+a day-keyed scheduler or curator never counts — plus the architects this
+batch already admitted. A held one prints `architects (N of C)`, and its
+remedy names the idle architects whose issue is handed off. A malformed value,
+or a process table that cannot be read, holds every architect and says why;
+`--over-budget` lifts the cap like the machine checks.
+
 **One admission at a time.** The probe counts live `claude` processes, and a
 just-typed verb has none for its first seconds, so a reading lags every launch
 just made; three `--wait` forms once each spent the same free slots and
@@ -127,7 +139,7 @@ import shlex
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import board_batch
@@ -345,6 +357,8 @@ class Slot:
     record: str | None = None
     #: The issue number a kick-off for this verb is keyed on (`kickoff_number`).
     issue: str | None = None
+    #: An architect session, held to the architects' cap (`ArchitectCap`).
+    architect: bool = False
 
     @property
     def shown(self) -> str:
@@ -418,7 +432,7 @@ def classify(
     if role != "chore":
         cls = ROLE_CLASS.get(role, BUILDING)
         label = f"({role}, free)" if cls == FREE else f"({role})"
-        return Slot(command, cls, label, issue=issue)
+        return Slot(command, cls, label, issue=issue, architect=role == "architect")
     if override:
         reason = "--class"
     else:
@@ -570,19 +584,25 @@ def recorded_class(directory: Path, number: str) -> str:
     return BUILDING
 
 
-#: The probe's knobs, read from the runtime config at call time. One per line:
+#: The architects' own cap, optional with no default: unset, the total alone
+#: binds. Named in the new prefix from the start (`DS_` → `DROPSET_`).
+ARCHITECT_KNOB = "DROPSET_FLEET_ARCHITECT_TOTAL"
+
+#: The gate's knobs, read from the runtime config at call time. One per line:
 #: the manifest check reads a `("NAME", value)` pair as a default.
 FLEET_KNOBS = (
     "DS_FLEET_TOTAL",
     "DS_FLEET_CPU_LOAD_MAX",
     "DS_FLEET_BUILD_WAIT_S",
     "DS_FLEET_RESERVE_GB",
+    ARCHITECT_KNOB,
 )
 
 #: A `DS_*` name (or `CARGO_BUILD_JOBS`, the one launch knob outside that
-#: family), and a value that is a plain literal once unquoted: a number, a
-#: word, a path. Anything else (`$`, a backtick, a substitution) is not read.
-_DS_NAME = re.compile(r"DS_[A-Z0-9_]+|CARGO_BUILD_JOBS")
+#: family, or the architects' cap), and a value that is a plain literal once
+#: unquoted: a number, a word, a path. Anything else (`$`, a backtick, a
+#: substitution) is not read.
+_DS_NAME = re.compile(rf"DS_[A-Z0-9_]+|CARGO_BUILD_JOBS|{ARCHITECT_KNOB}")
 _LITERAL = re.compile(r"[A-Za-z0-9._/:+-]*")
 #: The builtins that assign (or clear) a variable in the current shell.
 _DECLARERS = ("export", "typeset", "declare", "local", "readonly")
@@ -691,6 +711,92 @@ def fleet_env(env, path: Path) -> tuple[dict[str, str], list[str]]:
     return merged, notes
 
 
+def live_claude_pids(runner=None) -> set[int]:
+    """The pids of the live `claude` processes, the probe's own process-table
+    read. Raises `machine_load.NoReading` when the table cannot be read."""
+    table = machine_load.parse_ps((runner or machine_load.run)(machine_load.PS_TABLE))
+    return {proc.pid for proc in table if proc.comm == "claude"}
+
+
+def live_architects(directory: Path, pids: set[int]) -> set[str]:
+    """The issue numbers of the live architect sessions: a `<key>.class`
+    record whose pid is in `pids`, keyed on an issue number, beside a
+    `<key>.tier` reading `advisor`. A day-keyed scheduler or curator (also
+    advisor tier) is not issue-keyed, and a dead record names no live pid."""
+    live: set[str] = set()
+    if not directory.is_dir():
+        return live
+    for path in sorted(directory.glob("*.class")):
+        key = path.name.removesuffix(".class")
+        if not _TAG.fullmatch(key):
+            continue
+        try:
+            _, pid = path.read_text().split()
+            tier = (directory / f"{key}.tier").read_text().strip()
+        except (OSError, ValueError):
+            continue
+        if tier == "advisor" and pid.isdigit() and int(pid) in pids:
+            live.add(issue_number(key))
+    return live
+
+
+@dataclass
+class ArchitectCap:
+    """The architects' cap as one gate sees it."""
+
+    #: `None` when the knob is unset: the total alone binds.
+    limit: int | None = None
+    #: The issue numbers of the live architects, and those admitted since.
+    live: set[str] = field(default_factory=set)
+    #: Why every architect is held instead (a malformed knob, no count).
+    error: str = ""
+    remedy: str = "an architect session closing"
+
+    def count(self, admitted: list[Slot]) -> int:
+        return len(self.live | {s.issue for s in admitted if s.architect})
+
+    def holds(self, slot: Slot, admitted: list[Slot]) -> bool:
+        if not slot.architect:
+            return False
+        if self.error:
+            return True
+        if self.limit is None or slot.issue in self.live:
+            return False
+        return self.count(admitted) >= self.limit
+
+    def reason(self, admitted: list[Slot]) -> str:
+        return self.error or f"architects ({self.count(admitted)} of {self.limit})"
+
+
+def architect_cap(env, directory: Path, placed=(), processes=None) -> ArchitectCap:
+    """The architects' cap from `env`, its live count from the launch records.
+
+    `placed` are slots this batch already launched, counted though their
+    client may not be live yet. `processes` returns the live `claude` pids
+    (`live_claude_pids` when `None`)."""
+    raw = (env.get(ARCHITECT_KNOB) or "").strip()
+    if not raw:
+        return ArchitectCap()
+    # ASCII digits only: `isdigit` alone passes `²`, which `int` refuses.
+    if not (raw.isascii() and raw.isdigit()):
+        return ArchitectCap(
+            limit=0,
+            error=f"{ARCHITECT_KNOB}={raw!r} is not a non-negative whole number",
+            remedy="the knob set in the runtime config",
+        )
+    try:
+        pids = (processes or live_claude_pids)()
+    except machine_load.NoReading as exc:
+        return ArchitectCap(
+            limit=int(raw),
+            error=f"the live architects could not be counted ({exc})",
+            remedy="the process table readable",
+        )
+    live = live_architects(directory, pids)
+    live |= {s.issue for s in placed if s.architect and s.issue}
+    return ArchitectCap(limit=int(raw), live=live)
+
+
 def probe(slots: list[Slot], directory: Path, env=None) -> dict:
     """One machine-load reading as the probe's JSON, the probe run under `env`
     (this process's environment when `None`).
@@ -725,8 +831,16 @@ def probe(slots: list[Slot], directory: Path, env=None) -> dict:
     return {"status": "no-reading", "exit": machine_load.NO_READING, "error": error}
 
 
-def _reason(key: str, reading: dict, total: int) -> str:
+def _reason(
+    key: str,
+    reading: dict,
+    total: int,
+    arch: ArchitectCap | None = None,
+    admitted: list[Slot] = (),
+) -> str:
     """The binding number behind one refusal key."""
+    if key == "architects" and arch is not None:
+        return arch.reason(list(admitted))
     knobs = reading.get("knobs") or {}
     sessions = reading.get("sessions") or {}
     duration = machine_load.duration
@@ -763,7 +877,9 @@ def _reason(key: str, reading: dict, total: int) -> str:
     return key
 
 
-def _remedy(key: str, reading: dict) -> str:
+def _remedy(key: str, reading: dict, arch: ArchitectCap | None = None) -> str:
+    if key == "architects" and arch is not None:
+        return arch.remedy
     knobs = reading.get("knobs") or {}
     return {
         "wait": "the longest wait falling under "
@@ -786,10 +902,13 @@ class Gate:
     #: Under `--over-budget`, what the reading alone would have held.
     overridden: list[tuple[Slot, str]]
     #: `clients N of T (builders B, free F)` once the admitted are counted, or
-    #: empty when no reading counted the live clients.
+    #: empty when no reading counted the live clients; with the architects'
+    #: cap set it ends `, architects A of C)`.
     clients: str = ""
     #: No machine reading: the ledger alone stood in for the live clients.
     blind: bool = False
+    #: The live architects' issue numbers, which an architect hold names.
+    architects: set[str] = field(default_factory=set)
 
 
 #: The reservation ledger and the lock that serializes every gate that
@@ -901,10 +1020,12 @@ def _admit(
     over_budget: bool,
     limit: int | None = None,
     floor: int = 0,
+    arch: ArchitectCap | None = None,
 ) -> tuple[list[Slot], list[tuple[Slot, list[str]]]]:
     """Admit in order, every slot spending one of the total: free verbs on the
-    machine checks, building ones also up to the reading's building slots.
-    Under `over_budget` only the total binds. Past `limit` admitted, the rest
+    machine checks, building ones also up to the reading's building slots,
+    architects also up to `arch`'s cap, those admitted here counted. Under
+    `over_budget` only the total binds. Past `limit` admitted, the rest
     are neither admitted nor held: they wait for the next reading. `floor` is
     the live count assumed when the reading counted none."""
     verdict = reading.get("verdict")
@@ -931,6 +1052,8 @@ def _admit(
         if taken >= f_slots:
             why = b_reasons if slot.cls == BUILDING else f_reasons
             held.append((slot, why or ["total"]))
+        elif not over_budget and arch is not None and arch.holds(slot, admitted):
+            held.append((slot, ["architects"]))
         elif slot.cls == BUILDING and built >= b_slots:
             held.append((slot, b_reasons or [spent]))
         else:
@@ -940,13 +1063,22 @@ def _admit(
     return admitted, held
 
 
-def _clients(reading: dict, total: int, admitted: list[Slot]) -> str:
+def _clients(
+    reading: dict, total: int, admitted: list[Slot], arch: ArchitectCap | None = None
+) -> str:
     sessions = reading.get("sessions")
     if not sessions:
         return ""
     building = sessions["building"] + sum(s.cls == BUILDING for s in admitted)
     free = sessions["free"] + sum(s.cls == FREE for s in admitted)
-    return f"clients {building + free} of {total} (builders {building}, free {free})"
+    tail = (
+        f", architects {arch.count(admitted)} of {arch.limit}"
+        if arch is not None and arch.limit is not None and not arch.error
+        else ""
+    )
+    return (
+        f"clients {building + free} of {total} (builders {building}, free {free}{tail})"
+    )
 
 
 def gate(
@@ -959,8 +1091,14 @@ def gate(
     reserve: bool = False,
     limit: int | None = None,
     clock=None,
+    placed: list[Slot] = (),
+    processes=None,
 ) -> Gate:
     """Read the probe once and admit what fits, at most `limit` slots.
+
+    `placed` are the slots this batch already launched, which the architects'
+    cap counts before their clients are live (`architect_cap`, whose
+    `processes` this passes through).
 
     A hold on the pool-lock wait is re-probed once before it stands: the probe
     takes one snapshot, and a build caught between two children reads as a
@@ -974,18 +1112,37 @@ def gate(
     With no `env`, the fleet knobs come from the runtime config at call time
     (`fleet_env`), and the probe runs under the result.
     """
+    extra = {"placed": placed, "processes": processes}
     if reserve:
         with admission_lock(directory):
-            return _gate(slots, directory, over_budget, env, reader, True, limit, clock)
-    return _gate(slots, directory, over_budget, env, reader, False, limit, clock)
+            return _gate(
+                slots, directory, over_budget, env, reader, True, limit, clock, **extra
+            )
+    return _gate(
+        slots, directory, over_budget, env, reader, False, limit, clock, **extra
+    )
 
 
-def _gate(slots, directory, over_budget, env, reader, reserving, limit, clock) -> Gate:
+def _gate(
+    slots,
+    directory,
+    over_budget,
+    env,
+    reader,
+    reserving,
+    limit,
+    clock,
+    placed=(),
+    processes=None,
+) -> Gate:
     reader = reader or probe
     clock = clock or time.time
     config_notes: list[str] = []
     if env is None:
         env, config_notes = fleet_env(os.environ, runtime_config_path())
+    # Read once per gate, whatever the batch holds, so the clients line
+    # counts the architects whenever the cap is set.
+    arch = architect_cap(env, directory, placed, processes)
 
     def read() -> dict:
         got = reader(slots, directory, env=env)
@@ -1027,14 +1184,16 @@ def _gate(slots, directory, over_budget, env, reader, reserving, limit, clock) -
     # With no reading nothing counted the live clients: the ledger's reserved
     # count stands in for them, so a staggered batch still stops at the total.
     floor = 0 if has_reading else pending(directory, 0, clock())
-    admitted, held = _admit(slots, reading, total, over_budget, limit, floor)
+    admitted, held = _admit(slots, reading, total, over_budget, limit, floor, arch)
     if has_reading and not over_budget and any("wait" in why for _, why in held):
         # The first reading stands unless the second is one: its holds are
         # rendered from whichever reading produced them.
         second = read()
         if "verdict" in second:
             reading = second
-            admitted, held = _admit(slots, reading, total, over_budget, limit)
+            admitted, held = _admit(
+                slots, reading, total, over_budget, limit, arch=arch
+            )
     if reserving and admitted:
         # The live count this reading saw, its pending included, plus what it
         # admits: the count the machine should reach once they launch.
@@ -1042,20 +1201,24 @@ def _gate(slots, directory, over_budget, env, reader, reserving, limit, clock) -
         builders = sum(slot.cls == BUILDING for slot in admitted)
         reserve(directory, seen + len(admitted), builders, clock())
     overridden: list[tuple[Slot, str]] = []
-    if over_budget and has_reading:
+    if over_budget:
         # Only what this reading admitted was overridden: a slot past `limit`
-        # was never weighed, and one the total holds never launched.
-        _, would = _admit(slots, reading, total, False)
+        # was never weighed, and one the total holds never launched. With no
+        # reading only the architects' cap was there to lift.
+        would_take, would = _admit(slots, reading, total, False, None, floor, arch)
         took = {id(slot) for slot in admitted}
         overridden = [
-            (slot, "; ".join(_reason(k, reading, total) for k in why))
+            (
+                slot,
+                "; ".join(_reason(k, reading, total, arch, would_take) for k in why),
+            )
             for slot, why in would
             if id(slot) in took
         ]
     remedies: list[str] = []
     for _, why in held:
         for key in why:
-            text = _remedy(key, reading)
+            text = _remedy(key, reading, arch)
             if text and text not in remedies:
                 remedies.append(text)
     held_building = any(slot.cls == BUILDING for slot, _ in held)
@@ -1064,14 +1227,18 @@ def _gate(slots, directory, over_budget, env, reader, reserving, limit, clock) -
     return Gate(
         admitted=admitted,
         held=[
-            (slot, "; ".join(_reason(k, reading, total) for k in why))
+            (
+                slot,
+                "; ".join(_reason(k, reading, total, arch, admitted) for k in why),
+            )
             for slot, why in held
         ],
         remedies=remedies,
         notes=notes,
         overridden=overridden,
-        clients=_clients(reading, total, admitted),
+        clients=_clients(reading, total, admitted, arch),
         blind=not has_reading,
+        architects=set(arch.live),
     )
 
 
@@ -1119,15 +1286,20 @@ def idle_tags(names: list[str]) -> list[str]:
     return tags
 
 
-def finished_sessions(names=None, api_key: str | None = None, post=None) -> list[str]:
+def finished_sessions(
+    names=None, api_key: str | None = None, post=None, only: set[str] | None = None
+) -> list[str]:
     """``<tag> (<state>)`` for each idle tab whose issue is In Review or Done:
     a finished session holding a slot of the total until its tab closes.
+    ``only`` narrows the tabs to those issue numbers (the live architects).
 
     Best effort, and empty on any failure: it only names what closing would
     free, and never changes what the gate admits."""
     try:
         names = iterm_api.session_names() if names is None else names
         tags = idle_tags(names)
+        if only is not None:
+            tags = [tag for tag in tags if tag in only]
         if api_key is None:
             api_key = os.environ.get("LINEAR_API_KEY", "")
         if not tags or not api_key:
@@ -1261,6 +1433,10 @@ def _total_binds(result: Gate) -> bool:
     return "any session closing" in result.remedies
 
 
+def _architects_bind(result: Gate) -> bool:
+    return ArchitectCap.remedy in result.remedies
+
+
 def place(
     slots: list[Slot],
     directory: Path,
@@ -1288,8 +1464,15 @@ def place(
     remaining, placed, overridden = list(slots), [], []
     last, announced = None, False
     while remaining:
+        # The slots already placed go with each reading: an architect launched
+        # a moment ago spends the architects' cap before its client is live.
         last = gater(
-            remaining, directory, over_budget=over_budget, reserve=True, limit=1
+            remaining,
+            directory,
+            over_budget=over_budget,
+            reserve=True,
+            limit=1,
+            placed=list(placed),
         )
         overridden += last.overridden
         if last.admitted:
@@ -1656,6 +1839,13 @@ def _dispatch_tabs(
         finished = finished_sessions()
         held.append(
             "finished (idle tab, issue handed off): "
+            + (", ".join(finished) if finished else "none found")
+        )
+    if gated.held and _architects_bind(gated):
+        # The same for the architects' cap, narrowed to the live architects.
+        finished = finished_sessions(only=gated.architects)
+        held.append(
+            "finished architects (idle tab, issue handed off): "
             + (", ".join(finished) if finished else "none found")
         )
     if not placed:

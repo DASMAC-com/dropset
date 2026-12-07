@@ -60,14 +60,16 @@ launcher writes records.
 
 **One ceiling, every class.** ``DS_FLEET_TOTAL`` bounds the live ``claude``
 processes — top-level clients, since a sub-agent runs inside its parent's
-process — so a free slot and a building one spend the same number. A building
-session is further refused on the pool-lock wait, and admitted one at a time
-while any build waits.
+process — so a free slot and a building one spend the same number. Kernel
+pressure and the memory reserve refuse every class. A building session is
+further refused on the load limit and the pool-lock wait, and admitted one at
+a time while any build waits: the load limit exists for sessions that build,
+so a free one is never held on it.
 
 **Knobs** come from the environment (the operator's untracked runtime config);
 the repo carries no machine literal. Two are **required**, with no default:
 ``DS_FLEET_TOTAL`` and ``DS_FLEET_CPU_LOAD_MAX`` (the one-minute load average,
-read as cores in use, above which nothing new starts). An unset or malformed
+read as cores in use, above which no new builder starts). An unset or malformed
 one is a no reading naming the variable. Two have defaults:
 ``DS_FLEET_BUILD_WAIT_S`` (120) and ``DS_FLEET_RESERVE_GB`` (physical / 8).
 Swap is reported, never a refusal: macOS leaves a stale residue paged out
@@ -469,12 +471,13 @@ def read_knobs(env, physical: int) -> Knobs:
     )
 
 
-def machine_refusals(r: Reading, k: Knobs) -> list[str]:
-    """The checks that refuse every class, as reason keys."""
+def machine_refusals(r: Reading, k: Knobs, cls: str) -> list[str]:
+    """The machine checks that refuse ``cls``, as reason keys: pressure and
+    the memory reserve refuse every class, the load limit only a builder."""
     reasons = []
     if r.sysctl.pressure > 1:
         reasons.append("pressure")
-    if r.sysctl.load1 > k.cpu_load_max:
+    if cls == "building" and r.sysctl.load1 > k.cpu_load_max:
         reasons.append("load")
     if r.memory.in_use > r.memory.physical - k.reserve:
         reasons.append("memory")
@@ -488,7 +491,7 @@ def room(r: Reading, k: Knobs) -> int:
 
 def verdict(r: Reading, k: Knobs, cls: str) -> tuple[int, list[str]]:
     """``(slots, reasons)`` for one class."""
-    reasons = machine_refusals(r, k)
+    reasons = machine_refusals(r, k, cls)
     left = room(r, k)
     if left == 0:
         reasons.append("total")

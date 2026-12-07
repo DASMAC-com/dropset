@@ -66,7 +66,7 @@ export LINEAR_PLANNING_DOC_ID='<document-id>'
 # Live top-level `claude` clients of every class at once.
 export DROPSET_FLEET_TOTAL=16
 export DS_FLEET_TOTAL=16
-# The one-minute load average (cores in use) past which nothing new starts.
+# The one-minute load average (cores in use) past which no new builder starts.
 export DROPSET_FLEET_CPU_LOAD_MAX=16
 export DS_FLEET_CPU_LOAD_MAX=16
 # Builds running at once across the fleet: the cargo pool's lane count.
@@ -83,6 +83,7 @@ export CARGO_BUILD_JOBS=8
 # export DS_FLEET_BUILD_WAIT_S=120 # a pool-lock wait refusing another builder
 # export DROPSET_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # export DS_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
+# export DROPSET_FLEET_ARCHITECT_TOTAL=4 # live architects; unset: the total alone
 # DROPSET_BEDROCK_REGION='us-west-2'
 # DS_BEDROCK_REGION='us-west-2'
 # DROPSET_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
