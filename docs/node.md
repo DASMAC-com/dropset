@@ -46,9 +46,9 @@ test fails if any other file under `node/src` reads it.
   exits with status 2, before its start line. A plain setting's line
   names its value; a secret's never does. Status 1 stays "failed while
   running".
-- `DROPSET_NODE_WORKER_THREADS` is the async runtime's fixed worker
-  count for the run, not the CPU count: the threads mostly wait on the
-  network, so several share a CPU. It changes only with a restart.
+- `DROPSET_NODE_WORKER_THREADS` is read, checked and logged today, but
+  the node has no async runtime yet, so it controls nothing. It is the
+  worker count that runtime will be built with, not the CPU count.
 - A `manifest` command loads the same way but requires only the
   database variables.
 

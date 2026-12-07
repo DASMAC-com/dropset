@@ -380,7 +380,8 @@ where
     let fee_refresh = r.whole(FEE_REFRESH_SECS, 3600, 60, 86_400);
     let heartbeat = r.whole(HEARTBEAT_SECS, 60, 1, 3600);
     let sample = r.whole(SAMPLE_SECS, 10, 1, 3600);
-    // At least 2, so one task stuck in a loop cannot stop the heartbeat.
+    // At least 2, so that once the runtime uses it, one task stuck in a
+    // loop cannot stop the heartbeat.
     let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
     let db = r.db();
     let rpc = r.rpc();

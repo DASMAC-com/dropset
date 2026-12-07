@@ -132,7 +132,7 @@ impl Settings {
         self.heartbeat
     }
 
-    /// How many worker threads the async runtime is built with: the
+    /// How many worker threads the async runtime is to be built with: the
     /// setting, never the CPU count.
     #[cfg_attr(not(test), expect(dead_code, reason = "read by the runtime build"))]
     pub fn worker_threads(&self) -> usize {
