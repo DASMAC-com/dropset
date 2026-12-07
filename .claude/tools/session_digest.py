@@ -997,8 +997,7 @@ def to_twin(
     """The JSON twin: what the allowlist-refresh mining and any later
     consumer read instead of re-aggregating transcripts. ``ci`` is the CI
     section's :func:`ci_metrics.day_report` (or its ``error``), the
-    ``ci-infra`` registry entry's evidence for queue timing; ``wait`` the
-    wait section's."""
+    evidence for queue timing; ``wait`` the wait section's."""
     return {
         "date": date,
         "since": since,

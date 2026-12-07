@@ -945,7 +945,7 @@ to move and by how much.
   vectors stale, and the `sdk/ts` fixture went stale on the same layout
   change.
 
-## Step 10: audit registry
+## Step 10: named gates as files
 
 - **Gate in prose only.** A market-calendar spec designated its
   §6.1/§6.2 acceptance tests as re-runnable gates and none existed as a

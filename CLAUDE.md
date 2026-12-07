@@ -451,10 +451,3 @@ copy a claim out of an applied migration into prose** — a shipped migration
 *current* claim in the mutable doc, recording a wrong shipped comment's
 correction elsewhere with a back-reference. Full detail:
 `docs/conventions/docs-and-style.md`.
-
-## Audit registry
-
-The audit coverage map — the **subsystems**, **inter-subsystem
-interfaces**, and **skip-globs** that a rotation
-ranges over and `review-pr` refreshes on the PR path — lives in
-`docs/conventions/audit-registry.md`. Read and append it there.

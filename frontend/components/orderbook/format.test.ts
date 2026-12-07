@@ -35,8 +35,7 @@ describe("humanPrice", () => {
   // exponentiation is not correctly rounded — the two panes would otherwise
   // disagree by an ulp on the same level. util/src/decimals.rs pins this on
   // the Rust side with `the_scaling_is_grouped_as_two_powers`; this is its
-  // counterpart, and it is what the audit registry's util <-> frontend entry
-  // asks for.
+  // counterpart.
   //
   // The pair list mirrors the Rust test's, but only ONE of them actually
   // discriminates: at 6/9 the two forms differ in the last ulp, and at 6/6,

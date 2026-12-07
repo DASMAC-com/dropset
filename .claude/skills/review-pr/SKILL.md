@@ -356,13 +356,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      committed binary in `wasm.conformance.test.ts`): never fold its
      rebuild commit into another.
 
-1. **Refresh the audit registry** (`docs/conventions/audit-registry.md`)
-   when the diff adds a subsystem (top-level tree or build
-   manifest: `name (kind, risk): roots`), an interface
-   (`A <-> B: contract`) or a generated or data-only family (a
-   skip-glob). Append only, lint-clean; else a no-op. A named gate
-   with no committed artifact is blocking: a spec's re-runnable
-   acceptance check lands as a file (a `psql -v` query, a tested tool).
+1. **Land every named gate as a file.** A named gate with no committed
+   artifact is blocking: a spec's re-runnable acceptance check lands as
+   a file (a `psql -v` query, a tested tool).
 
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or

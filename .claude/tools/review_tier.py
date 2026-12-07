@@ -572,8 +572,8 @@ def gates(
     ``base_trees`` is the base's top-level directory set; ``None`` (not
     measured) leaves the new-tree gate unfired rather than guessing.
     ``added_paths`` are the files the diff ADDS: a new build manifest is a new
-    subsystem the registry and the CI skip-list must learn about, even inside
-    an existing top-level tree, so it fires the new-tree gate too.
+    subsystem the CI skip-list must learn about, even inside an existing
+    top-level tree, so it fires the new-tree gate too.
     """
     paths = [f["path"] for f in files]
     security = _first(

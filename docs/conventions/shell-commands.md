@@ -177,13 +177,6 @@ Concrete rules:
     `python3 .claude/tools/review_diff.py --print-grep-excludes` rather
     than re-deriving them — that is the same list, with one owner.
 
-    Don't confuse that list with the **skip-globs** in
-    [the audit registry](audit-registry.md). They overlap, but they do
-    different jobs: the registry's globs decide which files an audit
-    rotation may *pick*, while `review_diff.py` owns which trees a
-    *search* must skip. Reuse the tool's list for searching; leave the
-    registry's to the audit.
-
   - **`grep -o -m N` bounds matched *lines*, not matches.** Two field
     extractions over a fetched page passed `-m 6` expecting six values
     and got ~150 lines back, because each matched line carried many
@@ -383,8 +376,8 @@ don't write them, in ad-hoc shell or in committed skills/scripts:
 - **A search pattern containing `<` or `>`.** Angle brackets read as
   redirects, so a pattern carrying them is refused as "too complex to
   verify that it stays inside the worktree" even inside quotes. One
-  sweep for the audit registry's `<->` interface notation was rejected
-  on exactly this and cost a retry with a reworded pattern. Search with
+  sweep for a literal `<->` was rejected on exactly this and cost a
+  retry with a reworded pattern. Search with
   `search_source.py` (it takes the pattern as an argument, not through
   the shell), or reword to avoid the characters — `--fixed` does not
   help, since the refusal happens before the tool ever runs.
