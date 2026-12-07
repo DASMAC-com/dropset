@@ -46,7 +46,13 @@ if (!(DRIVE_MS > LOAD_MS)) {
 }
 // The page driven (KEYED_CHECK_PAGE, /swap by default) and a loaded tab's
 // steady rate to the route on it, as measured (see RPC_PROXY_READ_LIMIT in
-// lib/data/timings.ts), with the tolerance around it.
+// lib/data/timings.ts), with the tolerance around it. Re-measured on
+// 2026-12-06 by this script against a public stand-in upstream, at the
+// default drive: /swap sent 4 calls in the 45 s after load on each of three
+// runs (0.089/s), /vaults 117 on each of two (2.6/s), with no run-to-run
+// spread. In that 45 s the ceilings allow about 10 and 150 calls: /swap's
+// ceiling allows two and a half times the measured 4, and a return to the
+// market feed's polling (one read every 3 s, 15 calls) would still fail it.
 const STEADY_PER_SEC_BY_PAGE = { "/swap": 0.1, "/vaults": 2.6 };
 const PAGE = process.env.KEYED_CHECK_PAGE ?? "/swap";
 const STEADY_PER_SEC = Object.hasOwn(STEADY_PER_SEC_BY_PAGE, PAGE)
