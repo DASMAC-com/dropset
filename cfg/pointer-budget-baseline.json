@@ -1,168 +1,176 @@
 {
   "files": {
     ".claude/skills/architect/closeout.md": {
-      "ceiling": 8050,
-      "issue": "ENG-2684"
+      "ceiling": 8150,
+      "issue": "ENG-2798"
     },
     ".claude/skills/init-pr/history.md": {
-      "ceiling": 9827,
-      "issue": "ENG-2684"
+      "ceiling": 9887,
+      "issue": "ENG-2798"
     },
     ".claude/skills/schedule/rulings.md": {
-      "ceiling": 33889,
-      "issue": "ENG-2684"
+      "ceiling": 33861,
+      "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md": {
       "ceiling": 28978,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions and the launch gates": {
       "ceiling": 28978,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions: temporary worktree, no pr": {
       "ceiling": 16980,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/audit-registry.md": {
       "ceiling": 35216,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/aws-infra.md": {
       "ceiling": 16134,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/commits-and-prs.md": {
-      "ceiling": 11152,
-      "issue": "ENG-2684"
+      "ceiling": 10957,
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-commands.md": {
       "ceiling": 25656,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-evidence.md": {
-      "ceiling": 23002,
-      "issue": "ENG-2684"
+      "ceiling": 25382,
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-images.md": {
       "ceiling": 8593,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-reading.md": {
       "ceiling": 24070,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy.md": {
-      "ceiling": 31718,
-      "issue": "ENG-2684"
+      "ceiling": 29079,
+      "issue": "ENG-2798"
     },
     "docs/conventions/context-economy.md#session length is itself a cost lever": {
-      "ceiling": 20719,
-      "issue": "ENG-2684"
+      "ceiling": 18080,
+      "issue": "ENG-2798"
     },
     "docs/conventions/docs-and-style.md": {
       "ceiling": 20009,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/docs-and-style.md#spelling (cspell)": {
       "ceiling": 9301,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/fleet-and-cargo-pool.md": {
-      "ceiling": 28935,
-      "issue": "ENG-2684"
+      "ceiling": 29436,
+      "issue": "ENG-2798"
     },
     "docs/conventions/fleet-and-cargo-pool.md#the cargo pool": {
       "ceiling": 18445,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/fleet-and-cargo-pool.md#the fleet verbs": {
-      "ceiling": 10426,
-      "issue": "ENG-2684"
+      "ceiling": 10927,
+      "issue": "ENG-2798"
     },
     "docs/conventions/fleet-winddown.md": {
-      "ceiling": 15422,
-      "issue": "ENG-2684"
+      "ceiling": 15458,
+      "issue": "ENG-2798"
     },
     "docs/conventions/github-mcp.md": {
-      "ceiling": 37457,
-      "issue": "ENG-2684"
+      "ceiling": 31885,
+      "issue": "ENG-2798"
     },
     "docs/conventions/guard-hooks-edit-attribution-keys.md": {
       "ceiling": 18814,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/guard-hooks-edit-attribution-keys.md#the private-key guard hook": {
       "ceiling": 9096,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/guard-hooks.md": {
       "ceiling": 29301,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/iterm-integration.md": {
-      "ceiling": 27815,
-      "issue": "ENG-2684"
+      "ceiling": 27838,
+      "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 116718,
-      "issue": "ENG-2728"
-    },
-    "docs/conventions/linear-automation.md#blocking relations": {
-      "ceiling": 10826,
-      "issue": "ENG-2728"
+      "ceiling": 97554,
+      "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md#partial edits \u2014 the patch argument": {
-      "ceiling": 34377,
-      "issue": "ENG-2728"
+      "ceiling": 34418,
+      "issue": "ENG-2783"
     },
     "docs/conventions/linear-automation.md#the curator owns review": {
-      "ceiling": 26529,
-      "issue": "ENG-2728"
+      "ceiling": 26552,
+      "issue": "ENG-2782"
+    },
+    "docs/conventions/linear-filing.md": {
+      "ceiling": 21336,
+      "issue": "ENG-2798"
+    },
+    "docs/conventions/linear-filing.md#blocking relations": {
+      "ceiling": 10823,
+      "issue": "ENG-2798"
+    },
+    "docs/conventions/linear-filing.md#structured filing fields": {
+      "ceiling": 10026,
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md": {
       "ceiling": 27792,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md#model tiers: the role \u2192 model table": {
       "ceiling": 12819,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md#session helpers (.claude/shell/init.zsh)": {
       "ceiling": 27792,
-      "issue": "ENG-2684"
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md": {
-      "ceiling": 30021,
-      "issue": "ENG-2684"
+      "ceiling": 30230,
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md#session secrets": {
-      "ceiling": 28852,
-      "issue": "ENG-2684"
+      "ceiling": 29061,
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md#shell setup and session secrets": {
-      "ceiling": 30021,
-      "issue": "ENG-2684"
+      "ceiling": 30230,
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-verbs.md": {
-      "ceiling": 30232,
-      "issue": "ENG-2684"
+      "ceiling": 30224,
+      "issue": "ENG-2798"
     },
     "docs/conventions/session-verbs.md#the family, one line each": {
-      "ceiling": 28139,
-      "issue": "ENG-2684"
+      "ceiling": 28131,
+      "issue": "ENG-2798"
     },
     "docs/conventions/shell-commands.md": {
-      "ceiling": 32172,
-      "issue": "ENG-2684"
+      "ceiling": 30198,
+      "issue": "ENG-2798"
     },
     "docs/conventions/skill-tooling.md": {
-      "ceiling": 19988,
-      "issue": "ENG-2684"
+      "ceiling": 19964,
+      "issue": "ENG-2798"
     },
     "docs/conventions/sub-agent-brief.md": {
-      "ceiling": 13771,
-      "issue": "ENG-2684"
+      "ceiling": 13846,
+      "issue": "ENG-2798"
     }
   }
 }
