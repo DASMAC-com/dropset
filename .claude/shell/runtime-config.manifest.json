@@ -220,6 +220,30 @@
       ]
     },
     {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "default": "4",
+      "kind": "knob",
+      "name": "DS_GATE_SLOTS",
+      "required": false,
+      "successor": "DROPSET_GATE_SLOTS",
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "default": null,
+      "kind": "launcher-set",
+      "name": "DS_GATE_SLOT_HELD",
+      "required": false,
+      "successor": "DROPSET_GATE_SLOT_HELD",
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
       "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
       "default": null,
       "kind": "toggle",
