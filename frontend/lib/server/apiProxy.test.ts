@@ -8,6 +8,7 @@ import {
   type KeyedUpstream,
   type ProxyRoute,
   proxyFlags,
+  relayEnabled,
   serverKey,
 } from "./apiProxy";
 import { clientLimiter } from "./clientLimit";
@@ -471,6 +472,34 @@ describe("dflowEndpoint", () => {
   });
 });
 
+describe("relayEnabled", () => {
+  const PROVIDER = {
+    RPC_PROVIDER_URL: `https://rpc.provider.test/?api-key=${KEY}`,
+    RPC_PROVIDER_WS_URL: `wss://rpc.provider.test/?api-key=${KEY}`,
+    RPC_PROVIDER_ORIGIN: "https://dropset.test",
+  };
+
+  it("is off unless RPC_RELAY is 1, and on only with the provider", () => {
+    expect(relayEnabled({})).toBe(false);
+    expect(relayEnabled(PROVIDER)).toBe(false);
+    expect(relayEnabled({ ...PROVIDER, RPC_RELAY: "1" })).toBe(true);
+    expect(() => relayEnabled({ RPC_RELAY: "1" })).toThrow(
+      /RPC_RELAY=1 requires RPC_PROVIDER_URL/,
+    );
+    expect(() => relayEnabled({ ...PROVIDER, RPC_RELAY: "yes" })).toThrow(
+      /must be 1 or unset/,
+    );
+  });
+
+  it("sets the browser's relay flag", () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(proxyFlags(PROVIDER).NEXT_PUBLIC_RPC_RELAY).toBe("");
+    expect(
+      proxyFlags({ ...PROVIDER, RPC_RELAY: "1" }).NEXT_PUBLIC_RPC_RELAY,
+    ).toBe("1");
+  });
+});
+
 describe("proxyFlags", () => {
   it("routes DFlow by its endpoint and Jupiter by its key", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -478,6 +507,7 @@ describe("proxyFlags", () => {
       NEXT_PUBLIC_DFLOW_PROXY: "",
       NEXT_PUBLIC_JUPITER_PROXY: "",
       NEXT_PUBLIC_RPC_PROXY: "",
+      NEXT_PUBLIC_RPC_RELAY: "",
     });
     expect(proxyFlags({ DFLOW_API_KEY: KEY })).toMatchObject({
       NEXT_PUBLIC_DFLOW_PROXY: "",

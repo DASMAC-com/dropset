@@ -14,6 +14,7 @@
     "@solana/kit": "^6.9.0",
     "@solana/react-hooks": "^1.4.1",
     "@solana/rpc-types": "^6.9.0",
+    "@vercel/functions": "^3.12.1",
     "lucide-react": "^1.14.0",
     "motion": "^12.38.0",
     "next": "16.4.5",
@@ -25,6 +26,7 @@
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2",
     "world-countries": "^5.1.0",
+    "ws": "^8.21.3",
     "zustand": "^5.0.13"
   },
   "devDependencies": {
@@ -37,6 +39,7 @@
     "@types/react-dom": "^19",
     "@types/three": "^0.184.0",
     "@types/topojson-client": "^3.1.5",
+    "@types/ws": "^8.18.2",
     "babel-plugin-react-compiler": "^1.0.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.0",

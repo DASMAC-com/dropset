@@ -28,7 +28,8 @@ routes answer a 500 without it rather than falling back to the
 developer endpoint. The keyed RPC provider follows the same mechanism:
 `RPC_PROVIDER_URL` and `RPC_PROVIDER_WS_URL` hold its URLs whole (the
 key rides the query string), with `RPC_PROVIDER_ORIGIN` beside them,
-behind the app's own `POST /api/rpc`, and
+behind the app's own `POST /api/rpc` and, once `RPC_RELAY=1` turns it
+on, the websocket relay `GET /api/rpc/ws`, and
 `make frontend-keyed-check` is the operator's keyed run that confirms
 none of it reaches a browser. No agent session holds that key. The
 placeholders, the selector's rules and the Vercel variables live in

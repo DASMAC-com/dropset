@@ -35,6 +35,13 @@ export const FALLBACK_WS_URL = required(
 // MetaMask connector keeps the standing endpoint, since it cannot fail over.
 export const RPC_PROXY = process.env.NEXT_PUBLIC_RPC_PROXY === "1";
 
+// Whether subscriptions go through the app's own keyed websocket relay,
+// `GET /api/rpc/ws`, rather than the standing endpoint's socket. next.config.ts
+// sets it from the server-only `RPC_RELAY` switch (`relayEnabled` in
+// lib/server/apiProxy.ts), which requires the keyed provider, so it is never
+// on without `RPC_PROXY`.
+export const RPC_RELAY = RPC_PROXY && process.env.NEXT_PUBLIC_RPC_RELAY === "1";
+
 // Which Solana cluster the app targets. Defaults to mainnet (production);
 // set NEXT_PUBLIC_CLUSTER=localnet to point at a local validator. Localnet
 // forces eCLOB-only routing (no DFlow aggregator, which only knows mainnet

@@ -22,7 +22,7 @@ import {
   SLOT_PACE_MIN_SPAN_MS,
 } from "../data/timings";
 import { IS_LOCALNET } from "../env";
-import { clusterGate, SUBSCRIPTIONS_RPC_URL } from "../rpc";
+import { clusterGate, subscriptionsRpcUrl } from "../rpc";
 import { createAppBackoff } from "../rpcBreaker";
 import {
   type BlockTimeRpc,
@@ -495,7 +495,7 @@ const runtimeDeps = (
     })();
   },
   isRefusal: (e) => isSolanaError(e, SOLANA_ERROR__JSON_RPC__METHOD_NOT_FOUND),
-  socketAllowed: () => clusterGate.verified(SUBSCRIPTIONS_RPC_URL),
+  socketAllowed: () => clusterGate.verified(subscriptionsRpcUrl()),
   onSocketAllowedChange: (listener) => clusterGate.subscribe(listener),
   isVisible: () => document.visibilityState === "visible",
   onVisibilityChange: (listener) => {

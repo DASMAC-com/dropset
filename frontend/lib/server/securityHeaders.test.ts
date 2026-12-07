@@ -81,6 +81,18 @@ describe("security headers", () => {
     expect(sources.join(" ")).not.toContain("helius");
   });
 
+  it("names the site's own socket origin only while the relay is on", () => {
+    const env = {
+      RPC_PROVIDER_URL: "https://mainnet.helius-rpc.com/?api-key=secret-key",
+      RPC_PROVIDER_WS_URL: "wss://mainnet.helius-rpc.com/?api-key=secret-key",
+      RPC_PROVIDER_ORIGIN: "https://dropset.test",
+    };
+    expect(connectSources(env)).not.toContain("wss://dropset.test");
+    const on = connectSources({ ...env, RPC_RELAY: "1" });
+    expect(on).toContain("wss://dropset.test");
+    expect(on.join(" ")).not.toContain("helius");
+  });
+
   it("puts every endpoint and connector source in the policy", () => {
     const env = { NEXT_PUBLIC_RPC_URL: "https://rpc.test" };
     const policy = header(
