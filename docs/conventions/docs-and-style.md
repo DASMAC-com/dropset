@@ -16,6 +16,13 @@ about **prose only** — the env-var-resolved assignee / filing-destination
 ids (`LINEAR_ASSIGNEE_ID`, etc.) are configuration, not prose, and are
 unaffected.
 
+**Never state where the operator works.** No committed doc, README, PR
+description, Linear spec or task body, or kick-off text says where the
+operator physically works, or what kind of place or network that is.
+The same holds for a hand-off message another session might copy into
+one of those places. State the constraint generically instead: "a
+network's shared public address", not the place behind it.
+
 **Docs move with behavior.** A PR that changes behavior the
 architecture or interface docs describe updates those docs in the same
 PR, and every dispatch says so in its kick-off (2026-10-26).

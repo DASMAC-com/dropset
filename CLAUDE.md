@@ -423,6 +423,8 @@ scope but never loosen the shell rules.
 ## Docs and skills prose
 
 Refer to users in the abstract, never by name, in any committed doc or skill.
+**Never state where the operator works** (the place or its network) in a doc,
+PR, Linear body or kick-off; state the constraint generically.
 **No roadmap in the repo**: roadmap checkpoints and milestones, dated plans and
 commercial reasoning live in Linear and the Planning document; committed text
 states what exists or is about to be coded (process vocabulary excepted). **Rust
