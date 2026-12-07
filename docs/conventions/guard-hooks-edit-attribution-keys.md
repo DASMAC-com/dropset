@@ -1,5 +1,3 @@
-<!-- cspell:word isabs -->
-
 # Guard hooks: edit path, AI attribution, private keys and deny rules
 
 ## The worktree edit-path guard hook
