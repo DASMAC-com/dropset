@@ -10,10 +10,11 @@ aggregation of ``session_metrics.py`` on each, and writes one untracked
 Markdown file, ``<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md``, with
 a JSON twin beside it that the allowlist-refresh mining reads.
 
-**The day header leads with rate calibration** — how the rate table matched
-the bill on the last settled day, from the reconcile and ``rates`` reads upkeep
-already makes and hands in as ``--calibration``, each rate row beside the date
-it was last verified, a row past :data:`RATE_TOLERANCE` flagged. Then the
+**The day header leads with rate calibration** — how the configured rates
+(``DROPSET_MODEL_RATES``) matched the bill on the last settled day, from the
+reconcile and ``rates`` reads upkeep already makes and hands in as
+``--calibration``, one line per configured rate, a rate past
+:data:`RATE_TOLERANCE` flagged. Then the
 window's figures — sessions, dollars per substrate and per model, the
 sub-agent share, the cost of re-warming caches across days — each beside its
 rolling :data:`MEDIAN_WINDOW`-digest median, so a day that ballooned is a

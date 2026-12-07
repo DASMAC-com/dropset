@@ -30,6 +30,7 @@ def setUpModule():
 def tearDownModule():
     rates_fixture.uninstall()
 
+
 MODEL = "claude-opus-5-5"
 NOW = "2026-10-24T12:00:00Z"
 SINCE = "2026-10-23T12:00:00Z"

@@ -6,8 +6,8 @@ each rule once with the one figure a session needs to apply it.
 Provenance only: nothing instructs a session to read this file, and no
 rule lives here. Entries are filed under the heading of the section the
 rule lives in. Dollar figures are priced at the rates of the day they were
-measured; each model's current rate lives in `session_metrics.py`'s
-`RATES_BY_MODEL`.
+measured; each model's current rate lives in the untracked runtime
+config's `DROPSET_MODEL_RATES`.
 
 ## Session length is itself a cost lever
 
@@ -90,7 +90,7 @@ What `fleet_cost.py` encodes (the rule and its cadence:
   convincing false negative. Each model swap adds a service, so the tool
   takes every service with the edition suffix.
 - **The Opus 5.5 rates are exact**: billed quantity per usage type times
-  `RATES_BY_MODEL` reproduced a day's bill to the cent.
+  the then-committed rate table reproduced a day's bill to the cent.
 - **Transcripts run about 8% under the bill**, and the gap is the
   classifier, mostly fresh input and output, while both cache tiers
   match within about 2%. It bills inside the session model's own
@@ -99,8 +99,8 @@ What `fleet_cost.py` encodes (the rule and its cadence:
 - **The spend-cap estimate tracks the bill within about 1%**, slightly
   above it (it prices every model at Opus rates), so on an Opus 5.5
   fleet the cap never leaks and trips at most about 1% early. Its
-  `TokenRate*` stack parameters mirror the Opus 5.5 row of
-  `RATES_BY_MODEL` and must move with it.
+  `TokenRate*` stack parameters mirror the configured Opus 5.5 rate
+  and must move with it.
 - **Substrate comes from the launch marker** — the session's own
   record (`sessions/<id>`, written at create) first, then its
   worktree's tag marker. A worktree session with neither is reported as
@@ -125,8 +125,8 @@ These were measured 2026-10-14/15 over the Opus 5.5 fleet days 10-08 to 10-13
 
 - The old two-name service filter (Opus 5, Sonnet 5) would have missed
   every Opus 5.5 dollar.
-- Billed quantity per usage type times `RATES_BY_MODEL` reproduced the
-  10-13 bill to the cent.
+- Billed quantity per usage type times the then-committed rate table
+  reproduced the 10-13 bill to the cent.
 - Transcripts ran 8.3, 8.1 and 8.3 percent under the bill; about 85% of
   the missing dollars were fresh input and output, while both cache
   tiers matched within about 2%. Since the Opus 5.5 swap the classifier

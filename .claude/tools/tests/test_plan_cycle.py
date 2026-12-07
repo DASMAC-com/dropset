@@ -29,7 +29,10 @@ DATE = "20260910"
 ADVISOR = "test-advisor"
 WORKER = "test-worker"
 RATES = {
-    ADVISOR: sm.Rates(10.0, 50.0, pc.ADVISOR_CACHE_READ, 20.0),
+    # The cache-read rate at which the token and dollar thresholds coincide.
+    ADVISOR: sm.Rates(
+        10.0, 50.0, pc.USD_THRESHOLD * pc.PER_MTOK / pc.TOKEN_THRESHOLD, 20.0
+    ),
     WORKER: sm.Rates(4.0, 20.0, 0.5, 8.0),
 }
 RATES_TEXT = "\n".join(

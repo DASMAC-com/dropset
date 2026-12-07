@@ -882,7 +882,9 @@ class Costing(unittest.TestCase):
                 )
                 report = agg.finish(sm.SUBSTRATE_BEDROCK)
                 self.assertIsNone(report["total_cost"])
-                self.assertIn(f"withheld, no rate for {MODEL}", sm.cost_line(report, "d"))
+                self.assertIn(
+                    f"withheld, no rate for {MODEL}", sm.cost_line(report, "d")
+                )
                 self.assertIn("cost withheld", sm.to_brief(report, "a"))
                 self.assertIn("**Cost withheld**", sm.to_markdown(report, "a"))
         with mock.patch.dict(os.environ, clear=True):
@@ -1975,9 +1977,7 @@ class ExitBrief(unittest.TestCase):
 
     def test_an_unpriced_model_withholds_the_figure(self):
         report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
-        self.assertIn(
-            "cost withheld, no rate for claude-x", sm.to_brief(report, "a")
-        )
+        self.assertIn("cost withheld, no rate for claude-x", sm.to_brief(report, "a"))
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
 
     def test_main_prints_the_lines_form_under_lines(self):

@@ -91,15 +91,14 @@ SNOOZE_TOKENS = 50_000
 
 PER_MTOK = 1_000_000
 
-#: The advisor tier's cache-read rate per million tokens when the dollar
-#: threshold replaced the token one. The dollar values below are the token
-#: points priced at it, so on the advisor model the replay trips at exactly
-#: 250k and day-one behavior is unchanged. Re-derive both after about a week of priced planning
-#: days from the measured bootstrap cost: a cycle pays when a fresh bootstrap
-#: costs less than the replay it saves.
-ADVISOR_CACHE_READ = 0.275
-USD_THRESHOLD = TOKEN_THRESHOLD * ADVISOR_CACHE_READ / PER_MTOK
-SNOOZE_USD = SNOOZE_TOKENS * ADVISOR_CACHE_READ / PER_MTOK
+#: The dollar thresholds: the token points above priced at the advisor tier's
+#: cache-read rate when the dollar threshold replaced the token one, so the
+#: replay first tripped at exactly 250k on the advisor model. They are dollars,
+#: not a rate (no price is committed). Re-derive both from the measured
+#: bootstrap cost: a cycle pays when a fresh bootstrap costs less than the
+#: replay it saves.
+USD_THRESHOLD = 0.06875
+SNOOZE_USD = 0.01375
 
 #: How much of the transcript's tail is read to find the last usage. The prefix
 #: is on the most recent assistant record, so the head is never needed; a miss

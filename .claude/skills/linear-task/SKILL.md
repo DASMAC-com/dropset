@@ -119,16 +119,6 @@ what to file.
      `docs/conventions/linear-filing.md` →
      "Structured filing fields".
 
-     **A rate-change task carries its prices.** When
-     the to-do adds or changes a model rate, put the
-     verified first-party list figures in the body and
-     name their source, so the worker checks them
-     against `HEAD` instead of loading the bundled
-     `claude-api` skill (≈40.7k tokens, resident for the
-     rest of its session). Per
-     `docs/conventions/linear-filing.md` → "A
-     rate-change task carries its verified prices".
-
      **A task that adds text to a size-limited file says
      so** — `CLAUDE.md`, a `SKILL.md`, or a bounded file
      (`docs/conventions/*.md`, a skill side file,

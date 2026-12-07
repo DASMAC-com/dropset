@@ -93,7 +93,8 @@ That is the whole skill.
   rewrite moves it under `Session-metrics state`.
 
 The block is a headline, `**Cost actual**: $<usd> estimate, <day>`
-(or `withheld, no Bedrock rate for <model>` when a model is unpriced),
+(`, excluding <model>, no rate` after the figure for each unrated
+model; `withheld, no rate for <model>` when no model is rated),
 then a blank line and one fact per list row: `at Bedrock rates`
 (`at Bedrock rates, not billed` on the subscription), turns and
 cache-hit, the cold reloads (priced unless withheld), and, for a
@@ -109,10 +110,10 @@ says so.
 
 - **An estimate, tuned daily.** Tomorrow's digest is the accurate
   figure and captures the turns after this one. The brief and the
-  launcher's exit epilogue price through the same `RATES_BY_MODEL`
-  table, which the digest calibrates each morning against the
-  previous day's Bedrock bill; filing the rate update when the
-  calibration flags is the analyst's standing duty.
+  launcher's exit epilogue price through the same
+  `DROPSET_MODEL_RATES` lines, which the digest calibrates each
+  morning against the previous day's Bedrock bill; a flagged line is
+  the operator's edit to the runtime config, never a repo task.
 - **The full report** — `make session-metrics SESSION=<uuid>`
   (`ARGS=--json`) — is for mining a session by hand and is not part
   of the tail; the tool's docstring documents each line. `/harden`
