@@ -555,6 +555,14 @@ tests). At most N heavy runs are in progress on the machine at once:
   time over wall, exact) and peak cores (the highest per-second `ps`
   sample of its tree), the figure to set N from.
 
+Measured on the 18-core machine, 2026-12-06, with other sessions live: a
+docs-only gate (`make lint`, the reach-gated hooks skipped) ran 56 s at a
+mean of 3.6 cores, peak 8.9; a full Rust gate (every target, a warm lane)
+ran 1,177 s at a mean of 1.5 cores, peak 7.4. The Rust gate's stages run in
+sequence and its compiles share the lane lock, so its mean is low and its
+length is the cost. The default of 4 is a starting guess against those
+peaks.
+
 ## 8. Local-first remote runs
 
 A PR's branch runs **no** remote CI while a session iterates. Remote CI
