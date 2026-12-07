@@ -79,7 +79,8 @@ no rule lives here. Entries follow the order of the rules they support.
   before the section existed.
 - The job-versus-step distinction bit in both directions: the
   token-icon liveness check was assumed to be a required check needing
-  a ruleset edit to relax, when it was a step inside `Frontend`.
+  a ruleset edit to relax, when it was a step inside `Frontend`, and
+  relaxing it was a workflow edit and nothing more.
 - The fee-vault split, not yet built, was preferred over the fork guard
   because it would keep the gate's coverage on the merge path, where the
   motivating failure occurred, without making a required check

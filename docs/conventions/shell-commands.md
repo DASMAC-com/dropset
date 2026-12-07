@@ -409,7 +409,8 @@ the shared failure mode behind every entry above, and it is silent: the
 call returns no result, and no-result reads exactly like "nothing
 found". Retry it in a simpler form, or record the question explicitly
 as unverified — never let a refusal stand as a negative finding (a refusal
-never retried once hid a review's most consequential finding).
+never retried once hid a review's most consequential finding from the
+main loop).
 
 Read the refusal text with suspicion, because it can misdiagnose its
 own cause. A pattern rejected as "too complex to verify that it stays
