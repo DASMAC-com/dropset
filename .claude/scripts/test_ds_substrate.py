@@ -1349,6 +1349,46 @@ class LauncherResolvedToken(SubstrateHarness):
         self.assertIn("USE=unset", result.stdout)
 
 
+class RateWarning(SubstrateHarness):
+    """`_ds_rate_warn` — one warning for an unrated model, never a refusal."""
+
+    #: Placeholder lines: the repo states no real price.
+    _RATES = "\nclaude-test-1  1 2 3 4\nclaude-test-2-20990101 1 2 3 4\n"
+
+    def _warn(self, model, rates=_RATES):
+        return self._zsh(
+            f"_ds_rate_warn '{model}'; print rc=$?",
+            env={"DROPSET_MODEL_RATES": rates},
+        )
+
+    def test_an_unrated_model_warns_once_by_name_and_launches(self):
+        result = self._warn("claude-test-9[1m]")
+        self.assertIn("rc=0", result.stdout)
+        self.assertEqual(result.stderr.count("dropset:"), 1, result.stderr)
+        self.assertIn("claude-test-9 has no line in DROPSET_MODEL_RATES", result.stderr)
+
+    def test_a_rated_model_in_any_spelling_is_silent(self):
+        for model in (
+            "claude-test-1",
+            "claude-test-1[1m]",
+            "us.anthropic.claude-test-1-v1:0[1m]",
+            "global.anthropic.claude-test-2-20990101-v1:0",
+        ):
+            with self.subTest(model=model):
+                result = self._warn(model)
+                self.assertIn("rc=0", result.stdout)
+                self.assertEqual(result.stderr, "")
+
+    def test_an_alias_is_silent(self):
+        result = self._warn("opus")
+        self.assertEqual(result.stderr, "")
+
+    def test_the_variable_unset_warns_for_every_model(self):
+        result = self._warn("claude-test-1", rates="")
+        self.assertIn("rc=0", result.stdout)
+        self.assertIn("claude-test-1 has no line", result.stderr)
+
+
 class BedrockEnvGate(SubstrateHarness):
     """`_ds_bedrock_env` — non-zero means do not launch."""
 

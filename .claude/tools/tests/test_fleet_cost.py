@@ -22,6 +22,16 @@ from unittest import mock
 
 import fleet_cost as fc
 import session_metrics as sm
+from tests import rates_fixture
+
+
+def setUpModule():
+    rates_fixture.install()
+
+
+def tearDownModule():
+    rates_fixture.uninstall()
+
 
 DAY = "2026-10-13"
 USAGE = {
@@ -32,10 +42,10 @@ USAGE = {
 }
 # One million input plus one million output at the Opus 5.5 rate.
 ONE_MESSAGE = (
-    sm.RATES_BY_MODEL["claude-opus-5-5"].input
-    + sm.RATES_BY_MODEL["claude-opus-5-5"].output
+    rates_fixture.table()["claude-opus-5-5"].input
+    + rates_fixture.table()["claude-opus-5-5"].output
 )
-# A Claude-shaped id with no rate row, so it bills under a named service but
+# A Claude-shaped id with no fixture line, so it bills under a named service but
 # refuses to price.
 UNPRICED_MODEL = "claude-opus-9-1"
 
@@ -609,17 +619,20 @@ class UnitTest(unittest.TestCase):
         for usage_type, tier in cases.items():
             self.assertEqual(fc.tier_of(usage_type), tier, usage_type)
 
-    def test_rates_reproduce_the_verified_opus_row(self) -> None:
+    def test_rates_reproduce_the_configured_opus_line(self) -> None:
         usage = fc.parse_usage(self.usage_response(self.OPUS_USAGE))
         self.assertEqual(list(usage), [self.OPUS_SERVICE])
         derived = fc.derive_rates(usage[self.OPUS_SERVICE])
-        row = sm.RATES_BY_MODEL["claude-opus-5-5"]
+        row = rates_fixture.table()["claude-opus-5-5"]
         for tier, rate in derived["rates"].items():
             self.assertAlmostEqual(rate, getattr(row, tier), places=2, msg=tier)
         check = fc.check_rates(fc.model_for_service(self.OPUS_SERVICE), derived)
         self.assertEqual(check["model"], "claude-opus-5-5")
         self.assertTrue(check["matches"])
         self.assertAlmostEqual(check["billed"], 190.84, places=2)
+        _, out = self.run_rates(self.usage_response(self.OPUS_USAGE))
+        self.assertIn("your configured rate for claude-opus-5-5:", out)
+        self.assertIn("reproduces the bill", out)
 
     def test_an_unrecognized_tier_is_listed_not_averaged_in(self) -> None:
         usage = {
@@ -652,7 +665,9 @@ class UnitTest(unittest.TestCase):
         service = "Claude Sonnet 4.5 (Amazon Bedrock Edition)"
         status, out = self.run_rates(self.usage_response(legacy, service))
         self.assertEqual(status, 0)
-        self.assertIn("no RATES_BY_MODEL row bills under this service", out)
+        self.assertIn(
+            f"no model with a {sm.RATES_ENV} line bills under this service", out
+        )
         status, out = self.run_rates({"ResultsByTime": []})
         self.assertEqual(status, 0)
         self.assertIn("no Bedrock-edition usage billed", out)

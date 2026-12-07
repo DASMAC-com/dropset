@@ -19,10 +19,19 @@ import unittest
 from unittest import mock
 
 import session_metrics as sm
+from tests import rates_fixture
 
 
-# The model fixtures record unless a test says otherwise: the one with a rate
-# verified against a bill, so the dollar figures below are the verified ones.
+def setUpModule():
+    rates_fixture.install()
+
+
+def tearDownModule():
+    rates_fixture.uninstall()
+
+
+# The model fixtures record unless a test says otherwise, priced at its
+# fixture line (`tests/rates_fixture.py`).
 MODEL = "claude-opus-5"
 
 
@@ -751,13 +760,19 @@ class Costing(unittest.TestCase):
         cost = sm.Cost.price(totals, "claude-opus-5")
         self.assertGreater(cost.cache_read, cost.output)
 
-    def test_opus_5_5_prices_at_its_verified_row(self):
+    def test_opus_5_5_prices_at_its_configured_line(self):
         cost = sm.Cost.price(self.MILLION_EACH, "claude-opus-5-5")
         self.assertAlmostEqual(cost.input, 4.40, places=6)
         self.assertAlmostEqual(cost.output, 22.00, places=6)
         self.assertAlmostEqual(cost.cache_write, 8.80, places=6)
         self.assertAlmostEqual(cost.cache_read, 0.22, places=6)
-        self.assertEqual(sm.RATES_BY_MODEL["claude-opus-5-5"].verified, "2026-10-13")
+
+    def test_a_rate_follows_the_variable_not_the_module(self):
+        # The rates are read from the environment at pricing time, so a
+        # changed line prices the same tokens at the new figure.
+        with rates_fixture.rates("claude-opus-5-5 1 2 3 4"):
+            cost = sm.Cost.price(self.MILLION_EACH, "claude-opus-5-5")
+        self.assertAlmostEqual(cost.total(), 10.0, places=6)
 
     def test_an_unknown_model_refuses_by_name(self):
         with self.assertRaises(sm.UnpricedModel) as caught:
@@ -815,20 +830,65 @@ class Costing(unittest.TestCase):
             "claude-opus-5-5",
         )
 
-    def test_one_unknown_model_withholds_every_figure(self):
-        # A partial sum would read as the whole bill, so a single unpriced
-        # sub-agent blanks the main session's figure too.
+    def test_an_unrated_model_is_excluded_and_the_rated_ones_still_price(self):
+        # The amendment: one unrated sub-agent model no longer hides the
+        # session's cost — the rated dollars stand, the unrated model named.
         agg = sm.SessionAggregator()
-        agg.ingest_main_line(assistant_with_id("m1", '{"output_tokens":1000}', ""))
+        agg.ingest_main_line(assistant_with_id("m1", '{"output_tokens":1000000}', ""))
         agg.ingest_subagent_line(
             "lens",
             assistant_with_id("msg_lens", '{"output_tokens":1000}', "", "claude-x"),
         )
         report = agg.finish(sm.SUBSTRATE_BEDROCK)
         self.assertEqual(report["unpriced_models"], ["claude-x"])
+        self.assertEqual(report["priced_models"], [MODEL])
+        self.assertAlmostEqual(report["session_cost"].total(), 27.50, places=6)
+        self.assertAlmostEqual(report["subagent_cost"].total(), 0.0, places=6)
+        self.assertAlmostEqual(report["total_cost"].total(), 27.50, places=6)
+        self.assertEqual(
+            sm.cost_line(report, "2026-12-06").splitlines()[0],
+            "**Cost actual**: $28 estimate, excluding claude-x, no rate, 2026-12-06",
+        )
+        brief = sm.to_brief(report, "a")
+        self.assertIn("(excluding claude-x, no rate)", brief)
+        md = sm.to_markdown(report, "a")
+        self.assertIn("(excluding claude-x, no rate)", md)
+        self.assertNotIn("Cost withheld", md)
+
+    def test_no_rated_model_withholds_every_figure(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(
+            assistant_with_id("m1", '{"output_tokens":1000}', "", "claude-y")
+        )
+        agg.ingest_subagent_line(
+            "lens",
+            assistant_with_id("msg_lens", '{"output_tokens":1000}', "", "claude-x"),
+        )
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        self.assertEqual(report["unpriced_models"], ["claude-x", "claude-y"])
         self.assertIsNone(report["session_cost"])
         self.assertIsNone(report["subagent_cost"])
         self.assertIsNone(report["total_cost"])
+        self.assertIn(
+            "withheld, no rate for claude-x, claude-y", sm.cost_line(report, "d")
+        )
+
+    def test_the_variable_unset_withholds_every_figure_without_crashing(self):
+        for value in ("", "\n\n"):
+            with self.subTest(value=value), rates_fixture.rates(value):
+                agg = sm.SessionAggregator()
+                agg.ingest_main_line(
+                    assistant_with_id("m1", '{"output_tokens":1000}', "")
+                )
+                report = agg.finish(sm.SUBSTRATE_BEDROCK)
+                self.assertIsNone(report["total_cost"])
+                self.assertIn(f"withheld, no rate for {MODEL}", sm.cost_line(report, "d"))
+                self.assertIn("cost withheld", sm.to_brief(report, "a"))
+                self.assertIn("**Cost withheld**", sm.to_markdown(report, "a"))
+        with mock.patch.dict(os.environ, clear=True):
+            agg = sm.SessionAggregator()
+            agg.ingest_main_line(assistant_with_id("m1", '{"output_tokens":1000}', ""))
+            self.assertIsNone(agg.finish(sm.SUBSTRATE_BEDROCK)["total_cost"])
 
     def test_a_message_with_no_model_refuses_rather_than_defaulting(self):
         record = json.loads(assistant('{"output_tokens":1000}', ""))
@@ -871,24 +931,78 @@ class Costing(unittest.TestCase):
         self.assertAlmostEqual(report["subagent_cost"].total(), 1.10, places=6)
         self.assertAlmostEqual(report["total_cost"].total(), 28.60, places=6)
 
-    def test_the_fable_and_sonnet_rows(self):
-        # Each seeded at the Opus 5.5 row's 1.10x Bedrock premium over list
-        # and verified by usage type against a settled day; Fable's and Sonnet
-        # 5.5's cache reads are their own figures, Sonnet 5's is 0.1x input.
+    def test_each_field_prices_its_own_tier(self):
+        # The line's order is input, output, cache read, 1h cache write; a
+        # swapped pair would price every session wrong without failing.
         expected = {
-            "claude-fable-5-1": ((11.00, 55.00, 22.00, 0.275), "2026-10-22"),
-            # Projected only: 1.10x the $8 / $40 list, cache read $0.20 list.
-            "claude-fable-5-2": ((8.80, 44.00, 17.60, 0.22), None),
-            "claude-sonnet-5-5": ((2.20, 11.00, 4.40, 0.11), "2026-10-21"),
-            "claude-sonnet-5": ((2.20, 11.00, 4.40, 0.22), "2026-10-26"),
+            "claude-fable-5-1": (11.00, 55.00, 22.00, 0.275),
+            "claude-fable-5-2": (8.80, 44.00, 17.60, 0.22),
+            "claude-sonnet-5-5": (2.20, 11.00, 4.40, 0.11),
+            "claude-sonnet-5": (2.20, 11.00, 4.40, 0.22),
         }
-        for model, ((inp, out, write, read), verified) in expected.items():
+        for model, (inp, out, write, read) in expected.items():
             cost = sm.Cost.price(self.MILLION_EACH, model)
             self.assertAlmostEqual(cost.input, inp, places=6, msg=model)
             self.assertAlmostEqual(cost.output, out, places=6, msg=model)
             self.assertAlmostEqual(cost.cache_write, write, places=6, msg=model)
             self.assertAlmostEqual(cost.cache_read, read, places=6, msg=model)
-            self.assertEqual(sm.RATES_BY_MODEL[model].verified, verified, model)
+
+
+class ParseRatesTests(unittest.TestCase):
+    """The `DROPSET_MODEL_RATES` loader: each bad line refused by name."""
+
+    def test_a_good_table_parses_every_line(self):
+        rates, refusals = sm.parse_rates("\n a-1 1 2 3 4\n\nb-2 0.5 1e1 0 0.25\n")
+        self.assertEqual(refusals, [])
+        self.assertEqual(rates["a-1"], sm.Rates(1.0, 2.0, 3.0, 4.0))
+        self.assertEqual(rates["b-2"], sm.Rates(0.5, 10.0, 0.0, 0.25))
+
+    def test_a_bedrock_spelled_id_keys_under_its_bare_id(self):
+        rates, _ = sm.parse_rates("us.anthropic.claude-opus-5-5-v1:0 1 2 3 4")
+        self.assertIn("claude-opus-5-5", rates)
+
+    def test_each_malformed_line_is_refused_and_quoted_the_rest_price(self):
+        cases = {
+            "missing-field 1 2 3": "expected a model id and 4 rates",
+            "extra-field 1 2 3 4 5": "expected a model id and 4 rates",
+            "not-a-number 1 two 3 4": "a rate is not a number",
+            "negative 1 2 -3 4": "a rate is negative or not finite",
+            "infinite 1 2 inf 4": "a rate is negative or not finite",
+            "nan 1 2 nan 4": "a rate is negative or not finite",
+        }
+        for line, reason in cases.items():
+            with self.subTest(line=line):
+                rates, refusals = sm.parse_rates(f"good 1 2 3 4\n{line}\n")
+                self.assertEqual(list(rates), ["good"])
+                self.assertEqual(len(refusals), 1)
+                self.assertIn(reason, refusals[0])
+                self.assertIn(repr(line), refusals[0])
+                self.assertIn(sm.RATES_ENV, refusals[0])
+
+    def test_a_duplicate_id_is_refused_on_both_lines(self):
+        rates, refusals = sm.parse_rates("dup 1 2 3 4\nok 1 1 1 1\ndup 5 6 7 8\n")
+        self.assertEqual(list(rates), ["ok"])
+        self.assertEqual(len(refusals), 2)
+        self.assertTrue(all("duplicate id dup" in r for r in refusals))
+
+    def test_a_refused_line_never_prices_as_zero(self):
+        with rates_fixture.rates("claude-opus-5 1 2 x 4"):
+            with self.assertRaises(sm.UnpricedModel):
+                sm.Cost.price(sm.Totals(output=1), "claude-opus-5")
+
+    def test_a_refusal_warns_on_stderr_once(self):
+        err = io.StringIO()
+        with rates_fixture.rates("warn-once 1 2"), contextlib.redirect_stderr(err):
+            sm.rates_for("x")
+            sm.rates_for("y")
+        self.assertEqual(err.getvalue().count("line refused"), 1)
+        self.assertIn("'warn-once 1 2'", err.getvalue())
+
+
+class CostingByModel(unittest.TestCase):
+    """Costing's per-model rollups, past the loader's own tests."""
+
+    MILLION_EACH = Costing.MILLION_EACH
 
     def test_rollup_names_each_sub_agent_model_and_prices_it_at_its_row(self):
         # A fan-out's shape: a judgment lane on Fable, a mechanical lane on
@@ -1223,20 +1337,8 @@ class SubstrateRendering(unittest.TestCase):
     def test_a_bedrock_session_leads_with_dollars(self):
         md = sm.to_markdown(self._report(sm.SUBSTRATE_BEDROCK), "abcd1234")
         self.assertIn("This session cost about $", md)
-        self.assertIn("`claude-opus-5` verified 2026-09-11", md)
+        self.assertIn("your configured rates for `claude-opus-5`", md)
         self.assertIn("Cost breakdown", md)
-
-    def test_a_projected_rate_is_named_as_unverified(self):
-        # Needs a still-projected row; move both projected-path tests to another
-        # if this one is ever verified.
-        self.assertIsNone(sm.RATES_BY_MODEL["claude-haiku-5-5"].verified)
-        agg = sm.SessionAggregator()
-        agg.ingest_main_line(
-            assistant('{"output_tokens":1000}', "", "claude-haiku-5-5")
-        )
-        md = sm.to_markdown(agg.finish(sm.SUBSTRATE_BEDROCK), "abcd1234")
-        self.assertIn("`claude-haiku-5-5` projected, unverified", md)
-        self.assertNotIn("verified 20", md)
 
     def test_an_unpriced_bedrock_session_names_the_model_and_no_figure(self):
         agg = sm.SessionAggregator()
@@ -1252,17 +1354,16 @@ class SubstrateRendering(unittest.TestCase):
         self.assertIsNone(parsed["total_cost"])
         self.assertEqual(parsed["unpriced_models"], ["claude-x"])
 
-    def test_a_mixed_session_names_every_model_standing(self):
-        # Labelling only the first priced model would read a partly-projected
-        # session as fully verified — the mislabel the standing exists to stop.
+    def test_a_mixed_session_names_every_priced_model(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(assistant('{"output_tokens":1000}', "", "claude-opus-5"))
         agg.ingest_main_line(
             assistant('{"output_tokens":1000}', "", "claude-haiku-5-5")
         )
         md = sm.to_markdown(agg.finish(sm.SUBSTRATE_BEDROCK), "abcd1234")
-        self.assertIn("`claude-opus-5` verified 2026-09-11", md)
-        self.assertIn("`claude-haiku-5-5` projected, unverified", md)
+        self.assertIn(
+            "your configured rates for `claude-haiku-5-5`, `claude-opus-5`", md
+        )
 
     def test_a_subscription_session_on_an_unpriced_model_withholds_like_bedrock(self):
         # No Bedrock row means no figure at Bedrock rates either: the subscription
@@ -1294,7 +1395,10 @@ class SubstrateRendering(unittest.TestCase):
         # The figure leads, as on Bedrock, but every dollar line says it was
         # never charged, so it cannot be read as a bill line.
         self.assertIn("**This session would have cost about $", md)
-        self.assertIn("at Bedrock rates, not billed — `claude-opus-5`", md)
+        self.assertIn(
+            "at Bedrock rates, not billed — your configured rates for `claude-opus-5`",
+            md,
+        )
         self.assertIn("billed to the Claude subscription", md)
         self.assertNotIn("This session cost about", md)
 
@@ -1546,7 +1650,7 @@ class ResidentProseLine(unittest.TestCase):
         self.assertEqual(resident.token_turns, 2000)
         self.assertAlmostEqual(resident.share, 0.2)
         self.assertAlmostEqual(
-            resident.cost, 2000 / 1_000_000 * sm.RATES_BY_MODEL[MODEL].cache_read
+            resident.cost, 2000 / 1_000_000 * rates_fixture.table()[MODEL].cache_read
         )
         self.assertTrue(resident.is_lever())
 
@@ -1643,7 +1747,7 @@ class ColdReloadTests(unittest.TestCase):
         cold = report["cold_reloads"]
         self.assertEqual(cold.count, 1)
         self.assertEqual(cold.by_model[MODEL].cache_creation, 91_000)
-        write_1h = sm.RATES_BY_MODEL[MODEL].cache_write_1h
+        write_1h = rates_fixture.table()[MODEL].cache_write_1h
         self.assertAlmostEqual(cold.cost, 91_000 / 1_000_000 * write_1h)
         line = sm.cost_line(report, "2026-11-21")
         self.assertIn(f"- 1 cold reload ({sm.money(cold.cost)})\n", line)
@@ -1721,14 +1825,11 @@ class ExitBrief(unittest.TestCase):
         report = self._report(sm.SUBSTRATE_BEDROCK)
         brief = sm.to_brief(report, "abcd1234")
         self.assertEqual(brief.count("\n"), 1)
-        verified = sm.RATES_BY_MODEL[MODEL].verified
         # The headline leads: dollars, turns, cache-hit, cold reloads.
         self.assertTrue(
             brief.startswith(
                 "Session abcd1234: {} · 1 turns · cache-hit 99% · 0 cold reloads, "
-                "at Bedrock rates (rates verified {});".format(
-                    sm.money(report["total_cost"].total()), verified
-                )
+                "at Bedrock rates;".format(sm.money(report["total_cost"].total()))
             ),
             brief,
         )
@@ -1778,7 +1879,7 @@ class ExitBrief(unittest.TestCase):
 
     def test_a_subscription_brief_is_priced_and_says_not_billed(self):
         brief = sm.to_brief(self._report(sm.SUBSTRATE_SUBSCRIPTION), "abcd1234")
-        self.assertIn("at Bedrock rates, not billed (rates verified", brief)
+        self.assertIn("at Bedrock rates, not billed;", brief)
 
     def test_sub_agents_break_down_by_model(self):
         agg = sm.SessionAggregator()
@@ -1801,8 +1902,6 @@ class ExitBrief(unittest.TestCase):
             ),
             brief,
         )
-        # Haiku's rate is unverified, so the dates are named per model.
-        self.assertIn("claude-haiku-5-5 projected, unverified", brief)
 
     def test_the_bedrock_cost_block_is_a_headline_over_a_list(self):
         bedrock = self._report(sm.SUBSTRATE_BEDROCK)
@@ -1829,7 +1928,7 @@ class ExitBrief(unittest.TestCase):
         withheld = sm.cost_line(self._report(sm.SUBSTRATE_BEDROCK, "claude-x"), "d")
         self.assertEqual(
             withheld,
-            "**Cost actual**: withheld, no Bedrock rate for claude-x, d\n\n"
+            "**Cost actual**: withheld, no rate for claude-x, d\n\n"
             "- at Bedrock rates\n"
             "- 1 turns, cache-hit 99%\n"
             "- 0 cold reloads\n",
@@ -1877,7 +1976,7 @@ class ExitBrief(unittest.TestCase):
     def test_an_unpriced_model_withholds_the_figure(self):
         report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
         self.assertIn(
-            "cost withheld, no Bedrock rate for claude-x", sm.to_brief(report, "a")
+            "cost withheld, no rate for claude-x", sm.to_brief(report, "a")
         )
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
 
@@ -2180,7 +2279,7 @@ class FrictionLines(unittest.TestCase):
     """Rebases and the day span, each with the main-session spend after it."""
 
     USAGE = '{"input_tokens":1000000,"output_tokens":0}'
-    ONE = sm.RATES_BY_MODEL[MODEL].input
+    ONE = rates_fixture.table()[MODEL].input
 
     def _finish(self, steps):
         """``steps`` of ``(stamp, line)``; each assistant line is one billed

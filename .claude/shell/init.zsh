@@ -993,6 +993,28 @@ _ds_daily_sid() {
     "${raw:0:8}-${raw:8:4}-${raw:12:4}-${raw:16:4}-${raw:20:12}"
 }
 
+# Internal: one warning when model $1 has no `DROPSET_MODEL_RATES` line, since
+# its cost will read as excluded at the close. NEVER fails: pricing does not
+# gate a launch. The id is reduced as `session_metrics.normalize_model_id`
+# reduces a transcript's — the window suffix and a Bedrock spelling's region,
+# vendor prefix and version dropped — and an alias (`opus`), which names no id
+# a line could carry, is not warned about. Pure shell: a launch spawns no
+# interpreter for it.
+_ds_rate_warn() {
+  local bare="${1%\[*\]}" line
+  if [[ "$bare" == (*.|)anthropic.claude-* ]]; then
+    bare="${bare#*anthropic.}"
+    bare="${bare%-v[0-9]*}"
+  fi
+  [[ "$bare" == claude-* ]] || return 0
+  for line in "${(@f)DROPSET_MODEL_RATES}"; do
+    [[ "${${=line}[1]}" == "$bare" ]] && return 0
+  done
+  print -ru2 -- "dropset: $bare has no line in DROPSET_MODEL_RATES — its cost" \
+    'will read as excluded at the close. Launching anyway.'
+  return 0
+}
+
 # Internal: the start-or-resume core, given an already-computed session id.
 #
 # THE IDEMPOTENCY IS FORCED, NOT OVER-ENGINEERED. It would be simpler to ask
@@ -1077,6 +1099,7 @@ _ds_claude() {
   (( secrets_ok )) || { _ds_substrate_unset; return 1; }
   _ds_fleet_knobs || { _ds_substrate_unset; return 1; }
   local -x ANTHROPIC_MODEL="$1"
+  _ds_rate_warn "$1"
   shift
   # The iTerm permission debounce, under the name the painter's hooks and the
   # per-tty monitor they start read (see iterm-colors.sh). The monitor reads it

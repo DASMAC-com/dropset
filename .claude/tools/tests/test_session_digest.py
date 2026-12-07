@@ -20,6 +20,15 @@ from unittest import mock
 import flow_shapes
 import session_digest as sd
 import session_metrics as sm
+from tests import rates_fixture
+
+
+def setUpModule():
+    rates_fixture.install()
+
+
+def tearDownModule():
+    rates_fixture.uninstall()
 
 MODEL = "claude-opus-5-5"
 NOW = "2026-10-24T12:00:00Z"
@@ -204,11 +213,53 @@ class EndToEndTests(DigestFixture):
         estimate = self.base / sd.ESTIMATE_DIR / f"11111111-aaaa{sd.ESTIMATE_SUFFIX}"
         estimate.write_text('{"session_id": "11111111-aaaa", "cost_usd": 20.0}')
 
+    def test_an_unrated_model_is_named_beside_the_cumulative(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "id": "m1",
+                        "model": MODEL,
+                        "usage": {"output_tokens": 1_000_000},
+                    },
+                }
+            )
+        )
+        agg.ingest_subagent_line(
+            "lens",
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "id": "m2",
+                        "model": "claude-x",
+                        "usage": {"output_tokens": 1000},
+                    },
+                }
+            ),
+        )
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        digest = sd.SessionDigest(
+            session_id="33333333-cccc",
+            head=sd.Head(),
+            substrate=sm.SUBSTRATE_BEDROCK,
+            live=False,
+            report=report,
+            estimate=None,
+        )
+        dollars = sm.money(rates_fixture.table()[MODEL].output)
+        self.assertIn(
+            f"- **Cumulative**: {dollars}, excluding claude-x, no rate, 1 turn(s)",
+            "\n".join(sd.session_block(digest)),
+        )
+
     def test_the_digest_slices_prices_and_attributes_each_session(self):
         self.build()
         summary = self.run_digest()
         self.assertEqual(summary["sessions"], 2)
-        rates = sm.RATES_BY_MODEL[MODEL]
+        rates = rates_fixture.table()[MODEL]
         window_bedrock = rates.cache_write_1h + rates.cache_read
         self.assertAlmostEqual(
             summary["dollars"], round(window_bedrock + rates.cache_read, 2)
@@ -296,7 +347,7 @@ class EndToEndTests(DigestFixture):
                 + "\n"
             )
         summary = self.run_digest()
-        rates = sm.RATES_BY_MODEL[MODEL]
+        rates = rates_fixture.table()[MODEL]
         text = self.digest_text()
         self.assertIn(
             f"  - sub-agents `{MODEL}` ×2 {sm.money(2 * rates.cache_read)}", text
@@ -319,7 +370,7 @@ class EndToEndTests(DigestFixture):
         )
         self.mark("44444444-dddd", "bedrock")
         summary = self.run_digest()
-        read = sm.RATES_BY_MODEL[MODEL].cache_read
+        read = rates_fixture.table()[MODEL].cache_read
         self.assertAlmostEqual(summary["dollars"], round(read, 2))
         twin = self.twin()
         self.assertAlmostEqual(twin["figures"]["bedrock"], read)
@@ -335,7 +386,7 @@ class EndToEndTests(DigestFixture):
         # Written after the first close, so the next pass rediscovers it.
         self.write(cwd, "55555555-eeee", records, mtime=1_792_886_400)
         self.mark("55555555-eeee", "bedrock")
-        read = sm.RATES_BY_MODEL[MODEL].cache_read
+        read = rates_fixture.table()[MODEL].cache_read
         # The first digest closes a margin before NOW (10-24 11:55): it holds
         # w1 only, even though w2 is already on disk.
         self.assertAlmostEqual(self.run_digest()["dollars"], round(read, 2))
@@ -652,20 +703,20 @@ class CalibrationTests(unittest.TestCase):
             },
         }
 
-    def test_each_rate_row_carries_its_verified_date(self):
+    def test_each_configured_rate_gets_a_line(self):
         flags: list[str] = []
         lines = sd.calibration_lines(self.calibration(True, 100.0, 100.0), flags)
         self.assertIn("drift -2.0% (tolerance 15%)", lines[0])
         row = next(ln for ln in lines if MODEL in ln)
-        self.assertIn(f"verified {sm.RATES_BY_MODEL[MODEL].verified}", row)
+        self.assertIn(f"- `{MODEL}`: priced", row)
         self.assertNotIn("FLAGGED", row)
         idle_row = next(ln for ln in lines if "claude-haiku-5-5" in ln)
-        self.assertIn("unverified): not billed on 2026-10-22", idle_row)
+        self.assertIn("`claude-haiku-5-5`: not billed on 2026-10-22", idle_row)
         self.assertEqual(flags, [])
 
     def test_a_billed_haiku_4_5_day_no_longer_flags(self):
-        """The 12-02 digest flagged Haiku 4.5 billed with no rate row; with
-        the row, the billed service gets a check and an unverified row line."""
+        """The 12-02 digest flagged Haiku 4.5 billed with no rate; with a
+        line, the billed service gets a check and a line of its own."""
         haiku = "Claude Haiku 4.5 (Amazon Bedrock Edition)"
         calibration = self.calibration(True, 100.0, 100.0)
         calibration["rates"]["services"][haiku] = {
@@ -679,9 +730,9 @@ class CalibrationTests(unittest.TestCase):
         flags: list[str] = []
         lines = sd.calibration_lines(calibration, flags)
         self.assertEqual(flags, [])
-        self.assertFalse(any("no rate row" in ln for ln in lines))
+        self.assertFalse(any("no configured rate" in ln for ln in lines))
         row = next(ln for ln in lines if "claude-haiku-4-5-20251001" in ln)
-        self.assertIn("(unverified): priced $1.00 vs $1.00 billed", row)
+        self.assertIn("`: priced $1.00 vs $1.00 billed", row)
 
     def test_a_row_past_tolerance_is_flagged(self):
         flags: list[str] = []
@@ -732,7 +783,8 @@ class CalibrationTests(unittest.TestCase):
         flags: list[str] = []
         lines = sd.calibration_lines(calibration, flags)
         self.assertIn(
-            "- Claude Opus 9.1: billed on 2026-10-22 with no rate row — FLAGGED", lines
+            "- Claude Opus 9.1: billed on 2026-10-22 with no configured rate — FLAGGED",
+            lines,
         )
         self.assertEqual(len(flags), 1)
 

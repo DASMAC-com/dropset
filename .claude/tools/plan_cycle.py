@@ -24,7 +24,7 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 
 * ``check`` prints one JSON line — the session's prefix (input + cache read +
   cache write on the last assistant usage), two dollar figures priced at that
-  usage's model's ``session_metrics.RATES_BY_MODEL`` row, the thresholds, and
+  usage's model's configured rate (``session_metrics.rates_for``), the thresholds, and
   ``due``. ``replay_usd`` is the prefix at the cache-read rate — the replay a
   cycle saves; ``next_turn_usd`` adds the last turn's cache write, the expected
   next one, at the 1h write rate; ``session_usd`` is the session to date,
@@ -85,7 +85,7 @@ import session_dispatch as sd  # noqa: E402
 import session_metrics as sm  # noqa: E402
 
 #: Ratified starting values (the cycle design, 2026-10-05). Now only the
-#: fallback for a model with no rate row, and the source of the dollar values.
+#: fallback for a model with no configured rate, and the source of the dollar values.
 TOKEN_THRESHOLD = 250_000
 SNOOZE_TOKENS = 50_000
 
@@ -215,8 +215,9 @@ def next_turn_usd(usage: dict, rates: sm.Rates) -> float:
 
 
 def session_usd(transcript: Path, sid: str) -> float | None:
-    """The session to date, sub-agents included, or ``None`` when any billable
-    model in it has no rate row (session metrics withholds a partial sum).
+    """The session to date, sub-agents included, its rated models only, or
+    ``None`` when no billable model in it has a configured rate (session
+    metrics withholds the figure then).
     """
     cost = sm.aggregate(transcript, sid)["total_cost"]
     return None if cost is None else cost.total()
@@ -260,13 +261,13 @@ def check(
         "token_threshold": tokens,
         "usd_threshold": round(usd, 6),
     }
-    rates = sm.RATES_BY_MODEL.get(model)
+    rates = sm.rates_for(model)
     if rates is None:
         status.update(
             replay_usd=None,
             next_turn_usd=None,
             session_usd=None,
-            fallback=f"no rate row for {model}: due on the token threshold",
+            fallback=f"no {sm.RATES_ENV} line for {model}: due on the token threshold",
             due=prefix >= tokens,
         )
         return status

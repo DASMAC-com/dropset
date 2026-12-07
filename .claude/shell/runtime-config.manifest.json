@@ -30,6 +30,21 @@
       ]
     },
     {
+      "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
+      "default": null,
+      "kind": "rate-table",
+      "name": "DROPSET_MODEL_RATES",
+      "required": false,
+      "shape": "one line per model: id, then input, output, cache-read and 1h cache-write dollars per million tokens",
+      "verbs": [
+        "every launch (the rate warning)",
+        "session metrics",
+        "fleet cost",
+        "the digest",
+        "the planning cycle"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",

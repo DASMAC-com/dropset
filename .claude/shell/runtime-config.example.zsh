@@ -40,6 +40,12 @@ DS_MODEL_BACKGROUND='<model-id>'
 # DS_MODEL_EXECUTOR_SUBSTRATE='anthropic'
 # DROPSET_MODEL_HELPER_SUBSTRATE='anthropic'
 # DS_MODEL_HELPER_SUBSTRATE='anthropic'
+# Each model's Bedrock rates, dollars per million tokens: one line per model,
+# its id then fresh input, output, cache read and 1h cache write. A model with
+# no line prices as excluded; unset, every cost figure is withheld.
+export DROPSET_MODEL_RATES='
+<model-id> <input> <output> <cache-read> <cache-write-1h>
+'
 
 # --- 1Password coordinates (pointers, never values) -------------------------
 DROPSET_OP_ACCOUNT='<account>.1password.com'
