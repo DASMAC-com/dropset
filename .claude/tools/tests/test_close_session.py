@@ -1561,6 +1561,29 @@ class EndTests(unittest.TestCase):
                 self.assertIn(why, result["refused"])
                 self.assertEqual(writer.calls, [])
 
+    def test_a_detached_base_checkout_still_ends(self):
+        # The base is the first worktree entry, not the one on main.
+        detached = PORCELAIN.replace("branch refs/heads/main\n", "detached\n", 1)
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5"), porcelain=detached
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(len(writer.calls), 1)
+
+    def test_a_worktree_client_that_cd_into_the_base_refuses(self):
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5"), directories={SESSION_PID: TREE}
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("runs in the worktree", result["refused"])
+        self.assertEqual(writer.calls, [])
+
+    def test_a_live_state_refuses(self):
+        rc, result, writer = run_end(end_ns(state="In Review", issue="ENG-5"))
+        self.assertEqual(rc, 1)
+        self.assertIn("Done or Canceled", result["refused"])
+        self.assertEqual(writer.calls, [])
+
     def test_a_worktree_or_a_failed_toplevel_refuses(self):
         # A worktree has gates --end would skip; it closes with --state.
         for name, fake, why in (

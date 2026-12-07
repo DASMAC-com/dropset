@@ -1227,6 +1227,11 @@ def ended(
             raise Refusal(f"--issue must be ENG-###, not {issue!r}")
         if args.state is not None and issue is None:
             raise Refusal("--end with --state needs --issue ENG-###")
+        if (
+            args.state is not None
+            and args.state.strip().lower() not in REMOVABLE_STATES
+        ):
+            raise Refusal("--end ends a finished session: --state is Done or Canceled")
         result["issue"] = issue
         rc, top, err = run(["git", "rev-parse", "--show-toplevel"], None)
         if rc != 0:
@@ -1235,23 +1240,30 @@ def ended(
         rc, porcelain, err = run(["git", "worktree", "list", "--porcelain"], None)
         if rc != 0:
             raise Refusal(f"git worktree list failed: {first_line(err)}")
-        bases = [
+        # The first entry is always the main checkout, whatever it has checked
+        # out; the rest are worktrees, whose gates --end would skip (clean,
+        # pushed, ledger, PR, removal).
+        trees = [
             str(Path(t["path"]).resolve())
             for t in prune_worktrees.parse_worktrees(porcelain)
-            if prune_worktrees.is_base(t)
         ]
-        # A worktree has gates --end skips (clean, pushed, ledger, PR, removal).
-        if result["worktree"] not in bases:
+        if not trees or result["worktree"] != trees[0]:
             raise Refusal(
                 "--end runs only in the base checkout; a worktree closes with "
                 "--state Done (or --park)"
             )
         if not getattr(args, "no_exit", False):
             chain = ancestor_chain(run, os.getpid() if pid is None else pid)
-            result["client_pid"] = client_pid(
-                None, set(chain), alive, run, chain, result["worktree"]
-            )
-            result["end"] = True
+            own = client_pid(None, set(chain), alive, run, chain, result["worktree"])
+            # Every worktree sits under the base, so a worktree client whose
+            # shell cd'd here would pass the check above: refuse it by its cwd.
+            cwd = process_cwd(run, own) or ""
+            if any(within(cwd, t) for t in trees[1:]):
+                raise Refusal(
+                    f"the client (pid {own}) runs in the worktree {cwd}; close "
+                    "it there with --state Done (or --park)"
+                )
+            result["client_pid"], result["end"] = own, True
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
