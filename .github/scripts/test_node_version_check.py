@@ -73,7 +73,7 @@ class Rules(unittest.TestCase):
     def test_bump_compares_numerically(self):
         self.assertTrue(run_check("0.9.0", "0.10.0", "0.10.0", ["node/x"]).ok)
 
-    def test_pre_release_or_build_suffix_fails(self):
+    def test_non_plain_release_fails(self):
         for version in ("0.2.0-rc.1", "0.2.0+build", "0.2", "v0.2.0", "0.02.0"):
             with self.subTest(version=version):
                 verdict = run_check("0.1.0", version, version, ["node/x"])
@@ -166,6 +166,28 @@ class Git(unittest.TestCase):
         code, line = self.run_main(first, group_head)
         self.assertEqual(code, 1, line)
         self.assertIn("not greater than 0.2.0", line)
+
+    def test_path_with_a_space_is_one_path(self):
+        (self.repo / "docs a").mkdir()
+        (self.repo / "docs a/node").mkdir()
+        (self.repo / "docs a/node/b.md").write_text("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "a spaced path")
+        _, head, changed = nvc.resolve(self.main_tip, "HEAD")
+        self.assertEqual(changed, ["docs a/node/b.md"])
+        self.assertEqual(self.run_main(self.main_tip, head)[0], 0)
+
+    def test_unparseable_manifest_is_unreadable(self):
+        (self.repo / nvc.CRATE_MANIFEST).write_text("[package\n")
+        self.git("commit", "-q", "-am", "broken manifest")
+        code, line = self.run_main(self.main_tip, "HEAD")
+        self.assertEqual(code, 2)
+        self.assertIn("does not parse", line)
+
+    def test_control_characters_are_escaped(self):
+        line = nvc.printable("FAIL: version 0.1.0\n::error::x")
+        self.assertNotIn("\n", line)
+        self.assertIn("\\n::error::x", line)
 
     def test_unknown_revision_is_unreadable(self):
         code, line = self.run_main("no-such-rev", "HEAD")

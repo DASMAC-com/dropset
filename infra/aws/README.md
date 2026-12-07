@@ -17,6 +17,8 @@ infra/aws/
   cloudtrail.yml      multi-region audit trail + private log bucket
   bedrock-agent.yml   Bedrock agent IAM user, invoke policy, spend cap
                       and kill switch, monthly spend alert
+  deploy/             Git sync deployment files (node-prod.yml, the node's
+                      prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
   probe/              throwaway CloudFormation Git sync probe: a two-bucket
                       template and its deployment file (*.deploy.yml),
@@ -34,10 +36,10 @@ infra/aws/
   resources.
 - **Linted twice.** Every template is checked by `yamllint` (the
   repo-wide strict config) and by `cfn-lint` (the pre-commit hook,
-  scoped to `infra/aws/**` minus the `*.deploy.yml` Git sync deployment
-  files, which are not templates). Keys are ordered alphabetically to
-  satisfy `yamllint`; this is cosmetic — CloudFormation is key-order
-  agnostic.
+  scoped to `infra/aws/**` minus the Git sync deployment files,
+  `*.deploy.yml` and `deploy/**`, which are not templates). Keys are
+  ordered alphabetically to satisfy `yamllint`; this is cosmetic —
+  CloudFormation is key-order agnostic.
 - **No credentials in templates.** Secrets live in Secrets Manager and
   SSM Parameter Store; templates only reference them by ARN.
 

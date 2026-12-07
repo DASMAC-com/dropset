@@ -19,7 +19,7 @@ The rules, both read at the head:
 
 - Always: `ImageTag` in the prod deployment file equals the version in
   `node/Cargo.toml`.
-- If the change touches a node code path (`NODE_CODE_PATHS`), the version
+- If the change touches a node code path (`is_node_code`), the version
   parses as `MAJOR.MINOR.PATCH` with nothing after it and is greater than
   the version at the base. A base where the crate states no version of its
   own (it inherits the workspace's, or has no manifest) has none to beat.
@@ -28,7 +28,7 @@ The lockfile and root manifest count whole, by decision: no comparison of
 the dependency set. The service template and the deployment files are not
 node code, so changing them needs no bump.
 
-It prints one line by default: the verdict, what was compared and the rule
+It prints one line: the verdict, what was compared and the rule
 that failed. The exit code is 0 on a pass, 1 on a failed rule and 2 when git
 or a file cannot be read.
 """
@@ -176,10 +176,17 @@ def resolve(base: str, head: str) -> tuple[str, str, list[str]]:
     if merge_base.returncode != 0:
         raise Unreadable(f"no merge base of {base} and {head}")
     base_id, head_sha = merge_base.stdout.strip(), head_id.stdout.strip()
-    diff = git("diff", "--name-only", "--no-renames", base_id, head_sha)
+    # NUL-separated, so a path is never C-quoted or split on a space.
+    diff = git("diff", "--name-only", "-z", "--no-renames", base_id, head_sha)
     if diff.returncode != 0:
         raise Unreadable(f"git diff failed: {diff.stderr.strip()}")
-    return base_id, head_sha, diff.stdout.split()
+    return base_id, head_sha, [path for path in diff.stdout.split("\0") if path]
+
+
+def printable(line: str) -> str:
+    """The line with control characters escaped, so a crafted version in a
+    manifest cannot start a new log line the runner reads as a command."""
+    return "".join(ch if ch.isprintable() else repr(ch)[1:-1] for ch in line)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -193,9 +200,9 @@ def main(argv: list[str] | None = None) -> int:
         base, head, changed = resolve(args.base, args.head)
         verdict = check(base, head, changed, git_show)
     except Unreadable as err:
-        print(f"ERROR: {err}")
+        print(printable(f"ERROR: {err}"))
         return 2
-    print(verdict.line)
+    print(printable(verdict.line))
     return 0 if verdict.ok else 1
 
 

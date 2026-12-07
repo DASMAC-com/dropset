@@ -679,24 +679,20 @@ builds neither Rust nor the frontend.
 `node-version.yml` runs one job, `Dropset node version`, on every
 `pull_request` and every `merge_group`, with no path filter, so it
 always reports. It runs `.github/scripts/node_version_check.py`, which
-the Lint workflow's `make tools-tests` tests. The script holds the bump
-rule `docs/node.md` states ("The version"):
+the Lint workflow's `make tools-tests` tests, to hold the tag rule and
+the bump rule `docs/node.md` states ("The version").
 
-- **Always**, the prod deployment file's `ImageTag` equals the version
-  in `node/Cargo.toml`.
-- **When the change touches a node code path**, that version is a plain
-  `MAJOR.MINOR.PATCH` greater than the version at the base. A base where
-  the crate inherits the workspace's version has none to beat.
-
-The base is the merge base of the two commits the workflow passes. On a
-pull request that is the merge base with main. In the merge queue it is
-the group's base commit, which already carries every PR ahead in the
-queue, so the second of two PRs that picked the same version fails
-there, not on main. It prints one line: the verdict, the versions
-compared and the rule that failed.
+The base the bump rule compares with is the merge base of the two
+commits the workflow passes. On a pull request that is the merge base
+with main. In the merge queue it is the group's base commit (the
+group's parent), which already carries every PR ahead in the queue, so
+the second of two PRs that picked the same version fails there, not on
+main. A base where the crate states no version of its own (it inherits
+the workspace's, or has no manifest) has none to beat. The check prints
+one line: the verdict, the versions compared and the rule that failed.
 
 It is not a required check yet. It becomes one by a ruleset edit made
-after the workflow is on main, so the required-checks mirror
-(`docs/conventions/github-mcp.md` → "Required status checks") and the
-CI-mirror manifest are untouched here. It runs no `make` target, and
-carries the usual concurrency backstop (section 8).
+after the workflow is on main, so neither the required-checks mirror
+(`docs/conventions/github-mcp.md` → "Required status checks") nor the
+CI-mirror manifest lists it. It runs no `make` target, and carries the
+usual concurrency backstop (section 8).

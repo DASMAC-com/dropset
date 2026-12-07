@@ -166,8 +166,8 @@ or runs it.
 The node's image is named by the node's version, so the crate states its
 own `version` in `node/Cargo.toml` rather than the workspace's. The prod
 stack reads the image to run from `infra/aws/deploy/node-prod.yml`, the
-Git sync deployment file for the prod service stack, whose `ImageTag`
-parameter must equal that version.
+Git sync deployment file for the prod service stack. The tag rule: its
+`ImageTag` parameter equals that version, always.
 
 The bump rule: a change to a node code path must raise the version.
 The node code paths are `node/**`, `Cargo.lock`, the root `Cargo.toml`
@@ -178,5 +178,6 @@ and the deployment files (`infra/aws/deploy/**`) are not node code. The
 new version is a plain `MAJOR.MINOR.PATCH`, with no pre-release or build
 suffix, and greater than the version at the base.
 
-The `Dropset node version` check holds both rules on every pull request
-and in the merge queue (`docs/ci.md`, "The node version check").
+The `Dropset node version` check holds the tag rule and the bump rule
+on every pull request and in the merge queue (`docs/ci.md`, "The node
+version check").

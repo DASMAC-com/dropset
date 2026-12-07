@@ -1,15 +1,13 @@
 ---
-# Hold the node's version to its code and to the prod deployment file
-# (docs/node.md, "The version"). The rules are .github/scripts/
+# Hold the node's version to its code and to the prod deployment file: the
+# rules are docs/node.md's ("The version"), the base each event compares with
+# is docs/ci.md's (section 10), and the script is .github/scripts/
 # node_version_check.py, tested by `make tools-tests`.
 #
 # It runs on every pull request and every merge group with no path filter,
 # so the check always reports, which a required check needs
 # (docs/conventions/github-mcp.md → "Required status checks"). It is not
-# required yet; the ruleset edit comes after it is on main. The script
-# compares with the merge base of the two commits passed: main's tip on a
-# pull request, the group's base commit in the merge queue, so the second of
-# two PRs that picked the same version fails in the queue.
+# required yet; the ruleset edit comes after it is on main.
 concurrency:
   # The backstop for a push that reaches GitHub without the trigger tool: a
   # newer PR-head run cancels the stale one. Any other event takes a group of
@@ -29,10 +27,12 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    # Full history, so both commits and their merge base are present.
+    # Full history, so both commits and their merge base are present. The
+    # script makes no network call, so the token is not left in .git/config.
     - uses: 'actions/checkout@v6'
       with:
         fetch-depth: 0
+        persist-credentials: false
     # The commits reach the script through env, never interpolated into the
     # shell line.
     - env:
