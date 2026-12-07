@@ -79,6 +79,8 @@ class ScratchDirTests(unittest.TestCase):
         self.git("init", "-q", str(base), cwd=self.root)
         self.git(
             "-c", "user.name=T", "-c", "user.email=t@example.com",
+            # A developer's global signer would sign, or hang, this commit.
+            "-c", "commit.gpgsign=false",
             "commit", "-q", "--allow-empty", "-m", "root",
             cwd=base,
         )  # fmt: skip

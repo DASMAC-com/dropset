@@ -422,7 +422,8 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(seen, [["issue 1194"]])
         text = out.getvalue()
-        self.assertIn("issue 1194 (task) -> /dev/ttys005", text)
+        # A task boots with the standing lines even with no --kickoff.
+        self.assertIn("issue 1194 (task) +kick-off -> /dev/ttys005", text)
         # The roll-call is the independent confirmation: the tty above comes
         # from the call that created the tab, so it cannot disprove its own
         # success, whereas a fresh listing can.
@@ -443,7 +444,7 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(seen, [["issue 1234"], ["schedule"], ["issue 56"]])
         text = out.getvalue()
-        self.assertIn("issue 1234 (task) -> /dev/a", text)
+        self.assertIn("issue 1234 (task) +kick-off -> /dev/a", text)
         self.assertIn("schedule (free) -> /dev/b", text)
         self.assertIn("issue 56 (architect, free) -> /dev/c", text)
         # Only the daily-role verb's tab carries a role; it alone is placed as one.
@@ -1266,9 +1267,74 @@ class GatedRun(unittest.TestCase):
         self.assertEqual((rc, seen), (0, [["issue 2563"], ["issue 9"]]))
         self.assertIn("issue 2563 (task) +kick-off -> /dev/t0", out)
         self.assertIn("issue 9 (architect, free) -> /dev/t1", out)
-        written = session_dispatch.kickoff_path(directory, "2563")
-        self.assertEqual(written.read_text(), "2563 kick-off: rebase first.\n")
+        written = session_dispatch.kickoff_path(directory, "2563").read_text()
+        standing = session_dispatch.STANDING.read_text().strip()
+        self.assertEqual(written, f"2563 kick-off: rebase first.\n\n{standing}\n")
+        # An architect's kick-off is fixed text: it gets no standing lines.
         self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
+
+    def test_the_notes_follow_the_standing_lines_on_every_task(self):
+        notes = self._kickoff_file("PR 916 merged today.\n")
+        own = self._kickoff_file("Fix the feed.\n")
+        rc, _, out, _, directory = self._run(
+            "--notes",
+            notes,
+            "--kickoff",
+            f"2563={own}",
+            "issue",
+            "2563",
+            "+",
+            "issue",
+            "77",
+            "+",
+            "issue",
+            "9",
+        )
+        self.assertEqual(rc, 0)
+        standing = session_dispatch.STANDING.read_text().strip()
+        first = session_dispatch.kickoff_path(directory, "2563").read_text()
+        self.assertEqual(
+            first, f"Fix the feed.\n\n{standing}\n\nPR 916 merged today.\n"
+        )
+        second = session_dispatch.kickoff_path(directory, "77").read_text()
+        self.assertEqual(second, f"{standing}\n\nPR 916 merged today.\n")
+        self.assertFalse(session_dispatch.kickoff_path(directory, "9").exists())
+
+    def test_an_empty_notes_file_refuses_the_batch(self):
+        notes = self._kickoff_file("  \n")
+        rc, seen, _, err, _ = self._run("--notes", notes, "issue", "2563")
+        self.assertEqual((rc, seen), (2, []))
+        self.assertIn("--notes", err)
+
+    def test_an_unreadable_standing_file_warns_and_keeps_the_kickoff(self):
+        slots = [session_dispatch.Slot("issue 5", "building", issue="5", role="task")]
+        missing = Path(tempfile.gettempdir()) / "no-such-standing-file.md"
+        out, warnings = session_dispatch.compose_kickoffs(
+            slots, {"5": "own\n"}, "", standing=missing, directory=Path("/nonexistent")
+        )
+        self.assertEqual(out, {"5": "own\n"})
+        self.assertIn("standing lines not added", warnings[0])
+
+    def test_a_reopen_gets_its_own_lines_and_the_notes_only(self):
+        """A reopened live task gets the kick-off as its next message, so
+        the boot-time standing lines are never typed into it again — but the
+        day's notes are news to it."""
+        slots = [
+            session_dispatch.Slot("issue 5", "building", issue="5", role="task"),
+            session_dispatch.Slot("issue 6", "building", issue="6", role="task"),
+        ]
+        with unittest.mock.patch.object(
+            session_dispatch, "recorded_role", lambda _d, _n: "task"
+        ):
+            out, _ = session_dispatch.compose_kickoffs(
+                slots, {"5": "own\n"}, "notes\n", directory=Path("/nonexistent")
+            )
+        self.assertEqual(out, {"5": "own\n\nnotes\n", "6": "notes\n"})
+
+    def test_notes_after_the_verb_is_refused(self):
+        rc, seen, _, err, _ = self._run("issue", "2563", "--notes", "x.md")
+        self.assertEqual((rc, seen), (2, []))
+        self.assertIn("--notes must come BEFORE the verb", err)
 
     def test_a_failed_kickoff_write_still_dispatches_and_says_to_message(self):
         path = self._kickoff_file("go")

@@ -23,18 +23,18 @@ until every session messaged has stood down or gone unreachable.
 The curator is never stood down here: it is the last session of the
 day.
 
-**Then dismiss every PR's notifications** (below); then, with the
-roll-call complete, wipe the cargo lanes unasked
-(`python3 .claude/tools/cargo_lanes.py --apply`, a cache clean whose
-build probe holds any busy lane); then run step 7's tail, and land
-the **last checkpoint** under `In-session notes`
-(`planning_doc.py patch --ops <path>`): the day report's figures —
-PRs merged today, spend since the previous close-out from the tail's
-cost block, and the wipe's one-line summary plus each held entry
-named from the tool's per-entry rows — every proposal still
-unanswered, and every decision not yet in a checkpoint. The curator
-writes the close-out from these notes and the board, so what is not
-here is lost.
+**Then dismiss every PR's notifications** (below); then, with the roll-call
+complete, wipe the cargo lanes unasked
+(`python3 .claude/tools/cargo_lanes.py --apply`, a cache clean whose build probe
+holds any busy lane); then run step 7's tail, and land the **last checkpoint**
+under `In-session notes` (`planning_doc.py patch --ops <path>`, anchored from
+one `planning_doc.py --section 'In-session notes'` read, never a whole dump: one
+close-out read an 8.8k dump twice): the day report's figures — PRs merged today,
+spend since the previous close-out from the tail's cost block, and the wipe's
+one-line summary plus each held entry named from the tool's per-entry rows —
+every proposal still unanswered, and every decision not yet in a checkpoint. The
+curator writes the close-out from these notes and the board, so what is not here
+is lost.
 
 **Then hand over.** With every session but the curator stood down,
 one `SendMessage` to `curate-<day>`: "closed out, notes written".

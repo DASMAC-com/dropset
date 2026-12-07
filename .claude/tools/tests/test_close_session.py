@@ -1354,6 +1354,22 @@ class AdvisorSpecTests(unittest.TestCase):
                 self.assertTrue(close_session.names_spec_home(f"**Spec**: {form}"))
         self.assertIn("this issue's body", result["refused"])
 
+    def test_the_verbatim_example_appended_passes_the_close(self):
+        """Two architect closes were refused twice each, re-appending a
+        guessed wording: the refusal's own line, appended, must pass."""
+        _, refused, _, _ = self._close(ns(), body="spec draft\n")
+        example = close_session.SPEC_HOME_EXAMPLE
+        self.assertIn(repr(example), refused["refused"])
+        self.assertIn(f'--text "{example}"', refused["refused"])
+        rc, result, _, _ = self._close(ns(), body=f"spec draft\n\n{example}\n")
+        self.assertIsNone(result["refused"])
+        self.assertEqual(rc, 0)
+
+    def test_the_park_refusal_points_into_the_brief(self):
+        refusal = str(close_session.spec_home_refusal("the resume brief", ["s.md"]))
+        self.assertIn("fresh resume brief", refusal)
+        self.assertNotIn("--text", refusal)
+
     def test_the_natural_issue_body_wordings_are_accepted(self):
         """The wordings five architect sessions were refused for."""
         for body in (

@@ -69,7 +69,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] issue <n>
+  [--kickoff <n>=<file>] [--notes <file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -111,8 +111,12 @@ printenv LINEAR_PLANNING_DOC_ID
 Unset: say so and stop. Read your rulings slice,
 `python3 .claude/tools/rulings.py --verb curate` (never the whole
 file), then the document with
-`python3 .claude/tools/planning_doc.py --out <scratch>`, slicing
-it by `--section`. A `Bootstrap stamp` of **today** means the
+`python3 .claude/tools/planning_doc.py --out <scratch>`, which
+prints only the heading map. Slice the dump with
+`read_result.py <scratch> --section <re>`, each section once;
+**never `Read` the dump whole** (one bootstrap read it whole three
+times, ≈32k), and take a section over the size bound by `--grep`
+or `--slice`. A `Bootstrap stamp` of **today** means the
 state of play is already written (a cycle, a relaunch mid-day):
 skip to the pool listing below and write nothing to the document.
 Otherwise, the full bootstrap:

@@ -99,7 +99,7 @@ python3 .claude/tools/linear_issue.py create --body-dir <dir> \
   [--parent ENG-<n>] [--claude-urgent]
 python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] issue <n>
+  [--kickoff <n>=<file>] [--notes <file>] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -351,17 +351,16 @@ survey's empty list skips stage 2).
    Their comments on the issue come through the same zero-echo
    spill as at bootstrap (`linear_issue.py comments --out`), then
    a slice read, never the MCP comment list.
-   The order is **write, then snapshot, then diff**: snapshot after
-   every write of your own, so the diff is only their edits — a
-   diff before the snapshot counts your own write as a round:
+   The order is **write, then snapshot, then diff**, so the diff is
+   only their edits. After folding, **one call** strips the answered
+   markers (each by its inline or index line), checks, snapshots and
+   replaces the spec section (below), never four by hand:
 
    ```sh
-   python3 .claude/tools/spec_markers.py snapshot <spec>
    python3 .claude/tools/spec_markers.py diff <spec>
+   python3 .claude/tools/spec_markers.py fold <spec> --answered <line> \
+     --issue ENG-<n>
    ```
-
-   The diff never advances the snapshot; fold, then snapshot again.
-   A whole read-back measured about 15k a round on a 1,000-line spec.
 
    **Pass no `--store`**: the snapshot then lands in the worktree's
    git-ignored `.claude/scratch/`, which survives a park, as must the
@@ -373,12 +372,8 @@ survey's empty list skips stage 2).
 **One durable copy, replaced in place.** The design's Linear copy
 — a spec file's, or the design itself when there is no file — is
 **one** `# Design spec` section of the governing issue's body,
-which each round replaces whole, zero echo:
-
-```sh
-python3 .claude/tools/linear_issue.py spec --id ENG-<n> --file <spec>
-```
-
+which each round's `fold --issue` replaces whole, zero echo, only
+from a clear check (a design with no file: `linear_issue.py spec`).
 The first call appends the section; every later one replaces it, so
 at agreement it *is* the agreed spec and nothing else is posted —
 no comment, no second copy. **Never append a draft** to the body

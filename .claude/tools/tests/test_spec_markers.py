@@ -839,5 +839,134 @@ class RoundTests(unittest.TestCase):
         self.assertTrue(os.path.exists(self.path + ".rounds"))
 
 
+class StripTests(unittest.TestCase):
+    def test_an_inline_line_strips_its_marker_and_drops_its_entry(self):
+        text, stripped, dropped = sm.strip_answered(CLEAR, [15])
+        self.assertEqual((stripped, dropped), (1, 1))
+        self.assertIn("\nfair = FX × basis, with basis from the venue mid.\n", text)
+        self.assertNotIn("§2 Pricing", text)
+        self.assertEqual(sm.check(text), (2, []))
+
+    def test_an_entry_line_names_the_same_pair(self):
+        text, _, _ = sm.strip_answered(CLEAR, [7])
+        self.assertIn("drop the stale-quote tier entirely.\n", text)
+        self.assertNotIn("- NEEDS-CONFIRM drop", text)
+        self.assertEqual(sm.check(text), (2, []))
+
+    def test_the_fenced_example_is_never_a_marker(self):
+        with self.assertRaises(sm.FoldError):
+            sm.strip_answered(CLEAR, [26])
+
+    def test_a_line_with_no_marker_is_refused(self):
+        with self.assertRaises(sm.FoldError):
+            sm.strip_answered(CLEAR, [11])
+
+    def test_every_answer_clears_the_index_check(self):
+        text, stripped, dropped = sm.strip_answered(CLEAR, [15, 19, 23])
+        self.assertEqual((stripped, dropped), (3, 3))
+        self.assertEqual(sm.check(text), (0, []))
+        self.assertNotIn("NEEDS-", text.split("```")[0])
+
+    def test_token_forms(self):
+        cases = {
+            "- NEEDS-CONFIRM: ship AUD": "- ship AUD",
+            "Ship AUD first. NEEDS-CONFIRM": "Ship AUD first.",
+            "Ship `NEEDS-FEEDBACK` which venue?": "Ship which venue?",
+            "**NEEDS-CONFIRM** ship AUD": "ship AUD",
+        }
+        for line, want in cases.items():
+            kind = "NEEDS-FEEDBACK" if "FEEDBACK" in line else "NEEDS-CONFIRM"
+            self.assertEqual(sm.strip_token(line, kind), want, line)
+
+    def test_only_the_seam_loses_spaces(self):
+        """Table padding, a code span's spaces and a hard break survive."""
+        cases = {
+            "| a  | NEEDS-CONFIRM b |": "| a  | b |",
+            "Keep `x  y` here. NEEDS-CONFIRM": "Keep `x  y` here.",
+            "NEEDS-CONFIRM: break here  ": "break here  ",
+        }
+        for line, want in cases.items():
+            self.assertEqual(sm.strip_token(line, "NEEDS-CONFIRM"), want, line)
+
+
+class FoldTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "2748-spec.md")
+        self.store = os.path.join(self.tmp.name, "scratch")
+        self.writes: list[tuple[str, str]] = []
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(CLEAR)
+
+    def writer(self, identifier: str, spec: str) -> str:
+        self.writes.append((identifier, spec))
+        return f"SPEC replaced in {identifier}"
+
+    def fold(self, *argv: str) -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sm.run_fold(
+                [self.path, "--store", self.store, *argv], {}, self.writer
+            )
+        return code, out.getvalue() + err.getvalue()
+
+    def read(self, path: str) -> str:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_one_call_strips_checks_snapshots_and_replaces(self):
+        code, out = self.fold("--answered", "15", "--issue", "ENG-1")
+        self.assertEqual(code, 0, out)
+        spec = self.read(self.path)
+        self.assertNotIn("NEEDS-CONFIRM: fair", spec)
+        snapshot = os.path.join(self.store, "2748-spec.md.snapshot")
+        self.assertEqual(self.read(snapshot), spec)
+        self.assertEqual(self.writes, [("ENG-1", spec)])
+        self.assertIn("1 marker(s) stripped, 1 index entry dropped", out)
+        self.assertIn("2 open item(s); index and inline agree", out)
+        self.assertIn("SPEC replaced in ENG-1", out)
+
+    def test_a_failed_check_snapshots_but_never_replaces(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(UNLISTED)
+        code, out = self.fold("--issue", "ENG-1")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.writes, [])
+        self.assertIn("ENG-1 NOT replaced", out)
+        self.assertTrue(
+            os.path.exists(os.path.join(self.store, "2748-spec.md.snapshot"))
+        )
+
+    def test_a_bad_line_writes_nothing(self):
+        code, out = self.fold("--answered", "11", "--issue", "ENG-1")
+        self.assertEqual(code, 2)
+        self.assertIn("line 11 holds no paired NEEDS- marker", out)
+        self.assertEqual(self.read(self.path), CLEAR)
+        self.assertFalse(os.path.exists(self.store))
+        self.assertEqual(self.writes, [])
+
+    def test_no_issue_is_strip_check_and_snapshot(self):
+        code, _ = self.fold("--answered", "19")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.writes, [])
+
+    def test_a_failed_write_exits_two_with_the_snapshot_kept(self):
+        def broken(identifier: str, spec: str) -> str:
+            raise RuntimeError("network down")
+
+        self.writer = broken
+        code, out = self.fold("--issue", "ENG-1")
+        self.assertEqual(code, 2)
+        self.assertIn("RuntimeError: network down", out)
+
+    def test_run_routes_the_subcommand(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = sm.run(["spec_markers.py", "fold", self.path, "--store", self.store])
+        self.assertEqual(code, 0)
+        self.assertIn("0 marker(s) stripped", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
