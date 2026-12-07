@@ -144,6 +144,14 @@ class TierResolution(SubstrateHarness):
         )
         self.assertEqual(lines, ["next-model[1m]", "bedrock"])
 
+    #: The four retired names, blanked: the caller's own profile may still
+    #: set one, which would satisfy a warning meant for another.
+    _RETIRED_BLANK = {
+        f"{prefix}_MODEL_{tier}_SUBSTRATE": ""
+        for prefix in ("DS", "DROPSET")
+        for tier in ("EXECUTOR", "HELPER")
+    }
+
     def test_a_retired_substrate_knob_warns_and_is_ignored(self):
         # The issue token names a task's or chore's substrate, so the old
         # per-tier knob is retired in both prefixes: named, never obeyed.
@@ -154,21 +162,22 @@ class TierResolution(SubstrateHarness):
             ("helper", "DROPSET_MODEL_HELPER_SUBSTRATE"),
         ):
             with self.subTest(name=name):
-                result, lines = self._tier(tier, env={name: "anthropic"})
+                env = {**self._RETIRED_BLANK, name: "anthropic"}
+                result, lines = self._tier(tier, env=env)
                 self.assertEqual(lines[1:], ["bedrock"], result.stderr)
                 self.assertIn("_SUBSTRATE is retired", result.stderr)
 
     def test_an_unset_retired_knob_is_silent(self):
         # The positive half keeps the `assertNotIn` from passing vacuously.
-        # Blanked by hand: the caller's own profile may still set one.
-        blank = {
-            f"{prefix}_MODEL_{tier}_SUBSTRATE": ""
-            for prefix in ("DS", "DROPSET")
-            for tier in ("EXECUTOR", "HELPER")
-        }
-        result, lines = self._tier("executor", env=blank)
-        self.assertEqual(lines[1:], ["bedrock"], result.stderr)
-        self.assertNotIn("retired", result.stderr)
+        for tier in ("executor", "helper"):
+            with self.subTest(tier=tier):
+                result, lines = self._tier(tier, env=self._RETIRED_BLANK)
+                self.assertEqual(lines[1:], ["bedrock"], result.stderr)
+                self.assertNotIn("retired", result.stderr)
+
+    def test_a_bad_configured_advisor_substrate_names_its_variable(self):
+        result, _ = self._tier("advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "local"})
+        self.assertIn("DS_MODEL_ADVISOR_SUBSTRATE ('local')", result.stderr)
 
     def test_the_override_beats_the_configured_substrate(self):
         # An `[Architect/Bedrock]` token beats the config: no config edit.

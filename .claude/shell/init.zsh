@@ -1718,7 +1718,7 @@ _ds_advisor_may_mark() {
 # model then substrate. NON-ZERO MEANS DO NOT LAUNCH.
 #
 #   $1 tier (`advisor` | `executor` | `helper`)
-#   $2 substrate override, or "" for the config
+#   $2 substrate override, or "" for the default (the advisor's: its config)
 #
 # This is the deterministic, pre-session half of fail-fast: a tier whose config
 # does not resolve refuses here, offline and free, rather than starting a
@@ -1732,11 +1732,14 @@ _ds_advisor_may_mark() {
 # unsuffixed id to 200k without saying so.
 _ds_tier() {
   local tier="$1" override="$2" model substrate var retired=0
+  local src="the $tier substrate"
   case "$tier" in
     advisor)
       var=DS_MODEL_ADVISOR
       model="$DS_MODEL_ADVISOR"
       substrate="${override:-${DS_MODEL_ADVISOR_SUBSTRATE:-anthropic}}"
+      # A bad value from the config names the line to fix.
+      [[ -z "$override" ]] && src=DS_MODEL_ADVISOR_SUBSTRATE
       ;;
     # A task's or chore's substrate is its issue token's, handed in as the
     # override on every launch and reopen; only `models` passes none.
@@ -1776,7 +1779,7 @@ _ds_tier() {
 
   if [[ "$substrate" != (anthropic|bedrock) ]]; then
     # `-r` throughout: these echo operator config, so escapes stay literal.
-    print -ru2 -- "dropset: the $tier substrate ('$substrate') must be" \
+    print -ru2 -- "dropset: $src ('$substrate') must be" \
       'anthropic or bedrock — refusing to launch.'
     return 1
   fi

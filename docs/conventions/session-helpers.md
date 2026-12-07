@@ -207,18 +207,17 @@ are decisions rather than omissions:
   an override flips the provider without a second spelling. A
   Bedrock-form id still works on Bedrock; it is just not portable.
 
-- **The background tier has no substrate variable.** It is Claude
-  Code's small/fast slot, which its docs illustrate only with session
-  title generation — a failure there degrades a nicety, never task
-  output — and it goes to whichever provider the session is on. It is
-  pinned on Bedrock launches only; on the subscription Claude Code's own
-  default is right, and per the same docs a Bedrock session with
+- **Only the advisor tier has a substrate variable.** A task or chore
+  takes its issue token's. The background tier is Claude Code's
+  small/fast slot, which its docs illustrate only with session title
+  generation — a failure there degrades a nicety, never task output —
+  and it goes to whichever provider the session is on. It is pinned on
+  Bedrock launches only; on the subscription Claude Code's own default
+  is right, and per the same docs a Bedrock session with
   `ANTHROPIC_MODEL` set routes background tasks to that model when the
-  slot is unpinned, so an unset value only prints a note. Claude Code
-  maps a first-party id in this slot to its `us.anthropic.` profile, as
-  it does the primary model's (measured from its request log), so a
-  first-party id is
-  portable and `models check` maps it the same way; a Bedrock-form id
+  slot is unpinned, so an unset value only prints a note. A first-party
+  id here maps to its `us.anthropic.` profile as the primary's does, so
+  it is portable and `models check` maps it alike; a Bedrock-form id
   must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
@@ -252,8 +251,9 @@ are decisions rather than omissions:
 
 A Bedrock model without a `[1m]` window suffix **warns and is
 still honored**, because Bedrock defaults an unsuffixed id to the 200k
-window and reports nothing. The retired `DS_BEDROCK_MODEL` and
-`DS_BEDROCK_FAST_MODEL` are named on launch if still set.
+window and reports nothing. The retired `DS_BEDROCK_MODEL`,
+`DS_BEDROCK_FAST_MODEL` and executor and helper `_SUBSTRATE` knobs (either
+prefix) are named on launch if still set.
 
 **Fail-fast is deterministic, pre-session, and free.** Measured, the
 CLI does *not* reject an unknown id at startup — the session starts,
