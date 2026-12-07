@@ -100,12 +100,13 @@ These contexts gate `main`, via a ruleset:
 """
 
 
-def row(context, workflow, ci=(), local=()):
+def row(context, workflow, ci=(), local=(), reach=None):
     return {
         "context": context,
         "workflow": workflow,
         "ci": list(ci),
         "local": list(local),
+        "reach": {t: ["always"] for t in local} if reach is None else reach,
     }
 
 
@@ -267,6 +268,25 @@ class CheckTest(unittest.TestCase):
     def test_a_malformed_manifest(self):
         problems = cmc.check({}, "not json", MAKEFILE, DOC)
         self.assertOneFinding(problems, "ci-mirror.json")
+
+    def test_a_row_with_no_class_or_an_unknown_class(self):
+        no_class = {**ROWS[1]}
+        del no_class["reach"]
+        for bad, says in (
+            (no_class, "`reach`"),
+            (row("Lint (clippy)", "lint.yml", [], ["lint"], {"lint": ["web"]}), "web"),
+        ):
+            with self.subTest(says=says):
+                self.assertOneFinding(
+                    run(rows=[ROWS[0], bad, ROWS[2]]), "ci-mirror.json", says
+                )
+
+    def test_a_hook_gated_on_always_is_a_finding(self):
+        text = json.dumps({"contexts": ROWS, "hooks": {"clippy": "always"}})
+        problems = cmc.check(
+            {"lint.yml": LINT_YML, "test.yml": TEST_YML}, text, MAKEFILE, DOC
+        )
+        self.assertOneFinding(problems, "ci-mirror.json", "`clippy`")
 
 
 class CommittedTreeTest(unittest.TestCase):

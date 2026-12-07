@@ -288,8 +288,9 @@ when a queue workflow (one with a `merge_group` trigger) runs a target no
 row lists or a `make` argument it cannot read, when a row lists a target
 its workflow no longer runs, when the ruleset mirror
 (`docs/conventions/github-mcp.md`) and the rows disagree on a context, when
-a row names a workflow that does not gate the queue, or when a row names a
-target the Makefile lacks.
+a row names a workflow that does not gate the queue, when a row names a
+target the Makefile lacks, or when a row's local target carries no reach
+class or an unknown one (section 7, "The merge gate's reach classes").
 
 Lint has two local forms of one hook set (`cfg/pre-commit-lint.yml`), and
 CI runs only the first:
@@ -298,6 +299,9 @@ CI runs only the first:
   every tracked and untracked file, with `clippy` and `rustdoc` over the
   whole workspace, the commands `lint.yml` runs under
   `pre-commit run --all-files`. Together with CI it is the source of truth.
+  Locally it runs at the merge gate only, and there its `clippy`, `rustdoc` and
+  frontend hooks run only when the branch reaches their class; the
+  file-level hooks always run.
 - **`make lint-abridged`** is the iteration form: only this branch's files
   (the merge-base diff with `origin/main`, plus untracked), with `clippy`
   and `rustdoc` scoped to the crates those files belong to. A session
@@ -343,7 +347,9 @@ Tests have the same two forms, and CI again runs only the first:
 
 - **The full suite** is the manifest's local targets for the test contexts
   (section 5), each mirroring the job its row names. It is the source of
-  truth together with CI.
+  truth together with CI. The merge gate runs a target only when the
+  branch reaches its class: `program` for the four test targets, `rust`
+  or `frontend` for `sdk-test`, `tools` for `tools-tests` (section 7).
 - **`make test-abridged`** is the iteration form: `cargo test` over the
   **affected set** of this branch's files (the same `--changed` resolution
   as `make lint-abridged`, with deleted files kept).
@@ -446,16 +452,47 @@ gate's run. Its stages are the distinct local targets of the CI-mirror
 manifest, `cfg/ci-mirror.json`, which maps each required context to
 the `make` targets its job runs and the local targets that mirror it,
 in manifest order: `make lint` first, then `decks-build`,
-`tools-tests`, `test` and the rest. A target that mirrors only
-`test.yml` jobs is skipped when no file in the merge-base diff (or the
-uncommitted tree) passes that workflow's `code` filter, the skip CI
-makes; the race prints the skipped targets first and the verdict
-carries `skipped=<targets>`. CI settles a stage only when every context
+`tools-tests`, `test` and the rest, each run only when the branch
+reaches it (below). CI settles a stage only when every context
 that target mirrors is green, and the verdict carries `mode=full`. A
 context with no local mirror (`Frontend`, `Detect changes`,
 `Semantic PR`) is never read by the race; the CI wait gates it. A new CI
 job gets a local mirror by gaining a manifest row, never by an edit to
 the tool.
+
+### The merge gate's reach classes
+
+CI runs what a change reaches, and so does `--full`. Each manifest row
+tags each of its local targets with a reach class (`reach`), and a
+target's classes are the union over its rows. `.claude/tools/ci_reach.py`
+resolves the branch's files (the merge-base diff plus the uncommitted
+tree) to classes, and the gate runs a target only when one of its
+classes is reached:
+
+| Class      | Reached by                                                                                                                               | Targets                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                   | `clippy`, `rustdoc`, `sdk-test`                            |
+| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                          | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
+| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                              | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
+| `tools`    | Python under the tools-tests trees, the release scripts, the shell helpers, skills and shared prose, `docs/conventions/` and `CLAUDE.md` | `tools-tests`                                              |
+| `always`   | every branch                                                                                                                             | `lint`'s file-level hooks                                  |
+
+`lint` always runs; the hooks the manifest's top-level `hooks` object
+names (`clippy` and `rustdoc` under `rust`, the frontend checks under
+`frontend`) reach it as pre-commit's `SKIP` when their class is not
+reached. Three rules keep a gap from skipping a check: a path no class
+claims (prose, the dictionary and `infra/aws/` are claimed by `always`)
+reaches every class, so does a change to the manifest, the `Makefile`,
+`verify_head.py`, `cargo_scope.py`, `ci_mirror.py` or `ci_reach.py`, and
+so does an empty diff or a git failure. The gate prints one line per
+skipped target or hook with its class and the branch's, and the verdict
+carries `skipped=<targets>,lint:<hook>`. The convention docs and
+`CLAUDE.md` claim `tools` because the tools tests read them from the
+tree; other prose reaches only the file-level hooks.
+
+The trade, accepted: the merge queue still runs everything in full, so a
+wrong local skip costs one dequeue and a rerun, never a red main. This
+changes nothing the merge queue or a remote run executes.
 
 The trigger tool and the stale-run cancel of section 8 are
 `.claude/tools/ci_runs.py`. `trigger --pr N`
