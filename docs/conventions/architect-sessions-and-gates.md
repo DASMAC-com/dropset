@@ -21,11 +21,11 @@ files or names one first.
 issue, so its worktree, branch and purge read the same whatever the verb. This
 table is the canonical statement; the `architect` section points here.
 
-| Launch                  | Worktree    | Branch     | Tier     | Pruned when (upkeep, `--closed`), and what holds it  |
-| ----------------------- | ----------- | ---------- | -------- | ---------------------------------------------------- |
-| `issue 1196`, task      | `1196`      | `eng-1196` | executor | issue Done/canceled, digested, no open PR; live lock |
-| `issue 1572`, architect | `1572`      | `eng-1572` | advisor  | issue Done/canceled, digested; live lock; spec lost  |
-| `issue 1843`, chore     | none (base) | none       | helper   | nothing to prune                                     |
+| Launch                  | Worktree    | Branch     | Tier     | Pruned when (upkeep, `--closed`), and what holds it    |
+| ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
+| `issue 1196`, task      | `1196`      | `eng-1196` | executor | issue Done/canceled, digested, no open PR; live lock   |
+| `issue 1572`, architect | `1572`      | `eng-1572` | advisor  | issue Done/canceled, digested; live lock; spec dropped |
+| `issue 1843`, chore     | none (base) | none       | helper   | nothing to prune                                       |
 
 **A worktree is named for its issue, never a word**: `issue` refuses a worded
 tag at launch, as every role's start internal does, and the dispatcher's
