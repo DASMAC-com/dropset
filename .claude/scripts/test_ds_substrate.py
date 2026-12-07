@@ -1031,8 +1031,9 @@ class ModelsVerb(SubstrateHarness):
     def test_the_table_is_offline_and_complete(self):
         result, out = self._models("")
         self.assertIn("advisor  judge-model[1m]  (anthropic)", out, result.stderr)
-        self.assertIn("executor  work-model[1m]  (bedrock)", out)
-        self.assertIn("helper  help-model[1m]  (bedrock)", out)
+        # Not a configured value: a task or chore takes its issue token's.
+        self.assertIn("executor  work-model[1m]  (the issue token's)", out)
+        self.assertIn("helper  help-model[1m]  (the issue token's)", out)
         self.assertIn("background  bg-profile-id", out)
         self.assertNotIn("AWS ", out)
         self.assertIn("RC=0", out)

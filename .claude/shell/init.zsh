@@ -3404,6 +3404,8 @@ models() {
     model='' substrate=''
     { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" '')"
     if [[ -n "$substrate" ]]; then
+      # A task's or chore's substrate is its issue token's, not a setting.
+      [[ "$tier" != advisor ]] && substrate="the issue token's"
       print -r -- "$tier  $model  ($substrate)"
     else
       rc=1

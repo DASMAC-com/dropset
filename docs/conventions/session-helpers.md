@@ -216,9 +216,9 @@ are decisions rather than omissions:
   is right, and per the same docs a Bedrock session with
   `ANTHROPIC_MODEL` set routes background tasks to that model when the
   slot is unpinned, so an unset value only prints a note. A first-party
-  id here maps to its `us.anthropic.` profile as the primary's does, so
-  it is portable and `models check` maps it alike; a Bedrock-form id
-  must be the exact profile id.
+  id here maps to its `us.anthropic.` profile as the primary's does
+  (measured), so it is portable and `models check` maps it alike; a
+  Bedrock-form id must be the exact profile id.
 
 - **Every sub-agent lane is bound to a tier** on every Bedrock launch
   (a task, chore, architect or `schedule` launch alike), scoped to
