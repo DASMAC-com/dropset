@@ -45,6 +45,21 @@ export const DFLOW_PROXY_ORDER_LIMIT = withRoom({
   refillPerSec: 0.1,
 });
 
+// Per-person limit on the keyed /api/jupiter/search route. A tab makes one
+// call per TOKEN_INFO_REFRESH_MS (10 s), so a refill of one per 2 s is five
+// times its need, and the capacity carries a burst of page loads. A shared
+// cache hit (JUPITER_SEARCH_CACHE_CONTROL) never reaches the route, so it
+// spends no token.
+export const JUPITER_PROXY_SEARCH_LIMIT = withRoom({
+  capacity: 10,
+  refillPerSec: 0.5,
+});
+// The platform cache's hold on a Jupiter search 200: every tab asking the
+// same sorted query within 10 s shares one upstream call, and a stale copy
+// is served for 20 s more while one call refreshes it.
+export const JUPITER_SEARCH_CACHE_CONTROL =
+  "public, s-maxage=10, stale-while-revalidate=20";
+
 // Per-person limits on the keyed /api/rpc route, sized from headless drives
 // against a stand-in upstream (`make frontend-keyed-check`, with
 // KEYED_CHECK_PAGE). With the market feed on, a loaded /swap tab reads about

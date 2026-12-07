@@ -95,8 +95,22 @@ export const DFLOW_ORDER_URL = dflowUrl(
   "/api/dflow/order",
   DFLOW_ORDER_URLS.keyless,
 );
+// Jupiter's override is kept for local and staging builds, and refused on a
+// mainnet production build with the key, which must use the keyed route
+// (next.config.ts refuses it first, at build time).
+const jupiterOverride = process.env.NEXT_PUBLIC_JUPITER_SEARCH_URL?.trim();
+if (
+  jupiterOverride &&
+  JUPITER_PROXY &&
+  process.env.NODE_ENV === "production" &&
+  !IS_LOCALNET
+) {
+  throw new Error(
+    "NEXT_PUBLIC_JUPITER_SEARCH_URL is refused on a mainnet production build with JUPITER_API_KEY; unset it",
+  );
+}
 export const JUPITER_SEARCH_URL =
-  process.env.NEXT_PUBLIC_JUPITER_SEARCH_URL?.trim() ||
+  jupiterOverride ||
   (JUPITER_PROXY ? "/api/jupiter/search" : JUPITER_SEARCH_URLS.keyless);
 
 // Browser-only: an endpoint above as an absolute URL, against the page's own

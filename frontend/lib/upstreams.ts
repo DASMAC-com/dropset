@@ -20,8 +20,9 @@ export const DFLOW_ORDER_URLS: UpstreamUrls = {
   keyed: "https://quote-api.dflow.net/order",
   keyless: "https://dev-quote-api.dflow.net/order",
 };
-// Jupiter's keyed host serves the same Tokens API path as lite-api.
+// Jupiter's main host answers with or without a key; the key only lifts its
+// per-IP limit.
 export const JUPITER_SEARCH_URLS: UpstreamUrls = {
   keyed: "https://api.jup.ag/tokens/v2/search",
-  keyless: "https://lite-api.jup.ag/tokens/v2/search",
+  keyless: "https://api.jup.ag/tokens/v2/search",
 };

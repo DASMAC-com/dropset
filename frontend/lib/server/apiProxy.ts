@@ -75,13 +75,16 @@ export type QueryValidator = (
 ) => Promise<QueryCheck>;
 
 // One route handler: the upstream it forwards to, the check every query
-// passes before the key is attached, and optionally a per-caller limit. The
-// validators and limits live in lib/server/proxyQuery.ts, apart from this
-// module, which next.config.ts imports.
+// passes before the key is attached, optionally a per-caller limit, and
+// optionally the `cache-control` its JSON 200 carries, so the platform's
+// cache can share it; an error is never cached. The validators and limits
+// live in lib/server/proxyQuery.ts, apart from this module, which
+// next.config.ts imports.
 export type ProxyRoute = {
   upstream: KeyedUpstream;
   validate: QueryValidator;
   limiter?: ClientLimiter;
+  cacheControl?: string;
 };
 
 // The key, or null when unset. Throws on an unresolved reference, naming the
@@ -191,7 +194,7 @@ export async function forward(
   } catch {
     return unreachable(url.hostname);
   }
-  return relay(res, url.hostname);
+  return relay(res, url.hostname, route.cacheControl);
 }
 
 // The 502 for an upstream that could not be reached, naming its host only.
@@ -200,8 +203,13 @@ export const unreachable = (host: string): Response =>
 
 // The upstream's answer as the route's own: its status and JSON body as they
 // are, the `FORWARDED_HEADERS` it sent, always JSON with nosniff. `host`
-// names the upstream in a replaced body, never its URL.
-export async function relay(res: Response, host: string): Promise<Response> {
+// names the upstream in a replaced body, never its URL. `cacheControl`, when
+// given, is set on a passed-through JSON 200 only.
+export async function relay(
+  res: Response,
+  host: string,
+  cacheControl?: string,
+): Promise<Response> {
   const out = new Headers({
     "content-type": "application/json",
     "x-content-type-options": "nosniff",
@@ -226,6 +234,9 @@ export async function relay(res: Response, host: string): Promise<Response> {
       }),
       { status: res.ok ? 502 : res.status, headers: out },
     );
+  }
+  if (cacheControl && res.status === 200) {
+    out.set("cache-control", cacheControl);
   }
   return new Response(res.body, { status: res.status, headers: out });
 }
@@ -252,11 +263,8 @@ export function dflowEndpoint(env: Env = process.env): DflowEndpoint {
   // even where the key goes unused.
   const key = serverKey(DFLOW_QUOTE_UPSTREAM.keyVar, env);
   const selected = env.DFLOW_ENDPOINT?.trim();
-  const mainnetBuild =
-    env.NODE_ENV === "production" &&
-    env.NEXT_PUBLIC_CLUSTER?.trim() !== "localnet";
   if (!selected) {
-    if (mainnetBuild) {
+    if (mainnetBuild(env)) {
       throw new Error(
         "DFLOW_ENDPOINT is unset in a mainnet production build; set it to production (with DFLOW_API_KEY) or dev",
       );
@@ -281,6 +289,29 @@ export function dflowEndpoint(env: Env = process.env): DflowEndpoint {
     );
   }
   return "production";
+}
+
+// A production build (NODE_ENV=production, which `next build` and
+// `next start` set) on the mainnet cluster.
+const mainnetBuild = (env: Env): boolean =>
+  env.NODE_ENV === "production" &&
+  env.NEXT_PUBLIC_CLUSTER?.trim() !== "localnet";
+
+// The browser-side override lib/env.ts honours ahead of Jupiter's route.
+const JUPITER_URL_OVERRIDE = "NEXT_PUBLIC_JUPITER_SEARCH_URL";
+
+// Whether the browser calls Jupiter through the keyed route: whenever
+// JUPITER_API_KEY is set. A mainnet production build with the key refuses
+// the URL override, which would bypass the route and its limit; a local or
+// staging build keeps it. Throws on that and on an unresolved reference.
+export function jupiterKeyed(env: Env = process.env): boolean {
+  const keyed = serverKey(JUPITER_SEARCH_UPSTREAM.keyVar, env) !== null;
+  if (keyed && mainnetBuild(env) && env[JUPITER_URL_OVERRIDE]?.trim()) {
+    throw new Error(
+      `${JUPITER_SEARCH_UPSTREAM.keyVar} in a mainnet production build refuses ${JUPITER_URL_OVERRIDE}, which would bypass the keyed route; unset it`,
+    );
+  }
+  return keyed;
 }
 
 // The keyed RPC provider behind `POST /api/rpc` (lib/server/rpcProxy.ts). The
@@ -364,14 +395,14 @@ export function relayEnabled(env: Env = process.env): boolean {
 
 // The build-time switches next.config.ts bakes into the browser bundle: "1"
 // when the browser should call the keyed route, "" when it should keep calling
-// the public endpoint directly. DFlow's follows `dflowEndpoint`, Jupiter's the
-// presence of its key, the RPC's the provider pair. Keyless traffic stays in
-// the browser on purpose: through the proxy every user would share the
-// server's one IP and its one per-IP quota. Throws (failing the build or dev
-// start) on an unresolved reference, a refused DFlow selection, a refused
-// provider configuration or a retired browser-visible RPC variable, and logs
-// each upstream's mode by hostname on every config load (Next loads the
-// config more than once).
+// the public endpoint directly. DFlow's follows `dflowEndpoint`, Jupiter's
+// `jupiterKeyed`, the RPC's the provider pair. Keyless traffic stays in the
+// browser on purpose: through the proxy every user would share the server's
+// one IP and its one per-IP quota. Throws (failing the build or dev start) on
+// an unresolved reference, a refused DFlow selection or Jupiter override, a
+// refused provider configuration or a retired browser-visible RPC variable,
+// and logs each upstream's mode by hostname on every config load (Next loads
+// the config more than once).
 export function proxyFlags(env: Env = process.env): {
   NEXT_PUBLIC_DFLOW_PROXY: string;
   NEXT_PUBLIC_JUPITER_PROXY: string;
@@ -415,7 +446,7 @@ export function proxyFlags(env: Env = process.env): {
     NEXT_PUBLIC_JUPITER_PROXY: flag(
       "Jupiter",
       JUPITER_SEARCH_URLS,
-      serverKey(JUPITER_SEARCH_UPSTREAM.keyVar, env) !== null,
+      jupiterKeyed(env),
     ),
     NEXT_PUBLIC_RPC_PROXY: provider ? "1" : "",
     NEXT_PUBLIC_RPC_RELAY: relay ? "1" : "",

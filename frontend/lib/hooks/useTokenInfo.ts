@@ -134,7 +134,9 @@ const queued = new Map<string, (info: TokenInfo | null) => void>();
 const flush = () => {
   const batch = new Map(queued);
   queued.clear();
-  const mints = [...batch.keys()];
+  // Sorted, so every tab asking for the same mints builds the same URL and
+  // the keyed route's shared cache answers all of them from one call.
+  const mints = [...batch.keys()].sort();
   for (let i = 0; i < mints.length; i += JUPITER_BATCH_MAX) {
     const chunk = mints.slice(i, i + JUPITER_BATCH_MAX);
     // A failed call resolves `null`, never an expired entry still cached.

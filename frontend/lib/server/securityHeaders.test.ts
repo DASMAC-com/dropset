@@ -76,7 +76,7 @@ describe("security headers", () => {
       "https://solana-rpc.publicnode.com",
       "wss://solana-rpc.publicnode.com",
       "https://dev-quote-api.dflow.net",
-      "https://lite-api.jup.ag",
+      "https://api.jup.ag",
     ]);
     expect(sources.join(" ")).not.toContain("helius");
   });
