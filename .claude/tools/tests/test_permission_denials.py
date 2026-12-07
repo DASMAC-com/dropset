@@ -164,7 +164,9 @@ class NamingTest(unittest.TestCase):
         self.assertEqual(
             pd.bash_name("env python3 .claude/tools/review_diff.py"), "review_diff.py"
         )
-        self.assertEqual(pd.bash_name("python3.12 x/wait_for_checks.py"), "wait_for_checks.py")
+        self.assertEqual(
+            pd.bash_name("python3.12 x/wait_for_checks.py"), "wait_for_checks.py"
+        )
 
     def test_tool_key_is_redacted_and_capped(self) -> None:
         key = pd.tool_key("Bash", {"command": "deadbeef1234 " + "y" * 99})

@@ -169,11 +169,11 @@ resolves its own conflicts and the operator is never asked to rebase
   session enters review in place. Each unasked step is announced in
   one line, not asked. The post-merge Done ratification stays the
   operator's, always asked.
-- **A permission denial of the enqueue or the review diff gets one ask.**
-  Auto mode's classifier can refuse either call. The session asks once
-  through `AskUserQuestion`, so the yes is in the transcript, and retries
-  the same call once; a stop, skip or second denial declines (a declined
-  diff parks review). It never retries unasked, routes around the refusal or edits a
-  permission settings file. Accept-edits mode, the operator's call, cleared
-  it once; whether an allow-rule outranks the classifier is unverified. The
-  daily digest counts denials by tool.
+- **A permission denial of the enqueue or the review diff gets one ask.** Auto
+  mode's classifier can refuse either call. The session asks once through
+  `AskUserQuestion`, so the yes is in the transcript, and retries the same call
+  once; a stop, skip or second denial declines (a declined diff parks review).
+  It never retries unasked, routes around the refusal or edits a permission
+  settings file. Accept-edits mode, the operator's call, cleared it once;
+  whether an allow-rule outranks the classifier is unverified. The daily digest
+  counts denials by tool.
