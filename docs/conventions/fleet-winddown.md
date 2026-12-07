@@ -182,8 +182,13 @@ The base-checkout sessions the wind-down reaches cannot park
   session of the day. Once every other session has stood down, the
   scheduler messages it "closed out, notes written"; it writes the
   close-out rewrite of the Planning document and its tail ends in
-  `CLEAR TO CLOSE` (`curate` → `closeout.md`). It carries no resume
-  brief; tomorrow's curator is a fresh session.
+  `CLEAR TO CLOSE` (`curate` → `closeout.md`). The rewrite deletes
+  history rather than archiving it: a passage whose issues are all
+  Done or canceled, or that a later state of play supersedes, goes,
+  and what a design decided stays on its issue. Each section or total
+  the morning upkeep report marks over its advisory size target gets a
+  delete or a one-line reason. The curator carries no resume brief;
+  tomorrow's curator is a fresh session.
 
 ## The morning resume
 
