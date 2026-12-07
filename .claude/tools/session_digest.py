@@ -698,9 +698,7 @@ def session_block(s: SessionDigest) -> list[str]:
     none_rated = s.cumulative is None and bool(unrated)
     for day, d in s.days.items():
         figure = (
-            sm.withheld(unrated)
-            if none_rated
-            else _dollars(d["dollars"], subscription)
+            sm.withheld(unrated) if none_rated else _dollars(d["dollars"], subscription)
         )
         text = f"- {day}: {figure}, {d['turns']} turn(s)"
         if d["rewarm"] and not none_rated:
