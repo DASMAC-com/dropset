@@ -1754,7 +1754,7 @@ class Reservations(unittest.TestCase):
 
     def test_a_garbled_architects_column_drops_only_its_line(self):
         (self.directory / session_dispatch.LEDGER).write_text(
-            "10 4 1 9,x\n10 4 2 5 6\n10 4 0 7\n"
+            "10 4 1 9,x\n10 4 2 5 6\n10 4 0 007\n"
         )
         recent = session_dispatch.recent_architects(self.directory, now=11)
         self.assertEqual(recent, {"7"})

@@ -1048,7 +1048,10 @@ def _ledger(
         if not all(n.isascii() and n.isdigit() for n in numbers):
             continue
         if now - at < RESERVATION_TTL_S:
-            entries.append((at, expected, builders, frozenset(numbers)))
+            # Normalized as `issue_number` does, so a hand-edited `007` still
+            # dedups against the live `7`.
+            architects = frozenset(str(int(n)) for n in numbers)
+            entries.append((at, expected, builders, architects))
     return entries
 
 
