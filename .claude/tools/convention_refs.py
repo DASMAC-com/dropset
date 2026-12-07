@@ -678,7 +678,8 @@ def scan(repo: Path) -> dict:
         except OSError as exc:
             raise ConventionRefsError(f"could not read {citer}: {exc}") from exc
 
-        for cited, anchor in citations(text, comments=citer.suffix != ".md"):
+        comments = citer.suffix != ".md"
+        for cited, anchor in citations(text, comments=comments):
             checked += 1
             target = resolve_target(repo, cited, citer)
             rel = str(citer.relative_to(repo))
@@ -718,6 +719,23 @@ def scan(repo: Path) -> dict:
                         "target": str(target.relative_to(repo)),
                         "anchor": anchor,
                         "kind": "empty-anchor",
+                    }
+                )
+                continue
+            # The same seam can hold a word: a single-quoted literal ending in
+            # the arrow and `"`, a variable joined on, then `'"'`, captures
+            # `' + name + '`, which substring matching may still resolve. The
+            # borrowed quotes are single-quoted delimiters at the anchor's
+            # edges, so a code citer refuses an anchor that opens or closes
+            # with one; an apostrophe inside a word stays legal.
+            edges = anchor.strip()
+            if comments and (edges[:1] == "'" or edges[-1:] == "'"):
+                dangling.append(
+                    {
+                        "citer": rel,
+                        "target": str(target.relative_to(repo)),
+                        "anchor": anchor,
+                        "kind": "seam-anchor",
                     }
                 )
                 continue

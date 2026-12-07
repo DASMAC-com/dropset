@@ -348,6 +348,25 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
         self.assertEqual(result["checked"], 1)
         self.assertEqual(result["dangling"][0]["kind"], "empty-anchor")
 
+    def test_a_word_bearing_seam_is_refused(self):
+        """The seam with a join between the literals holds a word, so the
+        word check passes it, and substring matching resolves it against a
+        heading containing the join text. Its edge quotes give it away."""
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The ' + name + ' join\n", encoding="utf-8"
+        )
+        self._tool("MSG = 'see docs/conventions/thing.md → \"' + name + '\"'\n")
+        result = cr.scan(self.repo)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["dangling"][0]["kind"], "seam-anchor")
+
+    def test_an_apostrophe_inside_a_code_citer_anchor_still_resolves(self):
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator's section\n", encoding="utf-8"
+        )
+        self._tool('# see docs/conventions/thing.md → "The operator\'s"\n')
+        self.assertEqual(cr.scan(self.repo)["count"], 0)
+
     def test_a_tool_in_the_tests_tree_is_not_scanned(self):
         """Test sources quote dangling citations on purpose; the glob is
         one level deep so they never reach the scan."""
