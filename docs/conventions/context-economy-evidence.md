@@ -81,9 +81,47 @@ Opus spend; on Opus 5.5 the same overhead measures about 8% of the bill.
 
 ## Reconciling against the bill
 
-What `fleet_cost.py` encodes was measured 2026-10-14/15 over the Opus
-5.5 fleet days 10-08 to 10-13 (`reconcile` on 10-08, 10-09 and 10-13;
-`spend-cap` adds 10-12):
+What `fleet_cost.py` encodes (the rule and its cadence:
+`context-economy.md` → "Reconciling against the bill"):
+
+- **The bill is one Marketplace service per model**, named
+  `Claude <Family> <version> (Amazon Bedrock Edition)`, under record type
+  `Usage`. The bare `Amazon Bedrock` service reads zero every day, a
+  convincing false negative. Each model swap adds a service, so the tool
+  takes every service with the edition suffix.
+- **The Opus 5.5 rates are exact**: billed quantity per usage type times
+  `RATES_BY_MODEL` reproduced a day's bill to the cent.
+- **Transcripts run about 8% under the bill**, and the gap is the
+  classifier, mostly fresh input and output, while both cache tiers
+  match within about 2%. It bills inside the session model's own
+  service. The tool carries the measured share as `CLASSIFIER_OVERHEAD`
+  and flags drift **after** it, past 15%.
+- **The spend-cap estimate tracks the bill within about 1%**, slightly
+  above it (it prices every model at Opus rates), so on an Opus 5.5
+  fleet the cap never leaks and trips at most about 1% early. Its
+  `TokenRate*` stack parameters mirror the Opus 5.5 row of
+  `RATES_BY_MODEL` and must move with it.
+- **Substrate comes from the launch marker** — the session's own
+  record (`sessions/<id>`, written at create) first, then its
+  worktree's tag marker. A worktree session with neither is reported as
+  `unattributed` and kept out of the total. A session launched before
+  the record still classifies the old way. An issue-less `schedule`
+  session in the base checkout is keyed `schedule`, so each Bedrock
+  planning cycle is a priced line of the per-issue table.
+- **The daily run.** The `upkeep` pass the `schedule` launcher runs
+  leads its cost section with `fleet_cost.py local --by verb`, the last
+  seven days and today by the machine's local midnight: billed from
+  Cost Explorer's hourly buckets (it needs the payer account's hourly
+  preference, and says so when it is off), beside the meter, with
+  spend by verb group under yesterday and the week. Then it calls
+  `reconcile`, one line per UTC day (`10-28: $463 billed, drift +4.5%`),
+  and the bootstrap says those lines out loud, so a rate change or a
+  metering bug is flagged as soon as its day settles (D-2). The day's
+  friction goes to the digest, where the fold acts on it. Only the
+  settled reconcile is judged; the local view is for reading.
+
+These were measured 2026-10-14/15 over the Opus 5.5 fleet days 10-08 to 10-13
+(`reconcile` on 10-08, 10-09 and 10-13; `spend-cap` adds 10-12):
 
 - The old two-name service filter (Opus 5, Sonnet 5) would have missed
   every Opus 5.5 dollar.
