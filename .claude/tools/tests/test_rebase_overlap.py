@@ -262,7 +262,9 @@ class PrStateTests(unittest.TestCase):
 
     def test_no_pr_and_no_json_are_refusals_naming_init_pr(self):
         with self._run(1, "", "no pull requests found"):
-            with self.assertRaisesRegex(ReviewDiffError, "no pull requests found.*init-pr"):
+            with self.assertRaisesRegex(
+                ReviewDiffError, "no pull requests found.*init-pr"
+            ):
                 ro.pr_state("")
         with self._run(1, "", ""):
             with self.assertRaisesRegex(ReviewDiffError, r"exit 1"):
