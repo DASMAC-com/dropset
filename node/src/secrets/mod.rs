@@ -1,0 +1,451 @@
+// cspell:word Zeroizing
+
+//! The node's secrets: the per-chain RPC lists and the exchange
+//! credentials, parsed from the text the settings loader borrows out of the
+//! environment snapshot and wrapped as each value is built, so no plain copy
+//! outlives the load. See `docs/node.md`.
+//!
+//! A secret is unwrapped in exactly two files: [`mod@endpoint`], which hands
+//! a URL to a client library, and `sign.rs`, which signs a request. A test
+//! (`node/tests/secret_sites.rs`) fails if any other file under `node/src`
+//! names the unwrap. Nothing here derives `Clone`, `PartialEq` or
+//! `Serialize`, and every `Debug` prints a host or `[REDACTED]`.
+
+pub mod endpoint;
+mod sign;
+
+#[cfg(test)]
+mod canary;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use secrecy::zeroize::Zeroizing;
+use secrecy::{SecretBox, SecretSlice, SecretString};
+use url::{Host, Url};
+
+use crate::settings::SettingsError;
+
+/// The name every RPC list's variable starts with; the chain's name in
+/// capitals follows.
+pub const RPC_PREFIX: &str = "DROPSET_NODE_RPC_";
+
+/// The variable holding `chain`'s RPC list.
+pub fn rpc_var(chain: &str) -> String {
+    format!("{RPC_PREFIX}{}", chain.to_ascii_uppercase())
+}
+
+/// One RPC URL. It prints, by `Debug` and `Display` alike, as its host and
+/// port and nothing else: never a path, a query or a user name, which is
+/// where a provider puts its key. Only [`mod@endpoint`] can open it.
+pub struct RpcUrl {
+    url: SecretString,
+    host: String,
+}
+
+impl RpcUrl {
+    fn new(url: &Url) -> RpcUrl {
+        RpcUrl {
+            url: SecretString::from(url.as_str()),
+            host: host_port(url),
+        }
+    }
+}
+
+impl fmt::Debug for RpcUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.host)
+    }
+}
+
+impl fmt::Display for RpcUrl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.host)
+    }
+}
+
+/// A URL's host, with its port when one is written.
+fn host_port(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    }
+}
+
+/// One provider: its HTTP and websocket URLs, which fail over together.
+#[derive(Debug)]
+pub struct RpcEndpoint {
+    pub http: RpcUrl,
+    pub ws: RpcUrl,
+}
+
+/// One chain's providers in order, the first the primary. Never empty: the
+/// only way to build one is a parse that found at least one entry.
+#[derive(Debug)]
+pub struct RpcEndpoints(Vec<RpcEndpoint>);
+
+impl RpcEndpoints {
+    pub fn iter(&self) -> impl Iterator<Item = &RpcEndpoint> {
+        self.0.iter()
+    }
+}
+
+/// Every chain's RPC list, keyed by the chain's name in lower case.
+#[derive(Debug, Default)]
+pub struct RpcMap(BTreeMap<String, RpcEndpoints>);
+
+impl RpcMap {
+    pub(crate) fn insert(&mut self, chain: String, endpoints: RpcEndpoints) {
+        self.0.insert(chain, endpoints);
+    }
+
+    /// The list for `chain` (a manifest name, such as `base`), if its
+    /// variable is set.
+    pub fn for_chain(&self, chain: &str) -> Option<&RpcEndpoints> {
+        self.0.get(chain)
+    }
+
+    /// The chains with a list, in name order.
+    pub fn chains(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+}
+
+/// Which side of an entry a URL is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Http,
+    Ws,
+}
+
+/// What is wrong with one entry, before it is given its variable and place.
+enum Fault {
+    Empty,
+    NotUrl,
+    Scheme,
+    NoHost,
+    Shape,
+}
+
+impl Fault {
+    fn error(self, var: &str, entry: usize, of: usize) -> SettingsError {
+        let var = var.to_owned();
+        match self {
+            Fault::Empty => SettingsError::RpcEmpty { var, entry, of },
+            Fault::NotUrl => SettingsError::RpcNotUrl { var, entry, of },
+            Fault::Scheme => SettingsError::RpcScheme { var, entry, of },
+            Fault::NoHost => SettingsError::RpcNoHost { var, entry, of },
+            Fault::Shape => SettingsError::RpcShape { var, entry, of },
+        }
+    }
+}
+
+fn trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_ascii_whitespace())
+}
+
+/// The hosts allowed the plain `http` and `ws` schemes.
+fn is_local(host: Host<&str>) -> bool {
+    match host {
+        Host::Domain(name) => name == "localhost",
+        Host::Ipv4(ip) => ip == Ipv4Addr::LOCALHOST,
+        Host::Ipv6(ip) => ip == Ipv6Addr::LOCALHOST,
+    }
+}
+
+fn parse_url(text: &str) -> Result<(Side, Url), Fault> {
+    if text.is_empty() {
+        return Err(Fault::Shape);
+    }
+    let url = Url::parse(text).map_err(|error| match error {
+        url::ParseError::EmptyHost => Fault::NoHost,
+        _ => Fault::NotUrl,
+    })?;
+    if url.fragment().is_some() {
+        return Err(Fault::NotUrl);
+    }
+    let (side, secure) = match url.scheme() {
+        "https" => (Side::Http, true),
+        "http" => (Side::Http, false),
+        "wss" => (Side::Ws, true),
+        "ws" => (Side::Ws, false),
+        _ => return Err(Fault::Scheme),
+    };
+    let Some(host) = url.host() else {
+        return Err(Fault::NoHost);
+    };
+    if !secure && !is_local(host) {
+        return Err(Fault::Scheme);
+    }
+    Ok((side, url))
+}
+
+/// One entry: two URLs joined by `|`, one per side, in either order.
+fn parse_entry(entry: &str) -> Result<(Url, Url), Fault> {
+    if entry.is_empty() {
+        return Err(Fault::Empty);
+    }
+    let halves: Vec<&str> = entry.split('|').map(trim).collect();
+    let [a, b] = halves[..] else {
+        return Err(Fault::Shape);
+    };
+    match (parse_url(a)?, parse_url(b)?) {
+        ((Side::Http, http), (Side::Ws, ws)) | ((Side::Ws, ws), (Side::Http, http)) => {
+            Ok((http, ws))
+        }
+        _ => Err(Fault::Shape),
+    }
+}
+
+/// An RPC list: entries split on commas and trimmed, the first the primary.
+/// Every bad entry is reported; no error carries any of the text.
+pub(crate) fn parse_rpc(var: &str, value: &str) -> Result<RpcEndpoints, Vec<SettingsError>> {
+    let entries: Vec<&str> = value.split(',').map(trim).collect();
+    let of = entries.len();
+    let mut parsed: Vec<(usize, Url, Url)> = Vec::new();
+    let mut errors = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        let entry_no = i + 1;
+        match parse_entry(entry) {
+            Err(fault) => errors.push(fault.error(var, entry_no, of)),
+            Ok((http, ws)) => {
+                if let Some((first, ..)) = parsed.iter().find(|(_, h, w)| *h == http && *w == ws) {
+                    errors.push(SettingsError::RpcRepeats {
+                        var: var.to_owned(),
+                        entry: entry_no,
+                        of,
+                        first: *first,
+                    });
+                } else {
+                    parsed.push((entry_no, http, ws));
+                }
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(RpcEndpoints(
+        parsed
+            .iter()
+            .map(|(_, http, ws)| RpcEndpoint {
+                http: RpcUrl::new(http),
+                ws: RpcUrl::new(ws),
+            })
+            .collect(),
+    ))
+}
+
+/// Kraken's API key pair. The secret is held decoded, as the bytes the
+/// signature is keyed with.
+#[derive(Debug)]
+#[expect(dead_code, reason = "read by the signing functions in sign.rs")]
+pub struct KrakenCredentials {
+    key_id: SecretString,
+    secret: SecretSlice<u8>,
+}
+
+impl KrakenCredentials {
+    pub(crate) fn new(key_id: SecretString, secret: SecretSlice<u8>) -> KrakenCredentials {
+        KrakenCredentials { key_id, secret }
+    }
+}
+
+/// Coinbase's API key pair, Ed25519 only: the secret is the 64-byte key, a
+/// 32-byte seed then the 32-byte public key.
+#[derive(Debug)]
+#[expect(dead_code, reason = "read by the signing functions in sign.rs")]
+pub struct CoinbaseCredentials {
+    key_id: SecretString,
+    secret: SecretBox<[u8; 64]>,
+}
+
+impl CoinbaseCredentials {
+    pub(crate) fn new(key_id: SecretString, secret: SecretBox<[u8; 64]>) -> CoinbaseCredentials {
+        CoinbaseCredentials { key_id, secret }
+    }
+}
+
+/// Kraken's key id becomes a header value: printable ASCII, no spaces.
+pub(crate) fn kraken_key_id(value: &str) -> Result<SecretString, Vec<SettingsError>> {
+    if value.bytes().all(|b| b.is_ascii_graphic()) {
+        Ok(SecretString::from(value))
+    } else {
+        Err(vec![SettingsError::KrakenKeyId])
+    }
+}
+
+/// Kraken's secret: standard base64 decoding to at least one byte. The
+/// decoded buffer is wiped once its exact-size copy is wrapped.
+pub(crate) fn kraken_secret(value: &str) -> Result<SecretSlice<u8>, Vec<SettingsError>> {
+    match STANDARD.decode(value).map(Zeroizing::new) {
+        Ok(bytes) if !bytes.is_empty() => Ok(SecretSlice::from(bytes.to_vec())),
+        _ => Err(vec![SettingsError::KrakenSecret]),
+    }
+}
+
+/// A UUID in its hyphenated form, any case.
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
+/// Coinbase's key id: `organizations/<uuid>/apiKeys/<uuid>`, or the newer
+/// bare `<uuid>`.
+pub(crate) fn coinbase_key_id(value: &str) -> Result<SecretString, Vec<SettingsError>> {
+    let long = value
+        .strip_prefix("organizations/")
+        .and_then(|rest| rest.split_once("/apiKeys/"))
+        .is_some_and(|(org, key)| is_uuid(org) && is_uuid(key));
+    if long || is_uuid(value) {
+        Ok(SecretString::from(value))
+    } else {
+        Err(vec![SettingsError::CoinbaseKeyId])
+    }
+}
+
+/// Coinbase's secret: standard base64 decoding to exactly 64 bytes. An EC
+/// key's PEM block is not base64 and gets the same error, which says an
+/// Ed25519 key is expected.
+pub(crate) fn coinbase_secret(value: &str) -> Result<SecretBox<[u8; 64]>, Vec<SettingsError>> {
+    SecretBox::try_init_with(|| {
+        let bytes = Zeroizing::new(STANDARD.decode(value).map_err(drop)?);
+        <[u8; 64]>::try_from(bytes.as_slice()).map_err(drop)
+    })
+    .map_err(|()| vec![SettingsError::CoinbaseSecret])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VAR: &str = "DROPSET_NODE_RPC_BASE";
+
+    fn errors(value: &str) -> Vec<String> {
+        parse_rpc(VAR, value)
+            .expect_err("the list is invalid")
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    fn hosts(value: &str) -> Vec<String> {
+        parse_rpc(VAR, value)
+            .expect("the list is valid")
+            .iter()
+            .map(|e| format!("{}|{}", e.http, e.ws))
+            .collect()
+    }
+
+    #[test]
+    fn entries_keep_their_order_and_either_side_may_come_first() {
+        assert_eq!(
+            hosts(" https://one.example/KEY|wss://one.example/KEY , wss://ws.two.example:8443/k|https://two.example/k "),
+            ["one.example|one.example", "two.example|ws.two.example:8443"]
+        );
+    }
+
+    #[test]
+    fn plain_schemes_are_for_local_hosts_only() {
+        assert_eq!(
+            hosts("http://localhost:8899|ws://127.0.0.1:8900,http://[::1]:1|ws://[::1]:2"),
+            ["localhost:8899|127.0.0.1:8900", "[::1]:1|[::1]:2"]
+        );
+        assert_eq!(
+            errors("http://rpc.example|wss://rpc.example,https://a.example|ws://127.0.0.2"),
+            [
+                "DROPSET_NODE_RPC_BASE: entry 1 of 2 must use https and wss",
+                "DROPSET_NODE_RPC_BASE: entry 2 of 2 must use https and wss",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_bad_entry_is_reported_with_its_place() {
+        assert_eq!(
+            errors(
+                "https://a.example|wss://a.example,,https://a.example|wss://a.example,\
+                 https://a.example,https://a|https://b|wss://c,https://a.example|https://b.example,\
+                 not a url|wss://a.example,https://a.example#x|wss://a.example,\
+                 ftp://a.example|wss://a.example,https://|wss://a.example"
+            ),
+            [
+                "DROPSET_NODE_RPC_BASE: entry 2 of 10 is empty",
+                "DROPSET_NODE_RPC_BASE: entry 3 of 10 repeats entry 1",
+                "DROPSET_NODE_RPC_BASE: entry 4 of 10 must be one HTTP URL and one websocket URL joined by |",
+                "DROPSET_NODE_RPC_BASE: entry 5 of 10 must be one HTTP URL and one websocket URL joined by |",
+                "DROPSET_NODE_RPC_BASE: entry 6 of 10 must be one HTTP URL and one websocket URL joined by |",
+                "DROPSET_NODE_RPC_BASE: entry 7 of 10 is not a URL",
+                "DROPSET_NODE_RPC_BASE: entry 8 of 10 is not a URL",
+                "DROPSET_NODE_RPC_BASE: entry 9 of 10 must use https and wss",
+                "DROPSET_NODE_RPC_BASE: entry 10 of 10 has no host",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_url_prints_as_its_host_only() {
+        let list = parse_rpc(
+            VAR,
+            "https://user:pw@one.example:444/KEY?q=KEY|wss://one.example/KEY",
+        )
+        .expect("valid");
+        let endpoint = list.iter().next().expect("one entry");
+        assert_eq!(endpoint.http.to_string(), "one.example:444");
+        assert_eq!(
+            format!("{endpoint:?}"),
+            "RpcEndpoint { http: one.example:444, ws: one.example }"
+        );
+    }
+
+    #[test]
+    fn kraken_halves_are_checked_by_their_own_rules() {
+        assert!(kraken_key_id("Abc+/=123").is_ok());
+        assert_eq!(
+            kraken_key_id("a b").unwrap_err(),
+            [SettingsError::KrakenKeyId]
+        );
+        assert!(kraken_secret("aGVsbG8=").is_ok());
+        for bad in ["aGVs bG8=", "aGVsbG8", "not base64!"] {
+            assert_eq!(
+                kraken_secret(bad).unwrap_err(),
+                [SettingsError::KrakenSecret]
+            );
+        }
+    }
+
+    #[test]
+    fn coinbase_takes_either_key_id_and_an_ed25519_key_only() {
+        let uuid = "3f9c2b71-0d4e-4a8b-9c1f-6e2d7a5b8c90";
+        assert!(coinbase_key_id(uuid).is_ok());
+        assert!(coinbase_key_id(&format!("organizations/{uuid}/apiKeys/{uuid}")).is_ok());
+        for bad in [
+            "3f9c2b71",
+            &format!("organizations/{uuid}/keys/{uuid}"),
+            &format!("{uuid}x"),
+        ] {
+            assert_eq!(
+                coinbase_key_id(bad).unwrap_err(),
+                [SettingsError::CoinbaseKeyId]
+            );
+        }
+        assert!(coinbase_secret(&STANDARD.encode([7u8; 64])).is_ok());
+        // An EC key's PEM shape, its label split so no scanner reads it as
+        // a real key.
+        let label = ["EC", "PRIVATE", "KEY"].join(" ");
+        let pem = format!("-----BEGIN {label}-----\nAAAA\n-----END {label}-----");
+        for bad in [STANDARD.encode([7u8; 32]), pem, "!!".to_owned()] {
+            assert_eq!(
+                coinbase_secret(&bad).unwrap_err(),
+                [SettingsError::CoinbaseSecret]
+            );
+        }
+    }
+}

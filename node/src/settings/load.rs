@@ -2,6 +2,10 @@
 //! out. Each value is trimmed of ASCII whitespace, then judged: unset
 //! means the default (or an error, if required), set but empty is always
 //! an error, and a `DROPSET_NODE_` name the node does not know is an error.
+//!
+//! A secret's text is never copied out of the snapshot as a plain string:
+//! it is borrowed, parsed by the secrets module, and wrapped in the same
+//! statement that builds its value. The snapshot goes when loading ends.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -12,6 +16,7 @@ use secrecy::SecretString;
 
 use super::error::{NameKind, SettingsError};
 use super::*;
+use crate::secrets::{self, RPC_PREFIX};
 
 const PREFIX: &str = "DROPSET_NODE_";
 
@@ -19,13 +24,12 @@ const PREFIX: &str = "DROPSET_NODE_";
 /// it must not trip the unknown-name check, so it is known and ignored.
 const BUILD: &str = "DROPSET_NODE_BUILD";
 
-/// The exchange credentials. Known here so the unknown-name check passes
-/// them; their values are read and validated by the secrets module.
+/// The exchange credentials, read as pairs by `Reader::pair`.
 const EXCHANGE: [&str; 4] = [
-    "DROPSET_NODE_KRAKEN_KEY_ID",
-    "DROPSET_NODE_KRAKEN_SECRET",
-    "DROPSET_NODE_COINBASE_KEY_ID",
-    "DROPSET_NODE_COINBASE_SECRET",
+    KRAKEN_KEY_ID,
+    KRAKEN_SECRET,
+    COINBASE_KEY_ID,
+    COINBASE_SECRET,
 ];
 
 /// Every plain and database variable this loader reads.
@@ -44,18 +48,25 @@ const READ: [&str; 10] = [
 
 /// Whether `name` is a `DROPSET_NODE_` variable the node knows. One RPC
 /// list per chain, `DROPSET_NODE_RPC_<CHAIN>` with the chain's name in
-/// capitals and digits, is known whatever the chain; its value is
-/// validated by the secrets module.
+/// capitals and digits, is known whatever the chain, and its value is
+/// validated at start; whether the chain exists waits for the manifest.
 fn known(name: &str) -> bool {
     if READ.contains(&name) || name == BUILD || EXCHANGE.contains(&name) {
         return true;
     }
-    name.strip_prefix("DROPSET_NODE_RPC_").is_some_and(|chain| {
-        !chain.is_empty()
-            && chain
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-    })
+    rpc_chain(name).is_some()
+}
+
+/// The chain an RPC list's name is for, in the manifest's lower case.
+fn rpc_chain(name: &str) -> Option<String> {
+    name.strip_prefix(RPC_PREFIX)
+        .filter(|chain| {
+            !chain.is_empty()
+                && chain
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        })
+        .map(str::to_ascii_lowercase)
 }
 
 /// One variable's value, as far as the generic rules can judge it.
@@ -103,15 +114,92 @@ impl Reader {
             return Raw::Unset;
         };
         let Some(text) = value.to_str() else {
-            self.errors.push(SettingsError::NotUtf8 { var });
+            self.errors.push(SettingsError::NotUtf8 { var: var.into() });
             return Raw::Bad;
         };
         let text = text.trim_matches(|c: char| c.is_ascii_whitespace());
         if text.is_empty() {
-            self.errors.push(SettingsError::Empty { var });
+            self.errors.push(SettingsError::Empty { var: var.into() });
             return Raw::Bad;
         }
         Raw::Value(text.to_owned())
+    }
+
+    /// A secret: the generic rules, then `parse` on the trimmed text,
+    /// borrowed from the snapshot, which returns it already wrapped.
+    /// `Some(None)` is unset; `None` is reported.
+    fn secret<T>(
+        &mut self,
+        var: &str,
+        parse: impl FnOnce(&str) -> Result<T, Vec<SettingsError>>,
+    ) -> Option<Option<T>> {
+        let Some(value) = self.values.get(var) else {
+            return Some(None);
+        };
+        let Some(text) = value.to_str() else {
+            self.errors.push(SettingsError::NotUtf8 { var: var.into() });
+            return None;
+        };
+        let text = text.trim_matches(|c: char| c.is_ascii_whitespace());
+        if text.is_empty() {
+            self.errors.push(SettingsError::Empty { var: var.into() });
+            return None;
+        }
+        match parse(text) {
+            Ok(value) => Some(Some(value)),
+            Err(errors) => {
+                self.errors.extend(errors);
+                None
+            }
+        }
+    }
+
+    /// An exchange's two halves: both or neither. One set without the other
+    /// is an error naming both, whatever the set half holds.
+    fn pair<A, B, T>(
+        &mut self,
+        (a_var, a): (&'static str, Option<Option<A>>),
+        (b_var, b): (&'static str, Option<Option<B>>),
+        make: fn(A, B) -> T,
+    ) -> Option<Option<T>> {
+        match (
+            self.values.contains_key(a_var),
+            self.values.contains_key(b_var),
+        ) {
+            (true, false) => self.errors.push(SettingsError::HalfPair {
+                var: a_var,
+                other: b_var,
+            }),
+            (false, true) => self.errors.push(SettingsError::HalfPair {
+                var: b_var,
+                other: a_var,
+            }),
+            _ => {}
+        }
+        match (a?, b?) {
+            (Some(a), Some(b)) => Some(Some(make(a, b))),
+            (None, None) => Some(None),
+            _ => None,
+        }
+    }
+
+    /// Every RPC list set, each validated now; whether its chain exists
+    /// waits for the manifest.
+    fn rpc(&mut self) -> Option<secrets::RpcMap> {
+        let lists: Vec<(String, String)> = self
+            .values
+            .keys()
+            .filter_map(|var| rpc_chain(var).map(|chain| (var.clone(), chain)))
+            .collect();
+        let mut map = secrets::RpcMap::default();
+        let mut ok = true;
+        for (var, chain) in lists {
+            match self.secret(&var, |text| secrets::parse_rpc(&var, text)) {
+                Some(Some(endpoints)) => map.insert(chain, endpoints),
+                _ => ok = false,
+            }
+        }
+        ok.then_some(map)
     }
 
     /// A whole number in `min..=max`: ASCII digits only, no sign, no
@@ -212,10 +300,10 @@ impl Reader {
             Raw::Value(value) => self.checked(DB_USER, NameKind::User, value),
         };
         // Wrapped on arrival; from here on it prints as redacted.
-        let auth = match self.raw(DB_PASSWORD) {
-            Raw::Value(password) => Some(DbAuth::Password(SecretString::from(password))),
-            Raw::Bad => None,
-            Raw::Unset => match self.raw(AWS_REGION) {
+        let auth = match self.secret(DB_PASSWORD, |text| Ok(SecretString::from(text))) {
+            Some(Some(password)) => Some(DbAuth::Password(password)),
+            None => None,
+            Some(None) => match self.raw(AWS_REGION) {
                 Raw::Value(region) => Some(DbAuth::Iam { region }),
                 Raw::Bad => None,
                 Raw::Unset => {
@@ -292,6 +380,21 @@ where
     let heartbeat = r.whole(HEARTBEAT_SECS, 60, 1, 3600);
     let sample = r.whole(SAMPLE_SECS, 10, 1, 3600);
     let db = r.db();
+    let rpc = r.rpc();
+    let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
+    let kraken_secret = r.secret(KRAKEN_SECRET, secrets::kraken_secret);
+    let kraken = r.pair(
+        (KRAKEN_KEY_ID, kraken_key_id),
+        (KRAKEN_SECRET, kraken_secret),
+        secrets::KrakenCredentials::new,
+    );
+    let coinbase_key_id = r.secret(COINBASE_KEY_ID, secrets::coinbase_key_id);
+    let coinbase_secret = r.secret(COINBASE_SECRET, secrets::coinbase_secret);
+    let coinbase = r.pair(
+        (COINBASE_KEY_ID, coinbase_key_id),
+        (COINBASE_SECRET, coinbase_secret),
+        secrets::CoinbaseCredentials::new,
+    );
     let set = r.set();
     let settings = (|| {
         Some(Settings {
@@ -302,9 +405,9 @@ where
             heartbeat: Duration::from_secs(heartbeat?),
             sample: Duration::from_secs(sample?),
             db: db?,
-            rpc: RpcMap {},
-            kraken: None,
-            coinbase: None,
+            rpc: rpc?,
+            kraken: kraken?,
+            coinbase: coinbase?,
             set,
         })
     })();
@@ -329,7 +432,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use secrecy::ExposeSecret;
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
 
     use super::*;
 
@@ -372,10 +476,10 @@ mod tests {
         assert_eq!(s.sample, Duration::from_secs(10));
         assert_eq!(s.db.port, 5432);
         assert_eq!(s.db.user, "node");
-        match &s.db.auth {
-            DbAuth::Password(p) => assert_eq!(p.expose_secret(), "hunter2"),
-            other => panic!("expected a password, got {other:?}"),
-        }
+        // The password's text is checked where it is unwrapped, not here.
+        assert!(matches!(s.db.auth, DbAuth::Password(_)));
+        assert!(s.rpc.chains().next().is_none());
+        assert!(s.kraken.is_none() && s.coinbase.is_none());
     }
 
     #[test]
@@ -474,10 +578,137 @@ mod tests {
         Settings::from_env(with(&[
             (BUILD, "abc1234"),
             ("DROPSET_NODE_RPC_BASE", "https://a|wss://a"),
-            ("DROPSET_NODE_KRAKEN_KEY_ID", "k"),
-            ("DROPSET_NODE_COINBASE_SECRET", "s"),
+            ("DROPSET_NODE_RPC_L2CHAIN9", "https://b|wss://b"),
+            (KRAKEN_KEY_ID, "k"),
+            (KRAKEN_SECRET, "a2V5"),
         ]))
         .expect("build, RPC and exchange names are known");
+    }
+
+    /// A Coinbase key, base64 of 64 bytes.
+    fn coinbase_secret() -> String {
+        STANDARD.encode([9u8; 64])
+    }
+
+    const UUID: &str = "3f9c2b71-0d4e-4a8b-9c1f-6e2d7a5b8c90";
+
+    #[test]
+    fn rpc_lists_and_credentials_load_together() {
+        let secret = coinbase_secret();
+        let s = Settings::from_env(with(&[
+            (
+                "DROPSET_NODE_RPC_BASE",
+                "https://one.example/K1|wss://one.example/K1,https://two.example/K2|wss://two.example/K2",
+            ),
+            ("DROPSET_NODE_RPC_SOLANA", "wss://sol.example/K|https://sol.example/K"),
+            (KRAKEN_KEY_ID, "kid"),
+            (KRAKEN_SECRET, " a2V5\n"),
+            (COINBASE_KEY_ID, UUID),
+            (COINBASE_SECRET, &secret),
+        ]))
+        .expect("valid");
+        let base: Vec<String> = s
+            .rpc
+            .for_chain("base")
+            .expect("base has a list")
+            .iter()
+            .map(|e| e.http.to_string())
+            .collect();
+        assert_eq!(base, ["one.example", "two.example"]);
+        assert!(s.rpc.for_chain("solana").is_some());
+        assert!(s.rpc.for_chain("ethereum").is_none());
+        assert!(s.kraken.is_some() && s.coinbase.is_some());
+    }
+
+    #[test]
+    fn every_rpc_and_credential_error_is_collected() {
+        assert_eq!(
+            errors(with(&[
+                ("DROPSET_NODE_RPC_BASE", "https://a.example|wss://a.example,"),
+                ("DROPSET_NODE_RPC_SOLANA", " "),
+                (KRAKEN_KEY_ID, "has space"),
+                (KRAKEN_SECRET, "!!"),
+                (COINBASE_KEY_ID, "nope"),
+                (COINBASE_SECRET, "AAAA"),
+            ])),
+            [
+                "DROPSET_NODE_COINBASE_KEY_ID is neither organizations/<id>/apiKeys/<id> nor a UUID",
+                "DROPSET_NODE_COINBASE_SECRET is not a 64-byte Ed25519 key in base64",
+                "DROPSET_NODE_KRAKEN_KEY_ID is not printable ASCII without spaces",
+                "DROPSET_NODE_KRAKEN_SECRET is not base64",
+                "DROPSET_NODE_RPC_BASE: entry 2 of 2 is empty",
+                "DROPSET_NODE_RPC_SOLANA is set but empty",
+            ]
+        );
+    }
+
+    #[test]
+    fn half_a_credential_pair_names_both_halves() {
+        assert_eq!(
+            errors(with(&[(KRAKEN_SECRET, "a2V5"), (COINBASE_KEY_ID, "bad")])),
+            [
+                "DROPSET_NODE_COINBASE_KEY_ID is neither organizations/<id>/apiKeys/<id> nor a UUID",
+                "DROPSET_NODE_COINBASE_KEY_ID is set without DROPSET_NODE_COINBASE_SECRET",
+                "DROPSET_NODE_KRAKEN_SECRET is set without DROPSET_NODE_KRAKEN_KEY_ID",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_active_chain_without_a_list_is_an_error_and_a_stray_list_a_log_line() {
+        let s = Settings::from_env(with(&[
+            ("DROPSET_NODE_RPC_BASE", "https://a.example|wss://a.example"),
+            (
+                "DROPSET_NODE_RPC_BASES",
+                "https://b.example|wss://b.example",
+            ),
+        ]))
+        .expect("valid");
+        assert_eq!(s.check_chains(&["base"]), Ok(()));
+        assert_eq!(
+            s.check_chains(&["solana", "base", "ethereum", "solana"])
+                .expect_err("two chains have no list")
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            [
+                "DROPSET_NODE_RPC_ETHEREUM is required: chain \"ethereum\" has an active market",
+                "DROPSET_NODE_RPC_SOLANA is required: chain \"solana\" has an active market",
+            ]
+        );
+        assert_eq!(
+            s.unmatched_rpc_lines(&["base", "solana"]),
+            ["dropset-node setting DROPSET_NODE_RPC_BASES names no chain in the manifest; not used"]
+        );
+    }
+
+    #[test]
+    fn a_fully_populated_debug_prints_no_secret_input() {
+        let secret =
+            STANDARD.encode(*b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-");
+        let inputs = [
+            (
+                "DROPSET_NODE_RPC_BASE",
+                "https://rpc.example/RPC_KEY_Z1|wss://rpc.example/RPC_KEY_Z1",
+            ),
+            (KRAKEN_KEY_ID, "KRAKEN_ID_Z2"),
+            (KRAKEN_SECRET, "S1JBS0VOU0VDUkVUWjM="),
+            (COINBASE_KEY_ID, UUID),
+            (COINBASE_SECRET, &secret),
+        ];
+        let s = Settings::from_env(with(&inputs)).expect("valid");
+        let debug = format!("{s:?}");
+        for secret in [
+            "hunter2",
+            "RPC_KEY_Z1",
+            "KRAKEN_ID_Z2",
+            "S1JBS0VOU0VDUkVUWjM=",
+            UUID,
+            &secret,
+        ] {
+            assert!(!debug.contains(secret), "{secret} in {debug}");
+        }
+        assert!(debug.contains("rpc.example"), "an RPC URL prints its host");
     }
 
     #[test]
@@ -596,10 +827,21 @@ mod tests {
 
     #[test]
     fn the_start_log_names_each_setting_and_hides_the_password() {
-        let s = Settings::from_env(with(&[(HEARTBEAT_SECS, "5")])).expect("valid");
+        let s = Settings::from_env(with(&[
+            (HEARTBEAT_SECS, "5"),
+            (
+                "DROPSET_NODE_RPC_BASE",
+                "https://one.example/K|wss://ws.one.example/K,https://two.example:8443/K|wss://two.example/K",
+            ),
+            (KRAKEN_KEY_ID, "kid"),
+            (KRAKEN_SECRET, "a2V5"),
+        ]))
+        .expect("valid");
         assert_eq!(
             s.log_lines(),
             [
+                "dropset-node setting DROPSET_NODE_COINBASE_KEY_ID unset",
+                "dropset-node setting DROPSET_NODE_COINBASE_SECRET unset",
                 "dropset-node setting DROPSET_NODE_DB_HOST db.internal set",
                 "dropset-node setting DROPSET_NODE_DB_NAME dropset set",
                 "dropset-node setting DROPSET_NODE_DB_PASSWORD set",
@@ -608,7 +850,11 @@ mod tests {
                 "dropset-node setting DROPSET_NODE_ENABLE ingest,record default",
                 "dropset-node setting DROPSET_NODE_FEE_REFRESH_SECS 3600 default",
                 "dropset-node setting DROPSET_NODE_HEARTBEAT_SECS 5 set",
+                "dropset-node setting DROPSET_NODE_KRAKEN_KEY_ID set",
+                "dropset-node setting DROPSET_NODE_KRAKEN_SECRET set",
                 "dropset-node setting DROPSET_NODE_QUEUE_MB 256 default",
+                "dropset-node setting DROPSET_NODE_RPC_BASE \
+                 one.example|ws.one.example,two.example:8443|two.example set",
                 "dropset-node setting DROPSET_NODE_SAMPLE_SECS 10 default",
             ]
         );

@@ -8,12 +8,23 @@ name = "dropset-node"
 path = "src/main.rs"
 
 [dependencies]
+# Decodes the exchange secrets, which arrive as standard base64.
+base64 = "0.22"
+# Only for its error type today: `secrets::endpoint::redact` strips the URL a
+# client error carries. Each client constructor adds the features it needs.
+reqwest = { version = "0.12", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
 # The standard library cannot catch a signal. There is deliberately no async
 # runtime: that choice belongs to the node core, which may replace the
 # handler. Already in the lockfile through crossterm.
 signal-hook = "0.3"
+# Parses the RPC entries.
+url = "2"
+
+[dev-dependencies]
+# Builds a real client error, with a URL in it, without a network call.
+http = "1"
 
 [package]
 description = "The Dropset node."
