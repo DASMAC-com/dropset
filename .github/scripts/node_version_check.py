@@ -120,7 +120,9 @@ def check(base: str, head: str, changed: Iterable[str], show: Show) -> Verdict:
         )
     touched = sorted(path for path in changed if is_node_code(path))
     if not touched:
-        return Verdict(True, f"ok: {version}, ImageTag matches; no node code path touched")
+        return Verdict(
+            True, f"ok: {version}, ImageTag matches; no node code path touched"
+        )
     where = touched[0] + (f" and {len(touched) - 1} more" if len(touched) > 1 else "")
     release = parse_release(version)
     if release is None:
@@ -183,7 +185,9 @@ def resolve(base: str, head: str) -> tuple[str, str, list[str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", required=True, help="main's tip, or the group's base")
-    parser.add_argument("--head", required=True, help="the PR head, or the group's head")
+    parser.add_argument(
+        "--head", required=True, help="the PR head, or the group's head"
+    )
     args = parser.parse_args(argv)
     try:
         base, head, changed = resolve(args.base, args.head)
