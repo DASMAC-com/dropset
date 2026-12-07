@@ -101,7 +101,7 @@ def read(path: Path) -> list[dict] | None:
             day = datetime.date.fromisoformat(row["day"]).isoformat()
         except (ValueError, TypeError, KeyError):
             continue
-        if isinstance(row, dict) and day == row["day"]:
+        if day == row["day"] and isinstance(row.get("models", {}), dict):
             rows[day] = row
     return [rows[d] for d in sorted(rows)]
 

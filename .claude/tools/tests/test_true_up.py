@@ -179,7 +179,8 @@ class DamagedRecordTest(unittest.TestCase):
             path.write_bytes(b"\xff\xfe not utf-8\n")
             self.assertIsNone(tu.read(path))
             path.write_text(
-                '{"day": "?"}\n[1]\n"x"\n{"day": "2026-12-05", "drift": 0.1}\n'
+                '{"day": "?"}\n[1]\n"x"\n{"day": "2026-12-04", "models": [1]}\n'
+                '{"day": "2026-12-05", "drift": 0.1}\n'
             )
             rows = tu.read(path)
             self.assertEqual([r["day"] for r in rows], [DAY])
