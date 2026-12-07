@@ -41,10 +41,10 @@ All live in `.claude/scripts/` and are dependency-free bash:
   recolor everything. Two things propagate differently:
   `iterm-monitor.sh` re-reads the palette on each state change, so a
   running session picks up an edit immediately, while
-  `iterm-reorder.py` reads it **once at startup** and needs restarting.
-  The reorderer classifies any unrecognized hex as "neutral", which
-  would silently break FIFO attention ordering, so when it cannot find
-  the file it falls back to built-in hexes and says so on stderr.
+  `iterm-reorder.py` reads it **once at startup** and needs restarting:
+  it classifies any unrecognized hex as "neutral", so a recolor it has
+  not re-read silently breaks FIFO attention ordering. When it cannot
+  find the file it falls back to built-in hexes and says so on stderr.
 - `iterm-paint.sh` — the hook painter. Every hook calls this one script;
   it reads the hook event on stdin and picks the color itself (see
   below).
@@ -429,12 +429,12 @@ too, where that folder exists (the reorderer needs iTerm2's **Python Runtime** �
 Scripts → Manage → Install Python Runtime — and the API enabled; it finds the
 palette through the link, since it resolves its own path). The reorderer runs
 **through the link** whether started from Scripts → AutoLaunch or auto-launched
-by iTerm2 at startup, from the AutoLaunch path, which resolves into the
-checkout. So no launcher stub is needed, and a restart brings it back
-unattended. Never fall back to a copy — that is the drift `make hook-wiring`
-reports. Where the deploy directory is itself a link into the checkout, every
-target reads `is-source` and is left untouched, since it already runs the
-committed code.
+by iTerm2 at startup; either way it starts from the AutoLaunch path, which
+resolves into the checkout. So no launcher stub is needed, and a restart brings
+it back unattended. Never fall back to a copy — that is the drift
+`make hook-wiring` reports. Where the deploy directory is itself a link into the
+checkout, every target reads `is-source` and is left untouched, since it already
+runs the committed code.
 
 Two long-lived processes keep running the code they started with, which
 is why a link alone is not the whole deploy. `--apply` stops the per-tty

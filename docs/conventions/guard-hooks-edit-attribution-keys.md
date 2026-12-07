@@ -17,15 +17,14 @@ when the active checkout is a worktree and a **file-mutating** tool
 absolute path, it **blocks** and names the worktree-local path to use
 instead.
 
-A `Read` of a base path is wasteful, not corrupting, so it gets an
-**advisory** tier, never a block: when the worktree holds the same file,
-the guard lets the read run and hands the model a one-line "read the
-worktree copy" note (`additionalContext`). A deliberate read of the base
-copy is sometimes the point. The slip costs both copies: the session
-re-reads the same regions at the worktree path once its Edit is
-refused, and the base copy may have diverged from the file it edits. A
-sibling worktree, a base-only file and the base settings files get no
-note.
+A `Read` of a base path is wasteful, not corrupting, so it gets an **advisory**
+tier, never a block: when the worktree holds the same file, the guard lets the
+read run and hands the model a one-line "read the worktree copy" note
+(`additionalContext`). A deliberate read of the base copy is sometimes the
+point. The slip costs both copies: a session that read the base path re-reads
+the same regions at the worktree path once its Edit is refused, and the base
+copy may have diverged from the file it edits. A sibling worktree, a base-only
+file and the base settings files get no note.
 
 Two carve-outs pass through: the base `.claude/settings.json` /
 `settings.local.json` files (which `allowlist.py add` writes on
@@ -40,9 +39,9 @@ so it never wedges a session. Genuinely **relative** paths are always
 allowed, since they resolve against the worktree cwd and so cannot be a
 stray base edit.
 
-**A `~`-spelled path is not one of those.** A tilde fails
-`os.path.isabs`, while the harness itself expands `~` and performs the
-edit, so the guard expands paths before the absoluteness test and a
+**A `~`-spelled path is not one of those.** A tilde fails `os.path.isabs`, so it
+would otherwise pass as relative, while the harness itself expands `~` and
+performs the edit, so the guard expands paths before the absoluteness test and a
 tilde-spelled base-repo path is blocked like any other.
 
 Like the compound guard, the **script** is committed with a built-in
@@ -108,10 +107,10 @@ Four design properties, each deliberate:
   guard's own docstring. That is the false-positive class that gets a
   guard turned off.
 - **Short flags include a CLUSTER.** `git commit -am` and `-Sam` are the
-  commonest shorthands in a repo that mandates `-S`, and a match on a token
-  starting `-m` misses both. It follows git's own parse-options semantics:
-  within a single-dash cluster the flag letter either ends the token (the value
-  is the next token) or the value is glued on after it.
+  commonest shorthands (`-Sam` especially, in a repo that mandates `-S`), and a
+  match on a token starting `-m` misses both. It follows git's own parse-options
+  semantics: within a single-dash cluster the flag letter either ends the token
+  (the value is the next token) or the value is glued on after it.
 - **It fails open.** An unbalanced quote or unparseable payload allows
   the call, like every other guard here.
 

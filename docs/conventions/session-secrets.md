@@ -187,7 +187,7 @@ tab closes.
 
 **One admission at a time.** The
 probe counts live `claude` processes, which a just-typed verb has none of
-for its first seconds, so gates reading the same lagging count would
+for its first seconds, and gates reading the same lagging count would
 admit a burst. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
@@ -246,8 +246,8 @@ stale value is visible.
 | `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md`, "The cargo pool"), in each launch record |
 | `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                        |
 
-Nothing reads `DS_FLEET_CAP` or `DS_FLEET_LOAD_PER_CORE`; the launcher
-names either if a shell sets it.
+`DS_FLEET_CAP` and `DS_FLEET_LOAD_PER_CORE` are retired: nothing acts
+on them, and the launcher names either if a shell sets it.
 
 The committed function reads whatever `DS_OP_*` variables are
 shell-visible, so plain assignments in the profile satisfy it directly.
