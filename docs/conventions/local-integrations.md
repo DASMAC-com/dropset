@@ -2800,9 +2800,10 @@ is what the ruling forbids, and it is both stronger and more
 useful than "keep the issue honest," because it holds even when
 the issue state is wrong.
 
-**The exit is a fold:** a spec is handed to the curator, the body's one
-reviser, which copies it into the implementing issue's body; delete the
-file.
+**A design's exit is a fold:** its spec is handed to the curator, the
+body's one reviser, which copies it into the implementing issue's body;
+delete the file. A survey's findings record exits as one comment on the
+governing issue, so there is nothing to fold.
 
 **The read-back protocol** — stage 1 writes the design (a file or the issue
 body) ending in its task list, names where it is in plain text, lets the

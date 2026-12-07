@@ -336,7 +336,7 @@ share a subsystem, crate, or language-domain and that a reviewer would
 naturally review and land together. So every doc-/comment-freshness fix
 across the run → one issue; every low-risk refactor within one crate →
 one issue. This is wider than "same file or symbol" and spans **every
-unit a run covers**, not only findings within a single unit.
+finding a run turns up**, not only findings in one file.
 
 A folded issue keeps **every** finding's own `**Fingerprint**:` line
 (one per line, so per-finding dedup still matches).
