@@ -23,7 +23,9 @@ agent, since its context is re-sent every turn; never compare the two.
 
 ``--brief`` prints the one-paragraph estimate (:func:`to_brief`), headlined
 ``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then the rates' verified
-date and the main loop and each sub-agent model's share. ``--cost-line``
+date and the main loop and each sub-agent model's share; ``--brief --lines``
+(:func:`to_brief_lines`) stacks the same facts one per line, the launcher's
+exit print. ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
 ``**Cost actual**:`` headline over a list, the last row a worktree branch's
 changed lines. ``close_session.py --session-id`` writes it itself. Peak
@@ -2663,20 +2665,15 @@ def cache_profile(report: dict, priced: bool = True) -> str:
     )
 
 
-def to_brief(report: dict, session_label: str) -> str:
-    """The one-paragraph estimate a session prints at its close and the
-    launcher prints when it exits, headlined
-    ``$X · N turns · cache-hit Y% · Z cold reloads ($W)``.
-
-    Every substrate is priced at Bedrock rates. A subscription session's figure says it
-    was not billed, so it reads as what the work would have cost and not as a
-    bill. Only an unpriced model withholds the figure, as in `to_markdown`.
-    Peak prefix is the full report's: it is right only while the cache is warm.
-    """
+def _brief_rows(report: dict) -> list[str]:
+    """The brief's facts in order, one per row: the headline, then (when
+    priced) the rate label, the main loop and any sub-agents, then the
+    instruction load. `to_brief` joins them into one paragraph and
+    `to_brief_lines` stacks them."""
     totals: Totals = report["totals"]
     total: Cost | None = report["total_cost"]
     if total is None:
-        clauses = [
+        rows = [
             "cost withheld, no Bedrock rate for {}".format(
                 ", ".join(report["unpriced_models"])
             ),
@@ -2689,22 +2686,48 @@ def to_brief(report: dict, session_label: str) -> str:
             else NOT_BILLED
         )
         rates = _rates_note(report["priced_models"]) if report["priced_models"] else ""
-        clauses = [
-            f"{money(total.total())} · {cache_profile(report)}, {label}"
-            + (f" ({rates})" if rates else "")
+        rows = [
+            f"{money(total.total())} · {cache_profile(report)}",
+            label + (f" ({rates})" if rates else ""),
         ]
         main_models = _heaviest_models(totals.by_model)
         main = f"main loop {money(report['session_cost'].total())}"
-        clauses.append(
-            main + (f" on {' and '.join(main_models)}" if main_models else "")
-        )
+        rows.append(main + (f" on {' and '.join(main_models)}" if main_models else ""))
         sub: Cost = report["subagent_cost"]
         if sub.total() > 0.0:
-            clauses.append(_subagent_clause(report["subagents"], sub))
+            rows.append(_subagent_clause(report["subagents"], sub))
     load = report.get("instruction_load")
     if load is not None:
-        clauses.append(load.brief_clause())
-    return f"Session {session_label}: {'; '.join(clauses)}. {BRIEF_CODA}\n"
+        rows.append(load.brief_clause())
+    return rows
+
+
+def to_brief(report: dict, session_label: str) -> str:
+    """The one-paragraph estimate a session prints at its close and the close
+    tool carries, headlined ``$X · N turns · cache-hit Y% · Z cold reloads
+    ($W)``. The launcher's terminal print is `to_brief_lines`.
+
+    Every substrate is priced at Bedrock rates. A subscription session's figure says it
+    was not billed, so it reads as what the work would have cost and not as a
+    bill. Only an unpriced model withholds the figure, as in `to_markdown`.
+    Peak prefix is the full report's: it is right only while the cache is warm.
+    """
+    rows = _brief_rows(report)
+    if report["total_cost"] is not None:
+        # The rate label rides the headline in the paragraph form.
+        rows = [f"{rows[0]}, {rows[1]}", *rows[2:]]
+    return f"Session {session_label}: {'; '.join(rows)}. {BRIEF_CODA}\n"
+
+
+def to_brief_lines(report: dict, session_label: str) -> str:
+    """`to_brief` broken across lines for the launcher's exit print, where the
+    paragraph wraps into one unreadable run: the headline beside the label,
+    then each further fact and the digest note on its own indented line.
+    Terminal output only; every reader that parses the brief takes
+    `to_brief`."""
+    head, *rest = _brief_rows(report)
+    body = "".join(f"  {row}\n" for row in [*rest, BRIEF_CODA])
+    return f"Session {session_label}: {head}\n{body}"
 
 
 def cost_line(report: dict, day: str, changed: int | None = None) -> str:
@@ -2837,7 +2860,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "print only the one-paragraph estimate, which a session prints at "
-            "its close and the shell launcher when it exits"
+            "its close and the close tool carries; the shell launcher's exit "
+            "print adds --lines"
+        ),
+    )
+    parser.add_argument(
+        "--lines",
+        action="store_true",
+        help=(
+            "with --brief: one fact per line rather than one paragraph — the "
+            "launcher's exit print; a reader that parses the brief omits it"
         ),
     )
     parser.add_argument(
@@ -2880,6 +2912,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.brief and args.cost_line:
         parser.error("--brief and --cost-line each print one form; pass one")
+    if args.lines and not args.brief:
+        parser.error("--lines shapes --brief only")
 
     session_id, source = resolve_session_id(args.session_id)
     if session_id is None:
@@ -2930,7 +2964,8 @@ def main(argv: list[str] | None = None) -> int:
         report["flow_sessions"] = len(sessions)
 
     if args.brief:
-        sys.stdout.write(to_brief(report, short_id(session_id)))
+        brief = to_brief_lines if args.lines else to_brief
+        sys.stdout.write(brief(report, short_id(session_id)))
     elif args.cost_line:
         sys.stdout.write(
             cost_line(

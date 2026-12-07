@@ -1741,6 +1741,41 @@ class ExitBrief(unittest.TestCase):
         self.assertNotIn("sub-agents", brief)
         self.assertTrue(brief.rstrip().endswith(sm.BRIEF_CODA))
 
+    def test_the_lines_form_puts_one_fact_on_each_line(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
+        agg.ingest_subagent_line("lens a", assistant(self._USAGE, "", MODEL))
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        lines = sm.to_brief_lines(report, "abcd1234").splitlines()
+        self.assertEqual(len(lines), 6, lines)
+        self.assertEqual(
+            lines[0],
+            "Session abcd1234: {} · 1 turns · cache-hit 99% · 0 cold reloads".format(
+                sm.money(report["total_cost"].total())
+            ),
+        )
+        self.assertTrue(lines[1].startswith("  at Bedrock rates (rates verified "))
+        self.assertTrue(lines[2].startswith("  main loop "), lines[2])
+        self.assertTrue(lines[3].startswith("  sub-agents "), lines[3])
+        self.assertTrue(lines[4].startswith("  instruction load "), lines[4])
+        self.assertEqual(lines[5], "  " + sm.BRIEF_CODA)
+
+    def test_the_lines_form_carries_the_paragraphs_facts(self):
+        # The paragraph is what the close tool parses, so the split must not
+        # reshape it: same facts, only the joints differ.
+        report = self._report(sm.SUBSTRATE_SUBSCRIPTION)
+        head, label, *rest = sm.to_brief_lines(report, "x").splitlines()
+        *facts, coda = (row.strip() for row in rest)
+        rebuilt = "{}, {}; {}. {}\n".format(head, label.strip(), "; ".join(facts), coda)
+        self.assertEqual(rebuilt, sm.to_brief(report, "x"))
+
+    def test_lines_without_brief_is_refused(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            sm.main(["--lines", "--session-id", "x"])
+        # Pinned to the guard: a missing transcript would also stop `main`.
+        self.assertIn("--lines shapes --brief only", err.getvalue())
+
     def test_a_subscription_brief_is_priced_and_says_not_billed(self):
         brief = sm.to_brief(self._report(sm.SUBSTRATE_SUBSCRIPTION), "abcd1234")
         self.assertIn("at Bedrock rates, not billed (rates verified", brief)
@@ -1845,6 +1880,36 @@ class ExitBrief(unittest.TestCase):
             "cost withheld, no Bedrock rate for claude-x", sm.to_brief(report, "a")
         )
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
+
+    def test_main_prints_the_lines_form_under_lines(self):
+        # The launcher's argv: `--brief --lines` must reach `to_brief_lines`,
+        # which the shell suite (python3 stubbed) cannot see.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            slug = home / "projects" / "some-slug"
+            slug.mkdir(parents=True)
+            (slug / "sid-1.jsonl").write_text(
+                assistant(self._USAGE, "") + "\n", encoding="utf-8"
+            )
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}),
+                contextlib.redirect_stdout(stdout),
+            ):
+                rc = sm.main(
+                    [
+                        "--brief",
+                        "--lines",
+                        "--session-id",
+                        "sid-1",
+                        "--substrate",
+                        sm.SUBSTRATE_BEDROCK,
+                    ]
+                )
+        self.assertEqual(rc, 0)
+        lines = stdout.getvalue().splitlines()
+        self.assertTrue(lines[0].startswith("Session sid: $"), lines)
+        self.assertEqual(lines[-1], "  " + sm.BRIEF_CODA)
 
     def test_main_writes_the_sidecar_and_prints_only_the_brief(self):
         with tempfile.TemporaryDirectory() as tmp:
