@@ -501,12 +501,12 @@ The reminders neither states:
    issue from `[Todo]`, the diff is over the reduced-tier threshold
    below and at most 1,000 changed lines, and no design question is
    open. That ratification is the pre-approval, so say one line ("in
-   band, entering `/review-pr`") and route straight in — **unless the
-   implement phase ran long** (past ~100 turns or a ~200k prefix),
-   which asks below with the fresh session first. Auto mode can deny
-   the in-band unasked enqueue; review-pr then asks once and retries
-   once. The operator's switch to accept-edits mode cleared one such
-   denial; no allow-rule is verified to.
+   band, entering `/review-pr`") and route straight in, however long
+   the implement phase ran: no skill suggests a fresh session for
+   review ([`history.md`](history.md) → "Review on a long prefix").
+   Auto mode can deny the in-band unasked enqueue; review-pr then asks
+   once and retries once. The operator's switch to accept-edits mode
+   cleared one such denial; no allow-rule is verified to.
 
    Otherwise ask via `AskUserQuestion` whether to run `/review-pr`
    now. **This question is `review-pr`'s entry gate** — a yes is the
@@ -514,28 +514,14 @@ The reminders neither states:
    reduced-tier option is its abridged-tier opt-down (see its "The
    entry gate" section):
 
-   - **"Yes — in a fresh session"** — offered only after a long
-     implement phase, and then first and recommended: close here,
-     run `/review-pr` fresh. Commit and push
-     everything, run `/session-metrics` (the successor records only
-     its own cost), print the worktree path and the `/review-pr` line
-     to type there, then stop. The new session's entry gate re-asks
-     the tier; its step 1 locates the PR cold and step 3
-     reads the issue body cold, so it needs only the diff, the issue
-     and the facts `review_diff.py` rebuilds from disk, not the
-     implement phase's reads, which every lens hand-off, CI wait and
-     rebase turn would otherwise replay ([`history.md`](history.md) →
-     "Review on a long prefix").
-   - **"Yes — full adversarial suite"** — first, recommended, after a
-     shorter implement phase.
+   - **"Yes — full adversarial suite"** — first, recommended.
    - **"Yes — reduced tier"** — *only* under `review-pr`'s small-diff
      threshold (≤ 5 files, ≤ 60 changed lines, no program / SDK /
      migration / generation-input path, single crate), naming the
      actual signals in the option.
    - **"Not yet"** — stop and leave the PR as it is.
 
-   On an in-session yes, route straight into `/review-pr` with the
-   tier.
+   On a yes, route straight into `/review-pr` with the tier.
    **Write no "delivered" narrative onto the Linear issue here** — the
    adversarial pass has not run and may invalidate it; the disposition
    is `review-pr`'s to record. Don't surface `/pr-title-description`
