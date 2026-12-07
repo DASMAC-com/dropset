@@ -136,7 +136,7 @@ jobs:
     # paths filter excludes frontend/** entirely, so a test step placed there
     # would never fire for a frontend-only change. Two vitest projects run
     # together (frontend/vitest.config.mts): pure logic under node, and the
-    # React hooks (`*.hook.test.ts`) under jsdom. The decimals half of the
+    # React hooks (`*.hook.test.ts(x)`) under jsdom. The decimals half of the
     # price helper is mirrored in Rust by util/src/decimals.rs, but its probe
     # step is TS-only, so these are the sole coverage of the flooring bug
     # that collapsed adjacent ladder levels onto one displayed price. Runs

@@ -15,8 +15,9 @@ import { useRouterQuote } from "./useRouterQuote";
 // interval, and prices nothing. The real poll chain runs under fake timers,
 // so these tests read the schedule it keeps, not a return value.
 
-// One client and one feed for the test's life: both are effect dependencies,
-// so a fresh object per render would restart the chain every render.
+// One client, pair and feed for the test's life: all three are effect
+// dependencies, so a fresh object per render would restart the chain every
+// render.
 const { client, feed, pair } = vi.hoisted(() => ({
   client: { runtime: { rpc: {} } },
   feed: { market: "market" },
@@ -114,7 +115,7 @@ describe("useRouterQuote", () => {
     expect(result.current.status).toBe("ok");
   });
 
-  it("prices the aggregator alone at once when the pair has no market", async () => {
+  it("prices the aggregator alone at once when no Dropset market is available", async () => {
     renderHook(() => useRouterQuote(IN_MINT, OUT_MINT, 6, "1", true, false));
     await advance(QUOTE_DEBOUNCE_MS);
     expect(feedGatedLeg).not.toHaveBeenCalled();

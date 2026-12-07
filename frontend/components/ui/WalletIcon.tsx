@@ -6,8 +6,8 @@ import { useState } from "react";
 // Which URL to render, given the two candidates and the ones that have already
 // failed — or null when both are spent and the caller's terminal placeholder
 // should take over. Split out of the component because it is the whole of the
-// fallback logic and it is pure; the unit runner has no DOM and could not
-// otherwise reach any of it. See WalletIcon.test.ts.
+// fallback logic and it is pure: decided by its arguments alone, so a test
+// reaches all of it without rendering anything. See WalletIcon.test.ts.
 //
 // `failed` holds URLs rather than a count so the state resets by itself when
 // the wallet changes: the new wallet's candidates differ, so a stale failure

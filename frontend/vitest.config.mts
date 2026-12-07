@@ -47,9 +47,11 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          // `.mjs` is here for the build scripts and `.tsx` so the first
-          // component test does not silently match nothing; a bare
-          // `**/*.test.ts` would.
+          // `.mjs` is here for the build scripts and `.tsx` so a pure-logic
+          // test in a `.tsx` file is not silently missed; a bare
+          // `**/*.test.ts` would miss it. This project has no DOM: a test
+          // that renders belongs in `hooks`, whose include would need
+          // widening for a component test.
           include: ["**/*.test.{ts,tsx,mjs}"],
           exclude: [...EXCLUDE, HOOK_TESTS],
         },

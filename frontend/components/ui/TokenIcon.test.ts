@@ -3,8 +3,8 @@ import { resolveIconSrc } from "./TokenIcon";
 
 // The three claims TokenIcon's comments make about its fallback. All of them
 // are decidable from (primary, fallback, failedSrc) alone, which is why the
-// resolution is a pure function rather than inline JSX — the unit runner has
-// no DOM and could not otherwise reach any of this.
+// resolution is a pure function rather than inline JSX: every case is reached
+// here without rendering the component.
 describe("resolveIconSrc", () => {
   const mirror = "/token-icons/EURC.png";
   const canonical = "https://issuer.example/eurc.png";
