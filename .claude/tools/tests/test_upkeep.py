@@ -1294,7 +1294,7 @@ class PassTests(unittest.TestCase):
 
         run_pass(make_ctx(run, armed=False))
         run_pass(make_ctx(run, armed=True))
-        # A cache clean, not a destructive item (schedule ruling 16). No private
+        # A cache clean, not a destructive item. No private
         # target dir exists, so the closed set is read as empty.
         plain = ["--json", "--apply", "--closed-issues", ""]
         self.assertEqual(calls, [plain, plain])

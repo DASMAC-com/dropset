@@ -85,7 +85,7 @@
   re-points the blocking edges to the chain's tail, because the
   operator's Done on the first issue is what releases its dependents;
   the scheduler holds those dependents until the re-point lands
-  (`schedule` ruling 7).
+  (`linear-automation.md` → "The curator's branch procedures").
 
 ## Signing defers to the merge gate
 

@@ -228,11 +228,12 @@ does it". **Two such places** carry the human-placed form:
 Each is the human-placed form executed, never an automated filer
 deciding one.
 
-**One edge writer on the live board: the curator** (2026-12-02, ruling
-2). Every edge on an issue already on the board — placed, re-pointed or
-removed — is the curator's write, on the operator's tick. Its one
-edge write with no tick is a mid-flight split's re-point to the chain's tail
-(ruling 7), which preserves the meaning of edges a human already placed.
+**One edge writer on the live board: the curator** (2026-12-02). Every
+edge on an issue already on the board — placed, re-pointed or removed —
+is the curator's write, on the operator's tick. Its one edge write with
+no tick is a mid-flight split's re-point to the chain's tail
+(`linear-automation.md` → "The curator's branch procedures"), which
+preserves the meaning of edges a human already placed.
 The scheduler writes no edge, save the pinch: it **proposes** one by
 message (`linear-automation.md` → "The scheduler's proposals").
 

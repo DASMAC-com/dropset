@@ -126,7 +126,7 @@ the parent-blocks-children edges as a set.
 
 - **A yes ratifies the edges with the tasks**, placed in step 2. This
   is the operator placing edges through an explicit in-tab
-  instruction (ruling 2's human-placed form), never an automated
+  instruction, never an automated
   filer deciding one. An edge the answer strikes is not placed.
 - **A yes writes the proposed priorities**, each as the answer left it.
 - **A no writes In Progress again and returns to stage 1.**
@@ -282,7 +282,7 @@ approves nothing; there is no thumbs-up.
 
 When every task is ticked and none is held, that final answer is
 the operator's approval, and the session executes it in one write
-(ruling 12's carve-out — never on its own judgment):
+(never on its own judgment):
 
 ```sh
 python3 .claude/tools/ratify_staged.py approve --ids <approved …> \

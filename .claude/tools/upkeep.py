@@ -106,7 +106,7 @@ once.
 ``DS_UPKEEP_ARMED=1`` is exported from the untracked runtime config. Steps 7
 and 8 are always armed in ``run``: with the board gate gone, every PR's
 threads are dismissible on sight, and a dismissal destroys nothing; the lane
-wipe is a cache clean, not a destructive item (schedule ruling 16), and a lane
+wipe is a cache clean, not a destructive item, and a lane
 with a build on it is held by the process table. The open-PR guard holds
 even when armed, and the purge never arms — its apply stays an operator
 approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
@@ -775,8 +775,8 @@ def step_parked(ctx: Ctx) -> None:
             for name in PARKED_MILESTONES
         ),
         # Always under DONE, whatever the direction: every bootstrap says the
-        # parked counts aloud (the schedule rulings' parked-hygiene rule), so they
-        # are never one roll-call name.
+        # parked counts aloud (`linear-backlog.md` → "Backlog reviews, Todo
+        # pulls"), so they are never one roll-call name.
         kind=CHANGED,
     )
 
@@ -1038,8 +1038,8 @@ def step_checks(ctx: Ctx) -> None:
 
 
 def cost_day_line(day: str, summary: dict) -> str:
-    """One reconciled day, ``10-28: $463 billed, drift +4.5%``: ruling 28's
-    drift guard against the bill, and nothing more. The metered and
+    """One reconciled day, ``10-28: $463 billed, drift +4.5%``: the drift
+    guard against the bill, and nothing more. The metered and
     subscription figures are the local-day table's, which leads the section,
     and the friction sentence is the digest's (`digest_calibration`), where
     the fold acts on it."""
@@ -1385,7 +1385,7 @@ def step_config(ctx: Ctx) -> None:
 
 def step_lanes(ctx: Ctx) -> None:
     # Always applied, whatever `armed` says: the wipe is a cache clean, not a
-    # destructive item (schedule ruling 16) — it costs the day's first build on
+    # destructive item — it costs the day's first build on
     # each lane a cold dependency build and destroys nothing else, and a lane
     # with a build running on it is held by the tool's own probe.
     #

@@ -18,7 +18,7 @@ curator bootstraps the board and writes the state of play while
 this tab folds the levers; the scheduler opens last, from here, on
 the curator's `state of play written`.
 
-Three daily roles, three jobs (ruling 2):
+Three daily roles, three jobs:
 
 - the **curator** (`curate`) bootstraps the day and owns review —
   Backlog to Todo, kills and merges, rebase rulings;
@@ -254,9 +254,9 @@ committed doc.
 
 ## 4. The destructive ask
 
-The morning's one destructive question, asked once, here (ruling
-16). Worktrees and branches are no longer in it: step 1 pruned them.
-Gather, each in as few calls as it needs:
+The morning's one destructive question, asked once, here. Worktrees and branches
+are no longer in it: step 1 pruned them. Gather, each in as few calls as it
+needs:
 
 - **The transcript purge**, run from these commands, never by
   invoking `purge-conversations`: that skill's ~15k bytes would stay

@@ -33,12 +33,11 @@ If it is unset, say so and stop — never search Linear for it by
 title, or decisions land in the wrong place.
 
 **The document is ephemeral state only.** Every standing
-instruction is committed: the method here, the operator's
-rulings, fleet doctrine and standing decisions in
-[`rulings.md`](rulings.md). Work items live in issues. The
-document is **not** an append log, and it is the **curator's**
-(ruling 2): its bootstrap and close-out rewrites each produce
-exactly these headings, in this order, and nothing else:
+instruction is committed in the skill or convention doc it
+governs. Work items live in issues. The document is **not** an
+append log, and it is the **curator's**: its bootstrap and
+close-out rewrites each produce exactly these headings, in this
+order, and nothing else:
 
 1. **Current direction and checkpoints** — the phase, the live
    tracks, and the next bootstrap's first moves.
@@ -170,17 +169,14 @@ operator lever, never this mechanism: an automatic one is a defect.
 **1. Warm-boot from the state of play.** The start-of-day bootstrap — the
 landing check, the board read, Next and the holds, the parked counts, the first
 cut of the collision clusters and the state-of-play write — is the **curator's**
-(`curate` → "Bootstrap: the state of play"; ruling 2), so this session reads the
-result and keeps the live day. Read the schedule slice of
-[`rulings.md`](rulings.md) first —
-`python3 .claude/tools/rulings.py --verb schedule`, the rules this session
-obeys, never the whole file. Then read the Planning document with
+(`curate` → "Bootstrap: the state of play"), so this session reads the result
+and keeps the live day. Read the Planning document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
 prints only the heading map, and slice the dump with
 `read_result.py <scratch> --section <re>` (**never a whole `Read`**), and
 never `In-session notes` but on a relaunch (its predecessor's checkpoint). **The
-document and the slice are each read once**; a later check is a `--section` or
-`--ruling <n>` read, never the whole body twice.
+document is read once**; a later check is a `--section` read, never the whole
+body twice.
 
 **No `Bootstrap stamp` of today** means the curator's write has not
 landed. Run `ListAgents`: with a live `curate-<day>`, say
@@ -192,13 +188,13 @@ wait the same way: its `state of play written` reaches a live
 `schedule-<day>`. **The start trigger waits for the write**;
 nothing is dispatched before it.
 
-**The curator is live whenever this session is** (ruling 2).
-Check `ListAgents` for `curate-<day>` at the start trigger and
-before any proposal (step 2); when it is absent, reopen it through
-the dispatcher (`session_dispatch.py curate`, the pre-launch's own
-act) and say so. A proposal waits for the reopened session, never
-becomes this session's write — save the pinch (ruling 2), each
-pinch write recorded under `In-session notes` in the same turn.
+**The curator is live whenever this session is.** Check `ListAgents` for
+`curate-<day>` at the start trigger and before any proposal (step 2); when it is
+absent, reopen it through the dispatcher (`session_dispatch.py curate`, the
+pre-launch's own act) and say so. A proposal waits for the reopened session,
+never becomes this session's write — save the pinch
+(`docs/conventions/linear-automation.md` → "The scheduler's proposals"), each
+recorded under `In-session notes` in the same turn.
 
 **No board read, no PR read, no parked counts** at boot: each
 is in the curator's write — the fleet state, the counts, the
@@ -232,7 +228,7 @@ The new batches reach the inbox, where the curator reviews them.
 
 **The boot runs to its one ask.** Then stop at step 8's
 consolidated ask. **`fleet resume` and every dispatch wait for that
-ask's start trigger** (ruling: fleet doctrine 1). A duty needing
+ask's start trigger**. A duty needing
 the operator's word joins that ask. A question open in the
 curator's tab never holds the trigger or a dispatch.
 
@@ -256,8 +252,8 @@ resolve the thread (`linear_gate.py resolve <comment-id>`).
 Resolved means addressed-and-how, never approval. Never fold an
 In Progress spec; a fold into an approved (Todo) body moves it
 back to Backlog, priority and edges unchanged. Folds are the
-curator's (ruling 2); the protocol is stated here for every
-reviser that cites it.
+curator's; the protocol is stated here for every reviser that
+cites it.
 
 **Bound the Planning document.** It grows between rewrites: other
 sessions append, and an abrupt close skips the close-out. So:
@@ -290,8 +286,8 @@ with no refactor-later burden a later issue will undo.
 - An issue is in Next **iff** it is in Todo with no live
   blocking edge. "Put it in Next" means resolving or re-scoping
   what blocks it — **never** silently dropping a real dependency.
-- **Edges, priorities and bodies are the curator's** (ruling 2):
-  this session reads them and writes none, save the pinch. A wave
+- **Edges, priorities and bodies are the curator's**: this
+  session reads them and writes none, save the pinch. A wave
   dispatches on the priorities as they stand at that moment. To
   change one, message the curator the issue, the level and the
   reason; it applies or declines with a reason, and a decline you
@@ -305,7 +301,7 @@ with no refactor-later burden a later issue will undo.
   sitting behind one — and propose each fix the curator has not
   already put to its first ask (step
   3), or record why it stands.
-- **A hold is an edge or it does not exist** (ruling 2). A row
+- **A hold is an edge or it does not exist.** A row
   that should not dispatch (an in-flight surface, a sequencing
   reason, a smell) is messaged to the curator in that turn as an
   edge proposal, the pair and the reason, and is **not dispatched**
@@ -344,7 +340,7 @@ suspicion** (an unsure edge costs more than a missing one).
 
 **4. File the one filing to house convention.** This session
 files exactly one kind of issue, created in Backlog with no
-milestone or edge (ruling 2): a chore, defect or `[Operator]` item
+milestone or edge: a chore, defect or `[Operator]` item
 met in the live day, its number sent to the curator; a ruling goes
 to the curator (step 1 of "Where a ruling or finding goes"). A
 write to an issue on the board — a fold, a re-scope, a retired
@@ -384,13 +380,13 @@ re-scope, a changed sequencing, a retired approach — **message
 it** (find it with `ListAgents`) rather than letting review
 discover it. Message freely: it is cheap, and it prevents
 duplicated work. The message is the amendment, within its
-ratified body (ruling 38); when the change must persist on the
+ratified body; when the change must persist on the
 body, hand it to the curator to file or fold, as with a
 ratified spec file to copy into an implementing issue. Context for a
 session not yet launched goes in its kick-off file, never on its
 frozen Todo body.
 
-**A mid-flight split is the curator's** (ruling 7). The worker
+**A mid-flight split is the curator's.** The worker
 messages the curator the remainder and copies this session; the
 curator files the units, chains them and re-points the
 dependents' edges to the chain's tail. **Hold the dependents**
@@ -561,8 +557,8 @@ session that died mid-review — offer to resume it.
   Planning document; it authors no diff and commits nothing.
 - **It is not a one-shot** — a scheduler session spans hours or
   days.
-- **The curator writes the board; this session reads it**
-  (ruling 2). The curator messages each batch's Todo moves, edges
+- **The curator writes the board; this session reads it.** The
+  curator messages each batch's Todo moves, edges
   placed or declined, Todo priority writes and hand-overs filed;
   re-plan around each, and around a rebase ruling that changes an
   in-flight issue's scope, like any re-scope (step 5).

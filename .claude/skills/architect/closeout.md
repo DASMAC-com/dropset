@@ -121,8 +121,7 @@ and the scheduler message go out with **no state write**, and the
 close ask follows in the same turn. A survey with an empty list
 moves the governing issue to In Review as part of the handoff
 instead, running `/session-metrics` immediately before that
-write. The curator executes every board consequence (`schedule`
-ruling 2).
+write. The curator executes every board consequence.
 
 **The close ask** is the last step, never a bare stop. Put it once
 the work is gated: a parent, the gate above passes; a survey with

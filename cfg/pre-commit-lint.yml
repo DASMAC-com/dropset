@@ -257,9 +257,9 @@ repos:
 # Resident-size gate: skill entry files, skill descriptions and CLAUDE.md are
 # loaded into every session that reaches them, so each carries a hard byte cap
 # with no exception mechanism. The bounded docs a session reads by pointer
-# (convention docs, skill side files, shared prose; cold and closed files
-# skipped) carry the same kind of cap; files already over it are frozen in
-# the closed cfg/doc-size-baseline.json and ratcheted down. A
+# (convention docs, skill side files, shared prose; cold files skipped) carry
+# the same kind of cap; files already over it are frozen in the closed
+# cfg/doc-size-baseline.json and ratcheted down. A
 # baseline ceiling left slack, or an entry whose file is now under the cap,
 # fails too, so the PR that shrinks a file lowers its ceiling. `always_run`
 # with `pass_filenames: false` because the check is over the whole set; it
@@ -274,18 +274,6 @@ repos:
     name: >-
       Skill entry files, descriptions, CLAUDE.md and bounded docs stay under
       byte caps
-    pass_filenames: false
-    verbose: true
-  repo: 'local'
-# Closed-file gate: a file being emptied and deleted may shrink but never grow
-# past its ceiling in cfg/closed-files.json, so an unrelated PR cannot add to it
-# meanwhile. Whole-set and committed-files-only, like skill-size above.
-- hooks:
-  - always_run: true
-    entry: 'python3 .claude/tools/closed_files.py --check'
-    id: 'closed-files'
-    language: 'system'
-    name: 'Closed files being emptied never grow past their ceiling'
     pass_filenames: false
     verbose: true
   repo: 'local'

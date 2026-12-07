@@ -15,12 +15,9 @@ results and reports the first two as its resident-instruction-prose line:
 This tool caps A and B with no exception, and caps the **bounded** files of
 class C — every ``docs/conventions/*.md``, every markdown file under a skill
 directory but its ``SKILL.md``, and every ``.claude/shared/*.md`` — the docs a
-session is told to read by pointer. Two kinds of bounded file are skipped:
-
-* a **cold** file, one no session is told to read, which says so with the
-  ``COLD_MARKER`` comment in its first ``COLD_LINES`` lines;
-* a **closed** file, listed in ``cfg/closed-files.json``, whose own ceiling
-  (``closed_files.py``) already governs it.
+session is told to read by pointer. A **cold** bounded file — one no session
+is told to read, which says so with the ``COLD_MARKER`` comment in its first
+``COLD_LINES`` lines — is skipped.
 
 Product docs under ``docs/`` outside ``conventions/`` are out of scope.
 ``--report`` adds each skill's sibling total, uncapped (a per-skill *total*
@@ -41,8 +38,8 @@ its procedure moved into a tool, never excused.
 
 **The doc baseline: seeded once, closed, ratcheted down.** The bounded files
 already over the cap when it arrived are frozen in
-``cfg/doc-size-baseline.json`` (the ``closed_files.py`` shape: a ``ceiling``
-and the retiring ``issue`` per entry). The baseline is closed: no flag adds an
+``cfg/doc-size-baseline.json`` (a ``ceiling`` and the retiring ``issue`` per
+entry). The baseline is closed: no flag adds an
 entry or raises a ceiling, and a hand edit that does either is a blocking
 review finding. ``--check`` fails an entry's file over its ceiling, and also
 fails a ceiling left more than ``DOC_HEADROOM_PERCENT`` above its file's size,
@@ -67,12 +64,11 @@ Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberate
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
-
-import closed_files
 
 ENTRY_CAP = 32_000
 DESCRIPTION_CAP = 1_024
@@ -105,6 +101,8 @@ WRITE_COMMAND = "python3 .claude/tools/skill_size.py --write"
 # an optional indentation digit (1-9) in either order (`>-`, `|+`, `>2`, `>2-`,
 # `>-2`), then an optional trailing comment.
 _BLOCK_SCALAR_RE = re.compile(r"^[>|](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$")
+
+_ISSUE_RE = re.compile(r"ENG-[0-9]+")
 
 
 class Subject(NamedTuple):
@@ -159,17 +157,8 @@ def is_cold(path: Path) -> bool:
     return False
 
 
-def closed_keys(root: Path) -> set[str]:
-    """The paths ``cfg/closed-files.json`` names (empty when it is absent)."""
-    path = root / closed_files.DEFAULT_BASELINE
-    if not path.is_file():
-        return set()
-    entries, _ = closed_files.load_baseline(path)
-    return set(entries)
-
-
 def bounded_files(root: Path) -> list[Path]:
-    """Every bounded file under ``root`` that is neither cold nor closed."""
+    """Every bounded file under ``root`` that is not cold."""
     found: set[Path] = set()
     found.update((root / CONVENTIONS_DIR).glob("*.md"))
     found.update((root / SHARED_DIR).glob("*.md"))
@@ -179,14 +168,39 @@ def bounded_files(root: Path) -> list[Path]:
             found.update(
                 p for p in skill_dir.rglob("*.md") if p != skill_dir / ENTRY_NAME
             )
-    closed = closed_keys(root)
-    return sorted(
-        path
-        for path in found
-        if path.is_file()
-        and path.relative_to(root).as_posix() not in closed
-        and not is_cold(path)
-    )
+    return sorted(path for path in found if path.is_file() and not is_cold(path))
+
+
+def load_baseline(path: Path) -> tuple[dict[str, dict], list[str]]:
+    """Return ``(entries, errors)`` from the baseline at ``path``.
+
+    Each entry is ``{"ceiling": int, "issue": "ENG-###"}`` keyed by its
+    repository-relative path. A malformed entry is an error, never skipped.
+    """
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {}, [f"{path}: unreadable baseline ({exc})"]
+    files = raw.get("files") if isinstance(raw, dict) else None
+    if not isinstance(files, dict):
+        return {}, [f"{path}: expected an object with a 'files' object"]
+    entries: dict[str, dict] = {}
+    errors: list[str] = []
+    for key, entry in sorted(files.items()):
+        ceiling = entry.get("ceiling") if isinstance(entry, dict) else None
+        issue = entry.get("issue") if isinstance(entry, dict) else None
+        if not isinstance(ceiling, int) or isinstance(ceiling, bool) or ceiling < 0:
+            errors.append(f"{key}: 'ceiling' must be a non-negative integer")
+        elif not isinstance(issue, str) or not _ISSUE_RE.fullmatch(issue):
+            errors.append(f"{key}: 'issue' must name the retiring issue (ENG-###)")
+        else:
+            entries[key] = {"ceiling": ceiling, "issue": issue}
+    return entries, errors
+
+
+def dump_baseline(path: Path, entries: dict[str, dict]) -> None:
+    payload = {"files": {key: entries[key] for key in sorted(entries)}}
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
 def load_doc_baseline(root: Path) -> tuple[dict[str, dict], list[str]]:
@@ -194,7 +208,7 @@ def load_doc_baseline(root: Path) -> tuple[dict[str, dict], list[str]]:
     path = root / DOC_BASELINE
     if not path.is_file():
         return {}, []
-    return closed_files.load_baseline(path)
+    return load_baseline(path)
 
 
 def collect(root: Path) -> list[Subject]:
@@ -272,8 +286,8 @@ def check(
     measured = {subject.key for subject in subjects if subject.bounded}
     for key in sorted(set(entries or {}) - measured):
         failures.append(
-            f"{key}: doc-baseline entry names no bounded file (deleted, moved, "
-            f"cold or closed) — run `{WRITE_COMMAND}` to drop it"
+            f"{key}: doc-baseline entry names no bounded file (deleted, moved "
+            f"or cold) — run `{WRITE_COMMAND}` to drop it"
         )
     return failures, notices
 
@@ -357,7 +371,7 @@ def report(root: Path, subjects: list[Subject], show_all: bool) -> list[str]:
     if project is not None:
         lines.append(f"  {PROJECT_FILE:<24} {project.size:>14,}  (cap {project.cap:,})")
     bounded = sorted((s for s in subjects if s.bounded), key=lambda s: (-s.size, s.key))
-    lines.append(f"  bounded files (cap {DOC_CAP:,}, cold and closed files skipped):")
+    lines.append(f"  bounded files (cap {DOC_CAP:,}, cold files skipped):")
     for subject in bounded[:limit]:
         flag = "*" if subject.size > subject.cap else " "
         frozen = (
@@ -443,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write:
         tightened = write(args.root, entries)
         if tightened != entries:
-            closed_files.dump_baseline(args.root / DOC_BASELINE, tightened)
+            dump_baseline(args.root / DOC_BASELINE, tightened)
         print(f"skill-size: {len(tightened)} doc-baseline entries in {DOC_BASELINE}")
         return 0
 
