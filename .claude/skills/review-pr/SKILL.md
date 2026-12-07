@@ -18,6 +18,13 @@ only at the merge-queue handoff. GitHub goes through the MCP bar the `gh`
 exceptions in `docs/conventions/github-mcp.md`. Each rule's provenance is in
 [`history.md`](history.md), indexed by step; never read it on invocation.
 
+**A permission denial of `review_diff.py` (any step) or the enqueue is no
+verdict**: ask once ("yes, retry the review diff" or "… the enqueue" first;
+"stop here" or "skip, I'll merge by hand" second), then retry the same call
+once. A stop or second denial declines; a declined diff parks review with
+step 20's resume brief. Never retry unasked or route around it (no other
+command or permission edit).
+
 <!-- render:begin task-scratch -->
 
 **Task scratch is `.claude/scratch/` in this worktree** — every
@@ -589,12 +596,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
      `enqueue_failed` (report `attempts`) and exit 2 hold. `queued`,
      `merged`, `auto_merge_pending` and `probe_failed` go on into the
      watch, so the result is step 22's verdict (the enqueue's nested
-     under `enqueue`), read there without a second command. A
-     permission denial is no verdict: ask once (both identifiers, "yes,
-     retry the enqueue" first, "skip, I'll merge by hand" second), then
-     retry the same call once, after an asked handoff too; a skip or
-     second denial declines. Never route around it (no other command,
-     MCP merge or permission edit).
+     under `enqueue`), read there without a second command. A denial
+     takes the top's rule (both identifiers in the ask, after an asked
+     handoff too; no MCP merge).
 
    - **On decline**, the PR stays ready, the issue In Review.
 

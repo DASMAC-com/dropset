@@ -62,6 +62,11 @@ fingerprint —
 the fold analyst's answer to which turns could have been eliminated. The top
 few by default, every shape with ``--flows-full``.
 
+**The permission-denials section** follows (``permission_denials.py``): one
+line per UTC day counting the permission-mode denials by denied tool, naming
+an owed attended probe (a flagged line too) when a review tool was denied;
+the per-session rows with ``--denials-full``.
+
 Stdout is one JSON line — sessions, dollars, flagged lines, digest path — the
 line upkeep's ``digest`` step reports. Stdlib only; a Python skill-tool under
 ``.claude/tools/``, deliberately not a Cargo workspace member. Tests live in
@@ -77,6 +82,7 @@ import re
 import statistics
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -87,6 +93,7 @@ import fleet_cost
 import flow_shapes
 import instruction_load
 import machine_load
+import permission_denials
 import session_metrics as sm
 import wait_ledger
 
@@ -393,6 +400,8 @@ class SessionDigest:
     # model -> dollars over the window, main and sub-agents together.
     window_models: dict[str, float] = field(default_factory=dict)
     unpriced: set[str] = field(default_factory=set)
+    # The window's permission-mode denials (`permission_denials.py`).
+    denials: list = field(default_factory=list)
 
     @property
     def window_dollars(self) -> float:
@@ -422,6 +431,7 @@ def digest_session(
         live=live,
         report=report,
         estimate=read_estimate(base, session_id),
+        denials=permission_denials.scan(path, since, until),
     )
     for day, day_slice in report["days"].items():
         main = price_parts(day_slice.main, out.unpriced)
@@ -791,11 +801,13 @@ def render(
     ci: dict | None = None,
     wait: list[str] | None = None,
     flows: list[str] | None = None,
+    denials_full: bool = False,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
     :func:`wait_ledger.digest_section` lines and ``flows`` the
-    :func:`flow_shapes.digest_section` lines."""
+    :func:`flow_shapes.digest_section` lines; ``denials_full`` adds the
+    per-session denial rows."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     out += calibration_lines(calibration, flags)
@@ -875,6 +887,13 @@ def render(
         load_rows(sessions), history
     )
     flags += load_flags
+    labels = {s.session_id: _label(s) for s in sessions}
+    denial_lines, denial_flags = permission_denials.digest_section(
+        {s.session_id: s.denials for s in sessions},
+        lambda sid: labels.get(sid, sid),
+        denials_full,
+    )
+    flags += denial_flags
     if ci is None:
         ci_lines = ["CI section not requested (`--ci` not passed)."]
     else:
@@ -891,12 +910,18 @@ def render(
         out += ["## Wait", "", *wait, ""]
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
+    out += ["## Permission denials", "", *denial_lines, ""]
     out += ["## Instruction load", "", *load_lines, ""]
     out.append("## Sessions")
     out.append("")
     for s in sorted(sessions, key=lambda s: -(s.window_dollars or 0.0)):
         out += session_block(s)
     return "\n".join(out).rstrip("\n") + "\n", flags
+
+
+def _label(s: SessionDigest) -> str:
+    issue = fleet_cost.issue_of(s.head.cwd) or s.head.issue or fleet_cost.NO_ISSUE
+    return f"{issue} ({sm.short_id(s.session_id)})"
 
 
 def ci_report(
@@ -980,6 +1005,7 @@ def to_twin(
                 "cumulative_dollars": s.cumulative,
                 "estimate_dollars": s.estimate,
                 "private_target": s.head.private_target,
+                "denials": dict(Counter(d.tool for d in s.denials)),
                 "instruction_load": (
                     None
                     if s.report.get("instruction_load") is None
@@ -1038,6 +1064,11 @@ def main(argv: list[str] | None = None) -> int:
         "--flows-full",
         action="store_true",
         help=f"list every flow shape, not the top {flow_shapes.TOP_N}",
+    )
+    parser.add_argument(
+        "--denials-full",
+        action="store_true",
+        help="add the per-session permission-denial rows",
     )
     parser.add_argument("--now", help="override the current instant (testing)")
     parser.add_argument(
@@ -1114,6 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
         ci,
         wait_lines,
         flow_lines,
+        args.denials_full,
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")

@@ -1245,6 +1245,13 @@ to move and by how much.
   permission rule is the operator's own setting. The fallback is one
   ask, so the yes sits where the classifier can see it, then one
   retry of the same call.
+- **The review diff refused too.** Auto mode also denied a
+  `review_diff.py` call, and with no rule the session halted in prose.
+  Across 22 task transcripts (12-06) the diff tool ran 113 times
+  undenied, 9 straight after a force push or re-sign, so the classifier
+  judges context, not the command: the enqueue's rule now covers the
+  diff, moved to the skill's top, and the daily digest counts denials
+  by tool, naming an owed attended probe when a review tool recurs.
 
 ## Step 21: the post-merge close
 
