@@ -206,7 +206,8 @@ through the credentialed server. The rules:
   **On a sudden Bedrock access-denied, check the kill switch, the address gate
   and the region lock before credentials.** At the rolling 24-hour spend cap,
   `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent user,
-  failing every session; a call from outside `AllowedSourceCidr` is refused.
+  failing every session; a call from outside `AllowedSourceCidr`, or to
+  another region, is refused.
 
 - **Discover before acting.** Search the AWS docs (via `aws-docs`) and
   retrieve the relevant skill *before* writing a template or running a

@@ -695,6 +695,16 @@ aws iam detach-user-policy \
   --policy-arn arn:aws:iam::<account-id>:policy/dropset-bedrock-spend-cap-deny
 ```
 
+**When the kill-errors alarm fires**, the cap tripped but the block may
+not have landed. Confirm with `list-attached-user-policies`, and if the
+deny is absent, attach it by hand:
+
+```sh
+aws iam attach-user-policy \
+  --user-name dropset-bedrock-agent \
+  --policy-arn arn:aws:iam::<account-id>:policy/dropset-bedrock-spend-cap-deny
+```
+
 Re-arm:
 
 ```sh
@@ -823,7 +833,7 @@ while `SpendKillSwitchEnabled` is armed. The other two only email.
 
 | Alert                                                            | Fires on                                                                  | Effect                                                |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `dropset-bedrock-spend-alerts` SNS topic (two CloudWatch alarms) | 24-hour Bedrock estimate at 100% of `SpendCapUsd`; a kill-function error  | Email; at 100%, when armed, the deny blocks every key |
+| `dropset-bedrock-spend-alerts` SNS topic (two CloudWatch alarms) | Estimate at 100% of `SpendCapUsd`; a kill error; the daily estimate email | Email; at 100%, when armed, the deny blocks every key |
 | `dropset-bedrock-agent-spend` budget                             | Monthly cost **before credits** past 80% actual or 100% forecast of limit | Email only                                            |
 | Cost Anomaly Detection `Default-Services-Subscription`           | Daily; an anomaly of at least \$100 **and** 40% on any service            | Email only                                            |
 
