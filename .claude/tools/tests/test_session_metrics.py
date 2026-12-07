@@ -1800,6 +1800,13 @@ class ExitBrief(unittest.TestCase):
             "- 0 cold reloads\n",
         )
 
+    def test_the_withheld_cost_block_leaves_its_cold_reloads_unpriced(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
+        report["cold_reloads"] = sm.ColdReloads(count=1, cost=4.2)
+        line = sm.cost_line(report, "d")
+        self.assertIn("- 1 cold reload\n", line)
+        self.assertNotIn("$", line)
+
     def test_no_emphasis_span_wraps_a_newline_in_the_cost_block(self):
         for line in sm.cost_line(self._report(sm.SUBSTRATE_BEDROCK), "d", 9).split(
             "\n"

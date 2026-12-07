@@ -11,7 +11,7 @@ The tail every closing path shares. **The session makes no judgment
 about its own metrics**: the tool prices the session, the session
 says in its own words what it kept running into, and the fold
 analyst (`trim-context`) judges across the whole day's digest. The
-cost line on the issue is the close tool's write, not this skill's.
+cost block on the issue is the close tool's write, not this skill's.
 
 ## Steps
 

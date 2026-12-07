@@ -2648,8 +2648,8 @@ def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
 def cache_profile(report: dict, priced: bool = True) -> str:
     """``N turns · cache-hit Y% · Z cold reloads ($W)``: the headline's tail,
     the figures that follow the money once the cache is the cost. The cold
-    reloads' price is left off when ``priced`` is false (the subscription's cost
-    line, whose dollars would be invented) or a model has no rate."""
+    reloads' price is left off when ``priced`` is false (the brief's withheld
+    form) or a model has no rate."""
     cold: ColdReloads = report["cold_reloads"]
     reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
     if priced and cold.count and cold.cost is not None:
@@ -2754,9 +2754,9 @@ def changed_lines(cwd: str | None, base: str = "origin/main") -> int | None:
         return None
     total = 0
     for row in out.splitlines():
-        added, deleted, _ = row.split("\t", 2)
-        if added.isdigit() and deleted.isdigit():
-            total += int(added) + int(deleted)
+        fields = row.split("\t", 2)
+        if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
+            total += int(fields[0]) + int(fields[1])
     return total
 
 
