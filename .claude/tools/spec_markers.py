@@ -101,6 +101,24 @@ rounds. After an accepted break-down, restart the count::
 
     python3 .claude/tools/spec_markers.py reset-rounds <spec>
 
+**One call per fold round.** After folding the operator's edits, a round
+stripped each answered marker by hand (one session made ten edit calls), then
+ran the check, the snapshot and the issue's spec replace as three calls (one
+session paid that over eight rounds). ``fold`` is all of it::
+
+    python3 .claude/tools/spec_markers.py fold <spec> --answered 41 \
+      --answered 88 --issue ENG-123
+
+Each ``--answered`` line names a marker, by its inline line or its index
+entry's; both lose the marker token, and the entry's line is deleted once it
+carries none. Then the check runs as above, the spec is snapshotted (always,
+so the next ``diff`` is only the operator's), and with ``--issue`` the issue's
+``# Design spec`` section is replaced through ``linear_issue.py spec``'s
+zero-echo write — **only from a clear check**, so a broken index never becomes
+the durable copy. With no ``--answered`` it is check, snapshot and replace.
+Exit 1 is a failed check, 2 an unreadable spec, a line naming no marker, or a
+failed write.
+
 Stdlib only, and deliberately **not** a Cargo workspace member — see
 ``docs/conventions/skill-tooling.md``. Tests live in
 ``tests/test_spec_markers.py``, run via ``make tools-tests``.
@@ -466,10 +484,30 @@ def check(text: str) -> tuple[int, list[str]]:
     return count, failures + ([width] if width else [])
 
 
-def check_index(text: str) -> tuple[int, list[str]]:
-    """``(open_item_count, failures)`` for the index and inline markers."""
-    lines = text.splitlines()
-    headings, live, unclosed = scan(lines)
+@dataclass
+class Markers:
+    """A spec's markers: the index's line numbers (``None`` when it has no
+    index), its entries, the inline occurrences, the line of an index entry
+    saying "None", and every section key an entry may cite."""
+
+    index: list[int] | None
+    entries: list[Occurrence]
+    inline: list[Occurrence]
+    says_none: int | None
+    known: set[str]
+
+    def pairing(self) -> dict[int, int]:
+        """Each claimed entry's index mapped to its inline occurrence's."""
+        ranks = [
+            [matches(entry, other, self.known) for other in self.inline]
+            for entry in self.entries
+        ]
+        direct = [[j for j, r in enumerate(row) if r == DIRECT] for row in ranks]
+        candidates = [[j for j, r in enumerate(row) if r] for row in ranks]
+        return pair(direct, candidates)
+
+
+def collect(lines: list[str], headings: list[Heading], live: list[int]) -> Markers:
     index = find_index(lines, headings, live)
     in_index = set(index or ())
     # The title is every section's ancestor; matching an entry against it
@@ -493,6 +531,20 @@ def check_index(text: str) -> tuple[int, list[str]]:
             inline.append(
                 Occurrence(n, match.group(0), line, sections_of(n, sectioned))
             )
+    return Markers(index, entries, inline, says_none, known)
+
+
+def check_index(text: str) -> tuple[int, list[str]]:
+    """``(open_item_count, failures)`` for the index and inline markers."""
+    lines = text.splitlines()
+    headings, live, unclosed = scan(lines)
+    found = collect(lines, headings, live)
+    index, entries, inline, says_none = (
+        found.index,
+        found.entries,
+        found.inline,
+        found.says_none,
+    )
 
     failures: list[str] = []
     if unclosed is not None and any(MARKER.search(x) for x in lines[unclosed:]):
@@ -516,10 +568,7 @@ def check_index(text: str) -> tuple[int, list[str]]:
             f"line {says_none}: the index says None while "
             f"{len(inline)} inline marker(s) remain"
         )
-    ranks = [[matches(entry, other, known) for other in inline] for entry in entries]
-    direct = [[j for j, r in enumerate(row) if r == DIRECT] for row in ranks]
-    candidates = [[j for j, r in enumerate(row) if r] for row in ranks]
-    claimed = pair(direct, candidates)
+    claimed = found.pairing()
     for i, entry in enumerate(entries):
         if i not in claimed:
             failures.append(
@@ -537,6 +586,65 @@ def check_index(text: str) -> tuple[int, list[str]]:
                 f"{other.text.strip()}"
             )
     return len(entries), failures
+
+
+#: One marker token as a spec writes it — bare, in a code span or bold — with
+#: a colon and the spaces after it, so stripping it leaves the prose around it.
+MARKER_TOKEN = re.compile(
+    r"(?:\*\*NEEDS-(?:CONFIRM|FEEDBACK):?\*\*|`NEEDS-(?:CONFIRM|FEEDBACK)`"
+    r"|NEEDS-(?:CONFIRM|FEEDBACK)):?[ \t]*"
+)
+
+
+class FoldError(Exception):
+    """An ``--answered`` line that names no marker."""
+
+
+def strip_token(line: str, kind: str) -> str:
+    """``line`` with its first ``kind`` marker token removed and the spacing
+    it left closed up."""
+    for match in MARKER_TOKEN.finditer(line):
+        if kind in match.group(0):
+            out = line[: match.start()] + line[match.end() :]
+            return re.sub(r"(?<=\S)[ \t]{2,}", " ", out).rstrip()
+    return line
+
+
+def strip_answered(text: str, answered: list[int]) -> tuple[str, int, int]:
+    """``(text, markers_stripped, entries_dropped)``: each answered line's
+    inline markers removed, and each one's paired index entry with it — the
+    entry's line deleted once it carries no marker. An ``answered`` line may
+    name the inline line or its index entry; either names the pair."""
+    lines = text.splitlines()
+    headings, live, _ = scan(lines)
+    found = collect(lines, headings, live)
+    claimed = found.pairing()
+    entry_of = {j: i for i, j in claimed.items()}
+    chosen: set[int] = set()
+    for n in answered:
+        hits = [j for j, o in enumerate(found.inline) if o.line == n]
+        hits += [claimed[i] for i, e in enumerate(found.entries) if e.line == n and i in claimed]
+        if not hits:
+            raise FoldError(
+                f"line {n} holds no paired NEEDS- marker — pass the line of an "
+                "inline marker or of its index entry"
+            )
+        chosen.update(hits)
+    edited = list(lines)
+    dropped: set[int] = set()
+    for j in sorted(chosen):
+        inline = found.inline[j]
+        edited[inline.line - 1] = strip_token(edited[inline.line - 1], inline.kind)
+        i = entry_of.get(j)
+        if i is None:
+            continue
+        entry = found.entries[i]
+        edited[entry.line - 1] = strip_token(edited[entry.line - 1], entry.kind)
+        if not MARKER.search(edited[entry.line - 1]):
+            dropped.add(entry.line)
+    kept = [line for n, line in enumerate(edited, 1) if n not in dropped]
+    trail = "\n" if text.endswith("\n") else ""
+    return "\n".join(kept) + trail, len(chosen), len(dropped)
 
 
 def open_markers(text: str) -> int:
@@ -815,18 +923,103 @@ def run_snapshot(command: str, argv: list[str]) -> int:
     return 0
 
 
-def run(argv: list[str], env=None) -> int:
-    if len(argv) > 1 and argv[1] in SUBCOMMANDS:
-        return run_snapshot(argv[1], argv[2:])
-    args = build_parser().parse_args(argv[1:])
+def build_fold_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="spec_markers.py fold",
+        description=(
+            "One call per fold round: strip the answered markers, check the "
+            "rest, snapshot the spec and replace the issue's spec section."
+        ),
+    )
+    parser.add_argument("file", help="the spec file")
+    parser.add_argument(
+        "--answered",
+        type=int,
+        action="append",
+        default=[],
+        metavar="LINE",
+        help=(
+            "the line of an answered marker, inline or its index entry; "
+            "strips both (repeatable)"
+        ),
+    )
+    parser.add_argument(
+        "--issue",
+        metavar="ENG-###",
+        help="replace this issue's `# Design spec` section once the check is clear",
+    )
+    add_store(parser)
+    return parser
+
+
+def write_issue_spec(identifier: str, spec: str) -> str:
+    """``linear_issue.py spec``'s zero-echo replace, imported lazily so the
+    check and the snapshot never need the Linear key."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import linear_api
+    import linear_issue
+
+    api_key = linear_api.env_var("LINEAR_API_KEY", error=linear_issue.LinearIssueError)
+    return linear_issue.write_spec(api_key, identifier, spec, dry_run=False)
+
+
+def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
+    """Strip, check, snapshot, replace — in that order. The snapshot follows
+    every strip, so the next ``diff`` is only the operator's edits; the issue
+    copy is replaced only from a clear check, so a broken index never becomes
+    the durable copy."""
+    args = build_fold_parser().parse_args(argv)
     text = read(args.file)
     if text is None:
         return 2
+    try:
+        folded, stripped, dropped = strip_answered(text, args.answered)
+    except FoldError as exc:
+        print(f"error: {args.file}: {exc}", file=sys.stderr)
+        return 2
+    store = store_of(args.file, args.store)
+    try:
+        if folded != text:
+            with open(args.file, "w", encoding="utf-8") as handle:
+                handle.write(folded)
+        os.makedirs(store, exist_ok=True)
+        shutil.copyfile(args.file, snapshot_path(args.file, store))
+    except OSError as exc:
+        print(f"error: cannot fold {args.file}: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"spec-markers | fold {args.file}: {stripped} marker(s) stripped, "
+        f"{dropped} index entr{'y' if dropped == 1 else 'ies'} dropped; "
+        f"snapshot {snapshot_path(args.file, store)}"
+    )
+    failed = report(args.file, folded, store, env, quiet=False)
+    if args.issue is None:
+        return 1 if failed else 0
+    if failed:
+        print(
+            f"spec-markers | {args.issue} NOT replaced: fix the failures above, "
+            f"then `spec_markers.py fold {args.file} --issue {args.issue}`"
+        )
+        return 1
+    try:
+        print(spec_writer(args.issue, folded))
+    except Exception as exc:  # the snapshot stands; only the copy is late
+        print(
+            f"error: the spec section of {args.issue} was not replaced: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
+
+
+def report(path: str, text: str, store: str | None, env, quiet: bool) -> bool:
+    """Print the check's failures and size counts; whether it failed."""
     count, failures = check(text)
     limits, notes = resolve_limits(os.environ if env is None else env)
     for note in notes:
         print(f"spec-markers | {note}", file=sys.stderr)
-    counter = rounds_path(args.file, store_of(args.file, args.store))
+    counter = rounds_path(path, store_of(path, store))
     counts = {
         "lines": len(text.splitlines()),
         "open": open_markers(text),
@@ -834,16 +1027,28 @@ def run(argv: list[str], env=None) -> int:
     }
     sizes, tripped = size_report(counts, limits)
     for failure in failures:
-        print(f"spec-markers | {args.file}: {failure}")
+        print(f"spec-markers | {path}: {failure}")
     if any(INDEX_FAILURE.search(failure) for failure in failures):
         print(f"spec-markers | {INDEX_EXAMPLE}")
     if failures:
-        print(f"spec-markers | {args.file}: {sizes}")
-    elif not args.quiet or tripped:
+        print(f"spec-markers | {path}: {sizes}")
+    elif not quiet or tripped:
         print(f"spec-markers | {count} open item(s); index and inline agree; {sizes}")
     if tripped:
         print(f"spec-markers | BREAK-DOWN DUE: {', '.join(tripped)}")
-    return 1 if failures else 0
+    return bool(failures)
+
+
+def run(argv: list[str], env=None) -> int:
+    if len(argv) > 1 and argv[1] == "fold":
+        return run_fold(argv[2:], env)
+    if len(argv) > 1 and argv[1] in SUBCOMMANDS:
+        return run_snapshot(argv[1], argv[2:])
+    args = build_parser().parse_args(argv[1:])
+    text = read(args.file)
+    if text is None:
+        return 2
+    return 1 if report(args.file, text, args.store, env, args.quiet) else 0
 
 
 if __name__ == "__main__":

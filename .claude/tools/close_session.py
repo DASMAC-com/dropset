@@ -553,13 +553,28 @@ def names_spec_home(text: str) -> bool:
     return bool(SPEC_RE.search(text) and SPEC_HOME_RE.search(text))
 
 
+#: The paragraph a refused close appends verbatim: a test holds it to
+#: :func:`names_spec_home`, so the refusal's example always passes the gate.
+SPEC_HOME_EXAMPLE = "**Spec**: the Design spec section of this issue's body."
+
+
 def spec_home_refusal(where: str, names: list[str]) -> Refusal:
+    # The body gate reads every paragraph, so one appended line passes it; the
+    # park's reads only the brief, so the line must sit inside a fresh brief.
+    if where == "the issue body":
+        remedy = (
+            "append it with `linear_issue.py append --id ENG-### --text "
+            f'"{SPEC_HOME_EXAMPLE}"`'
+        )
+    else:
+        remedy = "append a fresh resume brief whose paragraph carries it"
     return Refusal(
         f"the worktree holds untracked {', '.join(names)}, so {where} must say "
-        "where the spec lives in Linear: one paragraph naming the spec and "
-        f"one of {', '.join(repr(f) for f in SPEC_HOME_FORMS)} (e.g. "
-        "'**Spec**: this issue's body' or '**Spec**: a comment on this "
-        "issue') — the file is never the only copy"
+        "where the spec lives in Linear: one paragraph (no blank line inside "
+        f"it) naming the spec and one of "
+        f"{', '.join(repr(f) for f in SPEC_HOME_FORMS)} — the file is never "
+        f"the only copy. Accepted verbatim: {SPEC_HOME_EXAMPLE!r}; {remedy}, "
+        "then re-run"
     )
 
 
