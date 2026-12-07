@@ -349,6 +349,17 @@ The commentary line, by case:
 - **A spec awaiting design**: "awaiting design in" the architect
   task's title.
 
+**A `**Grows**:` line gets a size check.** Run
+`python3 .claude/tools/skill_size.py --utilization` once per batch (it
+exits nonzero while any file without a ceiling is above 95%; read the
+rows anyway) and end the task's line with each named file the stated
+bytes would leave above 95% of its cap (`grows <path> to <n>%`). A `=`
+row is frozen and its printed percent is against the cap, so judge it
+instead against its ceiling in `cfg/doc-size-baseline.json`, the same
+95% (`grows <path> to <n>% of its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
+row; a path with no row (new, cold or closed) is said so. The tick
+decides; nothing is refused.
+
 **Retitle on the tick.** A title that is shorthand or no longer
 matches its body (a fold grew it, a held task returned with a
 part) ends its line `title → <proposed title>`. It **never
@@ -552,7 +563,9 @@ one message per turn that needs it:
 
 **It files only what it is handed** (ruling 38's three sources) — no yes first,
 Backlog, no edge, the sender acknowledged with the number (the convention's "Who
-files what") — plus the architect task below and a ruling note's task.
+files what") — plus the architect task below and a ruling note's task. Each body
+whose task adds text to a size-limited file carries the `**Grows**:` line
+(`linear-filing.md` → "Structured filing fields").
 
 ## Rebase adjudication
 

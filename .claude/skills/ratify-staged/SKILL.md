@@ -153,6 +153,12 @@ own body, in a few lines; "see sibling task A" is not enough. One
 worker read a governing issue whole, about 9.9k tokens replayed for
 ~45 turns, to learn five verbs and two substrates.
 
+**A body whose task adds text to a size-limited file names it**, in
+one `**Grows**: <path> +~<bytes>` line, entries comma-separated, each
+path holding a directory (`./CLAUDE.md`); a task that only moves or
+removes text omits it. The curator reads it in review
+(`docs/conventions/linear-filing.md` → "Structured filing fields").
+
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority** (none stated for a `Claude:`
 task the answer left at its default), all **in the creating call**,
