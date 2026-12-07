@@ -361,8 +361,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   cruft, permission-refresh candidates) and the judged memories, each applied
   only where the operator ticks it. Two acts sit outside the ask: the unasked
   prune and the daily memory judge, below. The session ends on a stand-down ask,
-  put only once the scheduler's tab is open; a yes signals the tab parked
-  (`iterm_api.py --signal-parked`), and "Keep it open" leaves it.
+  put only once the scheduler's tab is open; a yes ends it, tab green and client
+  gone (`close_session.py --end`); "Keep it open" leaves it.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without

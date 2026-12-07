@@ -161,9 +161,9 @@ but **not the worktree**: it never produces a PR, so it launches in
 the **base checkout** with no worktree, branch or `init-pr`, and its
 only prompt is `/chore <n>` — the `chore` skill bootstraps from the
 issue, which is the whole brief, and closes by moving it to In Review
-and then asking once in the tab to mark it Done, each a
-`board_batch.py state` write (`close_session.py` refuses the base
-checkout). **A Bedrock launch, resumes included, probes the model
+and then asking once in the tab to mark it Done; the yes is
+`close_session.py --end`, the no-worktree end that also ends its
+client. **A Bedrock launch, resumes included, probes the model
 first** — one `maxTokens: 1` Converse call with the agent key — and
 refuses with the error on anything but an answer (an alias, which
 Bedrock cannot resolve, is skipped with a note): the first chore's tab

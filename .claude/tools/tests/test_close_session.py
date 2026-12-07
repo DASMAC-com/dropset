@@ -352,8 +352,9 @@ class CloseTests(unittest.TestCase):
         self.assertNotIn("-f", remove)
 
     def test_a_stale_lock_is_released_by_the_removal_and_said(self):
+        # --no-exit: no client is in this chain; the subject is the lock.
         rc, result, runner, writer = run_close(
-            alive=lambda _pid: False, parents={1000: 999, 999: 1}
+            ns(no_exit=True), alive=lambda _pid: False, parents={1000: 999, 999: 1}
         )
         self.assertEqual(rc, 0, result)
         self.assertTrue(result["removed"])
@@ -368,7 +369,9 @@ class CloseTests(unittest.TestCase):
 
     def test_a_stale_lock_on_a_dry_run_is_only_reported(self):
         rc, result, runner, _ = run_close(
-            ns(dry_run=True), alive=lambda _pid: False, parents={1000: 999, 999: 1}
+            ns(dry_run=True, no_exit=True),
+            alive=lambda _pid: False,
+            parents={1000: 999, 999: 1},
         )
         self.assertEqual(rc, 0, result)
         self.assertIn("would be released", " ".join(result["notes"]))
@@ -376,7 +379,10 @@ class CloseTests(unittest.TestCase):
 
     def test_a_failed_removal_never_says_a_stale_lock_was_released(self):
         rc, result, *_ = run_close(
-            alive=lambda _pid: False, parents={1000: 999, 999: 1}, remove_rc=1
+            ns(no_exit=True),
+            alive=lambda _pid: False,
+            parents={1000: 999, 999: 1},
+            remove_rc=1,
         )
         self.assertEqual(rc, 2, result)
         self.assertNotIn("released", " ".join(result["notes"]))
@@ -472,7 +478,7 @@ class CloseTests(unittest.TestCase):
 
     def test_keep_worktree_writes_and_skips_lock_and_removal(self):
         rc, result, runner, writer = run_close(
-            args=ns(keep_worktree=True), parents={1000: 1}
+            args=ns(keep_worktree=True, no_exit=True), parents={1000: 1}
         )
         self.assertEqual(rc, 0, result)
         self.assertTrue(result["state_written"])
@@ -517,7 +523,9 @@ class CloseTests(unittest.TestCase):
 
     def test_unlocked_tree_removes_without_unlocking(self):
         porcelain = PORCELAIN.replace(f"locked {LOCK}\n", "")
-        rc, result, runner, _ = run_close(porcelain=porcelain, parents={1000: 1})
+        rc, result, runner, _ = run_close(
+            ns(no_exit=True), porcelain=porcelain, parents={1000: 1}
+        )
         self.assertEqual(rc, 0, result)
         self.assertFalse(any(c[3:5] == ["worktree", "unlock"] for c in runner.calls))
 
@@ -1089,8 +1097,10 @@ class ParkTests(unittest.TestCase):
         self.assertIn("runs 'zsh', not 'claude'", result["refused"])
         self.assertEqual((writer.calls, appended), ([], []))
 
-    def test_no_exit_without_park_refuses(self):
-        rc, result, _, writer = run_close(ns(no_exit=True))
+    def test_no_exit_on_a_live_handoff_refuses(self):
+        rc, result, _, writer = run_close(
+            ns(state="In Review", keep_worktree=True, no_exit=True)
+        )
         self.assertEqual(rc, 1)
         self.assertIn("--no-exit applies only to --park", result["refused"])
         self.assertEqual(writer.calls, [])
@@ -1366,6 +1376,235 @@ class AdvisorSpecTests(unittest.TestCase):
         )
 
 
+def failing_append(_issue, _line):
+    raise RuntimeError("linear down")
+
+
+class DoneEndsClientTests(unittest.TestCase):
+    """A Done or Canceled close ends its own client, as a park does."""
+
+    def test_a_done_close_names_its_client_from_the_lock(self):
+        rc, result, _, _ = run_close()
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+        self.assertIn("ending the client", " ".join(result["notes"]))
+
+    def test_a_kept_worktree_still_ends_its_client(self):
+        rc, result, _, _ = run_close(ns(keep_worktree=True))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["client_pid"], SESSION_PID)
+
+    def test_an_unknown_client_refuses_before_the_write(self):
+        unlocked = PORCELAIN.replace(f"locked {LOCK}\n", "")
+        for name, porcelain, why in (
+            ("no lock, no client", unlocked, "--no-exit"),
+            ("a foreign lock", PORCELAIN, "another live process"),
+        ):
+            with self.subTest(name):
+                rc, result, _, writer = run_close(
+                    ns(keep_worktree=True), porcelain=porcelain, parents={1000: 1}
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn(why, result["refused"])
+                self.assertEqual(writer.calls, [])
+
+    def test_a_stale_lock_ends_the_nearest_client_in_the_tree(self):
+        rc, result, _, _ = run_close(
+            alive=lambda pid: pid != SESSION_PID,
+            parents={1000: 999, 999: 5000, 5000: 1},
+            comms={5000: "claude", 999: "zsh"},
+            directories={5000: TREE},
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(result["client_pid"], 5000)
+
+    def test_a_canceled_close_ends_its_client_too(self):
+        rc, result, _, _ = run_close(ns(state="Canceled"))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+
+    def test_no_exit_on_a_done_close_names_no_client(self):
+        rc, result, _, _ = run_close(ns(no_exit=True))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+
+    def test_a_handoff_ends_no_client(self):
+        rc, result, _, _ = run_close(ns(state="In Review", keep_worktree=True))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+
+    def test_a_failed_cost_append_keeps_the_client(self):
+        rc, result = close(
+            ns(session_id="s"),
+            run=FakeRun(),
+            writer=Writer(),
+            pid=1000,
+            coster=lambda *_: "cost\n",
+            appender=failing_append,
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["state_written"])
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        self.assertIn(close_session.KEPT_ALIVE, result["notes"])
+
+
+def end_ns(**kw):
+    return ns(**{"end": True, "state": None, "leftovers_file": None, **kw})
+
+
+def run_end(args, appender=lambda *_: None, writer=None, **fake):
+    fake = {"cwd_top": BASE, "directories": {SESSION_PID: BASE}, **fake}
+    runner, writer = FakeRun(**fake), writer or Writer()
+    rc, result = close(
+        args,
+        run=runner,
+        writer=writer,
+        pid=1000,
+        coster=lambda *_: "cost\n",
+        appender=appender,
+        briefer=lambda _sid: "brief",
+    )
+    return rc, result, writer
+
+
+class EndTests(unittest.TestCase):
+    """``--end``: the no-worktree end of a chore or a daily role."""
+
+    def test_a_chore_done_writes_then_appends_then_names_its_client(self):
+        order = []
+
+        def writer(issue, state, dry):
+            order.append(("write", issue, state, dry))
+
+        def appender(issue, line):
+            order.append(("append", issue, line))
+
+        rc, result, _ = run_end(
+            end_ns(state="Done", issue="ENG-5"), appender=appender, writer=writer
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(
+            order, [("write", "ENG-5", "Done", False), ("append", "ENG-5", "cost\n")]
+        )
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+        self.assertTrue(result["state_written"])
+        self.assertEqual(result["worktree"], BASE)
+
+    def test_a_stand_down_writes_nothing_and_prints_the_cost_line(self):
+        appended = []
+        rc, result, writer = run_end(end_ns(), appender=lambda *a: appended.append(a))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((writer.calls, appended), ([], []))
+        self.assertEqual((result["cost_line"], result["brief"]), ("cost\n", "brief"))
+        self.assertEqual(result["client_pid"], SESSION_PID)
+
+    def test_an_unknown_or_elsewhere_client_refuses_before_any_write(self):
+        cases = {
+            "no client": {"parents": {1000: 1}},
+            "client elsewhere": {"directories": {SESSION_PID: "/elsewhere"}},
+        }
+        for name, fake in cases.items():
+            with self.subTest(name):
+                rc, result, writer = run_end(
+                    end_ns(state="Done", issue="ENG-5"), **fake
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn("--no-exit", result["refused"])
+                self.assertEqual(writer.calls, [])
+
+    def test_no_exit_writes_and_names_no_client(self):
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5", no_exit=True), parents={1000: 1}
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(len(writer.calls), 1)
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+
+    def test_a_failed_write_or_append_exits_1_so_the_client_stays(self):
+        rc, result, _ = run_end(
+            end_ns(state="Done", issue="ENG-5"), writer=Writer(fail=True)
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("state write failed", result["refused"])
+        rc, result, _ = run_end(
+            end_ns(state="Done", issue="ENG-5"), appender=failing_append
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn(close_session.KEPT_ALIVE, result["notes"])
+
+    def test_a_dry_run_resolves_the_state_and_appends_nothing(self):
+        appended = []
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5", dry_run=True),
+            appender=lambda *a: appended.append(a),
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [("ENG-5", "Done", True)])
+        self.assertEqual(appended, [])
+        self.assertFalse(result["state_written"])
+
+    def test_bad_shapes_refuse(self):
+        cases = {
+            "state without issue": (end_ns(state="Done"), "needs --issue"),
+            "bad issue": (end_ns(issue="5"), "must be ENG-###"),
+            "with a ledger": (
+                ns(end=True, state="Done", issue="ENG-5"),
+                "--leftovers-file",
+            ),
+            "with a park": (end_ns(park=True), "--leftovers-file"),
+            "with a kept worktree": (end_ns(keep_worktree=True), "--keep-worktree"),
+        }
+        for name, (args, why) in cases.items():
+            with self.subTest(name):
+                rc, result, writer = run_end(args)
+                self.assertEqual(rc, 1)
+                self.assertIn(why, result["refused"])
+                self.assertEqual(writer.calls, [])
+
+    def test_a_detached_base_checkout_still_ends(self):
+        # The base is the first worktree entry, not the one on main.
+        detached = PORCELAIN.replace("branch refs/heads/main\n", "detached\n", 1)
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5"), porcelain=detached
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(len(writer.calls), 1)
+
+    def test_a_worktree_client_that_cd_into_the_base_refuses(self):
+        rc, result, writer = run_end(
+            end_ns(state="Done", issue="ENG-5"), directories={SESSION_PID: TREE}
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("runs in the worktree", result["refused"])
+        self.assertEqual(writer.calls, [])
+
+    def test_a_live_state_refuses(self):
+        rc, result, writer = run_end(end_ns(state="In Review", issue="ENG-5"))
+        self.assertEqual(rc, 1)
+        self.assertIn("Done or Canceled", result["refused"])
+        self.assertEqual(writer.calls, [])
+
+    def test_a_worktree_or_a_failed_toplevel_refuses(self):
+        # A worktree has gates --end would skip; it closes with --state.
+        for name, fake, why in (
+            ("a worktree", {"cwd_top": TREE}, "only in the base checkout"),
+            ("no checkout", {"cwd_top": ""}, "only in the base checkout"),
+        ):
+            with self.subTest(name):
+                rc, result, writer = run_end(
+                    end_ns(state="Done", issue="ENG-5"), **fake
+                )
+                self.assertEqual(rc, 1)
+                self.assertIn(why, result["refused"])
+                self.assertEqual(writer.calls, [])
+
+    def test_cli_parses_end(self):
+        args = close_session.parse_args(
+            ["close_session.py", "--end", "--state", "Done", "--issue", "ENG-5"], {}
+        )
+        self.assertTrue(args.end)
+
+
 class SignalTabTests(unittest.TestCase):
     def test_the_signal_runs_and_a_failure_is_swallowed(self):
         calls = []
@@ -1463,6 +1702,12 @@ class EndClientTests(unittest.TestCase):
         self.assertLess(names.index("out.flush"), names.index("signal"))
         self.assertLess(names.index("signal"), names.index("end"))
 
+    def test_main_signals_an_ended_tab_before_the_kill(self):
+        order, _ = self._main(0, {"dry_run": False, "client_pid": 4242, "end": True})
+        names = [c[0] for c in order.mock_calls]
+        self.assertLess(names.index("out.flush"), names.index("signal"))
+        self.assertLess(names.index("signal"), names.index("end"))
+
     def test_a_raising_signal_is_named_and_still_reaches_the_kill(self):
         # The integrity hit's justification: the broad catch exists so the
         # kill that frees the fleet slot always follows.
@@ -1495,7 +1740,8 @@ class EndClientTests(unittest.TestCase):
         order.signal.assert_not_called()
 
     def test_main_never_ends_the_client_on_a_dry_run_or_refusal(self):
-        for rc, dry in ((0, True), (1, False)):
+        # rc 2: Done landed, the removal did not — the client stays to say so.
+        for rc, dry in ((0, True), (1, False), (2, False)):
             order, _ = self._main(rc, {"dry_run": dry, "client_pid": 4242})
             order.end.assert_not_called()
         order, _ = self._main(0, {"dry_run": False, "client_pid": None})

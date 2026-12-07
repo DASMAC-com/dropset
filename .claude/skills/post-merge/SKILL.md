@@ -132,8 +132,8 @@ a dropped step.
 
    A `refused` line is an item: fix it, then re-run. Once it passes,
    ask via `AskUserQuestion` — *"N leftovers disposed, metrics captured —
-   move it and mark it Done? Removing the worktree ends shell, file
-   writes and memory saves here."* — with **"Mark Done and remove the
+   move it and mark it Done? Either yes ends this session; removing
+   the worktree also ends its shell."* — with **"Mark Done and remove the
    worktree (Recommended)"**, **"Mark Done, keep the worktree"** and
    **"Not yet"**. Only this approval moves the issue to Done, and the
    question is the last word: nothing is recited after it.
@@ -149,8 +149,10 @@ the session. On either yes the tool then dismisses the PR's
 notification threads (held ones included); on the removal path it runs
 `make clean`, so the build trees free their disk now, and removes the
 tree. Never
-remove a worktree any other way. Exit 2 means Done landed and the
-removal did not; relay its note.
+remove a worktree any other way. Last, it **ends the session**: the
+tab goes green at the left edge and the client exits, so the operator
+presses nothing. Exit 2 means Done landed and the removal did not;
+relay its note (the client stays).
 
 **"Not yet"** leaves the issue In Review and says what remains in one
 line. When a check cannot pass, the verdict is that list instead of
@@ -168,12 +170,12 @@ durable state on the issue, and the close is unchanged for `architect`.
 A **`chore`** runs in the base checkout, which `schedule` and
 other chores share: git safety is `git status --short` there (dirt
 this session made is an item; other dirt is reported unattributed),
-and a yes is a state write alone, never `close_session.py`, which
-refuses the base checkout — so a chore, with no dry run to carry the
-brief, runs `/session-metrics` whole before the question:
+and a yes is the close tool's no-worktree end — Done, the cost line,
+the tab signal and the client's exit — so a chore, with no dry run to
+carry the brief, runs `/session-metrics` whole before the question:
 
 ```sh
-python3 .claude/tools/board_batch.py state --id ENG-### --state Done
+python3 .claude/tools/close_session.py --end --state Done --issue ENG-###
 ```
 
 ## Landed content
