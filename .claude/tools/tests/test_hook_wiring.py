@@ -66,11 +66,14 @@ class RepoFixture(unittest.TestCase):
         )
         # A user-settings path that does not exist, so tests never read the
         # developer's real ~/.claude/settings.json and pick up its wiring.
+        # Patched module-wide too, so a `run()` or a defaulted `scan()` that
+        # never names it reads the absent file rather than the real one.
         self.no_user = self.repo / "absent-user-settings.json"
         # Likewise the iTerm deploy dirs: absent unless a test builds them.
         self.iterm_scripts = self.repo / "home-scripts"
         self.autolaunch = self.repo / "AutoLaunch"
         for name, path in (
+            ("USER_SETTINGS", self.no_user),
             ("ITERM_SCRIPTS_DIR", self.iterm_scripts),
             ("ITERM_AUTOLAUNCH_DIR", self.autolaunch),
         ):
