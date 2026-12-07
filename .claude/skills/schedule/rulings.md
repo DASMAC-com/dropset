@@ -511,13 +511,13 @@ missing ruling or section, and on a live ruling no row reads.
    (`machine_load.py`) says how many more of a class fit. Every
    top-level session, this one included, spends one of
    `DS_FLEET_TOTAL`, an architect also one of
-   `DROPSET_FLEET_ARCHITECT_TOTAL` (unset: the total alone). A
-   `task` builds: refused too while the one-minute load is past
+   `DROPSET_FLEET_ARCHITECT_TOTAL` (if set). A `task` builds:
+   refused too while the one-minute load is past
    `DS_FLEET_CPU_LOAD_MAX` or a pool-lock wait at or past
-   `DS_FLEET_BUILD_WAIT_S`. A free session
-   (`schedule`, `architect`, a chore with no build in its
-   body) is refused only on the total, memory or pressure —
-   never load or swap. Builds share the pool's
+   `DS_FLEET_BUILD_WAIT_S`. A free session (`schedule`,
+   `architect`, a chore with no build in its body) is refused
+   only on its totals, memory or pressure — never load or swap.
+   Builds share the pool's
    `DS_CARGO_LANES` lanes, each at most `CARGO_BUILD_JOBS`
    compilers — both the operator's too, required while the pool
    is on, and their product the fleet's compiler ceiling. On no
