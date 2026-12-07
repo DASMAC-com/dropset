@@ -2491,7 +2491,9 @@ def run(argv: list[str]) -> int:
         )
         triage = verdict.get("rebase_overlap")
         # A rebase about to run prints its own line, which repeats the triage's.
-        rebases = args.rebase and triage and "error" not in triage and verdict["fetched"]
+        rebases = (
+            args.rebase and triage and "error" not in triage and verdict["fetched"]
+        )
         if triage and not rebases:
             print(
                 triage.get("summary") or f"rebase-overlap: {triage.get('error')}",
