@@ -174,16 +174,15 @@ it. **A hand-typed `anchor build` gets none of this.** Go through
 `make program`, or run it as `env -u CARGO_TARGET_DIR anchor build`.
 
 **Cleaning.** `make clean` removes the worktree's own `target/` (plus its
-`node_modules` and `.next`), never the pool; `close_session.py` runs it
-before removing a worktree. Under the pool that `target/`
-holds the Anchor outputs, the copied bots and, until the editor joins,
-rust-analyzer's checks. **Never `cargo clean` the pool from a
-worktree.** A bare `cargo clean` wipes the current lane, the build of
-every worktree on it, and `cargo clean -p <crate>` is no narrower than it
-looks: it removes that crate's slots for **every** checkout on the lane,
-under their running builds. The worktree pruner frees no build artifacts, so the
-lanes are where disk accumulates, and the daily wipe below is what bounds
-them.
+`node_modules` and `.next`), never the pool; `close_session.py` runs it before
+removing a worktree. Under the pool that `target/` holds the Anchor outputs, the
+copied bots and, until the editor joins, rust-analyzer's checks. **Never
+`cargo clean` the pool from a worktree.** A bare `cargo clean` wipes the current
+lane, the build of every worktree on it, and `cargo clean -p <crate>` is no
+narrower than it looks: it removes that crate's slots for **every** checkout on
+the lane, under their running builds (a likely cause of test binaries vanishing
+mid-run). The worktree pruner frees no build artifacts, so the lanes are where
+disk accumulates, and the daily wipe below is what bounds them.
 
 ### Where a lane lives, why it grows, and the daily wipe
 

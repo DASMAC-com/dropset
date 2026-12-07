@@ -102,23 +102,21 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   the picker, which is the one form that still reaches a session whose
   worktree has already been pruned.
 
-  **A live worktree is where a session resumes, whatever slug its
-  transcript is filed under.** Some `-w` sessions file under the base
-  checkout's slug. Reopened in the base, such a session has every
-  relative path in its history, and the
-  worktree edit-path guard, pointed at the wrong tree. So both resume
-  paths (a task reopen through `resolve_session.py --adopt`, and an
-  architect reopen through `--adopt-session`) first
-  **hard-link** the transcript under the worktree's slug (its `<id>/`
-  sub-agent sidecar symlinked beside it, so cost readers see every
-  sub-agent), then resume it by id from inside the worktree. The daily
-  digest counts one file per inode. Every later resume takes the
-  worktree-slug fast path, so even a client that rewrote the file rather
-  than appending to it (unverified either way) would leave the copy that
-  is read live. A link that fails **refuses** and prints the instruction
-  that works: resume from the base checkout, then ask the session to
-  call `EnterWorktree` with the worktree's path. Only a **pruned**
-  worktree (with its warning on the architect path) or a
+  **A live worktree is where a session resumes, whatever slug its transcript is
+  filed under.** Some `-w` sessions file under the base checkout's slug, on
+  current clients too, for no known reason. Reopened in the base, such a session
+  has every relative path in its history, and the worktree edit-path guard,
+  pointed at the wrong tree. So both resume paths (a task reopen through
+  `resolve_session.py --adopt`, and an architect reopen through
+  `--adopt-session`) first **hard-link** the transcript under the worktree's
+  slug (its `<id>/` sub-agent sidecar symlinked beside it, so cost readers see
+  every sub-agent), then resume it by id from inside the worktree. The daily
+  digest counts one file per inode. Every later resume takes the worktree-slug
+  fast path, so even a client that rewrote the file rather than appending to it
+  (unverified either way) would leave the copy that is read live. A link that
+  fails **refuses** and prints the instruction that works: resume from the base
+  checkout, then ask the session to call `EnterWorktree` with the worktree's
+  path. Only a **pruned** worktree (with its warning on the architect path) or a
   tag nothing resolves (the picker) still opens in the base.
 
 - **There is no `explore` verb** — research is the `architect` skill's survey
@@ -151,7 +149,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   it. That collapses
   the new-vs-resume split into one verb, which is the point: a scheduler
   session is opened and reopened many times in a day, and having to
-  remember which state it is in is the friction the helper removes.
+  remember which state it is in is the friction the helper removes, so
+  a separate resume twin is ruled out.
 
   **It also relaunches a cycled session in place.** When a scheduler session
   cycles (the `schedule` skill's "Cycling"), it checkpoints, leaves a
