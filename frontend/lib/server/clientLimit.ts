@@ -16,7 +16,8 @@
 // instance: a deploy running several instances admits up to that many times
 // the limit from one caller. That still stops one client from draining the
 // pool in a burst, which is the failure being guarded against; a platform
-// firewall rule on /api/dflow/* is the stronger, deploy-wide complement.
+// firewall rule on the keyed routes (/api/dflow/* and /api/rpc) is the
+// stronger, deploy-wide complement.
 
 import { sessionId } from "./sessionCookie";
 
@@ -129,7 +130,8 @@ export function clientLimiter(limits: ClientLimits): ClientLimiter {
       // bucket per address. The prefixes keep a cookie from naming an
       // address's shared bucket.
       const session = sessionId(req);
-      const person = session === null ? `address:${room}` : `session:${session}`;
+      const person =
+        session === null ? `address:${room}` : `session:${session}`;
       const personWait = people.wait(person, now);
       const roomWait = rooms.wait(room, now);
       if (personWait !== null || roomWait !== null) {

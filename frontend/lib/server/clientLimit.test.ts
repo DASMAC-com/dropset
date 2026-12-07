@@ -199,7 +199,7 @@ describe("clientLimiter", () => {
     });
     const [a, b, c] = people(3);
     expect(limiter.take(req(a), 0)).toBeNull();
-    // a's person bucket is empty: refused without touching the room's.
+    // a's person bucket is empty: refused without spending the room's.
     expect(limiter.take(req(a), 0)).toBe(1);
     expect(limiter.take(req(b), 0)).toBeNull();
     // The room is empty now; c's person bucket is full, so the room's 4 s

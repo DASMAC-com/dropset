@@ -38,7 +38,9 @@ if (!(DRIVE_MS > LOAD_MS)) {
 // lib/data/timings.ts), with the tolerance around it.
 const STEADY_PER_SEC_BY_PAGE = { "/swap": 0.1, "/vaults": 2.6 };
 const PAGE = process.env.KEYED_CHECK_PAGE ?? "/swap";
-const STEADY_PER_SEC = STEADY_PER_SEC_BY_PAGE[PAGE];
+const STEADY_PER_SEC = Object.hasOwn(STEADY_PER_SEC_BY_PAGE, PAGE)
+  ? STEADY_PER_SEC_BY_PAGE[PAGE]
+  : undefined;
 if (STEADY_PER_SEC === undefined) {
   console.error(
     `keyed-check: KEYED_CHECK_PAGE must be one of ${Object.keys(STEADY_PER_SEC_BY_PAGE).join(", ")}`,
@@ -207,17 +209,24 @@ async function drive(browser, providerHost) {
   let firstRouteId = null;
   const setsSession = new Map();
   const sendsSession = new Map();
+  // The name is SESSION_COOKIE in lib/server/sessionCookie.ts, which this
+  // plain-JS script cannot import.
   const hasSession = (text) => /(^|[;,\n]\s*)ds_session=/.test(text ?? "");
+  // A redirect reuses the request id for every hop, so a hop's verdict is
+  // kept rather than overwritten by the next.
+  const mark = (map, id, seen) => map.set(id, map.get(id) === true || seen);
   const header = (headers, name) =>
     Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
   cdp.on(({ method, params }) => {
     if (method === "Network.responseReceivedExtraInfo") {
-      setsSession.set(
+      mark(
+        setsSession,
         params.requestId,
         hasSession(header(params.headers, "set-cookie")),
       );
     } else if (method === "Network.requestWillBeSentExtraInfo") {
-      sendsSession.set(
+      mark(
+        sendsSession,
         params.requestId,
         hasSession(header(params.headers, "cookie")),
       );

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { proxyFlags, rpcProvider } from "./apiProxy";
 import { RPC_PROXY_READ_LIMIT, RPC_PROXY_SEND_LIMIT } from "../data/timings";
+import { proxyFlags, rpcProvider } from "./apiProxy";
 import { clientLimiter } from "./clientLimit";
 import { forwardRpc, RPC_BODY_MAX_BYTES, type RpcLimiters } from "./rpcProxy";
 

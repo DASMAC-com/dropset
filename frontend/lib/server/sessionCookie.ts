@@ -1,10 +1,12 @@
 // Server-only: the session cookie that names a person to the keyed routes'
 // limiter (lib/server/clientLimit.ts). It is 16 random bytes, base64url
 // encoded, set by the request proxy (proxy.ts) on a page's document response
-// when the request carries none. It is not signed, and the routes check its
-// shape only: anyone can get one by fetching a page, so it buys fairness
-// inside a room, never a bound. It holds no wallet or user data, and is never
-// logged or sent upstream.
+// when the request carries none, or a malformed one. It lives 24 hours and is
+// not refreshed on use, so a tab left open past that falls back to its
+// address's shared person bucket until its next page load. It is not signed,
+// and the routes check its shape only: anyone can get one by fetching a page,
+// so it buys fairness inside a room, never a bound. It holds no wallet or user
+// data, and is never logged or sent upstream.
 
 export const SESSION_COOKIE = "ds_session";
 export const SESSION_MAX_AGE_SECS = 24 * 60 * 60;
