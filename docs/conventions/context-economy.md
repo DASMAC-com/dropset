@@ -301,7 +301,12 @@ dollars, flagged lines, and the path.
   the prefix replay one tool run in their place would save — the top
   five (`--flows-full` lists every one), each with a
   `flow:<first>-to-<last>-<n>-<hash>` fingerprint (`flow_shapes.py`).
-- **A `## Instruction load` section follows the flows section** (when
+- **A `## Permission denials` section follows.** One line per UTC day
+  counts permission-mode denials (error results only) by denied tool; a
+  denied review tool names an owed attended probe, also flagged, for the
+  curator. `--denials-full` adds per-session rows
+  (`permission_denials.py`).
+- **A `## Instruction load` section follows the denials section** (when
   present): one row per verb (see "The instruction-load meter" below).
 - **One block per session.** Each block gives the session's per-UTC-day
   slices and its cumulative cost, the exit-time estimate when the session

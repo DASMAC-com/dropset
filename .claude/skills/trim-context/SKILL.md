@@ -40,22 +40,21 @@ printenv LINEAR_ASSIGNEE_ID
 
 ## Steps
 
-**1. Read the digest once, whole.** It is the fold's entire input and
-is bounded by construction (three rows per ranked list per session,
-five day-wide flow shapes),
-so this is the planned multi-region read the context-economy
-convention licenses. Read the day header (its flagged list), the
-`## CI` section (the merge queue's runs and jobs; a flagged CI line
-also joins the header's list), the `## Wait` section (the day's
-ranked wait and its causes "for the analyst"), the `## Flows` section
-(the day's repeated judgment-free turn runs, ranked by the prefix
-replay one tool run would save), the `## Instruction load` section
-(one row per verb against its trailing median), then every block
-under `## Sessions`: its top sinks, largest results, instruction
-load, resident-prose share, hardening candidates with their cost
-kind, and its **Session account** — the session's own statement of what it
-would change, which says *why* where the numbers say *where*. A block
-reading "no account" still has its numbers.
+**1. Read the digest once, whole.** It is the fold's entire input and is bounded
+by construction (three rows per ranked list per session, five day-wide flow
+shapes), so this is the planned multi-region read the context-economy convention
+licenses. Read the day header (its flagged list), the `## CI` section (the merge
+queue's runs and jobs; a flagged CI line also joins the header's list), the
+`## Wait` section (the day's ranked wait and its causes "for the analyst"), the
+`## Flows` section (the day's repeated judgment-free turn runs, ranked by the
+prefix replay one tool run would save), the `## Permission denials` section (a
+day's denials by tool; an owed attended probe goes to the curator), the
+`## Instruction load` section (one row per verb against its trailing median),
+then every block under `## Sessions`: its top sinks, largest results,
+instruction load, resident-prose share, hardening candidates with their cost
+kind, and its **Session account** — the session's own statement of what it would
+change, which says *why* where the numbers say *where*. A block reading "no
+account" still has its numbers.
 
 **2. Judge across the whole day.** A candidate is a lever: a concrete
 edit to a named skill, tool or convention rule. The bar is unchanged —
