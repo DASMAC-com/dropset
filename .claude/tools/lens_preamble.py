@@ -49,14 +49,19 @@ file's own ``<!-- default-cap: ... -->`` line. An unknown name is refused, and
 ``LENSES`` is the table a unittest holds equal to the directory listing, so a
 name the tool accepts cannot be missing its file, nor a file be orphaned.
 
-**``--no-grep-tool`` briefs a session that has no Grep tool.** A native macOS
-build lacks the Grep and Glob tools, and a brief that leads with them spent
-each lens agent's first search call on the absent tool (some then hit their
-caps). The flag opens the brief with ``NO_GREP_LEAD``, swaps the search bullet
-for the doc's no-Grep bullet, re-points the brief's other mentions
-(``NO_GREP_SWAPS``) and the first-call rule at ``search_source.py``, and
-refuses a brief that still names Grep or Glob. The tool cannot see the
-harness's tool list, so the spawning session, which can, passes the flag.
+**The CLI briefs a session with no Grep tool unless ``--grep-tool`` says
+otherwise.** A native macOS build lacks the Grep and Glob tools, and a brief
+that leads with them spent each lens agent's first search call on the absent
+tool (some then hit their caps). The no-Grep brief opens with
+``NO_GREP_LEAD``, swaps the search bullet for the doc's no-Grep bullet,
+re-points the brief's other mentions (``NO_GREP_SWAPS``) and the first-call
+rule at ``search_source.py``, and refuses a brief that still names Grep or
+Glob. The tool cannot see the harness's tool list, so the spawning session,
+which can, passes ``--grep-tool`` when Grep is present. The default is the
+no-Grep brief because the two errors are not symmetric: the old opt-out flag,
+forgotten, sent lens agents to bare ``grep`` (one review lost two lenses to
+it), while a forgotten ``--grep-tool`` costs only the faster tool.
+``--no-grep-tool`` is still accepted, as the default stated explicitly.
 
 Usage::
 
@@ -478,13 +483,21 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="state on the record that nothing was verified before this run",
     )
-    parser.add_argument(
+    grep = parser.add_mutually_exclusive_group()
+    grep.add_argument(
+        "--grep-tool",
+        action="store_true",
+        help="this session has the Grep tool: brief the agent with Grep and "
+        "Glob (the default briefs search_source.py, since a forgotten flag "
+        "must not send an agent to an absent tool)",
+    )
+    grep.add_argument(
         "--no-grep-tool",
         action="store_true",
-        help="this session has no Grep tool: brief the agent with "
-        "search_source.py and no mention of Grep",
+        help="the default, stated: brief search_source.py and no mention of Grep",
     )
     args = parser.parse_args(argv[1:])
+    no_grep_tool = not args.grep_tool
 
     root = Path(args.root)
     facts = list(args.fact)
@@ -514,7 +527,7 @@ def run(argv: list[str]) -> int:
         args.no_facts,
         lens=args.lens,
         cap=args.cap,
-        no_grep_tool=args.no_grep_tool,
+        no_grep_tool=no_grep_tool,
     )
 
     if args.out is None:
@@ -533,8 +546,7 @@ def run(argv: list[str]) -> int:
 
     print(out)
     lens_note = f", lens {args.lens}" if args.lens else ""
-    if args.no_grep_tool:
-        lens_note += ", no Grep tool"
+    lens_note += ", no Grep tool" if no_grep_tool else ", Grep tool"
     print(
         f"lens-preamble | {len(text.splitlines())} line(s), "
         f"{len(facts)} established fact(s), "
