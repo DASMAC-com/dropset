@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import disk_report
+import line_width
 from disk_report import GB, MB, Row
 
 RESOLVED = ("completed", "canceled")  # upkeep.RESOLVED_TYPES, held fixed here
@@ -135,6 +136,10 @@ class SelectRenderTest(unittest.TestCase):
         self.assertIn("(5 bucket(s) omitted: under 5 GB,", out)
         self.assertNotIn("slow", out)
         self.assertNotIn("b3", out)
+        # Nothing left out: no count line at all.
+        big = [Row("big", 9 * GB, 9 * GB, "all", "clear it")]
+        out = disk_report.render(["Disk: head"], big, [], [], {}, False)
+        self.assertNotIn("omitted", out)
 
     def test_all_only_rows_and_suspect_worktrees(self):
         rows = [
@@ -221,10 +226,15 @@ class SelectRenderTest(unittest.TestCase):
         head = disk_report.headline("/", 4)
         for show_all in (False, True):
             out = disk_report.render(head, rows, rustup, wts, {}, show_all)
-            widths = [len(line) for line in out.splitlines()]
-            self.assertLessEqual(max(widths), 100, out)
+            # Past the cap only as one unbroken word (a path).
+            wide = [line for line in out.splitlines() if line_width.over(line)]
+            self.assertEqual(wide, [], out)
             self.assertIn("Docker: image SIZE double-counts", out)
             self.assertIn("    - tmutil thinlocalsnapshots / <bytes> 4", out)
+            # A command too long for the line continues with ` \` and its
+            # path is never cut, so it still pastes as one command.
+            self.assertIn(f"    rm -rf \\\n      {deep}\n", out)
+        self.assertIn(f"    rm -rf \\\n      {deep}/target", out)
 
     def test_render_notes_and_report_only(self):
         rows = [
@@ -335,7 +345,9 @@ class WorktreeTest(unittest.TestCase):
             )
             reasons = {p.name: (why, cmd) for p, why, cmd in got}
         self.assertIn("directory orphan", reasons["10"][0])
-        self.assertEqual(reasons["11"][0], "issue completed")
+        self.assertEqual(
+            reasons["11"][0], "issue completed; prune from the base checkout"
+        )
         self.assertNotIn("12", reasons)  # live and stale: nothing to say
         self.assertIn("own target/", reasons["target"][0])
         self.assertNotIn("14", reasons)  # canceled but touched recently
@@ -433,6 +445,27 @@ class GatherTest(unittest.TestCase):
             board=board or no_board,
             volume="/",
         )
+
+    def test_uv_cache_and_suspect_worktrees_print_only_under_all(self):
+        """The gather wiring: the uv row and the Worktrees row are built
+        `all_only`, so a big one still stays out of the default print."""
+        (self.home / ".cache/uv").mkdir(parents=True)
+        wt = self.repo / ".claude" / "worktrees" / "12"
+        (wt / "target").mkdir()
+        old = time.time() - 9 * 86400
+        os.utime(wt, (old, old))
+        self.sizes[str(self.home / ".cache/uv")] = 6 * GB
+        self.sizes[str(wt / "target")] = 7 * GB
+        porcelain = f"worktree {wt}\nHEAD 0\nbranch refs/heads/eng-12\n"
+        replies = {("git", "-C"): (0, porcelain)}
+        default = self.gather(replies, show_all=False)
+        self.assertNotIn("uv cache", default)
+        self.assertNotIn("Worktrees", default)
+        self.assertNotIn("Suspect worktrees", default)
+        every = self.gather(replies, show_all=True)
+        self.assertIn("uv cache clean", every)
+        self.assertIn("Suspect worktrees:", every)
+        self.assertIn("own target/ left from before the shared target", every)
 
     def test_pool_rows_and_failure_shapes(self):
         out = self.gather(

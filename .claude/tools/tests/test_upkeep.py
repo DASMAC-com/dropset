@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import line_width
 import planning_doc
 import prune_conversations
 import upkeep
@@ -303,10 +304,13 @@ class ReportTests(unittest.TestCase):
         }
         for doc in (False, True):
             text = render(result, cap=10**6, doc=doc, notes=["note " * 30])
-            widths = [len(line) for line in text.splitlines()]
-            self.assertLessEqual(max(widths), 100, text)
-            # Nothing was cut to fit: the long values are all still there.
-            self.assertEqual("".join(text.split()).count("x" * 120), 2)
+            # Past the cap only as one unbroken word: the path, kept whole.
+            wide = [line for line in text.splitlines() if line_width.over(line)]
+            self.assertEqual(wide, [], text)
+            self.assertEqual(text.count(path), 2)
+            # The parts list under its head in this copy's own form.
+            lead = "  - " if doc else "      "
+            self.assertIn(f"{lead}Bedrock $30.00\n", text)
             self.assertIn("RUSTSEC-2099-0011", text)
 
     def test_the_cap_cuts_clean_first_and_keeps_needs_a_look(self):

@@ -5,6 +5,11 @@ copy) and the disk digest (`disk_report.py`) both print into the launch tab,
 where a line past ``WIDTH`` columns wraps mid-word and stops reading as one
 item. Each renderer lays out short lines first; :func:`fit` is the backstop
 for a value no layout can bound (a path, an advisory id, an error).
+
+The wrap breaks only at spaces, never inside a word: a path cut in two is no
+longer copyable, and a cut ``rm -rf`` path can name a real parent directory.
+So a single word longer than the room left keeps its own line whole — the one
+line allowed past the cap (the operator's ruling on the 12-06 review).
 """
 
 from __future__ import annotations
@@ -12,25 +17,45 @@ from __future__ import annotations
 import textwrap
 
 WIDTH = 100
+# The shell line continuation a wrapped command's lines end with.
+CONTINUE = " \\"
 
 
-def fit(line: str, width: int = WIDTH) -> list[str]:
-    """``line`` as one or more lines of at most ``width`` columns.
+def fit(line: str, width: int = WIDTH, command: bool = False) -> list[str]:
+    """``line`` as one or more lines of at most ``width`` columns, a word
+    longer than the room left excepted (it is never broken).
 
     A continuation keeps the line's own indent plus two columns, so under a
     ``- `` bullet it stays inside the item in markdown and under an aligned
-    column it reads as the same entry. A word longer than the room left (a
-    long path) is broken, since the cap is the point."""
+    column it reads as the same entry. With ``command``, every line but the
+    last ends in a shell continuation, so the lines paste as one command."""
     if len(line) <= width:
         return [line]
     lead = line[: len(line) - len(line.lstrip(" "))]
+    room = width - len(CONTINUE) if command else width
     # The first line's own indent survives the wrap (textwrap keeps leading
     # whitespace when text follows it); only the continuations need one.
-    return textwrap.wrap(
-        line, width, subsequent_indent=lead + "  ", break_on_hyphens=False
+    out = textwrap.wrap(
+        line,
+        room,
+        subsequent_indent=lead + "  ",
+        break_long_words=False,
+        break_on_hyphens=False,
     )
+    if command:
+        out = [part + CONTINUE for part in out[:-1]] + out[-1:]
+    return out
 
 
 def fit_all(lines: list[str], width: int = WIDTH) -> list[str]:
     """Every line through :func:`fit`, in order."""
     return [part for line in lines for part in fit(line, width)]
+
+
+def over(line: str, width: int = WIDTH) -> bool:
+    """Is ``line`` past the cap for a reason other than one unbreakable word
+    (with or without a trailing continuation)? The tests' width assertion."""
+    if len(line) <= width:
+        return False
+    body = line.strip().removesuffix(CONTINUE.strip()).strip()
+    return " " in body

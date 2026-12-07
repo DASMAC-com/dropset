@@ -88,7 +88,8 @@ refuses the whole pass, since every later step assumes it.
     the delta against the previous run's ids (kept beside the stamp) listed
     under it. Report-only — never a CI gate.
 
-No rendered line, in either copy, runs past ``line_width.WIDTH`` columns.
+Every rendered line, in either copy, wraps at ``line_width.WIDTH`` columns
+(at spaces only, so a path too long for the room keeps one line whole).
 
 **Auth preflight.** Before the first step, ``gh auth status --active``
 (bounded by ``TIMEOUT_PREFLIGHT``, with ``GH_PROMPT_DISABLED`` set), the Linear
@@ -1940,7 +1941,7 @@ def render(
             roll, WRAP, subsequent_indent="  ", break_on_hyphens=False
         )
     # The backstop under the short layouts above: a path or an error no layout
-    # bounds still never runs past the column cap, in either copy.
+    # bounds still wraps at the column cap, in either copy, never mid-word.
     text = "\n".join(line_width.fit_all(lines)).rstrip("\n")
     if len(text) > cap:
         text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"

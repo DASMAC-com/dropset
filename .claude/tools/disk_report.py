@@ -18,8 +18,9 @@ then only the notes the printed buckets call for (Docker, Solana, quit-first,
 the rustup sub-list), then one line counting the buckets left out. A bucket
 under 5 GB or whose probe failed is one of those, as are the uv cache and the
 suspect worktrees. ``--all`` prints every bucket over the floor, the
-unavailable ones and the suspect worktrees. No line runs past 100 columns
-(``line_width``).
+unavailable ones and the suspect worktrees. Lines wrap at 100 columns
+(``line_width``), only at spaces: a command continues with ``\\`` and a path
+is never cut.
 
 Every probe has its own timeout (``--timeout``, 10 s), they all run at once,
 and the whole run has a budget (``--budget``, the timeout plus 5 s) past which
@@ -259,7 +260,7 @@ def brew_row(rc: int, out: str) -> Row | None:
         size,
         size,
         "what the dry run frees",
-        "brew cleanup -s",
+        "brew cleanup -s && brew autoremove",
     )
 
 
@@ -450,7 +451,7 @@ def suspect_worktrees(
             out.append(
                 (
                     d,
-                    f"issue {state}",
+                    f"issue {state}; prune from the base checkout",
                     "python3 .claude/tools/upkeep.py prune --apply",
                 )
             )
@@ -553,7 +554,7 @@ def render(
 ) -> str:
     """The digest: the headline, then a bucket / size / claimable table with
     each bucket's command alone on the line under it, then only the notes
-    its printed buckets call for. No line runs past ``line_width.WIDTH``."""
+    its printed buckets call for. Lines wrap at ``line_width.WIDTH``."""
     shown = select(rows, show_all)
     table = [("Bucket", "Size", "Claimable")] + [
         (r.bucket, human(r.size), r.claimable_text) for r in shown
@@ -570,30 +571,42 @@ def render(
         rest = f"{name:<{widths[0]}}  {t[1]:<{widths[1]}}  {t[2]}"
         return [rest] if name or not t[0] else [t[0], rest]
 
-    out = list(head) + [""] + cells(table[0])
+    # Prose goes through the backstop wrap; a command through its own, which
+    # continues with ` \` so the lines still paste as one command.
+    out = line_width.fit_all(list(head) + [""] + cells(table[0]))
+
+    def command(text: str) -> None:
+        out.extend(line_width.fit(f"    {text}", command=True))
+
     for r, t in zip(shown, table[1:]):
-        out += cells(t)
-        out.append(f"    {r.command or 'report only'}")
+        out.extend(line_width.fit_all(cells(t)))
+        if r.command:
+            command(r.command)
+        else:
+            out.append("    report only")
     notes = {r.note for r in shown if r.note}
     for key in ("docker", "solana", QUIT):
         if key in notes:
-            out.append(f"  {NOTES[key]}")
-    if rustup and any(r.bucket == "rustup toolchains" for r in shown):
+            out.extend(line_width.fit(f"  {NOTES[key]}"))
+    if rustup and (show_all or any(r.bucket == "rustup toolchains" for r in shown)):
         out.append("rustup toolchains:")
-        out.extend(rustup)
+        out.extend(line_width.fit_all(rustup))
     # Suspect worktrees are `--all`'s, beside their bucket row.
     if worktrees and show_all:
         out.append("Suspect worktrees:")
         for path, reason, cmd in worktrees:
             size = human(sizes.get(str(path))) if path.exists() else "gone"
-            out.append(f"  {quote(path)} ({size}): {reason}")
-            out.append(f"    {cmd}")
-    if not show_all:
-        out.append(
-            f"({omitted(rows, shown)} bucket(s) omitted: under 5 GB, past the top"
-            " five, unavailable or --all only; --all for every bucket)"
+            out.extend(line_width.fit(f"  {quote(path)} ({size}): {reason}"))
+            command(cmd)
+    left = omitted(rows, shown)
+    if not show_all and left:
+        out.extend(
+            line_width.fit(
+                f"({left} bucket(s) omitted: under 5 GB, past the top five,"
+                " unavailable or --all only; --all for every bucket)"
+            )
         )
-    return "\n".join(line_width.fit_all(out))
+    return "\n".join(out)
 
 
 # --- gather ------------------------------------------------------------------
