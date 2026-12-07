@@ -25,6 +25,8 @@ concurrency:
 jobs:
   node-version:
     name: 'Dropset node version'
+    permissions:
+      contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
     # Full history, so both commits and their merge base are present.
@@ -49,6 +51,4 @@ name: 'Dropset node version'
 'on':
   merge_group: null
   pull_request: null
-permissions:
-  contents: 'read'
 ...
