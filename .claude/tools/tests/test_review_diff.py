@@ -646,8 +646,9 @@ class GateTests(unittest.TestCase):
         ):
             code = rd.run(["review_diff.py", "--gate-only", "--rebase"])
         self.assertEqual(code, 5)
-        self.assertIn("triage line", err.getvalue())
-        self.assertIn("rebase line", err.getvalue())
+        # The rebase's line carries the triage's, so the triage's is not
+        # printed twice.
+        self.assertEqual(err.getvalue().strip().splitlines(), ["rebase line"])
 
     def test_rebase_refuses_no_fetch_and_spawn_check(self):
         for extra in ("--no-fetch", "--spawn-check"):
