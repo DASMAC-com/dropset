@@ -233,6 +233,40 @@ SCALAR_FIELDS = {
 # inline check so the asymmetry with `ID_ONLY_FIELDS` is visible.
 TEXT_FIELDS = ("title",)
 
+# A worked example of each input file shape, printed in its subcommand's
+# `--help` and in the refusal a malformed payload earns. Board sessions were
+# learning these shapes from errors, one round trip per field.
+FIELDS_FILE_EXAMPLE = (
+    '{"ENG-123": {"priority": "high", "milestone": null}, '
+    '"ENG-124": {"state": "Canceled", "reason": "Folded into ENG-120."}, '
+    '"ENG-125": {"parent": "ENG-120"}}'
+)
+PRIORITIES_FILE_EXAMPLE = '{"ENG-123": 2, "ENG-124": "urgent"}'
+EDGES_FILE_EXAMPLE = '[{"blocker": "ENG-1", "blocked": "ENG-2"}]'
+
+FIELDS_EPILOG = f"""\
+updates file (--updates FILE), keyed by ENG-### or bare number:
+  {FIELDS_FILE_EXAMPLE}
+  fields: {", ".join(SCALAR_FIELDS)}; null clears; state and parent take
+  names / ENG-###, the rest ids; "reason" rides only beside "state".
+one inline write:
+  board_batch.py fields --id ENG-123 --set state=Todo --set milestone=null
+a title write keeps its leading [Verb/Substrate] / Claude: token unless
+--retoken is passed."""
+
+PRIORITIES_EPILOG = f"""\
+priorities file (--updates FILE), number -> 0-4 or a name
+({", ".join(PRIORITY_NAMES)}):
+  {PRIORITIES_FILE_EXAMPLE}
+one inline write:
+  board_batch.py priorities --id ENG-123 --priority 2"""
+
+EDGES_EPILOG = f"""\
+pairs file (--pairs FILE), a list of blocker/blocked objects:
+  {EDGES_FILE_EXAMPLE}
+the set form, no file:
+  board_batch.py edges --blocker ENG-1 --blocked ENG-2,ENG-3 --dry-run"""
+
 # A title's leading launch-line token run: any `[...]` tokens (`[Chore/Anthropic]`,
 # `[Operator]`) and then an optional `Claude:` prefix. A retitle rewrites the
 # subject the body outgrew; the token is the issue's launch line and its
@@ -1041,7 +1075,8 @@ def build_update_input(fields: dict) -> dict:
     """
     if not isinstance(fields, dict):
         raise BoardBatchError(
-            f"expected an object of fields, got {type(fields).__name__}"
+            f"expected an object of fields, got {type(fields).__name__}; "
+            f"e.g. {FIELDS_FILE_EXAMPLE}"
         )
     unknown = set(fields) - set(SCALAR_FIELDS)
     if unknown:
@@ -2082,11 +2117,20 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     read.add_argument("refs", nargs="+", metavar="ENG-###", help="issues to read")
 
-    for name, help_text in (
-        ("fields", "batch non-body issue-field updates"),
-        ("priorities", "batch priority updates (a thin alias of fields)"),
+    for name, help_text, epilog in (
+        ("fields", "batch non-body issue-field updates", FIELDS_EPILOG),
+        (
+            "priorities",
+            "batch priority updates (a thin alias of fields)",
+            PRIORITIES_EPILOG,
+        ),
     ):
-        p = sub.add_parser(name, help=help_text)
+        p = sub.add_parser(
+            name,
+            help=help_text,
+            epilog=epilog,
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
         source = p.add_mutually_exclusive_group(required=True)
         source.add_argument("--updates", help="path to the updates JSON")
         source.add_argument("--id", help="ENG-### for one inline write")
@@ -2119,7 +2163,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     _add_dry_run(state_cmd, top_level=False)
 
     edges = sub.add_parser(
-        "edges", help="add or remove operator-directed blocking edges"
+        "edges",
+        help="add or remove operator-directed blocking edges",
+        epilog=EDGES_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     pair_source = edges.add_mutually_exclusive_group(required=True)
     pair_source.add_argument("--pairs", help="path to the pair-list JSON")
@@ -2193,7 +2240,10 @@ def _normalize_priority_updates(raw: object) -> dict:
     """`priorities` takes a flat ``{number: priority}`` map; widen it to the
     ``{number: {field: value}}`` shape `fields` applies."""
     if not isinstance(raw, dict):
-        raise BoardBatchError("priorities expects an object of number -> priority")
+        raise BoardBatchError(
+            "priorities expects an object of number -> priority, e.g. "
+            f"{PRIORITIES_FILE_EXAMPLE}"
+        )
     return {number: {"priority": value} for number, value in raw.items()}
 
 
@@ -2234,7 +2284,10 @@ def inline_updates(args: argparse.Namespace) -> dict:
         value = args.priority.strip()
         return {args.id: {"priority": int(value) if value.isdecimal() else value}}
     if not args.set:
-        raise BoardBatchError("fields --id needs at least one --set FIELD=VALUE")
+        raise BoardBatchError(
+            "fields --id needs at least one --set FIELD=VALUE, e.g. "
+            "--set state=Todo --set milestone=null"
+        )
     fields: dict = {}
     for item in args.set:
         name, sep, raw = item.partition("=")
@@ -2360,9 +2413,15 @@ def run(argv: list[str]) -> int:
                 _normalize_priority_updates(raw) if args.cmd == "priorities" else raw
             )
         if not isinstance(updates, dict):
-            raise BoardBatchError("fields expects an object of number -> fields")
+            raise BoardBatchError(
+                f"fields expects an object of number -> fields, e.g. "
+                f"{FIELDS_FILE_EXAMPLE}"
+            )
         if not updates:
-            raise BoardBatchError("nothing to update — the updates file is empty")
+            raise BoardBatchError(
+                "nothing to update — the updates file is empty; e.g. "
+                f"{FIELDS_FILE_EXAMPLE}"
+            )
         by_number = index_by_number(
             fetch_issues_by_number(
                 api_key, project_id, referenced_numbers(update_refs(updates))
@@ -2404,7 +2463,10 @@ def run(argv: list[str]) -> int:
         _refuse_stray_inline(args)
         pairs = load_json_file(args.pairs)
     if not isinstance(pairs, list):
-        raise BoardBatchError("edges expects a list of {blocker, blocked} objects")
+        raise BoardBatchError(
+            "edges expects a list of {blocker, blocked} objects, e.g. "
+            f"{EDGES_FILE_EXAMPLE}"
+        )
     by_number = index_by_number(
         fetch_issues_by_number(
             api_key, project_id, referenced_numbers(pair_refs(pairs))

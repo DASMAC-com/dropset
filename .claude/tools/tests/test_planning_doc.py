@@ -1157,5 +1157,13 @@ class Failures(unittest.TestCase):
         self.assertIn("planning-doc:", err.getvalue())
 
 
+class PatchHelpShapeTests(unittest.TestCase):
+    def test_patch_help_shows_the_ops_example(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            pd.run_patch(["--help"])
+        self.assertIn(pd.linear_patch.OPS_EXAMPLE, out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

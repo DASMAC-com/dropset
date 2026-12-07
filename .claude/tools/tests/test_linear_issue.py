@@ -1505,5 +1505,38 @@ class Read(unittest.TestCase):
                     li.run(["prog", *argv])
 
 
+class InputShapeExamples(unittest.TestCase):
+    """The ``create`` and ``find`` input shapes are shown in ``--help`` and in
+    the refusal, and the body-file example parses."""
+
+    def _help(self, cmd: str) -> str:
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            li._parse_args(["prog", cmd, "--help"])
+        return out.getvalue()
+
+    def test_help_shows_the_examples(self):
+        self.assertIn(li.BODY_FILE_EXAMPLE, self._help("create"))
+        self.assertIn(li.FIND_EXAMPLE, self._help("find"))
+
+    def test_the_body_file_example_parses(self):
+        text = "\n".join(ln[2:] for ln in li.BODY_FILE_EXAMPLE.splitlines())
+        fields, body = li.parse_body_file(text, "example.md")
+        self.assertEqual(fields["title"], "Claude: Give the tool a read")
+        self.assertEqual(fields["parent"], "ENG-120")
+        self.assertIn("**Fingerprint**", body)
+
+    def test_a_headerless_body_file_refusal_shows_the_shape(self):
+        with self.assertRaises(li.LinearIssueError) as caught:
+            li.parse_body_file("# Part 1\n\nbody", "bad.md")
+        self.assertIn(li.BODY_FILE_EXAMPLE, str(caught.exception))
+
+    def test_find_with_no_query_shows_the_flags(self):
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            with self.assertRaises(li.LinearIssueError) as caught:
+                li.run(["prog", "find"])
+        self.assertIn(li.FIND_EXAMPLE, str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

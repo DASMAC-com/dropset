@@ -510,5 +510,34 @@ class ZeroEchoTests(unittest.TestCase):
         self.assertIn("did not resolve", printed)
 
 
+class OpsShapeExampleTests(unittest.TestCase):
+    """The ops-file example is valid, in ``--help``, and in every shape
+    refusal."""
+
+    def test_the_example_applies(self):
+        body = "## Notes\nold words here\n"
+        result = lp.apply_ops(body, json.loads(lp.OPS_EXAMPLE))
+        self.assertEqual(result, "## Notes\n- a line\nnew words here\n")
+
+    def test_help_shows_the_example(self):
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            lp.build_parser().parse_args(["patch", "--help"])
+        self.assertIn(lp.OPS_EXAMPLE, out.getvalue())
+
+    def test_shape_refusals_name_the_vocabulary(self):
+        for ops, wanted in (
+            ({"op": "append"}, lp.OPS_EXAMPLE),
+            (["append"], lp.OPS_EXAMPLE),
+            ([{"op": "append"}], lp.OPS_VOCABULARY),
+            ([{"op": "splice", "text": "x"}], lp.OPS_VOCABULARY),
+            ([{"op": "replace", "text": "x"}], lp.OPS_VOCABULARY),
+        ):
+            with self.subTest(ops=ops):
+                with self.assertRaises(LinearPatchError) as caught:
+                    lp.apply_ops("body", ops)
+                self.assertIn(wanted, str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
