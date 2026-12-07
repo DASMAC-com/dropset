@@ -659,15 +659,15 @@ job adds its own block at the narrowest grant it uses.
 
 ### Forks get no secrets — so a secret-dependent required check is fork-hostile
 
-A `pull_request` run from a fork receives **no secrets**. This is a
-GitHub security property, not a setting, and it interacts badly with the
-required-checks list above: any required check with a secret dependency
+A `pull_request` run from a fork receives **no secrets**, a GitHub
+property, not a setting: any required check with a secret dependency
 **cannot pass on a fork PR**, and the contributor cannot fix it.
 
 `Frontend` is the first required check to acquire such a dependency, via
-the fee-vault step. The failure is **safe** — the secret is absent, so
-nothing leaks, and the step fails closed — but it is unfixable from the
-fork side and its message will not explain why.
+the fee-vault step, which a fork PR hits only when it reaches the
+frontend (`docs/ci.md` → "9. Step-level change gates"). The failure is
+**safe** — no secret, so nothing leaks, and the step fails closed — but
+unfixable from the fork side, and its message will not say why.
 
 **Dormant while the repo has no external contributors**, which is why
 this is recorded rather than fixed. The revisit condition is the first

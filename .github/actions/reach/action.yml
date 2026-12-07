@@ -12,8 +12,10 @@
 # filter, or no class at all (`unclaimed`): a path no class claims reaches
 # everything, so a new tree over-runs rather than skips. The class filters
 # are the remote form of the local gate's reach classes and are held equal to
-# `REMOTE_REACH` in .claude/tools/ci_mirror_check.py, which is where they
-# move when the CI-mirror manifest carries the classes.
+# `REMOTE_CLASSES` in .claude/tools/ci_mirror_check.py, the table to point at
+# the local classes once the CI-mirror manifest carries them. That check also
+# holds the backstop below: every `hit` term compares `!= 'false'`, and both
+# filter steps run only on pull_request with continue-on-error.
 #
 # On merge_group and push the filter steps are skipped, every output is
 # empty, and `hit` is true: the queue runs every step whatever changed. A
@@ -47,8 +49,9 @@ runs:
   steps:
   # Existential per filter: a filter is true when any changed file matches
   # any of its globs. `every` lists the tool sources the clippy and rustdoc
-  # hooks run through (cargo_scope.py and its imports), which sit inside the
-  # tools class's `.claude/**` but reach every class.
+  # hooks run through (cargo_scope.py's import closure, which the check
+  # computes), which sit inside the tools class's `.claude/**` but reach
+  # every class.
   - continue-on-error: true
     id: 'claimed'
     if: |
@@ -60,8 +63,10 @@ runs:
         every:
         - '.claude/tools/cargo_scope.py'
         - '.claude/tools/lint_paths.py'
+        - '.claude/tools/render_skills.py'
         - '.claude/tools/review_diff.py'
         - '.claude/tools/review_tier.py'
+        - '.claude/tools/scratch_path.py'
         frontend:
         - 'brand-assets/**'
         - 'decks/**'
@@ -88,7 +93,7 @@ runs:
         - 'cfg/dictionary.txt'
   # The deny-list of every glob claimed above, fail-closed as test.yml's
   # `code` filter is: with predicate-quantifier 'every' a file matches only
-  # when it is some file and lands in no claimed glob.
+  # when it lands in no claimed glob.
   - continue-on-error: true
     id: 'unclaimed'
     if: |
@@ -101,8 +106,10 @@ runs:
         - '**'
         - '!.claude/tools/cargo_scope.py'
         - '!.claude/tools/lint_paths.py'
+        - '!.claude/tools/render_skills.py'
         - '!.claude/tools/review_diff.py'
         - '!.claude/tools/review_tier.py'
+        - '!.claude/tools/scratch_path.py'
         - '!brand-assets/**'
         - '!decks/**'
         - '!frontend/**'
