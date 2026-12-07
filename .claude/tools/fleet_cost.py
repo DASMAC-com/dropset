@@ -45,9 +45,10 @@ bucketed by the machine's own day:
     For one day, the per-million rate each Bedrock-edition service billed per
     tier (cost over quantity by usage type), every usage type listed by name so
     a long-context or other tier shows rather than averaging in, and whether
-    your configured rate for the model reproduces the bill to the cent. A
-    provisional day is fine: a rate is a ratio, so a partly billed day yields
-    it too.
+    your configured rate for the model reproduces the bill to the cent. Each
+    service names the model id a rates line would carry (``true_up.py`` turns
+    it into the line to paste). A provisional day is fine: a rate is a ratio,
+    so a partly billed day yields it too.
 
 ``local``
     The last seven local days (the machine zone, midnight to midnight), the
@@ -395,6 +396,20 @@ def service_for_model(model: str) -> str | None:
     family, major, minor = match.groups()
     version = f"{major}.{minor}" if minor else major
     return f"Claude {family.capitalize()} {version}{EDITION_SUFFIX}"
+
+
+def model_of_service(service: str) -> str | None:
+    """The bare model id a Cost Explorer service bills, the inverse of
+    `service_for_model`: ``Claude Opus 5.5 (Amazon Bedrock Edition)`` ->
+    ``claude-opus-5-5``. ``None`` for a service of another shape."""
+    match = re.fullmatch(
+        r"Claude ([A-Z][a-z]+) (\d+)(?:\.(\d{1,2}))?" + re.escape(EDITION_SUFFIX),
+        service,
+    )
+    if not match:
+        return None
+    family, major, minor = match.groups()
+    return "-".join(["claude", family.lower(), major, *([minor] if minor else [])])
 
 
 # --------------------------------------------------------------------------- #
@@ -1296,7 +1311,10 @@ def rates_main(day: str, as_json: bool) -> int:
         check = check_rates(model_for_service(service), derived)
         cannot_judge = check["model"] is not None and check["matches"] is None
         mismatched |= check["matches"] is False or cannot_judge
-        report["services"][service] = {**derived, "check": check}
+        # The id a rates line would name: the configured model, else the one
+        # the service's name spells, so an unrated model gets a line to paste.
+        model = check["model"] or model_of_service(service)
+        report["services"][service] = {**derived, "check": check, "model": model}
         lines += render_rates(service, derived, check)
     if not usage:
         lines.append("  no Bedrock-edition usage billed")

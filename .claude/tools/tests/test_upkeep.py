@@ -586,7 +586,16 @@ def make_ctx(run, armed=False, lookup=None, parked=None, dismiss=False, planning
     ctx.cargo_env = {"CARGO_HOME": "/nonexistent-cargo-home"}
     # Nor the real user-level settings.
     ctx.user_settings = Path("/nonexistent-user-settings.json")
+    # The true-up record goes to a scratch directory, never the fake base.
+    ctx.true_up_path = Path(tempfile.mkdtemp(dir=_SCRATCH.name)) / "true-up.jsonl"
     return ctx
+
+
+_SCRATCH = tempfile.TemporaryDirectory(prefix="test-upkeep-")
+
+
+def tearDownModule():
+    _SCRATCH.cleanup()
 
 
 def tool_calls(run, name):
@@ -1870,7 +1879,12 @@ class PassTests(unittest.TestCase):
                 "2026-10-06": {
                     "substrates": {},
                     "provisional": False,
-                    "reconcile": {"metered": 10.0, "drift": 0.01, "flagged": False},
+                    "reconcile": {
+                        "metered": 10.0,
+                        "billed_matched": 11.0,
+                        "drift": 0.01,
+                        "flagged": False,
+                    },
                 },
                 "2026-10-07": {"substrates": {}, "provisional": True, "reconcile": {}},
             },
@@ -1937,6 +1951,46 @@ class PassTests(unittest.TestCase):
         self.assertEqual(seen["rates"], [])
         _, seen = self._digest_step(rates=(2, "", "throttled"))
         self.assertIn("throttled", seen["calibration"]["rates_error"])
+
+    def test_two_passes_on_one_settled_day_leave_one_row(self):
+        ctx = make_ctx(FakeRun())
+        calibration = {
+            "day": "2026-10-06",
+            "reconcile": {"metered": 10.0, "billed_matched": 11.0, "drift": 0.01},
+            "rates": {"services": {}},
+        }
+        upkeep.record_true_up(ctx, calibration)
+        calibration["reconcile"]["drift"] = 0.02
+        upkeep.record_true_up(ctx, calibration)
+        rows = upkeep.true_up.read(ctx.true_up_path)
+        self.assertEqual([(r["day"], r["drift"]) for r in rows], [("2026-10-06", 0.02)])
+        step = ctx.steps[-1]
+        self.assertEqual((step["step"], step["ok"]), ("true-up", True))
+        self.assertEqual(step["line"], "2026-10-06 recorded, drift +2.0%")
+
+    def test_a_failed_read_or_a_provisional_day_writes_no_row(self):
+        cases = [
+            ({"error": "the fleet-cost read failed this pass"}, "fleet-cost read"),
+            ({"day": "2026-10-06", "rates_error": "throttled"}, "throttled"),
+            (
+                {"day": "2026-10-07", "reconcile": {"billed_matched": 1.0}},
+                "not a settled day",
+            ),
+        ]
+        for calibration, why in cases:
+            ctx = make_ctx(FakeRun())
+            upkeep.record_true_up(ctx, calibration)
+            self.assertIsNone(upkeep.true_up.read(ctx.true_up_path))
+            step = ctx.steps[-1]
+            self.assertFalse(step["ok"])
+            self.assertIn(why, step["line"])
+
+    def test_the_pass_records_its_settled_day_before_the_digest(self):
+        ctx, _ = self._digest_step(cost=(0, None))
+        names = [s["step"] for s in ctx.steps]
+        self.assertLess(names.index("true-up"), names.index("digest"))
+        (row,) = upkeep.true_up.read(ctx.true_up_path)
+        self.assertEqual(row["day"], "2026-10-06")
 
     def test_a_failed_digest_is_a_failed_line(self):
         ctx, _ = self._digest_step(digest_rc=1)
