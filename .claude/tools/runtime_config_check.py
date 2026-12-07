@@ -638,9 +638,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     if args.static:
         example = root / EXAMPLE
         text = example.read_text() if example.exists() else ""
-        problems = static_problems(
-            manifest, scan(root, native_names(manifest)), text
-        )
+        problems = static_problems(manifest, scan(root, native_names(manifest)), text)
         problems += mapping_problems(manifest, root)
         problems += early_reads(manifest, root)
         for line in problems:

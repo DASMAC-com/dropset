@@ -1076,8 +1076,7 @@ def _clients(
         else ""
     )
     return (
-        f"clients {building + free} of {total} (builders {building}, free {free}"
-        f"{tail})"
+        f"clients {building + free} of {total} (builders {building}, free {free}{tail})"
     )
 
 

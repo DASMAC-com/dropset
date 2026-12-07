@@ -222,7 +222,9 @@ class Plan(unittest.TestCase):
             _issue("ENG-5", priority=3),
         ]
         result = self._plan(issues, set())
-        self.assertEqual([e["tag"] for e in result["resume"]], ["3", "2", "5", "1", "4"])
+        self.assertEqual(
+            [e["tag"] for e in result["resume"]], ["3", "2", "5", "1", "4"]
+        )
 
     def test_it_follows_the_cursor(self):
         pages = [_page([_issue("ENG-1")], True, "c1"), _page([_issue("ENG-2")])]

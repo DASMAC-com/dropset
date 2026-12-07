@@ -66,7 +66,7 @@ export LINEAR_PLANNING_DOC_ID='<document-id>'
 # Live top-level `claude` clients of every class at once.
 export DROPSET_FLEET_TOTAL=16
 export DS_FLEET_TOTAL=16
-# The one-minute load average (cores in use) past which nothing new starts.
+# The one-minute load average (cores in use) past which no new builder starts.
 export DROPSET_FLEET_CPU_LOAD_MAX=16
 export DS_FLEET_CPU_LOAD_MAX=16
 # Builds running at once across the fleet: the cargo pool's lane count.

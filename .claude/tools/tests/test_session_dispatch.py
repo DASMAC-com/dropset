@@ -1865,7 +1865,11 @@ class Architects(unittest.TestCase):
             self.pids.add(pid)
 
     def gate(self, slots, *readings, cap="2", over_budget=False, **kw):
-        env = dict(FLEET) if cap is None else {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": cap}
+        env = (
+            dict(FLEET)
+            if cap is None
+            else {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": cap}
+        )
         return session_dispatch.gate(
             slots,
             self.dir,
@@ -2034,7 +2038,9 @@ class Architects(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             rc = session_dispatch.run(["issue", "2230"])
         self.assertEqual(rc, 0)
-        self.assertIn("held  issue 2230 (architect, free): architects (1 of 1)", out.getvalue())
+        self.assertIn(
+            "held  issue 2230 (architect, free): architects (1 of 1)", out.getvalue()
+        )
         self.assertIn(
             "finished architects (idle tab, issue handed off): 9 (In Review)",
             out.getvalue(),

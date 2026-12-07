@@ -1133,7 +1133,7 @@ _ds_claude() {
 # requires is unset or not a number, naming the variable — the same refusal an
 # unset model tier gets. `DS_FLEET_TOTAL` is the ceiling on top-level sessions
 # of every class, `DS_FLEET_CPU_LOAD_MAX` the one-minute load average above
-# which nothing new starts; both are per machine, so the repo carries no
+# which no new builder starts; both are per machine, so the repo carries no
 # default. A shell opened before the runtime config gained them refuses here
 # until it is reopened.
 #

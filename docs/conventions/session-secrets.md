@@ -235,14 +235,15 @@ longer sets at all, keeps the shell's value. The first two are named:
 each skipped knob line prints a note giving its line number, so the
 stale value is visible.
 
-| Knob                    | Default      | Bounds                                                                                      |
-| ----------------------- | ------------ | ------------------------------------------------------------------------------------------- |
-| `DS_FLEET_TOTAL`        | required     | live top-level clients of every class at once                                               |
-| `DS_FLEET_CPU_LOAD_MAX` | required     | the one-minute load average (cores in use) past which nothing starts                        |
-| `DS_FLEET_BUILD_WAIT_S` | 120          | a pool-lock wait at or past this refuses another builder                                    |
-| `DS_FLEET_RESERVE_GB`   | physical ÷ 8 | memory headroom kept free; below it every class is refused                                  |
-| `DS_CARGO_LANES`        | required     | the pool's build lanes (`fleet-and-cargo-pool.md`, "The cargo pool"), in each launch record |
-| `CARGO_BUILD_JOBS`      | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                        |
+| Knob                            | Default      | Bounds                                                                                      |
+| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------- |
+| `DS_FLEET_TOTAL`                | required     | live top-level clients of every class at once                                               |
+| `DS_FLEET_CPU_LOAD_MAX`         | required     | the one-minute load average (cores in use) past which no builder starts                     |
+| `DS_FLEET_BUILD_WAIT_S`         | 120          | a pool-lock wait at or past this refuses another builder                                    |
+| `DS_FLEET_RESERVE_GB`           | physical ÷ 8 | memory headroom kept free; below it every class is refused                                  |
+| `DROPSET_FLEET_ARCHITECT_TOTAL` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds  |
+| `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md`, "The cargo pool"), in each launch record |
+| `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                        |
 
 `DS_FLEET_CAP` (builders only) and `DS_FLEET_LOAD_PER_CORE` are
 retired; the launcher names them if a shell still sets them.
