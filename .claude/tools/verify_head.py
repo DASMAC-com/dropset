@@ -76,6 +76,11 @@ with no local mirror (``Frontend``, ``Detect changes``, ``Semantic PR``) is
 never read here: a GREEN covers the local mirrors only, and the CI wait
 gates the rest.
 
+**``--full`` holds a machine-wide gate slot** (``gate_slots.py``) for its
+whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; the
+wait precedes the race's clock, so it counts toward no ``--timeout``, and the
+stages inherit the slot, so the ``tools-tests`` stage never waits on it.
+
 **A head carrying ``skip-checks: true``** started no remote run, so CI is
 not polled and ``ci=`` reads ``not-consulted(skipped-by-trailer)``: a race on
 an intermediate head settles locally rather than waiting out the timeout.
@@ -121,6 +126,7 @@ from typing import Callable
 import ci_mirror
 import ci_reach
 import ci_verdicts
+import gate_slots
 import wait_for_checks as wfc
 
 #: The two checks, in local run order, and the make target each runs.
@@ -846,6 +852,27 @@ def main(argv: list[str] | None = None) -> int:
     if not sha:
         print("verify-head: cannot read HEAD", file=sys.stderr)
         return 2
+    if not opts.full:
+        return _verify(opts, sha, stages, buckets, mode, skipped)
+    # The full gate holds a machine-wide slot for its whole run; the wait
+    # comes before `began`, so it counts toward no timeout of the race's.
+    try:
+        gate_slots.slot_count(os.environ)
+    except gate_slots.SlotConfigError as exc:
+        print(f"verify-head: {exc}", file=sys.stderr)
+        return 2
+    with gate_slots.hold():
+        return _verify(opts, sha, stages, buckets, mode, skipped)
+
+
+def _verify(
+    opts: argparse.Namespace,
+    sha: str,
+    stages: tuple[tuple[str, list[str]], ...],
+    buckets: Buckets,
+    mode: str,
+    skipped: list[str],
+) -> int:
     started: list[Stage] = []
     deferred: list[int] = []
     spawning = False

@@ -90,6 +90,7 @@ export CARGO_BUILD_JOBS=8
 # export DROPSET_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # export DS_FLEET_RESERVE_GB=6     # memory headroom; default physical ÷ 8
 # export DROPSET_FLEET_ARCHITECT_TOTAL=4 # live architects; unset: the total alone
+# export DROPSET_GATE_SLOTS=4           # heavy check runs at once; `off` for none
 # DROPSET_BEDROCK_REGION='us-west-2'
 # DS_BEDROCK_REGION='us-west-2'
 # DROPSET_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait

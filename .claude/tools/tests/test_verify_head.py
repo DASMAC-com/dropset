@@ -10,6 +10,7 @@ via ``make tools-tests``.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import re
@@ -593,6 +594,19 @@ class FullModeTest(unittest.TestCase):
         # No merge base to diff from: unknown, so nothing is skipped.
         self.assertIsNone(vh.diff_files("no-such-ref"))
 
+    def test_a_refused_slot_count_is_a_usage_error_before_any_stage(self):
+        err = io.StringIO()
+        with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
+            mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
+            mock.patch.object(ci_reach.cargo_scope, "test_seeds", return_value=[]), \
+            mock.patch.object(vh, "diff_files", return_value=[]), \
+            mock.patch.object(vh, "read_head", return_value=SHA), \
+            mock.patch.object(vh, "race", side_effect=AssertionError("raced")), \
+            mock.patch.dict(os.environ, {"DROPSET_GATE_SLOTS": "0"}), \
+            redirect_stdout(io.StringIO()), redirect_stderr(err):  # fmt: skip
+            self.assertEqual(vh.main(["--full"]), 2)
+        self.assertIn("DROPSET_GATE_SLOTS='0' is refused", err.getvalue())
+
     def test_main_full_prints_the_skips_and_races_only_the_rest(self):
         handlers = {
             s: signal.getsignal(s)
@@ -601,6 +615,7 @@ class FullModeTest(unittest.TestCase):
         for sig, handler in handlers.items():
             self.addCleanup(signal.signal, sig, handler)
         raced = {}
+        hold = mock.MagicMock(return_value=contextlib.nullcontext())
 
         def race(sha, *_a, order, mode, **_k):
             raced["order"] = order
@@ -620,8 +635,10 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "local_only_reason", return_value=""), \
             mock.patch.object(vh, "sample_fleet"), \
             mock.patch.object(vh, "_git", return_value="dirty"), \
+            mock.patch.object(vh.gate_slots, "hold", hold), \
             redirect_stdout(out):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 0)
+        hold.assert_called_once_with()
         self.assertEqual(raced["order"], ["lint", "tools-tests"])
         lines = out.getvalue().splitlines()
         self.assertEqual(

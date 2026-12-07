@@ -282,6 +282,15 @@ way, not through an inherited environment, so the digest sees it.
 not inherit shell exports, so its rust-analyzer checks into each
 worktree's `target/` with an unbounded job count.
 
+### Gate slots
+
+Lanes bound compilation only. The merge gate (`verify_head.py --full`) and a
+bare `make tools-tests` each hold one of `DROPSET_GATE_SLOTS` machine-wide slots
+(default 4, `off` for none) for their whole run, waiting asleep while every
+slot is held; a run nested in a holder inherits its slot through
+`DROPSET_GATE_SLOT_HELD`. The mechanism, the wait line and the measured cores:
+`docs/ci.md` → "Gate slots".
+
 ## The fleet verbs
 
 - **`fleet down`** — the evening's wind-down listing
