@@ -163,6 +163,22 @@ export const SLOT_PACE_MIN_SPAN_MS = 2_000;
 // that pace before falling back on the safety net's anchors. Paid once per
 // feed: a few requests, not a cadence.
 export const SLOT_PACE_EARLY_READS = 3;
+// How far, in slots, an update may land past the feed's slot estimate (once it
+// has a pace) before it is dropped as bad. 150 slots is about a minute at
+// 400 ms a slot. Endpoints agree on the finalized slot within a few dozen
+// slots and the estimate runs slightly ahead by design, so an honest update
+// never lands this far out, while a lagging endpoint's jump overshoots it by
+// far more.
+export const MARKET_FEED_SLOT_SKEW_MAX = 150;
+// How many suspect updates, with no accepted one between, overturn the feed's
+// view: older ones from the source that set the slot floor reset it to the
+// newest of them, and ones past the estimate restart it at the last. One older
+// update is routine (a snapshot racing a notification), and a single
+// endpoint's finalized slot never goes back, so three mean the floor is the
+// bad read: under a minute of safety-net reads, nine seconds of polls, or
+// three account changes when a push set it. Another source's older updates
+// never count: that endpoint is lagging.
+export const MARKET_FEED_FLOOR_RESET_RUN = 3;
 
 // ───────────── Vaults ─────────────
 

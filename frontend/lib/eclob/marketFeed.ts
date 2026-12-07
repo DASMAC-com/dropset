@@ -10,10 +10,12 @@ import {
 } from "@solana/kit";
 import type { Backoff } from "../backoff";
 import {
+  MARKET_FEED_FLOOR_RESET_RUN,
   MARKET_FEED_LINGER_MS,
   MARKET_FEED_POLL_LOCAL_MS,
   MARKET_FEED_POLL_REMOTE_MS,
   MARKET_FEED_SAFETY_NET_MS,
+  MARKET_FEED_SLOT_SKEW_MAX,
   MARKET_FEED_SOCKET_FAILURES,
   MARKET_FEED_SOCKET_RETRY_MS,
   SLOT_PACE_EARLY_READS,
@@ -53,6 +55,10 @@ export type FeedSnapshot = {
 // null when the account does not exist at that slot.
 export type AccountUpdate = { slot: number; data: Uint8Array | null };
 
+// Where an update came from: an HTTP read (snapshot, safety net, poll) or a
+// socket notification. Each reports its own endpoint's finalized slot.
+type UpdateSource = "read" | "push";
+
 // ───────────── Slot estimate ─────────────
 
 // The finalized slot now, without a `getSlot`: anchored on every read's
@@ -73,10 +79,21 @@ export type SlotEstimate = {
   at: (nowMs: number) => number | null;
   // The last anchored slot: a slot that exists, for `getBlockTime`.
   lastAnchor: () => number | null;
+  // When the last anchor was taken, null before the first.
+  lastAnchorAtMs: () => number | null;
   hasPace: () => boolean;
+  // Forget every anchor and the pace: the feed found its floor was a bad
+  // read, which would otherwise hold the estimate (and its pace) there.
+  reset: () => void;
 };
 
 const MAX_ANCHORS = 8;
+
+// How old the last anchor may be for the feed to judge an update "ahead" of
+// the estimate: two safety-net windows, so a healthy live session (anchored
+// at least every MARKET_FEED_SAFETY_NET_MS) qualifies and a reopened one
+// after a hidden tab or a sleep does not.
+const AHEAD_GUARD_MAX_GAP_MS = 2 * MARKET_FEED_SAFETY_NET_MS;
 
 export function createSlotEstimate(): SlotEstimate {
   const anchors: { slot: number; atMs: number }[] = [];
@@ -105,7 +122,12 @@ export function createSlotEstimate(): SlotEstimate {
       return last.slot + Math.floor(pace * Math.max(0, nowMs - last.atMs));
     },
     lastAnchor: () => anchors.at(-1)?.slot ?? null,
+    lastAnchorAtMs: () => anchors.at(-1)?.atMs ?? null,
     hasPace: () => pace !== null,
+    reset: () => {
+      anchors.length = 0;
+      pace = null;
+    },
   };
 }
 
@@ -184,17 +206,70 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
   };
 
   // A notification or read replaces the held bytes unless it is older than
-  // them: each carries the whole account, so there is no diff to merge.
-  const apply = (update: AccountUpdate) => {
-    if (snap.slot !== null && update.slot < snap.slot) return;
+  // them: each carries the whole account, so there is no diff to merge. A
+  // null `data` at a slot not older is the account gone, published as such.
+  //
+  // One bad `context.slot` must not freeze the bytes, so the floor is
+  // guarded both ways. Each guard counts its own run of suspect updates; only
+  // an accepted update ends a run, and an update the other guard drops or
+  // that is ignored as lag leaves it standing.
+  //
+  // Ahead: an update more than MARKET_FEED_SLOT_SKEW_MAX past the slot
+  // estimate is dropped while the estimate has a pace and a fresh anchor
+  // (AHEAD_GUARD_MAX_GAP_MS: a pace extrapolated across a hidden tab or a
+  // sleep is too far off to judge by). A run of MARKET_FEED_FLOOR_RESET_RUN
+  // means the estimate is what is wrong, and since a dropped update anchors
+  // nothing it could never catch up, so the last of them is taken with the
+  // estimate restarted.
+  //
+  // Older: before a pace a bad slot can land. A run of that many older
+  // updates from the source that set the floor, whose finalized slot never
+  // goes back, proves the floor wrong, and the newest of them replaces it
+  // with the estimate restarted. An older update from the other source is
+  // that endpoint lagging, however far, and counts for nothing: the fresher
+  // endpoint keeps the floor, as it always has.
+  let floorSource: UpdateSource | null = null;
+  let aheadRun = 0;
+  let olderRun: { count: number; newest: AccountUpdate } | null = null;
+  const accept = (update: AccountUpdate, source: UpdateSource) => {
+    aheadRun = 0;
+    olderRun = null;
+    floorSource = source;
     slot.anchor(update.slot, deps.nowMs());
-    publish({ slot: update.slot, data: update.data ?? snap.data });
+    publish({ slot: update.slot, data: update.data });
+  };
+  const apply = (update: AccountUpdate, source: UpdateSource) => {
+    const nowMs = deps.nowMs();
+    const anchoredAt = slot.lastAnchorAtMs();
+    const fresh =
+      anchoredAt !== null && nowMs - anchoredAt <= AHEAD_GUARD_MAX_GAP_MS;
+    const nowSlot = slot.hasPace() && fresh ? slot.at(nowMs) : null;
+    if (nowSlot !== null && update.slot > nowSlot + MARKET_FEED_SLOT_SKEW_MAX) {
+      aheadRun += 1;
+      if (aheadRun < MARKET_FEED_FLOOR_RESET_RUN) return;
+      slot.reset();
+      accept(update, source);
+      return;
+    }
+    if (snap.slot === null || update.slot >= snap.slot) {
+      accept(update, source);
+      return;
+    }
+    if (source !== floorSource) return;
+    const run = olderRun;
+    olderRun =
+      run && run.newest.slot > update.slot
+        ? { ...run, count: run.count + 1 }
+        : { count: (run?.count ?? 0) + 1, newest: update };
+    if (olderRun.count < MARKET_FEED_FLOOR_RESET_RUN) return;
+    slot.reset();
+    accept(olderRun.newest, source);
   };
 
   const readOnce = async (signal: AbortSignal): Promise<boolean> => {
     try {
       const update = await deps.read();
-      if (!signal.aborted) apply(update);
+      if (!signal.aborted) apply(update, "read");
       return true;
     } catch {
       return false;
@@ -257,7 +332,7 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
       while (!signal.aborted) {
         const result = await next;
         if (result.done || signal.aborted) break;
-        apply(result.value);
+        apply(result.value, "push");
         next = notifications.next();
         next.catch(() => {});
       }
@@ -288,6 +363,9 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
     while (!signal.aborted) {
       if (!deps.socketAllowed() || deps.nowMs() < pollUntil) {
         setStatus("polling");
+        // Reads are the only source now, so they own the floor: an older one
+        // counts toward its reset, or a floor a push set would hold for good.
+        floorSource = "read";
         const ok = await readOnce(signal);
         if (ok) deps.pollBackoff.reset();
         const wait = ok ? deps.pollIntervalMs : deps.pollBackoff.fail();
