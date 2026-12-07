@@ -478,13 +478,13 @@ resolves the branch's files (the merge-base diff plus the uncommitted
 tree) to classes, and the gate runs a target only when one of its
 classes is reached:
 
-| Class      | Reached by                                                                                                                               | Targets                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                   | `clippy`, `rustdoc`, `sdk-test`                            |
-| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                          | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
-| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                              | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
-| `tools`    | Python under the tools-tests trees, the release scripts, the shell helpers, skills and shared prose, `docs/conventions/` and `CLAUDE.md` | `tools-tests`                                              |
-| `always`   | every branch                                                                                                                             | `lint`'s file-level hooks                                  |
+| Class      | Reached by                                                                                                                                                                                                                    | Targets                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                                                                                                        | `clippy`, `rustdoc`, `sdk-test`                            |
+| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                                                                                                               | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
+| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                                                                                                                   | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
+| `tools`    | Python under the tools-tests trees, the release scripts, the shell helpers, skills and shared prose, `docs/conventions/`, `CLAUDE.md`, the audit ignore files, and the reach action, `.gitignore` and `frontend/package.json` | `tools-tests`                                              |
+| `always`   | every branch                                                                                                                                                                                                                  | `lint`'s file-level hooks                                  |
 
 `lint` always runs; the hooks the manifest's top-level `hooks` object
 names (`clippy` and `rustdoc` under `rust`, the frontend checks under
@@ -497,7 +497,9 @@ so does an empty diff or a git failure. The gate prints one line per
 skipped target or hook with its class and the branch's, and the verdict
 carries `skipped=<targets>,lint:<hook>`. The convention docs and
 `CLAUDE.md` claim `tools` because the tools tests read them from the
-tree; other prose reaches only the file-level hooks.
+tree; other prose reaches only the file-level hooks. For the same reason
+the reach action, `.gitignore` and `frontend/package.json` claim `tools`
+beside their own class, and the audit ignore files claim it alone.
 
 The trade, accepted: the merge queue still runs everything in full (the
 decks build excepted, section 9), so a wrong local skip costs one dequeue
