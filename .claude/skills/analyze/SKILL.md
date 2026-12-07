@@ -121,6 +121,23 @@ live session's lock (`skipped`) or the digest hold, reported,
 never asked and never retried. Linear unreachable prunes nothing;
 say so.
 
+**Then file the dependency bumps, unasked**, from the advisory list
+the pre-launch pass wrote beside its stamp:
+
+```sh
+python3 .claude/tools/deps_bumps.py
+```
+
+It files one Backlog task per ecosystem for the live high and critical
+advisories with a fix, folds a repeat or a new advisory into the open
+task by fingerprint, and bumps nothing
+(`docs/conventions/linear-filing.md` → "Dependency bump tasks").
+Say its lines, and carry them into the hand-off below: a filed task
+under `Batches filed:`, an append under `Folds made:` (suffixed
+`critical: propose Urgent` on a `CURATOR` line, since a priority on
+the board is the curator's write). A refused stale list is one line,
+never a re-run of the upkeep pass.
+
 ## 2. The hand-off and the scheduler
 
 Two events, each acted on once per day, in whichever order they
