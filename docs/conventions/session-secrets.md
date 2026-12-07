@@ -197,10 +197,11 @@ probe counts live `claude` processes, which a just-typed verb has none of
 for its first seconds. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
-ledger's unexpired pending launches. The dispatcher admits one verb per
-fresh reading, printing each placement as its tab opens, and refuses a
-second `--wait` form while one is open, never merging it into the open
-form's queue.
+ledger's unexpired pending launches. Each line also names the architects it
+admitted, which a second gate counts against the architects' cap. The
+dispatcher admits one verb per fresh reading, printing each placement as its
+tab opens, and refuses a second `--wait` form while one is open, never
+merging it into the open form's queue.
 
 A **kick-off travels with the launch**, not as a message after it:
 `session_dispatch.py --kickoff <n>=<file>` (one per `issue <n>` launch in the
