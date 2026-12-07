@@ -297,7 +297,7 @@ also covering the board schema, four live tracks, the current phase,
 feeds roster detail, migration numbering, the calendar track,
 session-metrics state, standing decisions and verification debt.
 
-## Backlog reviews: the rules live in `linear-backlog.md`
+## Backlog reviews
 
 The state-and-milestone table, the approval and dispatch rules, parking
 and which milestones park live in [`linear-backlog.md`](linear-backlog.md)
