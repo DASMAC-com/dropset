@@ -191,8 +191,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --out <scratchpad>/review-diff.txt --overlap
    ```
 
-   - **`ready` is the gate**: a stale base → re-run with `--rebase` (step
-     2's exits); a disjoint drift needs none. The tool owns every path list; an
+   - **`ready` is the gate**: a stale base → re-run with `--rebase`, read
+     by `rebase.outcome` (step 2's exits); a disjoint drift needs none. The tool owns every path list; an
      unlisted generated family joins `DIFF_EXCLUDES` in this PR, the
      material naming its paths until then.
    - **Echo `tier`, or override it naming the field and a reason**,

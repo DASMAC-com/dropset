@@ -60,7 +60,10 @@ re-gate of the rebased tree: :func:`rebase_and_recheck`).
 
 A stale base always carries ``rebase_overlap``, that tool's compact triage
 (:func:`rebase_triage`), its summary line on stderr, so no second call is
-needed to learn what the rebase would re-run.
+needed to learn what the rebase would re-run; a triage that failed is an
+``{"error": …}`` stub, never a gate failure. After a ``--rebase`` that landed,
+the field is still the pre-rebase triage, kept for its ``rerun`` block:
+read freshness from ``base_fresh``.
 
 An ``--only`` run (a ``subdivide`` group) prints just ``diff_path``,
 ``diff_lines``, ``files``, ``ready`` and ``blockers`` — the full verdict was
@@ -1808,9 +1811,7 @@ def rebase_triage(base_ref: str, run=run_rebase_tool) -> dict:
     return {**out, "summary": line}
 
 
-def rebase_and_recheck(
-    verdict: dict, recheck, run=run_rebase_tool
-) -> tuple[int, dict]:
+def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int, dict]:
     """``--rebase``: run the triaged rebase a stale verdict asks for, then
     re-gate the rebased tree, so "stale, rebase, re-check" is one call.
 
@@ -1823,14 +1824,24 @@ def rebase_and_recheck(
     tool's one line, its ``rebase:`` segment included.
     """
     triage = verdict.get("rebase_overlap")
-    if not triage or not verdict["fetched"]:
+    if not triage or "error" in triage or not verdict["fetched"]:
         return 0, verdict
     code, out, line = run(["--base", verdict["base"], "--rebase"])
     if not isinstance(out.get("rebase"), dict):
         raise ReviewDiffError(f"rebase_overlap.py --rebase reported no rebase: {line}")
     block = {**out["rebase"], "summary": line}
     if block["outcome"] != "rebased":
-        return code, {**verdict, "rebase": block}
+        # Not ready, whatever the drift: a disjoint one reads `ready: true`,
+        # and the exit code must never disagree with the verdict.
+        return code, {
+            **verdict,
+            "rebase": block,
+            "ready": False,
+            "blockers": [
+                *verdict["blockers"],
+                f"--rebase did not land ({block['outcome']}); read `rebase`",
+            ],
+        }
     fresh = {**recheck(), "rebase_overlap": triage, "rebase": block}
     lost = block.get("completeness", {}).get("incomplete") or []
     if lost:
@@ -2048,7 +2059,12 @@ def gate(
     drift = measure_drift(base_ref) if base_ahead else None
     # The triage the caller's next call used to be: what the rebase this
     # stale base asks for would re-run (`rebase_triage`).
-    triage = rebase_triage(base_ref) if base_ahead else None
+    # Advisory, like the fingerprint: a triage that fails must not turn a stale
+    # verdict into a tool error, so it is recorded and the gate still reports.
+    try:
+        triage = rebase_triage(base_ref) if base_ahead else None
+    except ReviewDiffError as exc:
+        triage = {"error": str(exc)}
     diff_empty = diff_lines == 0
 
     # Computed from the WRITTEN diff, deliberately unlike the gate predicates
@@ -2240,7 +2256,8 @@ GATE_ONLY_FIELDS = (
     "base_ahead",
     "base_drift",
     # The stale base's triage, and `--rebase`'s outcome: both bounded (the
-    # triage is the compact form, its file lists replaced by counts).
+    # triage is the compact form, its base and branch file lists replaced by
+    # counts).
     "rebase_overlap",
     "rebase",
     "diff_empty",
@@ -2474,7 +2491,10 @@ def run(argv: list[str]) -> int:
         )
         triage = verdict.get("rebase_overlap")
         if triage:
-            print(triage["summary"], file=sys.stderr)
+            print(
+                triage.get("summary") or f"rebase-overlap: {triage.get('error')}",
+                file=sys.stderr,
+            )
         if not args.rebase:
             return verdict
         # The re-gate needs no second fetch: the rebase landed on the ref

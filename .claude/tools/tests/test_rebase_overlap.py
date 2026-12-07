@@ -241,6 +241,37 @@ class CliTests(unittest.TestCase):
             ro.run(["rebase_overlap.py", "--base", "main", "--to", "origin/x"])
 
 
+class PrStateTests(unittest.TestCase):
+    """``--pr``'s read: the argv, and the two ways it refuses."""
+
+    def _run(self, code, out, err=""):
+        reply = subprocess.CompletedProcess([], code, out, err)
+        return mock.patch.object(ro.subprocess, "run", return_value=reply)
+
+    def test_the_fields_and_the_argv(self):
+        body = json.dumps({"number": 7, "isDraft": False, "extra": 1})
+        with self._run(0, body) as run:
+            got = ro.pr_state("")
+            self.assertEqual(run.call_args.args[0][:3], ["gh", "pr", "view"])
+            self.assertEqual(run.call_args.args[0][3], "--json")
+            ro.pr_state("7")
+            self.assertEqual(run.call_args.args[0][3], "7")
+        self.assertEqual(got["number"], 7)
+        self.assertNotIn("extra", got)
+        self.assertIsNone(got["baseRefName"])
+
+    def test_no_pr_and_no_json_are_refusals_naming_init_pr(self):
+        with self._run(1, "", "no pull requests found"):
+            with self.assertRaisesRegex(ReviewDiffError, "no pull requests found.*init-pr"):
+                ro.pr_state("")
+        with self._run(1, "", ""):
+            with self.assertRaisesRegex(ReviewDiffError, r"exit 1"):
+                ro.pr_state("")
+        with self._run(0, "not json"):
+            with self.assertRaisesRegex(ReviewDiffError, "no JSON"):
+                ro.pr_state("")
+
+
 class CompletenessTests(unittest.TestCase):
     """The clean-rebase audit over a fixture of four blobs per path."""
 

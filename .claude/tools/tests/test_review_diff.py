@@ -585,9 +585,24 @@ class GateTests(unittest.TestCase):
         held = {"outcome": "held", "conflicts": ["x"]}
         recheck = mock.Mock()
         code, v = rd.rebase_and_recheck(stale, recheck, tool(3, held))
-        self.assertEqual((code, v["blockers"]), (3, ["stale"]))
+        self.assertEqual(code, 3)
+        self.assertEqual(v["blockers"][0], "stale")
         self.assertEqual(v["rebase"]["outcome"], "held")
         recheck.assert_not_called()
+
+        # A disjoint drift reads ready, but a rebase that did not land is
+        # never ready: the exit code and the verdict must agree.
+        refused = {"outcome": "refused", "detail": "dirty tree"}
+        disjoint = {**stale, "ready": True, "blockers": []}
+        code, v = rd.rebase_and_recheck(disjoint, recheck, tool(1, refused))
+        self.assertEqual((code, v["ready"]), (1, False))
+        self.assertIn("did not land (refused)", v["blockers"][0])
+
+        # A failed triage is a stub: nothing is rebased on it.
+        onto = mock.Mock()
+        errored = {**stale, "rebase_overlap": {"error": "boom"}}
+        self.assertEqual(rd.rebase_and_recheck(errored, recheck, onto), (0, errored))
+        onto.assert_not_called()
 
         # A tool reply with no rebase block is an error, never a pass.
         with self.assertRaises(rd.ReviewDiffError):
@@ -603,6 +618,41 @@ class GateTests(unittest.TestCase):
             0,
         )
         onto.assert_not_called()
+
+    def test_a_failed_triage_still_reports_the_stale_verdict(self):
+        self.commit("shared.txt", "ours\n", "Ours")
+        git(self.repo, "checkout", "-q", "-b", "base", "origin/main")
+        self.commit("shared.txt", "theirs\n", "Base moves")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        boom = rd.ReviewDiffError("rebase_overlap.py returned no verdict: x")
+        with mock.patch.object(rd, "rebase_triage", side_effect=boom):
+            v = rd.gate("main", self.out, fetch=False)
+        self.assertEqual(v["rebase_overlap"], {"error": str(boom)})
+        self.assertTrue(v["stale"])
+        self.assertFalse(v["ready"])
+
+    def test_the_cli_surfaces_the_rebase_exit_code(self):
+        stale = {"base": "main", "fetched": True, "ready": False,
+                 "blockers": ["b"], "stale": True,
+                 "rebase_overlap": {"summary": "triage line"}}  # fmt: skip
+        landed = {**stale, "rebase": {"summary": "rebase line"}}
+        err = io.StringIO()
+        with (
+            mock.patch.object(rd, "gate", return_value=stale),
+            mock.patch.object(rd, "rebase_and_recheck", return_value=(5, landed)),
+            mock.patch("sys.stdout", io.StringIO()),
+            mock.patch("sys.stderr", err),
+        ):
+            code = rd.run(["review_diff.py", "--gate-only", "--rebase"])
+        self.assertEqual(code, 5)
+        self.assertIn("triage line", err.getvalue())
+        self.assertIn("rebase line", err.getvalue())
+
+    def test_rebase_refuses_no_fetch_and_spawn_check(self):
+        for extra in ("--no-fetch", "--spawn-check"):
+            with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+                rd.run(["review_diff.py", "--rebase", extra])
 
     def test_the_rebase_tool_is_a_subprocess_not_an_import(self):
         """cargo_scope's import closure is CI's run-every-class list: an

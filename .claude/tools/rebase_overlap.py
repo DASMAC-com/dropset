@@ -132,9 +132,10 @@ from skill_size import (
     SKILLS_DIR,
 )
 
-# `--rebase`'s exit codes beside 0 (rebased, or already up to date) and 1 (a
-# git or probe failure): the rebase was withheld on a predicted conflict, or it
-# ran and stopped on one the prediction missed — the worktree is mid-rebase.
+# `--rebase`'s exit codes beside 0 (rebased with every overlap merge complete,
+# or already up to date), 1 (a git or probe failure) and 5 below: the rebase
+# was withheld on a predicted conflict, or it ran and stopped on one the
+# prediction missed — the worktree is mid-rebase.
 EXIT_HELD = 3
 EXIT_STOPPED = 4
 # The rebase ran clean, but a line one side added is missing from an overlap
