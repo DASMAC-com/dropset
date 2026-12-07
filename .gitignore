@@ -60,6 +60,10 @@ __pycache__/
 # against. Machine-local: it records one machine's last run.
 .claude/.deps-audit-last.json
 
+# The same run's advisory list (--advisories-out), which the analyst's
+# .claude/tools/deps_bumps.py files bump tasks from. Machine-local likewise.
+.claude/.deps-advisories.json
+
 # Which substrate — Bedrock or the Claude subscription — each session launched on, one file
 # per worktree tag, written by the session verbs in .claude/shell/init.zsh so a
 # resume lands on the provider its session started with. Machine-local runtime
