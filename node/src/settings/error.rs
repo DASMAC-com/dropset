@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use super::{Module, ENABLE};
+use super::{Module, COINBASE_KEY_ID, COINBASE_SECRET, ENABLE, KRAKEN_KEY_ID, KRAKEN_SECRET};
 
 /// The prefix of every line the node prints for a settings error.
 pub const LINE_PREFIX: &str = "dropset-node: settings: ";
@@ -24,10 +24,11 @@ pub enum NameKind {
 pub enum SettingsError {
     /// A required variable is not set.
     Required { var: &'static str },
-    /// A variable is set, but nothing is left once it is trimmed.
-    Empty { var: &'static str },
+    /// A variable is set, but nothing is left once it is trimmed. Owned,
+    /// since an RPC list's name is the chain's.
+    Empty { var: String },
     /// A variable's value is not valid UTF-8.
-    NotUtf8 { var: &'static str },
+    NotUtf8 { var: String },
     /// A `DROPSET_NODE_` name the node does not know.
     Unknown { var: String },
     /// A whole-number setting holds something other than ASCII digits.
@@ -53,6 +54,63 @@ pub enum SettingsError {
     },
     /// The IAM login is chosen and the host gave no region.
     MissingRegion,
+    // The RPC list errors. `entry` counts from 1 and `of` is the number of
+    // entries; neither says anything about a URL's text.
+    /// An RPC entry with nothing in it.
+    RpcEmpty {
+        var: String,
+        entry: usize,
+        of: usize,
+    },
+    /// An RPC entry whose URL does not parse or carries a fragment.
+    RpcNotUrl {
+        var: String,
+        entry: usize,
+        of: usize,
+    },
+    /// An RPC entry using a scheme other than `https` and `wss`, outside the
+    /// local hosts that may use `http` and `ws`.
+    RpcScheme {
+        var: String,
+        entry: usize,
+        of: usize,
+    },
+    /// An RPC entry whose URL has no host.
+    RpcNoHost {
+        var: String,
+        entry: usize,
+        of: usize,
+    },
+    /// An RPC entry identical to the earlier entry `first`.
+    RpcRepeats {
+        var: String,
+        entry: usize,
+        of: usize,
+        first: usize,
+    },
+    /// An RPC entry that is not one HTTP URL and one websocket URL.
+    RpcShape {
+        var: String,
+        entry: usize,
+        of: usize,
+    },
+    /// A chain with an active market and no RPC list.
+    RpcMissing { var: String, chain: String },
+    /// One half of an exchange's credential pair is set without the other.
+    HalfPair {
+        var: &'static str,
+        other: &'static str,
+    },
+    /// Kraken's key id holds a space or a character that is not printable
+    /// ASCII, so it cannot be a header value.
+    KrakenKeyId,
+    /// Kraken's secret is not standard base64 of at least one byte.
+    KrakenSecret,
+    /// Coinbase's key id is neither the long form nor a bare UUID.
+    CoinbaseKeyId,
+    /// Coinbase's secret is not base64 of a 64-byte Ed25519 key; a PEM block
+    /// (an EC key) lands here too.
+    CoinbaseSecret,
 }
 
 impl SettingsError {
@@ -60,16 +118,28 @@ impl SettingsError {
     pub fn var(&self) -> &str {
         match self {
             Self::Required { var }
-            | Self::Empty { var }
-            | Self::NotUtf8 { var }
             | Self::NotWholeNumber { var, .. }
             | Self::OutOfRange { var, .. }
-            | Self::BadName { var, .. } => var,
-            Self::Unknown { var } => var,
+            | Self::BadName { var, .. }
+            | Self::HalfPair { var, .. } => var,
+            Self::Unknown { var }
+            | Self::Empty { var }
+            | Self::NotUtf8 { var }
+            | Self::RpcEmpty { var, .. }
+            | Self::RpcNotUrl { var, .. }
+            | Self::RpcScheme { var, .. }
+            | Self::RpcNoHost { var, .. }
+            | Self::RpcRepeats { var, .. }
+            | Self::RpcShape { var, .. }
+            | Self::RpcMissing { var, .. } => var,
             Self::UnknownModule { .. }
             | Self::RepeatedModule { .. }
             | Self::EmptyModuleEntry { .. } => ENABLE,
             Self::MissingRegion => "AWS_REGION",
+            Self::KrakenKeyId => KRAKEN_KEY_ID,
+            Self::KrakenSecret => KRAKEN_SECRET,
+            Self::CoinbaseKeyId => COINBASE_KEY_ID,
+            Self::CoinbaseSecret => COINBASE_SECRET,
         }
     }
 }
@@ -114,6 +184,43 @@ impl fmt::Display for SettingsError {
                 f,
                 "AWS_REGION is required when DROPSET_NODE_DB_PASSWORD is not set"
             ),
+            Self::RpcEmpty { var, entry, of } => write!(f, "{var}: entry {entry} of {of} is empty"),
+            Self::RpcNotUrl { var, entry, of } => {
+                write!(f, "{var}: entry {entry} of {of} is not a URL")
+            }
+            Self::RpcScheme { var, entry, of } => {
+                write!(f, "{var}: entry {entry} of {of} must use https and wss")
+            }
+            Self::RpcNoHost { var, entry, of } => {
+                write!(f, "{var}: entry {entry} of {of} has no host")
+            }
+            Self::RpcRepeats {
+                var,
+                entry,
+                of,
+                first,
+            } => write!(f, "{var}: entry {entry} of {of} repeats entry {first}"),
+            Self::RpcShape { var, entry, of } => write!(
+                f,
+                "{var}: entry {entry} of {of} must be one HTTP URL and one websocket URL joined by |"
+            ),
+            Self::RpcMissing { var, chain } => {
+                write!(f, "{var} is required: chain \"{chain}\" has an active market")
+            }
+            Self::HalfPair { var, other } => write!(f, "{var} is set without {other}"),
+            Self::KrakenKeyId => write!(
+                f,
+                "{KRAKEN_KEY_ID} is not printable ASCII without spaces"
+            ),
+            Self::KrakenSecret => write!(f, "{KRAKEN_SECRET} is not base64"),
+            Self::CoinbaseKeyId => write!(
+                f,
+                "{COINBASE_KEY_ID} is neither organizations/<id>/apiKeys/<id> nor a UUID"
+            ),
+            Self::CoinbaseSecret => write!(
+                f,
+                "{COINBASE_SECRET} is not a 64-byte Ed25519 key in base64"
+            ),
         }
     }
 }
@@ -131,11 +238,11 @@ mod tests {
                 "DROPSET_NODE_QUEUE_MB is required and not set",
             ),
             (
-                SettingsError::Empty { var: v },
+                SettingsError::Empty { var: v.into() },
                 "DROPSET_NODE_QUEUE_MB is set but empty",
             ),
             (
-                SettingsError::NotUtf8 { var: v },
+                SettingsError::NotUtf8 { var: v.into() },
                 "DROPSET_NODE_QUEUE_MB is not valid UTF-8",
             ),
             (
@@ -203,6 +310,95 @@ mod tests {
             (
                 SettingsError::MissingRegion,
                 "AWS_REGION is required when DROPSET_NODE_DB_PASSWORD is not set",
+            ),
+        ];
+        for (error, line) in cases {
+            assert_eq!(error.to_string(), line);
+        }
+    }
+
+    #[test]
+    fn every_secret_line_is_the_specs_text() {
+        let var = || "DROPSET_NODE_RPC_BASE".to_owned();
+        let cases = [
+            (
+                SettingsError::RpcEmpty {
+                    var: var(),
+                    entry: 2,
+                    of: 3,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 2 of 3 is empty",
+            ),
+            (
+                SettingsError::RpcNotUrl {
+                    var: var(),
+                    entry: 1,
+                    of: 1,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 1 of 1 is not a URL",
+            ),
+            (
+                SettingsError::RpcScheme {
+                    var: var(),
+                    entry: 1,
+                    of: 2,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 1 of 2 must use https and wss",
+            ),
+            (
+                SettingsError::RpcNoHost {
+                    var: var(),
+                    entry: 2,
+                    of: 2,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 2 of 2 has no host",
+            ),
+            (
+                SettingsError::RpcRepeats {
+                    var: var(),
+                    entry: 3,
+                    of: 3,
+                    first: 1,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 3 of 3 repeats entry 1",
+            ),
+            (
+                SettingsError::RpcShape {
+                    var: var(),
+                    entry: 1,
+                    of: 1,
+                },
+                "DROPSET_NODE_RPC_BASE: entry 1 of 1 must be one HTTP URL and one websocket URL joined by |",
+            ),
+            (
+                SettingsError::RpcMissing {
+                    var: var(),
+                    chain: "base".into(),
+                },
+                "DROPSET_NODE_RPC_BASE is required: chain \"base\" has an active market",
+            ),
+            (
+                SettingsError::HalfPair {
+                    var: KRAKEN_SECRET,
+                    other: KRAKEN_KEY_ID,
+                },
+                "DROPSET_NODE_KRAKEN_SECRET is set without DROPSET_NODE_KRAKEN_KEY_ID",
+            ),
+            (
+                SettingsError::KrakenKeyId,
+                "DROPSET_NODE_KRAKEN_KEY_ID is not printable ASCII without spaces",
+            ),
+            (
+                SettingsError::KrakenSecret,
+                "DROPSET_NODE_KRAKEN_SECRET is not base64",
+            ),
+            (
+                SettingsError::CoinbaseKeyId,
+                "DROPSET_NODE_COINBASE_KEY_ID is neither organizations/<id>/apiKeys/<id> nor a UUID",
+            ),
+            (
+                SettingsError::CoinbaseSecret,
+                "DROPSET_NODE_COINBASE_SECRET is not a 64-byte Ed25519 key in base64",
             ),
         ];
         for (error, line) in cases {

@@ -5,6 +5,7 @@
 //! interval, and a shutdown line on the terminate or interrupt signal,
 //! after which it exits with success. See `docs/node.md`.
 
+mod secrets;
 mod settings;
 
 use std::process::ExitCode;

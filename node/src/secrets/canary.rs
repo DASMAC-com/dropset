@@ -1,0 +1,268 @@
+//! The canary test: settings built from recognizable fake secrets, driven
+//! through every path this module and the settings loader own that logs or
+//! returns text. The test fails if any fake secret, or any piece of one
+//! longer than eight characters, appears in what they produce. Each task
+//! that adds a client constructor adds its error paths here.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
+use super::endpoint::{client_error, redact};
+use crate::settings::{Settings, SettingsError};
+
+// Random-looking, so no piece of one can match a type or variant name in
+// the output by chance.
+const RPC_KEY: &str = "cRk7Q2xW9vTzP4";
+const DB_PASSWORD: &str = "dPw4Zr8LmQx2Vb";
+const KRAKEN_KEY_ID: &str = "kId3Vt6PqJ9wXe";
+const KRAKEN_SECRET: &[u8] = b"kSc5Hp1Zq9Lw4Nr7";
+const COINBASE_KEY_ID: &str = "c4a1a7e2-5b3d-4f6e-8a9b-0c1d2e3f4a5b";
+const COINBASE_SECRET: &[u8; 64] =
+    b"cSd8Jw3Rt6Yh1Uk4cSd8Jw3Rt6Yh1Uk4cSd8Jw3Rt6Yh1Uk4cSd8Jw3Rt6Yh1Uk4";
+
+/// Every fake secret, as the text an operator would paste.
+fn fakes() -> Vec<String> {
+    vec![
+        RPC_KEY.to_owned(),
+        DB_PASSWORD.to_owned(),
+        KRAKEN_KEY_ID.to_owned(),
+        STANDARD.encode(KRAKEN_SECRET),
+        String::from_utf8_lossy(KRAKEN_SECRET).into_owned(),
+        COINBASE_KEY_ID.to_owned(),
+        STANDARD.encode(COINBASE_SECRET),
+        String::from_utf8_lossy(COINBASE_SECRET).into_owned(),
+    ]
+}
+
+fn url(host: &str) -> String {
+    format!("https://{host}/v2/{RPC_KEY}?key={RPC_KEY}")
+}
+
+fn ws(host: &str) -> String {
+    format!("wss://{host}/v2/{RPC_KEY}")
+}
+
+fn snap(pairs: &[(&str, String)]) -> Vec<(OsString, OsString)> {
+    pairs
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect()
+}
+
+/// The populated environment's RPC list: two providers, one with a port.
+fn rpc_base() -> String {
+    format!(
+        "{}|{},{}|{}",
+        url("one.example"),
+        ws("one.example"),
+        url("two.example:8443"),
+        ws("two.example")
+    )
+}
+
+/// A valid environment carrying every secret.
+fn populated() -> Vec<(&'static str, String)> {
+    vec![
+        ("DROPSET_NODE_DB_HOST", "db.internal".to_owned()),
+        ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
+        ("DROPSET_NODE_DB_PASSWORD", DB_PASSWORD.to_owned()),
+        ("DROPSET_NODE_RPC_BASE", rpc_base()),
+        ("DROPSET_NODE_KRAKEN_KEY_ID", KRAKEN_KEY_ID.to_owned()),
+        ("DROPSET_NODE_KRAKEN_SECRET", STANDARD.encode(KRAKEN_SECRET)),
+        ("DROPSET_NODE_COINBASE_KEY_ID", COINBASE_KEY_ID.to_owned()),
+        (
+            "DROPSET_NODE_COINBASE_SECRET",
+            STANDARD.encode(COINBASE_SECRET),
+        ),
+    ]
+}
+
+/// Environments that each break every secret's rules, every bad value
+/// still carrying its fake.
+fn broken() -> Vec<Vec<(&'static str, String)>> {
+    let valid_entry = format!("{}|{}", url("a.example"), ws("a.example"));
+    vec![
+        vec![
+            ("DROPSET_NODE_DB_HOST", "db".to_owned()),
+            ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
+            ("DROPSET_NODE_RPC_A", format!("{valid_entry},")),
+            ("DROPSET_NODE_RPC_B", format!("{valid_entry},{valid_entry}")),
+            ("DROPSET_NODE_RPC_C", url("a.example")),
+            (
+                "DROPSET_NODE_RPC_D",
+                format!("{}|{}", url("a.example"), url("b.example")),
+            ),
+            (
+                "DROPSET_NODE_RPC_E",
+                format!("not a url {RPC_KEY}|{}", ws("a.example")),
+            ),
+            (
+                "DROPSET_NODE_RPC_F",
+                format!("{}#{RPC_KEY}|{}", url("a.example"), ws("a.example")),
+            ),
+            (
+                "DROPSET_NODE_RPC_G",
+                format!("http://rpc.example/{RPC_KEY}|{}", ws("a.example")),
+            ),
+            (
+                "DROPSET_NODE_RPC_H",
+                format!("https://?{RPC_KEY}|{}", ws("a.example")),
+            ),
+            ("DROPSET_NODE_KRAKEN_KEY_ID", format!("{KRAKEN_KEY_ID} x")),
+            (
+                "DROPSET_NODE_KRAKEN_SECRET",
+                format!("{}!", STANDARD.encode(KRAKEN_SECRET)),
+            ),
+            (
+                "DROPSET_NODE_COINBASE_KEY_ID",
+                format!("{COINBASE_KEY_ID}0"),
+            ),
+            (
+                "DROPSET_NODE_COINBASE_SECRET",
+                STANDARD.encode(&COINBASE_SECRET[..32]),
+            ),
+        ],
+        // One half of each pair set alone, beside a valid padded password,
+        // and a secret under a mistyped name.
+        vec![
+            ("DROPSET_NODE_DB_HOST", "db".to_owned()),
+            ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
+            ("DROPSET_NODE_DB_PASSWORD", format!(" {DB_PASSWORD}\n")),
+            ("DROPSET_NODE_KRAKEN_KEY_ID", KRAKEN_KEY_ID.to_owned()),
+            (
+                "DROPSET_NODE_COINBASE_SECRET",
+                STANDARD.encode(COINBASE_SECRET),
+            ),
+            (
+                "DROPSET_NODE_KRAKEN_SECRETS",
+                STANDARD.encode(KRAKEN_SECRET),
+            ),
+        ],
+        // A secret set but empty.
+        vec![
+            ("DROPSET_NODE_DB_HOST", "db".to_owned()),
+            ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
+            ("DROPSET_NODE_DB_PASSWORD", " \n".to_owned()),
+        ],
+    ]
+}
+
+/// A secret whose value is not UTF-8, its fake inside the bad bytes.
+fn not_utf8() -> Vec<(OsString, OsString)> {
+    use std::os::unix::ffi::OsStringExt;
+    let mut bytes = DB_PASSWORD.as_bytes().to_vec();
+    bytes.push(0xff);
+    let mut env = snap(&[
+        ("DROPSET_NODE_DB_HOST", "db".to_owned()),
+        ("DROPSET_NODE_DB_NAME", "dropset".to_owned()),
+    ]);
+    env.push((
+        OsString::from("DROPSET_NODE_DB_PASSWORD"),
+        OsString::from_vec(bytes),
+    ));
+    env
+}
+
+/// The `Debug` name of an error's variant, the kind the canary must drive.
+fn kind(error: &SettingsError) -> String {
+    format!("{error:?}")
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Every error kind a secret's value can reach, and `MissingRegion`, which
+/// the first broken environment also trips.
+const KINDS: [&str; 16] = [
+    "CoinbaseKeyId",
+    "CoinbaseSecret",
+    "Empty",
+    "HalfPair",
+    "KrakenKeyId",
+    "KrakenSecret",
+    "MissingRegion",
+    "NotUtf8",
+    "RpcEmpty",
+    "RpcMissing",
+    "RpcNoHost",
+    "RpcNotUrl",
+    "RpcRepeats",
+    "RpcScheme",
+    "RpcShape",
+    "Unknown",
+];
+
+/// The fake secrets, or any piece of one longer than eight characters,
+/// found in `output`.
+fn leaks(output: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for fake in fakes() {
+        let chars: Vec<char> = fake.chars().collect();
+        for piece in chars.windows(9) {
+            let piece: String = piece.iter().collect();
+            if output.contains(&piece) {
+                found.push(piece);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn no_fake_secret_reaches_any_output() {
+    let mut output = Vec::new();
+
+    // The start log and the `Debug` of every type, settings first.
+    let settings = Settings::from_env(snap(&populated())).expect("the populated env is valid");
+    output.extend(settings.log_lines());
+    output.push(format!("{settings:?}"));
+    let list = super::parse_rpc("DROPSET_NODE_RPC_BASE", &rpc_base()).expect("valid");
+    output.push(format!("{list:?}"));
+    for endpoint in list.iter() {
+        output.push(format!("{endpoint:?} {} {}", endpoint.http, endpoint.ws));
+    }
+    let kraken = super::KrakenCredentials::new(
+        super::kraken_key_id(KRAKEN_KEY_ID).expect("valid"),
+        super::kraken_secret(&STANDARD.encode(KRAKEN_SECRET)).expect("valid"),
+    );
+    let coinbase = super::CoinbaseCredentials::new(
+        super::coinbase_key_id(COINBASE_KEY_ID).expect("valid"),
+        super::coinbase_secret(&STANDARD.encode(COINBASE_SECRET)).expect("valid"),
+    );
+    output.push(format!("{kraken:?} {coinbase:?}"));
+
+    // Every error a secret's value can reach, by `Display` and `Debug`.
+    let mut errors: Vec<SettingsError> = Vec::new();
+    let envs = broken()
+        .into_iter()
+        .map(|env| snap(&env))
+        .chain([not_utf8()]);
+    for env in envs {
+        errors.extend(Settings::from_env(env).expect_err("the env is broken"));
+    }
+    errors.extend(
+        settings
+            .check_chains(&["base", "solana"])
+            .expect_err("solana has no list"),
+    );
+    output.extend(settings.unmatched_rpc_lines(&[]));
+    let driven: BTreeSet<String> = errors.iter().map(kind).collect();
+    let expected: BTreeSet<String> = KINDS.iter().map(|k| (*k).to_owned()).collect();
+    assert_eq!(driven, expected, "every error kind is driven");
+    for error in &errors {
+        output.push(format!("{error} {error:?}"));
+    }
+
+    // `redact` on a real client error, which itself carries the key.
+    let error = client_error(&url("rpc.example"));
+    assert!(!leaks(&error.to_string()).is_empty(), "the raw error leaks");
+    output.push(redact(error));
+
+    let output = output.join("\n");
+    let found = leaks(&output);
+    assert!(found.is_empty(), "fake secrets leaked: {found:?}\n{output}");
+}

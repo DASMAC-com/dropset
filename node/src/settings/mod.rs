@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use secrecy::SecretString;
 
+use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
+
 pub use error::{SettingsError, LINE_PREFIX};
 // Each `expect` below marks scaffolding the spec requires now: once its
 // consumer uses the item, the expectation goes unmet, the build fails, and
@@ -34,6 +36,10 @@ pub(crate) const DB_PORT: &str = "DROPSET_NODE_DB_PORT";
 pub(crate) const DB_USER: &str = "DROPSET_NODE_DB_USER";
 pub(crate) const DB_PASSWORD: &str = "DROPSET_NODE_DB_PASSWORD";
 pub(crate) const AWS_REGION: &str = "AWS_REGION";
+pub(crate) const KRAKEN_KEY_ID: &str = "DROPSET_NODE_KRAKEN_KEY_ID";
+pub(crate) const KRAKEN_SECRET: &str = "DROPSET_NODE_KRAKEN_SECRET";
+pub(crate) const COINBASE_KEY_ID: &str = "DROPSET_NODE_COINBASE_KEY_ID";
+pub(crate) const COINBASE_SECRET: &str = "DROPSET_NODE_COINBASE_SECRET";
 
 /// A module of the node, switched on by `DROPSET_NODE_ENABLE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,7 +81,7 @@ pub enum DbAuth {
     Iam { region: String },
     /// A password, for local runs and tests only; `SecretString` prints as
     /// redacted.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the database client"))]
+    #[expect(dead_code, reason = "read by the database client")]
     Password(SecretString),
 }
 
@@ -89,21 +95,10 @@ pub struct Db {
     auth: DbAuth,
 }
 
-/// The per-chain RPC lists: an empty placeholder the secrets module fills.
-#[derive(Debug)]
-pub struct RpcMap {}
-
-/// Kraken's credentials: an empty placeholder the secrets module fills.
-#[derive(Debug)]
-pub struct KrakenCredentials {}
-
-/// Coinbase's credentials: an empty placeholder the secrets module fills.
-#[derive(Debug)]
-pub struct CoinbaseCredentials {}
-
 /// Everything the rest of the node is told about its configuration. Built
 /// once and never changed: no field is public, and there is no `Default`,
-/// so a test must say what it means.
+/// so a test must say what it means. Its `Debug` is safe by construction:
+/// every secret field prints a host or `[REDACTED]`.
 #[derive(Debug)]
 pub struct Settings {
     modules: Modules,
@@ -112,11 +107,8 @@ pub struct Settings {
     heartbeat: Duration,
     sample: Duration,
     db: Db,
-    #[expect(dead_code, reason = "filled by the secrets build")]
     rpc: RpcMap,
-    #[expect(dead_code, reason = "filled by the secrets build")]
     kraken: Option<KrakenCredentials>,
-    #[expect(dead_code, reason = "filled by the secrets build")]
     coinbase: Option<CoinbaseCredentials>,
     /// The variables that were set rather than defaulted, for the start log.
     set: BTreeSet<&'static str>,
@@ -139,7 +131,8 @@ impl Settings {
 
     /// The start log: one line per setting, in name order, each naming the
     /// value and whether it was `set` or is the `default`. A secret logs
-    /// only `set` or `unset`.
+    /// only `set` or `unset`; an RPC list logs each entry's two hosts, in
+    /// order, which is where two providers paired by mistake show.
     pub fn log_lines(&self) -> Vec<String> {
         let origin = |var: &str| {
             if self.set.contains(var) {
@@ -149,20 +142,32 @@ impl Settings {
             }
         };
         let line = |var: &str, value: String| {
-            format!("dropset-node setting {var} {value} {}", origin(var))
+            (
+                var.to_owned(),
+                format!("dropset-node setting {var} {value} {}", origin(var)),
+            )
+        };
+        let secret = |var: &str, set: bool| {
+            let state = if set { "set" } else { "unset" };
+            (
+                var.to_owned(),
+                format!("dropset-node setting {var} {state}"),
+            )
         };
         let modules: Vec<&str> = self.modules.0.iter().map(|m| m.name()).collect();
         let mut lines = Vec::new();
         if let DbAuth::Iam { region } = &self.db.auth {
-            lines.push(format!("dropset-node setting {AWS_REGION} {region} set"));
+            lines.push((
+                AWS_REGION.to_owned(),
+                format!("dropset-node setting {AWS_REGION} {region} set"),
+            ));
         }
         lines.push(line(DB_HOST, self.db.host.clone()));
         lines.push(line(DB_NAME, self.db.name.clone()));
-        let password = match self.db.auth {
-            DbAuth::Password(_) => "set",
-            DbAuth::Iam { .. } => "unset",
-        };
-        lines.push(format!("dropset-node setting {DB_PASSWORD} {password}"));
+        lines.push(secret(
+            DB_PASSWORD,
+            matches!(self.db.auth, DbAuth::Password(_)),
+        ));
         lines.push(line(DB_PORT, self.db.port.to_string()));
         lines.push(line(DB_USER, self.db.user.clone()));
         lines.push(line(ENABLE, modules.join(",")));
@@ -173,6 +178,71 @@ impl Settings {
         lines.push(line(HEARTBEAT_SECS, self.heartbeat.as_secs().to_string()));
         lines.push(line(QUEUE_MB, (self.queue_bytes >> 20).to_string()));
         lines.push(line(SAMPLE_SECS, self.sample.as_secs().to_string()));
-        lines
+        for var in [KRAKEN_KEY_ID, KRAKEN_SECRET] {
+            lines.push(secret(var, self.kraken.is_some()));
+        }
+        for var in [COINBASE_KEY_ID, COINBASE_SECRET] {
+            lines.push(secret(var, self.coinbase.is_some()));
+        }
+        for chain in self.rpc.chains() {
+            let var = rpc_var(chain);
+            let hosts: Vec<String> = self
+                .rpc
+                .for_chain(chain)
+                .into_iter()
+                .flat_map(|list| list.iter())
+                .map(|endpoint| format!("{}|{}", endpoint.http, endpoint.ws))
+                .collect();
+            let line = format!("dropset-node setting {var} {} set", hosts.join(","));
+            lines.push((var, line));
+        }
+        lines.sort();
+        lines.into_iter().map(|(_, line)| line).collect()
+    }
+
+    /// The one settings check that waits for the manifest: every chain with
+    /// an active market, named as the manifest names it, must have an RPC
+    /// list. Takes plain names, so it does not depend on the manifest's
+    /// types.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called once the manifest is read")
+    )]
+    pub fn check_chains(&self, active: &[&str]) -> Result<(), Vec<SettingsError>> {
+        let mut errors: Vec<SettingsError> = active
+            .iter()
+            .filter(|chain| self.rpc.for_chain(chain).is_none())
+            .map(|chain| SettingsError::RpcMissing {
+                var: rpc_var(chain),
+                chain: (*chain).to_owned(),
+            })
+            .collect();
+        errors.sort_by(|a, b| a.var().cmp(b.var()));
+        errors.dedup_by(|a, b| a.var() == b.var());
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// One log line per RPC list whose chain is not among the manifest's
+    /// `chains`: likely a mistyped name, which is not an error, since the
+    /// chain it was meant for is caught by [`Settings::check_chains`].
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "called once the manifest is read")
+    )]
+    pub fn unmatched_rpc_lines(&self, chains: &[&str]) -> Vec<String> {
+        self.rpc
+            .chains()
+            .filter(|chain| !chains.contains(chain))
+            .map(|chain| {
+                format!(
+                    "dropset-node setting {} names no chain in the manifest; not used",
+                    rpc_var(chain)
+                )
+            })
+            .collect()
     }
 }

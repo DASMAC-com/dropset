@@ -39,10 +39,7 @@ test fails if any other file under `node/src` reads it.
   optional setting. A value that is not UTF-8 is an error. A whole
   number is ASCII digits only: no sign, underscore or unit.
 - A `DROPSET_NODE_` name the node does not know is an error.
-  `DROPSET_NODE_BUILD` (the build stamp below) is known and ignored. So
-  are the per-chain RPC lists (`DROPSET_NODE_RPC_<CHAIN>`) and the
-  Kraken and Coinbase credential pairs, whose values this module does
-  not read; they are the secrets module's.
+  `DROPSET_NODE_BUILD` (the build stamp below) is known and ignored.
 - On any error the node prints every one, sorted by variable name, one
   line each on standard error prefixed `dropset-node: settings:`, and
   exits with status 2, before its start line. A plain setting's line
@@ -50,6 +47,59 @@ test fails if any other file under `node/src` reads it.
   running".
 - A `manifest` command loads the same way but requires only the
   database variables.
+
+## Secrets
+
+The secrets are every `DROPSET_NODE_RPC_<CHAIN>`, the four exchange
+credentials and `DROPSET_NODE_DB_PASSWORD`. Each is parsed from the
+text the loader borrows out of the environment snapshot and wrapped
+before its parser returns; it prints only as a host or `[REDACTED]`,
+and no secret type is `Clone`, comparable or serializable. All are
+optional at start.
+
+| Variable                       | Valid                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------- |
+| `DROPSET_NODE_RPC_<CHAIN>`     | comma-separated entries, each an HTTP URL and a websocket URL joined by `\|` |
+| `DROPSET_NODE_KRAKEN_KEY_ID`   | printable ASCII, no spaces                                                   |
+| `DROPSET_NODE_KRAKEN_SECRET`   | standard base64 of at least one byte                                         |
+| `DROPSET_NODE_COINBASE_KEY_ID` | `organizations/<uuid>/apiKeys/<uuid>` or a bare UUID                         |
+| `DROPSET_NODE_COINBASE_SECRET` | standard base64 of a 64-byte Ed25519 key; a PEM block (an EC key) is refused |
+
+- `<CHAIN>` is the chain's manifest name in capitals. Any such name is
+  validated at start; once the manifest is read, an active chain with no
+  list is an error naming the variable, and a list naming no chain is
+  one log line, not an error.
+- An RPC entry is one provider, the first entry the primary. Its two
+  URLs come in either order and nothing is derived from either. Each
+  must parse, have a host and carry no fragment; HTTP uses `https` and
+  the websocket `wss`, with `http` and `ws` allowed only for
+  `localhost`, `127.0.0.1` and `::1`. An empty entry, a repeated one, or
+  one that is not exactly one URL of each kind is an error. An RPC URL
+  prints as its host and port only, never its path or query, where a
+  provider puts its key.
+- Each exchange's two halves are set together or not at all; one alone
+  is an error naming both. Each exchange has its own credential type,
+  holding its secret decoded, as the bytes it signs with.
+- A secret's error line names the variable and the entry's place,
+  never its text.
+
+A secret is unwrapped in exactly two files: `node/src/secrets/endpoint.rs`,
+which hands a URL to a client library, and `node/src/secrets/sign.rs`,
+which signs a request. Nothing hands a URL out as a string; each
+client constructor lives in `endpoint.rs`, and every client error is
+passed through its `redact`, which strips the URL and names the host.
+Two tests hold the rule:
+
+- `node/tests/secret_sites.rs` fails if the unwrap's name appears in
+  any other file under `node/src`, or if a site stops using it.
+  `sign.rs` is listed as pending until the signing functions land, and
+  the test fails once it unwraps while still listed.
+- The canary test (`node/src/secrets/canary.rs`) loads recognizable
+  fake secrets and drives the start log, every kind of error a secret's
+  value can reach (an empty, non-UTF-8 or misspelled secret included),
+  `redact` on a real client error and the `Debug` of every type, failing
+  if any fake, or any piece of one longer than eight characters,
+  appears.
 
 ## What it prints
 
@@ -64,9 +114,11 @@ once it has started:
 | Shutdown | `dropset-node shutting down`                          |
 
 - `<version>` is the crate version.
-- The setting lines follow the start line in name order. The password's
-  line reads only `set` or `unset`, and the region gets a line when the
-  IAM login is chosen.
+- The setting lines follow the start line in name order. A secret's
+  line reads only `set` or `unset`, an RPC list's names each entry's two
+  hosts in order (`<http host>|<ws host>,…`, where two providers paired
+  by mistake show), and the region gets a line when the IAM login is
+  chosen.
 - `<build>` is the full git commit SHA the binary was built from, baked
   in at compile time from the `DROPSET_NODE_BUILD` environment variable.
   It reads `unknown` when that is absent or empty.
