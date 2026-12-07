@@ -18,8 +18,8 @@ never by its title.
 Within each attention group the order is **FIFO** — the oldest tab to enter
 the group stays leftmost, and a tab that newly needs attention goes to the
 *back* of its group (just before the next group). So position 1 is the board
-tab that has waited longest, else the worker that has; clear it, it drops out,
-and the next slides into position 1.
+tab that has waited longest, else the oldest yellow, then green; clear it, it
+drops out, and the next slides into position 1.
 
 This reads the per-TTY color state the bash hooks already write to
 `/tmp/iterm-color-<tty>` (see `iterm-colors.sh`) and maps each tab to it via the
