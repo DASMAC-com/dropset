@@ -433,6 +433,8 @@ def admit(
             session_dispatch.recorded_role(directory, entry["tag"]) == "architect"
         )
         label = "(free)" if cls == session_dispatch.FREE else ""
+        if architect:
+            label = f"(architect, {cls})"
         slots.append(
             session_dispatch.Slot(
                 resume_command(entry["tag"]),

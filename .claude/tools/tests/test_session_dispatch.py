@@ -1968,6 +1968,18 @@ class Architects(unittest.TestCase):
             "DROPSET_FLEET_ARCHITECT_TOTAL='four' is not a non-negative whole number",
         )
         self.assertEqual(result.remedies, ["the knob set in the runtime config"])
+        # A non-ASCII digit passes `str.isdigit` but not `int`: still refused.
+        held = self.gate(self.architects("2230"), cap="²").held
+        self.assertIn("is not a non-negative whole number", held[0][1])
+
+    def test_the_cap_is_read_from_the_runtime_config(self):
+        profile = self.dir / "zshrc"
+        profile.write_text("export DROPSET_FLEET_ARCHITECT_TOTAL=3\n")
+        env, notes = session_dispatch.fleet_env(
+            {**FLEET, "DROPSET_FLEET_ARCHITECT_TOTAL": "1"}, profile
+        )
+        self.assertEqual(env["DROPSET_FLEET_ARCHITECT_TOTAL"], "3")
+        self.assertIn("DROPSET_FLEET_ARCHITECT_TOTAL: this shell holds 1", notes[0])
 
     def test_an_unreadable_process_table_holds_architects_and_says_why(self):
         def broken():

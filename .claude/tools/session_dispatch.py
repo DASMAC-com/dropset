@@ -777,7 +777,8 @@ def architect_cap(env, directory: Path, placed=(), processes=None) -> ArchitectC
     raw = (env.get(ARCHITECT_KNOB) or "").strip()
     if not raw:
         return ArchitectCap()
-    if not raw.isdigit():
+    # ASCII digits only: `isdigit` alone passes `²`, which `int` refuses.
+    if not (raw.isascii() and raw.isdigit()):
         return ArchitectCap(
             limit=0,
             error=f"{ARCHITECT_KNOB}={raw!r} is not a non-negative whole number",
