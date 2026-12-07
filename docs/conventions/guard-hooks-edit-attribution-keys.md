@@ -35,13 +35,13 @@ someone reaches for believing they are turning the escape *off*, leave
 the guard on.
 
 The guard fails *open* — a missing field or parse problem is allowed —
-so it never wedges a session. Genuinely **relative** paths are always
-allowed, since they resolve against the worktree cwd and so cannot be a
-stray base edit.
+so it never wedges a session. A **relative** path is joined to the
+worktree root first, then classified: allowed when it stays inside the
+worktree, blocked when it resolves into the base checkout
+(`../../../CLAUDE.md`), like its absolute spelling.
 
-**A `~`-spelled path is not one of those.** A tilde fails `os.path.isabs`, so it
-would otherwise pass as relative, while the harness itself expands `~` and
-performs the edit, so the guard expands paths before the absoluteness test and a
+**A `~`-spelled path is expanded before that join.** A tilde is not
+absolute, but the harness itself expands `~` and performs the edit, so a
 tilde-spelled base-repo path is blocked like any other.
 
 Like the compound guard, the **script** is committed with a built-in
