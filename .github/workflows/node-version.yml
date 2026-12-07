@@ -1,0 +1,54 @@
+---
+# Hold the node's version to its code and to the prod deployment file
+# (docs/node.md, "The version"). The rules are .github/scripts/
+# node_version_check.py, tested by `make tools-tests`.
+#
+# It runs on every pull request and every merge group with no path filter,
+# so the check always reports, which a required check needs
+# (docs/conventions/github-mcp.md → "Required status checks"). It is not
+# required yet; the ruleset edit comes after it is on main. The script
+# compares with the merge base of the two commits passed: main's tip on a
+# pull request, the group's base commit in the merge queue, so the second of
+# two PRs that picked the same version fails in the queue.
+concurrency:
+  # The backstop for a push that reaches GitHub without the trigger tool: a
+  # newer PR-head run cancels the stale one. Any other event takes a group of
+  # its own (the run id, not the ref), since a shared group evicts its pending
+  # run even with cancel-in-progress off, and a merge-group or main run must
+  # never be cancelled (docs/ci.md, "Local-first remote runs").
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+jobs:
+  node-version:
+    name: 'Dropset node version'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # Full history, so both commits and their merge base are present.
+    - uses: 'actions/checkout@v6'
+      with:
+        fetch-depth: 0
+    # The commits reach the script through env, never interpolated into the
+    # shell line.
+    - env:
+        BASE: >-
+          ${{ github.event.merge_group.base_sha
+          || github.event.pull_request.base.sha }}
+        HEAD: >-
+          ${{ github.event.merge_group.head_sha
+          || github.event.pull_request.head.sha }}
+      name: 'Check the node version'
+      run: >-
+        python3 .github/scripts/node_version_check.py
+        --base "$BASE"
+        --head "$HEAD"
+name: 'Dropset node version'
+'on':
+  merge_group: null
+  pull_request: null
+permissions:
+  contents: 'read'
+...

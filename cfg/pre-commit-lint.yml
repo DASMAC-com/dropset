@@ -40,7 +40,7 @@ repos:
   - additional_dependencies:
     - 'cfn-lint==1.53.0'
     entry: 'python .claude/tools/cfn_lint_bundled.py'
-    exclude: '\.deploy\.yml$'
+    exclude: '(\.deploy\.yml|^infra/aws/deploy/.*)$'
     files: '^infra/aws/.*\.yml$'
     id: 'cfn-lint'
     language: 'python'

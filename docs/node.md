@@ -160,3 +160,23 @@ only.
 The image is built by the AWS stack's workflow and first run on AWS. It
 is not part of the localnet compose project, and no make target builds
 or runs it.
+
+## The version
+
+The node's image is named by the node's version, so the crate states its
+own `version` in `node/Cargo.toml` rather than the workspace's. The prod
+stack reads the image to run from `infra/aws/deploy/node-prod.yml`, the
+Git sync deployment file for the prod service stack, whose `ImageTag`
+parameter must equal that version.
+
+The bump rule: a change to a node code path must raise the version.
+The node code paths are `node/**`, `Cargo.lock`, the root `Cargo.toml`
+and `rust-toolchain.toml`. The lockfile and the root manifest count
+whole, so a dependency bump anywhere in the workspace needs a node
+version bump too. The service template (`infra/aws/node-service.yml`)
+and the deployment files (`infra/aws/deploy/**`) are not node code. The
+new version is a plain `MAJOR.MINOR.PATCH`, with no pre-release or build
+suffix, and greater than the version at the base.
+
+The `Dropset node version` check holds both rules on every pull request
+and in the merge queue (`docs/ci.md`, "The node version check").

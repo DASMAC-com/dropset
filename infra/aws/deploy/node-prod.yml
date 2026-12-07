@@ -1,0 +1,13 @@
+---
+# The CloudFormation Git sync deployment file for the node's prod service
+# stack: the file the prod sync configuration reads from the `prod` branch.
+# `ImageTag` names the node image to run and must equal the version in
+# node/Cargo.toml, which the `Dropset node version` check holds
+# (docs/node.md, "The version"). No stack-level tags, by design. This is not
+# a template, so the cfn-lint hook skips this directory.
+parameters:
+  DesiredCount: '1'
+  EnvironmentName: 'dropset-prod'
+  ImageTag: '0.1.0'
+template-file-path: 'infra/aws/node-service.yml'
+...
