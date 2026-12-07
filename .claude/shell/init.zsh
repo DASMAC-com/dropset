@@ -2529,9 +2529,11 @@ _ds_task_resume() {
   # Only the `resume` form knows its id before the launch. `continue` and the
   # tag picker resolve it after exit, as the newest transcript under the
   # worktree's slug written since the launch — present even once the session
-  # has removed its worktree; `continue` falls back to the id it resolved. A
-  # picked session filed elsewhere resolves to none and prints the one
-  # warning; the no-number picker above prints nothing.
+  # has removed its worktree; `continue` falls back to the id it resolved. The
+  # tag picker launches from the base, so its session is usually filed under
+  # the base's slug, resolves to none and prints the one warning; it is priced
+  # only when it wrote under the worktree's. The no-number picker above prints
+  # nothing.
   local rc=$? launch_sid="$sid"
   [[ "$mode" == resume ]] || sid=''
   _ds_exit_estimate "$sid" "$tag" "$since" "$launch_sid"

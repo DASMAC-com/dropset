@@ -949,7 +949,9 @@ class ExitEstimate(SubstrateHarness):
         )
         self.assertEqual(self._resolver_calls(), 1)
 
-    def test_a_picker_resume_prices_the_transcript_it_wrote(self):
+    def test_a_picker_resume_asks_the_worktree_slug_after_exit(self):
+        # Priced only when the picked session wrote under the worktree's slug
+        # (the stub answers as if it did); one under the base's warns.
         result, out = self._launch(
             self._PY + "_ds_task_resume 9",
             env={"RESOLVED_MODE": "picker", "RESOLVED_SID": ""},

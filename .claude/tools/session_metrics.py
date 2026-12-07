@@ -23,7 +23,9 @@ agent, since its context is re-sent every turn; never compare the two.
 
 ``--brief`` prints the one-paragraph estimate (:func:`to_brief`), headlined
 ``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then the rates' verified
-date and the main loop and each sub-agent model's share. ``--cost-line``
+date and the main loop and each sub-agent model's share; ``--brief --lines``
+(:func:`to_brief_lines`) stacks the same facts one per line, the launcher's
+exit print. ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
 ``**Cost actual**:`` headline over a list, the last row a worktree branch's
 changed lines. ``close_session.py --session-id`` writes it itself. Peak
@@ -2858,7 +2860,8 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=(
             "print only the one-paragraph estimate, which a session prints at "
-            "its close and the shell launcher when it exits"
+            "its close and the close tool carries; the shell launcher's exit "
+            "print adds --lines"
         ),
     )
     parser.add_argument(

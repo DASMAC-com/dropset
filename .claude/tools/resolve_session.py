@@ -55,7 +55,8 @@ exists (see :func:`worktree_candidates`):
 * ``continue`` — the worktree has its own transcript; `cd` there and
   ``claude --continue``, the original fast path. ``session_id`` names the
   newest transcript, the one ``--continue`` reaches; the launcher's exit
-  estimate reads it. Branch on ``mode``, never on whether the id is set.
+  estimate falls back to it when ``--last-session`` (:func:`last_session`)
+  finds none. Branch on ``mode``, never on whether the id is set.
 * ``resume`` — a transcript under another slug (the base's, usually) stamps
   its ``cwd`` into this live worktree; ``run_from`` is the **worktree**, never
   the base checkout. ``--adopt`` first hard-links ``adopt_from`` under the

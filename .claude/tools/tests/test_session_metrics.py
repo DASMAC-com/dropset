@@ -1770,8 +1770,11 @@ class ExitBrief(unittest.TestCase):
         self.assertEqual(rebuilt, sm.to_brief(report, "x"))
 
     def test_lines_without_brief_is_refused(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
             sm.main(["--lines", "--session-id", "x"])
+        # Pinned to the guard: a missing transcript would also stop `main`.
+        self.assertIn("--lines shapes --brief only", err.getvalue())
 
     def test_a_subscription_brief_is_priced_and_says_not_billed(self):
         brief = sm.to_brief(self._report(sm.SUBSTRATE_SUBSCRIPTION), "abcd1234")
@@ -1877,6 +1880,36 @@ class ExitBrief(unittest.TestCase):
             "cost withheld, no Bedrock rate for claude-x", sm.to_brief(report, "a")
         )
         self.assertIsNone(sm.estimate_record(report, "sid")["cost_usd"])
+
+    def test_main_prints_the_lines_form_under_lines(self):
+        # The launcher's argv: `--brief --lines` must reach `to_brief_lines`,
+        # which the shell suite (python3 stubbed) cannot see.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            slug = home / "projects" / "some-slug"
+            slug.mkdir(parents=True)
+            (slug / "sid-1.jsonl").write_text(
+                assistant(self._USAGE, "") + "\n", encoding="utf-8"
+            )
+            stdout = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(home)}),
+                contextlib.redirect_stdout(stdout),
+            ):
+                rc = sm.main(
+                    [
+                        "--brief",
+                        "--lines",
+                        "--session-id",
+                        "sid-1",
+                        "--substrate",
+                        sm.SUBSTRATE_BEDROCK,
+                    ]
+                )
+        self.assertEqual(rc, 0)
+        lines = stdout.getvalue().splitlines()
+        self.assertTrue(lines[0].startswith("Session sid: $"), lines)
+        self.assertEqual(lines[-1], "  " + sm.BRIEF_CODA)
 
     def test_main_writes_the_sidecar_and_prints_only_the_brief(self):
         with tempfile.TemporaryDirectory() as tmp:

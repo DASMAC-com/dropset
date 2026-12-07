@@ -394,7 +394,8 @@ the launch, so it still answers once the session has removed its own
 worktree. A `--continue` that finds nothing there falls back to the id
 it resolved at launch. `--continue` keeps the id it resumes, so that id
 still names the session when the worktree's slug directory is gone too.
-A picked session filed under another slug resolves to none and prints
+The tag picker launches from the base checkout, so its session is
+usually filed under the base's slug. That resolves to none and prints
 the one warning line. The bare `issue resume` picker prints nothing.
 
 **The sidecar.** The same call writes `sessions/<sid>.estimate` beside
