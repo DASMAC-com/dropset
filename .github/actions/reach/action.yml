@@ -14,22 +14,30 @@
 # are the remote form of the local gate's reach classes and are held equal to
 # `REMOTE_CLASSES` in .claude/tools/ci_mirror_check.py, whose frontend class
 # is the local gate's own (.claude/tools/ci_reach.py). That check also
-# holds the backstop below: every `hit` term compares `!= 'false'`, and both
-# filter steps run only on pull_request with continue-on-error.
+# holds the backstop below: every `hit` term compares `!= 'false'`, and the
+# `claimed` and `unclaimed` steps run only on pull_request with
+# continue-on-error.
 #
-# On merge_group and push the filter steps are skipped, every output is
-# empty, and `hit` is true: the queue runs every step whatever changed. A
+# On merge_group and push those two steps are skipped, their outputs are
+# empty, and `hit` is true: the queue runs every step whatever changed (the
+# `decks` class excepted, below). A
 # paths-filter or API error leaves the outputs empty too (fail-safe), so an
 # error over-runs and never skips. The calling job needs
 # `pull-requests: read`, which paths-filter uses to list a PR's files.
+#
+# `decks` is the one queue class, the decided exception (docs/ci.md, "The
+# decks build is gated in the queue too"): its filter step also runs on
+# merge_group, diffing the entry's head against main, and it is not
+# widened by `every` or `unclaimed`. A job names it alone. The check holds
+# it equal to `QUEUE_CLASSES`.
 description: >-
   Whether a pull request's changed files reach any of the named classes;
-  always true off pull_request
+  always true off pull_request, except for the decks class in the queue
 inputs:
   classes:
     description: >-
       Space-separated reach classes the calling job's heavy steps serve
-      (any of frontend, rust, tools)
+      (any of frontend, rust, tools; or decks alone)
     required: true
 name: 'Reach'
 outputs:
@@ -37,14 +45,17 @@ outputs:
     description: >-
       'true' when the job's heavy steps must run
     value: >-
-      ${{ steps.claimed.outputs.every != 'false'
+      ${{ (contains(format(' {0} ', inputs.classes), ' decks ')
+      && steps.decks.outputs.decks != 'false')
+      || (!contains(format(' {0} ', inputs.classes), ' decks ')
+      && (steps.claimed.outputs.every != 'false'
       || steps.unclaimed.outputs.unclaimed != 'false'
       || (contains(format(' {0} ', inputs.classes), ' frontend ')
       && steps.claimed.outputs.frontend != 'false')
       || (contains(format(' {0} ', inputs.classes), ' rust ')
       && steps.claimed.outputs.rust != 'false')
       || (contains(format(' {0} ', inputs.classes), ' tools ')
-      && steps.claimed.outputs.tools != 'false') }}
+      && steps.claimed.outputs.tools != 'false'))) }}
 runs:
   steps:
   # Existential per filter: a filter is true when any changed file matches
@@ -56,6 +67,7 @@ runs:
     id: 'claimed'
     if: |
       github.event_name == 'pull_request'
+      && !contains(format(' {0} ', inputs.classes), ' decks ')
     uses: >- # v3.0.4
       dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
     with:
@@ -98,6 +110,7 @@ runs:
     id: 'unclaimed'
     if: |
       github.event_name == 'pull_request'
+      && !contains(format(' {0} ', inputs.classes), ' decks ')
     uses: >- # v3.0.4
       dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
     with:
@@ -132,5 +145,33 @@ runs:
         - '!**/*.md'
         - '!cfg/dictionary.txt'
       predicate-quantifier: 'every'
+  # The decks queue class. On merge_group, paths-filter diffs `ref` against
+  # its merge base with `base` (main) with git, fetching what it needs. Not
+  # `base_sha`: that is the group's parent, the previous entry's group commit
+  # when entries queue behind each other, and an entry whose green run can
+  # merge the entries ahead must also see their changes. On pull_request it
+  # ignores both and lists the PR's files. Only a job naming `decks` runs
+  # this step (and only such a job skips the two above); a push or an error
+  # leaves its output empty, a hit.
+  - continue-on-error: true
+    id: 'decks'
+    if: |
+      contains(format(' {0} ', inputs.classes), ' decks ')
+      && (github.event_name == 'pull_request'
+      || github.event_name == 'merge_group')
+    uses: >- # v3.0.4
+      dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
+    with:
+      base: '${{ github.event.merge_group.base_ref }}'
+      filters: |
+        decks:
+        - '.github/actions/reach/action.yml'
+        - '.github/workflows/lint.yml'
+        - 'brand-assets/**'
+        - 'decks/**'
+        - 'frontend/.node-version'
+        - 'pnpm-lock.yaml'
+        - 'pnpm-workspace.yaml'
+      ref: '${{ github.event.merge_group.head_sha }}'
   using: 'composite'
 ...

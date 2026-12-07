@@ -30,11 +30,12 @@ jobs:
     steps:
     - uses: 'actions/checkout@v6'
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"),
-    # for the decks build only: every hook below runs on every change.
+    # for the decks build only: every hook below runs on every change. The
+    # `decks` class gates the merge queue too, the decided exception.
     - id: 'reach'
       uses: './.github/actions/reach'
       with:
-        classes: 'frontend'
+        classes: 'decks'
     # Resolves the compiler from the workspace `rust-toolchain.toml` by giving
     # no `toolchain` input, which is why this is actions-rust-lang rather than
     # dtolnay/rust-toolchain: the latter's `toolchain` input defaults to
@@ -93,7 +94,8 @@ jobs:
     # setup or cache. It runs here rather than in the Rust-gated test workflow
     # because that one path-filters decks/** out. The build's `prebuild` hook
     # hard-fails on a remote asset it can't mirror, so a deck with a broken
-    # image can't reach main: this job gates both pull_request and merge_group.
+    # image can't reach main: the step runs on pull_request and merge_group
+    # alike whenever the diff touches the decks class.
     - if: >-
         github.event_name != 'push' && steps.reach.outputs.hit == 'true'
       run: 'make decks-build'
