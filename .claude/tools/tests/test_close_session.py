@@ -1418,6 +1418,16 @@ class DoneEndsClientTests(unittest.TestCase):
         self.assertEqual(rc, 0, result)
         self.assertEqual(result["client_pid"], 5000)
 
+    def test_a_canceled_close_ends_its_client_too(self):
+        rc, result, _, _ = run_close(ns(state="Canceled"))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+
+    def test_no_exit_on_a_done_close_names_no_client(self):
+        rc, result, _, _ = run_close(ns(no_exit=True))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+
     def test_a_handoff_ends_no_client(self):
         rc, result, _, _ = run_close(ns(state="In Review", keep_worktree=True))
         self.assertEqual(rc, 0, result)
@@ -1541,10 +1551,26 @@ class EndTests(unittest.TestCase):
                 ns(end=True, state="Done", issue="ENG-5"),
                 "--leftovers-file",
             ),
+            "with a park": (end_ns(park=True), "--leftovers-file"),
+            "with a kept worktree": (end_ns(keep_worktree=True), "--keep-worktree"),
         }
         for name, (args, why) in cases.items():
             with self.subTest(name):
                 rc, result, writer = run_end(args)
+                self.assertEqual(rc, 1)
+                self.assertIn(why, result["refused"])
+                self.assertEqual(writer.calls, [])
+
+    def test_a_worktree_or_a_failed_toplevel_refuses(self):
+        # A worktree has gates --end would skip; it closes with --state.
+        for name, fake, why in (
+            ("a worktree", {"cwd_top": TREE}, "only in the base checkout"),
+            ("no checkout", {"cwd_top": ""}, "only in the base checkout"),
+        ):
+            with self.subTest(name):
+                rc, result, writer = run_end(
+                    end_ns(state="Done", issue="ENG-5"), **fake
+                )
                 self.assertEqual(rc, 1)
                 self.assertIn(why, result["refused"])
                 self.assertEqual(writer.calls, [])
@@ -1691,7 +1717,8 @@ class EndClientTests(unittest.TestCase):
         order.signal.assert_not_called()
 
     def test_main_never_ends_the_client_on_a_dry_run_or_refusal(self):
-        for rc, dry in ((0, True), (1, False)):
+        # rc 2: Done landed, the removal did not — the client stays to say so.
+        for rc, dry in ((0, True), (1, False), (2, False)):
             order, _ = self._main(rc, {"dry_run": dry, "client_pid": 4242})
             order.end.assert_not_called()
         order, _ = self._main(0, {"dry_run": False, "client_pid": None})

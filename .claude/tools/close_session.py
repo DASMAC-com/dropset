@@ -86,7 +86,8 @@ it alive with a note, and an exit 2 never ends it. An In Review handoff ends
 nothing. ``--no-exit`` keeps the client.
 
 ``--end`` is the same end with **no worktree** — a chore or a daily role in the
-base checkout, which every other mode refuses. It takes an optional
+base checkout, which every other mode refuses; it refuses a worktree, whose
+clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``--state`` (with ``--issue``) and no ledger: it names the client (the nearest
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
@@ -1231,6 +1232,20 @@ def ended(
         if rc != 0:
             raise Refusal(f"not inside a git checkout: {first_line(err)}")
         result["worktree"] = str(Path(top.strip()).resolve())
+        rc, porcelain, err = run(["git", "worktree", "list", "--porcelain"], None)
+        if rc != 0:
+            raise Refusal(f"git worktree list failed: {first_line(err)}")
+        bases = [
+            str(Path(t["path"]).resolve())
+            for t in prune_worktrees.parse_worktrees(porcelain)
+            if prune_worktrees.is_base(t)
+        ]
+        # A worktree has gates --end skips (clean, pushed, ledger, PR, removal).
+        if result["worktree"] not in bases:
+            raise Refusal(
+                "--end runs only in the base checkout; a worktree closes with "
+                "--state Done (or --park)"
+            )
         if not getattr(args, "no_exit", False):
             chain = ancestor_chain(run, os.getpid() if pid is None else pid)
             result["client_pid"] = client_pid(
@@ -1247,6 +1262,7 @@ def ended(
             writer(issue, args.state, args.dry_run)
         except Exception as e:  # noqa: BLE001 — keep the client to show it
             result["refused"] = f"state write failed or unconfirmed: {e}"
+            result["client_pid"], result["end"] = None, False
             return 1, result
         result["state_written"] = not args.dry_run
     if args.dry_run:
@@ -1258,6 +1274,7 @@ def ended(
             appender(issue, line)
         except Exception as e:  # noqa: BLE001 — nothing to undo; keep the client
             result["notes"].extend([f"cost line not appended: {e}", KEPT_ALIVE])
+            result["client_pid"], result["end"] = None, False
             return 1, result
     result["cost_line"] = line
     return 0, ending_note(result)
