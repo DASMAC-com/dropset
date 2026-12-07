@@ -353,7 +353,7 @@ The commentary line, by case:
 `python3 .claude/tools/skill_size.py --utilization` once per batch (it
 exits nonzero while any file without a ceiling is above 95%; read the
 rows anyway) and end the task's line with each named file the stated
-bytes would carry past 95% of its cap (`grows <path> to <n>%`). A `=`
+bytes would leave above 95% of its cap (`grows <path> to <n>%`). A `=`
 row is frozen and its printed percent is against the cap, so judge it
 instead against its ceiling in `cfg/doc-size-baseline.json`, the same
 95% (`grows <path> to <n>% of its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
