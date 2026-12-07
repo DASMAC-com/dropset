@@ -206,7 +206,7 @@ is the tell.
 
 The work was not wasted — that agent returned the largest finding set
 and its verifiers confirmed every claim it checked. The problem is that a
-skill planning an 11-agent rotation cannot reason about cost or
+skill planning an 11-agent fan-out cannot reason about cost or
 concurrency if any agent may silently multiply itself. So the cost is
 not the objection; being **unobservable** is.
 

@@ -93,7 +93,7 @@ bare `name.ext`** — Linear linkifies a hostname-valid basename and
 corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
-hostname-valid `name.ext`**. A rotation folds coupled findings into the
+hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits

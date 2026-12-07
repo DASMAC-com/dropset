@@ -318,7 +318,7 @@ decided.
 
 ### Fold coupled findings into one issue
 
-A rotation should yield the **fewest coherent PRs**, not one issue per
+A filing should yield the **fewest coherent PRs**, not one issue per
 finding — subject to the session bound below. When a run turns up
 multiple findings, fold together every set that would sensibly land as
 **one PR** and file each set as a single issue — *before* the dedup check
@@ -335,8 +335,8 @@ The bar is **same-PR coherence**, not same-file: fold findings that
 share a subsystem, crate, or language-domain and that a reviewer would
 naturally review and land together. So every doc-/comment-freshness fix
 across the run → one issue; every low-risk refactor within one crate →
-one issue. This is wider than "same file or symbol" and spans **units
-within a rotation**, not only findings within a single unit.
+one issue. This is wider than "same file or symbol" and spans **every
+unit a run covers**, not only findings within a single unit.
 
 A folded issue keeps **every** finding's own `**Fingerprint**:` line
 (one per line, so per-finding dedup still matches).
@@ -345,7 +345,7 @@ A folded issue keeps **every** finding's own `**Fingerprint**:` line
 findings a single PR can't sensibly review or land as a whole: different
 apps, languages, or deploy units stay apart. A TUI Rust rendering fix, a
 frontend TS hook fix, and an on-chain program refactor are **three** PRs,
-not one — even though all three are "cleanup from the same rotation".
+not one — even though all three are "cleanup from the same run".
 Fold *within* a coherent PR boundary; never across one. "Aggressive"
 means minimize PR count up to that floor **and up to the session bound
 above** — never build a mega-PR past either, incoherent or not.

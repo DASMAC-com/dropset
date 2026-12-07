@@ -2485,7 +2485,7 @@ names alive was the outcome to avoid.
 | ---------------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
 | `issue <n>`, task      | worktree session on Linear task n               | the token's, recorded | executor  | the session's       | `[Task/<Substrate>]`      |
 | `issue <n>`, chore     | minor non-repo job, base checkout, no PR        | the token's, recorded | helper    | executor if Bedrock | `[Chore/<Substrate>]`     |
-| `issue <n>`, architect | design, survey or audit; read-only, temp        | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
+| `issue <n>`, architect | design or survey; read-only, temp               | the token's, recorded | advisor   | executor if Bedrock | `[Architect/<Substrate>]` |
 | `issue resume`         | the resume picker                               | as picked             | —         | —                   | —                         |
 | `schedule [a]`         | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
@@ -2540,7 +2540,7 @@ table names verbs and tiers only, never a model class or id. **The tier
 table itself is in "Model tiers" below.**
 
 **`explore` is retired into `architect`**, the one read-only advisor
-verb: the issue body sets its shape (design, survey or audit; the
+verb: the issue body sets its shape (design or survey; the
 `architect` skill → "Work shapes"), and the token's substrate covers
 the web-research need. `schedule` remains a **base-repo** verb — it
 touches the board, not a branch.
