@@ -417,6 +417,26 @@ describe("slot floor", () => {
     expect(h.feed.snapshot()).toMatchObject({ slot: 401, data: bytes(5) });
   });
 
+  it("counts polls toward the reset once the socket falls back", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    h.streams[0]?.push({ slot: 10_000, data: bytes(1) });
+    await settle();
+    // Three sessions drop, so the feed falls back to polling.
+    for (const wait of [0, 2_000, 4_000]) {
+      await vi.advanceTimersByTimeAsync(wait);
+      h.streams.at(-1)?.drop();
+      await settle();
+    }
+    expect(h.feed.snapshot()).toMatchObject({
+      status: "polling",
+      slot: 10_000,
+    });
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    expect(h.feed.snapshot().slot).toBeLessThan(10_000);
+  });
+
   it("takes the snapshot after a long hidden gap the old pace misjudges", async () => {
     const h = harness();
     h.feed.retain();

@@ -175,8 +175,9 @@ export const MARKET_FEED_SLOT_SKEW_MAX = 150;
 // newest of them, and ones past the estimate restart it at the last. One older
 // update is routine (a snapshot racing a notification), and a single
 // endpoint's finalized slot never goes back, so three mean the floor is the
-// bad read: under a minute of safety-net reads, nine seconds of polls.
-// Another source's older updates never count: that endpoint is lagging.
+// bad read: under a minute of safety-net reads, nine seconds of polls, or
+// three account changes when a push set it. Another source's older updates
+// never count: that endpoint is lagging.
 export const MARKET_FEED_FLOOR_RESET_RUN = 3;
 
 // ───────────── Vaults ─────────────

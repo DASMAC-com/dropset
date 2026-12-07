@@ -363,6 +363,9 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
     while (!signal.aborted) {
       if (!deps.socketAllowed() || deps.nowMs() < pollUntil) {
         setStatus("polling");
+        // Reads are the only source now, so they own the floor: an older one
+        // counts toward its reset, or a floor a push set would hold for good.
+        floorSource = "read";
         const ok = await readOnce(signal);
         if (ok) deps.pollBackoff.reset();
         const wait = ok ? deps.pollIntervalMs : deps.pollBackoff.fail();
