@@ -311,7 +311,7 @@ advisor-tier session in the base repo (the `curate` skill, opened by the
 fresh-day `schedule` pre-launch each morning or by hand with `curate`). It has
 no governing issue: it runs every day, named by its date. The division of
 labour, cut for load (2026-10-30), with **one board writer**
-(2026-12-02, ruling 2):
+(2026-12-02):
 
 - **The curator judges and writes the board** — what to promote, kill
   or merge; **every write to an issue already on the board** (edges,
@@ -508,10 +508,10 @@ rewrite and the day report.)
 
 The Planning document is temporary memory, and the curator's: anything lasting
 is written into the skill or convention doc it governs, by an ordinary task, and
-the document never accumulates (operator, 2026-12-02). A central rulings file
-failed this way: its rulings task, owed from 2026-11-21, was never filed, and
-eleven days of rulings sat in the document. So a ruling or finding takes one
-path:
+the document never accumulates (operator, 2026-12-02). A central rulings file,
+since deleted, failed this way: its rulings task, owed from 2026-11-21, was
+never filed, and eleven days of rulings sat in the document. So a ruling or
+finding takes one path:
 
 1. A session that hears a ruling from the operator, or meets a finding worth
    keeping, **messages the curator that day**.
@@ -537,7 +537,7 @@ section's rules.
 
 #### The scheduler's proposals
 
-The scheduler writes no edge, priority or body (ruling 2). What it needs
+The scheduler writes no edge, priority or body. What it needs
 changed it sends the curator, **one message per turn that needs it**:
 
 - **An edge proposal** — the pair and the reason, sent in the turn the
@@ -554,8 +554,8 @@ changed it sends the curator, **one message per turn that needs it**:
   declines with a reason; a decline the scheduler still disputes is one
   question to the operator in the curator's tab.
 - **A body change to hand over** — a mid-flight change that must persist,
-  or a ratified spec file to copy into an implementing issue (ruling 38's
-  mid-flight source). The scheduler appends no note to a Todo body:
+  or a ratified spec file to copy into an implementing issue ("Who files
+  what"'s mid-flight source). The scheduler appends no note to a Todo body:
   context for a session not yet launched goes in its kick-off file,
   context for a live one is a message.
 - **A word of direction** the operator gave in the scheduler's tab ("this
@@ -563,10 +563,13 @@ changed it sends the curator, **one message per turn that needs it**:
   once the curator answers that it does not conflict with the board, or
   has written the priority or edge that makes it so.
 
-**The pinch** — the scheduler's one narrow license to make such a write
-itself — is stated in ruling 2 and only there. No tool refuses a
-scheduler write; its `In-session notes` are the only check, so the
-curator's close-out sees how often a pinch happened.
+**The pinch** is the scheduler's one narrow license to make such a write
+itself: one write, only when the curator cannot be reached or reopened, the
+operator has said the write first-hand in the scheduler's tab, and waiting
+would launch or strand work. It records the write under `In-session notes` in
+the same turn and messages the curator when it is back. No tool refuses a
+scheduler write; those notes are the only check, so the curator's close-out
+sees how often a pinch happened.
 
 #### The curator's branch procedures
 
@@ -606,7 +609,7 @@ operator reviews it in the pool like any spec. For each hand-over:
 1. In the batch that carries it, open its commentary line
    `curator-filed, from <source>`.
 
-**A mid-flight split** (ruling 7). A worker that finds its issue too big
+**A mid-flight split.** A worker that finds its issue too big
 for one PR finishes the first, self-contained PR and messages the curator
 the remainder as pullable units, copying the scheduler. The curator:
 
@@ -625,12 +628,12 @@ the remainder as pullable units, copying the scheduler. The curator:
    holds the dependents until then, since the board briefly shows them
    free.
 
-**The legacy `Audit findings` drain**, in the curator's first ask (ruling
-20; moved from the scheduler's consolidated ask on 2026-12-02). List the
-pool **field-selected** (title, priority); promote a finding by **clearing
-the milestone** in one `board_batch.py fields` write, never by closing and
-refiling, or offer it for a kill by ruling 3's necessity test as a question
-2 checkbox. Every kill on the operator's tick is one
+**The legacy `Audit findings` drain**, in the curator's first ask (moved
+from the scheduler's consolidated ask on 2026-12-02). List the pool
+**field-selected** (title, priority); promote a finding by **clearing the
+milestone** in one `board_batch.py fields` write, never by closing and
+refiling, or offer it for a kill by the necessity gate as a question 2
+checkbox. Every kill on the operator's tick is one
 `board_batch.py fields --updates <file>` call whose entries carry
 `{"state": "Canceled", "reason": "<why>"}` (`--dry-run` first names the
 reason per issue). **Do not re-adjudicate a finding** — it was
@@ -693,7 +696,7 @@ leads the next ranking); a tick moves it to Todo.
 #### Priorities: the curator writes them
 
 **The curator is the one priority writer** (operator ruling,
-2026-12-02; ruling 2), in Backlog and in Todo alike, on its own
+2026-12-02), in Backlog and in Todo alike, on its own
 judgment or the operator's tick. Every skill that writes or requests a
 priority cites this section rather than restating it:
 

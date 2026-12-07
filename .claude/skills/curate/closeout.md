@@ -5,7 +5,7 @@
 The close-out branch of [`SKILL.md`](SKILL.md) → "Lifecycle". Read
 this file on the scheduler's "closed out, notes written", or when
 the operator closes this tab by hand. The curator owns the Planning
-document (ruling 2): the bootstrap rewrite and this one are both its
+document: the bootstrap rewrite and this one are both its
 writes.
 
 ## The order

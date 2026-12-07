@@ -153,10 +153,10 @@ names it. ``--cancel`` and ``--allow`` take ``ENG-###`` or a bare number. A pare
 inbox and operator pools approve by id.
 
 **The write is the operator's, executed.** ``approve`` runs only on the
-operator's final answer in the session's own tab (ruling 12's carve-out); it
-never decides that a task is ratified. A tick with no comment is the
-approval, an open thread is the per-task "not yet", and an unticked task is
-simply not passed to ``review`` or ``approve``.
+operator's final answer in the session's own tab; it never decides that a task
+is ratified. A tick with no comment is the approval, an open thread is the
+per-task "not yet", and an unticked task is simply not passed to ``review`` or
+``approve``.
 
 An "open thread" is a top-level comment that is not resolved. The fold
 protocol resolves each thread once its fold lands, so a task the session has
@@ -241,7 +241,8 @@ NOT_TODAY_OPTION = {
 }
 # The curator's dated deferral reply, which the next ask counts.
 DEFERRAL = re.compile(r"\s*Deferred (\d{4}-\d{2}-\d{2}):")
-# The deferral count from which the ask recommends cancel (ruling 3).
+# The deferral count from which the ask recommends cancel under the necessity
+# gate (`linear-automation.md` → "Backlog reviews, Todo pulls").
 CANCEL_AT_DEFERRALS = 3
 
 # The verbatim review ask (operator direction, 2026-10-23).

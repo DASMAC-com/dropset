@@ -415,8 +415,7 @@ the first:
 - **Bounded:** every `docs/conventions/*.md`, every markdown file under
   `.claude/skills/<name>/` except `SKILL.md`, and every
   `.claude/shared/*.md` — the text a session is told to read by
-  pointer. Each is capped at **32,000 bytes**, as an entry file is,
-  except a file in `cfg/closed-files.json`, whose ceiling governs it.
+  pointer. Each is capped at **32,000 bytes**, as an entry file is.
 - **Cold:** a file no session is told to read. It says so with a
   `<!-- cold-file: <why> -->` comment in its first five lines, and the
   cap skips it. `review-pr`'s `history.md` is the example.

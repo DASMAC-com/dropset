@@ -292,14 +292,6 @@ class Bounded(Fixture):
         self.put(DOC, late + "x" * ss.DOC_CAP)
         self.assertEqual(self.run_tool("--check")[0], 1)
 
-    def test_a_closed_file_is_skipped(self):
-        self.put(DOC, "x" * (ss.DOC_CAP + 1))
-        self.put(
-            "cfg/closed-files.json",
-            json.dumps({"files": {DOC: {"ceiling": 99_999, "issue": "ENG-1"}}}),
-        )
-        self.assertEqual(self.run_tool("--check")[0], 0)
-
     def test_a_frozen_file_passes_at_its_ceiling_and_fails_above(self):
         self.put(DOC, "x" * 40_000)
         self.baseline({DOC: (40_000, "ENG-7")})
@@ -401,18 +393,6 @@ class Bounded(Fixture):
         before = (self.root / ss.DOC_BASELINE).read_bytes()
         self.assertEqual(self.run_tool("--write")[0], 0)
         self.assertEqual((self.root / ss.DOC_BASELINE).read_bytes(), before)
-
-    def test_a_malformed_closed_files_entry_leaves_its_file_measured(self):
-        # closed_files.py's own hook reports the malformed entry; here the file
-        # simply loses its skip and is capped like any bounded file.
-        self.put(DOC, "x" * (ss.DOC_CAP + 1))
-        self.put(
-            "cfg/closed-files.json",
-            json.dumps({"files": {DOC: {"ceiling": "big", "issue": "ENG-1"}}}),
-        )
-        code, _, err = self.run_tool("--check")
-        self.assertEqual(code, 1)
-        self.assertIn(f"{DOC}: {ss.DOC_CAP + 1:,} bytes > cap", err)
 
 
 if __name__ == "__main__":

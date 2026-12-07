@@ -114,7 +114,6 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-import closed_files
 import merge_completeness
 from review_diff import (
     ReviewDiffError,
@@ -158,8 +157,6 @@ LINT_CONFIG = frozenset(
         ".pre-commit-config.yaml",
         "cfg/dictionary.txt",
         DOC_BASELINE,
-        # Its keys are the closed files skill-size skips.
-        closed_files.DEFAULT_BASELINE,
     }
 )
 

@@ -18,7 +18,7 @@ curator bootstraps the board and writes the state of play while
 this tab folds the levers; the scheduler opens last, from here, on
 the curator's `state of play written`.
 
-Three daily roles, three jobs (ruling 2):
+Three daily roles, three jobs:
 
 - the **curator** (`curate`) bootstraps the day and owns review —
   Backlog to Todo, kills and merges, rebase rulings;

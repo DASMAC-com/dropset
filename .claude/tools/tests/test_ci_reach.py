@@ -87,7 +87,6 @@ class ReachedTest(unittest.TestCase):
 UNCLAIMED = {
     ".github/workflows",
     "cfg/audit.toml",
-    "cfg/closed-files.json",
     "cfg/cspell.yml",
     "cfg/doc-size-baseline.json",
     "cfg/markdownlint.yml",

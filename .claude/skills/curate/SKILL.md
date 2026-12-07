@@ -13,8 +13,8 @@ The **curator** judges and writes the board: it runs the
 start-of-day bootstrap that writes the state of play, owns
 everything between Backlog and Todo — what to promote, kill or
 merge — rules on a rebase whose two intents cannot both stand, and
-is the one session that writes an issue already on the board
-(ruling 2). It owns the Planning document, morning and evening. The
+is the one session that writes an issue already on the board. It
+owns the Planning document, morning and evening. The
 **scheduler** (the `schedule` session) warm-boots from that write,
 reads the board and dispatches, and sends here what it needs
 changed (below). The **analyst**
@@ -92,10 +92,10 @@ precedes a dispatched verb.
 
 ## Bootstrap: the state of play
 
-**The curator runs the start-of-day bootstrap** (ruling 2). The heavy payload —
-the board, the PR list, the upkeep report — belongs in the session with the
-fewest turns after it, and the scheduler, which carries the day's messages and
-every dispatch, warm-boots from what this writes. "Start of day" means the
+**The curator runs the start-of-day bootstrap.** The heavy payload — the
+board, the PR list, the upkeep report — belongs in the session with the fewest
+turns after it, and the scheduler, which carries the day's messages and every
+dispatch, warm-boots from what this writes. "Start of day" means the
 operator's `schedule`, not a clock: its pre-launch opens this tab beside the
 analyst's, and the bootstrap starts at once. It runs **unattended until its
 write** — no ask before the state of play is written, because the scheduler's
@@ -108,9 +108,7 @@ call, then spill it:
 printenv LINEAR_PLANNING_DOC_ID
 ```
 
-Unset: say so and stop. Read your rulings slice,
-`python3 .claude/tools/rulings.py --verb curate` (never the whole
-file), then the document with
+Unset: say so and stop. Read the document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, which
 prints only the heading map. Slice the dump with
 `read_result.py <scratch> --section <re>`, each section once;
@@ -408,7 +406,7 @@ concrete steps — what to open, what to run, what Done looks like —
 in one line. The tool appends the deferral history it counts from
 the item's thread ("deferred 2 times since …, waited N days"), and
 from the third deferral on it adds the cancel recommendation under
-the necessity gate (ruling 3). Do not restate either.
+the necessity gate. Do not restate either.
 
 A `[Chore/…]` item is never in the box: it is Todo work the
 scheduler dispatches under the fleet gate, and **the curator
@@ -529,9 +527,9 @@ scheduler: the moves are on the board and nothing waits.
 
 ## One writer
 
-**Every write to an issue already on the board is the curator's**
-(ruling 2); creators write their own new issues, edges included, on
-the operator's filing yes, and message here their priorities and
+**Every write to an issue already on the board is the curator's**;
+creators write their own new issues, edges included, on the
+operator's filing yes, and message here their priorities and
 edges. The scheduler writes none of it save the pinch, and sends,
 one message per turn that needs it:
 
@@ -542,13 +540,13 @@ one message per turn that needs it:
   decline with a reason; a disputed decline is one question to the
   operator here. You are the one priority writer, on judgment or a
   tick (`board_batch.py priorities`); Backlog writes are not messaged.
-- **A body change or spec file to hand over** (ruling 38).
+- **A body change or spec file to hand over.**
 - **A word of direction** from its tab — answer whether it
   conflicts with the board, or make it fit (a priority on judgment,
   an edge only on a tick).
 - **A mid-flight split**, from the worker, the scheduler copied:
   file and chain the units, re-point the dependents' edges to the
-  tail **with no tick** (ruling 7), then message the scheduler it
+  tail **with no tick**, then message the scheduler it
   landed. Steps: `linear-automation.md` → "The curator's branch
   procedures".
 - **A ruling or finding**: a dated note, then a task to its home
@@ -568,10 +566,10 @@ one message per turn that needs it:
 - the Planning document, outside the bootstrap and close-out
   rewrites and its ruling notes.
 
-**It files only what it is handed** (ruling 38's three sources) — no yes first,
-Backlog, no edge, the sender acknowledged with the number (the convention's "Who
-files what") — plus the architect task below and a ruling note's task. Each body
-whose task adds text to a size-limited file carries the `**Grows**:` line
+**It files only what it is handed** (three sources) — no yes first, Backlog, no
+edge, the sender acknowledged with the number (the convention's "Who files
+what") — plus the architect task below and a ruling note's task. Each body whose
+task adds text to a size-limited file carries the `**Grows**:` line
 (`linear-filing.md` → "Structured filing fields").
 
 ## Rebase adjudication

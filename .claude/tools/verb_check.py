@@ -18,7 +18,7 @@ title                                       outcome
 ==========================================  ====================================
 a launch token                              print its ``<verb> <substrate>``
 no token                                    refuse: add one (``[Task/Bedrock]``)
-``[Operator]`` among the leading brackets   refuse: no agent (ruling 27)
+``[Operator]`` among the leading brackets   refuse: no agent
 a bracket token that is not a launch token  refuse: fix the title
 Linear unreachable, or no key               refuse: launch again once it answers
 a name rather than a number                 usage error
@@ -59,7 +59,10 @@ query IssueTitle($id: String!) {
 }
 """
 
-_NO_AGENT = "this item has no agent; see ruling 27"
+_NO_AGENT = (
+    "this item has no agent; see docs/conventions/linear-automation.md"
+    ' → "The issue token"'
+)
 
 
 class VerbCheckError(Exception):

@@ -122,12 +122,9 @@ precedes a dispatched verb.
 
 ## Bootstrap: minimal, deliberately
 
-Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by section, plus the
-architect slice of the committed rulings and standing decisions,
-`python3 .claude/tools/rulings.py --verb architect` — never the whole file; a
-ruling in question is `--ruling <n>`. This is the non-negotiable read — strategy
-direction, settled decisions, the vocabulary the operator uses. Arguing
-architecture without it re-derives settled ground.
+Read **the Planning document** (`LINEAR_PLANNING_DOC_ID`) by section. This is
+the non-negotiable read — strategy direction, settled decisions, the vocabulary
+the operator uses. Arguing architecture without it re-derives settled ground.
 
 ```sh
 python3 .claude/tools/planning_doc.py --section '^Current direction'
@@ -227,7 +224,7 @@ the monopoly reserves. That is a legitimate pre-draft
 **It never moves a task to Todo on its own judgment.** The one
 Todo write is `ratify-staged`'s batch at the end — every filed
 task ticked and uncommented, the whole set moved at once on the
-operator's final answer (ruling 12's carve-out), the review's
+operator's final answer, the review's
 rejects canceled. A move the operator directs is the operator's
 own; one on this session's judgment that the tasks are reviewed
 is forbidden.
@@ -246,8 +243,8 @@ is forbidden.
 - **nothing on another issue** — not its state, not its body,
   except findings appended to an ancestor design (see "Spec trees").
 
-The board's writes stay with the curator, its one writer (`schedule`
-ruling 2): two sessions writing the board recreate the conflicting
+The board's writes stay with the curator, its one writer: two
+sessions writing the board recreate the conflicting
 conclusions that rule exists to prevent. That still forbids the
 tempting cases: an issue this conversation obviously obsoletes, a
 priority that is obviously wrong, a blocking edge that obviously
@@ -302,7 +299,7 @@ under `Session pending` so the review inbox never sees them
 before the operator has. Both incidents: [`history.md`](history.md).
 
 When you do write one, it goes at the **worktree root**, never
-under a repo-shaped path (ruling 12), named
+under a repo-shaped path, named
 `<issue-number>-<topic>.md` — a bare number; the literal token
 `ENG-` is not part of the filename.
 

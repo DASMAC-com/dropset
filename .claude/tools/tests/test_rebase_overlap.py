@@ -398,9 +398,8 @@ class RerunVerdictTests(unittest.TestCase):
             self.assertIn("-- skill-size", v["reason"])
             self.assertIn(path, v["reason"])
 
-    def test_both_size_baselines_are_lint_config(self):
-        for path in ("cfg/doc-size-baseline.json", "cfg/closed-files.json"):
-            self.assertIn(path, ro.LINT_CONFIG)
+    def test_the_doc_size_baseline_is_lint_config(self):
+        self.assertIn("cfg/doc-size-baseline.json", ro.LINT_CONFIG)
 
     def test_an_uncapped_or_base_only_file_skips_the_skill_size_check(self):
         for path in (

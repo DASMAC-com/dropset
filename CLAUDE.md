@@ -200,10 +200,9 @@ included; a human places them — by a ticked curator proposal, or by an
 advisor session's filing yes on its own new tasks. **The curator is the
 board's one writer**: every edge and priority on an issue already on
 the board is its write (a filer's ratified creation-time edge excepted);
-the scheduler proposes by message, writing one
-only in the pinch (`schedule` ruling 2). A spurious edge
-(dropping an issue out of
-the available set) costs more than a missing one (a rebase). A filer
+the scheduler proposes by message, writing one only in the pinch. A
+spurious edge (dropping an issue out of the available set) costs more
+than a missing one (a rebase). A filer
 that believes a real dependency exists **proposes** it via
 `AskUserQuestion` with the concrete evidence and writes it only on an
 explicit yes; in an autonomous run the default is **no edge**, the
@@ -285,8 +284,8 @@ cost lever".
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
 files and this file at 32,000 bytes, descriptions at 1,024, with no
 exceptions: split an over-cap file or tool it. Convention docs, skill
-side files and shared prose carry the same cap (cold and closed files
-skipped), those over it at its start frozen in a closed baseline whose
+side files and shared prose carry the same cap (cold files skipped),
+those over it at its start frozen in a closed baseline whose
 ceilings only fall. **A pointer is capped too**: the `pointer-budget`
 hook fails a citation whose target extent passes 8,000 bytes (cite the
 section, not the file) or that cites a cold file by path and anchor.

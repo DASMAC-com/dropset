@@ -229,7 +229,7 @@ scheduler prints this block as part of its close-out, beside the
 metrics cost line and the dismissed-notifications summary, and lands
 it in its last checkpoint under the Planning document's
 `In-session notes`; the curator's close-out rewrite moves it under
-`Session-metrics state` (ruling 2):
+`Session-metrics state`:
 
 - **PRs merged today**: the count, then each as PR number and issue,
   from the merge tail's existing read;
