@@ -24,8 +24,8 @@ refuses and ``cruft`` flags (``over-broad``) every such wildcard except five
 allowed forms: the committed code directories (``python3 .claude/tools/*``,
 ``.claude/hooks/``, relative or under the main checkout; a ``:*`` there
 stands but matches no script, see ``rule_matches``), an exact script
-path outside a temp or scratchpad root, a non-executing flag (``zsh -n:*``,
-``--version``, ``-V``), a runner's lookup (``command -v:*`` and
+outside a temp, scratchpad or ``.claude/scratch/`` path (``is_temp_path``),
+a non-executing flag (``zsh -n:*``, ``--version``, ``-V``), a runner's lookup (``command -v:*`` and
 ``command -V:*``, which run nothing) and a fully literal command. The
 classifier is ``firm_core.interpreter_wildcard_reason``. There is **no
 ratified-exception mechanism** for this class, and a "don't ask again" answer

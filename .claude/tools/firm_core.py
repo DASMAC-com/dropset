@@ -645,8 +645,8 @@ def interpreter_wildcard_reason(rule: str, main_checkout_dir=_UNSET) -> str | No
     is in ``_INTERPRETERS`` or ``_COMMAND_RUNNERS`` — can be refused here; every
     other rule returns ``None`` (``Bash(grep:*)`` is unaffected). The allowed
     forms are a committed code directory (``python3 .claude/tools/*``), an
-    exact script path outside a temp root, a non-executing flag (``zsh -n:*``,
-    ``--version``, ``-V``), a runner's lookup (``command -v:*``,
+    exact script with no :func:`is_temp_path` word, a non-executing flag
+    (``zsh -n:*``, ``--version``, ``-V``), a runner's lookup (``command -v:*``,
     ``command -V:*``), and a fully literal command (``xargs basename -a``).
 
     ``main_checkout_dir`` names the main checkout for the absolute directory
