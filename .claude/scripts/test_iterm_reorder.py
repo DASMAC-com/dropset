@@ -285,6 +285,12 @@ class BoardTier(unittest.TestCase):
         ids = self.step(workers, curate_group="green")
         self.assertEqual(ids, ["Q", "A", "B", "P"])
 
+    def test_a_board_tab_waiting_again_queues_behind_the_other(self):
+        self.step([], plan_group="green", curate_group="green")
+        self.step([], curate_group="green")  # P cleared
+        ids = self.step([], plan_group="green", curate_group="green")
+        self.assertEqual(ids, ["Q", "P"])
+
 
 class _FakeSession:
     def __init__(self, tty, role=None):

@@ -17,9 +17,9 @@ never by its title.
 
 Within each attention group the order is **FIFO** — the oldest tab to enter
 the group stays leftmost, and a tab that newly needs attention goes to the
-*back* of its group (just before the next group). So position 1 is always the
-thing that has waited longest; clear it, it drops out, and the next-oldest
-slides into position 1.
+*back* of its group (just before the next group). So position 1 is the board
+tab that has waited longest, else the worker that has; clear it, it drops out,
+and the next slides into position 1.
 
 This reads the per-TTY color state the bash hooks already write to
 `/tmp/iterm-color-<tty>` (see `iterm-colors.sh`) and maps each tab to it via the
@@ -265,9 +265,11 @@ def plan_order(entries, seq: dict, last_group: dict, counter: int):
     return order, counter
 
 
-async def _reorder_window(window, seq: dict, last_group: dict, counter: int) -> int:
+async def _reorder_window(
+    window, seq: dict, last_group: dict, counter: int
+) -> tuple[int, list]:
     """Reorder one window's tabs into FIFO attention groups. Returns the updated
-    global FIFO counter.
+    global FIFO counter and the window's tab ids.
     """
     tabs = list(window.tabs)
     entries = []  # (tab_id, group)

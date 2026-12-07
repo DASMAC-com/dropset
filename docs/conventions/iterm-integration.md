@@ -310,8 +310,8 @@ all three; the daily-role tabs then sort like any other.
 Within each attention group the order is **FIFO**: the tab that has
 waited longest stays leftmost, and a tab that newly needs attention goes
 to the *back* of its group (just before the next group). So position 1 is
-always the longest-waiting item — clear it, it drops below all attention
-tabs, and the next-oldest slides into position 1.
+the longest-waiting board tab, else worker — clear it, it drops below
+all attention tabs, and the next slides in.
 
 The reorderer never steals focus: `async_set_tabs` preserves the selected
 tab, so a tab you're working in slides to its queue position but stays
