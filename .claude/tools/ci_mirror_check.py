@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import ci_mirror
+import ci_reach
 import review_diff
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,10 +64,9 @@ HOOK_ENTRY = "cargo_scope"
 #: The remote reach classes: the globs each class claims in the reach
 #: action's ``claimed`` filter. ``every`` is the tool sources the clippy and
 #: rustdoc hooks run through, which reach every class. A path none of them
-#: claims reaches every class, the action's ``unclaimed`` filter. The local
-#: gate's classes move into the CI-mirror manifest separately; when they land,
-#: this table is the one to point at them (docs/ci.md, "9. Step-level change
-#: gates").
+#: claims reaches every class, the action's ``unclaimed`` filter. ``frontend``
+#: is the local gate's own class (``ci_reach.FRONTEND_PATHS``); ``tools`` and
+#: ``every`` stay remote-only (docs/ci.md, "9. Step-level change gates").
 REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     "every": (
         ".claude/tools/cargo_scope.py",
@@ -76,15 +76,7 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
         ".claude/tools/review_tier.py",
         ".claude/tools/scratch_path.py",
     ),
-    "frontend": (
-        "brand-assets/**",
-        "decks/**",
-        "frontend/**",
-        "package.json",
-        "pnpm-lock.yaml",
-        "pnpm-workspace.yaml",
-        "sdk/ts/**",
-    ),
+    "frontend": tuple(sorted(ci_reach.FRONTEND_PATHS)),
     # A non-Rust file under programs/ or sdk/ stays unclaimed, so it reaches
     # every class: the release tree under programs/ is a tools-test input.
     "rust": review_diff.RUST_REACHABLE,

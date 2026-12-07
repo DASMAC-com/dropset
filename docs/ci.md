@@ -666,8 +666,10 @@ builds neither Rust nor the frontend.
   Each job's reach step must be `id: 'reach'` with the classes `REMOTE_REACH`
   gives it, and every later step must gate on
   `steps.reach.outputs.hit == 'true'` (`Lint` excepted). A job that drifts, or
-  that runs the action unlisted, fails lint. The local gate's own reach classes
-  are being added to the CI-mirror manifest separately. Once they land,
-  `REMOTE_CLASSES` is the table to point at them; until then the two are kept
-  in step by hand. A remote filter cannot see a Rust test that reads a frontend
-  file as a fixture; the queue catches that case.
+  that runs the action unlisted, fails lint. `frontend` is the local gate's
+  own class, `ci_reach.FRONTEND_PATHS` (section 7, "The merge gate's reach
+  classes"). `tools` and `every` stay remote-only: `tools` also claims the docs
+  and markdown the local gate leaves to its file-level hooks, because some tools
+  tests read committed docs, and `every` replaces the local gate's own-inputs
+  list. A remote filter cannot see a Rust test that reads a frontend file as a
+  fixture; the queue catches that case.
