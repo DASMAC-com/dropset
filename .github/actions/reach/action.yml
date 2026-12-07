@@ -27,7 +27,7 @@
 #
 # `decks` is the one queue class, the decided exception (docs/ci.md, "The
 # decks build is gated in the queue too"): its filter step also runs on
-# merge_group, diffing the entry's base and head commits, and it is not
+# merge_group, diffing the entry's head against main, and it is not
 # widened by `every` or `unclaimed`. A job names it alone. The check holds
 # it equal to `QUEUE_CLASSES`.
 description: >-
@@ -145,8 +145,11 @@ runs:
         - '!**/*.md'
         - '!cfg/dictionary.txt'
       predicate-quantifier: 'every'
-  # The decks queue class. On merge_group, paths-filter diffs `base` against
-  # `ref` with git, fetching the base commit itself; on pull_request it
+  # The decks queue class. On merge_group, paths-filter diffs `ref` against
+  # its merge base with `base` (main) with git, fetching what it needs. Not
+  # `base_sha`: that is the group's parent, the previous entry's group commit
+  # when entries queue behind each other, and an entry whose green run can
+  # merge the entries ahead must also see their changes. On pull_request it
   # ignores both and lists the PR's files. Only a job naming `decks` runs
   # this step (and only such a job skips the two above); a push or an error
   # leaves its output empty, a hit.
@@ -159,7 +162,7 @@ runs:
     uses: >- # v3.0.4
       dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
     with:
-      base: '${{ github.event.merge_group.base_sha }}'
+      base: '${{ github.event.merge_group.base_ref }}'
       filters: |
         decks:
         - '.github/actions/reach/action.yml'

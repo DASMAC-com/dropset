@@ -698,8 +698,10 @@ to main skips it regardless.
 - **Same detector.** `decks` is a class of the same reach action, with
   its own filter step. That step runs only for a job naming `decks`
   (named alone), on both events. In the queue it diffs the entry's
-  `merge_group.base_sha` against its `head_sha`, a diff that also covers
-  the entries ahead of it. A filter error still leaves the output empty,
+  `head_sha` against its merge base with main (`merge_group.base_ref`), a
+  diff that also covers the entries ahead of it, which a green run can
+  merge. Not `base_sha`: that is the group's parent, the entry ahead's
+  group commit. A filter error still leaves the output empty,
   and the build runs.
 - **Held by the check.** `ci_mirror_check.py` holds the filter equal to
   its `QUEUE_CLASSES` table, and holds the step's guard, its `base` and

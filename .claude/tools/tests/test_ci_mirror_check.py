@@ -343,7 +343,7 @@ runs:
       || github.event_name == 'merge_group')
     uses: 'example/paths-filter@x'
     with:
-      base: '${{ github.event.merge_group.base_sha }}'
+      base: '${{ github.event.merge_group.base_ref }}'
       filters: |
         decks:
         - 'decks/**'
@@ -564,6 +564,14 @@ class ReachTest(unittest.TestCase):
             "      ref: '${{ github.event.merge_group.head_sha }}'\n", ""
         )
         self.assertOne(reach(action=action), "`ref: github.event.merge_group")
+
+    def test_a_queue_step_diffing_from_the_group_parent(self):
+        # base_sha is the entry ahead's group commit, hiding its changes.
+        action = REACH_ACTION.replace("merge_group.base_ref", "merge_group.base_sha")
+        self.assertNotEqual(action, REACH_ACTION)
+        self.assertOne(
+            reach(action=action), "`base: github.event.merge_group.base_ref`"
+        )
 
     def test_a_pull_request_step_run_in_the_queue(self):
         action = REACH_ACTION.replace(

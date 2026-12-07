@@ -22,7 +22,7 @@ drifting. It fails, one line per finding, when:
 - the step-level change gate drifts (:func:`check_reach`): the reach
   action's filters differ from :data:`REMOTE_CLASSES` or
   :data:`QUEUE_CLASSES`, a queue class's step stops gating the queue on
-  the entry's base and head commits, its ``hit`` output
+  the entry's head against main, its ``hit`` output
   or filter steps would stop reading an empty output as a hit (the queue
   backstop), the ``every`` class is not the clippy hook entry's import
   closure, or a table job's reach step is missing, repeated, misnamed or
@@ -534,8 +534,8 @@ def action_backstop(
     each class needs its own term, and every paths-filter step must run only
     on ``pull_request`` and carry ``continue-on-error: true``. A ``queue``
     class's term reads its own step, which must run only for a job naming
-    it, on ``pull_request`` and ``merge_group``, diffing the entry's base and
-    head commits; the other branch of ``hit`` must exclude it.
+    it, on ``pull_request`` and ``merge_group``, diffing the entry's head
+    against main (``base_ref``); the other branch of ``hit`` must exclude it.
     """
     problems: list[str] = []
     lines = action.splitlines()
@@ -603,7 +603,9 @@ def action_backstop(
                     f"{REACH_ACTION} step `{step_id}` must run on pull_request "
                     f"and merge_group, only for a job naming `{step_id}`"
                 )
-            for key, sha in (("base", "base_sha"), ("ref", "head_sha")):
+            # `base_ref`, never `base_sha`: the group's parent is the entry
+            # ahead's group commit, so it would hide the changes ahead.
+            for key, sha in (("base", "base_ref"), ("ref", "head_sha")):
                 if f"github.event.merge_group.{sha}" not in (
                     _key_text(step, key) or ""
                 ):
