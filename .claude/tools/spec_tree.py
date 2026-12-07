@@ -11,7 +11,7 @@ never holds a freeze itself; a design filed beneath a task still does.
 
 Frozen is **computed, never written**: no state, label or mark records it, and
 Done is not frozen (Done means the session closed; frozen means the tree is
-resolved). The rules are ``docs/conventions/linear-automation.md``'s.
+resolved). The rules are ``docs/conventions/linear-filing.md``'s.
 
 Subcommand
 ----------

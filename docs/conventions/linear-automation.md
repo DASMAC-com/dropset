@@ -201,13 +201,24 @@ writers could not then replace is the one that was exercised.
 That session also received all nine locally configured servers and
 neither claude.ai connector, which is the same split the spike measured.
 
-## What a filed body carries
+## Filing fields and edges live in `linear-filing.md`
 
-The structured filing fields (the fingerprint, rate-change prices,
-overlap clusters, folding coupled findings) and the blocking-relation
-rules live in [`linear-filing.md`](linear-filing.md).
+The fingerprint field and the filing conventions (rate-change prices,
+overlap clusters, folding coupled findings), the blocking-relation rules
+and the spec-tree edge defaults live in
+[`linear-filing.md`](linear-filing.md). The write-mangle rules every
+filed body obeys stay here, under "Write-mangle rules for every body you
+file".
 
 ## The Linear state tracks the SESSION, not the PR
+
+A worktree branch and its Linear issue **share one `ENG-###`
+number**: branch `eng-499` ↔ issue `ENG-499`. Skills resolve the
+issue from the branch (or the PR title scope) on that basis —
+`init-pr` moves it to In Progress at bootstrap, `review-pr` ticks the
+delivered checklist items and moves it to In Review at the merge-queue
+handoff — once the PR is ready, CI is green, and the review summary has
+been printed for the human.
 
 This is the framing that makes the transitions above cohere, and it is
 easy to get backwards. **The Linear state is the state machine of the

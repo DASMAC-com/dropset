@@ -2,11 +2,13 @@
 
 # Linear filing: fields and edges
 
-What a filer writes onto an issue beyond its prose: the structured
-fields every filed body carries, and the rule that no automated writer
+What a filer writes onto an issue beyond its prose: the fingerprint
+field and the filing conventions, and the rule that no automated writer
 files a blocking edge. Split out of
-[`linear-automation.md`](linear-automation.md), which keeps the
-destination, the access paths, the review flow and the write paths.
+[`linear-automation.md`](linear-automation.md), which keeps the rest:
+the destination, the access paths, the session state machine, the
+review flow, the title tokens, the PR-body tag rule and the write paths
+(the write-mangle rules included).
 
 ## Structured filing fields
 
@@ -172,14 +174,6 @@ folds together with product code, and a set that must land as one PR is
 never scattered — it splits into *sequential* PRs rather than growing
 past a short session. The split recommendation likewise stays in force
 for **product** issues.
-
-A worktree branch and its Linear issue **share one `ENG-###`
-number**: branch `eng-499` ↔ issue `ENG-499`. Skills resolve the
-issue from the branch (or the PR title scope) on that basis —
-`init-pr` moves it to In Progress at bootstrap, `review-pr` ticks the
-delivered checklist items and moves it to In Review at the merge-queue
-handoff — once the PR is ready, CI is green, and the review summary has
-been printed for the human.
 
 ## Blocking relations
 

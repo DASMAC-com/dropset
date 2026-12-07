@@ -97,7 +97,8 @@ hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits
-into sequential PRs**. Detail: `docs/conventions/linear-filing.md`.
+into sequential PRs**. Detail: `docs/conventions/linear-filing.md`;
+the write-mangle rules stay in `linear-automation.md`.
 
 ### The Linear state tracks the session, not the PR
 
