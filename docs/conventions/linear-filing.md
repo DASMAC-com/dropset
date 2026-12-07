@@ -342,9 +342,7 @@ When a design files children (sub-issues, child designs and tasks
 alike), its filing ask proposes two edge sets by default. Both are
 proposals, placed only on the operator's yes like every edge above;
 the operator strikes any child, target or single pair. The mechanism
-that previews and places them is `board_batch.py inherit`
-(`linear-automation.md` → "Field-only writes go through
-`board_batch.py`, not the MCP").
+that previews and places them is `board_batch.py inherit`, above.
 
 - **The parent blocks its children.** One edge from the governing issue onto
   each child, so a child is dispatchable only on the parent's Done, when its
