@@ -76,6 +76,26 @@ export const RPC_RELAY_SOCKETS_PER_ROOM =
   RPC_RELAY_SOCKETS_PER_PERSON * ROOM_SIZE;
 export const RPC_RELAY_MAX_SOCKETS_DEFAULT = 100;
 export const RPC_RELAY_PING_MS = 30_000;
+// Upgrades are rate limited too, so a client cannot open and close sockets
+// in a loop, each one a fresh handshake to the provider on the key. A tab
+// reconnects once a socket lifetime (below) and a few times when its feed
+// retries a failing relay, so ten back to back and one per 10 s after is
+// well past a person's pace.
+export const RPC_RELAY_UPGRADE_LIMIT = withRoom({
+  capacity: 10,
+  refillPerSec: 0.1,
+});
+// Each socket's message budget, besides the subscription cap: it bounds the
+// calls one socket sends upstream and, with the open wait below, the messages
+// queued before the upstream opens. A tab subscribes and unsubscribes a
+// handful of times a minute, and its client pings once per 5 s of silence.
+export const RPC_RELAY_MESSAGE_LIMIT = { capacity: 16, refillPerSec: 0.5 };
+// How long the upstream socket may take to open before the pair is closed.
+export const RPC_RELAY_UPSTREAM_OPEN_MS = 10_000;
+// The relay closes each pair itself just before the function's maximum
+// duration (300 s, app/api/rpc/ws/route.ts), so its slot is handed back on
+// the relay's own close rather than on whatever the platform's cut does.
+export const RPC_RELAY_LIFETIME_MS = 290_000;
 
 // Defensive floor for projected `remaining` tokens. Drop below this and
 // the timer defers another cycle rather than risk a 429.

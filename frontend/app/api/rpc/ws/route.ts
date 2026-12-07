@@ -12,9 +12,10 @@ import {
 // `next start` it is unavailable and the route answers 503.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// The socket closes when the function reaches its maximum duration; the
-// market feed and the trades tape re-subscribe on a fresh socket. 300 s is
-// the ceiling on every plan (Pro allows up to 800).
+// The socket closes when the function reaches its maximum duration, and the
+// relay closes it itself a little before (RPC_RELAY_LIFETIME_MS); the market
+// feed and the trades tape re-subscribe on a fresh socket. 300 s is the
+// ceiling on every plan (Pro allows up to 800).
 export const maxDuration = 300;
 
 export const GET = (req: Request): Promise<Response> =>

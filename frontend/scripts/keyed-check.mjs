@@ -397,10 +397,14 @@ async function socketDomainRule({ wsUrl, origin }) {
     `provider's websocket accepts a handshake from ${new URL(origin).host}`,
   );
   const without = await probeSocket(wsUrl, null);
+  // Status 0 is no answer at all (a timeout or a network error), which says
+  // nothing about the rule either way.
   console.log(
     without.opened
       ? "note provider's websocket opened a handshake with no origin: it ignores the domain rule"
-      : `ok   provider's websocket refuses a handshake with no origin (HTTP ${without.status})`,
+      : without.status === 0
+        ? "note provider's websocket gave no answer to a handshake with no origin: inconclusive"
+        : `ok   provider's websocket refuses a handshake with no origin (HTTP ${without.status})`,
   );
 }
 
@@ -430,11 +434,13 @@ async function main() {
   console.log(`keyed-check: provider ${provider.url.hostname}`);
   // `next start` cannot upgrade a socket, so the local build keeps the relay
   // off: on, the app's market feed would fall back to polling and the route
-  // rate below would measure the fallback.
+  // rate below would measure the fallback. Set empty rather than deleted:
+  // Next loads .env.local for a key not already in the environment, so a
+  // deleted one set there would come back; empty reads as off.
   if (process.env.RPC_RELAY?.trim()) {
-    console.log("keyed-check: RPC_RELAY unset for the local build");
-    delete process.env.RPC_RELAY;
+    console.log("keyed-check: RPC_RELAY off for the local build");
   }
+  process.env.RPC_RELAY = "";
 
   await run("pnpm", ["build"]);
   // `api-key` as the key's parameter, not the `x-api-key` header name the

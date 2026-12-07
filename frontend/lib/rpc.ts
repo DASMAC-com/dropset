@@ -155,9 +155,10 @@ const relayUrl = (): string | null => {
 
 // The app's RPC runtime over that transport. Subscriptions take one socket:
 // the keyed relay when it is on, else the standing endpoint's. They never
-// fail over to the other: on a relay that refuses or keeps failing, the
-// market feed takes its poll fallback, whose reads go through the route, and
-// the trades tape re-subscribes. The websocket cannot be asked its genesis,
+// fail over to the other: a refused or dropped relay socket is one failed
+// session, after three in a row the market feed takes its poll fallback
+// (whose reads go through the route) before trying the relay again, and the
+// trades tape re-subscribes. The websocket cannot be asked its genesis,
 // so its consumers wait on the verdict of the RPC endpoint from the same
 // provider (`subscriptionsRpcUrl`).
 export function createAppRuntime(): SolanaClientRuntime {
