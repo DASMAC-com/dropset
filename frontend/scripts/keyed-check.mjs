@@ -1,12 +1,15 @@
 // cspell:word devtools
 // The keyed RPC route's local check (`make frontend-keyed-check`): builds and
-// starts the frontend with the proxy on, drives the swap page in a headless
-// Chromium for a minute, and fails unless
+// starts the frontend with the proxy on, drives a page (KEYED_CHECK_PAGE,
+// the swap page by default) in a headless Chromium for a minute, and fails
+// unless
 //   1. the browser sent nothing to the provider's host;
 //   2. the built client bundle holds neither that host nor `api-key`;
 //   3. calls to /api/rpc settle near the app's steady rate after load, and
 //      the route refused none of the app's own;
-//   4. the provider accepts a call carrying RPC_PROVIDER_ORIGIN and refuses
+//   4. the page's document response set the `ds_session` cookie, and the
+//      first call to the route carried it;
+//   5. the provider accepts a call carrying RPC_PROVIDER_ORIGIN and refuses
 //      one without it (its domain rule is set).
 // It prints counts and hostnames, never a URL: the provider's URL is the key.
 //
@@ -30,12 +33,25 @@ if (!(DRIVE_MS > LOAD_MS)) {
   console.error(`keyed-check: KEYED_CHECK_MS must exceed ${LOAD_MS}`);
   process.exit(2);
 }
-// A loaded /swap tab's steady rate to the route, as measured (see
-// RPC_PROXY_READ_LIMIT in lib/data/timings.ts), and the tolerance around it.
-const STEADY_PER_SEC = 1.6;
-// 1.25 puts the ceiling at the read bucket's 2/s refill: past it, one tab
-// alone would be refused.
+// The page driven (KEYED_CHECK_PAGE, /swap by default) and a loaded tab's
+// steady rate to the route on it, as measured (see RPC_PROXY_READ_LIMIT in
+// lib/data/timings.ts), with the tolerance around it.
+const STEADY_PER_SEC_BY_PAGE = { "/swap": 0.1, "/vaults": 2.6 };
+const PAGE = process.env.KEYED_CHECK_PAGE ?? "/swap";
+const STEADY_PER_SEC = Object.hasOwn(STEADY_PER_SEC_BY_PAGE, PAGE)
+  ? STEADY_PER_SEC_BY_PAGE[PAGE]
+  : undefined;
+if (STEADY_PER_SEC === undefined) {
+  console.error(
+    `keyed-check: KEYED_CHECK_PAGE must be one of ${Object.keys(STEADY_PER_SEC_BY_PAGE).join(", ")}`,
+  );
+  process.exit(2);
+}
+// A rate past the measured one by more than this factor, plus a few calls'
+// slack for a page as quiet as /swap, is a regression in the page's cadence,
+// which the person bucket was sized from.
 const STEADY_TOLERANCE = 1.25;
+const STEADY_SLACK_PER_SEC = 0.1;
 const ROUTE = "/api/rpc";
 
 const BROWSERS = [
@@ -179,12 +195,49 @@ async function drive(browser, providerHost) {
   const userDataDir = await mkdtemp(join(tmpdir(), "keyed-check-"));
   const cdp = await devtools(userDataDir, browser);
   const requests = new Map();
-  const tally = { provider: 0, route: [], refused: 0, methods: {} };
+  const tally = {
+    provider: 0,
+    route: [],
+    refused: 0,
+    refusedBy: {},
+    methods: {},
+  };
+  // The raw headers come in their own events, in either order with the
+  // request's, so they are kept by request id and judged after the drive.
+  // Only whether the cookie is present is kept, never its value.
+  let documentId = null;
+  let firstRouteId = null;
+  const setsSession = new Map();
+  const sendsSession = new Map();
+  // The name is SESSION_COOKIE in lib/server/sessionCookie.ts, which this
+  // plain-JS script cannot import.
+  const hasSession = (text) => /(^|[;,\n]\s*)ds_session=/.test(text ?? "");
+  // A redirect reuses the request id for every hop, so a hop's verdict is
+  // kept rather than overwritten by the next.
+  const mark = (map, id, seen) => map.set(id, map.get(id) === true || seen);
+  const header = (headers, name) =>
+    Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
   cdp.on(({ method, params }) => {
-    if (method === "Network.requestWillBeSent") {
+    if (method === "Network.responseReceivedExtraInfo") {
+      mark(
+        setsSession,
+        params.requestId,
+        hasSession(header(params.headers, "set-cookie")),
+      );
+    } else if (method === "Network.requestWillBeSentExtraInfo") {
+      mark(
+        sendsSession,
+        params.requestId,
+        hasSession(header(params.headers, "cookie")),
+      );
+    } else if (method === "Network.requestWillBeSent") {
       const url = new URL(params.request.url);
+      if (params.type === "Document" && documentId === null) {
+        documentId = params.requestId;
+      }
       if (url.host === providerHost) tally.provider += 1;
       if (url.pathname !== ROUTE) return;
+      firstRouteId ??= params.requestId;
       requests.set(params.requestId, true);
       tally.route.push(Date.now());
       try {
@@ -195,8 +248,11 @@ async function drive(browser, providerHost) {
         // the per-method census.
       }
     } else if (method === "Network.responseReceived") {
-      if (requests.has(params.requestId) && params.response.status !== 200)
+      const { status } = params.response;
+      if (requests.has(params.requestId) && status !== 200) {
         tally.refused += 1;
+        tally.refusedBy[status] = (tally.refusedBy[status] ?? 0) + 1;
+      }
     }
   });
   const { targetId } = await cdp.send("Target.createTarget", {
@@ -211,13 +267,18 @@ async function drive(browser, providerHost) {
   const start = Date.now();
   await cdp.send(
     "Page.navigate",
-    { url: `http://localhost:${PORT}/swap` },
+    { url: `http://localhost:${PORT}${PAGE}` },
     sessionId,
   );
   await sleep(DRIVE_MS);
   await cdp.close();
   await rm(userDataDir, { recursive: true, force: true }).catch(() => {});
-  return { ...tally, start };
+  return {
+    ...tally,
+    start,
+    documentSetCookie: setsSession.get(documentId) === true,
+    firstRouteCookie: sendsSession.get(firstRouteId) === true,
+  };
 }
 
 // The provider's domain rule: one call with the site's origin, one without.
@@ -293,8 +354,16 @@ async function main() {
     const tally = await drive(browser, host);
     const steady = tally.route.filter((at) => at - tally.start >= LOAD_MS);
     const rate = steady.length / ((DRIVE_MS - LOAD_MS) / 1000);
+    // The most calls in any 2 s window: the burst the read bucket's capacity
+    // must carry.
+    const burst = Math.max(
+      0,
+      ...tally.route.map(
+        (at) => tally.route.filter((t) => t >= at && t < at + 2_000).length,
+      ),
+    );
     console.log(
-      `route calls: ${tally.route.length} total, ${steady.length} after load; by method: ${JSON.stringify(tally.methods)}`,
+      `route calls: ${tally.route.length} total, ${steady.length} after load, at most ${burst} in 2 s; by method: ${JSON.stringify(tally.methods)}`,
     );
     check(
       tally.provider === 0,
@@ -302,10 +371,21 @@ async function main() {
     );
     check(tally.route.length > 0, "the app called the route");
     check(
-      rate <= STEADY_PER_SEC * STEADY_TOLERANCE,
+      rate <= STEADY_PER_SEC * STEADY_TOLERANCE + STEADY_SLACK_PER_SEC,
       `route rate after load: ${rate.toFixed(3)}/s (about ${STEADY_PER_SEC}/s expected)`,
     );
-    check(tally.refused === 0, `route calls refused: ${tally.refused}`);
+    check(
+      tally.refused === 0,
+      `route calls refused: ${tally.refused}, by status: ${JSON.stringify(tally.refusedBy)}`,
+    );
+    check(
+      tally.documentSetCookie,
+      "the document response set the ds_session cookie",
+    );
+    check(
+      tally.firstRouteCookie,
+      "the first route call carried the ds_session cookie",
+    );
   } finally {
     try {
       process.kill(-server.pid);
