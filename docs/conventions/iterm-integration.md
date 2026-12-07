@@ -171,17 +171,17 @@ also means the coverage lands in `make tools-tests`, which already
 discovers `test_*.py` there, instead of needing a shell test runner the
 repo does not have.
 
-`ITERM_PERM_WAIT_STALE_SECONDS`'s default is the one behavioral constant
-here with **no measurement behind it**: its correctness rests on the
-harness re-firing `permission_prompt` more often than the threshold,
-an interval nobody has measured. The test pins the value and its
-override rather than asserting the value is right; the failure direction
-is the argument for it.
+`ITERM_PERM_WAIT_STALE_SECONDS`'s default is the one behavioral constant here
+with **no measurement behind it**: its correctness rests on the harness
+re-firing `permission_prompt` more often than the threshold, an interval nobody
+has measured. The test pins the value and its override rather than asserting the
+value is right; the failure direction is the argument for it.
 
 **The yellow trigger is a dialog actually shown, never a guess.** The
 rule: the tab turns yellow only while a permission request is waiting on
 the operator, never for one the auto-mode classifier or an allow rule
-decides, however many arrive. What the harness sends:
+decides, however many arrive. What the harness sends, measured with a hook
+tap:
 
 - An auto-approved call fires **neither** `PermissionRequest` nor
   `permission_prompt` — only its `PreToolUse` and `PostToolUse`, however
