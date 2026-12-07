@@ -65,7 +65,12 @@ class ScratchDirTests(unittest.TestCase):
         )
 
     def git(self, *args, cwd):
-        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+        # Signing off, so a host's global `commit.gpgsign` never reaches a
+        # locked signer from this throwaway repo.
+        no_sign = ("-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false")
+        subprocess.run(
+            ["git", *no_sign, *args], cwd=cwd, check=True, capture_output=True
+        )
 
     def test_a_base_checkout_gets_no_default_and_a_linked_worktree_does(self):
         # Concurrent sessions share a base checkout, so one default file there
