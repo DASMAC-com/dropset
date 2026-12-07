@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Measure the merge-queue critical path from GitHub Actions run data.
 
-The ci-infra audit's instrument, committed so the next pass diffs against the
-last one instead of rebuilding it from scratch (the 08-24 pass proposed it and
-never built it; the 10-21 pass rebuilt it as a scratchpad script).
+Committed so the next measurement diffs against the last one instead of
+rebuilding it from scratch.
 
 The default mode lists every ``merge_group`` workflow run created in the last
 ``--days`` days, groups the runs by queue ref
