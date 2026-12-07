@@ -42,6 +42,19 @@ class FitTest(unittest.TestCase):
         self.assertTrue(all(o.endswith(" \\") for o in wrapped[:-1]))
         self.assertFalse(wrapped[-1].endswith("\\"))
 
+    def test_a_quoted_path_with_a_space_is_one_word(self):
+        # `quote()`'s form for a path with a space: split inside the quotes,
+        # the pasted continuation would put the indent inside the path.
+        path = '~/"Library/Application Support/' + "c" * 80 + '/Data"'
+        out = fit(f"    rm -rf {path}", command=True)
+        self.assertEqual(out, ["    rm -rf \\", f"      {path}"])
+        self.assertFalse(over(out[1]))
+
+    def test_an_indented_word_too_long_for_the_room_keeps_its_indent(self):
+        word = "/Users/x/" + "q" * 120
+        self.assertEqual(fit(f"      {word}"), [f"      {word}"])
+        self.assertEqual(fit(f"  {word} (gone): x"), [f"  {word}", "    (gone): x"])
+
     def test_fit_all_keeps_order_and_blank_lines(self):
         self.assertEqual(fit_all(["a", "", "b"]), ["a", "", "b"])
 

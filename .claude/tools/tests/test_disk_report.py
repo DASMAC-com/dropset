@@ -206,12 +206,13 @@ class SelectRenderTest(unittest.TestCase):
                 12 * GB,
                 7 * GB,
                 "7.0 GB unpinned",
-                "per toolchain, below",
+                disk_report.BELOW,
             ),
         ]
+        chain = "nightly-2025-02-16-aarch64-apple-darwin-" + "z" * 40
         rustup = [
-            "  nightly-2025-02-16-aarch64-apple-darwin: 1.2 GB, unpinned — rustup"
-            " toolchain uninstall nightly-2025-02-16-aarch64-apple-darwin"
+            f"  {chain}: 1.2 GB, unpinned, a note long enough to need a wrap here",
+            f"    rustup toolchain uninstall {chain}",
         ]
         wts = [
             (
@@ -234,6 +235,10 @@ class SelectRenderTest(unittest.TestCase):
             # A command too long for the line continues with ` \` and its
             # path is never cut, so it still pastes as one command.
             self.assertIn(f"    rm -rf \\\n      {deep}\n", out)
+            # The rustup sub-list's command wraps as a command too.
+            self.assertIn(f"    rustup toolchain uninstall \\\n      {chain}", out)
+            # A row whose commands are per entry says so as prose.
+            self.assertIn(f"    ({disk_report.BELOW})", out)
         self.assertIn(f"    rm -rf \\\n      {deep}/target", out)
 
     def test_render_notes_and_report_only(self):

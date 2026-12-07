@@ -31,20 +31,40 @@ def fit(line: str, width: int = WIDTH, command: bool = False) -> list[str]:
     last ends in a shell continuation, so the lines paste as one command."""
     if len(line) <= width:
         return [line]
-    lead = line[: len(line) - len(line.lstrip(" "))]
+    body = line.lstrip(" ")
+    lead = line[: len(line) - len(body)]
     room = width - len(CONTINUE) if command else width
-    # The first line's own indent survives the wrap (textwrap keeps leading
-    # whitespace when text follows it); only the continuations need one.
+    # The indent is passed in, not left in the text: textwrap drops leading
+    # whitespace when the first word goes past the room, which would print a
+    # long path at column 0.
     out = textwrap.wrap(
-        line,
+        _protect_quotes(body),
         room,
+        initial_indent=lead,
         subsequent_indent=lead + "  ",
         break_long_words=False,
         break_on_hyphens=False,
     )
+    out = [part.replace(_QUOTED_SPACE, " ") for part in out]
     if command:
         out = [part + CONTINUE for part in out[:-1]] + out[-1:]
     return out
+
+
+# Stands in for a space inside double quotes while textwrap runs, so a quoted
+# path with a space (`quote()`'s `~/"Library/Application Support/…"`) is one
+# word: split there, the pasted continuation would put the next line's
+# indent inside the quotes and name a path that does not exist.
+_QUOTED_SPACE = "\x00"
+
+
+def _protect_quotes(text: str) -> str:
+    out, quoted = [], False
+    for ch in text:
+        if ch == '"':
+            quoted = not quoted
+        out.append(_QUOTED_SPACE if quoted and ch == " " else ch)
+    return "".join(out)
 
 
 def fit_all(lines: list[str], width: int = WIDTH) -> list[str]:
@@ -58,4 +78,4 @@ def over(line: str, width: int = WIDTH) -> bool:
     if len(line) <= width:
         return False
     body = line.strip().removesuffix(CONTINUE.strip()).strip()
-    return " " in body
+    return " " in _protect_quotes(body)

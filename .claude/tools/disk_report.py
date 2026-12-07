@@ -80,6 +80,12 @@ FLOOR = 500 * MB
 SHOW_FLOOR = 5 * GB
 TOP = 5
 BUCKET_COL = 44  # the bucket column's widest; a longer name sits on its own line
+# A command's indent under its row or list entry: a line led by it is wrapped as
+# a command (` \` continuations), never as prose.
+COMMAND_LEAD = "    "
+# The command of a row whose commands are per entry in the list under it;
+# printed as prose, never on the command line.
+BELOW = "per entry, in the list below"
 # Dev-tool buckets printed only under `--all` (the suspect-worktree rows are too).
 ALL_ONLY_TOOLS = frozenset({"uv cache"})
 LOW_FREE = 100 * GB
@@ -378,9 +384,11 @@ def rustup_report(
             lines.append(f"  {name}: {human(size)}, the default")
         else:
             claim += size or 0
-            lines.append(
-                f"  {name}: {human(size)}, unpinned — rustup toolchain uninstall {name}"
-            )
+            # The command on its own line (COMMAND_LEAD), wrapped as a command.
+            lines += [
+                f"  {name}: {human(size)}, unpinned",
+                f"{COMMAND_LEAD}rustup toolchain uninstall {name}",
+            ]
     for channel in sorted(pins):
         if not any(matches(n, channel) for n in installed):
             lines.append(
@@ -392,7 +400,7 @@ def rustup_report(
         total,
         claim,
         human(claim) + " unpinned",
-        "per toolchain, below",
+        BELOW,
     )
     return row, lines
 
@@ -576,21 +584,27 @@ def render(
     out = line_width.fit_all(list(head) + [""] + cells(table[0]))
 
     def command(text: str) -> None:
-        out.extend(line_width.fit(f"    {text}", command=True))
+        out.extend(line_width.fit(f"{COMMAND_LEAD}{text}", command=True))
 
     for r, t in zip(shown, table[1:]):
         out.extend(line_width.fit_all(cells(t)))
-        if r.command:
+        if r.command == BELOW:
+            out.append(f"{COMMAND_LEAD}({BELOW})")
+        elif r.command:
             command(r.command)
         else:
-            out.append("    report only")
+            out.append(f"{COMMAND_LEAD}report only")
     notes = {r.note for r in shown if r.note}
     for key in ("docker", "solana", QUIT):
         if key in notes:
             out.extend(line_width.fit(f"  {NOTES[key]}"))
     if rustup and (show_all or any(r.bucket == "rustup toolchains" for r in shown)):
         out.append("rustup toolchains:")
-        out.extend(line_width.fit_all(rustup))
+        for line in rustup:
+            if line.startswith(COMMAND_LEAD):
+                command(line.removeprefix(COMMAND_LEAD))
+            else:
+                out.extend(line_width.fit(line))
     # Suspect worktrees are `--all`'s, beside their bucket row.
     if worktrees and show_all:
         out.append("Suspect worktrees:")
@@ -798,7 +812,7 @@ def gather(
                     total,
                     total,
                     "the suspect ones",
-                    "per entry, below",
+                    BELOW,
                     all_only=True,
                 )
             )
