@@ -40,9 +40,11 @@ A `~`-prefixed path is **expanded before the absoluteness test**. It used
 to fail `os.path.isabs` and so fell into the relative-path allowance, while
 the harness itself expands `~` and happily performs the edit — so a
 tilde-spelled base-repo path was both accepted by `Edit` and waved through
-by the guard, landing exactly the slip this exists to stop. Genuinely
-relative paths are still allowed: those resolve against the worktree cwd,
-so they cannot be a stray base edit.
+by the guard, landing exactly the slip this exists to stop. A relative
+path is then joined to the worktree root and classified like any other:
+allowed inside the worktree, blocked when it resolves into the base
+checkout (`../../../CLAUDE.md`). `..` resolves lexically, so a symlinked
+spelling still slips.
 
 Run the built-in cases with `--self-test` (no stdin needed).
 """
