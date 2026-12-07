@@ -470,7 +470,11 @@ class GatherTest(unittest.TestCase):
         every = self.gather(replies, show_all=True)
         self.assertIn("uv cache clean", every)
         self.assertIn("Suspect worktrees:", every)
-        self.assertIn("own target/ left from before the shared target", every)
+        # Whitespace-normalized: where the reason wraps depends on the temp
+        # path's length, which differs by machine.
+        self.assertIn(
+            "own target/ left from before the shared target", " ".join(every.split())
+        )
 
     def test_pool_rows_and_failure_shapes(self):
         out = self.gather(
@@ -516,13 +520,14 @@ class GatherTest(unittest.TestCase):
         finally:
             release.set()
         self.assertLess(time.monotonic() - start, 5)
-        self.assertNotIn("issue completed", out)
+        # Whitespace-normalized: the reason may wrap, by the temp path's length.
+        self.assertNotIn("issue completed", " ".join(out.split()))
         # The same board answering in time does name it, so the test can bite.
         out = self.gather(
             {("git", "-C"): (0, porcelain)},
             board=lambda n: ({12: "completed"}, RESOLVED),
         )
-        self.assertIn("issue completed", out)
+        self.assertIn("issue completed", " ".join(out.split()))
 
     def test_headline_low_space(self):
         class St:
