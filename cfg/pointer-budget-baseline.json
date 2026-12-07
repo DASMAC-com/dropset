@@ -20,10 +20,6 @@
       "ceiling": 14117,
       "issue": "ENG-2798"
     },
-    "docs/conventions/audit-registry.md": {
-      "ceiling": 38731,
-      "issue": "ENG-2798"
-    },
     "docs/conventions/aws-infra.md": {
       "ceiling": 17788,
       "issue": "ENG-2798"
@@ -101,7 +97,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 96242,
+      "ceiling": 95748,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md#partial edits \u2014 the patch argument": {
@@ -161,7 +157,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/shell-commands.md": {
-      "ceiling": 33217,
+      "ceiling": 32785,
       "issue": "ENG-2798"
     },
     "docs/conventions/skill-tooling.md": {
