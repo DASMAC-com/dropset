@@ -1741,6 +1741,38 @@ class ExitBrief(unittest.TestCase):
         self.assertNotIn("sub-agents", brief)
         self.assertTrue(brief.rstrip().endswith(sm.BRIEF_CODA))
 
+    def test_the_lines_form_puts_one_fact_on_each_line(self):
+        agg = sm.SessionAggregator()
+        agg.ingest_main_line(assistant(self._USAGE, "", MODEL))
+        agg.ingest_subagent_line("lens a", assistant(self._USAGE, "", MODEL))
+        report = agg.finish(sm.SUBSTRATE_BEDROCK)
+        lines = sm.to_brief_lines(report, "abcd1234").splitlines()
+        self.assertEqual(len(lines), 6, lines)
+        self.assertEqual(
+            lines[0],
+            "Session abcd1234: {} · 1 turns · cache-hit 99% · 0 cold reloads".format(
+                sm.money(report["total_cost"].total())
+            ),
+        )
+        self.assertTrue(lines[1].startswith("  at Bedrock rates (rates verified "))
+        self.assertTrue(lines[2].startswith("  main loop "), lines[2])
+        self.assertTrue(lines[3].startswith("  sub-agents "), lines[3])
+        self.assertTrue(lines[4].startswith("  instruction load "), lines[4])
+        self.assertEqual(lines[5], "  " + sm.BRIEF_CODA)
+
+    def test_the_lines_form_carries_the_paragraphs_facts(self):
+        # The paragraph is what the close tool parses, so the split must not
+        # reshape it: same facts, only the joints differ.
+        report = self._report(sm.SUBSTRATE_SUBSCRIPTION)
+        head, label, *rest = sm.to_brief_lines(report, "x").splitlines()
+        *facts, coda = (row.strip() for row in rest)
+        rebuilt = "{}, {}; {}. {}\n".format(head, label.strip(), "; ".join(facts), coda)
+        self.assertEqual(rebuilt, sm.to_brief(report, "x"))
+
+    def test_lines_without_brief_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            sm.main(["--lines", "--session-id", "x"])
+
     def test_a_subscription_brief_is_priced_and_says_not_billed(self):
         brief = sm.to_brief(self._report(sm.SUBSTRATE_SUBSCRIPTION), "abcd1234")
         self.assertIn("at Bedrock rates, not billed (rates verified", brief)

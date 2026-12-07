@@ -375,18 +375,27 @@ returns**, whether by `/exit`, Ctrl+C or Ctrl+D. That covers
 `_ds_session` (`schedule`, `curate`, an architect, a chore),
 a task's own
 launch and every task reopen. The epilogue, `_ds_exit_estimate`,
-runs `session_metrics.py --brief --session-id <sid>` and prints the
-one-paragraph figure, priced at Bedrock rates on either substrate (a
-subscription session's says not billed). A resumed session prints its
-cumulative figure, since the transcript is the whole session.
+runs `session_metrics.py --brief --lines --session-id <sid>` and
+prints the figure one fact per line: the total with its turns and
+cache figures, the rate label, the main loop, the sub-agents, the
+instruction load and the digest note. It is priced at Bedrock rates on
+either substrate (a subscription session's says not billed). `--lines`
+shapes the terminal print only. The close tool and a session's closing
+tail keep the one-paragraph `--brief`, which is the form a reader
+parses. A resumed session prints its cumulative figure, since the
+transcript is the whole session.
 
 The verbs that compute their id pass it, and so does a task reopen
-that resumed by id. One that reached its session by `--continue`
-resolves the id through `resolve_session.py` by tag after exit, when
-the newest transcript is the one just used. The tag picker, used when
-the worktree is gone, gets no id from that and prints the one warning
-line. The bare `issue resume` picker prints nothing. In both cases
-nothing names the session that was picked.
+that resumed by id. One that reached its session by `--continue`, or
+through the tag picker, resolves the id after exit with
+`resolve_session.py --tag <n> --last-session --since <launch>`. That
+returns the newest transcript under the worktree's slugs written since
+the launch, so it still answers once the session has removed its own
+worktree. A `--continue` that finds nothing there falls back to the id
+it resolved at launch. `--continue` keeps the id it resumes, so that id
+still names the session when the worktree's slug directory is gone too.
+A picked session filed under another slug resolves to none and prints
+the one warning line. The bare `issue resume` picker prints nothing.
 
 **The sidecar.** The same call writes `sessions/<sid>.estimate` beside
 the per-session substrate record. It holds JSON with `session_id`,

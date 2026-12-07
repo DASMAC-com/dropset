@@ -324,6 +324,33 @@ def resolve(tag: str, repo: Path) -> dict:
     return verdict
 
 
+def last_session(tag: str, repo: Path, since: float | None = None) -> str | None:
+    """The id of the newest transcript filed under ``tag``'s worktree slugs,
+    whether or not the worktree still exists — the launcher's exit epilogue
+    question, asked after a ``continue`` or picker resume returns.
+
+    :func:`resolve` answers a *launch* question, so a pruned worktree makes it
+    give up; but a session that closed its own worktree leaves its transcript
+    under that worktree's slug, which is all pricing needs. Every candidate
+    name (a pre-rename ``eng-<n>`` included) is searched. ``since`` (epoch
+    seconds, the launch time) drops a transcript not written during this
+    launch, so a picker that reopened a session filed elsewhere prices
+    nothing rather than an older session.
+    """
+    root = repo / ".claude" / "worktrees"
+    projects = claude_home() / "projects"
+    found = [
+        p
+        for name in worktree_candidates(tag)
+        for p in transcripts_in(projects / slugify(root / name))
+    ]
+    if since is not None:
+        found = [p for p in found if _mtime(p) >= since]
+    if not found:
+        return None
+    return max(found, key=_mtime).stem
+
+
 def refusal(session_id: str, worktree: Path, cause: str) -> str:
     """The one instruction that works when a transcript cannot be adopted.
 
@@ -616,6 +643,21 @@ def run(argv: list[str]) -> int:
         metavar="DIR",
         help="the worktree directory for --adopt-session",
     )
+    parser.add_argument(
+        "--last-session",
+        action="store_true",
+        help="with --tag: print the id of the newest transcript under the "
+        "tag's worktree slugs, the worktree present or pruned, and exit (1, "
+        "printing nothing, when there is none) — the launcher's exit estimate",
+    )
+    parser.add_argument(
+        "--since",
+        type=float,
+        default=None,
+        metavar="EPOCH",
+        help="with --last-session: ignore a transcript last written before "
+        "EPOCH (seconds), the launch time",
+    )
     args = parser.parse_args(argv[1:])
 
     if args.adopt_session:
@@ -679,6 +721,15 @@ def run(argv: list[str]) -> int:
     # is validated here rather than by argparse.
     if not args.tag:
         raise ResolveSessionError("--tag is required (or pass --daily-id KIND)")
+
+    if args.since is not None and not args.last_session:
+        raise ResolveSessionError("--since applies only to --last-session")
+    if args.last_session:
+        sid = last_session(normalize_tag(args.tag), repo, args.since)
+        if sid is None:
+            return 1
+        print(sid)
+        return 0
 
     verdict = resolve(normalize_tag(args.tag), repo)
     if args.adopt and verdict.get("adopt_from"):

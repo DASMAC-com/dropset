@@ -427,6 +427,73 @@ class CliTests(unittest.TestCase):
         self.assertIn("error:", err.getvalue())
 
 
+class LastSessionTests(unittest.TestCase):
+    """`--last-session`: the exit epilogue's id, the worktree present or not."""
+
+    def setUp(self):
+        self.fx = Fixture(self)
+
+    def _invoke(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = run(["resolve_session.py", *argv])
+        return rc, out.getvalue(), err.getvalue()
+
+    def _pruned_transcript(self, name, sid, mtime):
+        # The session closed its own worktree: the directory is gone, but the
+        # transcript Claude Code filed under the worktree's slug is not.
+        wt = self.fx.repo / ".claude" / "worktrees" / name
+        path = self.fx.transcript(wt, sid, [str(wt)])
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_a_pruned_worktree_still_names_its_newest_session(self):
+        self._pruned_transcript("30", "old", 1_000)
+        self._pruned_transcript("30", "new", 2_000)
+        # `resolve` gives up on a pruned worktree, which was the bug.
+        self.assertIsNone(resolve("30", self.fx.repo)["session_id"])
+        rc, out, _ = self._invoke(
+            "--tag", "30", "--repo", str(self.fx.repo), "--last-session"
+        )
+        self.assertEqual((rc, out), (0, "new\n"))
+
+    def test_a_live_worktree_and_a_legacy_name_are_both_searched(self):
+        self.fx.worktree("31")
+        self.fx.transcript(self.fx.repo / ".claude/worktrees/31", "bare", ["x"])
+        os.utime(
+            self.fx.projects
+            / slugify(self.fx.repo / ".claude/worktrees/31")
+            / "bare.jsonl",
+            (1_000, 1_000),
+        )
+        self._pruned_transcript("eng-31", "legacy", 2_000)
+        self.assertEqual(rs.last_session("31", self.fx.repo), "legacy")
+
+    def test_since_drops_a_transcript_this_launch_did_not_write(self):
+        self._pruned_transcript("32", "stale", 1_000)
+        rc, out, _ = self._invoke(
+            "--tag",
+            "32",
+            "--repo",
+            str(self.fx.repo),
+            "--last-session",
+            "--since",
+            "1500",
+        )
+        self.assertEqual((rc, out), (1, ""))
+        self.assertEqual(rs.last_session("32", self.fx.repo, 1_000), "stale")
+
+    def test_no_transcript_prints_nothing_and_exits_one(self):
+        rc, out, _ = self._invoke(
+            "--tag", "33", "--repo", str(self.fx.repo), "--last-session"
+        )
+        self.assertEqual((rc, out), (1, ""))
+
+    def test_since_without_last_session_is_refused(self):
+        with self.assertRaises(ResolveSessionError):
+            run(["resolve_session.py", "--tag", "34", "--since", "1"])
+
+
 class DailySessionIdTests(unittest.TestCase):
     """The daily id is computed, never searched.
 

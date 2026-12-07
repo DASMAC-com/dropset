@@ -1372,6 +1372,17 @@ _ds_stray_transcript() {
 #
 #   $1 session id, or "" to resolve it by tag after exit
 #   $2 worktree tag — read only when $1 is empty
+#   $3 launch time in epoch seconds — with $2, a transcript written before it
+#      is not this launch's
+#   $4 the id the launch resolved, priced when the by-tag lookup finds none
+#
+# The by-tag lookup is `resolve_session.py --last-session`, not the launch
+# resolver: a session that closed its own worktree leaves its transcript under
+# that worktree's slug, which the launch resolver stops looking at once the
+# directory is gone. When that slug is gone too (an adopted transcript, whose
+# original stays under the base's), `--continue` kept the id it resumed, so $4
+# names the session still. The estimate prints over several lines (`--brief
+# --lines`); the one-line form stays the close tool's.
 #
 # BEST-EFFORT: a failure prints one warning line and returns 0, so it never
 # changes the exit status; the callers return `claude`'s own status. NOT A SessionEnd HOOK: a hook's stdout goes to
@@ -1384,25 +1395,23 @@ _ds_stray_transcript() {
 # so the epilogue first moves the shell to the base checkout; a directory that
 # is gone holds nothing to return to.
 _ds_exit_estimate() {
-  local sid="$1" mode run_from
+  local sid="$1" since=()
+  [[ -n "$3" ]] && since=(--since "$3")
   if [[ ! -d "$PWD" ]] && ! cd "$_DS_REPO" 2>/dev/null; then
     print -u2 'dropset: no session estimate — the working directory is gone' \
       'and the base checkout is unreachable.'
     return 0
   fi
   if [[ -z "$sid" && -n "$2" ]]; then
-    {
-      read -r mode
-      read -r sid
-      read -r run_from
-    } <<< "$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
-      --tag "$2" --repo "$_DS_REPO" --format lines 2>/dev/null)"
+    sid="$(python3 "$_DS_REPO/.claude/tools/resolve_session.py" \
+      --tag "$2" --repo "$_DS_REPO" --last-session "${since[@]}" 2>/dev/null)"
+    [[ -n "$sid" ]] || sid="$4"
   fi
   if [[ -z "$sid" ]]; then
     print -u2 'dropset: no session estimate — the session id did not resolve.'
     return 0
   fi
-  python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief \
+  python3 "$_DS_REPO/.claude/tools/session_metrics.py" --brief --lines \
     --session-id "$sid" \
     --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" 2>/dev/null ||
     print -u2 "dropset: no session estimate for ${sid%%-*} —" \
@@ -2493,8 +2502,11 @@ _ds_task_resume() {
 
   # Keyed for the worktree whichever form runs: the picker form launches from
   # the base repo, where the `cd` above keyed the base's slots.
-  local wt
+  local wt since
   wt="$(_ds_worktree_of "$tag")"
+  # The launch time in epoch seconds (a prompt escape, so no module), so the
+  # exit estimate prices only a transcript this launch wrote.
+  since="$(print -P '%D{%s}')"
   case "$mode" in
     continue)
       # The worktree has its own transcript, so per-directory addressing works
@@ -2514,13 +2526,15 @@ _ds_task_resume() {
       _ds_claude_pooled "$wt" "$model" --resume "$tag" --permission-mode auto
       ;;
   esac
-  # Only the `resume` form knows its id before the launch. `continue` resolves
-  # it after exit, when the newest transcript is the one just used. The tag
-  # picker re-resolves to no id and prints the one warning; the no-number
-  # picker above prints nothing. Neither can name the session it picked.
-  local rc=$?
+  # Only the `resume` form knows its id before the launch. `continue` and the
+  # tag picker resolve it after exit, as the newest transcript under the
+  # worktree's slug written since the launch — present even once the session
+  # has removed its worktree; `continue` falls back to the id it resolved. A
+  # picked session filed elsewhere resolves to none and prints the one
+  # warning; the no-number picker above prints nothing.
+  local rc=$? launch_sid="$sid"
   [[ "$mode" == resume ]] || sid=''
-  _ds_exit_estimate "$sid" "$tag"
+  _ds_exit_estimate "$sid" "$tag" "$since" "$launch_sid"
   return $rc
 }
 
