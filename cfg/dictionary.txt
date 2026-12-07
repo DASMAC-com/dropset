@@ -149,6 +149,7 @@ ifeq
 impls
 intraday
 iterm
+jsdom
 kalman
 kapsule
 kargil
@@ -388,6 +389,7 @@ vchf
 vercel
 vertible
 vgbp
+vitest
 vwap
 waitid
 wakeup
