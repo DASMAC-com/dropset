@@ -355,8 +355,8 @@ exits nonzero while any file without a ceiling is above 95%; read the
 rows anyway) and end the task's line with each named file the stated
 bytes would carry past 95% of its cap (`grows <path> to <n>%`). A `=`
 row is frozen and its printed percent is against the cap, so judge it
-instead against its ceiling in `cfg/doc-size-baseline.json`
-(`grows <path> past its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
+instead against its ceiling in `cfg/doc-size-baseline.json`, the same
+95% (`grows <path> to <n>% of its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
 row; a path with no row (new, cold or closed) is said so. The tick
 decides; nothing is refused.
 
