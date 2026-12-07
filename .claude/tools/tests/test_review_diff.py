@@ -560,7 +560,7 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("base_files", triage)
         self.assertIn("rebase-overlap | base gained 1 commit(s)", triage["summary"])
 
-    def test_rebase_and_regate_returns_the_rebased_verdict(self):
+    def test_rebase_and_recheck_returns_the_rebased_verdict(self):
         import rebase_overlap as ro
 
         stale = {"base": "main", "fetched": True, "rebase_overlap": {"overlap": []},
@@ -568,27 +568,31 @@ class GateTests(unittest.TestCase):
         fresh = {"ready": True, "blockers": []}
         clean = {"outcome": "rebased", "completeness": {"incomplete": []}}
         with mock.patch.object(ro, "rebase_onto", return_value=(0, clean)):
-            code, v = rd.rebase_and_regate(stale, lambda: dict(fresh))
+            code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh))
         self.assertEqual((code, v["ready"], v["rebase"]), (0, True, clean))
         self.assertEqual(v["rebase_overlap"], {"overlap": []})
 
         lost = {"outcome": "rebased", "completeness": {"incomplete": [{"path": "x"}]}}
         with mock.patch.object(ro, "rebase_onto", return_value=(5, lost)):
-            code, v = rd.rebase_and_regate(stale, lambda: dict(fresh))
+            code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh))
         self.assertEqual((code, v["ready"]), (5, False))
         self.assertIn("merged x", v["blockers"][0])
 
         held = {"outcome": "held", "conflicts": ["x"]}
-        regate = mock.Mock()
+        recheck = mock.Mock()
         with mock.patch.object(ro, "rebase_onto", return_value=(3, held)):
-            code, v = rd.rebase_and_regate(stale, regate)
+            code, v = rd.rebase_and_recheck(stale, recheck)
         self.assertEqual((code, v["blockers"], v["rebase"]), (3, ["stale"], held))
-        regate.assert_not_called()
+        recheck.assert_not_called()
 
         # A fresh base, or an unverified one, rebases nothing.
         with mock.patch.object(ro, "rebase_onto") as onto:
-            self.assertEqual(rd.rebase_and_regate({**stale, "fetched": False}, regate)[0], 0)
-            self.assertEqual(rd.rebase_and_regate({**stale, "rebase_overlap": None}, regate)[0], 0)
+            self.assertEqual(
+                rd.rebase_and_recheck({**stale, "fetched": False}, recheck)[0], 0
+            )
+            self.assertEqual(
+                rd.rebase_and_recheck({**stale, "rebase_overlap": None}, recheck)[0], 0
+            )
         onto.assert_not_called()
 
     def test_the_fingerprint_survives_a_rebase_and_moves_with_the_change(self):

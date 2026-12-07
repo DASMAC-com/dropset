@@ -333,7 +333,7 @@ class MainTest(unittest.TestCase):
 class GateTest(unittest.TestCase):
     """``gate``: re-sign, then trigger, then wait, folded into one line."""
 
-    def gate(self, resign, probe=lambda: SIGNED, verdict=None, fake=None):
+    def gate(self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False):
         import resign_branch
 
         self.waited = []
@@ -352,8 +352,33 @@ class GateTest(unittest.TestCase):
         self.fake = fake or FakeRunner(trigger_rules())
         self.resign_prefix = resign_branch.PREFIX
         return ci_runs.gate(
-            self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait
-        )
+            self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
+            ready=ready,
+        )  # fmt: skip
+
+    def test_ready_flips_the_draft_after_the_trigger_and_before_the_wait(self):
+        verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict, fake=fake,
+                               ready=True)  # fmt: skip
+        self.assertEqual(code, 0)
+        self.assertIn(["gh", "pr", "ready", "7", "--repo", REPO], fake.calls)
+        self.assertLess(fake.index("git push"), fake.index("pr ready"))
+        self.assertIn("marked ready", line)
+        self.assertEqual(len(self.waited), 1)
+
+    def test_a_failed_ready_flip_waits_on_nothing(self):
+        fake = FakeRunner([("pr ready", [(1, "", "no access")]), *trigger_rules()])
+        code, line = self.gate((0, "resign-branch | x"), fake=fake, ready=True)
+        self.assertEqual(code, 2)
+        self.assertIn("ready flip failed", line)
+        self.assertEqual(self.waited, [])
+
+    def test_a_trigger_refusal_leaves_the_draft_alone(self):
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules(staged=1)])
+        code, _ = self.gate((0, "resign-branch | x"), fake=fake, ready=True)
+        self.assertEqual(code, 2)
+        self.assertFalse(any("ready" in c for c in fake.calls))
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

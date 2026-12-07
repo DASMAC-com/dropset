@@ -56,7 +56,7 @@ with ``--spawn-check``, and refused directly under a shared temp root; see
 gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 (print the exclude flags a hoisted repo-wide grep should reuse, and exit),
 ``--rebase`` (on a stale base, ``rebase_overlap.py``'s triaged rebase, then a
-re-gate of the rebased tree: :func:`rebase_and_regate`).
+re-gate of the rebased tree: :func:`rebase_and_recheck`).
 
 A stale base always carries ``rebase_overlap``, that tool's compact triage
 (:func:`rebase_triage`), its summary line on stderr, so no second call is
@@ -1780,14 +1780,14 @@ def rebase_triage(base_ref: str) -> dict:
     return {**rebase_overlap.compact(full), "summary": rebase_overlap.summarize(full)}
 
 
-def rebase_and_regate(verdict: dict, regate) -> tuple[int, dict]:
+def rebase_and_recheck(verdict: dict, recheck) -> tuple[int, dict]:
     """``--rebase``: run the triaged rebase a stale verdict asks for, then
     re-gate the rebased tree, so "stale, rebase, re-check" is one call.
 
     Returns ``(rebase exit, verdict)``. Nothing runs when the base is fresh
     or the fetch failed (freshness unverified). A rebase that did not land
     (held, stopped, refused) returns the stale verdict with its ``rebase``
-    block; one that landed returns ``regate()``'s verdict, the triage and
+    block; one that landed returns ``recheck()``'s verdict, the triage and
     the block attached, and a lost line in an overlap file's merge
     (``EXIT_INCOMPLETE``) becomes a blocker.
     """
@@ -1799,7 +1799,7 @@ def rebase_and_regate(verdict: dict, regate) -> tuple[int, dict]:
     code, block = rebase_overlap.rebase_onto(triage, verdict["base"])
     if block["outcome"] != "rebased":
         return code, {**verdict, "rebase": block}
-    fresh = {**regate(), "rebase_overlap": triage, "rebase": block}
+    fresh = {**recheck(), "rebase_overlap": triage, "rebase": block}
     lost = block.get("completeness", {}).get("incomplete") or []
     if lost:
         files = ", ".join(f["path"] for f in lost)
@@ -2419,7 +2419,9 @@ def run(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv[1:])
     if args.rebase and (args.no_fetch or args.spawn_check):
-        parser.error("--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check")
+        parser.error(
+            "--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check"
+        )
 
     # A pure query about the exclude lists: no repo state, no --out, no git.
     if args.print_grep_excludes:
@@ -2445,14 +2447,19 @@ def run(argv: list[str]) -> int:
             return verdict
         # The re-gate needs no second fetch: the rebase landed on the ref
         # this call just fetched.
-        rebase_code, verdict = rebase_and_regate(
+        rebase_code, verdict = rebase_and_recheck(
             verdict,
-            lambda: gate(args.base, out, fetch=False, only=args.only, overlap=args.overlap),
+            lambda: gate(
+                args.base, out, fetch=False, only=args.only, overlap=args.overlap
+            ),
         )
         if "rebase" in verdict:
             import rebase_overlap
 
-            print(rebase_overlap.rebase_summary(verdict["rebase"], args.base), file=sys.stderr)
+            print(
+                rebase_overlap.rebase_summary(verdict["rebase"], args.base),
+                file=sys.stderr,
+            )
         return verdict
 
     if args.spawn_check:

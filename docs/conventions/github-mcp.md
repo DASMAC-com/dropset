@@ -207,6 +207,11 @@ are written against it. `gh` survives in the cases enumerated below
   PR's own title, body and draft state, the same low blast radius as
   the pre-approved `create_pull_request`.
 
+- **The ready flip at the merge gate** (`ci_runs.py gate --ready`) —
+  `gh pr ready`, in-process for the same reason, ordered after the
+  gate's re-sign and trigger so it never runs ahead of them. It touches
+  only the PR's draft state.
+
 - **The credential pre-check** (`init_pr_bootstrap.py`'s `auth`
   step) — `gh auth status`, run before anything that mutates the
   worktree. The question *is* whether the `gh` CLI holds a working

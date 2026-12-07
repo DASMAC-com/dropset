@@ -36,8 +36,12 @@ its force-push.
 resign``, then ``trigger``, then ``wait_for_checks.py --pr`` with its
 ``--snapshot`` and ``--verdict-out``, folded into one line::
 
-    python3 .claude/tools/ci_runs.py gate --pr 771 --base main \\
+    python3 .claude/tools/ci_runs.py gate --pr 771 --base main --ready \\
       --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
+
+``--ready`` marks the draft ready (``gh pr ready``) after the trigger lands
+and before the wait, the flip ``review-pr`` used to make over the MCP a turn
+earlier, so it can no longer run ahead of the gate.
 
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
@@ -302,6 +306,7 @@ def gate(
     probe: Callable[[], tuple[int, str]],
     resign: Callable[[str, bool], tuple[int, str]] | None = None,
     wait: Callable[..., dict] = wait_checks,
+    ready: bool = False,
 ) -> tuple[int, str]:
     """Re-sign, trigger, wait: ``review-pr``'s merge gate as one call.
 
@@ -310,6 +315,12 @@ def gate(
     re-sign or trigger refusal (nothing waited on), 3 when the signer is
     locked (held: no trigger, so CI never verifies a head a later re-sign
     would rewrite).
+
+    ``ready`` marks the draft ready for review (``gh pr ready``) once the
+    trigger has landed, so the flip can never precede the re-sign and the
+    trigger, and a refusal before it leaves the PR a draft. No workflow
+    listens on ``ready_for_review``, so the flip starts no second run. A
+    failed flip is exit 2 with the run started and nothing waited on.
     """
     import resign_branch
 
@@ -342,6 +353,12 @@ def gate(
         if locked:
             return 3, f"gate | {signed} | held, signer locked | {exc}"
         return 2, f"gate | {signed} | trigger refused | {exc}"
+    if ready:
+        try:
+            _ok(runner, ["gh", "pr", "ready", str(pr), "--repo", repo])
+        except Refused as exc:
+            return 2, f"gate | {signed} | {triggered} | ready flip failed | {exc}"
+        triggered += " | marked ready"
     try:
         verdict = wait(repo, pr, base, snapshot, verdict_out)
     except Refused as exc:
@@ -640,6 +657,11 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
             p.add_argument("--base", default="main", help="the PR's base branch")
             p.add_argument("--snapshot", type=Path, required=True)
             p.add_argument("--verdict-out", type=Path, required=True)
+            p.add_argument(
+                "--ready",
+                action="store_true",
+                help="mark the draft ready once the trigger lands, before the wait",
+            )
     p = sub.add_parser("job", help="a run's step timings and failing-step tail")
     p.add_argument("run_id", nargs="?", help="the workflow run id")
     p.add_argument("--pr", type=int, help="with no run id: the PR's newest run")
@@ -673,6 +695,7 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 args.snapshot,
                 args.verdict_out,
                 probe,
+                ready=args.ready,
             )
         elif args.cmd == "trigger":
             code, line = 0, trigger(runner, args.repo, args.pr, probe)
