@@ -19,7 +19,7 @@ substrate directory, held with ``flock`` for the life of the holding
 process, so a killed session frees its slot with no cleanup. The holder
 writes its worktree name and pid into the file, for the wait line.
 
-* **The number** is ``DS_GATE_SLOTS``, read at each run (a change needs no
+* **The number** is ``DROPSET_GATE_SLOTS``, read at each run (a change needs no
   relaunch): default ``4``; ``off`` turns slots off; zero or anything that is
   not a whole number is refused by name.
 * **Waiting** sleeps between attempts (no CPU spent) and prints one line on
@@ -27,7 +27,7 @@ writes its worktree name and pid into the file, for the wait line.
   waiting, for how long so far, and which worktrees hold the slots. Locks are
   not granted in arrival order, so a run can wait through several others; a
   holder that hangs keeps its slot while it lives, and the line names it.
-* **Nesting**: the holder exports ``DS_GATE_SLOT_HELD`` (the slot's path) to
+* **Nesting**: the holder exports ``DROPSET_GATE_SLOT_HELD`` (the slot's path) to
   its children, and a run that finds it set takes no slot, so the gate's own
   ``make tools-tests`` never waits on the gate's slot.
 
@@ -36,11 +36,11 @@ Usage::
     python3 .claude/tools/gate_slots.py run [--measure] -- make lint
     python3 .claude/tools/gate_slots.py status
 
-``run`` exits with the command's status, or 2 on a refused ``DS_GATE_SLOTS``.
+``run`` exits with the command's status, or 2 on a refused ``DROPSET_GATE_SLOTS``.
 ``--measure`` prints one ``gate-slots: measured`` line when the command ends:
 its wall time, CPU time, mean cores (CPU over wall, exact) and peak cores
 (the highest per-second ``ps`` sample of its process tree), the figure the
-operator sets ``DS_GATE_SLOTS`` from.
+operator sets ``DROPSET_GATE_SLOTS`` from.
 ``--state-dir`` overrides the substrate directory (the tests' seam).
 Standard library only (``docs/conventions/skill-tooling.md``). Tests:
 ``tests/test_gate_slots.py``, via ``make tools-tests``.
@@ -61,8 +61,8 @@ from typing import Callable, Iterator, TextIO
 
 import machine_load
 
-SLOTS_ENV = "DS_GATE_SLOTS"
-HELD_ENV = "DS_GATE_SLOT_HELD"
+SLOTS_ENV = "DROPSET_GATE_SLOTS"
+HELD_ENV = "DROPSET_GATE_SLOT_HELD"
 DEFAULT = "4"
 OFF = "off"
 SUBDIR = "gate-slots"
@@ -75,8 +75,8 @@ class SlotConfigError(ValueError):
 
 
 def slot_count(env) -> int | None:
-    """``DS_GATE_SLOTS`` as a count, or ``None`` when slots are off."""
-    raw = env.get("DS_GATE_SLOTS", "4").strip()
+    """``DROPSET_GATE_SLOTS`` as a count, or ``None`` when slots are off."""
+    raw = env.get("DROPSET_GATE_SLOTS", "4").strip()
     if raw == OFF:
         return None
     if raw.isdecimal() and int(raw) >= 1:

@@ -77,7 +77,7 @@ never read here: a GREEN covers the local mirrors only, and the CI wait
 gates the rest.
 
 **``--full`` holds a machine-wide gate slot** (``gate_slots.py``) for its
-whole run, waiting asleep while ``DS_GATE_SLOTS`` others are in progress; the
+whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; the
 wait precedes the race's clock, so it counts toward no ``--timeout``, and the
 stages inherit the slot, so the ``tools-tests`` stage never waits on it.
 

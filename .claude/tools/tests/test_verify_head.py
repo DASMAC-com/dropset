@@ -609,10 +609,10 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "diff_files", return_value=[]), \
             mock.patch.object(vh, "read_head", return_value=SHA), \
             mock.patch.object(vh, "race", side_effect=AssertionError("raced")), \
-            mock.patch.dict(os.environ, {"DS_GATE_SLOTS": "0"}), \
+            mock.patch.dict(os.environ, {"DROPSET_GATE_SLOTS": "0"}), \
             redirect_stdout(io.StringIO()), redirect_stderr(err):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 2)
-        self.assertIn("DS_GATE_SLOTS='0' is refused", err.getvalue())
+        self.assertIn("DROPSET_GATE_SLOTS='0' is refused", err.getvalue())
 
     def test_main_full_prints_the_skips_and_races_only_the_rest(self):
         handlers = {

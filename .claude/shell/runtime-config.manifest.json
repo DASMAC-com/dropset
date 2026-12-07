@@ -30,6 +30,28 @@
       ]
     },
     {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "default": "4",
+      "kind": "knob",
+      "name": "DROPSET_GATE_SLOTS",
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "default": null,
+      "kind": "launcher-set",
+      "name": "DROPSET_GATE_SLOT_HELD",
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
       "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
       "default": null,
       "kind": "rate-table",
@@ -217,30 +239,6 @@
       "verbs": [
         "every launch",
         "session dispatch"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
-      "default": "4",
-      "kind": "knob",
-      "name": "DS_GATE_SLOTS",
-      "required": false,
-      "successor": "DROPSET_GATE_SLOTS",
-      "verbs": [
-        "review-pr's merge gate",
-        "tools-tests"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
-      "default": null,
-      "kind": "launcher-set",
-      "name": "DS_GATE_SLOT_HELD",
-      "required": false,
-      "successor": "DROPSET_GATE_SLOT_HELD",
-      "verbs": [
-        "review-pr's merge gate",
-        "tools-tests"
       ]
     },
     {

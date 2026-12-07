@@ -285,10 +285,10 @@ worktree's `target/` with an unbounded job count.
 ### Gate slots
 
 Lanes bound compilation only. The merge gate (`verify_head.py --full`) and a
-bare `make tools-tests` each hold one of `DS_GATE_SLOTS` machine-wide slots
+bare `make tools-tests` each hold one of `DROPSET_GATE_SLOTS` machine-wide slots
 (default 4, `off` for none) for their whole run, waiting asleep while every
 slot is held; a run nested in a holder inherits its slot through
-`DS_GATE_SLOT_HELD`. The mechanism, the wait line and the measured cores:
+`DROPSET_GATE_SLOT_HELD`. The mechanism, the wait line and the measured cores:
 `docs/ci.md` → "Gate slots".
 
 ## The fleet verbs

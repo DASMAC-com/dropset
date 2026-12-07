@@ -37,7 +37,7 @@ class SlotCount(unittest.TestCase):
         for raw in ("0", "", "-1", "two", "1.5"):
             with self.subTest(raw=raw), self.assertRaises(gs.SlotConfigError) as cm:
                 gs.slot_count({gs.SLOTS_ENV: raw})
-            self.assertIn("DS_GATE_SLOTS", str(cm.exception))
+            self.assertIn("DROPSET_GATE_SLOTS", str(cm.exception))
 
 
 class InProcess(unittest.TestCase):
@@ -210,7 +210,7 @@ class AcrossProcesses(unittest.TestCase):
             check=False,
         )
         self.assertEqual(out.returncode, 2)
-        self.assertIn("DS_GATE_SLOTS='0' is refused", out.stderr)
+        self.assertIn("DROPSET_GATE_SLOTS='0' is refused", out.stderr)
         self.assertFalse(marker.exists())
 
 

@@ -544,10 +544,10 @@ tests). At most N heavy runs are in progress on the machine at once:
   so it counts toward no `--timeout`. Locks are not granted in arrival
   order, so a run can wait through several others; a holder that hangs
   keeps its slot while it lives, and the line names it to kill.
-- **Nesting.** The holder exports `DS_GATE_SLOT_HELD` to its children, and
+- **Nesting.** The holder exports `DROPSET_GATE_SLOT_HELD` to its children, and
   a run that finds it set takes no slot, so the gate's own `tools-tests`
   stage never waits on the gate's slot.
-- **The number.** `DS_GATE_SLOTS` (runtime config, read at each run, so a
+- **The number.** `DROPSET_GATE_SLOTS` (runtime config, read at each run, so a
   change needs no relaunch): default `4`, `off` for no slots; zero or a
   non-number is refused by name, exit 2 before any stage.
   `gate_slots.py status` prints the count and the holders, and
