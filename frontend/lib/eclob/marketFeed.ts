@@ -79,6 +79,8 @@ export type SlotEstimate = {
   at: (nowMs: number) => number | null;
   // The last anchored slot: a slot that exists, for `getBlockTime`.
   lastAnchor: () => number | null;
+  // When the last anchor was taken, null before the first.
+  lastAnchorAtMs: () => number | null;
   hasPace: () => boolean;
   // Forget every anchor and the pace: the feed found its floor was a bad
   // read, which would otherwise hold the estimate (and its pace) there.
@@ -86,6 +88,12 @@ export type SlotEstimate = {
 };
 
 const MAX_ANCHORS = 8;
+
+// How old the last anchor may be for the feed to judge an update "ahead" of
+// the estimate: two safety-net windows, so a healthy live session (anchored
+// at least every MARKET_FEED_SAFETY_NET_MS) qualifies and a reopened one
+// after a hidden tab or a sleep does not.
+const AHEAD_GUARD_MAX_GAP_MS = 2 * MARKET_FEED_SAFETY_NET_MS;
 
 export function createSlotEstimate(): SlotEstimate {
   const anchors: { slot: number; atMs: number }[] = [];
@@ -114,6 +122,7 @@ export function createSlotEstimate(): SlotEstimate {
       return last.slot + Math.floor(pace * Math.max(0, nowMs - last.atMs));
     },
     lastAnchor: () => anchors.at(-1)?.slot ?? null,
+    lastAnchorAtMs: () => anchors.at(-1)?.atMs ?? null,
     hasPace: () => pace !== null,
     reset: () => {
       anchors.length = 0;
@@ -201,23 +210,27 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
   // null `data` at a slot not older is the account gone, published as such.
   //
   // One bad `context.slot` must not freeze the bytes, so the floor is
-  // guarded both ways. An update more than MARKET_FEED_SLOT_SKEW_MAX past
-  // the slot estimate is dropped once the estimate has a pace, unless
-  // MARKET_FEED_FLOOR_RESET_RUN arrive in a row: then the estimate is the
-  // thing that is wrong, and since a dropped update anchors nothing it could
-  // never catch up, so the last of them is taken with the estimate restarted.
-  // Before a pace a bad slot can land; that many older updates in a row,
-  // each from the source that set the floor (whose finalized slot never goes
-  // back) or that skew behind it, prove the floor wrong, and the newest of
-  // them replaces it with the estimate restarted. An older update from the
-  // other source, a few slots behind, is routine lag and counts for nothing.
+  // guarded both ways. Each guard counts its own run of suspect updates; only
+  // an accepted update ends a run, and an update the other guard drops or
+  // that is ignored as lag leaves it standing.
+  //
+  // Ahead: an update more than MARKET_FEED_SLOT_SKEW_MAX past the slot
+  // estimate is dropped while the estimate has a pace and a fresh anchor
+  // (AHEAD_GUARD_MAX_GAP_MS: a pace extrapolated across a hidden tab or a
+  // sleep is too far off to judge by). A run of MARKET_FEED_FLOOR_RESET_RUN
+  // means the estimate is what is wrong, and since a dropped update anchors
+  // nothing it could never catch up, so the last of them is taken with the
+  // estimate restarted.
+  //
+  // Older: before a pace a bad slot can land. A run of that many older
+  // updates from the source that set the floor, whose finalized slot never
+  // goes back, proves the floor wrong, and the newest of them replaces it
+  // with the estimate restarted. An older update from the other source is
+  // that endpoint lagging, however far, and counts for nothing: the fresher
+  // endpoint keeps the floor, as it always has.
   let floorSource: UpdateSource | null = null;
   let aheadRun = 0;
-  let olderRun: {
-    count: number;
-    newest: AccountUpdate;
-    source: UpdateSource;
-  } | null = null;
+  let olderRun: { count: number; newest: AccountUpdate } | null = null;
   const accept = (update: AccountUpdate, source: UpdateSource) => {
     aheadRun = 0;
     olderRun = null;
@@ -226,7 +239,11 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
     publish({ slot: update.slot, data: update.data });
   };
   const apply = (update: AccountUpdate, source: UpdateSource) => {
-    const nowSlot = slot.hasPace() ? slot.at(deps.nowMs()) : null;
+    const nowMs = deps.nowMs();
+    const anchoredAt = slot.lastAnchorAtMs();
+    const fresh =
+      anchoredAt !== null && nowMs - anchoredAt <= AHEAD_GUARD_MAX_GAP_MS;
+    const nowSlot = slot.hasPace() && fresh ? slot.at(nowMs) : null;
     if (nowSlot !== null && update.slot > nowSlot + MARKET_FEED_SLOT_SKEW_MAX) {
       aheadRun += 1;
       if (aheadRun < MARKET_FEED_FLOOR_RESET_RUN) return;
@@ -238,18 +255,15 @@ export function createMarketFeed(market: Address, deps: FeedDeps): MarketFeed {
       accept(update, source);
       return;
     }
-    const counts =
-      source === floorSource ||
-      snap.slot - update.slot > MARKET_FEED_SLOT_SKEW_MAX;
-    if (!counts) return;
+    if (source !== floorSource) return;
     const run = olderRun;
     olderRun =
       run && run.newest.slot > update.slot
         ? { ...run, count: run.count + 1 }
-        : { count: (run?.count ?? 0) + 1, newest: update, source };
+        : { count: (run?.count ?? 0) + 1, newest: update };
     if (olderRun.count < MARKET_FEED_FLOOR_RESET_RUN) return;
     slot.reset();
-    accept(olderRun.newest, olderRun.source);
+    accept(olderRun.newest, source);
   };
 
   const readOnce = async (signal: AbortSignal): Promise<boolean> => {

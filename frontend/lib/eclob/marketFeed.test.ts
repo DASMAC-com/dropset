@@ -389,17 +389,47 @@ describe("slot floor", () => {
     expect(h.feed.snapshot().slot).toBe(104);
   });
 
-  it("counts reads far behind an inflated push toward the reset", async () => {
+  it("resets a floor an inflated read set once reads go back", async () => {
     const h = harness();
+    h.reads.push({ slot: 10_000, data: bytes(1) });
     h.feed.retain();
-    await settle(); // snapshot at slot 100
-    h.streams[0]?.push({ slot: 10_000, data: bytes(1) });
-    await settle();
+    await settle(); // the snapshot reads the inflated slot
     // No pace yet, so the early reads at 2, 4 and 6 s find slots 101 to 103.
     await vi.advanceTimersByTimeAsync(4_000);
     expect(h.feed.snapshot().slot).toBe(10_000);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(h.feed.snapshot()).toMatchObject({ slot: 103, data: bytes(103) });
+  });
+
+  it("never hands the floor to a reader lagging far behind the socket", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    h.streams[0]?.push({ slot: 400, data: bytes(4) });
+    await settle();
+    // The early reads and the first safety net find 101 to 104: 300 slots
+    // behind, but another source's lag, so they count for nothing.
+    await vi.advanceTimersByTimeAsync(MARKET_FEED_SAFETY_NET_MS);
+    expect(h.deps.read).toHaveBeenCalledTimes(5);
+    expect(h.feed.snapshot()).toMatchObject({ slot: 400, data: bytes(4) });
+    h.streams[0]?.push({ slot: 401, data: bytes(5) });
+    await settle();
+    expect(h.feed.snapshot()).toMatchObject({ slot: 401, data: bytes(5) });
+  });
+
+  it("takes the snapshot after a long hidden gap the old pace misjudges", async () => {
+    const h = harness();
+    h.feed.retain();
+    await settle(); // snapshot at slot 100
+    await vi.advanceTimersByTimeAsync(2_000); // 101: one slot per 2 s
+    h.setVisible(false);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    // The chain ran faster than that pace: past the estimate by far more
+    // than the skew, but the anchor is too old to judge by.
+    h.reads.push({ slot: 3_000, data: bytes(3) });
+    h.setVisible(true);
+    await settle();
+    expect(h.feed.snapshot()).toMatchObject({ slot: 3_000, data: bytes(3) });
   });
 
   it("ignores reads a few slots behind a push", async () => {
