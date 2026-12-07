@@ -505,6 +505,21 @@ class Extent(unittest.TestCase):
     def test_an_unmatched_anchor_has_no_extent(self):
         self.assertIsNone(cr.extent(EXTENT_DOC, "nowhere"))
 
+    def test_a_mid_item_bold_in_a_tight_list_starts_at_its_own_item(self):
+        """With no blank lines the list is one paragraph; the earlier lead-in
+        items must neither start nor close the extent of a later one."""
+        text = "- **A** one\n- **B** two\n- three **C** four\n- **D** five\n"
+        _, size = cr.extent(text, "C")
+        self.assertEqual(size, _span(text, "- three", "- **D**"))
+
+    def test_a_bold_holding_a_starred_code_span_keeps_its_label(self):
+        """The mask finds the span; the label must be the original text, or
+        a correctly quoted anchor never matches."""
+        text = "**The `tests/**` rule** applies.\n"
+        self.assertEqual(cr.extent(text, "The tests/** rule")[0], "the tests/ rule")
+        self.assertIn("the tests/ rule", cr.anchors(text))
+        self.assertFalse(any("\x00" in anchor for anchor in cr.anchors(text)))
+
 
 class Pointers(unittest.TestCase):
     def test_all_three_forms_with_lines(self):
@@ -526,6 +541,10 @@ class Pointers(unittest.TestCase):
                 cr.Pointer(6, "d.md", None),
             ],
         )
+
+    def test_a_links_text_is_not_a_second_pointer(self):
+        got = cr.pointers("See [`x.md`](../conventions/x.md).\n", whole_files=True)
+        self.assertEqual(got, [cr.Pointer(1, "../conventions/x.md", None)])
 
     def test_whole_file_mentions_are_off_by_default(self):
         self.assertEqual(cr.pointers("See `c.md`.\n"), [])
@@ -643,6 +662,66 @@ class Budget(_Fixture, unittest.TestCase):
                 ["convention_refs.py", "--repo", str(self.repo), "--over-budget"]
             )
         self.assertEqual(listed, 0)
+
+    def test_the_over_budget_listing_groups_by_target_largest_first(self):
+        """The PR body's list comes from this output, so its shape is a
+        contract: one target line (extent, count, issue or `-`), then its
+        citers, the largest target first."""
+        (self.repo / "CLAUDE.md").write_text(
+            '# Project\n\n## Context economy\n\nSee `big.md` → "Huge".\n',
+            encoding="utf-8",
+        )
+        self._skill('See `big.md` → "Huge" and `docs/conventions/big.md`.\n')
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge, "issue": "ENG-7"}})
+        lines = cr.render_over(cr.budget_scan(self.repo)).splitlines()
+        whole = len((self.repo / "docs/conventions/big.md").read_bytes())
+        self.assertEqual(
+            lines[0].split(), [f"{whole:,}", "1", "-", "docs/conventions/big.md"]
+        )
+        self.assertEqual(lines[1].strip(), ".claude/skills/demo/SKILL.md:1")
+        self.assertEqual(lines[2].split(), [f"{self.huge:,}", "2", "ENG-7", key])
+        self.assertEqual(
+            [line.strip() for line in lines[3:5]],
+            [".claude/skills/demo/SKILL.md:1", "CLAUDE.md:5"],
+        )
+        self.assertIn("3 pointer(s)", lines[-1])
+        self.assertIn("2 distinct target(s)", lines[-1])
+
+    def test_a_grown_target_is_one_line_naming_the_remedy(self):
+        """Fifteen citers of one grown doc are one fault to fix; the message
+        names what to do and the wrong fix (raising the ceiling) not to."""
+        self._skill('See `big.md` → "Huge".\n')
+        (self.repo / "CLAUDE.md").write_text(
+            '# Project\n\n## Context economy\n\nSee `big.md` → "Huge".\n',
+            encoding="utf-8",
+        )
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge - 1, "issue": "ENG-1"}})
+        budget = cr.budget_scan(self.repo)
+        self.assertEqual(self._kinds(budget), ["over-ceiling", "over-ceiling"])
+        lines = [line for line in cr.render_budget(budget) if "over-ceiling" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("and 1 more", lines[0])
+        self.assertIn("never raise or add a baseline entry", lines[0])
+
+    def test_a_doc_naming_its_own_path_is_not_a_pointer(self):
+        big = self.repo / "docs" / "conventions" / "big.md"
+        big.write_text(
+            big.read_text(encoding="utf-8") + "\nThis is `docs/conventions/big.md`.\n",
+            encoding="utf-8",
+        )
+        self._skill("nothing here\n")
+        self.assertEqual(cr.budget_scan(self.repo)["over"], [])
+
+    def test_a_target_outside_the_repo_is_skipped_not_a_traceback(self):
+        outside = Path(self._tmp.name).parent / f"{Path(self._tmp.name).name}-out.md"
+        outside.write_text("z" * 20_000 + "\n", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        cited = f"../{outside.name}"
+        self.assertIsNotNone(cr.resolve_target(self.repo, cited))
+        self._skill(f"See `{cited}`.\n")
+        self.assertEqual(cr.budget_scan(self.repo)["faults"], [])
 
     def test_budget_mode_gates_the_budget_and_ignores_drift(self):
         """The lint hook's form: a dangling citation passes it, an

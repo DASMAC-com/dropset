@@ -287,7 +287,10 @@ files and this file at 32,000 bytes, descriptions at 1,024, with no
 exceptions: split an over-cap file or tool it. Convention docs, skill
 side files and shared prose carry the same cap (cold and closed files
 skipped), those over it at its start frozen in a closed baseline whose
-ceilings only fall. Same doc → "Resident size has a hard cap".
+ceilings only fall. **A pointer is capped too**: the `pointer-budget`
+hook fails a citation whose target extent passes 8,000 bytes (cite the
+section, not the file) or that cites a cold file by path and anchor.
+Same doc → "Resident size has a hard cap".
 
 Per call, request the narrowest thing that answers the question, read
 large files by slice (Grep, then `Read` with `offset`/`limit`), route

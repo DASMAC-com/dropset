@@ -290,7 +290,8 @@ repos:
     verbose: true
   repo: 'local'
 # Pointer budget: a citation in an instruction file may invite at most 8,000
-# bytes of its target (a section, or a whole file named with no anchor), and
+# bytes of a bounded target (a section, or a whole file named with no anchor),
+# and
 # none may cite a cold file by path and anchor. Pointers already over it are
 # frozen per target in the closed cfg/pointer-budget-baseline.json and
 # ratcheted down. `--budget` gates only this; citation drift stays the upkeep

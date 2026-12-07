@@ -942,10 +942,10 @@ def step_checks(ctx: Ctx) -> None:
     refs = _json_tool(ctx, "convention-refs", "convention_refs.py", "--json")
     if refs is not None:
         budget = refs.get("budget", {})
-        failures = budget.get("faults", []) + [
-            {"kind": "stale-entry", "citer": "", "detail": s}
-            for s in budget.get("stale", [])
-        ]
+        failures = [
+            f"{f['citer']} {f['detail']} ({f['kind']})"
+            for f in budget.get("faults", [])
+        ] + [f"{s} (stale-entry)" for s in budget.get("stale", [])]
         ctx.record(
             "convention-refs",
             f"{refs['count']} dangling reference(s) of {refs['checked']}; "
@@ -953,7 +953,7 @@ def step_checks(ctx: Ctx) -> None:
             dangling=[
                 f"{d['citer']} -> {d['target']} ({d['kind']})" for d in refs["dangling"]
             ]
-            + [f"{f['citer']} {f['detail']} ({f['kind']})" for f in failures],
+            + failures,
         )
     hooks = _json_tool(ctx, "hook-wiring", "hook_wiring.py", "--json")
     if hooks is not None:

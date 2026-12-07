@@ -41,12 +41,15 @@ Usage::
 
     python3 .claude/tools/convention_refs.py              # human-readable
     python3 .claude/tools/convention_refs.py --json       # machine-readable
+    python3 .claude/tools/convention_refs.py --budget     # the lint hook's form
     python3 .claude/tools/convention_refs.py --over-budget  # every pointer over
     python3 .claude/tools/convention_refs.py --write      # ratchet the baseline
 
 Exit status is grep-shaped, like ``hook_wiring.py``: ``0`` when every citation
 resolves and every pointer is within its bound, ``1`` otherwise, ``2`` when the
-scan could not run.
+scan could not run. ``--budget`` (the ``pointer-budget`` pre-commit hook) exits
+``1`` on a budget, cold-target, baseline or stale-entry failure only, never on
+drift; ``--over-budget`` and ``--write`` exit ``0``.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -113,6 +116,9 @@ CITATION_RE = re.compile(
 #: outside the span of a ``CITATION_RE`` match.
 FILE_MENTION_RE = re.compile(r"(?<![\w./-])([A-Za-z0-9_./-]+\.md)(?![\w/-])")
 
+#: A markdown link's text, group 1, whose target follows in parentheses.
+LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\(")
+
 #: Where a pointer lives: the files a session reads as instructions. A tool's
 #: docstring or a Makefile comment cites a section for its maintainer, not as
 #: an order to load it, so those citers are checked for drift only.
@@ -136,6 +142,16 @@ POINTER_BASELINE = "cfg/pointer-budget-baseline.json"
 POINTER_HEADROOM_PERCENT = 10
 
 WRITE_COMMAND = "python3 .claude/tools/convention_refs.py --write"
+
+#: What an over-budget or over-ceiling failure tells its author to do. The
+#: baseline is closed, and a raised ceiling passes the hook (review is the only
+#: guard), so the message names that wrong fix explicitly.
+REMEDY = (
+    "Trim the section back under, re-point its citers to a smaller section, "
+    "or split it; never raise or add a baseline entry. A renamed frozen "
+    "heading renames its key in the same PR. Rules: "
+    'docs/conventions/context-economy.md → "A pointer is bounded too"'
+)
 
 HEADING_RE = re.compile(r"^(#{1,6})\s")
 
@@ -257,8 +273,9 @@ def anchors(text: str) -> set[str]:
         for line in paragraph.splitlines():
             if line.startswith("#"):
                 found.add(normalize(line.lstrip("#")))
+        # Masked only to find the spans; the label is the original text.
         for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
-            found.add(normalize(match.group(1)))
+            found.add(normalize(paragraph[match.start(1) : match.end(1)]))
     found.discard("")
     return found
 
@@ -387,6 +404,9 @@ def pointers(
             found.append(Pointer(line, path, match.group("anchor")))
         if not whole_files:
             continue
+        # A link's text is not a second pointer: only its target counts, so
+        # `[`x.md`](../conventions/x.md)` is one pointer however it is spelled.
+        spans.extend(match.span(1) for match in LINK_TEXT_RE.finditer(paragraph))
         named: set[str] = set()
         for match in FILE_MENTION_RE.finditer(paragraph):
             if match.group(1) in named or any(
@@ -438,13 +458,26 @@ def extent(text: str, anchor: str | None) -> tuple[str, int] | None:
         for index, line in enumerate(lines)
         if not fenced[index] and (match := HEADING_RE.match(line))
     ]
-    bolds: list[tuple[int, str]] = []
+    # (block start, the bold's own line, label). A bold that does not lead
+    # its line starts at the nearest list item at or above it, else its
+    # paragraph; the end is searched from its own line, so a lead-in item
+    # between the block start and the bold can never close the extent first.
+    bolds: list[tuple[int, int, str]] = []
     for start, paragraph in paragraph_spans(text):
         for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
-            if "\n\n" not in match.group(1):
-                line = start + paragraph.count("\n", 0, match.start())
-                block = line if _lead_in(lines, fenced, line) else start
-                bolds.append((block, normalize(match.group(1))))
+            line = start + paragraph.count("\n", 0, match.start())
+            block = line
+            if not _lead_in(lines, fenced, line):
+                block = next(
+                    (
+                        i
+                        for i in range(line, start - 1, -1)
+                        if LIST_MARKER_RE.match(lines[i])
+                    ),
+                    start,
+                )
+            label = paragraph[match.start(1) : match.end(1)]
+            bolds.append((block, line, normalize(label)))
 
     def size(begin: int, end: int) -> int:
         return len("".join(lines[begin:end]).encode("utf-8"))
@@ -457,12 +490,12 @@ def extent(text: str, anchor: str | None) -> tuple[str, int] | None:
                     len(lines),
                 )
                 return title, size(index, end)
-        for block, label in bolds:
+        for block, own, label in bolds:
             if label == wanted if exact else wanted in label:
                 end = next(
                     (
                         i
-                        for i in range(block + 1, len(lines))
+                        for i in range(own + 1, len(lines))
                         if (HEADING_RE.match(lines[i]) and not fenced[i])
                         or _lead_in(lines, fenced, i)
                     ),
@@ -541,14 +574,21 @@ def budget_scan(repo: Path) -> dict:
     largest: dict[str, int] = {}
     for citer in iter_pointer_citers(repo):
         rel = citer.relative_to(repo).as_posix()
+        if is_cold(citer):
+            continue  # no session reads it, so its pointers invite nothing
         found = pointers(read(citer), whole_files=True)
         if citer in entry_files:
             counts[rel] = len(found)
         for pointer in found:
             target = resolve_target(repo, pointer.path, citer)
-            if target is None:
+            if target is None or target.resolve() == citer.resolve():
+                continue  # a doc naming itself loads nothing new
+            try:
+                target_rel = target.resolve().relative_to(repo).as_posix()
+            except ValueError:
+                # Outside the repo (a `../` path from a worktree reaching the
+                # base checkout): no bound applies to a file this repo lacks.
                 continue
-            target_rel = target.resolve().relative_to(repo).as_posix()
             where = f"{rel}:{pointer.line}"
             if pointer.anchor is not None and is_cold(target):
                 faults.append(
@@ -576,9 +616,9 @@ def budget_scan(repo: Path) -> dict:
                     {
                         "kind": "over-budget",
                         "citer": where,
+                        "key": key,
                         "detail": f"{key}: {size:,} bytes > the "
-                        f"{POINTER_BUDGET:,}-byte pointer budget — cite a "
-                        "smaller section, or split this one",
+                        f"{POINTER_BUDGET:,}-byte pointer budget. {REMEDY}",
                     }
                 )
             elif size > entry["ceiling"]:
@@ -586,8 +626,10 @@ def budget_scan(repo: Path) -> dict:
                     {
                         "kind": "over-ceiling",
                         "citer": where,
+                        "key": key,
                         "detail": f"{key}: {size:,} bytes > its frozen "
-                        f"{entry['ceiling']:,}-byte ceiling ({entry['issue']})",
+                        f"{entry['ceiling']:,}-byte ceiling ({entry['issue']}). "
+                        f"{REMEDY}",
                     }
                 )
     stale: list[str] = []
@@ -728,8 +770,19 @@ def render(result: dict) -> str:
 def render_budget(budget: dict) -> list[str]:
     """The pointer-budget lines: each failure, a verdict, the entry counts."""
     lines: list[str] = []
+    # One line per (kind, target): a byte added to a doc cited from fifteen
+    # places is one fault to fix, not fifteen in files the author never read.
+    groups: dict[tuple[str, str], list[dict]] = {}
     for fault in budget["faults"]:
-        lines.append(f"  {fault['kind']:<15} {fault['citer']}: {fault['detail']}")
+        groups.setdefault((fault["kind"], fault.get("key", "")), []).append(fault)
+    for (kind, key), faults in groups.items():
+        if not key:
+            lines.extend(f"  {kind:<15} {f['citer']}: {f['detail']}" for f in faults)
+            continue
+        where = faults[0]["citer"]
+        if len(faults) > 1:
+            where += f" and {len(faults) - 1} more"
+        lines.append(f"  {kind:<15} {where}: {faults[0]['detail']}")
     for stale in budget["stale"]:
         lines.append(f"  {'stale-entry':<15} {stale} — run `{WRITE_COMMAND}`")
     frozen = len(budget["over"]) - sum(
