@@ -7,6 +7,10 @@
 
 mod secrets;
 mod settings;
+// Scaffolding: nothing calls the supervisor yet. The first deployable
+// runtime build, which spawns its tasks from `main`, removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "called by the runtime build"))]
+mod supervisor;
 
 use std::process::ExitCode;
 use std::sync::mpsc::{self, RecvTimeoutError};
