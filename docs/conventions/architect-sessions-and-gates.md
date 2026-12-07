@@ -5,32 +5,21 @@
 **Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
 included — runs in its own worktree, but that worktree is TEMPORARY WORKING
 STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
-Durable state is captured in **Linear**; a spec file is **optional** but the
-operator's ratification is not — nothing is filed before the operator's yes to
-the filing ask; the tasks are then filed **Backlog** plus the
-**`Session pending`** milestone and reviewed in the tab through `ratify-staged`,
-one checkbox per task, until every one is ticked and uncommented and the whole
-set moves to **Todo** in one batch on that answer — never on the session's own
-judgment — and anything repo-bound lands later via a **follow-up worker task**.
-This is the canonical statement of the mechanism; the `architect` and `schedule`
-skills state their own duties and point here rather than redescribing it.
+Durable state is captured in **Linear**, and anything repo-bound lands later via
+a **follow-up worker task**. The filing and ratification procedure is the
+`architect` skill's (stage 2, `ratify-staged`). This is the canonical statement
+of the mechanism; the `architect` and `schedule` skills point here rather than
+redescribing it.
 
-Operator ruling, **2026-09-14**, superseding the 09-11 shape
-recorded on ENG-1367.
+**What names the worktree — the bare issue number.** Every issue-keyed session,
+its tab and its worktree directory are named by the number alone: the number is
+what the operator looks up in Linear. `issue` takes the governing issue as its
+**only** argument — there is no topic form, so a design thread with no issue
+files or names one first.
 
-**What names the worktree — the bare issue number.** Every
-issue-keyed session, its tab and its worktree directory are named
-by the number alone (operator rulings 2026-09-16 and 2026-10-05:
-the prefix is dead screen estate, and the number is what the
-operator looks up in Linear). `issue` takes the governing
-issue as its **only** argument — there is no topic form, so a
-design thread with no issue files or names one first.
-
-**One scheme for every session kind** (operator ruling,
-2026-10-20): every session is linked to a Linear issue, so its
-worktree, branch and purge read the same whatever the verb. This
-table is the canonical statement; the `architect` section points
-here.
+**One scheme for every session kind**: every session is linked to a Linear
+issue, so its worktree, branch and purge read the same whatever the verb. This
+table is the canonical statement; the `architect` section points here.
 
 | Launch                  | Worktree    | Branch     | Tier     | Pruned when, and how                                   |
 | ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
@@ -38,14 +27,11 @@ here.
 | `issue 1572`, architect | `1572`      | `eng-1572` | advisor  | issue Done/canceled; spec file discarded               |
 | `issue 1843`, chore     | none (base) | none       | helper   | nothing to prune                                       |
 
-**A worktree is named for its issue, never a word** (operator
-ruling, 2026-10-30): `issue` refuses a worded tag at launch, as
-every role's start internal does, and the dispatcher's grammar refuses
-one too. A retired free-form launch once made an `exp-<name>` worktree;
-nothing needed it, and a worded worktree only
-came into existence inside the CLI, after `_ds_claude_pooled` had
-keyed the cargo pool, so its session built on the base checkout's
-slots.
+**A worktree is named for its issue, never a word**: `issue` refuses a worded
+tag at launch, as every role's start internal does, and the dispatcher's
+grammar refuses one too. A worded worktree would only come into existence
+inside the CLI, after `_ds_claude_pooled` had keyed the cargo pool, so its
+session would build on the base checkout's slots.
 
 The session name is the worktree column (`1843` for a chore).
 The named exceptions: the daily roles `schedule-<day>` (`schedule`),
@@ -70,10 +56,7 @@ transcript stamps its cwd into the old path, so renaming an
 conversation. `cdds`, `issue` and `issue resume` (and so `fleet`) and
 `resolve_session.py` look for the bare directory first and then
 each old spelling, which is the compatibility seam; a substrate
-marker written under `eng-<n>` is still read. Before this, `fleet`
-typed `task resume 1572` for an In Review architect thread, the
-resolver looked only for `eng-1572`, and the `ceo-1572` worktree
-the thread lived in was never reached.
+marker written under `eng-<n>` is still read.
 
 **Pruning is one rule for every session kind.** A worktree or
 local branch survives iff it is tied to an **open PR**, or to an
@@ -87,12 +70,11 @@ spelling (`worktree-<n>`, `worktree-eng-<n>`, `worktree-ceo-<n>`,
 eligible once it is Done or canceled**. Upkeep passes the eligible
 names to `prune_worktrees.py` as **`--closed`**: the issue's work
 is settled, so uncommitted changes, unpushed commits and a missing
-upstream no longer hold the name — they held a stray branch
-forever — and the tree goes with one `--force`. **Only a live
-session's lock holds it.** The CLI can leave its lock
-(`claude session <n> (pid … start …)`) behind at exit — measured
-on a headless run — so a Claude Code lock whose pid is no longer
-running is **stale** and lifted; a reused pid, a bare `locked` or
+upstream do not hold the name, and the tree goes with one `--force`.
+**Only a live session's lock holds it.** The CLI can leave its lock
+(`claude session <n> (pid … start …)`) behind at exit, so a Claude
+Code lock whose pid is no longer running is **stale** and lifted; a
+reused pid, a bare `locked` or
 a hand-written reason reads as live, which only skips the tree.
 The report names each name's commits ahead of `origin/main` and
 its tip: `git branch -D` drops the branch's reflog, so the tip is
@@ -115,8 +97,8 @@ once the issue is Done. A live lock holds it (a stale one is
 lifted as above), and so does a commit of its own beyond
 `origin/main`, since a read-only session never makes one. The table's
 tier column is each verb's own; the gate follows the marker
-actually on disk, so a pre-marker worktree of the retired explore
-verb, a number whose marker a task launch wrote first, a tree some
+actually on disk, so a pre-marker worktree, a number whose marker a
+task launch wrote first, a tree some
 other launch made before the architect start reached it (it records no tier
 on a tree it did not create), and a
 pre-rename-named directory all get the executor gate under
@@ -134,8 +116,7 @@ knowing before relying on the inheritance:**
   `advisor` `.tier` reopens the architect session, a `helper` one
   the chore (which has no worktree to resolve), and none the task.
   A worktree with no marker is no recorded launch, so `issue <n>`
-  reads its title and starts the token's role there. (This closed
-  the first part of ENG-1402.)
+  reads its title and starts the token's role there.
 - **An architect session writes its marker only on a worktree it creates** (or
   one whose `.tier` already says advisor) and leaves any other tree's marker
   untouched. Its substrate is its own: on a reopen the advisor substrate it
@@ -166,26 +147,22 @@ and then asking once in the tab to mark it Done; the yes is
 client. **A Bedrock launch, resumes included, probes the model
 first** — one `maxTokens: 1` Converse call with the agent key — and
 refuses with the error on anything but an answer (an alias, which
-Bedrock cannot resolve, is skipped with a note): the first chore's tab
-403'd on every turn (the agent identity lacked the Marketplace
-actions that enable the helper model) and only looked alive.
-`models check` cannot catch that, since a control-plane read passes
-for a model the account may not invoke. When the refused body names
+Bedrock cannot resolve, is skipped with a note): a tab whose identity
+may not invoke the model otherwise 403s on every turn and only looks
+alive. `models check` cannot catch that, since a control-plane read
+passes for a model the account may not invoke. When the refused body names
 Marketplace actions, the refusal adds one line naming the fix: the
 account has not yet accepted the model agreement (Bedrock subscribes on
 a first call, which needs Marketplace actions the agent key deliberately
 lacks), so it is accepted once from the admin SSO login. That is not a
 credential failure, and widening the agent's policy is not the fix. The
-launch writes a substrate
-marker with a `helper` `.tier` beside it, so
-`issue <n>` — and so `fleet` — reopens the chore by its computed id
-on the recorded substrate. A chore
-and a task are
-separate Linear issues (operator ruling, 2026-10-14), so they should
-never share a number; since that is discipline rather than a
-guarantee, `issue <n>` reopens whichever role the number's marker
-records rather than starting a second one. Like every `issue <n>`
-launch it is idempotent, so there is no `resume` word.
+launch writes a substrate marker with a `helper` `.tier` beside it, so
+`issue <n>` — and so `fleet` — reopens the chore by its computed id on the
+recorded substrate. A chore and a task are separate Linear issues, so they
+should never share a number; since that is discipline rather than a
+guarantee, `issue <n>` reopens whichever role the number's marker records
+rather than starting a second one. Like every `issue <n>` launch it is
+idempotent, so there is no `resume` word.
 
 There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
 the table above), as any git worktree must carry one; these sessions simply
@@ -205,21 +182,10 @@ deliverable: they edit faster than they answer serialized
 questions. The worktree is where that file lives while it is
 being worked; it is not a staging area for the repo.
 
-**Two superseded framings, named so neither gets resurrected.**
-Both verbs originally ran in the **base repo**, where a spec
-left untracked was protected by nothing: the first one sat
-awaiting operator feedback with **its issue already marked Done
-while the read-back loop was still open**, and no part of the
-cleanup machinery recognized any of it as live work. The 09-11
-fix was a worktree **plus an open PR**, reasoning that
-the pruner will not remove a worktree holding unpushed work.
-That is **superseded rather than unsolved** — and the
-distinction matters, because the PR argument is otherwise
-tempting enough to reinvent. The failure was the spec file being
-the **only copy of live work**. What prevents it is **durable
-state living in Linear**, which makes the worktree's contents
-expendable by construction and removes any need for a PR to
-protect them.
+**No PR protects the spec, and none is needed.** The failure to prevent is
+the spec file being the **only copy of live work**. What prevents it is
+**durable state living in Linear**, which makes the worktree's contents
+expendable by construction and removes any need for a PR to protect them.
 
 **The protection is a PAIR, and the second half is the one that
 actually carries it:**
@@ -238,74 +204,28 @@ actually carries it:**
    hand, by accident, by a future sweep — loses nothing that
    matters.
 
-**Do not read this as "the worktree must not be pruned while the
-session is live."** That is the weaker framing and it makes the
-worktree sound precious, which inverts the ruling: the worktree
-is **expendable**, and that is the property being relied on. The
-1313-class failure was the **file being the only copy** — that
-is what the ruling forbids, and it is both stronger and more
-useful than "keep the issue honest," because it holds even when
+**Do not read this as "the worktree must not be pruned while the session is
+live."** The worktree is **expendable**, and that is the property being relied
+on: what is forbidden is the **file being the only copy**, which holds even when
 the issue state is wrong.
 
-**A design's exit is a fold:** its spec is handed to the curator, the
-body's one reviser, which copies it into the implementing issue's body;
-delete the file. A survey's findings record exits as one comment on the
-governing issue, so there is nothing to fold.
+The spec's exit (a design's fold to the curator, a survey's one comment), the
+read-back protocol, the `NEEDS-` markers, `spec_markers.py` and the
+survey-shape rules are the `architect` skill's: "Work shapes", the stage 1
+and stage 2 procedure, and `closeout.md`.
 
-**The read-back protocol** — stage 1 writes the design (a file or the issue
-body) ending in its task list, names where it is in plain text, lets the
-operator edit it in place and reads it back **once** per round; stage 2 is
-`ratify-staged`, whose filed tasks sit under `Session pending` — every architect
-session's, audit findings included — until the operator's review clears them —
-plus the `NEEDS-CONFIRM` / `NEEDS-FEEDBACK` markers and the top-of-file index of
-open items, is specified in the `architect` skill and applies to the survey
-shape's findings record unchanged — `python3 .claude/tools/spec_markers.py`
-included, run on the spec or findings file before any draft is announced (it
-checks the markers and the 80-column wrap, which a design written into an issue
-body escapes: Linear reflows it), and, for a spec file, its `snapshot` / `diff`
-pair for each round's read-back. Naming the path out loud is a **hard
-requirement**: the operator works the file through an editor, and cannot edit a
-path they were never told.
-
-Two survey-shape rules, both stated in the `architect` skill →
-"Work shapes":
-
-- **The spec file is the medium from the first draft.** A survey of
-  more than a few findings drafts straight into
-  `<worktree>/<n>-<slug>.md` with the markers and index, never the
-  scratchpad first. Three survey sessions on 2026-11-25 drafted in
-  the scratchpad and then rewrote the whole draft as a spec file when
-  the operator asked for one.
-- **A survey fan-out returns bounded summaries.** Each sub-agent puts its full
-  findings in an appendix file and ends on a summary of at most ~300 words,
-  deduped against the sibling lenses its brief names. The summary has a fixed
-  shape: one line per finding giving a slug, its severity, a one-line claim and
-  the appendix section heading that holds the detail. The main loop builds from
-  the summaries and slices an appendix only by that section. Whole appendix
-  reads cost those same sessions 30–90k each, replayed for the rest of the
-  session.
-
-**What did not change:** `schedule` is still a base-repo verb — the
-worktree home moved where these sessions run, not which provider
-they run against (`schedule`'s own move to Bedrock is the substrate
-section's, `session-helpers.md` → "Substrate").
-
-`schedule` additionally **gates its launch on a usable
+`schedule`, a base-repo verb, **gates its launch on a usable
 AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## The AWS login gate
 
 **`schedule` refuses to launch without a usable AWS session** — the only
-AWS-gated verb, since the retired `housekeeping` verb took its gate with it.
-It reads cost and account data — the upkeep pass it runs first reports
-spend and runs the monthly permission refresh, and the planning
-bootstrap reports that spend —
-and the login is **interactive**, so a session that discovers an
-expired token mid-conversation cannot self-heal. Measured: a scheduler
-session's Cost Explorer read failed on an expired session and the spend
-report had to be deferred a day. Launch time is the one moment
-interactivity is free, because the operator is at the keyboard typing
-the verb anyway.
+AWS-gated verb. It reads cost and account data — the upkeep pass it runs
+first reports spend and runs the monthly permission refresh, and the
+planning bootstrap reports that spend — and the login is **interactive**,
+so a session that discovers an expired token mid-conversation cannot
+self-heal. Launch time is the one moment interactivity is free, because
+the operator is at the keyboard typing the verb anyway.
 
 The gate is `_ds_aws_login` in the committed
 `.claude/shell/init.zsh`, and its shape is three steps:
@@ -323,11 +243,8 @@ login can complete as the PowerUser and then fails at role-credential
 fetch with no access. `--use-device-code` prints a URL and an
 eight-character code to type on the AWS page, and `--no-browser` keeps
 the CLI from opening the URL itself, so the operator picks the browser
-(incognito if need be) and with it the identity. It replaced
-`aws login --remote` on operator direction (2026-10): that flow takes a
-long authorization code back by paste, and the device code is short
-and typed on the AWS side. A login you run by hand takes the same
-flags.
+(incognito if need be) and with it the identity. A login you run by hand
+takes the same flags.
 
 **The profile must be an SSO profile.** `aws sso login` refreshes only
 a profile carrying `sso_session` (or the legacy inline
@@ -359,9 +276,9 @@ gate **narrows** the mid-conversation failure rather than closing it.
 Reading the SSO cache's `expiresAt` and re-logging below a threshold
 would close more of it; that is deliberately not built.
 
-Measured on `aws-cli/2.38.4`: `aws sso login help` lists both
-`--use-device-code` and `--no-browser`. An expired SSO profile fails the
-probe with `Token has expired and refresh failed`.
+`aws sso login help` lists both `--use-device-code` and `--no-browser`
+(`aws-cli/2.38.4`). An expired SSO profile fails the probe with
+`Token has expired and refresh failed`.
 
 **The profile is untracked runtime config.** Set `DS_AWS_PROFILE` in the
 runtime config alongside the `DS_OP_*` coordinates to pin one; left
@@ -372,7 +289,7 @@ account id.
 Three deliberate bounds on the gate:
 
 - **An absent `aws` CLI warns and launches anyway.** The gate exists to
-  catch an *expired token*, which is the measured failure. A machine
+  catch an *expired token*. A machine
   with no `aws` has nothing to log into, and blocking there would make
   the committed verb unusable on a checkout without AWS. A *failed or
   dismissed* login is a different condition and does stop the launch.
@@ -417,13 +334,11 @@ Bedrock launcher's environment rather than the operator's own.
 
 ## The 1Password sign-in gate
 
-**`schedule`, `curate` and `analyze` refuse to launch when the 1Password
-CLI cannot read**, before any marker, session id or transcript of the
-launch exists. Measured 2026-11-29: a macOS update reset the CLI's
-desktop-app integration, the Bedrock token read failed with
-`You are not currently signed in` part-way through a launch, and what
-that launch left behind made every later `schedule` read the day as warm,
-skipping the pre-launch until the operator moved a transcript by hand.
+**`schedule`, `curate` and `analyze` refuse to launch when the 1Password CLI
+cannot read**, before any marker, session id or transcript of the launch exists:
+a read failing part-way through a launch (`You are not currently signed in`, as
+after an OS update resets the desktop-app integration) would leave behind what
+makes every later `schedule` read the day as warm, skipping the pre-launch.
 
 The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
 of a configured `DS_OP_*` reference with the value discarded, so it
@@ -483,8 +398,7 @@ neither does:
 
 - **SSO session expiry** is a *local* credential cache.
   `aws sso login` refreshes it and the result is usable immediately; there is no
-  propagation involved. This is the failure the gate above handles, and
-  it is the one that actually bit a scheduler session.
+  propagation involved. This is the failure the gate above handles.
 - **IAM policy propagation** is genuine eventual consistency. AWS
   documents IAM as a distributed, *eventually consistent* service whose
   caching "can add time", with changes not visible "until the previously
@@ -495,14 +409,7 @@ neither does:
 
 So the honest conclusion is that there is **no latency figure to design
 around** — AWS declines to give one, and an invented one would be worse
-than none. Verify a permission change by retrying the actual call.
-
-**Not measured here:** the wall-clock for a policy change to take effect
-on this account specifically. The experiment, if it is ever worth
-running, is to attach a trivially-checkable grant and poll the
-corresponding call until it succeeds, recording the elapsed time — one
-data point, and an unbounded mechanism does not become bounded by
-sampling it once, which is precisely why this stayed unmeasured rather
-than being turned into a constant.
+than none, and sampling an unbounded mechanism once does not bound it.
+Verify a permission change by retrying the actual call.
 
 [iam-consistency]: https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot.html

@@ -17,48 +17,21 @@ because a worktree copy would otherwise make every helper treat that
 worktree as the base repo, quietly and plausibly. Guard the line so a
 moved checkout costs a no-op rather than a broken shell.
 
-**This replaces hand-copying.** These functions previously existed only
-as reference implementations in this doc, which the operator copied into
-an untracked `~/.zshrc` — the same failure class as a guard hook with no
-wiring: documented, executable nowhere, and drifting with nobody able to
-see the drift. It was not hypothetical; the `paps` block published here
-never worked (`session-verbs.md` → "Why `schedule` computes a session id").
-Committing the functions makes this doc describe something that actually
-runs.
+**Why committed:** a helper documented here but living only in an
+untracked profile copy is the same failure class as a guard hook with no
+wiring — executable nowhere visible, and drifting with nobody able to
+see the drift. Committing the functions makes this doc describe
+something that actually runs.
 
-**And the drift ran the other way too — check parity when committing a
-personal helper.** (This paragraph and the one above name the verbs by
-their **pre-rename** spellings — `aps`, `naps`, `paps` — because that is
-what they were called when this happened. The table below maps them to
-the verbs that exist now.) The committed family was written from this
-doc rather than from the profile, and the profile had moved on: the
-operator's own `aps` passed `acceptEdits`, a display name, and
-`/init-pr`, its `naps` passed a permission mode, and its base-`cd` did a
-`git pull` — none of which the committed copies did. The gap went
-unnoticed for a while because every helper still *worked*; it was only
-the launch *shape* that differed, and the `acceptEdits` one meant
-sessions started via the committed `aps` prompted on every edit. Worse,
-the migration that
-revealed this found the profile had **never sourced** the committed
-script at all — it still carried full personal copies of every helper,
-so nothing committed here had ever run.
-
-The lesson generalizes past this one file: when moving an operative
-personal script under version control, diff the **behavior**, not just
-the shape, and decide each difference deliberately rather than
-inheriting it.
-
-**And check that a deliberate decision was the operator's to make.**
-The `cdds` pull is the cautionary case: the migration decided *against*
-adopting it, recorded the reasoning here, and was later reversed by
-operator direction — the pull is now in `_ds_pull` and every verb
-inherits it. The reasoning was sound in isolation (a navigation command
-making a network call is a real cost) and still wrong, because it traded
-away a property the operator was relying on: entering the repo means
-having current code. A behavior the operator's own copy had is evidence
-of intent, not merely a difference to adjudicate — so the burden runs
-the other way, and dropping one wants an explicit ask rather than a
-recorded rationale.
+**Check parity when committing a personal helper.** When moving an
+operative personal script under version control, diff the **behavior**,
+not just the shape (permission mode, display name, initial prompt, a
+`git pull`), and decide each difference deliberately rather than
+inheriting it. A behavior the operator's own copy had is evidence of
+intent, not merely a difference to adjudicate: dropping one wants an
+explicit ask rather than a recorded rationale. The `cdds` pull is such a
+behavior — entering the repo means having current code — so it lives in
+`_ds_pull` and every verb inherits it.
 
 **What cannot ride this file:** the guard hooks' `settings.json` wiring.
 That is JSON read by the harness, not shell read by zsh, so sourcing
@@ -67,11 +40,9 @@ there.
 
 ## The verb table
 
-Every verb says the job. This replaced an
-`aps`/`raps`/`naps`/`rnaps`/`paps`/`haps`/`caps`/`faps` family in a
-clean cut with **no aliases** — the family is small and every launcher
-is the operator's own muscle memory, so a half-migration leaving both
-names alive was the outcome to avoid.
+Every verb says the job, with **no aliases** — the family is small and
+every launcher is the operator's own muscle memory, so two live names
+for one verb is the outcome to avoid.
 
 | Verb                   | Job                                             | Substrate             | Tier      | Sub-agents          | Issue token               |
 | ---------------------- | ----------------------------------------------- | --------------------- | --------- | ------------------- | ------------------------- |
@@ -87,12 +58,14 @@ names alive was the outcome to avoid.
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
 
 **`issue <n>` is the one issue verb.** It types no role and no
-substrate word: the title's issue token names both
-(`linear-automation.md` → "The issue token"), and **every launchable
-title carries one**, a task's included. `task`, `chore` and
-`architect` were removed as typed verbs outright — no alias, no
-deprecation line, no refusal stub — and a reload of the helpers in an
-open shell drops them there too. Idempotent — a launch already recorded
+substrate word (nor `resume <n>` or `fresh`): the title's issue token
+names both (`linear-automation.md` → "The issue token"), **every
+launchable title carries one**, a task's included, and a session keeps
+its substrate for life (a switch means a fresh worktree) — the
+credit-pinch override is an edit to the token before the first launch.
+`task`, `chore` and `architect` are not typed verbs (no alias, no
+refusal stub), and a reload of the helpers in an open shell drops them
+there too. Idempotent — a launch already recorded
 for the number (its substrate marker exists and its session is found)
 reopens on its recorded tier and substrate with no title read, so a
 title edited since is ignored, a marker another role wrote reopens that
@@ -110,11 +83,9 @@ naming the fix. Before it starts, it prints the line it resolved
 role's start internal (`_ds_task_start`, `_ds_chore_start`,
 `_ds_architect_start`, each taking the number and the substrate), so
 tier, worktree, initial prompt, session-id seed and admission class
-follow the role. There is no substrate word, `resume <n>` or `fresh`:
-a session keeps its substrate for life, and the credit-pinch override
-is an edit to the token before the first launch. `issue resume` is the
-picker, secrets gate and subscription guard included, and still
-reaches a session whose worktree was pruned.
+follow the role. `issue resume` is the picker, secrets gate and
+subscription guard included, and still reaches a session whose worktree
+was pruned.
 
 `[a]` is `anthropic` alone, a daily verb's web-research escape.
 **The title guard** (`.claude/tools/verb_check.py`) is the title read:
@@ -126,57 +97,36 @@ same guard (`verb_check.resolve`) to class an `issue <n>` before it
 admits it. Every Bedrock launch pins its sub-agents to tiers (see
 "Model tiers" below); on the subscription a sub-agent naming no model
 inherits the session's, and a named alias runs Claude Code's own
-table. A launch into an existing session or worktree keeps the
-substrate its marker records — a switch means a fresh worktree. The
-table names verbs and tiers only, never a model class or id. **The tier
-table itself is in "Model tiers" below.**
+table. The table names verbs and tiers only, never a model class or id.
+**The tier table itself is in "Model tiers" below.** `schedule` is a
+**base-repo** verb — it touches the board, not a branch.
 
-**`explore` is retired into `architect`**, the one read-only advisor
-verb: the issue body sets its shape (design or survey; the
-`architect` skill → "Work shapes"), and the token's substrate covers
-the web-research need. `schedule` remains a **base-repo** verb — it
-touches the board, not a branch.
-
-**`housekeeping` is retired — deleted, not aliased.** Its upkeep is
-`upkeep.py`, which the `schedule` pre-launch runs before the session starts,
-and its approvals ride the analyst's one ask. An alias would keep a
-name whose meaning changed from a session with a closing gate to a
-script. The 30-minute `/loop` cadence went with it and has no
-replacement; the daily pass and `upkeep.py prune --apply` by hand
-cover upkeep.
+**There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
+`schedule` pre-launch runs before the session starts; its approvals ride
+the analyst's one ask, and `upkeep.py prune --apply` can also run by
+hand.
 
 ## Substrate: which provider a session runs against
 
 **The rule is capability, not attendance.** A session runs on Bedrock
 unless it needs something Bedrock lacks — web search or deep research
-(web fetch works there; see below). An `architect` takes **its title
-token's substrate**: `[Architect/Anthropic]` for that need,
-`[Architect/Bedrock]` otherwise.
-Sub-agents are *not* a differentiator:
-Opus-spawning-Opus sub-agents are verified working on Bedrock.
-Survey work left the subscription once a sub-agent fan-out (ten at
-1.0M–2.3M input each) spent the session window and
-most of the weekly one. `schedule`
-left it so a scheduler session is priced: on the subscription it has no dollar
-figure. `schedule anthropic` is its way back.
+(web fetch works there; see below). Who is watching says nothing about
+which tools a session needs. An `architect` takes **its title token's
+substrate**: `[Architect/Anthropic]` for that need, `[Architect/Bedrock]`
+otherwise. Sub-agents are *not* a differentiator: Opus-spawning-Opus
+sub-agents work on Bedrock, and a large fan-out on the subscription
+spends the session window. `schedule` runs on Bedrock so a scheduler
+session is priced (on the subscription it has no dollar figure);
+`schedule anthropic` is its way back.
 
-**What Bedrock actually lacks**, measured 2026-10-23 from a Bedrock
-`task` session's tool listing (the harness's tool set follows the
-provider, not the verb): **`WebSearch` is absent**; `WebFetch` is
-listed and answered a live fetch, and no deep-research tool is
-listed. So the capability reason to leave
+**What Bedrock actually lacks** (the harness's tool set follows the
+provider, not the verb): **`WebSearch` is absent**; `WebFetch` works,
+and no deep-research tool is listed. So the capability reason to leave
 Bedrock is web **search**; a known URL fetches fine.
 
-An earlier framing split on **attendance** (unattended work goes to
-Bedrock) and was superseded. Who is watching says nothing about which
-tools a session needs, and the verbs that actually broke on Bedrock
-broke on capability.
-
-**The 5-hour subscription window has no verb opening it by default.** It was the
-retired `housekeeping` verb's one non-capability reason to stay on the
-subscription, then `schedule`'s; with `schedule` on Bedrock, the day's first
-anthropic-substrate session opens it — an `architect`, or any verb's `anthropic`
-escape.
+**The 5-hour subscription window has no verb opening it by default**: the
+day's first anthropic-substrate session opens it — an `architect`, or any
+verb's `anthropic` escape.
 
 **What a Bedrock launch exports:** `CLAUDE_CODE_USE_BEDROCK=1`,
 `AWS_REGION`, `ENABLE_PROMPT_CACHING_1H=1`, and
@@ -325,14 +275,11 @@ may *invoke* the model — an un-submitted use-case form still reads
 reported, not checked.
 
 **Every managed verb pins; a bare `claude` is unmanaged by design** —
-the operator checks the model there. That is what retires the
-in-skill model guards that used to spend a turn asking which model was
-running.
+the operator checks the model there. So no skill guards its own model.
 
 **The substrate override** is the two substrate names and nothing else, as an
 optional literal word on a daily verb: `schedule anthropic`, `curate anthropic`,
-`analyze anthropic`. An issue-keyed session takes no word: its issue token
-names the substrate. `schedule` reads no substrate variable: Bedrock is its
+`analyze anthropic`. `schedule` reads no substrate variable: Bedrock is its
 default, `schedule anthropic` the subscription override, and `schedule bedrock`
 a no-op spelling. A bare `schedule` reopen lands on the substrate the day's
 current session recorded; a word that disagrees warns and is ignored, and a
@@ -348,9 +295,8 @@ for it when a task needs live web research, not by habit. An
 
 **The Bedrock identity is model-agnostic.** `dropset-bedrock-agent` is
 the shared IAM user, invoke policy and API key every role's Bedrock
-sessions use; its only model-specific piece was a published default
-model id nothing read, now retired. It keeps its name: a rename would be
-a stack-replacing migration for no functional gain.
+sessions use, with no model-specific piece. It keeps its name: a rename
+would be a stack-replacing migration for no functional gain.
 
 **Substrate stickiness.** A launch records its choice in an untracked
 marker under `.claude/session-substrate/`, keyed by worktree tag; the
@@ -379,7 +325,7 @@ subtotals (its docstring has the rules).
 
 **A per-session record sits beside the tag marker.** Every new session
 of every verb — `_ds_session` (`schedule`, `curate`, an architect,
-a chore) and a task's own launch, which now passes a fresh
+a chore) and a task's own launch, which passes a fresh
 `--session-id` — writes `sessions/<session-id>` holding `bedrock` or
 `anthropic`, decided by whether `CLAUDE_CODE_USE_BEDROCK` is set. It
 is written on create and never on a resume; a create overwrites, since
@@ -397,9 +343,9 @@ started. A subscription verb **warns and clears**: these helpers export into the
 *calling* shell (they must — a child process could not set what `claude`
 inherits), so a tab that ran a Bedrock `issue <n>` is still a Bedrock tab
 afterwards, and the next `schedule` in it would silently run on credits. Warning
-alone was the ratified behavior and is not sufficient on its own, since it
-announces a slip it then permits; the warning is kept beside the correction
-because a silent fix would hide that the tab was in an unexpected state.
+alone is not sufficient, since it announces a slip it then permits; the warning
+is kept beside the correction because a silent fix would hide that the tab was
+in an unexpected state.
 
 The gate does **not** call the provider. A live probe would cost a round
 trip on every launch to answer what the session's own first turn answers
@@ -419,9 +365,8 @@ an `issue <n>` reopen, `issue resume`, `fleet`, and
 needs the new export or pin too. Search for the verb's tests in
 `.claude/scripts/test_ds_substrate.py`, which sits outside the
 `.claude/tools/tests` tree a scoped search reaches, and run the full
-`make tools-tests` before review. Skipping the map once cost three
-review fix cycles, all four lenses finding the same two gaps: the
-marker sharers and the re-entry paths.
+`make tools-tests` before review. The marker sharers and the re-entry
+paths are the two gaps a skipped map leaves.
 
 ## The exit estimate
 
