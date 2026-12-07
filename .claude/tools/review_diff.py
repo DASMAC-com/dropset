@@ -2060,8 +2060,8 @@ def gate(
             )
         blockers.append(
             f"{base_ref} has {len(base_ahead)} commit(s) HEAD lacks and they "
-            f"interact with this branch ({'; '.join(reasons)}) — triage with "
-            f"rebase_overlap.py --base, rebase onto {base_ref}, and re-run this gate"
+            f"interact with this branch ({'; '.join(reasons)}) — `rebase_overlap` "
+            f"holds the triage; re-run this gate with --rebase"
         )
     if not files and only:
         # Checked BEFORE the bare no-files case: with `--only` the inventory is
