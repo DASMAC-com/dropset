@@ -86,7 +86,8 @@ refuses the whole pass, since every later step assumes it.
 15. the transcript-purge dry-run manifest;
 16. the dependency advisories (``deps_audit --json``): one line by severity,
     the delta against the previous run's ids (kept beside the stamp) listed
-    under it. Report-only — never a CI gate.
+    under it, and the advisory list written beside the stamp for the
+    analyst's ``deps_bumps.py``. Report-only — never a CI gate.
 
 Every rendered line, in either copy, wraps at ``line_width.WIDTH`` columns
 (at spaces only, so a path too long for the room keeps one line whole).
@@ -184,6 +185,9 @@ FOLD_STAMP_NAME = ".fold-last-run.json"
 # The last dependency audit's advisory ids, the deps line's delta baseline —
 # machine-local beside the stamp, never the repo.
 DEPS_STATE_NAME = ".deps-audit-last.json"
+# The last audit's advisory list, which the analyst's `deps_bumps.py` files
+# from — machine-local beside the stamp too.
+DEPS_ADVISORIES_NAME = ".deps-advisories.json"
 
 # Roughly 1.5k tokens. The section is replaced every run, so the cap bounds what
 # every planning bootstrap pays to read it, not just this run's write.
@@ -1332,15 +1336,23 @@ def step_deps(ctx: Ctx) -> None:
         "--json",
         "--state",
         str(deps_state_path(ctx.base)),
+        "--advisories-out",
+        str(deps_advisories_path(ctx.base)),
         ok_rcs=(0, 1, 2),
         timeout=TIMEOUT_DEPS,
     )
     if data is None:
         return
     # A standing advisory nobody can score is noise; a new one, or a live one
-    # with a rating, is the operator's to ignore or fix.
+    # with a rating, is the operator's to ignore or fix. The live rows of the
+    # advisory list, since `--json` drops `findings` without `--full`; a tool
+    # too old to print the list still falls back to `findings`.
     new = (data.get("delta") or {}).get("new")
-    rated = [f for f in data.get("findings", []) if f.get("severity") not in UNRATED]
+    if "advisories" in data:
+        live = [a for a in data["advisories"] or [] if not a.get("ignored")]
+    else:
+        live = data.get("findings", [])
+    rated = [f for f in live if f.get("severity") not in UNRATED]
     # The head on the step line, the delta, ignores and failures listed under
     # it; a tool too old to split its line still prints it whole.
     ctx.record(
@@ -2092,6 +2104,10 @@ def previous_run(path: Path) -> str | None:
 
 def deps_state_path(base: Path) -> Path:
     return base / ".claude" / DEPS_STATE_NAME
+
+
+def deps_advisories_path(base: Path) -> Path:
+    return base / ".claude" / DEPS_ADVISORIES_NAME
 
 
 def fold_stamp_path(base: Path) -> Path:

@@ -109,6 +109,28 @@ its absence. Content-based judgement in a scheduler session
 reconciles overlap; its coverage is unmeasured, an accepted trade since
 a spurious edge costs more than a missing one.
 
+### Dependency bump tasks
+
+The analyst files them each morning with `deps_bumps.py`, from the
+advisory list the upkeep pass writes; it bumps nothing itself. Only a
+live **high** or **critical** advisory with a patched release files:
+one with no fix is listed as awaiting a fix, and lower bands stay a
+count. **One task per ecosystem** (Rust and JavaScript, the two
+scanned; Python takes its own once a scanner exists), never across
+them: Backlog, no milestone, High, or Urgent when it holds a critical,
+under a `[Task/Bedrock]` title with no `Claude:`. Each advisory is a
+part carrying `**Fingerprint**: deps-<ecosystem>:<advisory id>`; a
+repeat files nothing, and a new one is appended to the ecosystem's
+Backlog task, or filed as a fresh task when the open one is past
+Backlog (its body is frozen). A critical joining a task below Urgent
+goes to the curator as a proposal, never a write. An ignore entry
+(`cfg/audit.toml`, `cfg/pnpm-audit.toml`) carries
+`until YYYY-MM-DD: reason`, both required by the tool's test; past
+that date it is due and files like any other. **Declining a bump is an
+ignore entry, never a canceled task**: a closed task does not count for
+dedup, so the next morning files it again. An ignore still needed at
+its expiry is renewed by re-dating it, on the operator's word.
+
 ### Overlap is a cluster, never an ordering
 
 When a scheduler session judges that two issues will edit the same code,

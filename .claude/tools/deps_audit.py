@@ -7,7 +7,7 @@ it for its one ``deps`` line.
 Usage (from the repo root):
 
     python3 .claude/tools/deps_audit.py [--full] [--json] [--top N] [--state PATH]
-                                        [--install]
+                                        [--advisories-out PATH] [--install]
     python3 .claude/tools/deps_audit.py check-ignores
 
 **Default output** is the count by severity and the top ``--top`` (5)
@@ -22,11 +22,23 @@ unmaintained / unsound / yanked warnings rank last, as ``warning``.
 
 **Standing exceptions.** ``cfg/audit.toml`` (cargo-audit's own format,
 ``[advisories] ignore = [...]``, RUSTSEC ids) and ``cfg/pnpm-audit.toml`` (the
-same shape, GHSA ids). Every id carries a trailing ``# reason`` comment on its
-own line; ``check-ignores`` exits 1 naming any that does not, and the tests run
-it over the committed files. An ignored advisory still counts as ``ignored``,
-and an ignore matching nothing is reported ``stale`` so the list shrinks when a
-fix lands. The tool applies both lists itself, so the two audits share one rule.
+same shape, GHSA ids). Every id carries a trailing
+``# until YYYY-MM-DD: reason`` comment on its own line; ``check-ignores`` exits
+1 naming any with no reason or no expiry, and the tests run it over the
+committed files. An ignored advisory still counts as ``ignored``; one past its
+expiry is **due** — listed as such and counted live again, so the analyst files
+it like any other — and an ignore matching nothing is reported ``stale`` so the
+list shrinks when a fix lands. The tool applies both lists itself, so the two
+audits share one rule.
+
+**The advisory list.** ``--json`` always carries ``advisories``: every finding,
+ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript``),
+``severity``, ``package``, ``fixed`` (``null`` with no patched release) and
+``ignored``, plus ``version`` and ``title``. ``--advisories-out PATH`` writes
+the same list, stamped, for ``deps_bumps.py``; the upkeep pass keeps PATH
+beside its stamp. A live high or critical advisory with no fix is listed under
+the head as **awaiting a fix**: it is never filed, and becomes an ignore only
+on the operator's word.
 
 **Delta.** ``--state PATH`` reads the previous run's advisory ids from PATH and
 reports what is new and what resolved since — an id that merely joined an
@@ -58,7 +70,7 @@ import math
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -69,6 +81,16 @@ PNPM_IGNORES = Path("cfg/pnpm-audit.toml")
 # Ranked most-severe first; anything else sorts after `warning`.
 SEVERITIES = ("critical", "high", "moderate", "low", "info", "unrated", "warning")
 TOP = 5
+
+# The bands a bump task is filed for; the rest stay a count in the report.
+FILED_SEVERITIES = ("critical", "high")
+# The ecosystem each scanner covers, the bump tasks' batching key.
+ECOSYSTEMS = {"cargo": "rust", "pnpm": "javascript"}
+# The advisory list's contract with `deps_bumps.py`; `version` and `title`
+# ride along for the task body.
+ADVISORY_FIELDS = ("id", "ecosystem", "severity", "package", "fixed", "ignored")
+NO_FIX = "no fix"
+NPM_UNPATCHED = "<0.0.0"
 
 # The cargo-audit release `--install` builds; bump it deliberately, by hand.
 CARGO_AUDIT_VERSION = "0.22.2"
@@ -100,12 +122,29 @@ def first_line(text: str) -> str:
 # --- ignore lists ------------------------------------------------------------
 
 _IGNORE_ENTRY = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s*(.*?))?\s*$')
+_UNTIL = re.compile(r"^until\s+(\S+?):\s*(.*)$")
 
 
-def parse_ignores(text: str) -> tuple[dict[str, str], list[str]]:
-    """``({id: reason}, [ids with no reason])`` from an ``ignore = [...]``
-    array written one id per line, each with a trailing ``# reason``."""
-    reasons: dict[str, str] = {}
+def parse_comment(comment: str) -> tuple[str, date | None]:
+    """``(reason, expiry)`` from ``until YYYY-MM-DD: reason``; a comment with
+    no well-formed ``until`` prefix is all reason and no expiry."""
+    match = _UNTIL.match(comment)
+    if not match:
+        return comment, None
+    try:
+        expires = date.fromisoformat(match.group(1))
+    except ValueError:
+        return comment, None
+    return match.group(2).strip(), expires
+
+
+def parse_ignores(text: str) -> tuple[dict[str, dict], list[str]]:
+    """``({id: {"reason", "expires"}}, [problems])`` from an ``ignore = [...]``
+    array written one id per line, each with a trailing
+    ``# until YYYY-MM-DD: reason``. An id with no reason is not ignored at all;
+    one with a reason but no expiry is ignored and still named a problem, so
+    ``check-ignores`` fails on either."""
+    reasons: dict[str, dict] = {}
     unreasoned: list[str] = []
     inside = False
     for line in text.splitlines():
@@ -126,15 +165,30 @@ def parse_ignores(text: str) -> tuple[dict[str, str], list[str]]:
             # An inline `ignore = ["A", "B"]` hides which reason is whose.
             unreasoned.append(stripped)
             continue
-        ident, reason = match.group(1), (match.group(2) or "").strip()
-        if reason:
-            reasons[ident] = reason
-        else:
-            unreasoned.append(ident)
+        ident = match.group(1)
+        reason, expires = parse_comment((match.group(2) or "").strip())
+        if not reason:
+            unreasoned.append(f"{ident}: no reason")
+            continue
+        reasons[ident] = {
+            "reason": reason,
+            "expires": expires.isoformat() if expires else None,
+        }
+        if expires is None:
+            unreasoned.append(f"{ident}: no expiry")
     return reasons, unreasoned
 
 
-def load_ignores(root: Path, rel: Path) -> tuple[dict[str, str], list[str]]:
+def due_ignores(ignores: dict[str, dict], today: date) -> list[str]:
+    """The ignored ids past their expiry: due, so counted live again."""
+    return sorted(
+        ident
+        for ident, entry in ignores.items()
+        if entry.get("expires") and date.fromisoformat(entry["expires"]) < today
+    )
+
+
+def load_ignores(root: Path, rel: Path) -> tuple[dict[str, dict], list[str]]:
     try:
         return parse_ignores((root / rel).read_text("utf-8"))
     except FileNotFoundError:
@@ -220,7 +274,7 @@ def parse_cargo(data: dict) -> list[dict]:
                 "version": pkg.get("version", "?"),
                 "severity": band(cvss3_score(adv.get("cvss") or "")),
                 "fixed": ", ".join((vuln.get("versions") or {}).get("patched") or [])
-                or "no fix",
+                or NO_FIX,
                 "title": adv.get("title", ""),
                 "paths": [],
             }
@@ -241,7 +295,7 @@ def parse_cargo(data: dict) -> list[dict]:
                     "fixed": ", ".join(
                         (warn.get("versions") or {}).get("patched") or []
                     )
-                    or "no fix",
+                    or NO_FIX,
                     "title": f"{kind}: {adv.get('title') or 'yanked from crates.io'}",
                     "paths": [],
                 }
@@ -264,7 +318,14 @@ def parse_pnpm(data: dict) -> list[dict]:
                 "package": adv.get("module_name", "?"),
                 "version": ", ".join(versions) or "?",
                 "severity": adv.get("severity") or "unrated",
-                "fixed": adv.get("patched_versions") or "no fix",
+                # npm's audit format writes an unpatched advisory's range as
+                # `<0.0.0`: no release is patched, so it is no fix.
+                "fixed": (
+                    NO_FIX
+                    if (adv.get("patched_versions") or "").strip()
+                    in ("", NPM_UNPATCHED)
+                    else adv["patched_versions"]
+                ),
                 "title": adv.get("title", ""),
                 "paths": paths,
             }
@@ -359,13 +420,31 @@ def write_state(path: Path, ids: list[str], now: datetime) -> None:
     )
 
 
+def advisory(f: dict, ignored: bool) -> dict:
+    """One row of the machine-readable advisory list ``deps_bumps.py`` reads."""
+    return {
+        "id": f["id"],
+        "ecosystem": ECOSYSTEMS.get(f["source"], f["source"]),
+        "severity": f["severity"],
+        "package": f["package"],
+        "fixed": None if f["fixed"] == NO_FIX else f["fixed"],
+        "ignored": ignored,
+        "version": f["version"],
+        "title": f["title"],
+    }
+
+
 def summarize(
     findings: list[dict],
-    ignores: dict[str, str],
+    ignores: dict[str, dict],
     previous: list[str] | None,
     errors: list[str],
     top: int = TOP,
+    today: date | None = None,
 ) -> dict:
+    # An ignore past its expiry is due: it stops hiding its advisory.
+    due = due_ignores(ignores, today) if today else []
+    listed, ignores = set(ignores), {i: e for i, e in ignores.items() if i not in due}
     live = rank([f for f in findings if f["id"] not in ignores])
     seen = {f["id"] for f in findings}
     counts = {s: 0 for s in SEVERITIES}
@@ -378,7 +457,7 @@ def summarize(
     if previous is not None and not errors:
         delta = {
             "new": sorted(set(ids) - set(previous)),
-            "resolved": sorted(set(previous) - set(ids) - set(ignores)),
+            "resolved": sorted(set(previous) - set(ids) - listed),
         }
     summary = {
         "total": len(live),
@@ -389,7 +468,14 @@ def summarize(
         "ignored": sorted(i for i in ignores if i in seen),
         # A failed scanner matched none of its own ignores; calling them stale
         # would ask for exceptions that are still needed to be deleted.
-        "stale_ignores": [] if errors else sorted(i for i in ignores if i not in seen),
+        "stale_ignores": [] if errors else sorted(i for i in listed if i not in seen),
+        "due_ignores": [i for i in due if i in seen],
+        "awaiting_fix": [
+            f["id"]
+            for f in live
+            if f["severity"] in FILED_SEVERITIES and f["fixed"] == NO_FIX
+        ],
+        "advisories": [advisory(f, f["id"] in ignores) for f in rank(findings)],
         "delta": delta,
         "errors": errors,
     }
@@ -426,6 +512,10 @@ def upkeep_parts(summary: dict) -> list[str]:
         parts = [text]
     if summary["ignored"]:
         parts.append(f"{len(summary['ignored'])} ignored")
+    if summary["due_ignores"]:
+        parts.append(f"due (ignore expired): {', '.join(summary['due_ignores'])}")
+    if summary["awaiting_fix"]:
+        parts.append(f"awaiting a fix: {', '.join(summary['awaiting_fix'])}")
     if summary["stale_ignores"]:
         parts.append(f"stale ignores: {', '.join(summary['stale_ignores'])}")
     parts += [f"FAILED: {e}" for e in summary["errors"]]
@@ -463,10 +553,27 @@ def check_ignores(root: Path) -> int:
     bad = []
     for rel in (CARGO_IGNORES, PNPM_IGNORES):
         _reasons, unreasoned = load_ignores(root, rel)
-        bad += [f"{rel}: {ident}" for ident in unreasoned]
+        bad += [f"{rel}: {problem}" for problem in unreasoned]
     for line in bad:
-        print(f"ignore without a reason: {line}")
+        print(f"ignore needs `# until YYYY-MM-DD: reason`: {line}")
     return 1 if bad else 0
+
+
+def write_advisories(path: Path, summary: dict, now: datetime) -> None:
+    """The advisory list, stamped, for ``deps_bumps.py``. Written on a partial
+    run too: the filer files only what it reads, and its dedup holds the rest."""
+    path.write_text(
+        json.dumps(
+            {
+                "ran_at": now.isoformat(),
+                "errors": summary["errors"],
+                "advisories": summary["advisories"],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def run_audit(
@@ -476,7 +583,9 @@ def run_audit(
     now: datetime | None = None,
     top: int = TOP,
     install: bool = False,
+    advisories_out: Path | None = None,
 ) -> dict:
+    now = now or datetime.now(timezone.utc)
     findings: list[dict] = []
     errors: list[str] = []
     for name, audit, parse in (
@@ -493,9 +602,11 @@ def run_audit(
         **load_ignores(root, PNPM_IGNORES)[0],
     }
     previous = read_state(state) if state else None
-    summary = summarize(findings, ignores, previous, errors, top)
+    summary = summarize(findings, ignores, previous, errors, top, today=now.date())
     if state and not errors:
-        write_state(state, summary["ids"], now or datetime.now(timezone.utc))
+        write_state(state, summary["ids"], now)
+    if advisories_out:
+        write_advisories(advisories_out, summary, now)
     return summary
 
 
@@ -507,13 +618,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--top", type=int, default=TOP)
     parser.add_argument("--state", type=Path, help="previous-run ids, for the delta")
     parser.add_argument(
+        "--advisories-out", type=Path, help="write the advisory list, for deps_bumps"
+    )
+    parser.add_argument(
         "--install", action="store_true", help="build cargo-audit if it is absent"
     )
     parser.add_argument("--root", type=Path, default=REPO_ROOT)
     args = parser.parse_args(argv)
     if args.command == "check-ignores":
         return check_ignores(args.root)
-    summary = run_audit(args.root, state=args.state, top=args.top, install=args.install)
+    summary = run_audit(
+        args.root,
+        state=args.state,
+        top=args.top,
+        install=args.install,
+        advisories_out=args.advisories_out,
+    )
     if args.json:
         if not args.full:
             summary.pop("findings")

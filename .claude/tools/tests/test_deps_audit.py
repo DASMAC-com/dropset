@@ -9,7 +9,7 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import deps_audit
@@ -107,9 +107,9 @@ PNPM = {
 IGNORES = """\
 [advisories]
 ignore = [
-  "RUSTSEC-2025-0111", # no fix upstream; dev-only via testcontainers
+  "RUSTSEC-2025-0111", # until 2027-01-01: no fix upstream; dev-only via testcontainers
   # a comment line is not an entry
-  "RUSTSEC-2099-0001", # matches nothing, so it is stale
+  "RUSTSEC-2099-0001", # until 2027-01-01: matches nothing, so it is stale
 ]
 """
 
@@ -196,18 +196,60 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(quote["paths"], ["a>shell-quote", "b>shell-quote"])
         self.assertEqual(quote["severity"], "critical")
 
+    def test_an_npm_unpatched_range_is_no_fix(self):
+        unpatched = json.loads(json.dumps(PNPM))
+        unpatched["advisories"]["1200000"]["patched_versions"] = "<0.0.0"
+        found = {f["id"]: f for f in parse_pnpm(unpatched)}
+        self.assertEqual(found["GHSA-pqg4-j6r4-53mv"]["fixed"], deps_audit.NO_FIX)
+        s = summarize(parse_pnpm(unpatched), {}, None, [])
+        # Never filed: a critical with no patched release awaits a fix.
+        self.assertEqual(s["awaiting_fix"], ["GHSA-pqg4-j6r4-53mv"])
+        row = next(a for a in s["advisories"] if a["id"] == "GHSA-pqg4-j6r4-53mv")
+        self.assertIsNone(row["fixed"])
+
 
 class IgnoreTests(unittest.TestCase):
     def test_reasons_parse_and_comment_lines_are_skipped(self):
         reasons, unreasoned = parse_ignores(IGNORES)
         self.assertEqual(set(reasons), {"RUSTSEC-2025-0111", "RUSTSEC-2099-0001"})
+        self.assertEqual(
+            reasons["RUSTSEC-2025-0111"],
+            {
+                "reason": "no fix upstream; dev-only via testcontainers",
+                "expires": "2027-01-01",
+            },
+        )
         self.assertEqual(unreasoned, [])
 
     def test_an_ignore_without_a_reason_is_named(self):
-        _reasons, unreasoned = parse_ignores(
-            'ignore = [\n  "RUSTSEC-1",\n  "RUSTSEC-2", #   \n]\n'
+        reasons, unreasoned = parse_ignores(
+            'ignore = [\n  "RUSTSEC-1",\n  "RUSTSEC-2", #   \n'
+            '  "RUSTSEC-3", # until 2027-01-01:\n]\n'
         )
-        self.assertEqual(unreasoned, ["RUSTSEC-1", "RUSTSEC-2"])
+        self.assertEqual(
+            unreasoned,
+            ["RUSTSEC-1: no reason", "RUSTSEC-2: no reason", "RUSTSEC-3: no reason"],
+        )
+        self.assertEqual(reasons, {})
+
+    def test_an_ignore_without_an_expiry_is_named_but_still_ignored(self):
+        reasons, unreasoned = parse_ignores(
+            'ignore = [\n  "RUSTSEC-1", # no date\n'
+            '  "RUSTSEC-2", # until someday: a malformed date\n]\n'
+        )
+        self.assertEqual(unreasoned, ["RUSTSEC-1: no expiry", "RUSTSEC-2: no expiry"])
+        self.assertEqual(reasons["RUSTSEC-1"], {"reason": "no date", "expires": None})
+        self.assertIsNone(reasons["RUSTSEC-2"]["expires"])
+
+    def test_check_ignores_fails_on_a_dateless_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "cfg").mkdir()
+            (Path(tmp) / deps_audit.CARGO_IGNORES).write_text(
+                'ignore = [\n  "RUSTSEC-1", # a reason, no date\n]\n'
+            )
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(deps_audit.check_ignores(Path(tmp)), 1)
+            self.assertIn("RUSTSEC-1: no expiry", out.getvalue())
 
     def test_an_inline_list_hides_whose_reason_is_whose(self):
         _reasons, unreasoned = parse_ignores('ignore = ["A", "B"] # both\n')
@@ -262,6 +304,57 @@ class SummaryTests(unittest.TestCase):
         s = summarize(self.findings(), ids, [], [])
         self.assertEqual(s["total"], 0)
         self.assertTrue(s["line"].startswith("0 advisories (none); 0 new / 0 resolved"))
+
+    def test_the_advisory_list_carries_the_six_fields(self):
+        reasons, _ = parse_ignores(IGNORES)
+        s = summarize(self.findings(), reasons, None, [])
+        rows = {a["id"]: a for a in s["advisories"]}
+        # Every finding, ignored ones included, most severe first.
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(s["advisories"][0]["id"], "GHSA-pqg4-j6r4-53mv")
+        self.assertEqual(
+            {k: rows["RUSTSEC-2026-0185"][k] for k in deps_audit.ADVISORY_FIELDS},
+            {
+                "id": "RUSTSEC-2026-0185",
+                "ecosystem": "rust",
+                "severity": "high",
+                "package": "quinn-proto",
+                "fixed": ">=0.11.15",
+                "ignored": False,
+            },
+        )
+        self.assertEqual(rows["GHSA-pqg4-j6r4-53mv"]["ecosystem"], "javascript")
+        # No patched release reads null, never the display text.
+        self.assertIsNone(rows["RUSTSEC-2025-0111"]["fixed"])
+        self.assertTrue(rows["RUSTSEC-2025-0111"]["ignored"])
+
+    def test_an_expired_ignore_is_due_and_counted_live(self):
+        reasons, _ = parse_ignores(IGNORES)
+        before = summarize(self.findings(), reasons, None, [], today=date(2026, 12, 31))
+        self.assertEqual(before["due_ignores"], [])
+        # The expiry day itself still ignores: due means PAST the date.
+        on_the_day = summarize(
+            self.findings(), reasons, None, [], today=date(2027, 1, 1)
+        )
+        self.assertEqual(on_the_day["due_ignores"], [])
+        after = summarize(self.findings(), reasons, None, [], today=date(2027, 1, 2))
+        self.assertEqual(after["due_ignores"], ["RUSTSEC-2025-0111"])
+        self.assertEqual(after["total"], before["total"] + 1)
+        self.assertIn("due (ignore expired): RUSTSEC-2025-0111", after["parts"])
+        row = next(a for a in after["advisories"] if a["id"] == "RUSTSEC-2025-0111")
+        self.assertFalse(row["ignored"])
+        # An expired ignore that matches nothing is stale, not due.
+        self.assertEqual(after["stale_ignores"], ["RUSTSEC-2099-0001"])
+
+    def test_a_filed_band_advisory_with_no_fix_is_awaiting_a_fix(self):
+        findings = self.findings()
+        for f in findings:
+            if f["id"] == "RUSTSEC-2026-0185":
+                f["fixed"] = deps_audit.NO_FIX
+        s = summarize(findings, {}, None, [])
+        # The unrated no-fix advisory stays out: only the filed bands list.
+        self.assertEqual(s["awaiting_fix"], ["RUSTSEC-2026-0185"])
+        self.assertIn("awaiting a fix: RUSTSEC-2026-0185", s["parts"])
 
     def test_default_render_is_bounded_and_full_lists_paths(self):
         s = summarize(self.findings(), {}, None, [], top=2)
@@ -392,6 +485,21 @@ class RunTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(deps_audit.check_ignores(Path(tmp)), 1)
             self.assertIn("GHSA-x", out.getvalue())
+
+    def test_the_advisory_list_is_written_even_over_a_partial_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "advisories.json"
+            s = run_audit(
+                Path(tmp),
+                run=fake_run(pnpm_rc=2),
+                now=datetime(2026, 10, 29, tzinfo=timezone.utc),
+                advisories_out=out,
+            )
+            written = json.loads(out.read_text())
+            self.assertEqual(written["advisories"], s["advisories"])
+            self.assertEqual(written["errors"], s["errors"])
+            self.assertTrue(written["ran_at"].startswith("2026-10-29"))
+            self.assertEqual({a["ecosystem"] for a in written["advisories"]}, {"rust"})
 
     def test_read_state_drops_non_string_ids(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1949,6 +1949,10 @@ class PassTests(unittest.TestCase):
         self.assertIn(f"  deps  {head}\n      1 new / 0 resolved\n", look)
         state = calls[0][calls[0].index("--state") + 1]
         self.assertEqual(state, str(Path(BASE) / ".claude" / upkeep.DEPS_STATE_NAME))
+        listed = calls[0][calls[0].index("--advisories-out") + 1]
+        self.assertEqual(
+            listed, str(Path(BASE) / ".claude" / upkeep.DEPS_ADVISORIES_NAME)
+        )
 
     def test_deps_is_attention_only_on_a_new_or_a_rated_advisory(self):
         unrated = [
@@ -1961,6 +1965,16 @@ class PassTests(unittest.TestCase):
             ({"findings": unrated, "delta": {"new": ["a"]}}, upkeep.ATTENTION),
             ({"findings": [{"id": "c", "severity": "moderate"}]}, upkeep.ATTENTION),
             ({"findings": [], "delta": None}, upkeep.CLEAN),
+            # The advisory list, which `--json` keeps without `--full`: an
+            # ignored rated row is no finding, a live one is.
+            (
+                {"advisories": [{"severity": "high", "ignored": True}], "delta": old},
+                upkeep.CLEAN,
+            ),
+            (
+                {"advisories": [{"severity": "high", "ignored": False}], "delta": old},
+                upkeep.ATTENTION,
+            ),
         ]
         for payload, kind in cases:
             _calls, step = self._deps_step(1, {"line": "x", "errors": [], **payload})

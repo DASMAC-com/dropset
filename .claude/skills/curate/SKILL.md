@@ -249,7 +249,10 @@ when empty).
 Two feed the first ask — `Kill candidates:` and
 `Merge candidates:`, each with its evidence — and
 `Batches filed:` leads its first batch; `Folds made:` and
-`Levers rejected:` are context only. A hand-off that arrives
+`Levers rejected:` are context only, except a `Folds made:` line
+suffixed `critical: propose Urgent` — a dependency bump task that
+gained a critical advisory — which is a priority proposal: write
+Urgent, or put it in the first ask. A hand-off that arrives
 **after** the first ask is never dropped: its candidates and
 batches ride the next batch's ask instead. The fold is finished
 before the analyst sends it; the only folding here is a review
