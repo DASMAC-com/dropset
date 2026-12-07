@@ -61,7 +61,7 @@ Note *how* it diverges: it reuses the shared prefix mechanism with a
 different value rather than hard-coding literals into that one template.
 Both were available; the parameter keeps one idiom across every
 template, so a reader who knows how the others are named can still
-predict this one from its parameter file.
+predict this one from its default.
 
 **Renaming a resource is a replacement, and sometimes a stack rename.**
 IAM users and managed policies carry explicit names, so changing one
@@ -203,11 +203,11 @@ through the credentialed server. The rules:
   `sts:GetCallerIdentity` is authorization-free, so the gate rules out
   an expired session rather than proving `ce:*` is held.
 
-  **On a sudden Bedrock access-denied, check the kill switch before
-  credentials.** At 100 percent of the rolling 24-hour spend cap, the
-  kill switch in `infra/aws/bedrock-agent.yml` (armed by default)
-  attaches a deny policy to the agent user, failing every Bedrock
-  session at once.
+  **On a sudden Bedrock access-denied, check the kill switch and the
+  address gate before credentials.** At the rolling 24-hour spend cap,
+  `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent
+  user, failing every session; a call from outside
+  `AllowedSourceCidr` is refused.
 
 - **Discover before acting.** Search the AWS docs (via `aws-docs`) and
   retrieve the relevant skill *before* writing a template or running a

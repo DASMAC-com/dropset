@@ -29,7 +29,8 @@ infra/aws/
 
 - **Parameterized, not hard-coded.** Environment name, CIDRs, sizes,
   and retention are `Parameters` with sensible defaults. Override per
-  environment with a file under `params/`.
+  environment with a file under `params/` — except `bedrock-agent.yml`,
+  which has no parameter file: its values are edited in the console.
 - **Exports as the seam.** Each stack exports its outputs (`VpcId`,
   subnet ids, role ARNs, …) namespaced by `EnvironmentName`. Later
   stacks consume them with `Fn::ImportValue` rather than re-declaring
@@ -79,18 +80,25 @@ create IAM roles, and it cannot pass a role to CloudFormation
      --parameter-overrides file://infra/aws/params/cloudtrail.dev.json
    ```
 
-1. **Bedrock agent — admin, once.** Creates an IAM user (and the spend
-   cap's Lambda role), so it needs
-   the same named-IAM capability as the baseline. See "Bedrock agent
-   identity" below for the two out-of-band steps that follow it.
+1. **Bedrock agent — admin.** Creates an IAM user and the spend guard's
+   Lambda and Scheduler roles, so it needs the same named-IAM capability
+   as the baseline. See "Bedrock agent identity" below for the two
+   out-of-band steps that follow it.
 
    ```sh
    aws cloudformation deploy \
+     --region us-west-2 \
      --template-file infra/aws/bedrock-agent.yml \
      --stack-name dropset-bedrock-agent \
-     --parameter-overrides file://infra/aws/params/bedrock-agent.dev.json \
      --capabilities CAPABILITY_NAMED_IAM
    ```
+
+   It passes **no parameter override**, and there is no parameter file:
+   every parameter not overridden keeps its live value, so a routine
+   deploy changes only the template. Parameter values are edited in the
+   console (see "Daily spend cap"). The four `TokenRate*` parameters have
+   no default, so the stack's very first create also needs
+   `--parameter-overrides` naming the four, typed at the prompt.
 
    **Migrating from the old `dropset-dev-bedrock-workers` stack.** The
    stack, the IAM user, the managed policy and all three exports were
@@ -591,52 +599,77 @@ the session simply runs with a fifth of the context. Confirm it with
 
 ### Daily spend cap
 
-A runaway agent loop must not burn unbounded credits overnight. The
-stack estimates Bedrock spend over a **rolling 24 hours** from
-CloudWatch's Bedrock token metrics — input, output, cache read and
-cache write, summed across every model — priced at the `TokenRate*`
-parameters (Opus 5.5 rates). Pricing every model at the dearest model's
-rates makes the estimate an upper bound on the charge — but **only
-while the rates belong to the dearest model actually running**. On
-2026-10-06, leftover Opus 5 traffic priced at Opus 5.5 rates estimated
-$162 against $210 billed. Keep the rates on the priciest model in use.
+The threat is someone holding the Bedrock key — or a runaway agent
+loop — spending the credits overnight. The guard has four parts: a
+spend estimate with a cut-off, an address gate, a region lock and a
+daily email.
 
-| Estimate vs. `SpendCapUsd` (default 2000) | What happens                                        |
+**The estimate.** The stack estimates Bedrock spend over a **rolling 24
+hours** from CloudWatch's Bedrock token metrics — input, output, cache
+read and cache write, summed across every model — priced at the four
+`TokenRate*` parameters. Those hold the **ceiling** rates: for each
+token kind, the dearest rate of any model the fleet runs. So the
+estimate over-counts a fleet running any cheaper model, never
+under-counts it. No price is committed to the repo; the rates exist only
+as stack parameter values entered in the console.
+
+| Estimate vs. `SpendCapUsd` (default 2500) | What happens                                        |
 | ----------------------------------------- | --------------------------------------------------- |
-| 25%, 50%, 75%                             | Email via the `dropset-bedrock-spend-alerts` topic  |
+| Under 100%                                | Nothing; the daily email reports it                 |
 | 100%                                      | Email, and the deny policy is attached (when armed) |
 
-The trigger is CloudWatch rather than AWS Budgets because billing data
-refreshes only about once a day, too late against an overnight loop.
-**The estimate is not the bill**, and nothing reconciles the two
-automatically yet: compare it against Cost Explorer by hand until a
-reconciliation step exists. Two scope limits follow from the metrics:
+That single cut-off is the `dropset-bedrock-spend-cap` alarm. A second
+alarm, `dropset-bedrock-spend-kill-errors`, emails when the kill
+function itself fails, since a failed attach otherwise leaves the cap
+tripped and nothing blocked. The trigger is CloudWatch rather than AWS
+Budgets because billing data refreshes only about once a day, too late
+against an overnight loop. The metrics carry **no identity**, so any
+Bedrock use in that account and region counts toward the cap, not only
+the agent user's. That errs on the safe side.
 
-- They are **per region**, so the cap counts only invocations made from
-  the stack's region (us-west-2, the session launcher's default). A
-  session pointed elsewhere through `DS_BEDROCK_REGION` spends
-  uncounted, although a trip still blocks it, since the deny is global.
-- They carry **no identity**, so any Bedrock use in that account and
-  region counts toward the cap, not only the agent user's. That errs on
-  the safe side.
+**The region lock.** The metrics are **per region**, so the estimate
+counts only invocations made in the stack's region (us-west-2, the
+session launcher's default). The invoke policy therefore lets the agent
+name only an inference profile in that region, and allows a foundation
+model in any US region only when it is reached through such a profile.
+A session pointed at another region is refused rather than spending
+uncounted.
 
-**Entering the address.** Set `BudgetAlertEmail` once, in the console
-(the stack's *Update* → *Use current template* → parameters), or with a
-deploy that passes `--parameter-overrides BudgetAlertEmail=<address>`
-**instead of** the `file://` override — typed at the prompt, never
-committed. Every parameter left out of an override keeps its previous
-value (`aws cloudformation deploy` sends `UsePreviousValue` for it), and
-the committed parameter file omits this key, so a later routine deploy
-keeps the address. AWS then mails a subscription confirmation. **Click
-it**, because until you do, the topic delivers nothing. Confirmation
-only catches future crossings; an alarm already in ALARM stays silent
-until its next transition.
+**The address gate.** `AllowedSourceCidr` is the one CIDR the agent
+identity may call Bedrock from. An explicit deny in the invoke policy
+refuses the invoke actions and both bearer-token auth gates from any
+other source address; a call AWS forwards between regions on the
+caller's behalf is exempt (`aws:ViaAWSService`). The default,
+`0.0.0.0/0`, is the open value and removes the deny altogether. To
+change the address, edit the parameter in the console (below). A wrong
+value refuses every launch; recover by setting the open value. The
+address is never committed.
 
-**Resuming after a trip.** When the 100% alarm fires, a small Lambda
+**The daily email.** Just after midnight in `ReportTimeZone` (an IANA
+name, default `America/Los_Angeles`), an EventBridge Scheduler schedule
+runs `dropset-bedrock-spend-report`. It prices the four token sums for
+the 24 hours just ended at the deployed rates and mails one line to the
+alert topic: that day's estimate and the cap. Its role may read metrics
+and publish to that topic, nothing else, so it writes no logs; a failed
+run shows only in its Lambda `Errors` metric.
+
+**Editing the parameters.** The cap, the rates, the address, the time
+zone and the kill switch are all edited in the CloudFormation console:
+the stack → *Update* → *Use current template* → change the value →
+submit. Every parameter left alone keeps its value, and a later routine
+deploy, which passes no override, keeps the new one.
+
+**Entering the alert address.** Set `BudgetAlertEmail` once, the same
+way — typed in the console, never committed. AWS then mails a
+subscription confirmation. **Click it**, because until you do, the topic
+delivers nothing. Confirmation only catches future crossings; an alarm
+already in ALARM stays silent until its next transition.
+
+**Resuming after a trip.** When the cut-off alarm fires, a small Lambda
 attaches `dropset-bedrock-spend-cap-deny` to `dropset-bedrock-agent`,
 and every agent call fails with an access-denied error. The alarm email
-is not proof the block landed — a failed attach is retried twice and
-then dropped silently — so confirm with
+is not proof the block landed — a failed attach is retried twice, and
+only the kill-errors alarm reports it — so confirm with
 `aws iam list-attached-user-policies --user-name dropset-bedrock-agent`.
 
 Look at what tripped it before anything else. Right after a trip the
@@ -674,28 +707,60 @@ steady rate at or above the cap it never leaves. The re-arm forces the
 transition: the next evaluation, within about a minute, re-trips if the
 estimate is over the cap and otherwise stays armed.
 
-**Disarming.** Set `SpendKillSwitchEnabled` to `false` **in the
-committed parameter file** and redeploy. A one-off console or CLI
-override works too, but the next routine deploy from the committed file
-re-arms it — the same holds for `SpendCapUsd`. All four alarms keep
-emailing, but the cap blocks nothing. A deny policy that is already
-attached stays attached; detach it as above. Re-arming by setting the
-value back to `true` takes effect only on the alarm's next transition,
-so once the estimate is under the cap, follow it with the re-arm call
-above. Before deleting the stack, or changing
-`EnvironmentName` (which renames the policy), detach the policy by hand,
-since CloudFormation cannot delete an attached managed policy.
+**Disarming.** Set `SpendKillSwitchEnabled` to `false` in the console.
+The cut-off alarm keeps emailing, but the cap blocks nothing; a routine
+deploy keeps it disarmed. A deny policy that is already attached stays
+attached; detach it as above. Re-arming by setting the value back to
+`true` takes effect only on the alarm's next transition, so once the
+estimate is under the cap, follow it with the re-arm call above. Before
+deleting the stack, or changing `EnvironmentName` (which renames the
+policy), detach the policy by hand, since CloudFormation cannot delete
+an attached managed policy.
 
-**Re-seeding the rates.** When the default model changes, update the
-four `TokenRate*` values in the parameter file to that model's Bedrock
-rates, as `python3 .claude/tools/fleet_cost.py rates <day>` prints them
-for a day that billed the model, and redeploy.
+**Re-seeding the rates.** When the fleet takes up a model dearer than
+the ceiling, enter the new ceiling in the four `TokenRate*` parameters
+in the console, as the upkeep report's walk-through prints them
+(`python3 .claude/tools/fleet_cost.py rates <day>` for a day that billed
+the model).
 
-**Running cost** is at most $1.60 a month: CloudWatch bills a
-standard alarm $0.10 per month for each metric its expression lists,
-and four alarms × four metrics is 16. The free tier covers 10 alarm
-metrics, which brings it to \$0.60 if no other alarm uses them. The token
-metrics are free, and the Lambda runs only on a trip.
+**Running cost.** The two alarms read five metrics, inside CloudWatch's
+free allowance of ten alarm metrics; add no other alarm here without
+pricing it. The token metrics are free, the kill function runs only on
+a trip, and the report runs once a day.
+
+### Verifying the spend guard
+
+Run this after a fleet down, and again after any later change to the
+stack:
+
+1. Deploy the stack from the admin login (the command in "Deploy order
+   and identities"). A routine deploy keeps the live stack's parameter
+   values, so in the console then enter the four ceiling rates the
+   upkeep report's walk-through prints and set `SpendCapUsd` to 2500.
+1. Set `AllowedSourceCidr` to the real address. Launch one short
+   session; it must work. If it does not, set the open value and stop.
+1. Read the cut-off alarm's current estimate in the CloudWatch console.
+   Set `SpendCapUsd` a few cents above it. Run one short session on a
+   cheap model. Within a minute or two the alarm trips and the next call
+   is refused.
+1. Confirm the deny policy is attached to the agent user
+   (`list-attached-user-policies`, above).
+1. Detach the deny policy, restore `SpendCapUsd` to 2500, re-arm the
+   alarm (both commands above).
+1. Set `AllowedSourceCidr` to a bogus address. A launch must be refused.
+   Set the real one back.
+1. Confirm a session launches, and that the next morning's email
+   arrived.
+
+**The quick variant** of steps 3 to 5 forces the trip instead of
+spending toward it. `set-alarm-state` runs the alarm's actions, so the
+kill function attaches the deny just as a real trip would; confirm,
+then detach and re-arm as above:
+
+```sh
+aws cloudwatch set-alarm-state --alarm-name dropset-bedrock-spend-cap \
+  --state-value ALARM --state-reason 'Forced trip test'
+```
 
 ## Where to see spend
 
@@ -752,11 +817,11 @@ All three go to the operator's one alert address, which is set in AWS
 and never committed. Only the daily cap ever cuts anything off, and only
 while `SpendKillSwitchEnabled` is armed. The other two only email.
 
-| Alert                                                             | Fires on                                                                  | Effect                                                |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `dropset-bedrock-spend-alerts` SNS topic (four CloudWatch alarms) | 24-hour Bedrock estimate at 25, 50, 75 and 100% of `SpendCapUsd`          | Email; at 100%, when armed, the deny blocks every key |
-| `dropset-bedrock-agent-spend` budget                              | Monthly cost **before credits** past 80% actual or 100% forecast of limit | Email only                                            |
-| Cost Anomaly Detection `Default-Services-Subscription`            | Daily; an anomaly of at least \$100 **and** 40% on any service            | Email only                                            |
+| Alert                                                            | Fires on                                                                  | Effect                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `dropset-bedrock-spend-alerts` SNS topic (two CloudWatch alarms) | 24-hour Bedrock estimate at 100% of `SpendCapUsd`; a kill-function error  | Email; at 100%, when armed, the deny blocks every key |
+| `dropset-bedrock-agent-spend` budget                             | Monthly cost **before credits** past 80% actual or 100% forecast of limit | Email only                                            |
+| Cost Anomaly Detection `Default-Services-Subscription`           | Daily; an anomaly of at least \$100 **and** 40% on any service            | Email only                                            |
 
 The budget counts the dashboard's before-credits cost across every
 service, ignoring refunds, so free usage counts as \$0 and credits do
@@ -813,9 +878,11 @@ aws cloudformation create-change-set \
   --template-body file://infra/aws/bedrock-agent.yml \
   --resources-to-import file://<path>/import.json \
   --capabilities CAPABILITY_NAMED_IAM \
-  --parameters ParameterKey=BudgetAlertEmail,UsePreviousValue=true \
+  --parameters ParameterKey=AllowedSourceCidr,UsePreviousValue=true \
+    ParameterKey=BudgetAlertEmail,UsePreviousValue=true \
     ParameterKey=BudgetLimitUsd,UsePreviousValue=true \
     ParameterKey=EnvironmentName,UsePreviousValue=true \
+    ParameterKey=ReportTimeZone,UsePreviousValue=true \
     ParameterKey=SpendCapUsd,UsePreviousValue=true \
     ParameterKey=SpendKillSwitchEnabled,UsePreviousValue=true \
     ParameterKey=TokenRateCacheRead,UsePreviousValue=true \
