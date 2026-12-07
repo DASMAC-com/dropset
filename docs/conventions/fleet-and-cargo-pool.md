@@ -24,29 +24,27 @@ so the session — and every Bash command its agent runs — inherits the pool
   take turns at full width. The only visible change is cargo's one-line
   `Blocking waiting for file lock on …` message. **The lock covers
   compilation only**: `cargo test` releases it before running its
-  doctests (measured), so a doctest compiles (rustdoc) against the
-  lane's artifacts while a sibling builds. Distinct per-checkout slots
-  keep a sibling's build out of them, but a slot deleted under a
-  doctest fails it: a sibling's `cargo clean -p` gives
-  `extern location … does not exist` (measured). The `E0463` form
-  appears in session logs, on a transitive crate or on rustdoc's
-  compile of the crate itself with the rlib untouched, and was not
-  reproduced. Its one known site, rustdoc compiling `dropset_indexer`
-  under `Doc-tests dropset_indexer`, is off the plain `cargo test` that
-  `make test` runs: that crate holds no doctest, so its manifest sets
-  `doctest = false` (a doctest added there needs the pass back on). An
-  explicit `cargo test --doc` overrides the flag and still compiles it
-  (measured). The writer is still not found, so another library crate
-  depending on the SDK can fail the same way. `E0463` stays the only
-  form `verify_head.py` retries, by re-running `cargo test --doc` less
-  every crate whose lib sets `doctest = false` (read from
-  `cargo metadata`; unreadable metadata skips none), and its verdict
-  line then records the lane, the key and each missing crate
-  (`race=lane:…,key:…,crate:…`), the evidence for a reproduction
-  spike. A key naming another checkout points at a shared key; one
-  naming its own checkout means the writer is not yet found.
+  doctests, so a doctest compiles (rustdoc) against the lane's
+  artifacts while a sibling builds. Distinct per-checkout slots keep a
+  sibling's build out of them, but a slot deleted under a doctest
+  fails it: a sibling's `cargo clean -p` gives
+  `extern location … does not exist`. An unexplained `E0463` form
+  (a transitive crate, or rustdoc's compile of the crate itself) has
+  one known site, `Doc-tests dropset_indexer`; that crate holds no
+  doctest, so its manifest sets `doctest = false` (a doctest added
+  there needs the pass back on), which keeps it off the plain
+  `cargo test` that `make test` runs. An explicit `cargo test --doc`
+  overrides the flag and still compiles it. Its cause is not found, so
+  another library crate depending on the SDK can fail the same way.
+  `E0463` is the only form `verify_head.py` retries, by re-running
+  `cargo test --doc` less every crate whose lib sets `doctest = false`
+  (read from `cargo metadata`; unreadable metadata skips none), and its
+  verdict line then records the lane, the key and each missing crate
+  (`race=lane:…,key:…,crate:…`). A key naming another checkout points
+  at a shared key; one naming its own checkout means the cause is not
+  yet found.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
-  like the lane count (see "Lanes" below): the hook no longer derives
+  like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.
 - **`RUSTC_WORKSPACE_WRAPPER`** and **`CLIPPY_CONF_DIR`** are the
   per-checkout keys: the checkout's own
@@ -68,10 +66,10 @@ so the session — and every Bash command its agent runs — inherits the pool
   `cd` into another checkout. A child shell inherits them without the
   hook's record of what it exported, so the hook treats any value shaped
   like one of its own (a lane directory, a checkout's key) as its own; a
-  hand pin is any other value. A
-  branch that predates the wrapper gets neither, and so keeps the old
-  sharing until it rebases. Cargo's own content-hash freshness
-  (`-Zchecksum-freshness`) would retire both keys, but it is nightly-only.
+  hand pin is any other value. A branch that predates the wrapper gets
+  neither, and so shares slots until it rebases. Cargo's own
+  content-hash freshness (`-Zchecksum-freshness`) would make both keys
+  unnecessary, but it is nightly-only.
 
 **Scoped to dropset checkouts, never machine-wide.** A `chpwd` hook
 re-evaluates on every directory change: inside the base repo or any
@@ -89,27 +87,22 @@ lane 0 and the base checkout's keys — the shared slot the keys exist to preven
 Every launch therefore goes through `_ds_claude_pooled`, which evaluates the
 pool for the worktree it is about to start (`_ds_cargo_pool <dir>`, when that
 directory exists) and re-evaluates for the tab's own directory once the session
-exits, however it exits. A fresh `task` once bypassed it and launched on the
-base keys. A worded tag's worktree would be created by the CLI itself, after
-that point, and its session would keep the base keys — one reason `issue` and
-every role's start refuse a word at launch (see
-`architect-sessions-and-gates.md` → "Architect sessions: temporary worktree, no
-PR").
+exits, however it exits. A worded tag's worktree would be created by the CLI
+itself, after that point, and keep the base keys — one reason a worded tag
+refuses at launch (`architect-sessions-and-gates.md` → "Architect sessions:
+temporary worktree, no PR").
 
 ### Lanes
 
 One pool serializes every build through cargo's lock, and one build
 cannot fill the machine: its tail is serial (the last large crate, the
-link step; rustdoc runs one thread per crate). Measured with one lane, the
-machine sat about half idle at load 12–17 on 18 cores with 9–11 cargo
-invocations waiting. Before the pool, six per-worktree target
-directories ran six builds at once (load 160). Lanes are the middle:
-**`DS_CARGO_LANES`** directories, a worktree on lane
-*its issue number modulo the count* (a directory named `<n>`, or a
-pre-rename `eng-<n>` / `ceo-<n>`), the base repo and any other name on
-lane 0. Lane 0 is the original `dropset` directory, so
-`DS_CARGO_LANES=1` is the single pool exactly, and adopting lanes strands
-no existing build.
+link step; rustdoc runs one thread per crate), so one lane leaves the
+machine about half idle, while a target directory per worktree overloads
+it. Lanes are the middle: **`DS_CARGO_LANES`** directories, a worktree on
+lane *its issue number modulo the count* (a directory named `<n>`, or an
+`eng-<n>` / `ceo-<n>`), the base repo and any other name on lane 0. Lane
+0 is the `dropset` directory, so `DS_CARGO_LANES=1` is the single pool
+exactly.
 
 **Both knobs are required, with no repo default.** The lane locks bound
 how many builds run at once and `CARGO_BUILD_JOBS` bounds each build,
@@ -118,35 +111,24 @@ to one machine, so the runtime config sets both. While the pool is on,
 a launch with either unset or not a whole number of at least 1
 refuses and names the variable (`_ds_fleet_knobs`), as an unset model
 tier does. A bare shell with no lane count falls back to the single
-pool, as it does for a malformed one. The values carried over are 2 and 8.
-
-*Why the defaults were retired (measured 2026-10-28).* The hook used
-to set jobs to the cores minus two: 16 on an 18-core machine (6
-performance, 12 efficiency). With the old default of two lanes, one
-task's start beside a sibling's build ran up to 32 `rustc` processes,
-on top of Docker and the frontend. The machine froze on each task start
-while the load probe still read green. The operator pinned
-`CARGO_BUILD_JOBS=8` in the profile, and the repo had no record of it.
-A committed `.cargo/config.toml` jobs bound was rejected because it
-would bind CI runners and every other machine. A `nice` wrapper around
-cargo was cut outright.
+pool, as it does for a malformed one. Typical values are 2 and 8. A
+committed `.cargo/config.toml` jobs bound is ruled out: it would bind CI
+runners and every other machine.
 
 What a lane changes for a session: a worktree waits only on builds in
 its own lane, so a full-tree lint or test in an odd-numbered worktree
-no longer queues an even-numbered worktree's build behind it. Within a
-lane, waiting is unchanged.
+does not queue an even-numbered worktree's build behind it.
 
 The knob lives in the untracked runtime config, beside `DS_CARGO_POOL`.
 Its costs:
 
-- **Disk**: one dependency set per lane — the single pool measured 46 GB,
-  so two lanes are about 92 GB once each has rebuilt after the daily
-  wipe. Between wipes a lane grows (see "Where a lane lives" below).
+- **Disk**: one dependency set per lane, roughly 46 GB each once rebuilt
+  after the daily wipe. Between wipes a lane grows (see "Where a lane
+  lives" below).
 - **Cold builds**: each lane builds the dependency set once, the first
   time a session lands in it.
-- **Memory**: each concurrent build carries its own spike (4–8 GiB) on a
-  machine that already runs at 39–43 GiB of 48. The load probe's memory
-  check is the red that stops the next dispatch.
+- **Memory**: each concurrent build carries its own spike (4–8 GiB). The
+  load probe's memory check is the red that stops the next dispatch.
 - **Dedup**: the per-checkout keys already rebuild workspace crates per
   worktree, so lanes lose only shared dependency artifacts.
 - **Imbalance**: issue numbers modulo the count can put the busy sessions
@@ -163,7 +145,7 @@ the config).
 **The off switch** is `DS_CARGO_POOL=0` in the runtime config, set
 **before** the line that sources the init (set later, it takes effect at
 the next `cd`). All four then stay unset
-and everything behaves as before. A value of any of them that is
+and cargo uses each checkout's own `target/`. A value of any of them that is
 already exported wins over the default (for the lane and the two keys, a
 value not shaped like the hook's own; see above). CI never sources the
 init, so its builds are unchanged.
@@ -196,8 +178,7 @@ rust-analyzer's checks. **Never `cargo clean` the pool from a
 worktree.** A bare `cargo clean` wipes the current lane, the build of
 every worktree on it, and `cargo clean -p <crate>` is no narrower than it
 looks: it removes that crate's slots for **every** checkout on the lane,
-under their running builds (a likely cause of the "test binaries
-vanished" failure). The worktree pruner frees no build artifacts, so the
+under their running builds. The worktree pruner frees no build artifacts, so the
 lanes are where disk accumulates, and the daily wipe below is what bounds
 them.
 
@@ -215,8 +196,7 @@ A lane **grows without bound**. The workspace wrapper keys every
 workspace crate's artifacts by the checkout's path, so each worktree that
 ever built on the lane leaves its own slots behind after its worktree is
 gone. And a dependency bump leaves the old version's artifacts beside the
-new, since cargo never removes what it no longer needs. Measured
-2026-10-28: lane 0 at 101 GiB, lane 1 at 42 GiB.
+new, since cargo never removes what it no longer needs.
 
 **The bound is a daily wipe.** The upkeep pass's `lanes` step
 (`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry
@@ -231,8 +211,7 @@ with a build running is skipped and the line says so. A session that
 opened before the pre-launch and started a build is the usual cause, and
 that lane waits for the close-out wipe that evening, or the next
 morning's when there is none. **The wipe applies whether or not upkeep
-is armed** (operator direction, 2026-10-30): it is a cache clean,
-not a destructive item, so
+is armed**: it is a cache clean, not a destructive item, so
 `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
 table missed fails and reruns; the lane is a cache.
 The `schedule` pre-launch runs upkeep, so a bare `schedule` triggers the wipe
@@ -272,19 +251,11 @@ sessions' private directories too, so prefer the tool.
 `rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
 current lane.
 
-**Adopting it, once.** A session launched before the init change does not see
-the variables (see the shell-snapshot note under `session-secrets.md` → "Session
-secrets"), so the pool fills as sessions relaunch. The first build into an empty
-lane is a full cold build. Each existing worktree's own `target/` is dead weight
-once its session runs pooled; delete it with `make clean` in that worktree.
-
 **A false error on code you just wrote** (a `no method named …`, an
 E0432 / E0609 on a field or item another branch renames, or test binaries
-vanishing mid-run) is a session whose keys are not its own. A launch keys
-its session through `_ds_claude_pooled`; before that existed, a fresh
-`task` handed its session the **base** checkout's keys, so every such
-session shared one slot set and a sibling's in-flight rename failed
-builds in all of them. Check with `printenv RUSTC_WORKSPACE_WRAPPER`: it
+vanishing mid-run) is a session whose keys are not its own, so a
+sibling's in-flight rename fails its builds. Check with
+`printenv RUSTC_WORKSPACE_WRAPPER`: it
 must name this worktree's `.claude/shell/rustc-workspace-wrapper`. When it
 names the base checkout, or is unset (a branch that predates the wrapper),
 the remedy is a **rebuild under the right key**, never a clean: prefix the
@@ -300,11 +271,9 @@ digest flags a session whose Bash commands set it (`CARGO_TARGET_DIR=`
 or `--target-dir`), and that flag outlives the directory. Set it that
 way, not through an inherited environment, so the digest sees it.
 
-**The editor is not in the pool yet.** VS Code launched from the Dock does
-not inherit shell exports, so its rust-analyzer still checks into each
-worktree's `target/` with an unbounded job count. A follow-up task hands it
-the same values and bounds its checks. Until that lands, the pool is not
-complete.
+**The editor is not in the pool.** VS Code launched from the Dock does
+not inherit shell exports, so its rust-analyzer checks into each
+worktree's `target/` with an unbounded job count.
 
 ## The fleet verbs
 
@@ -320,10 +289,10 @@ complete.
   to `issue <n>`, for after a machine restart — the loaded window
   becomes a to-attend list with nothing left to type.
 
-  Because each tab types `issue <n>`, which reads that session's own
-  substrate marker, a **mixed fleet** of Bedrock and subscription sessions comes
-  back on the right provider per session — and `fleet` itself needs no
-  substrate knowledge at all.
+  Each tab's `issue <n>` reads that session's own substrate marker, so a
+  mixed fleet resumes on the right provider per session and `fleet` needs
+  no substrate knowledge (`session-helpers.md` → "Substrate: which
+  provider a session runs against").
 
   A bare `fleet` prints the plan and opens nothing; `fleet go` applies it.
   Read-only by default deliberately: one verb can open many tabs and
@@ -371,18 +340,11 @@ complete.
   exactly as `fleet go` is. The tab lands in the **dispatching session's
   own window**: the operator drives the fleet from one window, so a
   dispatched session has to appear beside the scheduler that
-  started it rather than as another window to find. That is an operator
-  ruling of 2026-09-10, made on seeing two resumes arrive as separate
-  windows, and it **reverses** an earlier "one iTerm window per session
-  is load-bearing" rule that this doc, the `schedule` skill and the tool's
-  own docstring all used to state. The reversal retired
-  `iterm_api.open_window` outright, since the dispatcher was its only
-  caller and the launcher already opened tabs. **A dispatched `fleet`
-  opens no tab at all**: the dispatcher runs `fleet_resume.py` in
-  process, so its roll-call prints into the scheduler's own session and
-  the sessions it resumes open as tabs beside it — the tab driver's
-  window-create fallback once put a dispatched `fleet go` in a window of
-  its own. The operator's own typed `fleet go` is unchanged.
+  started it rather than as another window to find; `iterm_api` has no
+  `open_window` op. **A dispatched `fleet` opens no tab at all**: the
+  dispatcher runs `fleet_resume.py` in process, so its roll-call prints
+  into the scheduler's own session and the sessions it resumes open as
+  tabs beside it. The operator's own typed `fleet go` is unchanged.
 
   Two properties worth keeping when editing it. It takes **several verbs
   in one call**, separated by a bare `+`, for one driver round trip
@@ -392,10 +354,9 @@ complete.
   And it still **never types into the current session**: when iTerm
   cannot be driven it prints the verbs for the operator to run by hand.
   That hazard — a launch verb typed into a session already running
-  something — is what the failure path guards, and it was never what the
-  window-per-session rule bought.
+  something — is what the failure path guards.
 
-  **The machine gate replaces the session count.** Before any tab opens
+  **The machine gate.** Before any tab opens
   the dispatcher classes each verb, an `issue <n>` by the role its
   marker records or else its title token names — an architect,
   `schedule` and `fleet` **free**, a task **building**, a chore building
@@ -438,16 +399,16 @@ complete.
   never halting the fleet.
 
   **Neither caller moves the operator's view.** iTerm selects every tab
-  it creates, so a dispatch or a fleet resume used to pull the operator
-  out of whatever session they were reading. Typing needs no focus —
+  it creates, which would pull the operator out of whatever session they
+  were reading. Typing needs no focus —
   `async_send_text` reaches an unselected session — so `open_tabs`
   captures the window's selected tab before creating anything,
   re-selects it after every create (the steal then lasts one round trip,
   not the batch) and once more on the way out, failure path included,
   without raising the window. The selected tab, not the caller's (that
   is only the fallback when no selection is known): the caller is the
-  planning tab, and restoring that pulled an operator reading some other
-  tab onto it. iTerm's API has no create-unselected
+  planning tab, and restoring it would pull an operator reading some
+  other tab onto it. iTerm's API has no create-unselected
   option, so the one-round-trip flash is the floor. A refused re-select
   is reported as `focus_restored: false` and never fails the batch: the
   commands were typed, and a not-ok answer would put them in the retry
@@ -471,20 +432,16 @@ complete.
 
   **No AppleScript.** iTerm is driven through its Python API via the
   shared `.claude/tools/iterm_api.py`, the one owner of iTerm automation
-  in this repo. This tool and `session_dispatch.py` were the only two
-  AppleScript callers, and consolidating them retired the language from
-  the toolbox rather than leaving a second copy to drift. The library is
+  in this repo; never add an AppleScript caller. The library is
   not stdlib and is not installed: iTerm ships a Python environment
   carrying it, so `iterm_api` stays importable from ordinary `python3`
   and shells out to that interpreter for the calls that need it, one
   JSON request in and one JSON response out.
 
-  **The apply path's effect is still not unit-testable** (asserting it
-  would mean opening tabs in a live window and resuming real work
-  sessions). This used to be covered indirectly by compiling the emitted
-  AppleScript with `osacompile`; there is no analogue for a Python API
-  call, and it is **not** replaced by a mock, which would only assert
-  that the module's idea of the API is self-consistent. What is asserted
+  **The apply path's effect is not unit-testable** (asserting it would
+  mean opening tabs in a live window and resuming real work sessions),
+  and it is **not** covered by a mock, which would only assert that the
+  module's idea of the API is self-consistent. What is asserted
   instead is the positional contract between the two halves — one tty
   per command, in order, gaps preserved — since a short response would
   otherwise shift every tag/tty pairing by one.

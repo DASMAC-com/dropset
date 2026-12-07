@@ -29,32 +29,25 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
     at once and a pull takes `index.lock`, so without the throttle they
     race and print git errors over each other.
 
-  **Two things exist because "it didn't pull" was unfalsifiable.** An
-  operator ran `cdds`, observed no pull, and the report had three
-  candidate causes that looked identical from outside: a stale shell
-  still running pre-pull definitions, a throttled skip (silent by
-  design), and a silent failure whose one-line warning scrolled past
-  above a screen of session output.
+  **Two things make "it didn't pull" falsifiable** — a stale shell, a
+  throttled skip and a scrolled-past failure warning otherwise look
+  identical from outside:
 
   - **The outcome is recorded**, in `_DS_PULL_LAST_OUTCOME`:
     `not-a-repo` / `throttled` / `fetched` / `ok` / `failed`, with
     `_DS_PULL_LAST_ERROR` carrying **git's own last stderr line** rather
-    than a generic sentence — the old warning made a divergence, a dirty
-    tree, an expired credential and a dead network read alike, telling
-    the operator only that something went wrong. `DS_PULL_DEBUG=1 cdds`
-    prints the outcome on every path, including the early returns, which
-    is how such a report gets answered instead of guessed at.
+    than a generic sentence, so a divergence, a dirty tree, an expired
+    credential and a dead network read apart. `DS_PULL_DEBUG=1 cdds`
+    prints the outcome on every path, including the early returns.
   - **The helpers self-refresh.** When a pull changes `init.zsh`, it is
     re-sourced in the same shell, so already-open terminals pick up verb
-    changes without a new tab. Nothing did that before, which is what
-    made "your shell is stale" simultaneously the most likely
-    explanation for any reported verb problem and the hardest to
-    distinguish from a real bug. Whether the file moved is asked of
-    **git** (a commit-range `diff --name-only`), not of the filesystem:
-    an mtime comparison was the first attempt and is wrong, because
-    `stat` reports whole seconds and a fast-forward finishing inside the
-    same second reads as unchanged. A recursion guard keeps a future
-    top-level statement in `init.zsh` from re-entering the pull.
+    changes without a new tab and "your shell is stale" stops being a
+    live explanation for a verb problem. Whether the file moved is asked
+    of **git** (a commit-range `diff --name-only`), not of the
+    filesystem: an mtime comparison is wrong, because `stat` reports
+    whole seconds and a fast-forward finishing inside the same second
+    reads as unchanged. A recursion guard keeps a future top-level
+    statement in `init.zsh` from re-entering the pull.
 
   Both are covered by `.claude/scripts/test_ds_pull.py`, which drives
   the real function against a two-repository git fixture — the throttle,
@@ -64,7 +57,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 - **`cdds`** — `cd` to the base repo checkout. The starting point for
   anything that must not run inside a worktree (a scheduler session).
   **It fast-forwards `main` on the way in**, through
-  the shared `_ds_pull` helper described below. With a tag
+  the shared `_ds_pull` helper described above. With a tag
   (`cdds 1077`), the pull happens in the base repo *before* the `cd`, so
   the worktree gets fresh `origin` refs through the shared object store
   without its work branch being touched.
@@ -76,17 +69,13 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   the implementation-session entry point. `issue 882` and `issue eng-882` agree,
   and a worded tag refuses.
 
-  **`-w <tag>` on a worktree that already exists reuses it** — routine
-  now that an architect and a task can target the same tag. Measured
-  2026-10-15 with three `-p` launches on one scratch tag: every one
-  opened the same `.claude/worktrees/<tag>` on the same
-  `worktree-<tag>` branch, an untracked file written by the second
-  survived into the third, `git worktree list` gained no second entry,
-  and nothing errored. So re-entry needs no guard (two **concurrent**
-  sessions on one tag were not measured). Launched from inside another
-  worktree, it was still created under the **base** checkout's
-  `.claude/worktrees/`, and it stays
-  `locked` (`claude session <tag>`) after the process exits.
+  **`-w <tag>` on a worktree that already exists reuses it**: re-entry
+  opens the same `.claude/worktrees/<tag>` on the same branch, untracked
+  files survive, and `git worktree list` gains no second entry, so
+  re-entry needs no guard (two **concurrent** sessions on one tag are
+  unmeasured). Launched from inside another worktree, it is still
+  created under the **base** checkout's `.claude/worktrees/`, and it
+  stays `locked` (`claude session <tag>`) after the process exits.
 
   **It runs on Bedrock**, per the substrate rule (`session-helpers.md` →
   "Substrate").
@@ -100,8 +89,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   asked, the same trick `schedule` uses.
 
   A `[Task/Anthropic]` token launches it on the **subscription**, for
-  work that needs web search or deep research. There is no typed
-  substrate word, so a new launch with Linear unreachable refuses.
+  work that needs web search or deep research. With no substrate word
+  (`session-helpers.md`), a new launch with Linear unreachable refuses.
 
 - **A task reopen** — `issue <n>` on a recorded task resolves the
   number to the `<n>` worktree (or a pre-rename
@@ -114,10 +103,9 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   worktree has already been pruned.
 
   **A live worktree is where a session resumes, whatever slug its
-  transcript is filed under.** Some `-w` sessions still file under the
-  base checkout's slug (why is unexplained: the 11-23 tasks did, the
-  11-24 ones did not, on one client version). Reopened in the base,
-  such a session has every relative path in its history, and the
+  transcript is filed under.** Some `-w` sessions file under the base
+  checkout's slug. Reopened in the base, such a session has every
+  relative path in its history, and the
   worktree edit-path guard, pointed at the wrong tree. So both resume
   paths (a task reopen through `resolve_session.py --adopt`, and an
   architect reopen through `--adopt-session`) first
@@ -133,13 +121,12 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   worktree (with its warning on the architect path) or a
   tag nothing resolves (the picker) still opens in the base.
 
-- **`explore` is RETIRED into the architect role** — its research work is the
-  `architect` skill's survey shape, chosen by the issue body, and its
-  web-research escape is the `[Architect/Anthropic]` token (see
-  `architect-sessions-and-gates.md` → "Architect sessions: temporary worktree,
-  no PR"). A session launched with no initial prompt **sits idle until a human
-  types something**, silently (measured on the 1196 audit), which is why every
-  issue verb passes its skill as the prompt.
+- **There is no `explore` verb** — research is the `architect` skill's survey
+  shape, chosen by the issue body, and web research takes the
+  `[Architect/Anthropic]` token (see `architect-sessions-and-gates.md` →
+  "Architect sessions: temporary worktree, no PR"). A session launched with no
+  initial prompt **sits idle until a human types something**, silently, which
+  is why every issue verb passes its skill as the prompt.
 
 - **`issue <n>` on a `[Chore/…]` title** — start **or resume** a chore session
   on issue `n`, on the **helper** tier: the base checkout and no worktree, a
@@ -152,8 +139,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
   session. It derives the session name `schedule-<day-of-month>` from today's
   date (run on the 14th → `schedule-14`; the daily id seed, the cycle counter
-  and markers and the iTerm role stay keyed `plan`, the skill's old name, so no
-  resume broke when the verb was renamed), `cd`s to the base repo, and launches
+  and markers and the iTerm role stay keyed `plan`, the skill's old name, so
+  existing ids keep resolving), `cd`s to the base repo, and launches
   Claude Code on the advisor tier with `/schedule` as the initial prompt, on
   Bedrock. The optional word is the substrate override — `schedule anthropic`
   for the subscription; a reopen keeps the substrate its session recorded. See
@@ -164,8 +151,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   it. That collapses
   the new-vs-resume split into one verb, which is the point: a scheduler
   session is opened and reopened many times in a day, and having to
-  remember which state it is in is the friction the helper removes. An
-  `rpaps` twin was considered and rejected for that reason.
+  remember which state it is in is the friction the helper removes.
 
   **It also relaunches a cycled session in place.** When a scheduler session
   cycles (the `schedule` skill's "Cycling"), it checkpoints, leaves a
@@ -180,10 +166,10 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   into the client, so the session's own tools still compute its id after
   midnight and `plan_cycle.py` knows which daily role it serves. A later bare
   `schedule` resumes the day's latest cycle — and **refuses while a live client
-  already holds it** (`plan_cycle.py live-name`), naming the tab to switch to: a
-  resume by id never checked, and a second `schedule` once forked the running
-  scheduler into a second client. The same guard covers `curate` and `analyze`;
-  a check that cannot answer warns and resumes.
+  already holds it** (`plan_cycle.py live-name`), naming the tab to switch to,
+  since a resume by id would fork the running scheduler into a second client.
+  The same guard covers `curate` and `analyze`; a check that cannot answer warns
+  and resumes.
 
   **On a fresh day it is the pre-launch, not the scheduler.** A day is fresh
   while no scheduler session of that day exists and either no pre-launch has run
@@ -254,8 +240,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   `unavailable`, a failed `git worktree list` reports no worktree
   rather than guessing, and a failed digest never stops the launch.
 
-  Four things it makes deterministic, each of which used to be a
-  manual step the operator could forget:
+  Four things it makes deterministic:
 
   - **The model.** Scheduler sessions run the advisor tier
     deliberately — fidelity over tokens — pinned on create and resume
@@ -283,16 +268,13 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
     managed settings — a project file setting it is *silently
     ignored*.
 
-    **Why `auto` and not `acceptEdits`.** The verbs used to pass
-    `acceptEdits`, which was worse in both directions at once. `auto`
-    is the CLI's own default on this plan tier, so passing
-    `acceptEdits` was actively opting out of it, and nobody decided
-    to — the flag predates auto mode existing. And `auto` is the more
-    supervised of the two: a background classifier reviews each
-    action, approving safe operations and **blocking** dangerous ones
-    (force pushes, mass deletion, secret exfiltration), where
-    `acceptEdits` auto-accepts every edit with no review. It also
-    prompts less, so there was nothing to trade off.
+    **Why `auto` and not `acceptEdits`.** `auto` is the CLI's own
+    default on this plan tier, and the more supervised of the two: a
+    background classifier reviews each action, approving safe
+    operations and **blocking** dangerous ones (force pushes, mass
+    deletion, secret exfiltration), where `acceptEdits` auto-accepts
+    every edit with no review. It also prompts less, so there is
+    nothing to trade off.
 
     **Do not expect a fully unattended run.** The classifier still
     routes to a prompt: explicit `ask` rules apply, `deny` rules
@@ -306,14 +288,12 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
     wildcard interpreter) while keeping narrow ones like
     `Bash(python3 .claude/tools/*)`, restoring them on exit. A firmed
     rule that is too broad therefore stops taking effect in the mode
-    every session now runs in, which is one more reason
+    every session runs in, which is one more reason
     `allowlist.py add` refuses a bare-verb wildcard on a hazardous
     program.
 
-  This **supersedes** hand-naming a base-repo session `planning-<day>`
-  and resuming it by that name. `schedule`, `curate` and `analyze` are the
-  daily **base-repo** session verbs; the read-only advisor verb,
-  `architect`, runs in its own worktree.
+  `schedule`, `curate` and `analyze` are the daily **base-repo** session
+  verbs; the read-only advisor verb, `architect`, runs in its own worktree.
 
   `date +%-d` gives an unpadded day, so the 5th is `schedule-5`, not
   `schedule-05`.
@@ -366,9 +346,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without
-  asking (operator ruling, 2026-10-29): `upkeep.py prune --apply`,
-  its first act once the fold is done or skipped, removes the
-  checkout under
+  asking: `upkeep.py prune --apply`, its first act once the fold is
+  done or skipped, removes the checkout under
   `.claude/worktrees/<n>`, its `.git/worktrees` registration
   (`git worktree prune` after the removal) and the local branch.
   Eligibility is the board rule — status type completed or
@@ -384,24 +363,21 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   in a tree still present on a Done issue are lost; Done is the
   operator's own word.
 
-  **The memory store expires daily** (operator direction,
-  2026-10-30). It is a per-machine scratch store the fleet cannot
-  read, so nothing in it is kept — `feedback` memories included: a
-  how-to-work rule that matters is a skill or convention line, not a
-  note no review reads. The mechanical `memory_audit.py` stays in the
-  upkeep pass as a pre-filter, and the report's `memory` line says
-  the `MEMORY.md` line count. Daily, on its own gate
-  (`memory_scan_gate.py judge-check`, a time-only marker beside the
-  scan's, the same 20-hour floor), the analyst spawns one read-only
-  sub-agent that reads every memory against HEAD and returns one of
-  two verdicts and a fact per file: **memorialize** (the fact belongs
-  in a committed doc, skill or convention; filed as the one `Claude:`
-  docs task each run files) or **drop**. The deletes ride the
-  destructive ask with "delete all N" the recommended first option;
-  a memorialized memory is deleted only once its fact is queued. A
-  memorialize task the curator kills loses the fact, by a judgement
-  that it did not matter; a failed judge carries no memory section,
-  and the store grows one more day.
+  **The memory store expires daily.** It is a per-machine scratch store the
+  fleet cannot read, so nothing in it is kept — `feedback` memories included: a
+  how-to-work rule that matters is a skill or convention line, not a note no
+  review reads. The mechanical `memory_audit.py` stays in the upkeep pass as a
+  pre-filter, and the report's `memory` line says the `MEMORY.md` line count.
+  Daily, on its own gate (`memory_scan_gate.py judge-check`, a time-only marker
+  beside the scan's, the same 20-hour floor), the analyst spawns one read-only
+  sub-agent that reads every memory against HEAD and returns one of two verdicts
+  and a fact per file: **memorialize** (the fact belongs in a committed doc,
+  skill or convention; filed as the one `Claude:` docs task each run files) or
+  **drop**. The deletes ride the destructive ask with "delete all N" the
+  recommended first option; a memorialized memory is deleted only once its fact
+  is queued. A memorialize task the curator kills loses the fact, by a judgement
+  that it did not matter; a failed judge carries no memory section, and the
+  store grows one more day.
 
 - **`issue <n>` on an `[Architect/…]` title** — start **or resume** an
   **architect** session on the design thread governed by issue `<n>`: the CEO
@@ -445,9 +421,10 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   time a long-lived thread is reopened. **The existence check is by
   session id, not by slug**: it globs every project directory for
   `<id>.jsonl`, because current Claude Code files a `-w` session under
-  the **worktree's** slug while older ones sit under the base repo's.
-  A slug-built probe missed the former and re-ran the bootstrap prompt
-  on every reopen. A worktree-slug hit resumes from inside the worktree.
+  the **worktree's** slug while older ones sit under the base repo's;
+  a slug-built probe would miss the former and re-run the bootstrap
+  prompt on every reopen. A worktree-slug hit resumes from inside the
+  worktree.
 
   An architect start records its substrate in the marker **and** an
   `advisor` tier beside it (`<n>.tier`), so a Bedrock architect comes
@@ -457,34 +434,29 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
 ## Why `schedule` computes a session id
 
-The idempotency is **forced, not over-engineered**, and the reasoning is
-worth recording because the obvious implementation is the one that was
-published here and never worked. Verified against `claude --help`:
+The idempotency is **forced, not over-engineered**: the obvious
+implementation (probe for a named session, resume it by name) does not
+work. Verified against `claude --help`:
 
-- There is **no session-listing flag**, in any spelling. The block this
-  doc used to carry probed `claude --list-sessions`, and hedged with
-  "adjust the existence probe to whichever form your CLI supports" —
-  pointing at a dead end, since none does.
+- There is **no session-listing flag**, in any spelling
+  (`claude --list-sessions` does not exist).
 - **`-n/--name` sets only a *display* name** (prompt box, `/resume`
   picker, terminal title). Nothing resolves a session *by* it.
 - **`-r/--resume` takes a session ID.** A bare string opens an
-  interactive picker filtered by that term, so the old block's
-  `claude --resume "$name"` was non-deterministic too — both halves
-  were wrong, not just the probe.
+  interactive picker filtered by that term, so
+  `claude --resume "$name"` is non-deterministic.
 
 So the only deterministic handle is an id the helper computes itself: a
 **per-day session UUID** seeded from kind + full date, with the on-disk
 transcript as the existence check. The seed carries the **full** date so
 `schedule-18` in August and `schedule-18` in September cannot collide — the
-display name stays day-only by operator choice, and the id is what
-disambiguates. The transcript-path slug replaces every `/` and `.` with
-`-`, the same rule `.claude/tools/resolve_session.py`'s `slugify`
-encodes.
+display name stays day-only, and the id is what disambiguates. The
+transcript-path slug replaces every `/` and `.` with `-`, the same rule
+`.claude/tools/resolve_session.py`'s `slugify` encodes.
 
-The lesson generalizes past this one block: **a committed code block
-that invokes a CLI flag is checkable against that CLI's `--help`**, and
-this one would have been caught at filing time rather than at wiring
-time.
+The rule generalizes: **a committed code block that invokes a CLI flag
+is checkable against that CLI's `--help`** — check it at filing time,
+not at wiring time.
 
 The split is deliberate and matches the session kinds: **implementation**
 sessions (`issue <n>` on a task) run one deterministic spec to completion and

@@ -18,10 +18,7 @@ is *not* the job — half of it is, and it is the half that leaves no
 trace when the other half is missing. A guard with no `PreToolUse` entry
 pointing at it never runs, while the repo goes on documenting it as a
 protection; the script sitting there in `.claude/hooks/` reads as
-evidence that it does. Two of the guards (below and in
-`guard-hooks-edit-attribution-keys.md`) spent an unknown stretch
-in exactly that state, discovered only when someone asked an unrelated
-question about hook reach (2026-08-14).
+evidence that it does.
 
 Because the wiring is git-ignored, **CI cannot check this** — a PR
 cannot install wiring and a CI runner has none to inspect. The check
@@ -64,10 +61,9 @@ three ways a committed guard stays inert:
   argument is not wiring, so a guard disabled by commenting it into an
   `echo` reports `UNWIRED` rather than reading as protected.
 
-All three used to report `wired`. The path *spelling* stays loose on
-purpose (absolute, relative, or through a variable are all valid), so a
-path this check cannot resolve is given the benefit of the doubt — the
-narrowing is only where the answer is knowable.
+The path *spelling* stays loose on purpose (absolute, relative, or through a
+variable are all valid), so a path this check cannot resolve is given the
+benefit of the doubt — the narrowing is only where the answer is knowable.
 
 A further line, `DENY-MISSING`, is about no guard script: it names a
 private-key or inline-code `permissions.deny` rule that is in no
@@ -77,20 +73,16 @@ the same way.
 
 ## Wiring fails open
 
-A guard that **can** fire must also be able to **stop** firing when
-its script is gone. `python3 <missing path>` exits **2**, the very
-code a `PreToolUse` hook blocks with, so a bare
-`python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/…"` wiring blocks **every**
-call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree — Bash
-(a bare `printenv` included), `Write` and `Edit`, memory saves with
-them — leaving the session only Read and MCP. That happened after a
-close removed its worktree and the operator then asked for follow-ups
-to be filed. The script layer catches slips (see "The
-destructive-command guard hook" below) and the private-key guard's
-boundary is its deny rules, so a missing script must not brick a
-session.
-Every paste block below and in `guard-hooks-edit-attribution-keys.md`
-therefore probes the path first:
+A guard that **can** fire must also be able to **stop** firing when its script
+is gone. `python3 <missing path>` exits **2**, the very code a `PreToolUse` hook
+blocks with, so a bare `python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/…"` wiring
+blocks **every** call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree
+— Bash (a bare `printenv` included), `Write` and `Edit`, memory saves with them
+— leaving the session only Read and MCP. The script layer catches slips (see
+"The destructive-command guard hook" below) and the private-key guard's boundary
+is its deny rules, so a missing script must not brick a session. Every paste
+block below and in `guard-hooks-edit-attribution-keys.md` therefore probes the
+path first:
 
 <!-- markdownlint-disable MD013 -->
 
@@ -109,7 +101,7 @@ wired guard whose reference lacks it reports `FAIL-CLOSED` and exits
 private-key guard's `permissions.deny` rules hold with no script
 running, so its failing open leaves that layer in force. The close
 tools still treat removal as the end of shell access (`post-merge`'s
-close question says so), since an operator's wiring may predate this.
+close question says so), since an operator's wiring may lack the probe.
 
 The upkeep pass calls `hook_wiring.py` directly rather than this `make`
 target, since it is a Python tool composing other tools. The `make`
@@ -138,10 +130,9 @@ boundary, so a quoted or embedded occurrence (grepping for the literal
 string, say) can't silently disable the guard. Reach for it only when
 the work truly can't be split.
 
-**A marked bypass is visible in the transcript, and that is all.** This
-used to say the marker makes the bypass "auditable", which overstated
-it in the one direction that matters: the marker records the bypasses that
-*use* it, and a scan that finds nothing leaves no trace at all. Read the
+**A marked bypass is visible in the transcript, and that is all.** The
+marker records the bypasses that *use* it, and a scan that finds nothing
+leaves no trace at all. Read the
 transcript as evidence of a deliberate compound, never as a log of
 everything the guard let through.
 
@@ -203,29 +194,20 @@ worktrees to the main checkout". So:
   worktree immediately.
 - The `hooks` key resolves the same way. **Guard hooks wired in the
   main checkout's `settings.local.json` do fire in worktree
-  sessions** — verified 2026-08-14 by controlled probe: a worktree
-  with no settings file of its own, whose only wiring was the base
-  repo's, had a deliberate `echo a && echo b` blocked by
-  `no_compound_bash.py`.
+  sessions** — a worktree with no settings file of its own has a
+  compound blocked by `no_compound_bash.py` wired only in the base repo.
 
-**Both repo-scoped files resolve this way**, not just the local one. The
-controlled probe above exercised `settings.local.json`, which is what
-the bullets describe; `.claude/settings.json` is repo-scoped by the same
-documented mechanism, and `hook_wiring.py` reads both from the base
-checkout on that basis. Worth stating explicitly, because a reader who
-sees evidence only for the `.local` file may reasonably assume the plain
-one behaves differently.
+**Both repo-scoped files resolve this way**, not just the local one:
+`.claude/settings.json` is repo-scoped by the same documented mechanism,
+and `hook_wiring.py` reads both from the base checkout on that basis.
 
 `permissions.md`'s line about settings keys loading from the cwd's
 `.claude` with "no parent-directory fallback" describes **directory
 nesting** — it does not override worktree-to-main-checkout resolution,
 which is a distinct, explicitly documented mechanism.
 
-**This corrects a superseded model.** An earlier version of this doc
-claimed a worktree "does not inherit the base repo's copy
-automatically" and that a firming sweep was what propagated it.
-That was wrong: there is nothing to propagate, because there is only
-one file. Two consequences follow:
+There is nothing to propagate to a worktree, because there is only one
+file. Two consequences follow:
 
 - A worktree-plus-base **dual-write is redundant by design** — the
   worktree write already lands in the main checkout's file, which is why
@@ -253,26 +235,18 @@ one to the other.
 
 ### Which guards are actually wired
 
-Reach was never the problem — **wiring** is. All **six** guard scripts
-are committed under `.claude/hooks/`, but a script only runs if a
-`PreToolUse` entry points at it, and a committed-but-unwired guard is a
-documented protection that does not exist. That has happened: on
-2026-08-14 the main checkout wired **only** `no_compound_bash.py`,
-leaving the **two** other guards that existed then inert — including the
-worktree edit-path guard, which exists specifically for worktree
-sessions. (`no_destructive_bash.py` is newer than that incident, which
-is why the count here is two and not three; the inventory in
-`local-integrations.md` is six as of today.) Wire the ones you want using
-the blocks in each guard's section below and in
+Reach is not the problem — **wiring** is. The guard scripts are
+committed under `.claude/hooks/` (the inventory is in
+`local-integrations.md`), but a script only runs if a `PreToolUse` entry
+points at it, and a committed-but-unwired guard is a documented
+protection that does not exist. Wire the ones you want using the blocks
+in each guard's section below and in
 `guard-hooks-edit-attribution-keys.md`.
 
-**This doc states no per-guard wiring status, deliberately.** The
-paragraph above is history — the incident that prompted the check — not
-a claim about your machine. Wiring lives in a git-ignored file and
-changes the moment someone edits it, so any status written here would be
-stale on arrival, and a stale present-tense claim paired with a note not
-to believe it carries less than nothing. The single statement of current
-state is the check itself:
+**This doc states no per-guard wiring status, deliberately.** Wiring
+lives in a git-ignored file and changes the moment someone edits it, so
+any status written here would be stale on arrival. The single statement
+of current state is the check itself:
 
 ```sh
 make hook-wiring
@@ -295,9 +269,8 @@ argv that runs — pinned directly by
 private-key guard's case table and the git-grep guard's self-test. A
 heredoc body is scanned as shell even under a quoted delimiter: a false
 block, never a missed command.
-It came out of the private-key guard after four adversarial rounds each
-found a real quoting misread, so **a new guard imports it** rather than
-re-deriving bash quoting under review. The leading underscore keeps it
+**A new guard imports it** rather than re-deriving bash quoting under
+review. The leading underscore keeps it
 off the [wired-guard report](#which-guards-are-actually-wired); a guard
 importing it keeps its fail-open contract at that boundary, a failed
 import (missing, or raising at import) disabling only its parse-driven
@@ -424,16 +397,15 @@ tiers**:
   `declare` / `typeset` with no name (a `-f` / `-F` function listing
   passes). The session environment carries the session secrets, and a
   dump puts every one of them in the transcript, where the only remedy
-  is rotating each (the measured instance forced three). The message
+  is rotating each. The message
   points to one bare `printenv <NAME>` per variable. Parsed with the
   shared tokenizer, so a dump behind a wrapper, in a pipeline
   (`env | grep X`), with an fd redirect (`2>&1`), in a `-c` or `env -S`
   payload, a shell-fed heredoc or a command substitution is still one;
   `env FOO=1 <cmd>`, a named `printenv NAME` (a session secret
   excepted, below) and a prose heredoc body (a commit message line
-  reading `env`) pass. The same deny covers the
-  printers not named for it, since a guard keyed on the builtins alone
-  let a `make -p -n` through to dump a session's secrets: `make -p` /
+  reading `env`) pass. The same deny covers the printers not named for
+  it, since a guard keyed on the builtins alone misses them: `make -p` /
   `--print-data-base` (a `p` in a short-flag cluster ahead of any
   value-taking flag, behind a wrapper or `run_quiet.py --`), `ps`
   showing environments (BSD `e`, macOS `-E`), any command naming a
@@ -468,28 +440,24 @@ over-read:**
 
 - **Destructive SQL is recognized only when a SQL client is named on
   the same line** (`psql`, `mysql`, `sqlite3`, `sqlx`, `pg_dump`,
-  `cockroach`, `clickhouse`). Un-gated, the patterns matched ordinary
-  English and blocked ordinary commit messages: a subject line of
-  `Drop table borders` tripped it. A guard that blocks `git commit` is
-  a guard that gets turned off, the worse security outcome. The cost is
-  that a
-  heredoc or a piped `echo … | psql` puts the keyword on a different
-  line from the client and is not seen; two of those three shapes are
-  already barred by the compound guard.
+  `cockroach`, `clickhouse`). Un-gated, the patterns match ordinary
+  English in commit messages, and a guard that blocks `git commit` is a
+  guard that gets turned off, the worse security outcome. The cost is
+  that a heredoc or a piped `echo … | psql` puts the keyword on a
+  different line from the client and is not seen; two of those three
+  shapes are already barred by the compound guard.
 
 - **`git clean` is exempted only by a real dry-run flag** — a short
-  cluster containing `n`, or `--dry-run`. A looser test read any flag
-  containing an `n` as a preview, so an ordinary
-  `--exclude=node_modules` made a real `git clean -fdx` look like a dry
-  run and go unclassified. This is the failure mode to watch for across
-  this whole file: **a false-positive fix opening a real hole.**
+  cluster containing `n`, or `--dry-run`. A looser test (any flag
+  containing an `n`) would let `--exclude=node_modules` make a real
+  `git clean -fdx` look like a dry run. This is the failure mode to watch
+  for across this whole file: **a false-positive fix opening a real
+  hole.**
 
 - **A quoted argument is treated as data only for a small allowlist of
   read-only search programs** (`grep`, `rg`, `search_source.py` and
-  friends). A read-only search whose *pattern* contained `rm -f` was
-  denied as a recursive force-delete: the `rm` inside the quoted pattern
-  paired with the `-f` in it and the `r` in a later `--dir` flag to
-  satisfy both lookaheads. The command deleted nothing.
+  friends), so a search whose quoted *pattern* contains `rm -f` is not
+  read as a recursive force-delete.
 
   The allowlist is the whole safety argument, and the scope is why this
   is not the hole the bullet above warns about. Suppressing *every*
@@ -508,11 +476,10 @@ over-read:**
   `git commit` / `tag` / `notes` (with only `-C <path>` before the
   subcommand, since `-c core.editor=…` runs the message file),
   `gh pr` / `issue` / `release` / `api`, and `echo` — not `printf`,
-  whose zsh `-v` evaluates a subscript. A commit message that merely
-  quoted a push to `main`
-  hit the deny tier, so the only way through was rewording it. Quotes are
-  tracked over the whole command, so a multi-line message's body lines
-  are covered too. The gate is an allowlist of prose **subcommands**, not
+  whose zsh `-v` evaluates a subscript — so a commit message that merely
+  quotes a push to `main` does not hit the deny tier. Quotes are tracked
+  over the whole command, so a multi-line message's body lines are
+  covered too. The gate is an allowlist of prose **subcommands**, not
   a test of whether `git` sits at command position. A position test
   would have to enumerate every executor that runs its unquoted argv
   (`ssh`, `timeout`, `xargs`, `find -exec`) and fails open on a missed
@@ -523,32 +490,28 @@ over-read:**
   quotes a command may use only letters, digits, whitespace and
   `./:=@%+,-`. Inside double quotes the only `$` allowed is a plain
   `$NAME` / `${NAME}`, with no backtick or backslash. Every quote must
-  close. Anything else, and nothing is suppressed. A denylist of
-  dangerous constructs lost three rounds of adversarial review in a row:
-  substitutions, quotes nested in an expansion, an escaped brace, zsh's
-  `=(…)` and glob qualifiers, a heredoc, and `$'…'` each either ran a
-  quoted string or made a wrongly paired quote hide a real push on a
-  later line. A construct nobody has thought of yet now fails closed.
-  `eval`, `xargs`, `source` and `sh` / `bash` / `zsh` outside the quotes
-  disable suppression as before.
+  close. Anything else, and nothing is suppressed. It is an allowlist,
+  not a denylist of dangerous constructs, because substitutions, quotes
+  nested in an expansion, an escaped brace, zsh's `=(…)` and glob
+  qualifiers, a heredoc, and `$'…'` each can run a quoted string or make
+  a wrongly paired quote hide a real push on a later line; a construct
+  nobody has thought of yet fails closed. `eval`, `xargs`, `source` and
+  `sh` / `bash` / `zsh` outside the quotes disable suppression.
 
-Two implementation notes worth keeping, because both were found by the
-script's own self-test rather than in review:
+Implementation notes the self-test pins:
 
 - **The tier is decided before the marker is read.** Reading the
-  escape hatch first would hand the deny tier an override. The
-  self-test pins this.
+  escape hatch first would hand the deny tier an override.
 - **The command is classified with its trailing comment removed.** A
-  shell comment is inert, so this is faithful — and it closes a real
-  bypass: the deny patterns anchor the target path at end-of-command,
-  so `rm -rf / #destructive-ok` failed to match deny, fell through to
-  ask, and was then lifted by the very marker deny must ignore.
+  shell comment is inert, so this is faithful — and since the deny
+  patterns anchor the target path at end-of-command, it stops
+  `rm -rf / #destructive-ok` falling through to a liftable ask.
 - **Lines are classified one at a time, but a trailing backslash is
   collapsed first.** Newline is a command separator, so a multi-line
   payload is several commands and must not be matched as one blob —
-  except after a `\`, where the newline is *not* a separator and
-  splitting on it cut `rm -rf \` away from its `/` target, dropping a
-  deny to a liftable ask.
+  except after a `\`, where the newline is *not* a separator; splitting
+  there would cut `rm -rf \` from its `/` target, dropping a deny to a
+  liftable ask.
 
 **It is a best-effort advisory stop, not a policy boundary.** It
 matches patterns over one command string; it is not a sandbox, and an
