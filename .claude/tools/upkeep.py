@@ -775,7 +775,7 @@ def step_parked(ctx: Ctx) -> None:
             for name in PARKED_MILESTONES
         ),
         # Always under DONE, whatever the direction: every bootstrap says the
-        # parked counts aloud (`linear-automation.md` → "Backlog reviews, Todo
+        # parked counts aloud (`linear-backlog.md` → "Backlog reviews, Todo
         # pulls"), so they are never one roll-call name.
         kind=CHANGED,
     )

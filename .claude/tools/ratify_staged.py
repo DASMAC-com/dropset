@@ -242,7 +242,7 @@ NOT_TODAY_OPTION = {
 # The curator's dated deferral reply, which the next ask counts.
 DEFERRAL = re.compile(r"\s*Deferred (\d{4}-\d{2}-\d{2}):")
 # The deferral count from which the ask recommends cancel under the necessity
-# gate (`linear-automation.md` → "Backlog reviews, Todo pulls").
+# gate (`linear-backlog.md` → "Backlog reviews, Todo pulls").
 CANCEL_AT_DEFERRALS = 3
 
 # The verbatim review ask (operator direction, 2026-10-23).
