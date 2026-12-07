@@ -1865,7 +1865,7 @@ class ExitBrief(unittest.TestCase):
                 sm.money(report["total_cost"].total())
             ),
         )
-        self.assertTrue(lines[1].startswith("  at Bedrock rates (rates verified "))
+        self.assertEqual(lines[1], "  at Bedrock rates", lines[1])
         self.assertTrue(lines[2].startswith("  main loop "), lines[2])
         self.assertTrue(lines[3].startswith("  sub-agents "), lines[3])
         self.assertTrue(lines[4].startswith("  instruction load "), lines[4])
