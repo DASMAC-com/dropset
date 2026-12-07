@@ -351,10 +351,14 @@ The commentary line, by case:
 
 **A `**Grows**:` line gets a size check.** Run
 `python3 .claude/tools/skill_size.py --utilization` once per batch (it
-exits nonzero on any file already above 95%; read the rows anyway) and
-end the task's line with each named file that would pass 95% of its
-limit (cap, or ceiling for a `=` row) once the stated bytes are added:
-`grows <path> to <n>%`. The tick decides; nothing is refused.
+exits nonzero while any file without a ceiling is above 95%; read the
+rows anyway) and end the task's line with each named file the stated
+bytes would carry past 95% of its cap (`grows <path> to <n>%`). A `=`
+row is frozen and its printed percent is against the cap, so judge it
+instead against its ceiling in `cfg/doc-size-baseline.json`
+(`grows <path> past its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
+row; a path with no row (new, cold or closed) is said so. The tick
+decides; nothing is refused.
 
 **Retitle on the tick.** A title that is shorthand or no longer
 matches its body (a fold grew it, a held task returned with a
