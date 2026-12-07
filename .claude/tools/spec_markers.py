@@ -128,6 +128,7 @@ Stdlib only, and deliberately **not** a Cargo workspace member — see
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import hashlib
 import json
@@ -1000,6 +1001,9 @@ def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
         os.makedirs(store, exist_ok=True)
         shutil.copyfile(args.file, snapshot_path(args.file, store))
     except OSError as exc:
+        # Never leave the half-written copy beside the operator's spec.
+        with contextlib.suppress(OSError):
+            os.unlink(args.file + ".fold-tmp")
         print(f"error: cannot fold {args.file}: {exc}", file=sys.stderr)
         return 2
     print(

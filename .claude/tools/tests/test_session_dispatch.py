@@ -1310,14 +1310,15 @@ class GatedRun(unittest.TestCase):
         slots = [session_dispatch.Slot("issue 5", "building", issue="5", role="task")]
         missing = Path(tempfile.gettempdir()) / "no-such-standing-file.md"
         out, warnings = session_dispatch.compose_kickoffs(
-            slots, {"5": "own\n"}, "", standing=missing
+            slots, {"5": "own\n"}, "", standing=missing, directory=Path("/nonexistent")
         )
         self.assertEqual(out, {"5": "own\n"})
         self.assertIn("standing lines not added", warnings[0])
 
-    def test_a_reopen_keeps_only_its_own_kickoff(self):
+    def test_a_reopen_gets_its_own_lines_and_the_notes_only(self):
         """A reopened live task gets the kick-off as its next message, so
-        the boot-time standing lines are never typed into it again."""
+        the boot-time standing lines are never typed into it again — but the
+        day's notes are news to it."""
         slots = [
             session_dispatch.Slot("issue 5", "building", issue="5", role="task"),
             session_dispatch.Slot("issue 6", "building", issue="6", role="task"),
@@ -1328,7 +1329,7 @@ class GatedRun(unittest.TestCase):
             out, _ = session_dispatch.compose_kickoffs(
                 slots, {"5": "own\n"}, "notes\n", directory=Path("/nonexistent")
             )
-        self.assertEqual(out, {"5": "own\n"})
+        self.assertEqual(out, {"5": "own\n\nnotes\n", "6": "notes\n"})
 
     def test_notes_after_the_verb_is_refused(self):
         rc, seen, _, err, _ = self._run("issue", "2563", "--notes", "x.md")

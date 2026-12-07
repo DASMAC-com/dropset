@@ -474,7 +474,7 @@ an item the operator executes by hand `[Operator]`.
   again with its re-dispatch; message only one the dispatcher reports
   `not written`.
 - **A kick-off file holds only its issue's lines.** Every fresh task launch (a
-  reopen keeps only its own) boots with the standing lines in
+  reopen skips the standing lines) boots with the standing lines in
   `.claude/shared/kickoff-standing.md` after them, then the day's notices: keep
   those (a sibling merged, a settings change) in one scratch file passed as
   `--notes <file>` on every dispatch, and edit that one file when a sibling

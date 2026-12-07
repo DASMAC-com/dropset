@@ -62,8 +62,8 @@ the new session is still starting, and was re-sent whole on a later wake.
 **A task's kick-off carries only its issue's lines.** Every fresh `task` launch
 boots with the committed standing lines (`.claude/shared/kickoff-standing.md`)
 after its own, then the batch's `--notes <file>` (the day's notices — a sibling
-merged); a task with no `--kickoff` gets those two alone, and a reopen only its
-own, since it reaches a live session as its next message. A scheduler once
+merged); a task with no `--kickoff` gets those two alone, and a reopen its own
+and the notes, never the standing lines it booted with. A scheduler once
 re-typed the same four or five lines into almost every kick-off, and
 hand-edited three of them when a sibling merged. An architect's or chore's
 kick-off is passed through untouched.
@@ -543,9 +543,9 @@ def compose_kickoffs(
     unreadable. A ``task``'s fresh launch gets its own lines, then the
     standing lines, then the batch's ``notes`` — one source each, so a
     sibling's merge is one edit to the notes file, never one per kick-off. A
-    reopen (a launch already recorded in ``directory``) keeps only its own: the
-    kick-off is a live session's next message, and the standing lines are
-    boot text it already had. Any other role gets its own kick-off untouched:
+    reopen (a launch already recorded in ``directory``) gets its own lines and
+    the notes, which are news to it, but not the standing lines: the kick-off
+    is a live session's next message, and those are boot text it already had. Any other role gets its own kick-off untouched:
     an architect's is fixed text, a chore builds nothing."""
     warnings: list[str] = []
     try:
@@ -557,9 +557,8 @@ def compose_kickoffs(
     for slot in slots:
         if slot.role != "task" or slot.issue is None:
             continue
-        if recorded_role(directory or state_dir(), slot.issue) is not None:
-            continue
-        parts = [kickoffs.get(slot.issue, ""), lines, notes]
+        reopen = recorded_role(directory or state_dir(), slot.issue) is not None
+        parts = [kickoffs.get(slot.issue, ""), "" if reopen else lines, notes]
         out[slot.issue] = "\n".join(p for p in parts if p)
         if not out[slot.issue]:
             del out[slot.issue]
@@ -1715,7 +1714,7 @@ def run(argv: list[str]) -> int:
         # The role is read live only at dispatch, so the dry run names the
         # rule rather than which verbs are tasks.
         print(
-            "session-dispatch: a task launch also boots with the standing "
+            "session-dispatch: a fresh task launch also boots with the standing "
             f"lines ({STANDING.name})"
             + (f" and --notes ({len(notes)} bytes)" if notes else ""),
             file=sys.stderr,
