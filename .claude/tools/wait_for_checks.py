@@ -2508,8 +2508,9 @@ def wait(
     ``mergeable: "MERGEABLE"``, while four runs were in fact already starting
     and ``Semantic PR`` had already completed on that exact SHA. Taking that
     literally treats a CI-unverified commit as green
-    (``.claude/skills/review-pr/history.md`` → "Registration race"). A mergeable ``none`` left after the rounds is then
-    judged on the head commit itself (:func:`head_evidence`): its skip
+    (``.claude/skills/review-pr/history.md`` → "Registration race"). A
+    mergeable ``none`` left after the rounds is then judged on the head
+    commit itself (:func:`head_evidence`): its skip
     directive and its Actions check suites decide the hint, never the empty
     check list alone.
 
