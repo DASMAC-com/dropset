@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""convention_refs.py — report skill/doc citations that no longer resolve.
+"""convention_refs.py — report skill, doc and tool citations that no longer resolve.
 
 ``CLAUDE.md``'s own preamble requires that changing a convention updates both
 its ``docs/conventions/`` file **and** any skill that references it. Nothing
@@ -83,7 +83,7 @@ CONVENTION_DIR = "docs/conventions"
 #: tail of a wrapped one never matches on its own. Group 2 is the path, group 3
 #: the anchor.
 CITATION_RE = re.compile(
-    r"(?:(`{1,2})|(?<![\w./`-]))([A-Za-z0-9_./-]+\.md)(?(1)\1)"
+    r"(?:(?<!`)(`{1,2})|(?<![\w./`-]))([A-Za-z0-9_./-]+\.md)(?(1)\1)"
     r"\s*(?:→|->)\s*[\"“]([^\"”]+)[\"”]"
 )
 
@@ -325,7 +325,13 @@ def scan(repo: Path) -> dict:
             # vacuous pass. `normalize` strips emphasis, backticks and trailing
             # punctuation, so `→ "."` and `→ "**"` both reach here empty. Report
             # it rather than letting it count as checked and resolving.
-            if not wanted:
+            #
+            # An anchor with no word character at all is the same pass one
+            # step removed: in a code citer, a string literal ending `→ "`
+            # lends the next literal's quotes, so the "anchor" is the seam
+            # between them — a lone `'` after folding — which resolves against
+            # any heading with an apostrophe in it.
+            if not re.search(r"\w", wanted):
                 dangling.append(
                     {
                         "citer": rel,

@@ -260,6 +260,17 @@ class CodeCiterForms(unittest.TestCase):
         it would let a stray code span start a citation."""
         self.assertEqual(cr.citations('`CLAUDE.md`` → "Context economy"\n'), [])
 
+    def test_two_opening_backticks_and_one_closing_are_not_a_citation(self):
+        """The mirror case: without the lookbehind the engine retries one
+        character in and takes the inner backtick as a one-backtick open."""
+        self.assertEqual(cr.citations('``CLAUDE.md` → "Context economy"\n'), [])
+
+    def test_an_attribute_doc_comment_is_folded(self):
+        got = cr.citations(
+            '#: see ``CLAUDE.md`` → "Context\n#: economy".\n', comments=True
+        )
+        self.assertEqual(cr.normalize(got[0][1]), "context economy")
+
     def test_a_comment_citation_wrapped_across_lines_joins(self):
         """Without folding the `#` away, the anchor's second half carries the
         next line's marker and a resolving citation reads as dangling."""
@@ -319,6 +330,23 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
         result = cr.scan(self.repo)
         self.assertEqual(result["count"], 1)
         self.assertEqual(result["dangling"][0]["citer"], "Makefile")
+        self.assertEqual(result["dangling"][0]["kind"], "missing-anchor")
+
+    def test_an_anchor_borrowed_across_string_literals_is_refused(self):
+        """The shape that passed vacuously: a literal ending `→ "` lends the
+        next literal's quotes, so the captured anchor is the seam between
+        them — a lone `'` once folded — which resolved against any heading
+        holding an apostrophe. It must be reported, never counted."""
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator's section\n", encoding="utf-8"
+        )
+        self._tool(
+            'MSG = (\n    "see docs/conventions/thing.md → "\n'
+            "    '\"The operator\\'s section\"; done.'\n)\n"
+        )
+        result = cr.scan(self.repo)
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["dangling"][0]["kind"], "empty-anchor")
 
     def test_a_tool_in_the_tests_tree_is_not_scanned(self):
         """Test sources quote dangling citations on purpose; the glob is

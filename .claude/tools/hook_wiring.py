@@ -717,8 +717,9 @@ def render(result: dict) -> str:
         lines.append(
             f"fail-open | {len(result['fail_closed'])} guard(s) block every call "
             "once their script path is gone (a removed worktree). Prefix each "
-            "command with the probe in docs/conventions/local-integrations.md → "
-            '"Wiring fails open"; nothing was written.'
+            "command with the probe in "
+            'docs/conventions/local-integrations.md → "Wiring fails open"; '
+            "nothing was written."
         )
     else:
         lines.append("fail-open | every wired guard fails open on a missing script")
@@ -731,8 +732,9 @@ def render(result: dict) -> str:
         lines.append(
             f"deny-rules | {len(result['deny_missing'])} private-key deny "
             "rule(s) are in no settings file. The permissions.deny block to "
-            "paste is in docs/conventions/local-integrations.md → "
-            '"The private-key guard hook"; nothing was written.'
+            "paste is in "
+            'docs/conventions/local-integrations.md → "The private-key guard hook"; '
+            "nothing was written."
         )
     else:
         lines.append("deny-rules | every private-key deny rule is in force")
@@ -746,8 +748,8 @@ def render(result: dict) -> str:
         lines.append(
             f"inline-deny | {len(inline)} inline-code deny rule(s) are in no "
             "settings file. The permissions.deny block to paste is in "
-            "docs/conventions/local-integrations.md → "
-            '"The inline-code deny rules"; nothing was written.'
+            'docs/conventions/local-integrations.md → "The inline-code deny rules"; '
+            "nothing was written."
         )
     else:
         lines.append("inline-deny | every inline-code deny rule is in force")
