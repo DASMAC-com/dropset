@@ -103,7 +103,8 @@ table. The table names verbs and tiers only, never a model class or id.
 
 **There is no `housekeeping` verb.** Upkeep is `upkeep.py`, which the
 `schedule` pre-launch runs before the session starts; its approvals ride
-the analyst's one ask, and `upkeep.py prune --apply` runs by hand.
+the analyst's one ask, and `upkeep.py prune --apply` can also run by
+hand.
 
 ## Substrate: which provider a session runs against
 

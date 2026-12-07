@@ -498,10 +498,11 @@ over-read:**
   nobody has thought of yet fails closed. `eval`, `xargs`, `source` and
   `sh` / `bash` / `zsh` outside the quotes disable suppression.
 
-Implementation notes the self-test pins:
+Implementation notes:
 
 - **The tier is decided before the marker is read.** Reading the
-  escape hatch first would hand the deny tier an override.
+  escape hatch first would hand the deny tier an override. The
+  self-test pins this.
 - **The command is classified with its trailing comment removed.** A
   shell comment is inert, so this is faithful — and since the deny
   patterns anchor the target path at end-of-command, it stops

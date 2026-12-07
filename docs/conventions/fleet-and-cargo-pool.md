@@ -99,10 +99,10 @@ cannot fill the machine: its tail is serial (the last large crate, the
 link step; rustdoc runs one thread per crate), so one lane leaves the
 machine about half idle, while a target directory per worktree overloads
 it. Lanes are the middle: **`DS_CARGO_LANES`** directories, a worktree on
-lane *its issue number modulo the count* (a directory named `<n>`, or an
-`eng-<n>` / `ceo-<n>`), the base repo and any other name on lane 0. Lane
-0 is the `dropset` directory, so `DS_CARGO_LANES=1` is the single pool
-exactly.
+lane *its issue number modulo the count* (a directory named `<n>`, or a
+pre-rename `eng-<n>` / `ceo-<n>`), the base repo and any other name on
+lane 0. Lane 0 is the `dropset` directory, so `DS_CARGO_LANES=1` is the
+single pool exactly.
 
 **Both knobs are required, with no repo default.** The lane locks bound
 how many builds run at once and `CARGO_BUILD_JOBS` bounds each build,
@@ -111,9 +111,12 @@ to one machine, so the runtime config sets both. While the pool is on,
 a launch with either unset or not a whole number of at least 1
 refuses and names the variable (`_ds_fleet_knobs`), as an unset model
 tier does. A bare shell with no lane count falls back to the single
-pool, as it does for a malformed one. Typical values are 2 and 8. A
-committed `.cargo/config.toml` jobs bound is ruled out: it would bind CI
-runners and every other machine.
+pool, as it does for a malformed one. The values in use are 2 lanes and
+8 jobs: two lanes at 16 jobs each (cores minus two) froze an 18-core
+machine on every task start while the load probe still read green. A
+committed `.cargo/config.toml` jobs bound is ruled out, since it would
+bind CI runners and every other machine, and so is a `nice` wrapper
+around cargo.
 
 What a lane changes for a session: a worktree waits only on builds in
 its own lane, so a full-tree lint or test in an odd-numbered worktree
@@ -250,6 +253,11 @@ target root itself while no cargo runs also clears it, but deletes live
 sessions' private directories too, so prefer the tool.
 `rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
 current lane.
+
+A worktree's own `target/` is dead weight once its session runs pooled;
+delete it with `make clean` in that worktree. A session launched before
+an init change does not see the new variables (see the shell-snapshot
+note under `session-secrets.md` → "Session secrets").
 
 **A false error on code you just wrote** (a `no method named …`, an
 E0432 / E0609 on a field or item another branch renames, or test binaries
