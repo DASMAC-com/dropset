@@ -275,12 +275,18 @@ needs:
   kept breakout by reason, and check every named `- eng-#### (MB)`
   tag against the work you know is live: an unfinished one is a no.
 
-- **The upkeep report's other destructive items**, from the
-  section in context: allowlist cruft, every `over-broad` rule
-  listed under `allowlist` (the shared project-local file) or
-  `allowlist-user` (the user-level `~/.claude/settings.json`), and
-  permission-refresh candidates, when listed. An over-broad rule is
-  always its own item, the recommended answer its removal.
+- **The upkeep report's fixable items**: allowlist cruft and
+  permission-refresh candidates from the section in context, then
+  one `python3 .claude/tools/upkeep_fixes.py plan` for the rest —
+  each missing inline-code deny rule (`inline_deny`), each guard
+  that cannot fire (`guards`, its `file` named), and every
+  over-broad rule under `allowlist` (the shared project-local file)
+  or `allowlist-user` (the user-level `~/.claude/settings.json`),
+  each its own item. **The order guard**: an over-broad rule is
+  offered for removal only at `offer: remove`; at `add-narrow` the
+  item is its `narrow` rules' add, and the removal waits for a later
+  run. A `wire by hand` guard is said, never offered. The
+  recommended answer is the fix.
 
 - **Memories**, from step 3: the whole store, each verdict with its
   fact beside the name.
@@ -302,8 +308,12 @@ spare. Apply only what is ticked:
   `<base>/.claude/settings.local.json` for `allowlist`,
   `~/.claude/settings.json` for `allowlist-user` — then an
   exit-code-only parse check of each file edited.
-- **Permission-refresh candidates**: `allowlist.py add` per approved
-  rule.
+- **Permission-refresh candidates** and **`add-narrow` rules**:
+  `allowlist.py add` per approved rule.
+- **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
+  and one `upkeep_fixes.py wire <script>...` over the ticked items;
+  each parse-checks the file it wrote and re-scans, so a non-empty
+  `still_missing` or `still_inert` is said aloud.
 - **Memories**: delete each chosen memory file **and** its
   `MEMORY.md` pointer, then say the index's new line count.
 
@@ -331,13 +341,14 @@ In order, unprompted:
    the ask until that message (or `launch the scheduler now`)
    arrives and the scheduler is opened; a `schedule-<day>` already
    listed counts as opened, a held dispatch does not.
-   On a yes the last tool call **ends** the session: the tab marked
-   green and moved leftmost, then its own client, so the operator
-   presses nothing (the close tool's no-worktree end; no state, the
-   cost line already printed):
+   On a yes the last tool call **closes the tab**, which ends its
+   client, so the operator presses nothing (the close tool's
+   no-worktree end; no state, the cost line and session account
+   already printed). A failed close falls back to the green mark at
+   the left edge and the client's SIGTERM:
 
    ```sh
-   python3 .claude/tools/close_session.py --end
+   python3 .claude/tools/close_session.py --end --close-tab
    ```
 
 **"Keep it open"** leaves the tab open, with no second ask. A
@@ -353,7 +364,8 @@ is answered like any other, under step 2's once-per-day rule.
   the curator writes the bootstrap, the scheduler everything after.
   Locally, unasked, it prunes
   finished worktrees and writes the fold and judge stamps; every
-  other deletion — memories, the purge, allowlist entries — waits on
-  the operator's tick.
+  other deletion — memories, the purge, allowlist entries — and every
+  settings write (a deny rule, a guard's wiring) waits on the
+  operator's tick.
 - **Shell discipline** (`docs/conventions/shell-commands.md` → "every
   Bash invocation should reduce"): every command is one bare call.

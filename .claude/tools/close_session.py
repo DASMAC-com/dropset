@@ -22,6 +22,7 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --park
     python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
     python3 .claude/tools/close_session.py --end
+    python3 .claude/tools/close_session.py --end --close-tab
 
 ``--state`` is required (unless ``--park``) and never guessed: an
 implementation session closes to Done, an ``architect`` session hands off at In Review. The issue
@@ -91,7 +92,10 @@ clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``--state`` (with ``--issue``) and no ledger: it names the client (the nearest
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
-printed), then signals the tab and ends the client. A failed write or append
+printed), then signals the tab and ends the client. ``--close-tab`` (with
+``--end`` only, never ``--no-exit``) closes the tab instead, which takes the
+client with it — the analyst's stand-down yes; a failed close falls back to
+the signal and the SIGTERM. A failed write or append
 exits 1, so the client stays to show why. A park is ended to be resumed;
 ``--end`` and a Done close end a finished session.
 
@@ -175,9 +179,10 @@ any run, the dry run included, so the close needs no separate metrics call.
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
 reclaimed, private_target, removed, cost_line, brief, client_pid, end,
-admitted, notes}`` (``client_pid``
+close_tab, admitted, notes}`` (``client_pid``
 the client a park, a Done close or ``--end`` ends, or on a dry run would;
-``end`` whether a finished session's end signals the tab; ``admitted`` the untracked
+``end`` whether a finished session's end signals the tab; ``close_tab``
+whether it closes the tab instead; ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
 was read; ``notifications`` the dismissal's one-line summary, ``None`` when no
@@ -1052,12 +1057,16 @@ def close(
         "brief": None,
         "client_pid": None,
         "end": False,
+        "close_tab": False,
         "stale_lock": None,
         "admitted": [],
         "notes": [],
     }
     if getattr(args, "end", False):
         return ended(args, result, run, writer, pid, alive, coster, appender, briefer)
+    if getattr(args, "close_tab", False):
+        result["refused"] = "--close-tab applies only to --end"
+        return 1, result
     try:
         worktree, branch, base, porcelain = locate(run)
         result.update(worktree=worktree, branch=branch)
@@ -1237,6 +1246,8 @@ def ended(
     try:
         if getattr(args, "park", False) or args.keep_worktree or args.leftovers_file:
             raise Refusal("--end takes no --park, --keep-worktree or --leftovers-file")
+        if getattr(args, "close_tab", False) and getattr(args, "no_exit", False):
+            raise Refusal("--close-tab ends the client with its tab; drop --no-exit")
         issue = args.issue
         if issue is not None and not ISSUE_RE.match(issue):
             raise Refusal(f"--issue must be ENG-###, not {issue!r}")
@@ -1304,6 +1315,13 @@ def ended(
             result["client_pid"], result["end"] = None, False
             return 1, result
     result["cost_line"] = line
+    if getattr(args, "close_tab", False):
+        result["close_tab"] = True
+        result["notes"].append(
+            f"closing this tab, which ends the client (pid {result['client_pid']})"
+            "; on a failed close, the parked signal and the SIGTERM instead"
+        )
+        return 0, result
     return 0, ending_note(result)
 
 
@@ -1328,6 +1346,11 @@ def parse_args(
         "--end",
         action="store_true",
         help="end a finished session with no worktree (base checkout)",
+    )
+    parser.add_argument(
+        "--close-tab",
+        action="store_true",
+        help="with --end: close the session's own tab rather than signal it",
     )
     parser.add_argument("--issue", default=None, help="ENG-### when the branch is not")
     parser.add_argument(
@@ -1365,7 +1388,15 @@ def main() -> int:
     # line, the session's durable record. The printed result is best-effort —
     # the killed client seldom reads it — which is why a failed append exits 1
     # above and never reaches here.
-    if rc == 0 and not result["dry_run"] and (result.get("park") or result.get("end")):
+    live = rc == 0 and not result["dry_run"]
+    if live and result.get("end") and result.get("close_tab"):
+        # The tab's close takes the client with it; a miss falls back to the
+        # parked signal and the SIGTERM below, so nothing is left running.
+        misses = close_tab()
+        if not misses:
+            return rc
+        _warn("tab not closed: " + "; ".join(misses))
+    if live and (result.get("park") or result.get("end")):
         signal_tab()
     pid = result["client_pid"]
     if rc == 0 and not result["dry_run"] and pid is not None:
@@ -1392,6 +1423,16 @@ def signal_tab(signal_parked: Callable[[], list[str]] | None = None) -> None:
             sys.stderr.write(f"tab signal failed: {type(e).__name__}: {e}\n")
         except BrokenPipeError:
             pass
+
+
+def close_tab(closer: Callable[[], list[str]] | None = None) -> list[str]:
+    """Close the ended session's own tab (``--end --close-tab``). What could
+    not be done, ``[]`` on success; a raise is a bug, returned as a miss so
+    the fallback still runs."""
+    try:
+        return (closer or iterm_api.close_own_tab)()
+    except Exception as e:  # noqa: BLE001 — the fallback end must follow
+        return [f"tab close failed: {type(e).__name__}: {e}"]
 
 
 def _warn(text: str) -> int:

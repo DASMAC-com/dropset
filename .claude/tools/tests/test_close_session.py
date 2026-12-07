@@ -1620,6 +1620,29 @@ class EndTests(unittest.TestCase):
                 self.assertIn(why, result["refused"])
                 self.assertEqual(writer.calls, [])
 
+    def test_a_close_tab_stand_down_marks_the_close_and_names_its_client(self):
+        rc, result, writer = run_end(end_ns(close_tab=True))
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [])
+        self.assertTrue(result["close_tab"])
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+        self.assertIn("closing this tab", result["notes"][-1])
+
+    def test_close_tab_refuses_with_no_exit_or_off_end(self):
+        rc, result, writer = run_end(end_ns(close_tab=True, no_exit=True))
+        self.assertEqual(rc, 1)
+        self.assertIn("drop --no-exit", result["refused"])
+        self.assertEqual(writer.calls, [])
+        rc, result = close_session.close(ns(close_tab=True, state="Done"), FakeRun())
+        self.assertEqual(rc, 1)
+        self.assertIn("only to --end", result["refused"])
+
+    def test_cli_parses_close_tab(self):
+        args = close_session.parse_args(
+            ["close_session.py", "--end", "--close-tab"], {}
+        )
+        self.assertTrue(args.close_tab)
+
     def test_cli_parses_end(self):
         args = close_session.parse_args(
             ["close_session.py", "--end", "--state", "Done", "--issue", "ENG-5"], {}
@@ -1729,6 +1752,45 @@ class EndClientTests(unittest.TestCase):
         names = [c[0] for c in order.mock_calls]
         self.assertLess(names.index("out.flush"), names.index("signal"))
         self.assertLess(names.index("signal"), names.index("end"))
+
+    def _closing(self, misses):
+        order = mock.MagicMock()
+        order.end.return_value = True
+        order.close.return_value = misses
+        result = {"dry_run": False, "client_pid": 4242, "end": True, "close_tab": True}
+        err = io.StringIO()
+        with (
+            mock.patch.object(close_session, "close", return_value=(0, result)),
+            mock.patch.object(close_session, "parse_args"),
+            mock.patch.object(close_session, "end_client", order.end),
+            mock.patch.object(close_session, "signal_tab", order.signal),
+            mock.patch.object(close_session.iterm_api, "close_own_tab", order.close),
+            mock.patch.object(close_session, "still_ours", return_value=True),
+            mock.patch.object(close_session.sys, "stdout", order.out),
+            mock.patch.object(close_session.sys, "stderr", err),
+        ):
+            self.assertEqual(close_session.main(), 0)
+        return order, err.getvalue()
+
+    def test_main_closes_the_tab_after_printing_and_sends_no_sigterm(self):
+        order, _ = self._closing([])
+        names = [c[0] for c in order.mock_calls]
+        self.assertLess(names.index("out.flush"), names.index("close"))
+        order.signal.assert_not_called()
+        order.end.assert_not_called()
+
+    def test_a_failed_close_falls_back_to_the_signal_and_the_kill(self):
+        order, err = self._closing(["could not close /dev/ttys001"])
+        order.signal.assert_called_once()
+        order.end.assert_called_once_with(4242)
+        self.assertIn("tab not closed: could not close", err)
+
+    def test_a_raising_close_is_a_miss(self):
+        def boom():
+            raise RuntimeError("no iTerm")
+
+        misses = close_session.close_tab(boom)
+        self.assertEqual(misses, ["tab close failed: RuntimeError: no iTerm"])
 
     def test_a_raising_signal_is_named_and_still_reaches_the_kill(self):
         # The integrity hit's justification: the broad catch exists so the
