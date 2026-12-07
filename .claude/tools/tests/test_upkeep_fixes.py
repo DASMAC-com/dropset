@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -97,6 +99,18 @@ class OrderGuardTests(Fixture):
         item = self.items(["Bash(python3 *)"], ["python3 -c 'print(1)'"])
         self.assertEqual(item["Bash(python3 *)"]["offer"], "remove")
 
+    def test_a_bare_wildcard_that_is_the_only_cover_holds_too(self):
+        item = self.items(["Bash(*)"], [self.TOOL_CALL])["Bash(*)"]
+        self.assertEqual(item["offer"], "add-narrow")
+
+    def test_a_narrow_rule_in_the_project_settings_counts_as_cover(self):
+        self.write(
+            self.repo / ".claude" / "settings.json",
+            {"permissions": {"allow": ["Bash(python3 .claude/tools/*)"]}},
+        )
+        item = self.items(["Bash(python3 *)"], [self.TOOL_CALL])["Bash(python3 *)"]
+        self.assertEqual(item["offer"], "remove")
+
     def test_a_narrow_rule_is_no_item(self):
         self.assertEqual(self.items(["Bash(make lint:*)"], []), {})
 
@@ -138,6 +152,43 @@ class ApplyTests(Fixture):
         after = hook_wiring.scan(self.repo, self.user)
         self.assertIn("worktree_edit_guard.py", after["wired"])
         self.assertNotIn("worktree_edit_guard.py", after["fail_closed"])
+
+    def test_a_guard_asked_twice_is_wired_once(self):
+        upkeep_fixes.wire(
+            self.repo, self.user, ["no_compound_bash.py", "no_compound_bash.py"]
+        )
+        self.assertEqual(len(self.read(self.shared)["hooks"]["PreToolUse"]), 1)
+
+
+class RunTests(Fixture):
+    def run_cli(self, *argv):
+        self.addCleanup(
+            setattr, hook_wiring, "USER_SETTINGS", hook_wiring.USER_SETTINGS
+        )
+        hook_wiring.USER_SETTINGS = self.user
+        out = io.StringIO()
+        with mock.patch.object(upkeep_fixes.sys, "stdout", out):
+            rc = upkeep_fixes.run(["upkeep_fixes.py", "--repo", str(self.repo), *argv])
+        return rc, json.loads(out.getvalue())
+
+    def test_a_fixed_deny_exits_0_and_a_refused_guard_exits_1(self):
+        rc, result = self.run_cli("deny", "Bash(node -e:*)")
+        self.assertEqual((rc, result["still_missing"]), (0, []))
+        rc, result = self.run_cli("wire", "mystery_guard.py")
+        self.assertEqual((rc, result["refused"]), (1, ["mystery_guard.py"]))
+
+    def test_an_unreadable_settings_file_exits_2(self):
+        self.user.write_text("{not json", encoding="utf-8")
+        argv = ["upkeep_fixes.py", "--repo", str(self.repo), "deny", "Bash(sh -c:*)"]
+        self.addCleanup(
+            setattr, hook_wiring, "USER_SETTINGS", hook_wiring.USER_SETTINGS
+        )
+        hook_wiring.USER_SETTINGS = self.user
+        with (
+            mock.patch.object(upkeep_fixes.sys, "argv", argv),
+            mock.patch.object(upkeep_fixes.sys, "stderr", io.StringIO()),
+        ):
+            self.assertEqual(upkeep_fixes.main(), 2)
 
 
 if __name__ == "__main__":

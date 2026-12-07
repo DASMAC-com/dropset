@@ -1290,6 +1290,7 @@ def ended(
                     "it there with --state Done (or --park)"
                 )
             result["client_pid"], result["end"] = own, True
+            result["close_tab"] = getattr(args, "close_tab", False)
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1315,8 +1316,7 @@ def ended(
             result["client_pid"], result["end"] = None, False
             return 1, result
     result["cost_line"] = line
-    if getattr(args, "close_tab", False):
-        result["close_tab"] = True
+    if result["close_tab"]:
         result["notes"].append(
             f"closing this tab, which ends the client (pid {result['client_pid']})"
             "; on a failed close, the parked signal and the SIGTERM instead"

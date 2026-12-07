@@ -32,7 +32,9 @@ make hook-wiring
 It names every committed **guard** hook that cannot fire, and **writes
 nothing** — wiring a hook grants it the right to block tool calls,
 which stays the operator's decision. The upkeep pass (`upkeep.py`, run
-by the `schedule` launcher) runs it daily so the gap cannot re-open silently.
+by the `schedule` launcher) runs it daily so the gap cannot re-open silently,
+and the analyst's one ask offers each such guard as an item, wiring a ticked
+one through `.claude/tools/upkeep_fixes.py wire`.
 
 Its scope is the **guard** hooks — every `.py` under `.claude/hooks/`. The
 iTerm2 tab-color scripts live in `.claude/scripts/` and their *wiring* is

@@ -18,9 +18,10 @@ just the items the operator ticked, the tick being the approval.
     and the documented fail-open entry. A guard with no known tool set is
     ``wire by hand``: no matcher is knowable for it.
   - ``over_broad``: the **order guard**. Each over-broad allow rule, in either
-    file; an interpreter-class one is offered for removal (``offer:
-    remove``) only when the window's replay finds no command it serves that a
-    narrow rule could cover but none yet does. Otherwise the offer is
+    file, is offered for removal (``offer: remove``) only when the window's
+    replay finds no interpreter-led command it serves that a narrow rule could
+    cover but none yet does (a narrow rule in ``.claude/settings.json``
+    counts as cover). Otherwise the offer is
     ``add-narrow`` with those rules, and the removal waits for the next run —
     removing the blanket ``python3`` rule while it was the only cover of the
     tool scripts would make nearly every tool call prompt. A shape with no
@@ -104,12 +105,18 @@ def _allow_of(path: Path) -> list[str]:
         return []
 
 
-def over_broad_items(files: dict[str, Path], commands: list[str]) -> list[dict]:
-    """The order guard over every over-broad rule in ``files``."""
+def over_broad_items(
+    files: dict[str, Path], commands: list[str], covers: tuple[Path, ...] = ()
+) -> list[dict]:
+    """The order guard over every over-broad rule in ``files``. A narrow rule
+    in ``covers`` (the committed-or-not ``.claude/settings.json``) counts as
+    cover, though that file's rules are no item. Any over-broad class holds:
+    a bare ``Bash(*)`` covering the tool calls is the same hazard as
+    ``python3 *``."""
     allow = {name: _allow_of(path) for name, path in files.items()}
     live = [
         r
-        for rules in allow.values()
+        for rules in [*allow.values(), *(_allow_of(p) for p in covers)]
         for r in rules
         if allowlist._over_broad_reason(r) is None
     ]
@@ -126,12 +133,11 @@ def over_broad_items(files: dict[str, Path], commands: list[str]) -> list[dict]:
             if reason is None:
                 continue
             narrow: Counter = Counter()
-            if firm_core.interpreter_wildcard_reason(rule) is not None:
-                for command in uncovered:
-                    if allowlist.rule_matches(rule, command):
-                        fix = allowlist._shape(command)[1]
-                        if fix is not None:
-                            narrow[fix] += 1
+            for command in uncovered:
+                if allowlist.rule_matches(rule, command):
+                    fix = allowlist._shape(command)[1]
+                    if fix is not None:
+                        narrow[fix] += 1
             items.append(
                 {
                     "rule": rule,
@@ -155,7 +161,9 @@ def plan(repo: Path, user: Path, commands: list[str]) -> dict:
             {"rule": r, "file": str(user)} for r in scan["inline_deny_missing"]
         ],
         "guards": guard_items(scan, repo),
-        "over_broad": over_broad_items(settings_files(repo, user), commands),
+        "over_broad": over_broad_items(
+            settings_files(repo, user), commands, (repo / ".claude" / "settings.json",)
+        ),
     }
 
 
@@ -189,6 +197,7 @@ def add_deny(repo: Path, user: Path, rules: list[str]) -> dict:
 
 
 def wire(repo: Path, user: Path, scripts: list[str]) -> dict:
+    scripts = list(dict.fromkeys(scripts))  # one entry per guard, however asked
     items = {i["script"]: i for i in guard_items(hook_wiring.scan(repo, user), repo)}
     refused = [s for s in scripts if s not in items or items[s]["entry"] is None]
     by_file: dict[str, list[dict]] = {}

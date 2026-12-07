@@ -293,7 +293,10 @@ needs:
 
 Then **one `AskUserQuestion` call**, one question per category with
 something in it (none for an empty one): the purge's total and its
-named tags; a `multiSelect` over the report's items; and the
+named tags; a `multiSelect` over the report's items, each option's
+description naming its fix (the rule, the guard's `file`, the
+`narrow` rules), with past four items a second `multiSelect` and,
+past the call's four questions, a second ask; and the
 memories. The recommended answer first. **Memories**: one question,
 **"delete all N"** first and recommended (the memorialize task
 already filed), then "delete only the drops" and "keep all today";
@@ -309,11 +312,16 @@ spare. Apply only what is ticked:
   `~/.claude/settings.json` for `allowlist-user` — then an
   exit-code-only parse check of each file edited.
 - **Permission-refresh candidates** and **`add-narrow` rules**:
-  `allowlist.py add` per approved rule.
+  `allowlist.py add` per approved rule (it writes the shared
+  project-local file, whichever file held the over-broad rule).
 - **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
   and one `upkeep_fixes.py wire <script>...` over the ticked items;
   each parse-checks the file it wrote and re-scans, so a non-empty
   `still_missing` or `still_inert` is said aloud.
+- After any over-broad removal or `add-narrow` add, one more
+  `upkeep_fixes.py plan`: a removed rule is gone from `over_broad`,
+  and a held one now reads `offer: remove` (or says what still holds
+  it).
 - **Memories**: delete each chosen memory file **and** its
   `MEMORY.md` pointer, then say the index's new line count.
 

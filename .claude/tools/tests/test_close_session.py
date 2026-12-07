@@ -1628,6 +1628,11 @@ class EndTests(unittest.TestCase):
         self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
         self.assertIn("closing this tab", result["notes"][-1])
 
+    def test_a_close_tab_dry_run_reports_the_close(self):
+        rc, result, _ = run_end(end_ns(close_tab=True, dry_run=True))
+        self.assertEqual(rc, 0, result)
+        self.assertTrue(result["close_tab"])
+
     def test_close_tab_refuses_with_no_exit_or_off_end(self):
         rc, result, writer = run_end(end_ns(close_tab=True, no_exit=True))
         self.assertEqual(rc, 1)
