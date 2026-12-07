@@ -1526,7 +1526,7 @@ class InputShapeExamples(unittest.TestCase):
         self.assertEqual(fields["parent"], "ENG-120")
         self.assertIn("**Fingerprint**", body)
 
-    def test_a_headerless_body_file_refusal_shows_the_shape(self):
+    def test_a_body_file_with_no_title_line_shows_the_shape(self):
         with self.assertRaises(li.LinearIssueError) as caught:
             li.parse_body_file("# Part 1\n\nbody", "bad.md")
         self.assertIn(li.BODY_FILE_EXAMPLE, str(caught.exception))

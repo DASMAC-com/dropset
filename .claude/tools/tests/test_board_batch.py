@@ -2360,9 +2360,7 @@ class InputShapeExampleTests(unittest.TestCase):
             self.assertTrue(bb.build_update_input(rest))
 
     def test_priorities_and_edges_examples_are_well_formed(self):
-        widened = bb._normalize_priority_updates(
-            json.loads(bb.PRIORITIES_FILE_EXAMPLE)
-        )
+        widened = bb._normalize_priority_updates(json.loads(bb.PRIORITIES_FILE_EXAMPLE))
         for fields in widened.values():
             bb.build_update_input(fields)
         pairs = json.loads(bb.EDGES_FILE_EXAMPLE)
@@ -2379,9 +2377,7 @@ class InputShapeExampleTests(unittest.TestCase):
         return str(caught.exception)
 
     def test_a_malformed_file_refusal_carries_the_example(self):
-        self.assertIn(
-            bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", [1])
-        )
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", [1]))
         self.assertIn(
             bb.PRIORITIES_FILE_EXAMPLE,
             self._refusal("priorities", "--updates", [1]),

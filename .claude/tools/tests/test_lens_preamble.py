@@ -155,7 +155,8 @@ class EstablishedFactsTests(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = lp.run(
                 [
-                    "lens_preamble.py", "--grep-tool",
+                    "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -180,7 +181,8 @@ class EstablishedFactsTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = lp.run(
                 [
-                    "lens_preamble.py", "--grep-tool",
+                    "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -199,7 +201,8 @@ class EstablishedFactsTests(unittest.TestCase):
         with self.assertRaises(lp.LensPreambleError):
             lp.run(
                 [
-                    "lens_preamble.py", "--grep-tool",
+                    "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -214,7 +217,8 @@ class EstablishedFactsTests(unittest.TestCase):
         with self.assertRaises(lp.LensPreambleError):
             lp.run(
                 [
-                    "lens_preamble.py", "--grep-tool",
+                    "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -242,7 +246,8 @@ class CliTests(unittest.TestCase):
         target = self.root / "scratch" / "lens-preamble.md"
         code, out, err = self._capture(
             [
-                "lens_preamble.py", "--grep-tool",
+                "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -269,7 +274,8 @@ class CliTests(unittest.TestCase):
         target = self.root / "a" / "b" / "c.md"
         code, _, _ = self._capture(
             [
-                "lens_preamble.py", "--grep-tool",
+                "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -285,7 +291,8 @@ class CliTests(unittest.TestCase):
         target = self.root / "out.md"
         _, _, err = self._capture(
             [
-                "lens_preamble.py", "--grep-tool",
+                "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -394,7 +401,8 @@ class LensTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(err):
             code = lp.run(
                 [
-                    "lens_preamble.py", "--grep-tool",
+                    "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
