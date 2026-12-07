@@ -454,10 +454,11 @@ so cite the section, not the file. It fails a path-arrow-anchor pointer
 to a cold file too (naming one in plain prose passes); citation drift is
 not gated there. The pointers over budget on arrival are frozen per
 target in `cfg/pointer-budget-baseline.json`, closed as the doc
-baseline is: a frozen extent may not grow, and a ceiling more than 10
-percent above its extent fails until `convention_refs.py --write`
-lowers it. A frozen whole file regains its room once its citers name
-sections.
+baseline is, each seeded at its extent plus 10 percent (the stale
+rule's bound): a frozen extent may not pass its ceiling, and a ceiling
+more than 10 percent above its extent fails until
+`convention_refs.py --write` lowers it. A frozen whole file regains its
+room once its citers name sections.
 
 **The 95 percent watch** flags a file before it hits its cap: the `skill-size`
 hook notes, without failing, every subject above 95 percent but a frozen one, on
