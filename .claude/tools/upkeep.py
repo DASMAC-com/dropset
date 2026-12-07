@@ -1345,12 +1345,14 @@ def step_deps(ctx: Ctx) -> None:
         return
     # A standing advisory nobody can score is noise; a new one, or a live one
     # with a rating, is the operator's to ignore or fix. The live rows of the
-    # advisory list, since `--json` drops `findings` without `--full`.
+    # advisory list, since `--json` drops `findings` without `--full`; a tool
+    # too old to print the list still falls back to `findings`.
     new = (data.get("delta") or {}).get("new")
-    live = [a for a in data.get("advisories") or [] if not a.get("ignored")]
-    rated = [
-        f for f in live or data.get("findings", []) if f.get("severity") not in UNRATED
-    ]
+    if "advisories" in data:
+        live = [a for a in data["advisories"] or [] if not a.get("ignored")]
+    else:
+        live = data.get("findings", [])
+    rated = [f for f in live if f.get("severity") not in UNRATED]
     # The head on the step line, the delta, ignores and failures listed under
     # it; a tool too old to split its line still prints it whole.
     ctx.record(

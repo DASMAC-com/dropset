@@ -321,6 +321,11 @@ class SummaryTests(unittest.TestCase):
         reasons, _ = parse_ignores(IGNORES)
         before = summarize(self.findings(), reasons, None, [], today=date(2026, 12, 31))
         self.assertEqual(before["due_ignores"], [])
+        # The expiry day itself still ignores: due means PAST the date.
+        on_the_day = summarize(
+            self.findings(), reasons, None, [], today=date(2027, 1, 1)
+        )
+        self.assertEqual(on_the_day["due_ignores"], [])
         after = summarize(self.findings(), reasons, None, [], today=date(2027, 1, 2))
         self.assertEqual(after["due_ignores"], ["RUSTSEC-2025-0111"])
         self.assertEqual(after["total"], before["total"] + 1)

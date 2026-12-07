@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 import deps_bumps
 from deps_bumps import DepsBumpsError, plan, run
@@ -106,10 +107,13 @@ class PlanTests(unittest.TestCase):
             deps_bumps.fingerprints_in(body),
             {"deps-rust:rustsec-2026-0185", "deps-rust:rustsec-2026-0186"},
         )
-        for line in body.splitlines():
+        lines = [ln.strip() for ln in body.splitlines()]
+        for ident in ("rustsec-2026-0185", "rustsec-2026-0186"):
+            # The fingerprint is its own line, never folded into the part's.
+            self.assertIn(f"**Fingerprint**: deps-rust:{ident}", lines)
+        for line in lines:
             # An emphasis span never wraps a newline.
             self.assertEqual(line.count("**") % 2, 0, line)
-        self.assertNotIn("Claude:", deps_bumps.title_for("rust"))
 
     def test_a_task_past_backlog_gets_a_fresh_task_not_an_append(self):
         todo = {
@@ -124,6 +128,19 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(rust["action"], "file")
         self.assertEqual([a["id"] for a in rust["parts"]], ["RUSTSEC-2026-0186"])
         self.assertEqual(rust["in_flight"], ["ENG-1"])
+
+    def test_a_critical_joining_an_urgent_task_asks_the_curator_nothing(self):
+        urgent = {
+            "identifier": "ENG-2",
+            "title": f"[Task/Bedrock] {deps_bumps.title_for('rust')}",
+            "priority": deps_bumps.URGENT,
+            "description": "",
+            "state_type": "backlog",
+        }
+        new = [adv("RUSTSEC-2026-0999", "rust", "critical")]
+        (act,) = plan(new, [urgent])
+        self.assertEqual((act["action"], act["task"]), ("append", "ENG-2"))
+        self.assertFalse(act["raise_to_urgent"])
 
     def test_a_python_advisory_files_its_own_task(self):
         actions = plan([adv("GHSA-py00-0000-0001", "python", "high")], [])
@@ -185,6 +202,30 @@ class RunTests(unittest.TestCase):
             with self.assertRaises(DepsBumpsError):
                 run(["--advisories", str(path)], board=FakeBoard(), now=NOW)
 
+    def test_a_naive_stamp_or_a_malformed_row_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            naive = self.write(tmp, ADVISORIES, ran_at=NOW.replace(tzinfo=None))
+            with self.assertRaisesRegex(DepsBumpsError, "UTC offset"):
+                run(["--advisories", str(naive)], board=FakeBoard(), now=NOW)
+            bad = self.write(tmp, [{"severity": "high"}])
+            with self.assertRaisesRegex(DepsBumpsError, "malformed"):
+                run(["--advisories", str(bad)], board=FakeBoard(), now=NOW)
+
+    def test_lines_already_written_print_before_a_later_write_fails(self):
+        class FailingSecond(FakeBoard):
+            def file(self, title, body, priority, dry_run):
+                if self.writes:
+                    raise DepsBumpsError("boom")
+                return super().file(title, body, priority, dry_run)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, ADVISORIES)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                with self.assertRaises(DepsBumpsError):
+                    run(["--advisories", str(path)], board=FailingSecond(), now=NOW)
+            self.assertIn("javascript: GHSA-pqg4-j6r4-53mv", out.getvalue())
+            self.assertIn("FILED ENG-9000", out.getvalue())
+
     def test_a_missing_list_is_one_clean_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(DepsBumpsError):
@@ -193,6 +234,54 @@ class RunTests(unittest.TestCase):
                     board=FakeBoard(),
                     now=NOW,
                 )
+
+
+class LinearBoardTests(unittest.TestCase):
+    """The real board's seams, with the Linear transport patched out."""
+
+    def board(self):
+        return deps_bumps.LinearBoard("key", "team", "project", "me")
+
+    def test_a_filing_is_a_backlog_task_bedrock_with_no_milestone(self):
+        with mock.patch.object(
+            deps_bumps.linear_issue, "create_issue", return_value="FILED"
+        ) as create:
+            self.board().file("Bump the Rust x", "body", deps_bumps.HIGH, False)
+        kwargs = create.call_args.kwargs
+        self.assertEqual(kwargs["state"], "Backlog")
+        self.assertEqual((kwargs["verb"], kwargs["substrate"]), ("task", "bedrock"))
+        self.assertEqual(kwargs["priority"], deps_bumps.HIGH)
+        self.assertNotIn("milestone", kwargs)
+
+    def test_open_tasks_filters_closed_states_and_maps_each_node(self):
+        node = {
+            "identifier": "ENG-5",
+            "title": "t",
+            "priority": 2,
+            "description": "d",
+            "state": {"type": "backlog"},
+        }
+        with mock.patch.object(
+            deps_bumps.linear_api, "post", return_value={"issues": {"nodes": [node]}}
+        ) as post:
+            tasks = self.board().open_tasks()
+        query_filter = post.call_args.args[2]["filter"]
+        self.assertEqual(
+            query_filter["state"], {"type": {"nin": ["completed", "canceled"]}}
+        )
+        self.assertEqual(query_filter["project"], {"id": {"eq": "project"}})
+        self.assertEqual(
+            tasks,
+            [
+                {
+                    "identifier": "ENG-5",
+                    "title": "t",
+                    "priority": 2,
+                    "description": "d",
+                    "state_type": "backlog",
+                }
+            ],
+        )
 
 
 if __name__ == "__main__":

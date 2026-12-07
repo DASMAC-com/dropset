@@ -32,9 +32,12 @@ tasks"):
   critical appended to a task below Urgent prints a ``CURATOR`` line: the
   priority of an issue already on the board is the curator's write.
 
-Every write is zero-echo (``linear_issue.py``'s create and append); stdout is
-one line per ecosystem acted on, the count on stderr. ``--dry-run`` reads the
-board and writes nothing.
+Every write is zero-echo (``linear_issue.py``'s create and append). Stdout is
+one line per ecosystem with a fileable advisory — filed, appended or ``HELD``
+(all already in an open task) — each printed as its write lands, plus any
+``beside`` (a fresh task next to one past Backlog) or ``CURATOR`` follow-on
+line; the count goes to stderr. ``--dry-run`` reads the board and writes
+nothing.
 
 Stdlib only; a skill-tool under ``.claude/tools/``, deliberately **not** a Cargo
 workspace member. Tests live in ``tests/test_deps_bumps.py``.
@@ -48,15 +51,18 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Iterator
 
 import linear_api
 import linear_issue
+from deps_audit import FILED_SEVERITIES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ADVISORIES = REPO_ROOT / ".claude" / ".deps-advisories.json"
 MAX_AGE_HOURS = 24
 
-FILED_SEVERITIES = ("critical", "high")
+# Every ecosystem a bump task may batch; `deps_audit.ECOSYSTEMS` maps the
+# scanners onto these keys (`python` has no scanner yet).
 ECOSYSTEM_NAMES = {"rust": "Rust", "javascript": "JavaScript", "python": "Python"}
 # Linear's priority scale.
 URGENT, HIGH = 1, 2
@@ -249,34 +255,38 @@ class LinearBoard:
         return linear_issue.append_body(self.api_key, identifier, text, dry_run=dry_run)
 
 
-def apply(actions: list[dict], board, dry_run: bool) -> list[str]:
-    lines: list[str] = []
+def apply(actions: list[dict], board, dry_run: bool) -> Iterator[str]:
+    """Each action's lines, yielded as its write lands: a later write that
+    raises must not swallow the lines of the ones already made, which the
+    analyst's hand-off reports."""
     for act in actions:
         eco = act["ecosystem"]
         if act["action"] == "held":
             where = ", ".join(act["tasks"])
-            lines.append(f"HELD {eco}: every advisory already in {where}")
+            yield f"HELD {eco}: every advisory already in {where}"
             continue
         ids = ", ".join(a["id"] for a in act["parts"])
         if act["action"] == "file":
             out = board.file(
                 title_for(eco), body_for(eco, act["parts"]), act["priority"], dry_run
             )
-            lines.append(f"{eco}: {ids} | {out}")
+            yield f"{eco}: {ids} | {out}"
             if act["in_flight"]:
-                lines.append(
+                yield (
                     f"  beside {', '.join(act['in_flight'])}, past Backlog"
                     " (its body is frozen)"
                 )
             continue
-        text = "\n\n".join(part(a) for a in act["parts"])
-        lines.append(f"{eco}: {ids} | {board.append(act['task'], text, dry_run)}")
+        yield f"{eco}: {ids} | {board.append(act['task'], text_for(act), dry_run)}"
         if act["raise_to_urgent"]:
-            lines.append(
+            yield (
                 f"CURATOR {act['task']} now holds a critical advisory: propose"
                 " Urgent (the curator writes it)"
             )
-    return lines
+
+
+def text_for(act: dict) -> str:
+    return "\n\n".join(part(a) for a in act["parts"])
 
 
 # --- CLI ---------------------------------------------------------------------
@@ -293,6 +303,8 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
         ran_at = datetime.fromisoformat(data["ran_at"])
     except (KeyError, TypeError, ValueError):
         raise DepsBumpsError(f"{path} carries no ran_at stamp")
+    if ran_at.tzinfo is None:
+        raise DepsBumpsError(f"{path}'s ran_at carries no UTC offset")
     if now - ran_at > timedelta(hours=max_age):
         raise DepsBumpsError(
             f"{path} is from {ran_at.isoformat()}, older than {max_age:g}h;"
@@ -301,6 +313,11 @@ def load_advisories(path: Path, now: datetime, max_age: float) -> list[dict]:
     advisories = data.get("advisories")
     if not isinstance(advisories, list):
         raise DepsBumpsError(f"{path} carries no advisories list")
+    for row in advisories:
+        if not isinstance(row, dict) or not all(
+            isinstance(row.get(k), str) for k in ("id", "ecosystem", "package")
+        ):
+            raise DepsBumpsError(f"{path} holds a malformed advisory row: {row!r:.80}")
     return advisories
 
 
@@ -324,7 +341,7 @@ def run(argv: list[str], board=None, now: datetime | None = None) -> int:
         board = LinearBoard(api_key, team, project, assignee)
     actions = plan(advisories, board.open_tasks())
     for line in apply(actions, board, args.dry_run):
-        print(line)
+        print(line, flush=True)
     acted = [a for a in actions if a["action"] != "held"]
     verb = "would act" if args.dry_run else "acted"
     print(
