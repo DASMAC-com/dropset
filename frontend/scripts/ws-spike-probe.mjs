@@ -84,12 +84,11 @@ export async function probe(site, { stepMs = STEP_MS } = {}) {
     const sent = `ws-spike-probe ${Date.now()}`;
     ws.send(sent);
     const echo = await message;
-    if (echo === null) report(false, "echo: none");
-    else
-      report(
-        String(echo[0]) === sent,
-        `echo: ${String(echo[0]) === sent ? "match" : "mismatch"}`,
-      );
+    const matched = echo !== null && String(echo[0]) === sent;
+    report(
+      matched,
+      `echo: ${echo === null ? "none" : matched ? "match" : "mismatch"}`,
+    );
     const close = await closed;
     if (close === null) {
       ws.terminate();
@@ -98,6 +97,9 @@ export async function probe(site, { stepMs = STEP_MS } = {}) {
       const [code, reason] = close;
       report(code === CLOSE_NORMAL, `close: ${code} ${String(reason)}`);
     }
+  } else {
+    report(false, "echo: skipped, no socket");
+    report(false, "close: skipped, no socket");
   }
 
   const foreign = await handshake(socketUrl, FOREIGN_ORIGIN, stepMs);

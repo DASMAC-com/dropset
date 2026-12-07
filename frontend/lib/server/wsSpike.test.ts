@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RelaySocket } from "./rpcRelay";
-import { echoOnce, wsSpike } from "./wsSpike";
+import {
+  echoOnce,
+  type SpikeSocket,
+  WS_SPIKE_TEARDOWN_MS,
+  wsSpike,
+} from "./wsSpike";
 
 const SITE = "https://dropset.test";
 const env = { RPC_PROVIDER_ORIGIN: `${SITE}/` };
@@ -18,18 +22,20 @@ const fakeSocket = () => {
   const listeners: Record<string, ((...args: unknown[]) => void)[]> = {};
   const sent: string[] = [];
   const closes: [number | undefined, string | undefined][] = [];
+  const terminated: number[] = [];
   const socket = {
     readyState: 1,
     send: (data: string) => sent.push(data),
     close: (code?: number, reason?: string) => closes.push([code, reason]),
+    terminate: () => terminated.push(Date.now()),
     on: (event: string, listener: (...args: unknown[]) => void) => {
       listeners[event] = [...(listeners[event] ?? []), listener];
     },
-  } as unknown as RelaySocket;
+  } as unknown as SpikeSocket;
   const emit = (event: string, ...args: unknown[]) => {
     for (const listener of listeners[event] ?? []) listener(...args);
   };
-  return { socket, sent, closes, emit };
+  return { socket, sent, closes, terminated, emit };
 };
 
 afterEach(() => vi.useRealTimers());
@@ -39,6 +45,19 @@ describe("wsSpike", () => {
     const res = await wsSpike(request(SITE), { env: {}, upgrade: upgraded });
     expect(res.status).toBe(500);
     expect((await res.json()).msg).toMatch(/RPC_PROVIDER_ORIGIN/);
+  });
+
+  it("refuses a malformed or non-http origin, never echoing the value", async () => {
+    for (const value of ["not a url", "ftp://dropset.test"]) {
+      const res = await wsSpike(request(SITE), {
+        env: { RPC_PROVIDER_ORIGIN: value },
+        upgrade: upgraded,
+      });
+      expect(res.status).toBe(500);
+      const { msg } = await res.json();
+      expect(msg).toMatch(/^RPC_PROVIDER_ORIGIN /);
+      expect(msg).not.toContain(value);
+    }
   });
 
   it("refuses a method other than GET", async () => {
@@ -88,5 +107,25 @@ describe("echoOnce", () => {
     expect(closes).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(closes).toEqual([[1000, "Spike lifetime reached"]]);
+  });
+
+  it("terminates a socket whose peer never answers the close", () => {
+    vi.useFakeTimers();
+    const { socket, terminated } = fakeSocket();
+    echoOnce(socket, 10_000);
+    vi.advanceTimersByTime(10_000 + WS_SPIKE_TEARDOWN_MS - 1);
+    expect(terminated).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(terminated).toHaveLength(1);
+  });
+
+  it("does nothing more once the socket has closed", () => {
+    vi.useFakeTimers();
+    const { socket, closes, terminated, emit } = fakeSocket();
+    echoOnce(socket, 10_000);
+    emit("close");
+    vi.advanceTimersByTime(60_000);
+    expect(closes).toEqual([]);
+    expect(terminated).toEqual([]);
   });
 });

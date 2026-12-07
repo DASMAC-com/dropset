@@ -11,8 +11,9 @@ import { probe, SPIKE_PATH, target } from "./ws-spike-probe.mjs";
 let server;
 
 // A stand-in on a free port; `admitAll` sends every handshake's `Origin` as
-// the site's, so the spike admits a foreign one.
-const standIn = async ({ admitAll = false } = {}) => {
+// the site's, so the spike admits a foreign one, and `serve` replaces the
+// spike's echo on an upgraded socket.
+const standIn = async ({ admitAll = false, serve } = {}) => {
   server = createServer();
   const handshakes = new WebSocketServer({ noServer: true });
   let site;
@@ -29,7 +30,7 @@ const standIn = async ({ admitAll = false } = {}) => {
         upgrade: (handler) =>
           new Promise((resolve) =>
             handshakes.handleUpgrade(req, socket, head, (ws) => {
-              handler(ws);
+              (serve ?? handler)(ws);
               resolve(new Response(null, { status: 204 }));
             }),
           ),
@@ -91,7 +92,38 @@ describe("the websocket spike's probe", () => {
     );
     expect(lines).toEqual([
       "FAIL upgrade: 503",
+      "FAIL echo: skipped, no socket",
+      "FAIL close: skipped, no socket",
       "FAIL refusal: 503 from another origin",
+    ]);
+    expect(ok).toBe(false);
+  });
+
+  it("fails a wrong echo and an abnormal close", async () => {
+    const serve = (ws) =>
+      ws.once("message", () => {
+        ws.send("something else");
+        ws.close(1011, "Broken");
+      });
+    const { ok, lines } = await probe(await standIn({ serve }), {
+      stepMs: 2_000,
+    });
+    expect(lines.slice(0, 3)).toEqual([
+      "ok   upgrade: 101",
+      "FAIL echo: mismatch",
+      "FAIL close: 1011 Broken",
+    ]);
+    expect(ok).toBe(false);
+  });
+
+  it("fails a socket that never echoes or closes, within its step", async () => {
+    const { ok, lines } = await probe(await standIn({ serve: () => {} }), {
+      stepMs: 300,
+    });
+    expect(lines.slice(0, 3)).toEqual([
+      "ok   upgrade: 101",
+      "FAIL echo: none",
+      "FAIL close: none",
     ]);
     expect(ok).toBe(false);
   });

@@ -1,5 +1,11 @@
-import { type Env, fail, RPC_PROVIDER_ORIGIN_VAR, serverKey } from "./apiProxy";
-import { CLOSE_NORMAL, type RelaySocket } from "./rpcRelay";
+import {
+  type Env,
+  fail,
+  parsed,
+  RPC_PROVIDER_ORIGIN_VAR,
+  serverKey,
+} from "./apiProxy";
+import { CLOSE_NORMAL, type RelaySocket, text } from "./rpcRelay";
 
 // The websocket upgrade spike, `GET /api/rpc/ws-spike`: proof that Vercel's
 // `upgradeWebSocket` works on this project's production deploy, which nothing
@@ -8,15 +14,20 @@ import { CLOSE_NORMAL, type RelaySocket } from "./rpcRelay";
 // scripts/ws-spike-probe.mjs is its probe. It opens no upstream socket and
 // reads no key: `RPC_PROVIDER_ORIGIN` is the site's own origin.
 
-// The socket closes after this long whatever happens.
+// The socket is closed this long after the upgrade whatever happens, and torn
+// down `WS_SPIKE_TEARDOWN_MS` later if the peer has not answered the close.
 export const WS_SPIKE_LIFETIME_MS = 10_000;
+export const WS_SPIKE_TEARDOWN_MS = 2_000;
 export const WS_SPIKE_MESSAGE_MAX_BYTES = 4 * 1024;
+
+// A `ws` socket's `terminate`, which ends it without a close handshake.
+export type SpikeSocket = RelaySocket & { terminate?: () => void };
 
 export type SpikeDeps = {
   env?: Env;
   // Upgrades the request and runs `handler` on the socket; on Vercel,
   // `upgradeWebSocket` from @vercel/functions.
-  upgrade: (handler: (socket: RelaySocket) => void) => Promise<Response>;
+  upgrade: (handler: (socket: SpikeSocket) => void) => Promise<Response>;
   lifetimeMs?: number;
 };
 
@@ -25,32 +36,20 @@ export type SpikeDeps = {
 const siteOrigin = (env: Env): string | null => {
   const raw = serverKey(RPC_PROVIDER_ORIGIN_VAR, env);
   if (raw === null) return null;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`${RPC_PROVIDER_ORIGIN_VAR} is not a URL`);
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(
-      `${RPC_PROVIDER_ORIGIN_VAR} must be an https: or http: URL`,
-    );
-  }
-  return url.origin;
-};
-
-const text = (data: Buffer | ArrayBuffer | Buffer[]): string => {
-  if (Array.isArray(data)) return Buffer.concat(data).toString();
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString();
-  return data.toString();
+  return parsed(RPC_PROVIDER_ORIGIN_VAR, raw, ["https:", "http:"]).origin;
 };
 
 // Echo the first message back once, then close normally; close at the
-// lifetime whatever happens.
-export function echoOnce(socket: RelaySocket, lifetimeMs: number): void {
-  const timer = setTimeout(
+// lifetime whatever happens, and terminate a socket whose peer never answers
+// the close.
+export function echoOnce(socket: SpikeSocket, lifetimeMs: number): void {
+  const closeAt = setTimeout(
     () => socket.close(CLOSE_NORMAL, "Spike lifetime reached"),
     lifetimeMs,
+  );
+  const teardownAt = setTimeout(
+    () => socket.terminate?.(),
+    lifetimeMs + WS_SPIKE_TEARDOWN_MS,
   );
   let echoed = false;
   socket.on("message", (data) => {
@@ -59,8 +58,12 @@ export function echoOnce(socket: RelaySocket, lifetimeMs: number): void {
     socket.send(text(data));
     socket.close(CLOSE_NORMAL, "Echoed");
   });
-  socket.on("close", () => clearTimeout(timer));
-  socket.on("error", () => clearTimeout(timer));
+  socket.on("close", () => {
+    clearTimeout(closeAt);
+    clearTimeout(teardownAt);
+  });
+  // A socket error is followed by its close; the listener keeps it handled.
+  socket.on("error", () => {});
 }
 
 // The checks, in order: the site's origin configured (500); GET only (405);
