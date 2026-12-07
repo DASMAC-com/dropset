@@ -1731,9 +1731,12 @@ class LiveBlockers(unittest.TestCase):
         self.assertIn("Linear unread: ENG-2627 returned no issue", note)
         # An alias missing from the reply is refused the same way.
         got, note = session_dispatch.open_blockers(
-            ["2626", "2627"], api_key="k", post=lambda *_a: {"i0": None}
+            ["2626", "2627"],
+            api_key="k",
+            post=lambda *_a: {"i0": {"inverseRelations": {"nodes": [edge]}}},
         )
-        self.assertIn("Linear unread: ENG-2626 returned no issue", note)
+        self.assertEqual(got, {})
+        self.assertIn("Linear unread: ENG-2627 returned no issue", note)
 
     # An issue whose first edge page overflowed: no blocker on it, more to read.
     _OVERFLOWED = {
