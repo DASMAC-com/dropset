@@ -104,7 +104,7 @@ Concrete rules:
     root.** The Grep tool honors gitignore; a bare `grep -r` does not,
     so aimed at a package root it walks `.next/`, `target/`,
     `node_modules/`, and `dist/` too, and a minified build chunk can
-    swamp a question whose answer was *zero hits*. Name the source
+    swamp a question whose answer is *zero hits*. Name the source
     directories (or the specific files), or exclude the build output
     explicitly with `--exclude-dir`.
 

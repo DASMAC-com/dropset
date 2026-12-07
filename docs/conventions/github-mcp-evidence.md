@@ -39,8 +39,7 @@ no rule lives here. Entries follow the order of the rules they support.
 - The rejected per-session `--all` would put about twenty sessions
   racing on one inbox for what the shutdown sweep already gives.
 - The REST `PUT …/issues/{n}/subscription` route `404`s on every PR,
-  and a missing `notifications` scope also reads as a `404`, which is
-  how it passed for plausible.
+  and a missing `notifications` scope also masks as a `404`.
 - `gh pr create` prints only the PR's URL and the MCP
   `create_pull_request` only its numeric database id, hence the
   `gh pr view --json id` node-id lookup (`gh`'s `id` is the node id).
@@ -81,5 +80,7 @@ no rule lives here. Entries follow the order of the rules they support.
 - The job-versus-step distinction bit in both directions: the
   token-icon liveness check was assumed to be a required check needing
   a ruleset edit to relax, when it was a step inside `Frontend`.
-- At the first fork PR, the fee-vault split keeps the gate's coverage
-  on the merge path, where the motivating failure occurred.
+- The fee-vault split, not yet built, was preferred over the fork guard
+  because it would keep the gate's coverage on the merge path, where the
+  motivating failure occurred, without making a required check
+  unsatisfiable.

@@ -51,7 +51,8 @@ are written against it. `gh` survives in the cases enumerated below
 
   **But rule out "already merged" first, and read that as an
   invariant rather than a lag direction.** The all-null probe has a
-  *third* reading: the GraphQL probe and the state read disagree in
+  *third* reading: the GraphQL probe and the PR-state read
+  (`gh pr view --json state,mergedAt`, now a REST pull) disagree in
   **both** directions, so neither is a reliable tiebreak. What holds:
   **a terminal `MERGED` from any source is authoritative** — merge is
   terminal and no source reports it spuriously. Conclude "still
@@ -76,9 +77,9 @@ are written against it. `gh` survives in the cases enumerated below
   tool and land in its log, never in context; `--json <fields>`
   selects only what the decision needs. `--json` / `--jq` are command
   **flags**, not shell pipes, so they reduce to `Bash(gh pr checks:*)`
-  / `Bash(gh pr view:*)` allow-rules. A `gh` read is preferred *over*
-  the MCP when the call repeats and the payload — not the transport —
-  is the cost. `review-pr` issues them through
+  / `Bash(gh pr view:*)` allow-rules. This is the one place a `gh` read
+  is preferred *over* the MCP: when the call repeats and the payload —
+  not the transport — is the cost. `review-pr` issues them through
   `wait_for_checks.py` (`--pr`, `--mergeable`), which owns the pacing,
   never a shell `while … sleep` loop or a `jq` filter; its failure path
   names a per-step `next_command` (a `gh run view --log-failed` through
@@ -109,7 +110,7 @@ are written against it. `gh` survives in the cases enumerated below
   only** (`number`, `title`, `merged_at`, `closed_at`) and leave out
   `head` and `base` unless the branch name is the question: each one
   embeds the full repository object (name, description, URL templates)
-  again per PR, about four times the scalars' cost.
+  again per PR, roughly quadrupling the call.
 
 - **The queue-exit notification dismissal** (`review-pr`) — done **inside**
   `wait_for_checks.py --queue`, which on every exit but `probe_failed` calls
@@ -172,7 +173,8 @@ are written against it. `gh` survives in the cases enumerated below
   `manage_notification_subscription` needs an existing thread and
   `manage_repository_notification_subscription` is repo-wide — so `gh`
   is the only path. The plausible **REST**
-  `PUT …/issues/{n}/subscription` route **does not exist** (it `404`s);
+  `PUT …/issues/{n}/subscription` route **does not exist** (it `404`s,
+  as a missing `notifications` scope also does);
   the working path is the GraphQL `updateSubscription` mutation, keyed
   by the PR's GraphQL **node id**:
 
@@ -549,7 +551,8 @@ a branch that CloudFormation Git sync watches to a named commit, through
 `.github/scripts/move_branch.py` (fast-forward, or force-with-lease when
 its force input is set), refusing `main` and any branch off the
 workflow's allow-list. It never runs on a PR or in the queue, so it has
-no concurrency block. Keep it out of the ruleset: a required context
+no concurrency block (`test_ci_concurrency.py` requires one only of a
+`pull_request` workflow). Keep it out of the ruleset: a required context
 that only a hand dispatch emits would leave every PR pending.
 
 ### Token permissions
