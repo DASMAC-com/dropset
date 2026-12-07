@@ -88,6 +88,7 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
         "docs/**",
         "**/*.md",
         "cfg/dictionary.txt",
+        *ci_reach.AUDIT_IGNORE_FILES,
     ),
 }
 

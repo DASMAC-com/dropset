@@ -56,13 +56,24 @@ FRONTEND_PATHS = (
     "package.json",
 )
 
+#: The dependency audits' standing exceptions. Only ``deps_audit.py`` reads
+#: them (``make deps-audit``, which no CI gate runs) and only its tests check
+#: them, so they reach the tools tests alone. The remote ``tools`` class
+#: claims them too (``ci_mirror_check.REMOTE_CLASSES``).
+AUDIT_IGNORE_FILES = (
+    "cfg/audit.toml",
+    "cfg/pnpm-audit.toml",
+)
+
 #: What ``make tools-tests`` reads: the Python trees it discovers, the shell
 #: helpers its substrate tests source, the rendered skills and their shared
-#: prose (the render and size checks), and the agent-convention prose its
-#: tests read from the real tree (the hook-wiring paste blocks, the size
-#: caps, the convention citations). Other docs stay file-level only.
+#: prose (the render and size checks), the agent-convention prose its tests
+#: read from the real tree (the hook-wiring paste blocks, the size caps, the
+#: convention citations) and the audit ignore files. Other docs stay
+#: file-level only.
 TOOLS_PATHS = (
     *review_diff.TOOLS_TESTS_INPUTS,
+    *AUDIT_IGNORE_FILES,
     "programs/dropset/release/**",
     ".claude/shell/**",
     ".claude/skills/**",

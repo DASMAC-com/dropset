@@ -103,6 +103,8 @@ runs:
         - 'docs/**'
         - '**/*.md'
         - 'cfg/dictionary.txt'
+        - 'cfg/audit.toml'
+        - 'cfg/pnpm-audit.toml'
   # The deny-list of every glob claimed above, fail-closed as test.yml's
   # `code` filter is: with predicate-quantifier 'every' a file matches only
   # when it lands in no claimed glob.
@@ -144,6 +146,8 @@ runs:
         - '!docs/**'
         - '!**/*.md'
         - '!cfg/dictionary.txt'
+        - '!cfg/audit.toml'
+        - '!cfg/pnpm-audit.toml'
       predicate-quantifier: 'every'
   # The decks queue class. On merge_group, paths-filter diffs `ref` against
   # its merge base with `base` (main) with git, fetching what it needs. Not
