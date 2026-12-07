@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import io
 import os
+import shlex
 import shutil
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -1516,12 +1518,24 @@ class InputShapeExamples(unittest.TestCase):
         return out.getvalue()
 
     def test_help_shows_the_examples(self):
-        self.assertIn(li.BODY_FILE_EXAMPLE, self._help("create"))
+        indented = textwrap.indent(li.BODY_FILE_EXAMPLE, "  ")
+        self.assertIn(indented, self._help("create"))
         self.assertIn(li.FIND_EXAMPLE, self._help("find"))
 
-    def test_the_body_file_example_parses(self):
-        text = "\n".join(ln[2:] for ln in li.BODY_FILE_EXAMPLE.splitlines())
-        fields, body = li.parse_body_file(text, "example.md")
+    def test_the_example_commands_parse(self):
+        """A renamed flag must fail here, not in a session copying the help."""
+        find_args = li._parse_args(["prog", *shlex.split(li.FIND_EXAMPLE)[1:]])
+        self.assertEqual(find_args.query, ["board tool help", "call shapes"])
+        self.assertEqual(find_args.limit, 5)
+        create_line = li.CREATE_EPILOG.split("one issue: ", 1)[1]
+        create_args = li._parse_args(
+            ["prog", *shlex.split(create_line.replace("\\\n", " "))[1:]]
+        )
+        self.assertEqual(create_args.milestone, "Session pending")
+
+    def test_the_body_file_example_parses_as_copied(self):
+        """Stored flush left: a file copied verbatim from the refusal parses."""
+        fields, body = li.parse_body_file(li.BODY_FILE_EXAMPLE, "example.md")
         self.assertEqual(fields["title"], "Claude: Give the tool a read")
         self.assertEqual(fields["parent"], "ENG-120")
         self.assertIn("**Fingerprint**", body)

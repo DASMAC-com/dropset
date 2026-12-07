@@ -247,8 +247,9 @@ EDGES_FILE_EXAMPLE = '[{"blocker": "ENG-1", "blocked": "ENG-2"}]'
 FIELDS_EPILOG = f"""\
 updates file (--updates FILE), keyed by ENG-### or bare number:
   {FIELDS_FILE_EXAMPLE}
-  fields: {", ".join(SCALAR_FIELDS)}; null clears; state and parent take
-  names / ENG-###, the rest ids; "reason" rides only beside "state".
+  fields: {", ".join(SCALAR_FIELDS)}; null clears. state and parent take
+  names / ENG-###; priority 0-4 or a name; title is text; milestone,
+  assignee and labels (a list) take ids. "reason" rides only beside "state".
 one inline write:
   board_batch.py fields --id ENG-123 --set state=Todo --set milestone=null
 a title write keeps its leading [Verb/Substrate] / Claude: token unless
@@ -2418,9 +2419,13 @@ def run(argv: list[str]) -> int:
                 f"{FIELDS_FILE_EXAMPLE}"
             )
         if not updates:
+            example = (
+                PRIORITIES_FILE_EXAMPLE
+                if args.cmd == "priorities"
+                else FIELDS_FILE_EXAMPLE
+            )
             raise BoardBatchError(
-                "nothing to update — the updates file is empty; e.g. "
-                f"{FIELDS_FILE_EXAMPLE}"
+                f"nothing to update — the updates file is empty; e.g. {example}"
             )
         by_number = index_by_number(
             fetch_issues_by_number(

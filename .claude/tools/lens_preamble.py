@@ -156,8 +156,9 @@ FIRST_CALL_NO_GREP = (
     "gives."
 )
 
-# `--no-grep-tool`: the doc's replacement search bullet, found by its own
-# marker, and the brief bullet it replaces, found by its opening text.
+# The no-Grep brief (the CLI default): the doc's replacement search bullet,
+# found by its own marker, and the brief bullet it replaces, found by its
+# opening text.
 NO_GREP_MARKER = "**The search bullet in a session with no Grep tool:**"
 SEARCH_BULLET_PREFIX = "- **Searching file *contents*"
 
@@ -253,7 +254,7 @@ def no_grep_brief(text: str) -> str:
     except StopIteration:
         raise LensPreambleError(
             f"the brief in {BRIEF_DOC} has no bullet opening "
-            f"{SEARCH_BULLET_PREFIX!r} for --no-grep-tool to replace"
+            f"{SEARCH_BULLET_PREFIX!r} for the no-Grep brief to replace"
         ) from None
     end = next(
         (i for i in range(start + 1, len(lines)) if lines[i].startswith("- ")),
@@ -265,7 +266,7 @@ def no_grep_brief(text: str) -> str:
         count = brief.count(old)
         if count != 1:
             raise LensPreambleError(
-                f"--no-grep-tool expects {old!r} once in the brief in "
+                f"the no-Grep brief expects {old!r} once in the brief in "
                 f"{BRIEF_DOC}, found {count} — update NO_GREP_SWAPS with the doc"
             )
         brief = brief.replace(old, new)
@@ -273,7 +274,7 @@ def no_grep_brief(text: str) -> str:
     left = sorted(set(re.findall(r"\bGrep\b|\bGlob\b", brief)))
     if left:
         raise LensPreambleError(
-            f"--no-grep-tool left {', '.join(left)} in the brief from "
+            f"the no-Grep brief left {', '.join(left)} in the brief from "
             f"{BRIEF_DOC} — add a swap to NO_GREP_SWAPS for the new mention"
         )
     return brief

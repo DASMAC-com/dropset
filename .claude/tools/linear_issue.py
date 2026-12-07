@@ -99,6 +99,7 @@ import argparse
 import os
 import re
 import sys
+import textwrap
 
 import linear_api
 import linear_patch
@@ -1024,19 +1025,21 @@ HEADER_KEYS = (
 
 #: Worked examples of the input shapes, printed in the subcommand's ``--help``
 #: and in the refusal a malformed input earns: board sessions were learning
-#: them from errors, one round trip per flag.
+#: them from errors, one round trip per flag. The body-file example is stored
+#: flush left, as a file must start, so the refusal prints a copyable shape;
+#: only the help indents it.
 BODY_FILE_EXAMPLE = """\
-  title: Claude: Give the tool a read
-  priority: high
-  parent: ENG-120
+title: Claude: Give the tool a read
+priority: high
+parent: ENG-120
 
-  # Part 1 — ...
-  **Fingerprint**: claude-tools:give-tool-read"""
+# Part 1 — ...
+**Fingerprint**: claude-tools:give-tool-read"""
 
 CREATE_EPILOG = f"""\
 a --body-dir file: a header of 'key: value' lines ({", ".join(HEADER_KEYS)};
 title first, required), one blank line, then the body:
-{BODY_FILE_EXAMPLE}
+{textwrap.indent(BODY_FILE_EXAMPLE, "  ")}
 one issue: linear_issue.py create --title 'Claude: ...' --body-file body.md \\
   --verb task --substrate bedrock --state Backlog --milestone 'Session pending'"""
 

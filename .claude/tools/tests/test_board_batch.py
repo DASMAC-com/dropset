@@ -2354,10 +2354,13 @@ class InputShapeExampleTests(unittest.TestCase):
 
     def test_fields_example_passes_validation(self):
         updates = json.loads(bb.FIELDS_FILE_EXAMPLE)
+        reasons = 0
         for ref, fields in updates.items():
             bb._as_ref(ref)
-            rest = {k: v for k, v in fields.items() if k != "reason"}
+            rest, reason = bb.split_reason(fields, {"identifier": ref})
+            reasons += reason is not None
             self.assertTrue(bb.build_update_input(rest))
+        self.assertEqual(reasons, 1)
 
     def test_priorities_and_edges_examples_are_well_formed(self):
         widened = bb._normalize_priority_updates(json.loads(bb.PRIORITIES_FILE_EXAMPLE))
@@ -2385,6 +2388,23 @@ class InputShapeExampleTests(unittest.TestCase):
         self.assertIn(
             bb.EDGES_FILE_EXAMPLE, self._refusal("edges", "--pairs", {"a": 1})
         )
+
+    def test_an_empty_file_shows_its_own_commands_example(self):
+        self.assertIn(
+            bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", {})
+        )
+        refusal = self._refusal("priorities", "--updates", {})
+        self.assertIn(bb.PRIORITIES_FILE_EXAMPLE, refusal)
+        self.assertNotIn(bb.FIELDS_FILE_EXAMPLE, refusal)
+
+    def test_the_other_shape_refusals_carry_an_example(self):
+        with self.assertRaises(BoardBatchError) as caught:
+            bb.build_update_input(5)
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, str(caught.exception))
+        args = bb._parse_args(["prog", "fields", "--id", "ENG-1"])
+        with self.assertRaises(BoardBatchError) as caught:
+            bb.inline_updates(args)
+        self.assertIn("--set state=Todo --set milestone=null", str(caught.exception))
 
 
 if __name__ == "__main__":
