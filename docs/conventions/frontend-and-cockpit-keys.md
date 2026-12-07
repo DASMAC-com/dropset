@@ -23,7 +23,7 @@ keys are simply absent and the browser calls the public endpoints
 directly, so a checkout with no 1Password access loses nothing. The
 browser uses the DFlow key only under `DFLOW_ENDPOINT=production`, the
 explicit endpoint selector a mainnet production build must set; the
-key alone no longer selects DFlow's production endpoint, and the DFlow
+key alone does not select DFlow's production endpoint, and the DFlow
 routes answer a 500 without it rather than falling back to the
 developer endpoint. The keyed RPC provider follows the same mechanism:
 `RPC_PROVIDER_URL` and `RPC_PROVIDER_WS_URL` hold its URLs whole (the

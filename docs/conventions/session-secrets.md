@@ -52,8 +52,7 @@ Exit 0 means the reference resolved; a non-zero exit names the failing
 reference. `--out-file` rather than a shell redirect keeps this a single
 bare command, so it needs no compound.
 
-**Never `op read` a credential into the transcript.** This used to be
-written here without the `--out-file`, which is the whole hazard: a
+**Never `op read` a credential into the transcript.** A
 credential echoed into a transcript is in the session log, in any
 transcript-mining pass, and in whatever the operator keeps — and
 **rotation is the only remedy**. To check that a reference resolves,
@@ -66,13 +65,10 @@ Same principle as keeping real `op://` item names out of committed docs,
 applied to a different surface: there the risk is the repo, here it is
 the transcript.
 
-This is worth stating first because the failure used to be quiet and
-land far away: the helper calls `op read`, and a read that resolved
-nothing printed one warning and launched anyway, so the first symptom
-was an opaque MCP error mid-session. The launch now refuses instead
-(the secrets gate, below), so **a refusal naming a service is the
-signal**: fix the credential and re-run, and do not read a later MCP
-error as the primary fault.
+A launch whose secret does not resolve refuses (the secrets gate,
+below), so **a refusal naming a service is the signal**: fix the
+credential and re-run, and do not read a later MCP error as the
+primary fault.
 
 `LINEAR_API_KEY` and `GITHUB_MCP_PAT` are secrets, so unlike the ids
 above they are never written into a config file. A `_ds_secrets` helper
@@ -92,10 +88,8 @@ DS_OP_GITHUB_REF='op://<vault>/<github-item>/credential'
 
 **Define those in the untracked runtime config** (`~/.zshrc`), alongside
 the `LINEAR_*` ids that already live there. **One personal config file,
-not two** — that is the operator decision, and the reasoning is that the
-separate coordinates file existed to keep *scripts* out of the profile,
-so with the function bodies now committed there is nothing left for it
-to keep out.
+not two**: the function bodies are committed, so the profile holds only
+values ("Deliberately one location only", below).
 
 That same file carries the non-secret launch knobs too — the
 `DS_MODEL_*` tier table (`session-helpers.md` → "Substrate"),
@@ -135,8 +129,8 @@ exported ones. It names the ones it had to export in
 `DS_CONFIG_UNEXPORTED`, and a tool-read row among them reports
 `UNEXPORTED` and counts as missing, required or not. Run by hand,
 `--live` sees only what is exported. The
-check exists because three knobs were pinned in the profile on
-2026-10-28 and the repo had no record of it.
+check exists so a knob pinned in the profile always has a record in the
+repo.
 
 **The names are mid-migration from `DS_` to `DROPSET_`.** Each live
 `DS_` row carries a `successor`, the same suffix under the new prefix,
@@ -191,10 +185,10 @@ sessions — an idle tab (no busy glyph in its name) whose issue is In Review
 or Done — since a finished session keeps its tab, and its slot, until the
 tab closes.
 
-**One admission at a time** (the 2026-12-03 surge: three wait forms read
-the same lagging live count and started fifteen sessions in one burst). The
+**One admission at a time.** The
 probe counts live `claude` processes, which a just-typed verb has none of
-for its first seconds. So a launching gate — the dispatcher, and `fleet go`
+for its first seconds, and gates reading the same lagging count would
+admit a burst. So a launching gate — the dispatcher, and `fleet go`
 under `--apply` — reads, admits and appends to a reservation ledger under
 one machine-wide flock in the state directory, and every reading spends the
 ledger's unexpired pending launches. Each line also names the architects it
@@ -209,8 +203,8 @@ batch, never `issue resume`) writes the text to `<n>.kickoff.md` beside the
 class record, and the launcher's `_ds_kickoff` removes the file once read, so it
 is delivered once: a new session gets it after the boot skill's prompt, and a
 reopened one (an idempotent `issue <n>` reopen) as the `claude --resume` prompt,
-its next message. A just-launched session is unreachable for minutes, which made
-a post-launch message bounce and be re-sent whole. A held verb gets no file, and
+its next message. A just-launched session is unreachable for minutes, so
+a post-launch message bounces. A held verb gets no file, and
 only a write the dispatcher reports failed falls back to a message. A `task`'s
 fresh launch also carries the committed standing lines
 (`.claude/shared/kickoff-standing.md`) after its own kick-off, then the batch's
@@ -226,8 +220,8 @@ tab that owns it.
 
 **Announce a fleet-wide toolchain change** (a global `anchor` or
 `solana` install) to every program-building session by message before
-it happens: an unannounced one once broke `check-solana` fleet-wide for
-ten minutes.
+it happens, since an unannounced one can break `check-solana` across the
+fleet.
 
 A daily role's **cycle relaunch** re-reads the profile as the dispatcher
 does, before it relaunches in the tab's old shell: `plan_cycle.py knobs`
@@ -237,8 +231,8 @@ loop exports them, and then runs the launch gate (`_ds_fleet_knobs`). A
 knob raised since the tab opened reaches the cycled session, and a knob
 still missing refuses the relaunch by name. It is a re-read, not a
 `source` of the profile, so a knob set by a non-literal value, inside a
-conditional or in a file the profile sources, or one the profile no
-longer sets at all, keeps the shell's value. The first two are named:
+conditional or in a file the profile sources, or one the profile does
+not set at all, keeps the shell's value. The first two are named:
 each skipped knob line prints a note giving its line number, so the
 stale value is visible.
 
@@ -252,8 +246,8 @@ stale value is visible.
 | `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md`, "The cargo pool"), in each launch record |
 | `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                        |
 
-`DS_FLEET_CAP` (builders only) and `DS_FLEET_LOAD_PER_CORE` are
-retired; the launcher names them if a shell still sets them.
+`DS_FLEET_CAP` and `DS_FLEET_LOAD_PER_CORE` are retired: nothing acts
+on them, and the launcher names either if a shell sets it.
 
 The committed function reads whatever `DS_OP_*` variables are
 shell-visible, so plain assignments in the profile satisfy it directly.
@@ -264,26 +258,22 @@ committing one would leak no credential; but it would publish the layout
 of a personal secret store into permanent git history, and history does
 not forget.
 
-*Deliberately one location only.* An earlier revision also sourced a
-separate file at `~/.config/dropset/secrets.zsh` (or wherever
-`DROPSET_SECRETS_FILE` pointed). That path was removed rather than left
-dormant: two supported homes for the same three variables is somewhere
-for them to disagree, and the failure is silent — the stale copy wins
-and the wrong credential resolves. The profile is the one home.
+*Deliberately one location only.* No separate secrets file is sourced:
+two supported homes for the same three variables is somewhere for them
+to disagree, and the failure is silent — the stale copy wins and the
+wrong credential resolves. The profile is the one home.
 
 With no coordinates set at all the helper resolves nothing and warns; an
 already-exported `LINEAR_API_KEY` / `GITHUB_MCP_PAT` still wins, so
 pinning a key by hand remains the escape hatch.
 
-**Migrating off an in-profile copy — a one-time operator step.** Before
-the helper family was committed, `~/.zshrc` defined its **own**
-`_ds_secrets` function. Sourcing `.claude/shell/init.zsh` does **not**
-remove that older definition, and whichever is defined last wins — so a
-profile still carrying its own copy silently overrides the committed
-version, which is the real hazard here. Two checks say whether the
-migration is done, and note that **neither is a count of `op://`
-references**: under the shape above the profile legitimately carries the
-two coordinate refs.
+**Migrating off an in-profile copy — a one-time operator step.** A
+profile that defines its **own** `_ds_secrets` function overrides the
+committed one: sourcing `.claude/shell/init.zsh` does **not** remove
+that definition, and whichever is defined last wins. Two checks say
+whether the migration is done, and note that **neither is a count of
+`op://` references**: under the shape above the profile legitimately
+carries the two coordinate refs.
 
 - **No personal `_ds_secrets` function definition remains** in the
   profile — only the single guarded line that sources `init.zsh`.
@@ -291,9 +281,8 @@ two coordinate refs.
   *secret* assigned in a config file is the thing this boundary exists
   to prevent; a `DS_OP_*` *pointer* is not.
 
-Nothing in the repo can do this step — `~/.zshrc` is untracked and
-machine-local by design — which is exactly why it is written down here
-rather than automated.
+Nothing in the repo can do this step: `~/.zshrc` is untracked and
+machine-local by design.
 
 Four things about that shape are load-bearing:
 
@@ -313,8 +302,8 @@ Four things about that shape are load-bearing:
   between them.
 
 - **An unresolved (empty) secret warns in `_ds_secrets`; the launch
-  refuses it one step later.** The warning alone was not enough
-  (below). A read that times out refuses at once instead (below).
+  refuses it one step later.** A read that times out refuses at once
+  instead (below).
 
 **Every launch proves its secrets work, and refuses otherwise.**
 `_ds_claude` runs `_ds_secrets_gate` before `claude` starts, and the
@@ -336,7 +325,7 @@ set it, so no launch test reaches the network.
 
 **Every launch-time read is bounded, and a read past its bound refuses at
 once.** A read still waiting on its approval prompt never reaches the gate, and
-with nobody at the machine it used to wait forever. So each `op read` in
+with nobody at the machine it would wait forever. So each `op read` in
 `_ds_secrets` (the Linear key and the GitHub PAT) and in `_ds_bedrock_env` (the
 Bedrock bearer token) goes through `_ds_op_read`, which runs it under
 `.claude/tools/run_bounded.py`: the child keeps this shell's standard streams,
@@ -364,30 +353,16 @@ once and resolves. If the wrapper ever changes which terminal
 1Password authorizes (a prompt on every read, or a read that never
 sees the approval), the fallback is a job-and-kill bound in zsh.
 
-The measured case, 2026-11-30: two task sessions and an architect, dispatched in
-one batch about two hours after the fleet launch, came up with `LINEAR_API_KEY`
-unset (a Linear 401) or never started; one dispatched 15 minutes later was fine.
-The cause was the dispatched tab's own read: `session_dispatch.py` typed the
-verb into a fresh tab, so every dispatched launch then ran `op read` (before the
-hand-off below), and two hours after the last approval the desktop-app
-authorization had long idled out (ten minutes), so each read raised an approval
-prompt with the operator away. An unanswered prompt fails the read, which
-returns nothing; `_ds_secrets` printed its warning into a tab nobody watched and
-launched anyway. The verb that never started was most likely still waiting on
-its prompt (nobody saw that tab). A race with another tab's `op signout` is not
-needed to explain it: past the idle window, every read prompts regardless.
-
 **A rejected value that is set is re-read once.** The empty-value guard keeps an
 exported key for the tab's life, so a tab that read a token before a rotation
-still holds the old one — the GitHub MCP rejection after the 2026-11-30 token
-rotation. When the probe's reason for a value that is *set* is `rejected (…)`
-and that secret's own `DS_OP_*` reference is configured, the gate clears it,
-runs `_ds_secrets` again (a fresh read, so the usual signout follows) and
-re-probes; on a pass it notes `re-read <service> from 1Password` and launches.
-Nothing else is re-read: an **empty** value's read already failed this launch,
-and a second prompt would only wait out its bound; an **unreachable** service or
-another HTTP status says nothing about the value, so an outage refuses the
-launch without dropping a working key.
+still holds the old one. When the probe's reason for a value that is *set* is
+`rejected (…)` and that secret's own `DS_OP_*` reference is configured, the gate
+clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows)
+and re-probes; on a pass it notes `re-read <service> from 1Password` and
+launches. Nothing else is re-read: an **empty** value's read already failed this
+launch, and a second prompt would only wait out its bound; an **unreachable**
+service or another HTTP status says nothing about the value, so an outage
+refuses the launch without dropping a working key.
 
 **Rotating a session secret**, either one:
 
@@ -408,33 +383,32 @@ authorization is "confined to a terminal session but extends to sub-shell
 processes in that window" on macOS, so per tty, not per window; it "expires
 after 10 minutes of inactivity" with "a hard limit of 12 hours" (1Password's app
 integration security page, `www.1password.dev/cli/app-integration-security`,
-read 2026-12-02, which names no setting to lengthen either), and every agent
-shell under the tab would inherit it. So once the launch's reads are done — the
-Bedrock bearer token included — `_ds_claude` runs `op signout --account` once,
-before `claude` starts (`fleet` and the bare `issue resume` picker do the same).
-It runs only when a read did, so a key pinned by hand costs no signout. A
-refusal inside `_ds_claude`, the secrets gate's included, signs out first, and
-`issue` signs out on every exit, its starts' early refusals included; a daily
-verb refusing before it (the `schedule` pre-launch's AWS gate) or never
-reaching it (the pre-launch, whose tabs open elsewhere) leaves the tab warm
-until a later launch signs out or it idles out; no agent starts there. A failed
-signout warns and does not stop the launch. Agents keep using 1Password exactly
-as before, through the make targets that wrap their consumer in `op run`; the
-first such run in a session prompts the operator again — the frontend dev server
-and the collectors' start included, inside the session, by the operator's
-ruling. Commit signing is untouched: it goes through the 1Password SSH agent,
-not the CLI sign-in.
+which names no setting to lengthen either), and every agent shell under the tab
+would inherit it. So once the launch's reads are done — the Bedrock bearer token
+included — `_ds_claude` runs `op signout --account` once, before `claude` starts
+(`fleet` and the bare `issue resume` picker do the same). It runs only when a
+read did, so a key pinned by hand costs no signout. A refusal inside
+`_ds_claude`, the secrets gate's included, signs out first, and `issue` signs
+out on every exit, its starts' early refusals included; a daily verb refusing
+before it (the `schedule` pre-launch's AWS gate) or never reaching it (the
+pre-launch, whose tabs open elsewhere) leaves the tab warm until a later launch
+signs out or it idles out; no agent starts there. A failed signout warns and
+does not stop the launch. Agents still use 1Password through the make targets
+that wrap their consumer in `op run`; the first such run in a session prompts
+the operator again — the frontend dev server and the collectors' start included,
+inside the session. Commit signing is untouched: it goes through the 1Password
+SSH agent, not the CLI sign-in.
 
-**A day-long sign-in was rejected.** Signing the CLI in once each
+**Never a day-long sign-in.** Signing the CLI in once each
 morning for the whole day would authorize every process in the login
 session against the whole account, agent shells included, and the
 launch's own sign-out could not survive it: the first launch to sign
 out would end it for every tab after.
 
 **A dispatched tab is handed its dispatcher's secrets instead.** Because
-1Password authorizes one tty at a time, every tab a dispatcher opened used to
-raise its own approval prompt, and an unattended launch waited out its bound and
-refused. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
+1Password authorizes one tty at a time, every tab a dispatcher opens would raise
+its own approval prompt, and an unattended launch would wait out its bound and
+refuse. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
 tab they open whichever session secrets their own process holds, so after the
 operator's morning approval a dispatched tab, Bedrock or subscription, needs no
 prompt for a secret its dispatcher holds. The mechanism lives in
@@ -508,7 +482,5 @@ started (under the shell-snapshots directory in the Claude home), not
 from a live read of `~/.zshrc` or `~/.zshenv`. So adding or changing a
 `DS_OP_*` coordinate — or any environment variable an agent needs —
 takes effect only in a session launched **after** the edit; a
-mid-session edit reaches the running session not at all. This is stated
-here because this section is exactly where someone looks when a
-variable fails to appear, and it once cost a wrong instruction to the
-operator ("re-source your profile and retry", which cannot work).
+mid-session edit reaches the running session not at all, so "re-source
+your profile and retry" is never the instruction to give the operator.

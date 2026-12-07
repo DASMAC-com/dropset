@@ -19,13 +19,11 @@ Both paths are **version-stamped**, so glob for them rather than pinning
 a literal. Each wrong guess is a full round trip, and the failure text
 names the path rather than the layout, so it does not self-correct.
 
-**Assert on the DOM, not on a screenshot.** Reading a rendered link's
-`href` and counting markers settled three verifications exactly for a few
-hundred tokens; the alternative is a full-viewport capture, measured
-elsewhere at ≈105k for five images. The exception is a pseudo-state style
-(`:hover`, `:focus`), where a computed-style read returns the resting
-value with no error — see
-[context economy](context-economy.md) → "The levers".
+**Assert on the DOM, not on a screenshot.** Reading a rendered link's `href` and
+counting markers answers exactly, for a few hundred tokens; a full-viewport
+capture costs about 105k for five images. The exception is a pseudo-state style
+(`:hover`, `:focus`), where a computed-style read returns the resting value with
+no error — see [context economy](context-economy.md) → "The levers".
 
 **Why this is a recipe and not yet a tool.** A
 `.claude/tools/browser_assert.py` that globs both paths and takes a URL

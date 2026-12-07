@@ -17,36 +17,32 @@ when the active checkout is a worktree and a **file-mutating** tool
 absolute path, it **blocks** and names the worktree-local path to use
 instead.
 
-A `Read` of a base path is wasteful, not corrupting, so it gets an
-**advisory** tier, never a block: when the worktree holds the same file,
-the guard lets the read run and hands the model a one-line "read the
-worktree copy" note (`additionalContext`). A deliberate read of the base
-copy is sometimes the point. The slip costs both copies: a session that
-read a tool file at the base path, then had its Edit refused there,
-re-read the same regions at the worktree path, and the first copy could
-have diverged from the file it edited. A sibling worktree, a base-only
+A `Read` of a base path is wasteful, not corrupting, so it gets an **advisory**
+tier, never a block: when the worktree holds the same file, the guard lets the
+read run and hands the model a one-line "read the worktree copy" note
+(`additionalContext`). A deliberate read of the base copy is sometimes the
+point. The slip costs both copies: a session that read the base path re-reads
+the same regions at the worktree path once its Edit is refused, and the base
+copy may have diverged from the file it edits. A sibling worktree, a base-only
 file and the base settings files get no note.
 
 Two carve-outs pass through: the base `.claude/settings.json` /
 `settings.local.json` files (which `allowlist.py add` writes on
 purpose), and the env escape `ALLOW_BASE_REPO_EDITS` for a rare
 deliberate base edit. The escape needs an **explicit affirmative** —
-`1`, `true`, `yes` or `on`. It used to test the variable for mere
-truthiness, which disabled the guard for `0`, `false` and `no`, the
-spellings someone reaches for believing they are turning the escape
-*off*.
+`1`, `true`, `yes` or `on` — so `0`, `false` and `no`, the spellings
+someone reaches for believing they are turning the escape *off*, leave
+the guard on.
 
 The guard fails *open* — a missing field or parse problem is allowed —
 so it never wedges a session. Genuinely **relative** paths are always
 allowed, since they resolve against the worktree cwd and so cannot be a
 stray base edit.
 
-**A `~`-spelled path is not one of those**, and used to be treated as
-one. A tilde fails `os.path.isabs`, so it fell into the relative-path
-allowance — while the harness itself expands `~` and performs the edit,
-making a tilde-spelled base-repo path both accepted by `Edit` and waved
-through by the guard, i.e. exactly the slip this exists to stop. Paths
-are now expanded before the absoluteness test.
+**A `~`-spelled path is not one of those.** A tilde fails `os.path.isabs`, so it
+would otherwise pass as relative, while the harness itself expands `~` and
+performs the edit, so the guard expands paths before the absoluteness test and a
+tilde-spelled base-repo path is blocked like any other.
 
 Like the compound guard, the **script** is committed with a built-in
 self-test —
@@ -89,16 +85,13 @@ The guards in `guard-hooks.md` and the worktree guard above check shell
 commit message or PR body that carries AI attribution, which
 `docs/conventions/commits-and-prs.md` forbids outright.
 
-**Why a guard for a rule that was never once broken.** Confirmed
-fleet-wide on 2026-09-11, a harness-level instruction tells every
-session to append a Claude co-author trailer to commit messages and a
+**Why a guard.** A harness-level instruction tells every session to
+append a Claude co-author trailer to commit messages and a
 generated-with footer to PR descriptions, and says it supersedes earlier
-attribution guidance. Four concurrent sessions received it; all four
-resolved it correctly against the checked-in convention, and main's
-history stayed clean. The protection was therefore *each session
-noticing a contradiction* — and the failure it guards is permanent, since
-a trailer in merged history cannot be corrected there any more than a
-shipped migration's comment can.
+attribution guidance. Without the guard the only protection is *each
+session noticing the contradiction* with the checked-in convention — and
+the failure is permanent, since a trailer in merged history cannot be
+corrected there any more than a shipped migration's comment can.
 
 Four design properties, each deliberate:
 
@@ -112,14 +105,12 @@ Four design properties, each deliberate:
   the forbidden strings in order to forbid them, so a whole-command scan
   would block `search_source.py 'Co-Authored-By'` and every grep of the
   guard's own docstring. That is the false-positive class that gets a
-  guard turned off; the destructive guard learned the same lesson
-  through its read-only span suppression.
+  guard turned off.
 - **Short flags include a CLUSTER.** `git commit -am` and `-Sam` are the
-  commonest shorthands, and matching only a token starting `-m` missed
-  both — in a repo that mandates `-S`, that was the widest hole the
-  guard had. It follows git's own parse-options semantics: within a
-  single-dash cluster the flag letter either ends the token (the value
-  is the next token) or the value is glued on after it.
+  commonest shorthands (`-Sam` especially, in a repo that mandates `-S`), and a
+  match on a token starting `-m` misses both. It follows git's own parse-options
+  semantics: within a single-dash cluster the flag letter either ends the token
+  (the value is the next token) or the value is glued on after it.
 - **It fails open.** An unbalanced quote or unparseable payload allows
   the call, like every other guard here.
 
@@ -241,9 +232,9 @@ and the hook's tokenizer never see (a make recipe, `python3 x.py`),
 variable indirection (`P=op; $P read`), a symlinked spelling of a
 reference file, a recursive delete of a parent directory, an MCP tool
 that shells out, and a session or sub-agent without the wiring. The
-hook's shell parse is also a best-effort model of bash, not bash itself:
-four adversarial review rounds each found a quoting shape it misread,
-so treat it as the loud first layer, never the last one. There
+hook's shell parse is also a best-effort model of bash, not bash itself,
+with quoting shapes it misreads, so treat it as the loud first layer,
+never the last one. There
 the layer that holds is the **1Password SSH agent's own per-key
 prompt**: a signing request from any process names the key and the
 requesting process, and the operator refuses it. The literal
