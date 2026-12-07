@@ -19,6 +19,17 @@
       ]
     },
     {
+      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "default": null,
+      "kind": "knob",
+      "name": "DROPSET_FLEET_ARCHITECT_TOTAL",
+      "required": false,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",

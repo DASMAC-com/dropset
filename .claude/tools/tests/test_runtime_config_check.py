@@ -542,5 +542,48 @@ class RenameTests(Fixture):
                 self.assertEqual(code, 2)
 
 
+class NativeTests(Fixture):
+    """A row named in the new prefix from the start, with no old name."""
+
+    ROW = {"name": "DROPSET_CAP", "kind": "knob", "required": False, "default": None}
+
+    def setUp(self):
+        super().setUp()
+        self.write_manifest(ROWS + [self.ROW])
+        self.put(".claude/tools/cap.py", 'cap = env.get("DROPSET_CAP")\n')
+        self.put(
+            ".claude/shell/runtime-config.example.zsh",
+            EXAMPLE + "# export DROPSET_CAP=4\n",
+        )
+
+    def test_a_native_row_read_and_shown_exported_is_in_sync(self):
+        code, out = self.call("--static")
+        self.assertEqual(code, 0, out)
+
+    def test_a_native_row_read_nowhere_is_stale(self):
+        self.put(".claude/tools/cap.py", "cap = None\n")
+        self.assertIn(
+            "stale row: DROPSET_CAP is read nowhere", self.call("--static")[1]
+        )
+
+    def test_a_native_row_missing_from_the_example_fails(self):
+        self.put(".claude/shell/runtime-config.example.zsh", EXAMPLE)
+        self.assertIn("example gap: DROPSET_CAP", self.call("--static")[1])
+
+    def test_a_native_row_a_tool_reads_must_be_shown_exported(self):
+        self.put(
+            ".claude/shell/runtime-config.example.zsh", EXAMPLE + "# DROPSET_CAP=4\n"
+        )
+        self.assertIn("export gap: DROPSET_CAP", self.call("--static")[1])
+
+    def test_an_unlisted_dropset_name_is_still_no_read(self):
+        # Only a manifest row is matched by name; product names stay out.
+        self.put(".claude/tools/db.py", 'url = env.get("DROPSET_DB_URL")\n')
+        manifest = json.loads((self.root / rc.MANIFEST).read_text())
+        reads = rc.scan(self.root, rc.native_names(manifest))
+        self.assertNotIn("DROPSET_DB_URL", reads.sites)
+        self.assertIn("DROPSET_CAP", reads.sites)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -47,7 +47,11 @@ work takes the budget first; what the reading cannot admit is listed as held
 with the number that refused it, and ``--over-budget`` (``fleet go
 --over-budget``) admits it anyway, ``DS_FLEET_TOTAL`` excepted. A resumed
 session spends one of that total like a new one, and a resumed building
-session counts as a builder, since it builds again within minutes. Under
+session counts as a builder, since it builds again within minutes. The resume
+list is in Linear priority order (none last), so where a cap binds the urgent
+session resumes first; a resumed architect (its ``.tier`` reads ``advisor``)
+meets the architects' cap, ``DROPSET_FLEET_ARCHITECT_TOTAL``, and the rest are
+listed as held. Under
 ``--apply`` the reading runs under the dispatcher's machine-wide admission lock
 and reserves what it admits, so a dispatch racing the resume cannot spend the
 same free slots (see the dispatcher's "One admission at a time").
@@ -108,6 +112,7 @@ query InFlight($filter: IssueFilter, $first: Int!, $after: String) {
     nodes {
       identifier
       title
+      priority
       state { name type }
     }
   }
@@ -366,6 +371,15 @@ def mark_attention(tty: str) -> bool:
     return iterm_api.mark_attention(tty)
 
 
+def priority_rank(entry: dict) -> int:
+    """Linear's priority as a sort key: 1 (urgent) to 4 (low), then 0 (none)
+    or an unreadable one last."""
+    priority = entry.get("priority")
+    if isinstance(priority, bool) or not isinstance(priority, (int, float)):
+        return 5
+    return int(priority) if 1 <= priority <= 4 else 5
+
+
 def plan(api_key: str, project_id: str) -> dict:
     """What a run would do, without doing any of it."""
     issues = in_flight(api_key, project_id)
@@ -379,6 +393,7 @@ def plan(api_key: str, project_id: str) -> dict:
             "tag": tag,
             "title": issue.get("title"),
             "state": (issue.get("state") or {}).get("name"),
+            "priority": issue.get("priority"),
         }
         if tag is None:
             unrecognized.append(entry)
@@ -386,6 +401,9 @@ def plan(api_key: str, project_id: str) -> dict:
             skipped.append(entry)
         else:
             resume.append(entry)
+    # The gate admits in order, so the resume list is in priority order:
+    # where a cap binds (the total, the architects'), the urgent resume first.
+    resume.sort(key=priority_rank)
     return {
         "in_flight": len(issues),
         "live_tags": sorted(live),
@@ -410,8 +428,20 @@ def admit(
     for entry in entries:
         cls = session_dispatch.recorded_class(directory, entry["tag"])
         entry["class"] = cls
+        # A resumed architect counts toward the architects' cap like a new one.
+        architect = (
+            session_dispatch.recorded_role(directory, entry["tag"]) == "architect"
+        )
         label = "(free)" if cls == session_dispatch.FREE else ""
-        slots.append(session_dispatch.Slot(resume_command(entry["tag"]), cls, label))
+        slots.append(
+            session_dispatch.Slot(
+                resume_command(entry["tag"]),
+                cls,
+                label,
+                issue=entry["tag"],
+                architect=architect,
+            )
+        )
     gated = session_dispatch.gate(
         slots, directory, over_budget=over_budget, reserve=reserve
     )

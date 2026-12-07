@@ -207,8 +207,22 @@ class Verdict(unittest.TestCase):
     def test_the_load_gate_refuses_only_above_its_limit(self):
         for load, reasons in (("16.00", []), ("16.01", ["load"])):
             r = reading(ctl=sysctl(load=load))
+            k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
             with self.subTest(load=load):
-                self.assertEqual(ml.verdict(r, knobs(r), "free")[1], reasons)
+                self.assertEqual(ml.verdict(r, k, "building")[1], reasons)
+
+    def test_the_load_gate_refuses_only_a_builder(self):
+        r = reading(ctl=sysctl(load="28.00"))
+        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        self.assertEqual(ml.verdict(r, k, "building"), (0, ["load"]))
+        # A free session never builds: the total's room is its.
+        self.assertEqual(ml.verdict(r, k, "free"), (14, []))
+
+    def test_load_with_a_machine_check_holds_free_on_that_check_alone(self):
+        r = reading(ctl=sysctl(load="28.00", pressure=4))
+        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        self.assertEqual(ml.verdict(r, k, "free"), (0, ["pressure"]))
+        self.assertEqual(ml.verdict(r, k, "building"), (0, ["pressure", "load"]))
 
     def test_swap_is_reported_not_refused(self):
         r = reading(ctl=sysctl(swap="43.00M"))
@@ -217,17 +231,12 @@ class Verdict(unittest.TestCase):
         self.assertEqual(ml.verdict(r, k, "building"), (1, []))
         self.assertEqual(r.sysctl.swap_used, 43 * 1024**2)
 
-    def test_each_machine_check_refuses_both_classes(self):
-        cases = {
-            "pressure": dict(ctl=sysctl(pressure=4)),
-            "load": dict(ctl=sysctl(load="28.00")),
-        }
-        for reason, kw in cases.items():
-            r = reading(**kw)
-            k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
-            for cls in ("building", "free"):
-                with self.subTest(reason=reason, cls=cls):
-                    self.assertEqual(ml.verdict(r, k, cls), (0, [reason]))
+    def test_kernel_pressure_refuses_both_classes(self):
+        r = reading(ctl=sysctl(pressure=4))
+        k = knobs(r, DS_FLEET_BUILD_WAIT_S=600)
+        for cls in ("building", "free"):
+            with self.subTest(cls=cls):
+                self.assertEqual(ml.verdict(r, k, cls), (0, ["pressure"]))
 
     def test_memory_reserve_refuses_both_classes(self):
         r = reading()
@@ -335,7 +344,8 @@ class Main(unittest.TestCase):
             env={"DS_FLEET_TOTAL": "2", "DS_FLEET_CPU_LOAD_MAX": "10"},
         )
         self.assertEqual(code, ml.RED)
-        self.assertIn("free: refused on load (10.8, limit 10); clients (2 of 2)", out)
+        # The load limit holds builders only: free is refused on the total.
+        self.assertIn("free: refused on clients (2 of 2)\n", out)
         self.assertIn(
             "would free a slot: load falling under 10; a session closing (total 2)",
             out,
