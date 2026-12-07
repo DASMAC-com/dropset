@@ -2217,11 +2217,12 @@ unfunction task chore architect 2>/dev/null
 # session whose worktree was pruned.
 #
 # EVERY EXIT SIGNS THE 1PASSWORD CLI OUT. A launch signs out in `_ds_claude`,
-# but a refusal before it (an unresolved tier, a base-repo or substrate-enter
-# refusal, no session id, a refused title) has no launch to do it, and the
-# read that title check made would stay warm in the tab. So `_ds_op_signout`
+# but any refusal before it, in any start or reopen, has no launch to do it,
+# and the reads made so far would stay warm in the tab. So `_ds_op_signout`
 # runs in an `always` block around the whole verb, the one exit path every
 # start shares; after a launch it is a no-op, its read flag already cleared.
+# The forms this verb takes are pinned against `session_dispatch.validate` by
+# `.claude/tools/tests/issue_grammar.py`: a new form gets a row there.
 issue() {
   { _ds_issue_launch "$@" } always { _ds_op_signout }
 }

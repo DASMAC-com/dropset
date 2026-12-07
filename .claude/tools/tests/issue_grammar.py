@@ -6,7 +6,9 @@ The shell's ``issue`` (``.claude/shell/init.zsh``) and
 mirrored fixture lists let them drift. This table is the only list: each row
 names the words and the verdict expected from EACH side, and
 ``test_shell_launcher`` and ``test_session_dispatch`` both run every row, so
-a form one side starts accepting fails the other side's row.
+a form one side starts accepting fails the other side's row. The table pins
+only the forms it lists: a change that teaches either side a NEW form adds
+its row here in the same change.
 
 The sides may disagree in one direction only, the one
 ``validate``'s docstring names as cheap: a form the shell takes that the

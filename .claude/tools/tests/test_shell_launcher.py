@@ -1230,16 +1230,27 @@ class IssueRefusalSignoutTest(unittest.TestCase):
 
     def test_a_reopen_refusal_after_a_read_signs_out(self) -> None:
         """A Bedrock reopen reads its token entering the substrate; the
-        resolver's `refuse` then returns before any launch."""
-        got = self.issue(
-            "_ds_issue_recorded() { return 0; }; "
-            "_ds_substrate_enter() { _DS_OP_READ=1; }; "
-            'python3() { [[ "$*" == *resolve_session.py* ]] && print refuse; }; '
-            "issue 999995",
-            marker=True,
-        )
-        self.assert_signed_out_once(got)
-        self.assertIn("(reopen)", got.stdout)
+        resolver's `refuse`, or a worktree gone before the `cd`, then returns
+        before any launch."""
+        for name, verdict, why in (
+            ("resolver refuse", "print refuse", ""),
+            (
+                "worktree gone",
+                "print -l resume sid /nonexistent-999995",
+                "is gone — not resuming sid",
+            ),
+        ):
+            with self.subTest(name):
+                got = self.issue(
+                    "_ds_issue_recorded() { return 0; }; "
+                    "_ds_substrate_enter() { _DS_OP_READ=1; }; "
+                    f'python3() {{ [[ "$*" == *resolve_session.py* ]] && {verdict}; }}; '
+                    "issue 999995",
+                    marker=True,
+                )
+                self.assert_signed_out_once(got)
+                self.assertIn("(reopen)", got.stdout)
+                self.assertIn(why, got.stderr)
 
     def test_a_launch_signs_out_only_in_the_launcher(self) -> None:
         """After a launch the exit path finds no pending read: one sign-out."""

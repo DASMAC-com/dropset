@@ -177,7 +177,8 @@ def validate(argv: list[str]) -> list[str]:
     window. Neither is silent, which is what makes duplicating the grammar
     acceptable rather than a second source of truth to keep in sync. The
     `issue` forms are pinned on both sides by one case table,
-    `tests/issue_grammar.py`, which both sides' tests read.
+    `tests/issue_grammar.py`, which both sides' tests read; a new form is
+    pinned only once it has a row there.
     """
     if not argv:
         raise ValueError("no verb given")
