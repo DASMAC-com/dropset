@@ -50,6 +50,11 @@ class FitTest(unittest.TestCase):
         self.assertEqual(out, ["    rm -rf \\", f"      {path}"])
         self.assertFalse(over(out[1]))
 
+    def test_a_stray_quote_still_wraps(self):
+        out = fit('  error: unexpected " in ' + "word " * 30)
+        self.assertGreater(len(out), 1)
+        self.assertFalse(any(over(o) for o in out))
+
     def test_an_indented_word_too_long_for_the_room_keeps_its_indent(self):
         word = "/Users/x/" + "q" * 120
         self.assertEqual(fit(f"      {word}"), [f"      {word}"])

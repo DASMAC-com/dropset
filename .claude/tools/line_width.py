@@ -59,6 +59,10 @@ _QUOTED_SPACE = "\x00"
 
 
 def _protect_quotes(text: str) -> str:
+    # A stray quote (an error message's) pairs with nothing: protecting from it
+    # would make the rest of the line one word that never wraps.
+    if text.count('"') % 2:
+        return text
     out, quoted = [], False
     for ch in text:
         if ch == '"':
