@@ -254,9 +254,9 @@ committed doc.
 
 ## 4. The destructive ask
 
-The morning's one destructive question, asked once, here (ruling
-16). Worktrees and branches are no longer in it: step 1 pruned them.
-Gather, each in as few calls as it needs:
+The morning's one destructive question, asked once, here. Worktrees and branches
+are no longer in it: step 1 pruned them. Gather, each in as few calls as it
+needs:
 
 - **The transcript purge**, run from these commands, never by
   invoking `purge-conversations`: that skill's ~15k bytes would stay

@@ -169,7 +169,7 @@ def is_capped(path: str) -> bool:
     """A file the ``skill-size`` hook caps: ``CLAUDE.md``, a skill's entry
     file ``.claude/skills/<name>/SKILL.md``, or a bounded file — markdown
     under ``docs/conventions/``, ``.claude/shared/`` or a skill directory.
-    A cold or closed file reads as capped too: re-running the hook costs less
+    A cold file reads as capped too: re-running the hook costs less
     than reading its marker here.
 
     Two edits that each fit the cap can merge to a result that does not, so an

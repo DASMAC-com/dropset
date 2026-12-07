@@ -362,7 +362,7 @@ bytes would leave above 95% of its cap (`grows <path> to <n>%`). A `=`
 row is frozen and its printed percent is against the cap, so judge it
 instead against its ceiling in `cfg/doc-size-baseline.json`, the same
 95% (`grows <path> to <n>% of its ceiling`). `./CLAUDE.md` is the `CLAUDE.md`
-row; a path with no row (new, cold or closed) is said so. The tick
+row; a path with no row (new or cold) is said so. The tick
 decides; nothing is refused.
 
 **Retitle on the tick.** A title that is shorthand or no longer
@@ -566,7 +566,7 @@ one message per turn that needs it:
 - the Planning document, outside the bootstrap and close-out
   rewrites and its ruling notes.
 
-**It files only what it is handed** (three sources) — no yes first, Backlog, no
+**It files only what it is handed** — no yes first, Backlog, no
 edge, the sender acknowledged with the number (the convention's "Who files
 what") — plus the architect task below and a ruling note's task. Each body whose
 task adds text to a size-limited file carries the `**Grows**:` line
