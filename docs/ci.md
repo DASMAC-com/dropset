@@ -196,8 +196,9 @@ The `pre-commit` hook cache is lint-only, and its default-branch copy comes
 from a dedicated `push: main` run of `lint.yml`. PR and queue runs still save
 it on a miss, as before. That run executes only checkout, the Node and Python
 setup, the pip install, the runner-image probe that qualifies the cache key,
-the hook-cache restore, `install-hooks` and the save; every other step
-carries `if: github.event_name != 'push'`, and setup-node's pnpm cache is off
+the reach step (its filters skip off `pull_request`), the hook-cache
+restore, `install-hooks` and the save; every other step carries
+`if: github.event_name != 'push'`, and setup-node's pnpm cache is off
 there, since nothing installs into the store. Without it the cache was cold
 on every merge-queue run and on the first run of each new PR, costing the
 `install-hooks` step: a median of 1.6 minutes across 86
@@ -288,8 +289,9 @@ when a queue workflow (one with a `merge_group` trigger) runs a target no
 row lists or a `make` argument it cannot read, when a row lists a target
 its workflow no longer runs, when the ruleset mirror
 (`docs/conventions/github-mcp.md`) and the rows disagree on a context, when
-a row names a workflow that does not gate the queue, or when a row names a
-target the Makefile lacks.
+a row names a workflow that does not gate the queue, when a row names a
+target the Makefile lacks, or when the step-level change gates drift from
+their tables (section 9).
 
 Lint has two local forms of one hook set (`cfg/pre-commit-lint.yml`), and
 CI runs only the first:
@@ -314,8 +316,9 @@ features and skip its feature-gated modules. The set comes from
 `--all-targets` build exactly and is a superset for `cargo doc`, so the
 abridged rustdoc can fail on a dev-only feature the full sweep never
 documents. When the files cover every tracked `.rs` file it
-runs the workspace commands unchanged, which is how the full sweep and CI
-stay identical. A Rust file outside any member package maps to the whole
+runs the workspace commands unchanged, which is how the full sweep and a
+queue run stay identical (a PR run may skip both, section 9). A Rust file
+outside any member package maps to the whole
 workspace, so a gap in the mapping costs a full sweep and never skips a
 check.
 
@@ -418,12 +421,15 @@ first. The four `Lint*` checks all green (`Lint`, `Lint (clippy)`,
 `Tests*` checks all green kill or skip the local test; the `code` filter
 reports an excluded PR's Tests jobs as passing, while a `skipping` one
 (its `Detect changes` failed) verified nothing and never settles the
-check. A red on either side ends the race. The result is one verdict
+check. A reach-gated `Lint*` job that skipped its steps (section 9)
+reports green the same way and settles its check likewise. A red on
+either side ends the race. The result is one verdict
 line naming the settling side of each check and the SHA, and the call
 also appends a `machine_load.py --sample` line to the fleet log.
 
-A local pass is enough to take the next step, never to merge: CI's full
-sweep runs once at the trigger, and the merge queue runs it again. CI is
+A local pass is enough to take the next step, never to merge: CI runs
+once at the trigger, scoped to what the PR reaches (section 9), and the
+merge queue runs everything. CI is
 skipped when it cannot speak for the tree: when the head carries the
 skip trailer, when HEAD is unpushed, when the tree is dirty, or after
 three failed reads in a row. The verdict then says `not-consulted`. An
@@ -452,6 +458,9 @@ uncommitted tree) passes that workflow's `code` filter, the skip CI
 makes; the race prints the skipped targets first and the verdict
 carries `skipped=<targets>`. CI settles a stage only when every context
 that target mirrors is green, and the verdict carries `mode=full`. A
+reach-skipped green (section 9) can settle a stage the local side would
+have run unscoped; that is sound only as far as the remote classes are,
+and the queue is the backstop. A
 context with no local mirror (`Frontend`, `Detect changes`,
 `Semantic PR`) is never read by the race; the CI wait gates it. A new CI
 job gets a local mirror by gaining a manifest row, never by an edit to
@@ -568,10 +577,11 @@ CI runs what a change reaches, and the merge queue runs everything.
 action `.github/actions/reach`: `Lint (clippy)`, `Lint (rustdoc)` and
 `Lint (tools-tests)` in `lint.yml`, `SDK`, `Frontend`, and the decks
 build inside `Lint`. Each job runs the action right after checkout,
-naming the classes its heavy steps serve, and conditions every later
-step on its `hit` output. On a `pull_request` run that reaches none of
-those classes, the job starts, skips those steps and reports success
-in seconds.
+naming the classes its heavy steps serve, and conditions those steps on
+its `hit` output: every later step, except in `Lint`, where only the
+decks build is gated and the hooks always run. On a `pull_request` run
+that reaches none of those classes, the job starts, skips those steps
+and reports success in seconds.
 
 | Job                               | Classes              |
 | --------------------------------- | -------------------- |
@@ -596,24 +606,31 @@ builds neither Rust nor the frontend.
 - **An error over-runs.** The filter steps are `continue-on-error`, so a
   paths-filter or API failure also leaves the outputs empty and runs
   everything. Every gated job carries `pull-requests: read`, which the
-  filter needs to list a PR's files.
+  filter needs to list a PR's files. GitHub's file listing stops at 3,000
+  files without an error, so a larger PR's run can skip a step it should
+  have run; the queue catches what it misses.
 - **Step level only.** A job-level `if:` would report success with no run
   at all, and a trigger `paths` filter would leave a required check
   pending (`docs/conventions/github-mcp.md` → "Required status checks").
   No required check was added, renamed or removed, so the ruleset is
   untouched.
 - **The race reads these greens like the `code` filter's.** A gated job's
-  green settles the local stage it mirrors (section 7). That is sound,
-  because the remote skip and the local scoping answer the same
-  question of reach.
+  green settles the local stage it mirrors (section 7), even when the
+  local stage would have run unscoped. That is sound as far as the
+  remote classes are: a diff that reaches none of a job's classes cannot
+  change its result. The queue reruns it either way.
 - **One definition, held by the CI-mirror check.** The classes' globs live once
   in the action, in a `claimed` filter per class and an `unclaimed` deny-list of
   every claimed glob. `ci_mirror_check.py` holds them equal to its
   `REMOTE_CLASSES` table, whose `rust` class is `review_diff.RUST_REACHABLE`
-  itself. It also holds each job's `classes` input to `REMOTE_REACH`, so a job
-  that names another class, gates no step, or runs the action unlisted fails
-  lint. The local gate's own reach classes are being added to the CI-mirror
-  manifest separately. Once they land, `REMOTE_CLASSES` is the table to point at
-  them; until then the two are kept in step by hand. A remote filter cannot see
-  a Rust fixture hit, a test reading a frontend file, so the queue is what
-  catches one.
+  itself and whose `every` list is the clippy hook entry's computed import
+  closure. It also holds the backstop: every `hit` term compares `!= 'false'`,
+  and both filter steps run only on `pull_request` with `continue-on-error`.
+  Each job's reach step must be `id: 'reach'` with the classes `REMOTE_REACH`
+  gives it, and every later step must gate on
+  `steps.reach.outputs.hit == 'true'` (`Lint` excepted). A job that drifts, or
+  that runs the action unlisted, fails lint. The local gate's own reach classes
+  are being added to the CI-mirror manifest separately. Once they land,
+  `REMOTE_CLASSES` is the table to point at them; until then the two are kept
+  in step by hand. A remote filter cannot see a Rust test that reads a frontend
+  file as a fixture; the queue catches that case.

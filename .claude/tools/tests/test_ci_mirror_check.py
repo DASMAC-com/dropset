@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -272,10 +273,23 @@ class CheckTest(unittest.TestCase):
 REACH_ACTION = """\
 ---
 name: 'Reach'
+outputs:
+  hit:
+    description: >-
+      'true' when the job's heavy steps must run
+    value: >-
+      ${{ steps.claimed.outputs.every != 'false'
+      || steps.unclaimed.outputs.unclaimed != 'false'
+      || (contains(format(' {0} ', inputs.classes), ' rust ')
+      && steps.claimed.outputs.rust != 'false')
+      || (contains(format(' {0} ', inputs.classes), ' tools ')
+      && steps.claimed.outputs.tools != 'false') }}
 runs:
   steps:
   - continue-on-error: true
     id: 'claimed'
+    if: |
+      github.event_name == 'pull_request'
     uses: 'example/paths-filter@x'
     with:
       filters: |
@@ -287,6 +301,8 @@ runs:
         - '.claude/**'
   - continue-on-error: true
     id: 'unclaimed'
+    if: |
+      github.event_name == 'pull_request'
     uses: 'example/paths-filter@x'
     with:
       filters: |
@@ -312,6 +328,10 @@ jobs:
         classes: 'rust'
     - if: |
         steps.reach.outputs.hit == 'true'
+      run: 'cargo build'
+    # A comment naming steps.reach.outputs.hit gates nothing.
+    - if: |
+        steps.reach.outputs.hit == 'true'
       run: 'cargo clippy'
   plain:
     name: 'Plain'
@@ -324,16 +344,30 @@ CLASSES = {"every": ("tool.py",), "rust": ("**/*.rs",), "tools": (".claude/**",)
 REACH = {"lint.yml:clippy": ("rust",)}
 
 
-def reach(workflow=REACH_YML, action=REACH_ACTION, classes=None, table=None):
+def reach(
+    workflow=REACH_YML,
+    action=REACH_ACTION,
+    classes=None,
+    table=None,
+    partial=frozenset(),
+    every_closure=None,
+):
     return cmc.check_reach(
         {"lint.yml": workflow},
         action,
         CLASSES if classes is None else classes,
         REACH if table is None else table,
+        partial,
+        every_closure,
     )
 
 
 class ReachTest(unittest.TestCase):
+    def assertOne(self, problems, *needles):
+        self.assertEqual(len(problems), 1, problems)
+        for needle in needles:
+            self.assertIn(needle, problems[0])
+
     def test_parse_reach_action(self):
         filters, quantifier = cmc.parse_reach_action(REACH_ACTION)
         self.assertEqual(filters["rust"], ["**/*.rs"])
@@ -345,10 +379,118 @@ class ReachTest(unittest.TestCase):
         jobs = cmc.reach_jobs(REACH_YML)
         self.assertEqual(list(jobs), ["clippy"])
         self.assertEqual(jobs["clippy"].steps[0].classes, ("rust",))
-        self.assertEqual(jobs["clippy"].gated, 1)
+        self.assertEqual(jobs["clippy"].steps[0].id, "reach")
+        self.assertEqual(jobs["clippy"].after, ["ok", "ok"])
 
     def test_in_sync_fixture_is_clean(self):
         self.assertEqual(reach(), [])
+
+    def test_a_class_with_no_filter(self):
+        classes = {**CLASSES, "frontend": ("frontend/**",)}
+        problems = reach(classes=classes)
+        self.assertTrue(any("no `frontend` filter" in p for p in problems), problems)
+
+    def test_a_class_filter_with_a_quantifier(self):
+        action = REACH_ACTION.replace(
+            "        - '.claude/**'\n",
+            "        - '.claude/**'\n      predicate-quantifier: 'every'\n",
+            1,
+        )
+        problems = reach(action=action)
+        self.assertTrue(
+            any("default predicate-quantifier" in p for p in problems), problems
+        )
+
+    def test_a_filter_not_in_the_table(self):
+        classes = {k: v for k, v in CLASSES.items() if k != "tools"}
+        problems = reach(classes=classes, table={"lint.yml:clippy": ("rust",)})
+        self.assertTrue(
+            any("`tools` is not in REMOTE_CLASSES" in p for p in problems), problems
+        )
+
+    def test_a_table_naming_an_unknown_class(self):
+        problems = reach(table={"lint.yml:clippy": ("rust", "every")})
+        self.assertTrue(any("unknown class(es) ['every']" in p for p in problems))
+
+    def test_a_reach_step_run_twice(self):
+        workflow = REACH_YML.replace(
+            "    - uses: 'actions/checkout@v6'\n",
+            "    - uses: 'actions/checkout@v6'\n"
+            "    - id: 'reach'\n"
+            "      uses: './.github/actions/reach'\n"
+            "      with:\n"
+            "        classes: 'rust'\n",
+        )
+        self.assertOne(reach(workflow=workflow), "2 times")
+
+    def test_a_reach_step_without_its_id(self):
+        workflow = REACH_YML.replace("    - id: 'reach'\n      uses:", "    - uses:")
+        self.assertOne(reach(workflow=workflow), "has id None")
+
+    def test_a_gate_compared_to_a_boolean(self):
+        workflow = REACH_YML.replace(
+            "hit == 'true'\n      run: 'cargo clippy'",
+            "hit == true\n      run: 'cargo clippy'",
+        )
+        problems = reach(workflow=workflow)
+        self.assertTrue(any("other than as" in p for p in problems), problems)
+        self.assertTrue(any("1 step(s)" in p for p in problems), problems)
+
+    def test_an_ungated_later_step(self):
+        workflow = REACH_YML.replace(
+            "      run: 'cargo clippy'\n", "      run: 'cargo clippy'\n    - run: 'x'\n"
+        )
+        self.assertOne(reach(workflow=workflow), "1 step(s)", "ungated")
+        self.assertEqual(
+            reach(workflow=workflow, partial=frozenset({"lint.yml:clippy"})), []
+        )
+
+    def test_a_hit_term_that_reads_empty_as_a_skip(self):
+        action = REACH_ACTION.replace(
+            "steps.claimed.outputs.every != 'false'",
+            "steps.claimed.outputs.every == 'true'",
+        )
+        self.assertOne(reach(action=action), "== 'true'", "empty output")
+
+    def test_a_class_with_no_hit_term(self):
+        action = REACH_ACTION.replace(
+            "      || (contains(format(' {0} ', inputs.classes), ' tools ')\n"
+            "      && steps.claimed.outputs.tools != 'false') }}",
+            " }}",
+        )
+        self.assertOne(reach(action=action), "no term for class `tools`")
+
+    def test_a_filter_step_off_the_pull_request_guard(self):
+        action = REACH_ACTION.replace(
+            "    id: 'unclaimed'\n    if: |\n      github.event_name == "
+            "'pull_request'\n",
+            "    id: 'unclaimed'\n",
+        )
+        self.assertOne(reach(action=action), "`unclaimed`", "only on pull_request")
+
+    def test_a_filter_step_that_can_fail(self):
+        action = REACH_ACTION.replace(
+            "  - continue-on-error: true\n    id: 'claimed'",
+            "  - continue-on-error: false\n    id: 'claimed'",
+        )
+        self.assertOne(reach(action=action), "`claimed`", "continue-on-error")
+
+    def test_every_must_match_the_import_closure(self):
+        self.assertEqual(reach(every_closure=["tool.py"]), [])
+        self.assertOne(reach(every_closure=["other.py", "tool.py"]), "closure")
+
+    def test_import_closure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tools = Path(tmp)
+            (tools / "entry.py").write_text("import os\nimport a\n")
+            (tools / "a.py").write_text("from b import x\ndef f():\n    import c\n")
+            (tools / "b.py").write_text("")
+            (tools / "c.py").write_text("import entry\n")
+            (tools / "unused.py").write_text("")
+            self.assertEqual(
+                cmc.import_closure(tools, "entry"),
+                [f".claude/tools/{n}.py" for n in ("a", "b", "c", "entry")],
+            )
 
     def test_a_class_glob_drift(self):
         classes = {**CLASSES, "rust": ("**/*.rs", "Cargo.lock")}
@@ -394,7 +536,7 @@ class ReachTest(unittest.TestCase):
 
 
 class CommittedTreeTest(unittest.TestCase):
-    def test_the_committed_reach_tables_match_the_action(self):
+    def test_the_committed_rust_class_matches_the_action(self):
         # The rust class is `review_diff.RUST_REACHABLE`, so this also
         # catches an edit there the action did not follow.
         action = (ROOT / cmc.REACH_ACTION).read_text()

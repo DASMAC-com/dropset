@@ -17,9 +17,12 @@ drifting. It fails, one line per finding, when:
 - a row names a workflow that does not gate the queue;
 - a row names a ``ci`` or ``local`` target the Makefile does not define;
 - the step-level change gate drifts (:func:`check_reach`): the reach
-  action's filters differ from :data:`REMOTE_CLASSES`, or a job's reach
-  step names other classes than :data:`REMOTE_REACH` gives it, gates no
-  step, or sits in a job the table does not list.
+  action's filters differ from :data:`REMOTE_CLASSES`, its ``hit`` output
+  or filter steps would stop reading an empty output as a hit (the queue
+  backstop), the ``every`` class is not the clippy hook entry's import
+  closure, or a table job's reach step is missing, repeated, misnamed or
+  names other classes than :data:`REMOTE_REACH`, a later step is ungated
+  or gated any other way, or a job the table does not list runs it.
 
 Otherwise it exits 0 with one summary line. The YAML walk is line-based and
 deliberately minimal: top-level ``on`` / ``jobs`` keys, job ids at indent 2,
@@ -47,6 +50,12 @@ WORKFLOWS = Path(".github") / "workflows"
 REACH_ACTION = Path(".github") / "actions" / "reach" / "action.yml"
 REACH_USES = "./.github/actions/reach"
 REACH_GATE = "steps.reach.outputs.hit"
+#: The one condition a gated step may use: the output is the string 'true',
+#: and a bare `true` compares a string with a boolean and is always false.
+REACH_CONDITION = "steps.reach.outputs.hit == 'true'"
+#: The tool the clippy and rustdoc hooks run (cfg/pre-commit-lint.yml): the
+#: `every` class must be exactly its import closure.
+HOOK_ENTRY = "cargo_scope"
 
 #: The remote reach classes: the globs each class claims in the reach
 #: action's ``claimed`` filter. ``every`` is the tool sources the clippy and
@@ -59,8 +68,10 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     "every": (
         ".claude/tools/cargo_scope.py",
         ".claude/tools/lint_paths.py",
+        ".claude/tools/render_skills.py",
         ".claude/tools/review_diff.py",
         ".claude/tools/review_tier.py",
+        ".claude/tools/scratch_path.py",
     ),
     "frontend": (
         "brand-assets/**",
@@ -97,6 +108,10 @@ REMOTE_REACH: dict[str, tuple[str, ...]] = {
     # `SDK`: the Rust crates and the TS client both.
     "sdk.yml:sdk": ("frontend", "rust"),
 }
+
+#: Table jobs that gate only some later steps; every other table job gates
+#: each step after its reach step.
+REMOTE_PARTIAL = frozenset({"lint.yml:lint"})
 MANIFEST = Path("cfg") / "ci-mirror.json"
 MAKEFILE = Path("Makefile")
 RULESET_DOC = Path("docs") / "conventions" / "github-mcp.md"
@@ -117,6 +132,7 @@ _SHELL_SPLIT_RE = re.compile(r"[;&|()]+")
 _TARGET_RE = re.compile(r"^[A-Za-z0-9][\w.-]*$")
 _RULE_RE = re.compile(r"^([^\s#:=.][^:=]*?|\.[^\s:=]+)\s*::?(?!=)")
 _CONTEXT_LIST_RE = re.compile(r"(?:`[^`]+`[,.]?\s*)+")
+_IMPORT_RE = re.compile(r"^\s*(?:import (\w+)|from (\w+) import)", re.MULTILINE)
 
 
 @dataclass
@@ -365,18 +381,51 @@ def check(
 @dataclass
 class ReachStep:
     classes: tuple[str, ...] | None = None
+    id: str | None = None
 
 
 @dataclass
 class ReachJob:
     steps: list[ReachStep] = field(default_factory=list)
-    gated: int = 0  # lines naming the reach step's output
+    #: Each step after the first reach step: ``ok`` (its ``if:`` holds
+    #: :data:`REACH_CONDITION`), ``bad`` (it reads the output otherwise) or
+    #: ``none`` (it does not read it).
+    after: list[str] = field(default_factory=list)
+
+
+def _steps(lines: list[str], indent: int) -> list[list[str]]:
+    """``lines`` split into list items at ``indent`` (each item's lines,
+    comment lines dropped); lines before the first item are ignored."""
+    items: list[list[str]] = []
+    marker = " " * indent + "- "
+    for line in lines:
+        if line.startswith(marker):
+            items.append([line])
+        elif items and not line.lstrip().startswith("#"):
+            items[-1].append(line)
+    return items
+
+
+def _key_text(step: list[str], key: str) -> str | None:
+    """A step key's value, continuation lines folded in, or ``None``."""
+    for at, line in enumerate(step):
+        match = re.match(rf"^(\s*(?:-\s+)?){re.escape(key)}:\s*(.*)$", line)
+        if not match:
+            continue
+        col = len(match.group(1))
+        body = [match.group(2)]
+        for more in step[at + 1 :]:
+            if more.strip() and _indent(more) <= col:
+                break
+            body.append(more.strip())
+        return " ".join(" ".join(body).split())
+    return None
 
 
 def parse_reach_action(text: str) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """The reach action's path filters (name to globs, every step's), and
-    each filter's ``predicate-quantifier`` (``some`` when its step sets
-    none)."""
+    """The reach action's path filters (name to globs, across all its
+    steps), and each filter's ``predicate-quantifier`` (``some`` when its
+    step sets none)."""
     filters: dict[str, list[str]] = {}
     quantifier: dict[str, str] = {}
     step: list[str] = []
@@ -412,9 +461,10 @@ def parse_reach_action(text: str) -> tuple[dict[str, list[str]], dict[str, str]]
 
 
 def reach_jobs(text: str) -> dict[str, ReachJob]:
-    """Each job that runs the reach action: its reach steps' ``classes``,
-    and how many of its lines read the action's ``hit`` output."""
-    jobs: dict[str, ReachJob] = {}
+    """Each job that runs the reach action: its reach steps (``id`` and
+    ``classes``), and how each later step's ``if:`` reads the ``hit``
+    output."""
+    bodies: dict[str, list[str]] = {}
     section = None
     job = None
     for line in text.splitlines():
@@ -427,21 +477,106 @@ def reach_jobs(text: str) -> dict[str, ReachJob]:
         job_match = _JOB_RE.match(line)
         if job_match:
             job = job_match.group(1)
-            continue
-        if job is None:
-            continue
-        uses = re.match(r"^\s*(?:-\s+)?uses:\s*(.+)$", line)
-        if uses and _unquote(uses.group(1)) == REACH_USES:
-            jobs.setdefault(job, ReachJob()).steps.append(ReachStep())
-            continue
-        classes = re.match(r"^\s+classes:\s*(.+)$", line)
-        if classes and job in jobs and jobs[job].steps[-1].classes is None:
-            jobs[job].steps[-1].classes = tuple(
-                sorted(_unquote(classes.group(1)).split())
-            )
-        if REACH_GATE in line and job in jobs:
-            jobs[job].gated += 1
+            bodies[job] = []
+        elif job is not None:
+            bodies[job].append(line)
+    jobs: dict[str, ReachJob] = {}
+    for name, body in bodies.items():
+        rj = None
+        for step in _steps(body, 4):
+            uses = _key_text(step, "uses")
+            if uses is not None and _unquote(uses) == REACH_USES:
+                rj = jobs.setdefault(name, ReachJob())
+                classes = _key_text(step, "classes")
+                step_id = _key_text(step, "id")
+                rj.steps.append(
+                    ReachStep(
+                        tuple(sorted(_unquote(classes).split()))
+                        if classes is not None
+                        else None,
+                        _unquote(step_id) if step_id is not None else None,
+                    )
+                )
+                continue
+            if rj is None:
+                continue
+            condition = _key_text(step, "if") or ""
+            if REACH_CONDITION in condition:
+                rj.after.append("ok")
+            elif REACH_GATE in "".join(step):
+                rj.after.append("bad")
+            else:
+                rj.after.append("none")
     return jobs
+
+
+def action_backstop(action: str, classes: set[str]) -> list[str]:
+    """What the queue backstop rests on in the action, each break named.
+
+    Every output term of ``hit`` must compare ``!= 'false'`` (so an empty
+    output, on ``merge_group``, ``push`` or a filter error, reads as a hit),
+    each class needs its own term, and every paths-filter step must run only
+    on ``pull_request`` and carry ``continue-on-error: true``.
+    """
+    problems: list[str] = []
+    lines = action.splitlines()
+    value = None
+    for at, line in enumerate(lines):
+        if re.match(r"^  hit:\s*$", line):
+            value = _key_text(lines[at + 1 : at + 30], "value")
+            break
+    if value is None:
+        return [f"{REACH_ACTION} declares no `hit` output value"]
+    terms = re.findall(r"steps\.(\w+)\.outputs\.(\w+)\s*([!=]=)\s*'([^']*)'", value)
+    if not terms:
+        problems.append(f"{REACH_ACTION} `hit` reads no step output")
+    for step_id, name, op, rhs in terms:
+        if (op, rhs) != ("!=", "false"):
+            problems.append(
+                f"{REACH_ACTION} `hit` compares steps.{step_id}.outputs.{name} "
+                f"{op} '{rhs}'; only != 'false' reads an empty output as a hit"
+            )
+    read = {f"{s}.{n}" for s, n, _, _ in terms}
+    for need in ("claimed.every", "unclaimed.unclaimed"):
+        if need not in read:
+            problems.append(f"{REACH_ACTION} `hit` never reads steps.{need}")
+    for name in sorted(classes):
+        if f"claimed.{name}" not in read or f"' {name} '" not in value:
+            problems.append(
+                f"{REACH_ACTION} `hit` has no term for class `{name}` "
+                f"(its ' {name} ' input match and steps.claimed.outputs.{name})"
+            )
+    runs = lines[next((i for i, x in enumerate(lines) if x == "runs:"), len(lines)) :]
+    for step in _steps(runs, 2):
+        uses = _key_text(step, "uses") or ""
+        if "paths-filter" not in uses:
+            continue
+        step_id = _unquote(_key_text(step, "id") or "?")
+        if "github.event_name == 'pull_request'" not in (_key_text(step, "if") or ""):
+            problems.append(
+                f"{REACH_ACTION} step `{step_id}` must run only on pull_request"
+            )
+        if (_key_text(step, "continue-on-error") or "") != "true":
+            problems.append(
+                f"{REACH_ACTION} step `{step_id}` needs continue-on-error: true"
+            )
+    return problems
+
+
+def import_closure(tools: Path, entry: str) -> list[str]:
+    """Every module under ``tools`` that ``entry`` imports, transitively,
+    lazy imports inside a function included, as repo paths."""
+    seen: set[str] = set()
+    todo = [entry]
+    while todo:
+        name = todo.pop()
+        if name in seen or not (tools / f"{name}.py").is_file():
+            continue
+        seen.add(name)
+        text = (tools / f"{name}.py").read_text()
+        for plain, source in _IMPORT_RE.findall(text):
+            todo.append(plain or source)
+    return sorted(f".claude/tools/{n}.py" for n in seen)
 
 
 def check_reach(
@@ -449,16 +584,26 @@ def check_reach(
     action: str,
     classes: dict[str, tuple[str, ...]] = REMOTE_CLASSES,
     reach: dict[str, tuple[str, ...]] = REMOTE_REACH,
+    partial: frozenset[str] = REMOTE_PARTIAL,
+    every_closure: list[str] | None = None,
 ) -> list[str]:
     """Every drift between the step-level change gate and its tables.
 
     The action's ``claimed`` filters must hold exactly each class's globs,
     and its ``unclaimed`` filter must be ``**`` less every claimed glob under
-    the ``every`` quantifier. Each table job must run the action once, with
-    its classes, and gate at least one step on ``hit``; a job the table does
-    not list must not run it.
+    the ``every`` quantifier; :func:`action_backstop` must find nothing.
+    Each table job must run the action once, as ``id: 'reach'`` with its
+    classes, and gate each later step on :data:`REACH_CONDITION` (a
+    ``partial`` job at least one); no step may read the output any other
+    way, and a job the table does not list must not run it. With
+    ``every_closure``, the ``every`` class must be exactly those paths.
     """
-    problems: list[str] = []
+    problems: list[str] = action_backstop(action, set(classes) - {"every"})
+    if every_closure is not None and sorted(classes.get("every", ())) != every_closure:
+        problems.append(
+            f"REMOTE_CLASSES `every` must be {HOOK_ENTRY}.py's import closure "
+            f"{every_closure}"
+        )
     filters, quantifier = parse_reach_action(action)
     for name, globs in classes.items():
         have = filters.get(name)
@@ -506,13 +651,28 @@ def check_reach(
         if len(rj.steps) != 1:
             problems.append(f"{key} runs {REACH_USES} {len(rj.steps)} times")
         for step in rj.steps:
+            if step.id != "reach":
+                problems.append(
+                    f"{key} reach step has id {step.id!r}; the gates read "
+                    f"steps.reach, so it must be 'reach'"
+                )
             if step.classes != tuple(sorted(want_classes)):
                 problems.append(
                     f"{key} reach step names classes {list(step.classes or ())}, "
                     f"REMOTE_REACH gives {sorted(want_classes)}"
                 )
-        if not rj.gated:
-            problems.append(f"{key} gates no step on {REACH_GATE}")
+        if "bad" in rj.after:
+            problems.append(
+                f"{key} reads {REACH_GATE} other than as `if: {REACH_CONDITION}`"
+            )
+        ok = rj.after.count("ok")
+        if not ok:
+            problems.append(f"{key} gates no step on {REACH_CONDITION}")
+        elif key not in partial and ok != len(rj.after):
+            problems.append(
+                f"{key} leaves {len(rj.after) - ok} step(s) after its reach step "
+                f"ungated"
+            )
     for key in sorted(set(found) - set(reach)):
         problems.append(f"{key} runs {REACH_USES} but REMOTE_REACH does not list it")
     return problems
@@ -532,7 +692,11 @@ def check_tree(root: Path) -> tuple[list[str], str]:
         (root / MAKEFILE).read_text(),
         (root / RULESET_DOC).read_text(),
     )
-    problems += check_reach(workflows, (root / REACH_ACTION).read_text())
+    problems += check_reach(
+        workflows,
+        (root / REACH_ACTION).read_text(),
+        every_closure=import_closure(root / ".claude" / "tools", HOOK_ENTRY),
+    )
     gating = sum(parse_workflow(t).gates_queue for t in workflows.values())
     rows = [] if problems else ci_mirror.parse(manifest)
     summary = (
