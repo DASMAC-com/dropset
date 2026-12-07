@@ -4,8 +4,8 @@
 //! an error, and a `DROPSET_NODE_` name the node does not know is an error.
 //!
 //! A secret's text is never copied out of the snapshot as a plain string:
-//! it is borrowed, parsed by the secrets module, and wrapped in the same
-//! statement that builds its value. The snapshot goes when loading ends.
+//! it is borrowed, parsed by the secrets module, and wrapped before that
+//! parser returns. The snapshot goes when loading ends.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;

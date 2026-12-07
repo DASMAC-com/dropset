@@ -52,10 +52,10 @@ test fails if any other file under `node/src` reads it.
 
 The secrets are every `DROPSET_NODE_RPC_<CHAIN>`, the four exchange
 credentials and `DROPSET_NODE_DB_PASSWORD`. Each is parsed from the
-text the loader borrows out of the environment snapshot and wrapped in
-the same statement that builds its value; it prints only as a host or
-`[REDACTED]`, and no secret type is `Clone`, comparable or
-serializable. All are optional at start.
+text the loader borrows out of the environment snapshot and wrapped
+before its parser returns; it prints only as a host or `[REDACTED]`,
+and no secret type is `Clone`, comparable or serializable. All are
+optional at start.
 
 | Variable                       | Valid                                                                        |
 | ------------------------------ | ---------------------------------------------------------------------------- |
@@ -92,11 +92,14 @@ Two tests hold the rule:
 
 - `node/tests/secret_sites.rs` fails if the unwrap's name appears in
   any other file under `node/src`, or if a site stops using it.
-  `sign.rs` is listed as pending until the signing functions land.
+  `sign.rs` is listed as pending until the signing functions land, and
+  the test fails once it unwraps while still listed.
 - The canary test (`node/src/secrets/canary.rs`) loads recognizable
-  fake secrets and drives the start log, every settings error, `redact`
-  on a real client error and the `Debug` of every type, failing if any
-  fake, or any piece of one longer than eight characters, appears.
+  fake secrets and drives the start log, every kind of error a secret's
+  value can reach (an empty, non-UTF-8 or misspelled secret included),
+  `redact` on a real client error and the `Debug` of every type, failing
+  if any fake, or any piece of one longer than eight characters,
+  appears.
 
 ## What it prints
 

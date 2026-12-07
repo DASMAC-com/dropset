@@ -50,8 +50,12 @@ fn secrets_are_unwrapped_only_at_the_two_sites() {
         if names && !is_site {
             offenders.push(format!("{relative} unwraps a secret"));
         }
-        if is_site && !names && !PENDING.contains(&relative.as_str()) {
+        let pending = PENDING.contains(&relative.as_str());
+        if is_site && !names && !pending {
             offenders.push(format!("{relative} is a site and no longer unwraps"));
+        }
+        if names && pending {
+            offenders.push(format!("{relative} now unwraps: remove it from PENDING"));
         }
     }
     for site in &sites {

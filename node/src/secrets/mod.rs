@@ -14,7 +14,8 @@
 pub mod endpoint;
 mod sign;
 
-#[cfg(test)]
+// Unix only: it builds a value that is not UTF-8 from raw bytes.
+#[cfg(all(test, unix))]
 mod canary;
 
 use std::collections::BTreeMap;
@@ -279,11 +280,19 @@ pub(crate) fn kraken_key_id(value: &str) -> Result<SecretString, Vec<SettingsErr
     }
 }
 
+/// Standard base64 into a buffer wiped when it drops, a failed decode's
+/// partly filled bytes included.
+fn decode(value: &str) -> Option<Zeroizing<Vec<u8>>> {
+    let mut bytes = Zeroizing::new(Vec::new());
+    STANDARD.decode_vec(value, &mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// Kraken's secret: standard base64 decoding to at least one byte. The
 /// decoded buffer is wiped once its exact-size copy is wrapped.
 pub(crate) fn kraken_secret(value: &str) -> Result<SecretSlice<u8>, Vec<SettingsError>> {
-    match STANDARD.decode(value).map(Zeroizing::new) {
-        Ok(bytes) if !bytes.is_empty() => Ok(SecretSlice::from(bytes.to_vec())),
+    match decode(value) {
+        Some(bytes) if !bytes.is_empty() => Ok(SecretSlice::from(bytes.to_vec())),
         _ => Err(vec![SettingsError::KrakenSecret]),
     }
 }
@@ -316,7 +325,7 @@ pub(crate) fn coinbase_key_id(value: &str) -> Result<SecretString, Vec<SettingsE
 /// Ed25519 key is expected.
 pub(crate) fn coinbase_secret(value: &str) -> Result<SecretBox<[u8; 64]>, Vec<SettingsError>> {
     SecretBox::try_init_with(|| {
-        let bytes = Zeroizing::new(STANDARD.decode(value).map_err(drop)?);
+        let bytes = decode(value).ok_or(())?;
         <[u8; 64]>::try_from(bytes.as_slice()).map_err(drop)
     })
     .map_err(|()| vec![SettingsError::CoinbaseSecret])
