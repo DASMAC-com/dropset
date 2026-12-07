@@ -1741,6 +1741,25 @@ class Reservations(unittest.TestCase):
         )
         self.assertEqual(session_dispatch.recent_builders(self.directory, now=12), 1)
 
+    def test_architects_round_trip_and_a_three_field_line_names_none(self):
+        (self.directory / session_dispatch.LEDGER).write_text("10 4 1\n")
+        session_dispatch.reserve(self.directory, 5, 0, now=11, architects={"56", "9"})
+        ledger = (self.directory / session_dispatch.LEDGER).read_text()
+        self.assertEqual(ledger, "10 4 1\n11 5 0 9,56\n")
+        recent = session_dispatch.recent_architects
+        self.assertEqual(recent(self.directory, now=12), {"9", "56"})
+        self.assertEqual(session_dispatch.recent_builders(self.directory, now=12), 1)
+        expired = 11 + session_dispatch.RESERVATION_TTL_S
+        self.assertEqual(recent(self.directory, now=expired), set())
+
+    def test_a_garbled_architects_column_drops_only_its_line(self):
+        (self.directory / session_dispatch.LEDGER).write_text(
+            "10 4 1 9,x\n10 4 2 5 6\n10 4 0 7\n"
+        )
+        recent = session_dispatch.recent_architects(self.directory, now=11)
+        self.assertEqual(recent, {"7"})
+        self.assertEqual(session_dispatch.recent_builders(self.directory, now=11), 0)
+
     def test_over_budget_names_only_the_slot_each_reading_admitted(self):
         refused = reading(slots=0, reasons=["wait"], longest=465, waiting=1)
         slots = [slot(["task", "1"]), slot(["task", "2"]), slot(["task", "3"])]
@@ -1990,6 +2009,28 @@ class Architects(unittest.TestCase):
         result = self.gate(self.architects("56", "1572"), placed=placed)
         self.assertEqual(names(result.admitted), ["issue 56"])
         self.assertEqual(result.held[0][1], "architects (2 of 2)")
+
+    def test_a_second_process_counts_an_architect_another_reserved(self):
+        """Two gates, neither seeing the other's architect live: the first
+        reserves its admission, and the second spends the cap's last slot on
+        it. The re-admitted issue itself is deduped, not counted twice."""
+        self.record("9", 101)
+        first = self.gate(self.architects("2230"), reserve=True, clock=lambda: 1000)
+        self.assertEqual(names(first.admitted), ["issue 2230"])
+        second = self.gate(self.architects("56"), reserve=True, clock=lambda: 1001)
+        self.assertEqual(second.admitted, [])
+        self.assertEqual(second.held[0][1], "architects (2 of 2)")
+        again = self.gate(self.architects("2230"), reserve=True, clock=lambda: 1002)
+        self.assertEqual(names(again.admitted), ["issue 2230"])
+        expired = 1000 + session_dispatch.RESERVATION_TTL_S
+        late = self.gate(self.architects("56"), clock=lambda: expired + 2)
+        self.assertEqual(names(late.admitted), ["issue 56"])
+
+    def test_the_picker_is_exempt_from_a_full_cap(self):
+        self.record("9", 101)
+        self.record("11", 102)
+        result = self.gate([slot(["issue", "resume"])])
+        self.assertEqual(names(result.admitted), ["issue resume"])
 
     def test_a_cap_below_the_live_count_closes_nothing_and_holds_new_ones(self):
         for n, key in enumerate(ARCHITECTS):
