@@ -623,7 +623,11 @@ def strip_answered(text: str, answered: list[int]) -> tuple[str, int, int]:
     chosen: set[int] = set()
     for n in answered:
         hits = [j for j, o in enumerate(found.inline) if o.line == n]
-        hits += [claimed[i] for i, e in enumerate(found.entries) if e.line == n and i in claimed]
+        hits += [
+            claimed[i]
+            for i, e in enumerate(found.entries)
+            if e.line == n and i in claimed
+        ]
         if not hits:
             raise FoldError(
                 f"line {n} holds no paired NEEDS- marker — pass the line of an "
@@ -989,7 +993,7 @@ def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
         return 2
     print(
         f"spec-markers | fold {args.file}: {stripped} marker(s) stripped, "
-        f"{dropped} index entr{'y' if dropped == 1 else 'ies'} dropped; "
+        f"{dropped} index {'entry' if dropped == 1 else 'entries'} dropped; "
         f"snapshot {snapshot_path(args.file, store)}"
     )
     failed = report(args.file, folded, store, env, quiet=False)

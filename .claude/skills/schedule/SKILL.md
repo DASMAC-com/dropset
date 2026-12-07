@@ -176,8 +176,9 @@ result and keeps the live day. Read the schedule slice of
 `python3 .claude/tools/rulings.py --verb schedule`, the rules this session
 obeys, never the whole file. Then read the Planning document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
-prints only the heading map, and slice it by `--section`, never
-`In-session notes` but on a relaunch (its predecessor's checkpoint). **The
+prints only the heading map, and slice the dump with
+`read_result.py <scratch> --section <re>` — **never a whole `Read` of it** —
+never `In-session notes` but on a relaunch (its predecessor's checkpoint). **The
 document and the slice are each read once**; a later check is a `--section` or
 `--ruling <n>` read, never the whole body twice.
 

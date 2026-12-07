@@ -1277,8 +1277,18 @@ class GatedRun(unittest.TestCase):
         notes = self._kickoff_file("PR 916 merged today.\n")
         own = self._kickoff_file("Fix the feed.\n")
         rc, _, out, _, directory = self._run(
-            "--notes", notes, "--kickoff", f"2563={own}",
-            "issue", "2563", "+", "issue", "77", "+", "issue", "9",
+            "--notes",
+            notes,
+            "--kickoff",
+            f"2563={own}",
+            "issue",
+            "2563",
+            "+",
+            "issue",
+            "77",
+            "+",
+            "issue",
+            "9",
         )
         self.assertEqual(rc, 0)
         standing = session_dispatch.STANDING.read_text().strip()
