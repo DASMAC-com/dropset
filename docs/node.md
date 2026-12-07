@@ -143,7 +143,7 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
 ## The supervisor
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code;
-nothing calls it from `main` yet. Each task (`ingest:<venue>`,
+nothing calls it from `main` yet. Each task (`ingest:<name>`,
 `refresher:<name>`, `writer`, `sampler`) is in one of four states:
 
 | State     | Meaning                                                    |
@@ -151,7 +151,7 @@ nothing calls it from `main` yet. Each task (`ingest:<venue>`,
 | `Running` | started and not yet ended, including after a stop is asked |
 | `Backoff` | it failed and a restart is scheduled                       |
 | `Parked`  | it failed with a `Config` or `Auth` error; no restart      |
-| `Stopped` | it ended after a stop, or a run-once task finished         |
+| `Stopped` | ended or dropped after a stop, or a run-once task finished |
 
 A failure is an error returned, a panic, or a return from a task meant
 to run for good. On a failure the task's markets are excluded first,
@@ -162,8 +162,9 @@ however a task ends is `Stopped`, with no market excluded, no failure
 line and no restart.
 
 The wait before a restart is 1 second, doubling with each failure in a
-row up to 60, plus a random 0 to 25 percent, never less. A run that
-lasts 120 seconds sets the count of failures in a row back to zero.
+row up to 60, plus a random 0 to 25 percent; nothing is taken off. A
+run that lasts at least 120 seconds sets the count of failures in a row
+back to zero.
 There is no limit on restarts, and the node keeps a total of restarts
 made that is never reset.
 

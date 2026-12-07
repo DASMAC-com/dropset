@@ -125,6 +125,11 @@ mod tests {
         };
         let failed = transition(&task(TaskState::Running), &Event::Panicked).unwrap();
         total.record(&failed);
+        let first = Task {
+            state: None,
+            ..task(TaskState::Running)
+        };
+        total.record(&transition(&first, &Event::Started).unwrap());
         assert_eq!(total.get(), 0);
         for state in [TaskState::Backoff, TaskState::Parked] {
             let event = if state == TaskState::Backoff {

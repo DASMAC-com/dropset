@@ -1,27 +1,35 @@
 //! The state table: one event and what the supervisor knows of the task
 //! go in, the new state and the actions to carry out, in order, come out.
 //!
-//! | From      | To        | When                                                |
-//! | --------- | --------- | --------------------------------------------------- |
-//! | (new)     | `Running` | node start; a reload adds it                        |
-//! | `Running` | `Backoff` | it failed, not parking, no stop asked               |
-//! | `Running` | `Parked`  | it failed with `Config` or `Auth`, no stop asked    |
-//! | `Running` | `Stopped` | it ended, or was aborted, after a stop was asked    |
-//! | `Running` | `Stopped` | a run-once task returned `Ok`                       |
-//! | `Backoff` | `Running` | the wait ran out; it is started again               |
+//! | From      | To        | When                                                  |
+//! | --------- | --------- | ----------------------------------------------------- |
+//! | (new)     | `Running` | node start; a reload adds it; no stop asked           |
+//! | `Running` | `Backoff` | it failed, not parking, no stop asked                 |
+//! | `Running` | `Parked`  | it failed with `Config` or `Auth`, no stop asked      |
+//! | `Running` | `Stopped` | it ended, or was aborted, after a stop was asked      |
+//! | `Running` | `Stopped` | a run-once task returned `Ok`                         |
+//! | `Backoff` | `Running` | the wait ran out; it is started again                 |
 //! | `Backoff` | `Stopped` | a stop was asked during the wait; the wait is dropped |
-//! | `Parked`  | `Running` | a reload; every reload tries every parked task again |
-//! | `Parked`  | `Stopped` | a stop was asked                                    |
+//! | `Parked`  | `Running` | a reload; every reload tries every parked task again  |
+//! | `Parked`  | `Stopped` | a stop was asked                                      |
 //!
-//! A pair the table does not list cannot happen, and comes back as an
-//! `Unreachable` value, never a panic.
+//! Three readings the rows leave open. A stop asked of a running task is
+//! not a transition: it stays `Running` until it ends, and sends no
+//! record. An aborted future arrives as an ending (`Failed`, `Panicked`
+//! or `ReturnedOk`), and only after a stop was asked. And a wait that
+//! runs out, or a reload, once a stop was asked goes to `Stopped`, not
+//! `Running`.
+//!
+//! Any other pair cannot happen, and comes back as an `Unreachable`
+//! value, never a panic.
 
 use super::{ErrorKind, Runs, TaskError, TaskKind, TaskState};
 
 /// What happened to a task.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Event {
-    /// The task was started for the first time.
+    /// The task was started for the first time. The loop adds no task
+    /// once a stop was asked.
     Started,
     /// Its future returned an error.
     Failed(TaskError),
@@ -31,7 +39,9 @@ pub enum Event {
     ReturnedOk,
     /// The wait before its restart ran out.
     WaitRanOut,
-    /// The node was asked to stop.
+    /// The node was asked to stop. Sent to every task not yet `Stopped`:
+    /// a stopped task, a finished run-once one included, is skipped. For
+    /// a task in `Backoff` the loop drops its pending restart.
     StopAsked,
     /// A reload asked every parked task to be tried again.
     Reload,
@@ -135,7 +145,7 @@ pub fn transition(task: &Task, event: &Event) -> Result<Outcome, Unreachable> {
     use TaskState::*;
     let Some(from) = task.state else {
         return match event {
-            Event::Started => Ok(started(task, None)),
+            Event::Started if !task.stop_asked => Ok(started(task, None)),
             _ => Err(Unreachable {
                 from: None,
                 event: event.name(),
@@ -418,8 +428,8 @@ mod tests {
 
     #[test]
     fn every_pair_the_table_does_not_list_is_an_error_value() {
-        let listed = |from: Option<TaskState>, event: &Event| match from {
-            None => *event == Event::Started,
+        let listed = |from: Option<TaskState>, stop_asked: bool, event: &Event| match from {
+            None => *event == Event::Started && !stop_asked,
             Some(Running) => matches!(
                 event,
                 Event::Failed(_) | Event::Panicked | Event::ReturnedOk | Event::StopAsked
@@ -445,7 +455,7 @@ mod tests {
                         },
                         &event,
                     );
-                    if listed(from, &event) {
+                    if listed(from, stop_asked, &event) {
                         assert!(result.is_ok(), "{from:?} {event:?}");
                     } else {
                         assert_eq!(
@@ -460,7 +470,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(unlisted, 2 * 34);
+        // 34 per stop flag, plus a first start once a stop was asked.
+        assert_eq!(unlisted, 2 * 34 + 1);
     }
 
     #[test]
@@ -538,22 +549,30 @@ mod tests {
     }
 
     #[test]
-    fn the_writer_and_the_sampler_never_park() {
-        for kind in [TaskKind::Writer, TaskKind::Sampler, TaskKind::Refresher] {
-            let outcome = transition(
-                &Task {
-                    kind,
-                    ..task(Some(Running))
-                },
-                &config(),
-            )
-            .unwrap();
-            let parks = kind == TaskKind::Refresher;
-            assert_eq!(
-                outcome.state,
-                if parks { Parked } else { Backoff },
-                "{kind:?}"
-            );
+    fn only_ingest_tasks_and_refreshers_park() {
+        let auth = Event::Failed(TaskError::Auth("refused".into()));
+        for kind in [
+            TaskKind::Writer,
+            TaskKind::Sampler,
+            TaskKind::Refresher,
+            TaskKind::Ingest,
+        ] {
+            for event in [config(), auth.clone()] {
+                let outcome = transition(
+                    &Task {
+                        kind,
+                        ..task(Some(Running))
+                    },
+                    &event,
+                )
+                .unwrap();
+                let parks = matches!(kind, TaskKind::Refresher | TaskKind::Ingest);
+                assert_eq!(
+                    outcome.state,
+                    if parks { Parked } else { Backoff },
+                    "{kind:?}"
+                );
+            }
         }
     }
 
@@ -567,8 +586,12 @@ mod tests {
             transition(&once, &Event::ReturnedOk).unwrap().actions[0],
             Log(LogLine::Finished)
         );
-        assert_eq!(transition(&once, &failed()).unwrap().state, Backoff);
-        assert_eq!(transition(&once, &Event::Panicked).unwrap().state, Backoff);
+        for event in [failed(), Event::Panicked] {
+            let outcome = transition(&once, &event).unwrap();
+            assert_eq!(outcome.state, Backoff, "{event:?}");
+            let retry = ScheduleRestart { failures: N + 1 };
+            assert!(outcome.actions.contains(&retry), "{event:?}");
+        }
         assert_eq!(transition(&once, &config()).unwrap().state, Parked);
     }
 

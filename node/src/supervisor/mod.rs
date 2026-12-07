@@ -57,12 +57,12 @@ pub enum TaskIdError {
     /// An ingest task or a refresher was given no name, or an empty one.
     NameMissing(TaskKind),
     /// The writer or the sampler was given a name; each is one task.
-    NameNotTaken(TaskKind),
+    NameNotAllowed(TaskKind),
 }
 
 impl TaskId {
     /// Builds the id from its kind and, for an ingest task or a refresher,
-    /// its name: an ingest task's venue id as the manifest spells it, or
+    /// its name, lower-cased: an ingest task's venue id from the manifest, or
     /// the chain's name for the one task an EVM chain's venues share.
     pub fn new(kind: TaskKind, name: Option<&str>) -> Result<Self, TaskIdError> {
         match (kind.is_named(), name) {
@@ -72,7 +72,7 @@ impl TaskId {
             }
             (true, _) => Err(TaskIdError::NameMissing(kind)),
             (false, None) => Ok(Self(kind.as_str().into())),
-            (false, Some(_)) => Err(TaskIdError::NameNotTaken(kind)),
+            (false, Some(_)) => Err(TaskIdError::NameNotAllowed(kind)),
         }
     }
 
@@ -201,7 +201,7 @@ mod tests {
         );
         assert_eq!(
             TaskId::new(TaskKind::Writer, Some("x")),
-            Err(NameNotTaken(TaskKind::Writer))
+            Err(NameNotAllowed(TaskKind::Writer))
         );
     }
 
