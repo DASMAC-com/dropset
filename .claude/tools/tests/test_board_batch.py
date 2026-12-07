@@ -2390,9 +2390,7 @@ class InputShapeExampleTests(unittest.TestCase):
         )
 
     def test_an_empty_file_shows_its_own_commands_example(self):
-        self.assertIn(
-            bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", {})
-        )
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", {}))
         refusal = self._refusal("priorities", "--updates", {})
         self.assertIn(bb.PRIORITIES_FILE_EXAMPLE, refusal)
         self.assertNotIn(bb.FIELDS_FILE_EXAMPLE, refusal)
