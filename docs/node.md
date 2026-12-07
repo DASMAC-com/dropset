@@ -142,8 +142,9 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
 
 ## The supervisor
 
-`node/src/supervisor/` holds the supervisor's decisions as pure code;
-nothing calls it from `main` yet. Each task (`ingest:<name>`,
+`node/src/supervisor/` holds the supervisor's decisions as pure code
+and the loop that carries them out on the `tokio` runtime; nothing
+calls it from `main` yet. Each task (`ingest:<name>`,
 `refresher:<name>`, `writer`, `sampler`) is in one of four states:
 
 | State     | Meaning                                                    |
@@ -167,6 +168,19 @@ run that lasts at least 120 seconds sets the count of failures in a row
 back to zero.
 There is no limit on restarts, and the node keeps a total of restarts
 made that is never reset.
+
+The loop owns every task. It calls a task's `run` inside the spawned
+task, so a panic there is caught like any other, and every run sees
+its own id as a task-local value. Each task gets a stop handle, a
+child of its kind's, which is a child of the node's. A stop asked
+during a wait ends it at once. Three calls reach the running loop:
+retry, which starts every parked task again and which every reload
+makes; the stage call, which stops every task of the named kinds,
+waits up to a deadline, aborts the rest and returns their ids; and the
+counts of running, waiting and parked tasks and of restarts, read
+without a lock. Excluding markets, writing the `task …` lines and
+sending one task-state record per transition go through traits whose
+real implementations are other designs'.
 
 ## The image
 

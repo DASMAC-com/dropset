@@ -1,0 +1,479 @@
+//! The loop that runs tasks on the async runtime: it starts them, sees
+//! them end, waits, restarts, parks and stops them. Every decision is the
+//! state table's (`transition`); this module only feeds it events and
+//! carries out the actions it returns, in their order.
+
+use std::error::Error;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::{AbortHandle, JoinError, JoinSet};
+use tokio::time::{sleep_until, Instant};
+
+use super::backoff::{failures_after_run, wait, RestartTotal};
+use super::effects::{Effects, TaskLine, TaskStateRecord};
+use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
+use super::transition::{transition, Action, Event, Task};
+use super::{TaskError, TaskId, TaskKind, TaskState};
+
+/// A second task registered with an id already present. The caller turns
+/// it into a setup failure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DuplicateTaskId(pub TaskId);
+
+impl fmt::Display for DuplicateTaskId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "task id {} is registered twice", self.0)
+    }
+}
+
+impl Error for DuplicateTaskId {}
+
+/// The task counts the heartbeat reads.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Counts {
+    pub running: u64,
+    pub backoff: u64,
+    pub parked: u64,
+    /// Restarts made since start, across every task. Never reset.
+    pub restarts: u64,
+}
+
+/// The loop's counts as plain counters, so a reader never waits on it.
+#[derive(Debug, Default)]
+struct Counters {
+    running: AtomicU64,
+    backoff: AtomicU64,
+    parked: AtomicU64,
+    restarts: AtomicU64,
+}
+
+impl Counters {
+    fn of(&self, state: TaskState) -> Option<&AtomicU64> {
+        match state {
+            TaskState::Running => Some(&self.running),
+            TaskState::Backoff => Some(&self.backoff),
+            TaskState::Parked => Some(&self.parked),
+            TaskState::Stopped => None,
+        }
+    }
+
+    fn moved(&self, from: Option<TaskState>, to: TaskState) {
+        if let Some(counter) = from.and_then(|from| self.of(from)) {
+            counter.fetch_sub(1, Ordering::Relaxed);
+        }
+        if let Some(counter) = self.of(to) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+enum Command {
+    RetryParked,
+    Stage {
+        kinds: Vec<TaskKind>,
+        deadline: Duration,
+        reply: oneshot::Sender<Vec<TaskId>>,
+    },
+}
+
+/// How the rest of the node talks to the running loop. Cheap to clone.
+#[derive(Clone)]
+pub struct Handle {
+    commands: mpsc::UnboundedSender<Command>,
+    counters: Arc<Counters>,
+}
+
+impl Handle {
+    /// Starts every parked task again. The reload calls it on every
+    /// reload.
+    pub fn retry_parked(&self) {
+        // A closed loop has nothing parked to retry.
+        let _ = self.commands.send(Command::RetryParked);
+    }
+
+    /// Tells every task of `kinds` to stop, waits for them up to
+    /// `deadline`, aborts the rest and returns the ids it aborted. A task
+    /// waiting or parked stops at once.
+    pub async fn stage(&self, kinds: &[TaskKind], deadline: Duration) -> Vec<TaskId> {
+        let (reply, aborted) = oneshot::channel();
+        let command = Command::Stage {
+            kinds: kinds.to_vec(),
+            deadline,
+            reply,
+        };
+        if self.commands.send(command).is_err() {
+            return vec![];
+        }
+        aborted.await.unwrap_or_default()
+    }
+
+    pub fn counts(&self) -> Counts {
+        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        Counts {
+            running: read(&self.counters.running),
+            backoff: read(&self.counters.backoff),
+            parked: read(&self.counters.parked),
+            restarts: read(&self.counters.restarts),
+        }
+    }
+}
+
+/// One registered task and what the loop holds for it.
+struct Slot {
+    spec: TaskSpec,
+    task: Task,
+    stop: Stop,
+    started_at: Instant,
+    restart_at: Option<Instant>,
+    abort: Option<AbortHandle>,
+}
+
+/// A stage call still waiting for its tasks to end.
+struct PendingStage {
+    tasks: Vec<usize>,
+    deadline: Instant,
+    reply: oneshot::Sender<Vec<TaskId>>,
+}
+
+/// The supervisor: owns every task. `run` is the future `main` blocks
+/// on; it is never spawned, so a panic in it reaches `main`.
+pub struct Supervisor {
+    slots: Vec<Slot>,
+    running: JoinSet<Result<(), TaskError>>,
+    effects: Effects,
+    random: Box<dyn FnMut() -> f64 + Send>,
+    node_stop: Stop,
+    kind_stops: Vec<(TaskKind, Stop)>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    commands_closed: bool,
+    stages: Vec<PendingStage>,
+    restart_total: RestartTotal,
+    counters: Arc<Counters>,
+}
+
+impl Supervisor {
+    pub fn new(effects: Effects) -> (Self, Handle) {
+        Self::with_random(effects, rand::random::<f64>)
+    }
+
+    /// As `new`, with the source of each wait's random fraction given.
+    pub fn with_random(
+        effects: Effects,
+        random: impl FnMut() -> f64 + Send + 'static,
+    ) -> (Self, Handle) {
+        let (sender, commands) = mpsc::unbounded_channel();
+        let counters = Arc::<Counters>::default();
+        let handle = Handle {
+            commands: sender,
+            counters: Arc::clone(&counters),
+        };
+        let supervisor = Self {
+            slots: vec![],
+            running: JoinSet::new(),
+            effects,
+            random: Box::new(random),
+            node_stop: Stop::default(),
+            kind_stops: vec![],
+            commands,
+            commands_closed: false,
+            stages: vec![],
+            restart_total: RestartTotal::default(),
+            counters,
+        };
+        (supervisor, handle)
+    }
+
+    /// Adds a task, started when `run` begins.
+    pub fn register(&mut self, spec: TaskSpec) -> Result<(), DuplicateTaskId> {
+        if self.slots.iter().any(|slot| slot.spec.id == spec.id) {
+            return Err(DuplicateTaskId(spec.id));
+        }
+        let task = Task {
+            state: None,
+            kind: spec.kind,
+            runs: spec.runs,
+            failures: 0,
+            stop_asked: false,
+        };
+        let stop = self.kind_stop(spec.kind).child();
+        self.slots.push(Slot {
+            spec,
+            task,
+            stop,
+            started_at: Instant::now(),
+            restart_at: None,
+            abort: None,
+        });
+        Ok(())
+    }
+
+    fn kind_stop(&mut self, kind: TaskKind) -> &Stop {
+        let index = match self.kind_stops.iter().position(|(k, _)| *k == kind) {
+            Some(index) => index,
+            None => {
+                self.kind_stops.push((kind, self.node_stop.child()));
+                self.kind_stops.len() - 1
+            }
+        };
+        &self.kind_stops[index].1
+    }
+
+    /// Starts every registered task, then carries out events until every
+    /// handle is dropped and no task is running or waiting to restart.
+    pub async fn run(mut self) {
+        for index in 0..self.slots.len() {
+            self.apply(index, Event::Started);
+        }
+        loop {
+            if self.commands_closed && self.is_idle() {
+                return;
+            }
+            let restart_at = self.slots.iter().filter_map(|slot| slot.restart_at).min();
+            let stage_deadline = self.stages.iter().map(|stage| stage.deadline).min();
+            tokio::select! {
+                Some(joined) = self.running.join_next_with_id() => self.ended(joined),
+                command = self.commands.recv(), if !self.commands_closed => match command {
+                    Some(command) => self.command(command),
+                    None => self.commands_closed = true,
+                },
+                () = sleep_until(restart_at.unwrap_or_else(Instant::now)),
+                    if restart_at.is_some() => self.restarts_due(),
+                () = sleep_until(stage_deadline.unwrap_or_else(Instant::now)),
+                    if stage_deadline.is_some() => self.stage_deadlines(),
+                else => return,
+            }
+        }
+    }
+
+    fn is_idle(&self) -> bool {
+        self.slots.iter().all(|slot| {
+            !matches!(
+                slot.task.state,
+                Some(TaskState::Running | TaskState::Backoff)
+            )
+        })
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::RetryParked => {
+                for index in 0..self.slots.len() {
+                    if self.slots[index].task.state == Some(TaskState::Parked) {
+                        self.apply(index, Event::Reload);
+                    }
+                }
+            }
+            Command::Stage {
+                kinds,
+                deadline,
+                reply,
+            } => self.stage(&kinds, deadline, reply),
+        }
+    }
+
+    fn stage(
+        &mut self,
+        kinds: &[TaskKind],
+        deadline: Duration,
+        reply: oneshot::Sender<Vec<TaskId>>,
+    ) {
+        for (kind, stop) in &self.kind_stops {
+            if kinds.contains(kind) {
+                stop.set();
+            }
+        }
+        let tasks: Vec<usize> = (0..self.slots.len())
+            .filter(|&index| kinds.contains(&self.slots[index].spec.kind))
+            .collect();
+        for &index in &tasks {
+            self.stop(index);
+        }
+        self.stages.push(PendingStage {
+            tasks,
+            deadline: Instant::now() + deadline,
+            reply,
+        });
+        self.settle_stages();
+    }
+
+    /// Asks one task to stop. A running task keeps running until it ends;
+    /// a waiting or parked one stops now, its pending restart dropped.
+    fn stop(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        if matches!(slot.task.state, None | Some(TaskState::Stopped)) {
+            return;
+        }
+        // The ending carries no flag, so the table reads it from here:
+        // every ending after a stop is `Stopped`.
+        slot.task.stop_asked = true;
+        slot.stop.set();
+        self.apply(index, Event::StopAsked);
+    }
+
+    fn is_running(&self, index: usize) -> bool {
+        self.slots[index].task.state == Some(TaskState::Running)
+    }
+
+    /// Answers every stage whose tasks have all ended.
+    fn settle_stages(&mut self) {
+        let mut index = 0;
+        while index < self.stages.len() {
+            if self.stages[index]
+                .tasks
+                .iter()
+                .any(|&task| self.is_running(task))
+            {
+                index += 1;
+            } else {
+                let _ = self.stages.swap_remove(index).reply.send(vec![]);
+            }
+        }
+    }
+
+    /// Aborts what is still running in every stage past its deadline.
+    fn stage_deadlines(&mut self) {
+        let now = Instant::now();
+        let mut index = 0;
+        while index < self.stages.len() {
+            if self.stages[index].deadline > now {
+                index += 1;
+                continue;
+            }
+            let stage = self.stages.swap_remove(index);
+            let mut aborted = vec![];
+            for task in stage.tasks {
+                if !self.is_running(task) {
+                    continue;
+                }
+                let slot = &self.slots[task];
+                if let Some(abort) = &slot.abort {
+                    abort.abort();
+                }
+                aborted.push(slot.spec.id.clone());
+            }
+            let _ = stage.reply.send(aborted);
+        }
+    }
+
+    fn restarts_due(&mut self) {
+        let now = Instant::now();
+        for index in 0..self.slots.len() {
+            if self.slots[index].restart_at.is_some_and(|at| at <= now) {
+                self.apply(index, Event::WaitRanOut);
+            }
+        }
+    }
+
+    fn ended(&mut self, joined: Result<(tokio::task::Id, Result<(), TaskError>), JoinError>) {
+        let (tokio_id, event) = match joined {
+            Ok((id, Ok(()))) => (id, Event::ReturnedOk),
+            Ok((id, Err(error))) => (id, Event::Failed(error)),
+            Err(error) if error.is_panic() => (error.id(), Event::Panicked),
+            // Only a stopped task is aborted, so this ending is `Stopped`.
+            Err(error) => (
+                error.id(),
+                Event::Failed(TaskError::Failed("aborted".into())),
+            ),
+        };
+        let Some(index) = self.slots.iter().position(|slot| {
+            slot.abort
+                .as_ref()
+                .is_some_and(|abort| abort.id() == tokio_id)
+        }) else {
+            return;
+        };
+        let slot = &mut self.slots[index];
+        slot.abort = None;
+        slot.task.failures = failures_after_run(slot.task.failures, slot.started_at.elapsed());
+        self.apply(index, event);
+        self.settle_stages();
+    }
+
+    /// Feeds one event to the state table and carries out its actions.
+    fn apply(&mut self, index: usize, event: Event) {
+        let from = self.slots[index].task.state;
+        let outcome = match transition(&self.slots[index].task, &event) {
+            Ok(outcome) => outcome,
+            Err(unreachable) => {
+                // The loop sends no event a task's state cannot take.
+                debug_assert!(false, "{unreachable:?}");
+                return;
+            }
+        };
+        let wait = outcome.actions.iter().find_map(|action| match action {
+            Action::ScheduleRestart { failures } => Some(wait(*failures, (self.random)())),
+            _ => None,
+        });
+        let error = match &event {
+            Event::Failed(error) => Some(error.text().to_owned()),
+            _ => None,
+        };
+        for action in &outcome.actions {
+            let slot = &self.slots[index];
+            match *action {
+                Action::ExcludeMarkets => {
+                    self.effects
+                        .markets
+                        .exclude(&slot.spec.id, &slot.spec.markets);
+                }
+                Action::Log(line) => self.effects.log.write(&TaskLine {
+                    id: slot.spec.id.clone(),
+                    line,
+                    error: error.clone(),
+                    wait,
+                }),
+                Action::ScheduleRestart { .. } => {
+                    let wait = wait.unwrap_or_default();
+                    self.slots[index].restart_at = Some(Instant::now() + wait);
+                }
+                Action::SendTaskState {
+                    from,
+                    to,
+                    error_kind,
+                    failures,
+                } => self.effects.records.send(&TaskStateRecord {
+                    id: slot.spec.id.clone(),
+                    kind: slot.spec.kind,
+                    from,
+                    to,
+                    error_kind,
+                    error: error.clone(),
+                    failures,
+                    at: SystemTime::now(),
+                }),
+                Action::Start => self.start(index),
+            }
+        }
+        self.counters.moved(from, outcome.state);
+        self.restart_total.record(&outcome);
+        let restarts = self.restart_total.get();
+        self.counters.restarts.store(restarts, Ordering::Relaxed);
+        let slot = &mut self.slots[index];
+        slot.task.state = Some(outcome.state);
+        slot.task.failures = outcome.failures;
+        if outcome.state != TaskState::Backoff {
+            slot.restart_at = None;
+        }
+    }
+
+    /// Calls the task's `run` inside a new spawned task, with its id as
+    /// the current task, so a panic in `run` is a panic of the task.
+    fn start(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        let context = TaskContext {
+            id: slot.spec.id.clone(),
+            stop: slot.stop.clone(),
+        };
+        let run = Arc::clone(&slot.spec.run);
+        let future = with_current_task(slot.spec.id.clone(), async move { run(context).await });
+        slot.abort = Some(self.running.spawn(future));
+        slot.started_at = Instant::now();
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,543 @@
+//! The loop against fake tasks. Every timing test but the blocked-worker
+//! one runs on the runtime's paused clock, so a wait takes no real time
+//! and lands exactly on its deadline.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use super::*;
+use crate::supervisor::effects::fake::{Journal, Seen};
+use crate::supervisor::task::{current_task, MarketId};
+use crate::supervisor::transition::LogLine;
+use crate::supervisor::{ErrorKind, Runs};
+
+const SECOND: Duration = Duration::from_secs(1);
+
+/// What one run of a fake task does.
+#[derive(Clone)]
+enum Act {
+    Fail(TaskError),
+    Panic,
+    /// Panics in `run`, before a future exists.
+    PanicInRun,
+    ReturnOk,
+    /// Runs this long, then fails.
+    FailAfter(Duration),
+    /// Waits for its stop, then returns this.
+    UntilStop(Result<(), TaskError>),
+    /// Ignores its stop and waits on a timer for good.
+    IgnoreStop,
+}
+
+fn failed(text: &str) -> Act {
+    Act::Fail(TaskError::Failed(text.into()))
+}
+
+fn ingest(name: &str) -> TaskId {
+    TaskId::new(TaskKind::Ingest, Some(name)).unwrap()
+}
+
+/// A task whose n-th run does `acts[n]`, and the last act after that.
+fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec {
+    let journal = journal.clone();
+    let count = AtomicUsize::new(0);
+    let markets = vec![MarketId::new(&format!("{id}-usd"))];
+    TaskSpec::new(
+        id.clone(),
+        TaskKind::Ingest,
+        markets,
+        runs,
+        move |context| {
+            let n = count.fetch_add(1, Ordering::Relaxed);
+            let act = acts[n.min(acts.len() - 1)].clone();
+            journal.push(Seen::Ran(context.id.clone()));
+            assert!(!matches!(act, Act::PanicInRun), "panicked in run");
+            async move {
+                match act {
+                    Act::Fail(error) => Err(error),
+                    Act::Panic => panic!("panicked in the future"),
+                    Act::ReturnOk | Act::PanicInRun => Ok(()),
+                    Act::FailAfter(ran_for) => {
+                        tokio::time::sleep(ran_for).await;
+                        Err(TaskError::Failed("late".into()))
+                    }
+                    Act::UntilStop(result) => {
+                        context.stop.wait().await;
+                        result
+                    }
+                    Act::IgnoreStop => loop {
+                        tokio::time::sleep(Duration::from_secs(3_600)).await;
+                    },
+                }
+            }
+        },
+    )
+}
+
+fn forever(journal: &Journal, id: &TaskId, acts: Vec<Act>) -> TaskSpec {
+    fake(journal, id, Runs::Forever, acts)
+}
+
+/// Spawns a loop over `specs` with no random part in any wait.
+fn start(journal: &Journal, specs: Vec<TaskSpec>) -> Handle {
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    for spec in specs {
+        supervisor.register(spec).unwrap();
+    }
+    tokio::spawn(supervisor.run());
+    handle
+}
+
+fn line(id: &TaskId, line: LogLine, error: Option<&str>, wait: Option<Duration>) -> Seen {
+    Seen::Line(TaskLine {
+        id: id.clone(),
+        line,
+        error: error.map(str::to_owned),
+        wait,
+    })
+}
+
+fn is_ran(seen: &Seen) -> bool {
+    matches!(seen, Seen::Ran(_))
+}
+
+fn is_line(seen: &Seen) -> bool {
+    matches!(seen, Seen::Line(_))
+}
+
+/// Everything but the records, which have their own test.
+fn effects(journal: &Journal) -> Vec<Seen> {
+    let all = journal.all().into_iter().map(|(_, seen)| seen);
+    all.filter(|seen| !matches!(seen, Seen::Record(_)))
+        .collect()
+}
+
+fn lines(journal: &Journal) -> Vec<LogLine> {
+    let all = journal.all().into_iter();
+    all.filter_map(|(_, seen)| match seen {
+        Seen::Line(line) => Some(line.line),
+        _ => None,
+    })
+    .collect()
+}
+
+fn records(journal: &Journal) -> Vec<TaskStateRecord> {
+    let all = journal.all().into_iter();
+    all.filter_map(|(_, seen)| match seen {
+        Seen::Record(record) => Some(record),
+        _ => None,
+    })
+    .collect()
+}
+
+fn times(journal: &Journal, matches: impl Fn(&Seen) -> bool) -> Vec<Instant> {
+    let all = journal.all().into_iter();
+    all.filter(|(_, seen)| matches(seen))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_error_excludes_markets_then_logs_then_restarts_after_the_wait() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![failed("socket closed"), Act::UntilStop(Ok(()))];
+    start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(2, is_ran).await;
+
+    let failure = LogLine::Failed {
+        error_kind: ErrorKind::Failed,
+        failures: 1,
+    };
+    let restarted = LogLine::Restarted { failures: 1 };
+    let expected = [
+        Seen::Ran(id.clone()),
+        Seen::Excluded(id.clone(), vec![MarketId::new("ingest:kraken-usd")]),
+        line(&id, failure, Some("socket closed"), Some(SECOND)),
+        line(&id, restarted, None, None),
+        Seen::Ran(id.clone()),
+    ];
+    assert_eq!(effects(&journal), expected);
+    let runs = times(&journal, is_ran);
+    assert_eq!(runs[1] - runs[0], SECOND);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![Act::Panic, Act::PanicInRun, Act::UntilStop(Ok(()))];
+    start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(3, is_ran).await;
+
+    use LogLine::{Panicked, Restarted};
+    let expected = [
+        Panicked { failures: 1 },
+        Restarted { failures: 1 },
+        Panicked { failures: 2 },
+        Restarted { failures: 2 },
+    ];
+    assert_eq!(lines(&journal), expected);
+    let excluded = effects(&journal);
+    let excluded = excluded.iter().filter(|s| matches!(s, Seen::Excluded(..)));
+    assert_eq!(excluded.count(), 2);
+    let runs = times(&journal, is_ran);
+    assert_eq!(runs[2] - runs[1], 2 * SECOND, "the second wait doubles");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_return_is_a_failure_unless_the_task_runs_once() {
+    let journal = Journal::new();
+    let forever_id = ingest("kraken");
+    let once_id = ingest("backfill");
+    let specs = vec![
+        forever(
+            &journal,
+            &forever_id,
+            vec![Act::ReturnOk, Act::UntilStop(Ok(()))],
+        ),
+        fake(&journal, &once_id, Runs::Once, vec![Act::ReturnOk]),
+    ];
+    start(&journal, specs);
+    journal.until(3, is_ran).await;
+
+    let returned = LogLine::Failed {
+        error_kind: ErrorKind::Returned,
+        failures: 1,
+    };
+    let seen = effects(&journal);
+    assert!(seen.contains(&line(&forever_id, returned, None, Some(SECOND))));
+    assert!(seen.contains(&line(&once_id, LogLine::Finished, None, None)));
+    let once = records(&journal).into_iter().filter(|r| r.id == once_id);
+    let once: Vec<_> = once.map(|r| (r.from, r.to)).collect();
+    use TaskState::{Running, Stopped};
+    assert_eq!(once, [(None, Running), (Some(Running), Stopped)]);
+    let excluded = |s: &Seen| matches!(s, Seen::Excluded(id, _) if *id == once_id);
+    assert!(
+        !seen.iter().any(excluded),
+        "a finished task excludes nothing"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn config_and_auth_park_until_the_retry_call() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![
+        Act::Fail(TaskError::Config("bad product".into())),
+        Act::Fail(TaskError::Auth("key refused".into())),
+        Act::UntilStop(Ok(())),
+    ];
+    let handle = start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(1, is_line).await;
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    assert_eq!(times(&journal, is_ran).len(), 1, "nothing restarts it");
+    assert_eq!(handle.counts().parked, 1);
+
+    handle.retry_parked();
+    journal.until(3, is_line).await;
+    handle.retry_parked();
+    journal.until(3, is_ran).await;
+
+    // The retry keeps the failures in a row: a reload resets nothing.
+    let expected = [
+        LogLine::Parked {
+            error_kind: ErrorKind::Config,
+            failures: 1,
+        },
+        LogLine::Restarted { failures: 1 },
+        LogLine::Parked {
+            error_kind: ErrorKind::Auth,
+            failures: 2,
+        },
+        LogLine::Restarted { failures: 2 },
+    ];
+    assert_eq!(lines(&journal), expected);
+    let parked = line(&id, expected[0], Some("bad product"), None);
+    assert!(effects(&journal).contains(&parked), "a park has no wait");
+    assert_eq!(handle.counts().running, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_stop_an_error_ending_is_silent() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![Act::UntilStop(Err(TaskError::Failed("torn down".into())))];
+    let handle = start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(1, is_ran).await;
+
+    let aborted = handle.stage(&[TaskKind::Ingest], 5 * SECOND).await;
+    assert_eq!(aborted, Vec::<TaskId>::new());
+    assert_eq!(effects(&journal), [Seen::Ran(id)], "no market, no line");
+    let last = records(&journal).pop().unwrap();
+    assert_eq!(
+        (last.from, last.to),
+        (Some(TaskState::Running), TaskState::Stopped)
+    );
+    assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_stage_call_aborts_and_names_a_task_that_ignores_its_stop() {
+    let journal = Journal::new();
+    let polite = ingest("kraken");
+    let stubborn = ingest("coinbase");
+    let writer = TaskId::new(TaskKind::Writer, None).unwrap();
+    let mut writer_spec = forever(&journal, &writer, vec![Act::IgnoreStop]);
+    writer_spec.kind = TaskKind::Writer;
+    let specs = vec![
+        forever(&journal, &polite, vec![Act::UntilStop(Ok(()))]),
+        forever(&journal, &stubborn, vec![Act::IgnoreStop]),
+        writer_spec,
+    ];
+    let handle = start(&journal, specs);
+    journal.until(3, is_ran).await;
+
+    let asked = Instant::now();
+    let aborted = handle.stage(&[TaskKind::Ingest], 5 * SECOND).await;
+    assert_eq!(aborted, std::slice::from_ref(&stubborn));
+    assert_eq!(Instant::now() - asked, 5 * SECOND);
+
+    let stopped = |s: &Seen| matches!(s, Seen::Record(r) if r.to == TaskState::Stopped);
+    journal.until(2, stopped).await;
+    assert!(lines(&journal).is_empty(), "an abort is not a failure");
+    let counts = handle.counts();
+    assert_eq!(
+        (counts.running, counts.backoff),
+        (1, 0),
+        "the writer runs on"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_record_per_transition_names_both_states() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let acts = vec![failed("socket closed"), Act::UntilStop(Ok(()))];
+    let handle = start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(2, is_ran).await;
+    handle.stage(&[TaskKind::Ingest], SECOND).await;
+
+    use TaskState::{Backoff, Running, Stopped};
+    let seen: Vec<_> = records(&journal)
+        .into_iter()
+        .map(|r| (r.from, r.to, r.error_kind, r.error, r.failures))
+        .collect();
+    let error = Some("socket closed".to_owned());
+    let expected = [
+        (None, Running, None, None, 0),
+        (Some(Running), Backoff, Some(ErrorKind::Failed), error, 1),
+        (Some(Backoff), Running, None, None, 1),
+        (Some(Running), Stopped, None, None, 1),
+    ];
+    assert_eq!(seen, expected);
+    assert!(records(&journal)
+        .iter()
+        .all(|r| r.kind == TaskKind::Ingest && r.id == id));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_the_wait_ends_it_at_once() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let handle = start(&journal, vec![forever(&journal, &id, vec![failed("x")])]);
+    journal.until(1, is_line).await;
+    assert_eq!(handle.counts().backoff, 1);
+
+    let asked = Instant::now();
+    assert!(handle.stage(&[TaskKind::Ingest], SECOND).await.is_empty());
+    assert_eq!(Instant::now(), asked);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(times(&journal, is_ran).len(), 1, "the restart was dropped");
+    let last = records(&journal).pop().unwrap();
+    assert_eq!(
+        (last.from, last.to),
+        (Some(TaskState::Backoff), TaskState::Stopped)
+    );
+    assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_of_two_minutes_resets_the_count() {
+    let journal = Journal::new();
+    let long = ingest("kraken");
+    let short = ingest("coinbase");
+    let acts = |ran_for| vec![failed("x"), Act::FailAfter(ran_for), Act::UntilStop(Ok(()))];
+    let specs = vec![
+        forever(&journal, &long, acts(Duration::from_secs(120))),
+        forever(&journal, &short, acts(Duration::from_secs(119))),
+    ];
+    start(&journal, specs);
+    journal.until(6, is_ran).await;
+
+    let second_failure = |id: &TaskId| {
+        let mut failures = effects(&journal).into_iter().filter_map(|seen| match seen {
+            Seen::Line(TaskLine {
+                id: line_id,
+                line: LogLine::Failed { failures, .. },
+                ..
+            }) if line_id == *id => Some(failures),
+            _ => None,
+        });
+        failures.next_back().unwrap()
+    };
+    assert_eq!(second_failure(&long), 1);
+    assert_eq!(second_failure(&short), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_follow_every_state_and_restart() {
+    let journal = Journal::new();
+    let specs = vec![
+        forever(&journal, &ingest("a"), vec![Act::UntilStop(Ok(()))]),
+        forever(
+            &journal,
+            &ingest("b"),
+            vec![failed("x"), Act::UntilStop(Ok(()))],
+        ),
+        forever(
+            &journal,
+            &ingest("c"),
+            vec![Act::Fail(TaskError::Auth("no".into()))],
+        ),
+    ];
+    let handle = start(&journal, specs);
+    journal.until(2, is_line).await;
+    let counts = Counts {
+        running: 1,
+        backoff: 1,
+        parked: 1,
+        restarts: 0,
+    };
+    assert_eq!(handle.counts(), counts);
+
+    journal.until(4, is_ran).await;
+    let counts = Counts {
+        running: 2,
+        backoff: 0,
+        parked: 1,
+        restarts: 1,
+    };
+    assert_eq!(handle.counts(), counts);
+}
+
+#[test]
+fn a_second_task_with_the_same_id_is_refused() {
+    let journal = Journal::new();
+    let (mut supervisor, _handle) = Supervisor::new(journal.effects());
+    let id = ingest("kraken");
+    supervisor
+        .register(forever(&journal, &id, vec![Act::ReturnOk]))
+        .unwrap();
+    let again = supervisor.register(forever(&journal, &id, vec![Act::ReturnOk]));
+    assert_eq!(again, Err(DuplicateTaskId(id)));
+    let text = again.unwrap_err().to_string();
+    assert_eq!(text, "task id ingest:kraken is registered twice");
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_run_sees_its_own_task_id() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let spec = TaskSpec::new(id.clone(), TaskKind::Ingest, vec![], Runs::Forever, |_| {
+        let in_run = current_task().unwrap();
+        async move {
+            let in_future = current_task().unwrap();
+            Err(TaskError::Failed(format!("{in_run} {in_future}")))
+        }
+    });
+    start(&journal, vec![spec]);
+    journal.until(1, is_line).await;
+    let line = line(
+        &id,
+        LogLine::Failed {
+            error_kind: ErrorKind::Failed,
+            failures: 1,
+        },
+        Some("ingest:kraken ingest:kraken"),
+        Some(SECOND),
+    );
+    assert_eq!(effects(&journal)[1], line);
+    assert_eq!(current_task(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_loop_returns_once_every_handle_is_gone_and_nothing_runs() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let acts = vec![Act::Fail(TaskError::Config("bad".into()))];
+    supervisor.register(forever(&journal, &id, acts)).unwrap();
+    drop(handle);
+    supervisor.run().await;
+    assert_eq!(lines(&journal).len(), 1, "it returned once the task parked");
+}
+
+/// The spec reads the worker threads as what drives the timers. With
+/// every worker blocked, a restart due must wait until one is free; the
+/// heartbeat design leans on the same reading.
+#[test]
+fn with_every_worker_blocked_no_restart_fires() {
+    const BLOCKED: Duration = Duration::from_secs(2);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let journal = Journal::new();
+        let flaky = ingest("kraken");
+        let failed_line = |seen: &Seen| {
+            matches!(
+                seen,
+                Seen::Line(TaskLine {
+                    line: LogLine::Failed { .. },
+                    ..
+                })
+            )
+        };
+        let blocker = |kind| {
+            let journal = journal.clone();
+            let id = TaskId::new(kind, None).unwrap();
+            TaskSpec::new(id, kind, vec![], Runs::Forever, move |context| {
+                let journal = journal.clone();
+                async move {
+                    // Blocks its worker once the failure is in hand and the
+                    // restart is due in a second.
+                    journal.until(1, failed_line).await;
+                    std::thread::sleep(BLOCKED);
+                    context.stop.wait().await;
+                    Ok(())
+                }
+            })
+        };
+        let specs = vec![
+            forever(&journal, &flaky, vec![failed("x"), Act::UntilStop(Ok(()))]),
+            blocker(TaskKind::Writer),
+            blocker(TaskKind::Sampler),
+        ];
+        let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0.0);
+        for spec in specs {
+            supervisor.register(spec).unwrap();
+        }
+        let restarted = |seen: &Seen| {
+            matches!(
+                seen,
+                Seen::Line(TaskLine {
+                    line: LogLine::Restarted { .. },
+                    ..
+                })
+            )
+        };
+        tokio::select! {
+            () = supervisor.run() => panic!("the loop ended"),
+            () = journal.until(1, restarted) => {}
+        }
+        let failed_at = times(&journal, failed_line)[0];
+        let restarted_at = times(&journal, restarted)[0];
+        let waited = restarted_at - failed_at;
+        assert!(waited >= BLOCKED - Duration::from_millis(100), "{waited:?}");
+    });
+}
