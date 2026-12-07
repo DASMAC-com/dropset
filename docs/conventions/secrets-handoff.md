@@ -1,7 +1,7 @@
 # Secrets hand-off: the Bedrock token and the off switch
 
 Two rules of the session secrets hand-off, kept apart from
-`docs/conventions/local-integrations.md` → "Session secrets", which holds the
+`docs/conventions/session-secrets.md` → "Session secrets", which holds the
 rest of the mechanism (the pipe, the fixed list, the taker, the gate's re-read)
 and points here.
 
