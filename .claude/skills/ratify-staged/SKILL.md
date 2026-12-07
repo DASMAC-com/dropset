@@ -85,7 +85,7 @@ in the operator's wording (2026-10-23):
 > tasks to Linear so that you can review them?
 
 With the list inline — each task's title with its verb/substrate
-token, one line of scope, its cost band, and the **priority the
+token, one line of scope, and the **priority the
 session proposes** with its reason in a word
 (`High — blocks the demo`; `[Operator]` items stay fixed at Urgent)
 — and the **blocking

@@ -178,74 +178,45 @@ reports its own spend makes the ceiling checkable, and makes a long
 session visible while it is still running rather than in a mining pass
 weeks later.
 
-### Cost bands
+### Cost at close
 
-The loop has two durable, machine-parsed legs per issue: a
-**prediction** at staging and a **measured report** at close
-(ratified 2026-10-05).
+No cost is forecast before a session runs, and nothing is stamped at
+staging (operator, 2026-12-06): the scope band is applied when work is
+broken down, with no line on the issue. The one cost statement on an
+issue is the block its session writes at close.
 
-**At staging** whoever files the issue (a filing skill, the
-curator's hand-over or split, the scheduler's one filing) stamps
-one line beside the fingerprint, from the band its declared size
-falls in:
-
-```text
-**Cost band**: $50–100, 300–800 lines, Bedrock
-```
-
-| Line band              | Dollar band | Why                           |
-| ---------------------- | ----------- | ----------------------------- |
-| under 150              | \$35–50     | the roughly \$40 per-PR floor |
-| 300–800                | \$50–100    | the target band               |
-| split-at-1,000 or more | \$100–160   | over the ceiling; split       |
-
-A declared size between two rows (150–300, 800–1,000) takes the
-nearer band, the higher on a tie, and says so. Past 1,000 the issue
-splits at staging, unless it is an accepted test-heavy or
-prose-deletion overage that a split would leave inert; that takes
-the last row.
-**The rate basis is Opus 5.5 on Bedrock**, and the bands re-seed at
-the next rate swap. A band, never a point: the measured spread inside
-one line band ran $39 to $140. Bands bind **Bedrock workers only**. An
-issue bound to the Claude subscription (`[Architect/Anthropic]`,
-`schedule anthropic`) states its substrate and token
-profile instead, because the subscription's internal pricing is opaque
-and a subscription dollar figure would be invented.
-A default `schedule` runs on Bedrock and is priced like a worker.
-
-**At close** the close tool (`close_session.py`, its session id
-defaulting to `CLAUDE_SESSION_ID`, as `session_metrics.py`'s does)
-appends one line, marked estimate, in the same zero-echo pass as the
-state write; a chore appends `session_metrics.py --cost-line` output
-itself, and a scheduler session, with no issue, carries it under the
-Planning document's `Session-metrics state` heading. An unresolvable
-session id skips the line and says so. For a Bedrock session:
-
-<!-- markdownlint-disable MD013 -->
+The close tool (`close_session.py`, its session id defaulting to
+`CLAUDE_SESSION_ID`, as `session_metrics.py`'s does) appends it in the
+same zero-echo pass as the state write; a chore appends
+`session_metrics.py --cost-line` output itself, and a scheduler
+session, with no issue, carries it under the Planning document's
+`Session-metrics state` heading. An unresolvable session id skips the
+block and says so. A headline, a blank line, then one fact per row:
 
 ```text
-**Cost actual**: $72 estimate · 140 turns · cache-hit 96% · 2 cold reloads ($9.10), 2026-10-15
+**Cost actual**: $58 estimate, 2026-12-06
+
+- at Bedrock rates, not billed
+- 119 turns, cache-hit 95%
+- 1 cold reload ($4.20)
+- 412 changed lines
 ```
 
-and for a subscription session, whose cold reloads are counted but not
-priced:
+Both substrates are priced at Bedrock rates; the first row reads
+`at Bedrock rates` on Bedrock and adds `not billed` on the
+subscription. A model with no rate keeps the headline
+`**Cost actual**: withheld, no Bedrock rate for <model>, <date>` over
+the same list, cold reloads unpriced. The last row is the lines
+changed against main from the merge base, left off for a session with
+no branch. The rows follow the money: cache-hit rate and cold reloads
+(see "The prompt-cache TTL" below), not peak prefix, which is right
+only while the cache is warm and stays in the full report.
 
-```text
-**Token profile**: 41M cache-read · 119 turns · cache-hit 95% · 1 cold reload, 2026-10-14
-```
-
-<!-- markdownlint-enable MD013 -->
-
-The headline follows the money: cache-hit rate and cold reloads (see
-"The prompt-cache TTL" below), not peak prefix, which is right only
-while the cache is warm and stays in the full report.
-
-**Only Bedrock bands verify in dollars**: deduplicated transcript
-pricing tracks the Bedrock bill, about 8% under it — the classifier's
-share — per "Reconciling against the bill" below. A subscription session's
-check is the self-consistency of its token profile. Two sessions on
-one issue append two lines; a consumer sums them and says so.
-`fleet_cost.py reconcile` is the bill-side check on the measured lines.
+**Only a Bedrock figure verifies against a bill**: deduplicated
+transcript pricing tracks it, about 8% under — the classifier's share —
+per "Reconciling against the bill" below. Two sessions on one issue
+append two blocks; a consumer sums them and says so.
+`fleet_cost.py reconcile` is the bill-side check.
 
 ### The ratified cost posture
 
@@ -284,16 +255,14 @@ substrate attribution and the local daily view — is in
 
 ### The prompt-cache TTL
 
-**Both substrates hold the one-hour cache tier**, measured over 30 days
-of transcripts rather than assumed: every gap past the hour came back
-cold, and almost none under it. So `session_metrics.py` prices every
-write at the one-hour rate and sets `CACHE_TTL_SECONDS` to an hour: a
-**cold reload** is a request after a gap past it whose cache write is
-at least half its prefix, counted in every session's headline and,
-wherever the line carries dollars, priced at the write rate (never on
-the subscription's cost line, nor when a model has no rate). A gap
-under the hour costs nothing in re-writes, so the digest needs no gap
-histogram. Re-measure when a substrate or the harness's cache settings
+**Both substrates hold the one-hour cache tier**, measured over 30 days of
+transcripts rather than assumed: every gap past the hour came back cold, and
+almost none under it. So `session_metrics.py` prices every write at the one-hour
+rate and sets `CACHE_TTL_SECONDS` to an hour: a **cold reload** is a request
+after a gap past it whose cache write is at least half its prefix, counted in
+every session's block and priced at the write rate unless a model has no
+rate. A gap under the hour costs nothing in re-writes, so the digest needs no
+gap histogram. Re-measure when a substrate or the harness's cache settings
 change.
 
 ### The daily digest: the telemetry check-in

@@ -67,8 +67,8 @@ Run `/session-metrics`, the shared tail, before the last
 checkpoint. Its id comes from
 `resolve_session.py --daily-id plan` (`--date YYYYMMDD`,
 `--cycle N` for an earlier one; [`history.md`](history.md)), and
-the checkpoint carries its `session_metrics.py --cost-line` output
-as one line, which the curator's rewrite moves under
+the checkpoint carries its `session_metrics.py --cost-line` output,
+the cost block (a headline over a list), which the curator's rewrite moves under
 `Session-metrics state`.
 
 ## The last line: today's progress

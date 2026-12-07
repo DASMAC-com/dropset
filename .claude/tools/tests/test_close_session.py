@@ -673,7 +673,13 @@ class LeftoverTests(unittest.TestCase):
 
 
 class CostLineTests(unittest.TestCase):
-    LINE = "**Cost actual**: $72 estimate, 140 turns, peak prefix 310k, 2026-10-27\n"
+    LINE = (
+        "**Cost actual**: $72 estimate, 2026-10-27\n\n"
+        "- at Bedrock rates\n"
+        "- 140 turns, cache-hit 95%\n"
+        "- 0 cold reloads\n"
+        "- 412 changed lines\n"
+    )
 
     def _close(self, args, coster, appender=None, writer=None):
         order: list[str] = []

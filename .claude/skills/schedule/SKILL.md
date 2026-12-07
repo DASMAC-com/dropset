@@ -367,12 +367,9 @@ filing skill binds it:
   whether-to-build-it question is `architect`'s.
 
 - **Count the declared parts against the scope band** and stamp
-  a **`**Cost band**:`** line beside the fingerprint — a dollar
-  range, a line band and the substrate, from
-  `docs/conventions/context-economy.md` → "Cost bands". A band,
-  never a point. A subscription-bound issue (`architect`)
-  states its substrate and a token profile instead: dollar bands bind
-  Bedrock workers only.
+  nothing: no cost or size is forecast on the issue. The only cost
+  statement is the session's own block at its close
+  (`docs/conventions/context-economy.md` → "Cost at close").
 
 - **The Todo / Backlog split** (step 1), **the `Claude:` prefix**,
   and **the mandatory
