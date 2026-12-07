@@ -1765,22 +1765,52 @@ def measure_drift(base_ref: str) -> dict:
     )
 
 
-def rebase_triage(base_ref: str) -> dict:
-    """``rebase_overlap.py``'s triage of the base delta, in its compact form.
+#: The triage tool, run as a subprocess and never imported: ``cargo_scope.py``
+#: imports this module, and ``ci_mirror_check.py`` holds that import closure
+#: (lazy imports included) as CI's run-every-class list, which an import of
+#: ``rebase_overlap`` would widen by six often-edited tools.
+REBASE_TOOL = Path(__file__).resolve().parent / "rebase_overlap.py"
+
+
+def run_rebase_tool(argv: list[str]) -> tuple[int, dict, str]:
+    """Run ``rebase_overlap.py`` with ``argv``: ``(exit, JSON, summary line)``.
+
+    Its stdout is the JSON on every exit but a usage or git error, which
+    prints none and is raised here.
+    """
+    proc = subprocess.run(
+        [sys.executable, str(REBASE_TOOL), *argv],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    lines = (proc.stderr or "").strip().splitlines()
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        out = None
+    if not isinstance(out, dict):
+        detail = lines[-1] if lines else f"exit {proc.returncode}"
+        raise ReviewDiffError(f"rebase_overlap.py returned no verdict: {detail}")
+    return proc.returncode, out, lines[-1] if lines else ""
+
+
+def rebase_triage(base_ref: str, run=run_rebase_tool) -> dict:
+    """``rebase_overlap.py``'s compact triage of the base delta.
 
     The branch's merge base with the fetched ``base_ref`` is the commit it sits
     on, whoever fetched what, so it is the ``--from`` that tool's ``--base``
-    mode would capture. ``summary`` is its one human line. Imported here, not
-    at the top: ``rebase_overlap`` imports this module.
+    mode would capture. ``summary`` is its one human line.
     """
-    import rebase_overlap
-
-    previous = rebase_overlap.merge_base("HEAD", base_ref)
-    full = rebase_overlap.analyze(previous, base_ref)
-    return {**rebase_overlap.compact(full), "summary": rebase_overlap.summarize(full)}
+    previous = _git(["merge-base", "HEAD", base_ref]).strip()
+    _, out, line = run(["--from", previous, "--to", base_ref])
+    return {**out, "summary": line}
 
 
-def rebase_and_recheck(verdict: dict, recheck) -> tuple[int, dict]:
+def rebase_and_recheck(
+    verdict: dict, recheck, run=run_rebase_tool
+) -> tuple[int, dict]:
     """``--rebase``: run the triaged rebase a stale verdict asks for, then
     re-gate the rebased tree, so "stale, rebase, re-check" is one call.
 
@@ -1789,14 +1819,16 @@ def rebase_and_recheck(verdict: dict, recheck) -> tuple[int, dict]:
     (held, stopped, refused) returns the stale verdict with its ``rebase``
     block; one that landed returns ``recheck()``'s verdict, the triage and
     the block attached, and a lost line in an overlap file's merge
-    (``EXIT_INCOMPLETE``) becomes a blocker.
+    (``EXIT_INCOMPLETE``) becomes a blocker. The block's ``summary`` is the
+    tool's one line, its ``rebase:`` segment included.
     """
-    import rebase_overlap
-
     triage = verdict.get("rebase_overlap")
     if not triage or not verdict["fetched"]:
         return 0, verdict
-    code, block = rebase_overlap.rebase_onto(triage, verdict["base"])
+    code, out, line = run(["--base", verdict["base"], "--rebase"])
+    if not isinstance(out.get("rebase"), dict):
+        raise ReviewDiffError(f"rebase_overlap.py --rebase reported no rebase: {line}")
+    block = {**out["rebase"], "summary": line}
     if block["outcome"] != "rebased":
         return code, {**verdict, "rebase": block}
     fresh = {**recheck(), "rebase_overlap": triage, "rebase": block}
@@ -2454,12 +2486,7 @@ def run(argv: list[str]) -> int:
             ),
         )
         if "rebase" in verdict:
-            import rebase_overlap
-
-            print(
-                rebase_overlap.rebase_summary(verdict["rebase"], args.base),
-                file=sys.stderr,
-            )
+            print(verdict["rebase"]["summary"], file=sys.stderr)
         return verdict
 
     if args.spawn_check:

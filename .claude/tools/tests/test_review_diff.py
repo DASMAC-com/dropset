@@ -561,39 +561,57 @@ class GateTests(unittest.TestCase):
         self.assertIn("rebase-overlap | base gained 1 commit(s)", triage["summary"])
 
     def test_rebase_and_recheck_returns_the_rebased_verdict(self):
-        import rebase_overlap as ro
-
         stale = {"base": "main", "fetched": True, "rebase_overlap": {"overlap": []},
                  "ready": False, "blockers": ["stale"]}  # fmt: skip
         fresh = {"ready": True, "blockers": []}
+
+        def tool(code, block):
+            run = mock.Mock(return_value=(code, {"rebase": block}, "line"))
+            return run
+
         clean = {"outcome": "rebased", "completeness": {"incomplete": []}}
-        with mock.patch.object(ro, "rebase_onto", return_value=(0, clean)):
-            code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh))
-        self.assertEqual((code, v["ready"], v["rebase"]), (0, True, clean))
+        run = tool(0, clean)
+        code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh), run)
+        run.assert_called_once_with(["--base", "main", "--rebase"])
+        self.assertEqual((code, v["ready"]), (0, True))
+        self.assertEqual(v["rebase"], {**clean, "summary": "line"})
         self.assertEqual(v["rebase_overlap"], {"overlap": []})
 
         lost = {"outcome": "rebased", "completeness": {"incomplete": [{"path": "x"}]}}
-        with mock.patch.object(ro, "rebase_onto", return_value=(5, lost)):
-            code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh))
+        code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh), tool(5, lost))
         self.assertEqual((code, v["ready"]), (5, False))
         self.assertIn("merged x", v["blockers"][0])
 
         held = {"outcome": "held", "conflicts": ["x"]}
         recheck = mock.Mock()
-        with mock.patch.object(ro, "rebase_onto", return_value=(3, held)):
-            code, v = rd.rebase_and_recheck(stale, recheck)
-        self.assertEqual((code, v["blockers"], v["rebase"]), (3, ["stale"], held))
+        code, v = rd.rebase_and_recheck(stale, recheck, tool(3, held))
+        self.assertEqual((code, v["blockers"]), (3, ["stale"]))
+        self.assertEqual(v["rebase"]["outcome"], "held")
         recheck.assert_not_called()
 
+        # A tool reply with no rebase block is an error, never a pass.
+        with self.assertRaises(rd.ReviewDiffError):
+            rd.rebase_and_recheck(stale, recheck, mock.Mock(return_value=(1, {}, "x")))
+
         # A fresh base, or an unverified one, rebases nothing.
-        with mock.patch.object(ro, "rebase_onto") as onto:
-            self.assertEqual(
-                rd.rebase_and_recheck({**stale, "fetched": False}, recheck)[0], 0
-            )
-            self.assertEqual(
-                rd.rebase_and_recheck({**stale, "rebase_overlap": None}, recheck)[0], 0
-            )
+        onto = mock.Mock()
+        self.assertEqual(
+            rd.rebase_and_recheck({**stale, "fetched": False}, recheck, onto)[0], 0
+        )
+        self.assertEqual(
+            rd.rebase_and_recheck({**stale, "rebase_overlap": None}, recheck, onto)[0],
+            0,
+        )
         onto.assert_not_called()
+
+    def test_the_rebase_tool_is_a_subprocess_not_an_import(self):
+        """cargo_scope's import closure is CI's run-every-class list: an
+        import of rebase_overlap here would widen it (ci_mirror_check)."""
+        import ci_mirror_check
+
+        tools = Path(rd.__file__).resolve().parent
+        closure = ci_mirror_check.import_closure(tools, "cargo_scope")
+        self.assertNotIn(".claude/tools/rebase_overlap.py", closure)
 
     def test_the_fingerprint_survives_a_rebase_and_moves_with_the_change(self):
         """What the enqueue's stale-review check compares: a base that moves
