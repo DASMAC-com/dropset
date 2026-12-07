@@ -380,7 +380,10 @@ worktree's `target/` with an unbounded job count.
   the same `DS_FLEET_TOTAL`. An architect also spends one of the
   optional `DROPSET_FLEET_ARCHITECT_TOTAL`, counted from live,
   issue-keyed `.class` records whose `.tier` reads `advisor`, plus those
-  the batch already admitted; a held one prints `architects (N of C)`
+  the batch already admitted and any gate reserved inside the reservation
+  TTL (the ledger names them);
+  the `issue resume` picker, whose role is unknown at dispatch, is exempt.
+  A held one prints `architects (N of C)`
   and names the idle architects whose issue is handed off. The roll-call
   ends with `clients N of T (builders B, free F)`, and with that cap set
   `, architects A of C` before the closing parenthesis.

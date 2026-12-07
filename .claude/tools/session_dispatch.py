@@ -105,10 +105,15 @@ the total. The live ones are counted from the launch records, not the probe,
 so the cap holds with no machine reading: a `<n>.class` whose pid is a live
 `claude`, keyed on an issue number, beside a `<n>.tier` reading `advisor` —
 a day-keyed scheduler or curator never counts — plus the architects this
-batch already admitted. A held one prints `architects (N of C)`, and its
-remedy names the idle architects whose issue is handed off. A malformed value,
-or a process table that cannot be read, holds every architect and says why;
-`--over-budget` lifts the cap like the machine checks.
+batch already admitted and those any gate reserved inside the TTL (the
+ledger's architects column, below), deduped by issue. A held one prints
+`architects (N of C)`, and its remedy names the idle architects whose issue
+is handed off. A malformed value, or a process table that cannot be read,
+holds every architect and says why; `--over-budget` lifts the cap like the
+machine checks. **The `issue resume` picker is exempt**: its role is chosen in
+its tab after dispatch, so the gate cannot know it, and holding every picker
+would hold task reopens too. The operator picking in that tab is the
+attention the cap guards, so a picker that reopens an architect is theirs.
 
 **One admission at a time.** The probe counts live `claude` processes, and a
 just-typed verb has none for its first seconds, so a reading lags every launch
@@ -116,7 +121,9 @@ just made; three `--wait` forms once each spent the same free slots and
 started fifteen sessions in one burst. So a gate that launches what it admits
 (`reserve`) reads, admits and appends to a reservation ledger under one
 machine-wide flock, and every reading spends the ledger's unexpired pending
-launches (`RESERVATION_TTL_S`). Admission is staggered: one slot per fresh
+launches (`RESERVATION_TTL_S`). Each ledger line also names the architects it
+admitted, so a second process counts them against the architects' cap before
+their clients are live. Admission is staggered: one slot per fresh
 reading, its tab opened and printed at once, `STAGGER_S` before the next —
 never a whole batch on one reading. And a second `--wait` form is refused
 while one is open (`WAIT_LOCK`), never merged into its queue.
@@ -439,6 +446,8 @@ def classify(
         cls = VERB_CLASS.get(words[0], BUILDING)
         return Slot(command, cls, "(free)" if cls == FREE else "", issue=issue)
     if issue is None:
+        # The picker: role unknown until chosen in its tab, so never an
+        # architect here — exempt from the architects' cap by design.
         return Slot(command, BUILDING)
     role = issue_role(issue, directory or state_dir(), resolve)
     if role != "chore":
@@ -839,12 +848,16 @@ class ArchitectCap:
         return self.error or f"architects ({self.count(admitted)} of {self.limit})"
 
 
-def architect_cap(env, directory: Path, placed=(), processes=None) -> ArchitectCap:
+def architect_cap(
+    env, directory: Path, placed=(), processes=None, recent=()
+) -> ArchitectCap:
     """The architects' cap from `env`, its live count from the launch records.
 
-    `placed` are slots this batch already launched, counted though their
-    client may not be live yet. `processes` returns the live `claude` pids
-    (`live_claude_pids` when `None`)."""
+    `placed` are slots this batch already launched, and `recent` the issue
+    numbers any gate reserved inside the TTL (`recent_architects`), both
+    counted though their client may not be live yet, deduped by issue.
+    `processes` returns the live `claude` pids (`live_claude_pids` when
+    `None`)."""
     raw = (env.get(ARCHITECT_KNOB) or "").strip()
     if not raw:
         return ArchitectCap()
@@ -865,6 +878,7 @@ def architect_cap(env, directory: Path, placed=(), processes=None) -> ArchitectC
         )
     live = live_architects(directory, pids)
     live |= {s.issue for s in placed if s.architect and s.issue}
+    live |= set(recent)
     return ArchitectCap(limit=int(raw), live=live)
 
 
@@ -1011,22 +1025,33 @@ def admission_lock(directory: Path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def _ledger(directory: Path, now: float) -> list[tuple[float, int, int]]:
+def _ledger(
+    directory: Path, now: float
+) -> list[tuple[float, int, int, frozenset[str]]]:
     """The unexpired reservations, each `(at, expected live clients,
-    builders admitted)`."""
+    builders admitted, architect issue numbers admitted)`. A line with no
+    fourth field admitted no architect (the shape before the column)."""
     try:
         text = (directory / LEDGER).read_text()
     except OSError:
         return []
     entries = []
     for line in text.splitlines():
+        fields = line.split()
+        if len(fields) not in (3, 4):
+            continue
         try:
-            at, expected, builders = line.split()
-            entry = (float(at), int(expected), int(builders))
+            at, expected, builders = float(fields[0]), int(fields[1]), int(fields[2])
         except ValueError:
             continue
-        if now - entry[0] < RESERVATION_TTL_S:
-            entries.append(entry)
+        numbers = fields[3].split(",") if len(fields) == 4 else []
+        if not all(n.isascii() and n.isdigit() for n in numbers):
+            continue
+        if now - at < RESERVATION_TTL_S:
+            # Normalized as `issue_number` does, so a hand-edited `007` still
+            # dedups against the live `7`.
+            architects = frozenset(str(int(n)) for n in numbers)
+            entries.append((at, expected, builders, architects))
     return entries
 
 
@@ -1034,7 +1059,15 @@ def recent_builders(directory: Path, now: float) -> int:
     """Builders admitted inside the TTL, live or not: a launched builder joins
     the pool-lock queue minutes after its client is live, so while builds
     wait these spend the probe's one building slot."""
-    return sum(builders for _, _, builders in _ledger(directory, now))
+    return sum(entry[2] for entry in _ledger(directory, now))
+
+
+def recent_architects(directory: Path, now: float) -> set[str]:
+    """The issue numbers of the architects admitted inside the TTL, by any
+    gate on this machine. A just-launched architect has no live `claude` for
+    its first seconds, so `live_architects` misses it; these cover that lag
+    for a second process, deduped by issue against the live set."""
+    return {n for entry in _ledger(directory, now) for n in entry[3]}
 
 
 def pending(directory: Path, live: int, now: float) -> int:
@@ -1044,16 +1077,26 @@ def pending(directory: Path, live: int, now: float) -> int:
     an error toward refusing. Its mirror leans the other way: a session started
     outside the gate inside the TTL (a verb typed by hand) cancels a pending
     reservation one for one."""
-    return max([0] + [expected - live for _, expected, _ in _ledger(directory, now)])
+    return max([0] + [entry[1] - live for entry in _ledger(directory, now)])
 
 
-def reserve(directory: Path, expected: int, builders: int, now: float) -> None:
+def _ledger_line(at: float, expected: int, builders: int, architects) -> str:
+    # The architects column only when there are some, so a line admitting
+    # none keeps the three-field shape.
+    line = f"{at:.0f} {expected} {builders}"
+    return f"{line} {','.join(sorted(architects, key=int))}" if architects else line
+
+
+def reserve(
+    directory: Path, expected: int, builders: int, now: float, architects=()
+) -> None:
     """Record that the machine should reach `expected` live clients, `builders`
-    of the admitted building, dropping expired lines. Call under
-    `admission_lock`. Written to a sibling and renamed over the ledger, so a
-    reader outside the lock never sees half a file."""
-    lines = [f"{at:.0f} {n} {b}" for at, n, b in _ledger(directory, now)]
-    lines.append(f"{now:.0f} {expected} {builders}")
+    of the admitted building and `architects` (issue numbers) the admitted
+    architects, dropping expired lines. Call under `admission_lock`. Written
+    to a sibling and renamed over the ledger, so a reader outside the lock
+    never sees half a file."""
+    lines = [_ledger_line(*entry) for entry in _ledger(directory, now)]
+    lines.append(_ledger_line(now, expected, builders, set(architects)))
     scratch = directory / f"{LEDGER}.{os.getpid()}"
     scratch.write_text("\n".join(lines) + "\n")
     os.replace(scratch, directory / LEDGER)
@@ -1212,8 +1255,11 @@ def _gate(
     if env is None:
         env, config_notes = fleet_env(os.environ, runtime_config_path())
     # Read once per gate, whatever the batch holds, so the clients line
-    # counts the architects whenever the cap is set.
-    arch = architect_cap(env, directory, placed, processes)
+    # counts the architects whenever the cap is set. Under `reserving` this
+    # runs inside the lock, so the ledger's architects are another gate's
+    # admissions, never a race with one.
+    recent = recent_architects(directory, clock())
+    arch = architect_cap(env, directory, placed, processes, recent)
 
     def read() -> dict:
         got = reader(slots, directory, env=env)
@@ -1270,7 +1316,8 @@ def _gate(
         # admits: the count the machine should reach once they launch.
         seen = reading["sessions"]["live"] if has_reading else floor
         builders = sum(slot.cls == BUILDING for slot in admitted)
-        reserve(directory, seen + len(admitted), builders, clock())
+        architects = {s.issue for s in admitted if s.architect and s.issue}
+        reserve(directory, seen + len(admitted), builders, clock(), architects)
     overridden: list[tuple[Slot, str]] = []
     if over_budget:
         # Only what this reading admitted was overridden: a slot past `limit`
