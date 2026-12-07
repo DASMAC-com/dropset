@@ -7,7 +7,7 @@ field and the filing conventions, and the rule that no automated writer
 files a blocking edge. Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
 the destination, the access paths, the session state machine, the
-review flow, the title tokens, the PR-body tag rule and the write paths
+curator's review, the title tokens, the PR-body tag rule and the write paths
 (the write-mangle rules included).
 
 ## Structured filing fields

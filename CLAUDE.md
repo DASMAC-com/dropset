@@ -182,8 +182,8 @@ it moves each ticked, uncommented Backlog task to Todo and changes an issue
 token only on a tick (or an `attended chore` comment). It is the **one writer**
 of issues already on the board — edges, priorities, Todo bodies — and owns the
 Planning document; what a session needs changed on the board it messages to the
-curator. Detail: the `curate` skill and `docs/conventions/linear-automation.md`
-→ "The curator owns review".
+curator. Detail: `linear-backlog.md`, `curate` and `linear-automation.md` →
+"The curator owns review".
 
 ### Trims are the analyst's, not a session's
 
