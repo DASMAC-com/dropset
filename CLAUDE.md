@@ -219,10 +219,11 @@ reconciling it is the scheduler's work, judged on content. Detail:
 All GitHub operations go through the **GitHub MCP** (`mcp__github__*`),
 passing `owner: "DASMAC-com"`, `repo: "dropset"`. The deliberate `gh`
 exceptions (the merge-queue enqueue + dequeue probe, and the polled
-CI / PR-state reads `gh api` / `gh pr checks` / `gh pr view --json`), the
-PAT-not-OAuth auth setup, and the read/write permission split all live
-in `docs/conventions/github-mcp.md` → "with the deliberate exceptions
-below".
+CI / PR-state reads `gh api` / `gh pr checks` / `gh pr view --json`) live
+in `docs/conventions/github-mcp.md` → "the deliberate exceptions", the
+PAT-not-OAuth auth setup in `github-mcp.md` → "Authentication (PAT
+header, not OAuth)", and the read/write permission split in
+`github-mcp.md` → "Permission rules".
 
 **Actions configuration lives there too**: the secrets inventory; the
 rule that a value is **a secret when it must be masked in logs**
@@ -329,7 +330,10 @@ you hand a sub-agent. Three opt-in `PreToolUse` guards enforce it:
 `.claude/hooks/no_git_grep.py` (no escape hatch), and
 `.claude/hooks/no_destructive_bash.py` (an overridable ask via
 `#destructive-ok`, plus a catastrophic deny no marker lifts). Detail:
-`docs/conventions/shell-commands.md` → "The guard hooks".
+`docs/conventions/shell-commands.md` → "every Bash invocation should
+reduce", the fallback in `shell-commands.md` → "The dedicated Grep /
+Glob tools aren't always present", the guards in `shell-commands.md` →
+"The guard hooks".
 
 **Firming has no per-session sweep**: `allowlist.py add` ad hoc,
 `fewer-permission-prompts` on demand, and the upkeep pass's roughly

@@ -207,8 +207,8 @@ Concrete rules:
   the command line and the call reduces to a `prefix:*` rule. (PR
   titles and bodies are **no longer** a shell concern: they go through
   the GitHub MCP as structured tool arguments — see
-  [GitHub via MCP](github-mcp.md) → "with the deliberate exceptions
-  below" — so there is no `--body-file`
+  [GitHub via MCP](github-mcp.md) → "the deliberate exceptions" — so
+  there is no `--body-file`
   workaround to manage.)
 
   **A task session keeps that file in `.claude/scratch/`**, its
