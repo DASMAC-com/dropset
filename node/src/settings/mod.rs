@@ -30,6 +30,7 @@ pub(crate) const QUEUE_MB: &str = "DROPSET_NODE_QUEUE_MB";
 pub(crate) const FEE_REFRESH_SECS: &str = "DROPSET_NODE_FEE_REFRESH_SECS";
 pub(crate) const HEARTBEAT_SECS: &str = "DROPSET_NODE_HEARTBEAT_SECS";
 pub(crate) const SAMPLE_SECS: &str = "DROPSET_NODE_SAMPLE_SECS";
+pub(crate) const WORKER_THREADS: &str = "DROPSET_NODE_WORKER_THREADS";
 pub(crate) const DB_HOST: &str = "DROPSET_NODE_DB_HOST";
 pub(crate) const DB_NAME: &str = "DROPSET_NODE_DB_NAME";
 pub(crate) const DB_PORT: &str = "DROPSET_NODE_DB_PORT";
@@ -106,6 +107,8 @@ pub struct Settings {
     fee_refresh: Duration,
     heartbeat: Duration,
     sample: Duration,
+    /// The async runtime's worker threads, fixed for the run.
+    worker_threads: usize,
     db: Db,
     rpc: RpcMap,
     kraken: Option<KrakenCredentials>,
@@ -127,6 +130,13 @@ impl Settings {
     /// How long the node waits between heartbeats.
     pub fn heartbeat(&self) -> Duration {
         self.heartbeat
+    }
+
+    /// How many worker threads the async runtime is built with: the
+    /// setting, never the CPU count.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the runtime build"))]
+    pub fn worker_threads(&self) -> usize {
+        self.worker_threads
     }
 
     /// The start log: one line per setting, in name order, each naming the
@@ -178,6 +188,7 @@ impl Settings {
         lines.push(line(HEARTBEAT_SECS, self.heartbeat.as_secs().to_string()));
         lines.push(line(QUEUE_MB, (self.queue_bytes >> 20).to_string()));
         lines.push(line(SAMPLE_SECS, self.sample.as_secs().to_string()));
+        lines.push(line(WORKER_THREADS, self.worker_threads.to_string()));
         for var in [KRAKEN_KEY_ID, KRAKEN_SECRET] {
             lines.push(secret(var, self.kraken.is_some()));
         }

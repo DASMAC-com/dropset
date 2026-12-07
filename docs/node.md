@@ -21,6 +21,7 @@ test fails if any other file under `node/src` reads it.
 | `DROPSET_NODE_FEE_REFRESH_SECS` | `3600`          | 60 to 86400                             |
 | `DROPSET_NODE_HEARTBEAT_SECS`   | `60`            | 1 to 3600                               |
 | `DROPSET_NODE_SAMPLE_SECS`      | `10`            | 1 to 3600                               |
+| `DROPSET_NODE_WORKER_THREADS`   | `4`             | 2 to 64                                 |
 | `DROPSET_NODE_DB_HOST`          | required        | a host name or address, no port or path |
 | `DROPSET_NODE_DB_NAME`          | required        | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PORT`          | `5432`          | 1 to 65535                              |
@@ -45,6 +46,9 @@ test fails if any other file under `node/src` reads it.
   exits with status 2, before its start line. A plain setting's line
   names its value; a secret's never does. Status 1 stays "failed while
   running".
+- `DROPSET_NODE_WORKER_THREADS` is the async runtime's fixed worker
+  count for the run, not the CPU count: the threads mostly wait on the
+  network, so several share a CPU. It changes only with a restart.
 - A `manifest` command loads the same way but requires only the
   database variables.
 

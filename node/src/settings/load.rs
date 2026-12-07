@@ -33,12 +33,13 @@ const EXCHANGE: [&str; 4] = [
 ];
 
 /// Every plain and database variable this loader reads.
-const READ: [&str; 10] = [
+const READ: [&str; 11] = [
     ENABLE,
     QUEUE_MB,
     FEE_REFRESH_SECS,
     HEARTBEAT_SECS,
     SAMPLE_SECS,
+    WORKER_THREADS,
     DB_HOST,
     DB_NAME,
     DB_PORT,
@@ -379,6 +380,8 @@ where
     let fee_refresh = r.whole(FEE_REFRESH_SECS, 3600, 60, 86_400);
     let heartbeat = r.whole(HEARTBEAT_SECS, 60, 1, 3600);
     let sample = r.whole(SAMPLE_SECS, 10, 1, 3600);
+    // At least 2, so one task stuck in a loop cannot stop the heartbeat.
+    let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
     let db = r.db();
     let rpc = r.rpc();
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
@@ -404,6 +407,7 @@ where
             fee_refresh: Duration::from_secs(fee_refresh?),
             heartbeat: Duration::from_secs(heartbeat?),
             sample: Duration::from_secs(sample?),
+            worker_threads: usize::try_from(worker_threads?).ok()?,
             db: db?,
             rpc: rpc?,
             kraken: kraken?,
@@ -474,6 +478,7 @@ mod tests {
         assert_eq!(s.fee_refresh, Duration::from_secs(3600));
         assert_eq!(s.heartbeat(), Duration::from_secs(60));
         assert_eq!(s.sample, Duration::from_secs(10));
+        assert_eq!(s.worker_threads(), 4);
         assert_eq!(s.db.port, 5432);
         assert_eq!(s.db.user, "node");
         // The password's text is checked where it is unwrapped, not here.
@@ -746,6 +751,7 @@ mod tests {
             (FEE_REFRESH_SECS, 60, 86_400),
             (HEARTBEAT_SECS, 1, 3600),
             (SAMPLE_SECS, 1, 3600),
+            (WORKER_THREADS, 2, 64),
             (DB_PORT, 1, 65_535),
         ];
         for (var, min, max) in ranges {
@@ -761,6 +767,22 @@ mod tests {
                     [format!("{var}: {bad} is outside {min} to {max}")]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_worker_thread_count_is_read_or_refused_by_name() {
+        let s = Settings::from_env(with(&[(WORKER_THREADS, " 8 ")])).expect("valid");
+        assert_eq!(s.worker_threads(), 8);
+        for (bad, line) in [
+            ("0", "DROPSET_NODE_WORKER_THREADS: 0 is outside 2 to 64"),
+            (
+                "four",
+                "DROPSET_NODE_WORKER_THREADS: expected a whole number, got \"four\"",
+            ),
+            ("65", "DROPSET_NODE_WORKER_THREADS: 65 is outside 2 to 64"),
+        ] {
+            assert_eq!(errors(with(&[(WORKER_THREADS, bad)])), [line]);
         }
     }
 
@@ -856,6 +878,7 @@ mod tests {
                 "dropset-node setting DROPSET_NODE_RPC_BASE \
                  one.example|ws.one.example,two.example:8443|two.example set",
                 "dropset-node setting DROPSET_NODE_SAMPLE_SECS 10 default",
+                "dropset-node setting DROPSET_NODE_WORKER_THREADS 4 default",
             ]
         );
         assert!(!format!("{s:?}").contains("hunter2"));
