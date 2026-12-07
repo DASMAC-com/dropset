@@ -309,20 +309,20 @@ Concrete rules:
   carries a wildcard: `Bash(python3 *)` is every program at once.
   `allowlist.py add` refuses it and `cruft` flags it `over-broad`. Five forms
   stand: a committed code directory (`.claude/tools/` or `.claude/hooks/`,
-  relative or under the main checkout), an exact script path outside a temp or
-  scratchpad root, a non-executing flag (`zsh -n:*`, `--version`, `-V`), a
-  runner's lookup (`command -v:*` and `command -V:*`, which only report where a
-  name resolves and run nothing; every other `command` form stays refused) and a
-  fully literal command (`Bash(xargs basename -a)`). Everything else — the bare
-  program, a flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another
-  directory or a script glob (`python3 scripts/x*`), any script under `/tmp`,
-  `/private/tmp`, `/var/folders` (or its `/private` real path) or a scratchpad,
-  a runner with a trailing wildcard, a `*` in the program word or a leading
-  assignment (`pyth*n3`, `FOO=* python3`, either of which can stand for an
-  interpreter) — is refused. **There is no ratified-exception mechanism for this
-  class.** A blanket rule is not coverage either: `covers` reports a script rule
-  under one as `covered: false`, naming the blanket in `shadowed_by`, and `add`
-  writes it, so a narrow rule can be firmed before the blanket comes out.
+  relative or under the main checkout), an exact script outside the temp paths
+  below, a non-executing flag (`zsh -n:*`, `--version`, `-V`), a runner's lookup
+  (`command -v:*` and `command -V:*`, which only report where a name resolves
+  and run nothing; any other `command` form is refused) and a fully literal
+  command (`Bash(xargs basename -a)`). Everything else — the bare program, a
+  flag-led form (`python3 -c:*`, `bash -c:*`, `node -e:*`), another directory or
+  a script glob (`python3 scripts/x*`), any script or argument under `/tmp`,
+  `/var/folders` (or their `/private` real paths), a scratchpad or
+  `.claude/scratch/`, a runner with a trailing wildcard, a `*` in the program
+  word or a leading assignment (`pyth*n3`, `FOO=* python3`: either can stand for
+  an interpreter) — is refused. **There is no ratified-exception mechanism for
+  this class.** A blanket rule is not coverage either: `covers` reports a script
+  rule under one as `covered: false`, naming the blanket in `shadowed_by`, and
+  `add` writes it, so a narrow rule can be firmed before the blanket comes out.
 
   **Write the directory rule slash-star:**
   `Bash(python3 .claude/tools/*)`. Claude Code's permissions docs make

@@ -24,8 +24,8 @@ refuses and ``cruft`` flags (``over-broad``) every such wildcard except five
 allowed forms: the committed code directories (``python3 .claude/tools/*``,
 ``.claude/hooks/``, relative or under the main checkout; a ``:*`` there
 stands but matches no script, see ``rule_matches``), an exact script
-path outside a temp or scratchpad root, a non-executing flag (``zsh -n:*``,
-``--version``, ``-V``), a runner's lookup (``command -v:*`` and
+outside a temp, scratchpad or ``.claude/scratch/`` path (``is_temp_path``),
+a non-executing flag (``zsh -n:*``, ``--version``, ``-V``), a runner's lookup (``command -v:*`` and
 ``command -V:*``, which run nothing) and a fully literal command. The
 classifier is ``firm_core.interpreter_wildcard_reason``. There is **no
 ratified-exception mechanism** for this class, and a "don't ask again" answer
@@ -260,7 +260,11 @@ def load_allow(path: Path) -> list[str]:
     location should run the path through :func:`resolve_settings_path` first.)
     An unreadable or malformed file still raises ``AllowlistError`` — that is a
     real defect, and silently treating a corrupt file as empty would hide it.
-    A well-formed file with no ``permissions.allow`` array yields an empty list.
+    A well-formed file with no ``permissions`` key, or a ``permissions`` object
+    with no ``allow`` key, yields an empty list. A file of the wrong **shape**
+    is malformed too: a root that is not an object, a ``permissions`` that is
+    not an object, or an ``allow`` that is not an array raises, since reading
+    it as empty would report a clean allowlist for a broken file.
     """
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
@@ -269,9 +273,14 @@ def load_allow(path: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         raise AllowlistError(f"cannot parse {path}: {exc}") from exc
     if not isinstance(settings, dict):
-        return []
-    allow = settings.get("permissions", {}).get("allow")
-    return [r for r in allow if isinstance(r, str)] if isinstance(allow, list) else []
+        raise AllowlistError(f"malformed {path}: the root is not an object")
+    permissions = settings.get("permissions", {})
+    if not isinstance(permissions, dict):
+        raise AllowlistError(f"malformed {path}: `permissions` is not an object")
+    allow = permissions.get("allow", [])
+    if not isinstance(allow, list):
+        raise AllowlistError(f"malformed {path}: `permissions.allow` is not an array")
+    return [r for r in allow if isinstance(r, str)]
 
 
 def covers(rule: str, allow: list[str]) -> dict:
