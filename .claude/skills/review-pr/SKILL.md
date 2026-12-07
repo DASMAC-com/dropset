@@ -347,7 +347,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      `review_diff.py`'s is false and `rebase_overlap.py --full`'s
      `base_files` holds the regenerated artifacts beside their inputs.
    - CI gates per workflow: `make idl` in `test.yml`'s filtered job;
-     `sdk.yml` unfiltered.
+     `sdk.yml`'s reach-gated one.
    - **The WASM glue has two gates** (`sdk.yml`'s rebuild compare; the
      committed binary in `wasm.conformance.test.ts`): never fold its
      rebuild commit into another.
