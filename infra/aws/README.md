@@ -208,16 +208,16 @@ rather than automatic.
 
 ## Bedrock agent identity
 
-`bedrock-agent.yml` stands up the identity that Bedrock agent
-sessions authenticate as: an IAM user, a managed policy scoped to model
-invocation in the US regions, a daily spend cap (see "Daily spend cap"
-below), and an optional monthly spend alert. The committed parameter
-file sets no alert address: you enter `BudgetAlertEmail` yourself, and
-it never reaches the repo. Without it there is no monthly budget, since
-a budget with an undeliverable subscriber is a tripwire that silently
-never fires, and the spend-cap alarms email nobody — though the cap's
-kill switch still works. Operator-attended sessions are unaffected —
-they keep using the subscription and never touch this stack.
+`bedrock-agent.yml` stands up the identity that Bedrock agent sessions
+authenticate as: an IAM user, a managed policy scoped to model invocation from
+one source address through inference profiles in the stack's region, a daily
+spend cap (see "Daily spend cap" below), and an optional monthly spend alert. No
+alert address is committed: you enter `BudgetAlertEmail` in the console, and it
+never reaches the repo. Without it there is no monthly budget, since a budget
+with an undeliverable subscriber is a tripwire that silently never fires, and
+the spend-cap alarms email nobody — though the cap's kill switch still works.
+Operator-attended sessions are unaffected — they keep using the subscription and
+never touch this stack.
 
 Two steps cannot be expressed in CloudFormation and follow the deploy
 by hand. Both are one-time as deploy steps — but note that step 1's
@@ -562,8 +562,9 @@ that model — an operator step.
 Setting `ANTHROPIC_MODEL` does more than pick the primary model: on
 Bedrock it also routes background tasks (session titles and the like) to
 that same model. That matters for cost attribution, not for permissions
-— the invoke policy grants any foundation model in the US regions, so
-nothing fails for want of a grant. The Sonnet auto-mode classifier is
+— the invoke policy grants any foundation model in the US regions
+reached through a stack-region profile, so nothing fails for want of a
+grant. The Sonnet auto-mode classifier is
 the case in point: Claude Code invokes it regardless of the model
 selected here, and the policy covers it. Switching models needs no
 template edit and no redeploy.
@@ -669,7 +670,8 @@ already in ALARM stays silent until its next transition.
 attaches `dropset-bedrock-spend-cap-deny` to `dropset-bedrock-agent`,
 and every agent call fails with an access-denied error. The alarm email
 is not proof the block landed — a failed attach is retried twice, and
-only the kill-errors alarm reports it — so confirm with
+the kill-errors alarm catches a function error but not a throttle or a
+broken invoke permission — so confirm with
 `aws iam list-attached-user-policies --user-name dropset-bedrock-agent`.
 
 Look at what tripped it before anything else. Right after a trip the
@@ -744,7 +746,9 @@ stack:
    cheap model. Within a minute or two the alarm trips and the next call
    is refused.
 1. Confirm the deny policy is attached to the agent user
-   (`list-attached-user-policies`, above).
+   (`list-attached-user-policies`, above), and that no other allow
+   policy is: the region lock narrows an allow, so a second one, such
+   as `AmazonBedrockLimitedAccess`, would undo it.
 1. Detach the deny policy, restore `SpendCapUsd` to 2500, re-arm the
    alarm (both commands above).
 1. Set `AllowedSourceCidr` to a bogus address. A launch must be refused.

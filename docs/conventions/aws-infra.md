@@ -203,11 +203,10 @@ through the credentialed server. The rules:
   `sts:GetCallerIdentity` is authorization-free, so the gate rules out
   an expired session rather than proving `ce:*` is held.
 
-  **On a sudden Bedrock access-denied, check the kill switch and the
-  address gate before credentials.** At the rolling 24-hour spend cap,
-  `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent
-  user, failing every session; a call from outside
-  `AllowedSourceCidr` is refused.
+  **On a sudden Bedrock access-denied, check the kill switch, the address gate
+  and the region lock before credentials.** At the rolling 24-hour spend cap,
+  `infra/aws/bedrock-agent.yml` attaches a deny policy to the agent user,
+  failing every session; a call from outside `AllowedSourceCidr` is refused.
 
 - **Discover before acting.** Search the AWS docs (via `aws-docs`) and
   retrieve the relevant skill *before* writing a template or running a
