@@ -972,27 +972,31 @@ class IssueVerbTest(unittest.TestCase):
 
     def test_issue_follows_the_shared_grammar_table(self) -> None:
         """The shell's column of the table `session_dispatch`'s test reads too:
-        a form is accepted when a start or the resume route is reached."""
+        a form is accepted when a start or the resume route is reached, and
+        with the tag the row names."""
         reach = "".join(
-            f"_ds_{fn}() {{ print -r -- REACHED; }}; "
+            f'_ds_{fn}() {{ print -r -- "REACHED[$1]"; }}; '
             for fn in ("task_start", "chore_start", "architect_start", "task_resume")
         )
         lines = [reach, '_ds_issue_line() { REPLY="task bedrock"; }; ']
         for i, case in enumerate(issue_grammar.CASES):
             words = " ".join(shlex.quote(w) for w in case.words)
             lines.append(
-                f'[[ "$(issue {words} 2>/dev/null)" == *REACHED* ]] '
-                f"&& print -r -- 'case {i} 1' || print -r -- 'case {i} 0'; "
+                f'out="$(issue {words} 2>/dev/null)"; '
+                f"print -r -- \"case {i} ${{out//$'\\n'/|}}\"; "
             )
         got = self.issue("".join(lines))
-        verdicts = dict(
-            line.split()[1:]
-            for line in got.stdout.splitlines()
-            if line.startswith("case ")
-        )
+        verdicts = {}
+        for line in got.stdout.splitlines():
+            if line.startswith("case "):
+                _, i, out = (line.split(" ", 2) + [""])[:3]
+                verdicts[i] = next(
+                    (p for p in out.split("|") if p.startswith("REACHED")), ""
+                )
         for i, case in enumerate(issue_grammar.CASES):
+            want = f"REACHED[{case.tag}]" if case.shell else ""
             with self.subTest(words=case.words):
-                self.assertEqual(verdicts.get(str(i)), str(int(case.shell)), got.stderr)
+                self.assertEqual(verdicts.get(str(i)), want, got.stderr)
 
     def test_bare_resume_is_the_picker(self) -> None:
         got = self.issue("issue resume")

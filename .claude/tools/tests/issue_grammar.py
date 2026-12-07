@@ -14,7 +14,10 @@ The sides may disagree in one direction only, the one
 ``validate``'s docstring names as cheap: a form the shell takes that the
 dispatcher refuses costs a hand-typed launch. The reverse, a form the
 dispatcher types that the shell refuses, opens a tab onto an error, so no row
-may say ``shell=False, dispatch=True`` (``test_no_row_is_dispatch_only``).
+may say ``shell=False, dispatch=True`` (``test_no_issue_form_is_dispatch_only``).
+
+An accepted row also names ``tag``, the number the shell hands its start (``""``
+for the picker, which takes none), so a normalization change fails its row.
 """
 
 from __future__ import annotations
@@ -26,28 +29,29 @@ class Case(NamedTuple):
     words: tuple[str, ...]
     shell: bool
     dispatch: bool
+    tag: str = ""
 
 
-def both(*words: str) -> Case:
-    return Case(words, True, True)
+def both(*words: str, tag: str) -> Case:
+    return Case(words, True, True, tag)
 
 
 def neither(*words: str) -> Case:
     return Case(words, False, False)
 
 
-def shell_only(*words: str) -> Case:
-    return Case(words, True, False)
+def shell_only(*words: str, tag: str) -> Case:
+    return Case(words, True, False, tag)
 
 
 CASES: tuple[Case, ...] = (
-    both("1234"),
-    both("eng-1234"),
+    both("1234", tag="1234"),
+    both("eng-1234", tag="1234"),
     # Padding is base ten on the shell side (`10#`), not octal.
-    both("0123"),
-    both("eng-0123"),
+    both("0123", tag="123"),
+    both("eng-0123", tag="123"),
     # The picker.
-    both("resume"),
+    both("resume", tag=""),
     neither(),
     # Zero-like: not a Linear issue number.
     neither("0"),
@@ -68,13 +72,13 @@ CASES: tuple[Case, ...] = (
     # Shapes `\Z` and `re.ASCII` exist to refuse. The shell takes the
     # newline-ended one only because `$(_ds_tag_of …)` strips the newline, so
     # it launches 1234, the number the words name.
-    shell_only("1234\n"),
+    shell_only("1234\n", tag="1234"),
     neither("١٢٣"),
     neither("1234; echo pwned"),
     neither("$(whoami)"),
     # The shell lowercases and strips the pre-rename prefixes, so it reaches
     # an old worktree a hand-typed reopen names; the dispatcher never types one.
-    shell_only("ENG-1234"),
-    shell_only("ceo-1234"),
-    shell_only("exp-1234"),
+    shell_only("ENG-1234", tag="1234"),
+    shell_only("ceo-1234", tag="1234"),
+    shell_only("exp-1234", tag="1234"),
 )
