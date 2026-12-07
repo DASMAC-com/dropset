@@ -1,9 +1,5 @@
 {
   "files": {
-    "docs/conventions/audit-registry.md": {
-      "ceiling": 35216,
-      "issue": "ENG-2668"
-    },
     "docs/conventions/linear-automation.md": {
       "ceiling": 96242,
       "issue": "ENG-2728"
