@@ -5,8 +5,8 @@ import { tokenIconFallbackUrl, tokenIconUrl } from "@/lib/data/currencies";
 
 // Which URL to render, given the two candidates and the one that has already
 // failed. Split out of the component because it is the whole of the fallback
-// logic and it is pure — inlined in the JSX it would be unreachable by the
-// unit runner, which has no DOM. See TokenIcon.test.ts.
+// logic and it is pure: decided by its arguments alone, so a test reaches all
+// of it without rendering anything. See TokenIcon.test.ts.
 //
 // `failedSrc` holds a URL rather than a boolean so the state resets by itself
 // when the symbol changes: the new symbol's `primary` differs, so a stale

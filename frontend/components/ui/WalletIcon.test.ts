@@ -3,8 +3,8 @@ import { resolveWalletIconSrc } from "./WalletIcon";
 
 // The claims WalletIcon's comments make about its fallback. All of them are
 // decidable from (primary, fallback, failed) alone, which is why the
-// resolution is a pure function rather than inline JSX — the unit runner has
-// no DOM and could not otherwise reach any of this.
+// resolution is a pure function rather than inline JSX: every case is reached
+// here without rendering the component.
 describe("resolveWalletIconSrc", () => {
   const mirror = "/wallet-icons/phantom.png";
   const canonical = "https://github.com/phantom.png?size=128";

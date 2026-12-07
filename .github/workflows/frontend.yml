@@ -134,13 +134,14 @@ jobs:
       run: 'node frontend/scripts/setup-fee-atas.mjs --check'
     # The frontend's unit tests. They run here rather than in test.yml, whose
     # paths filter excludes frontend/** entirely, so a test step placed there
-    # would never fire for a frontend-only change. Scoped to pure logic:
-    # price and decimals conversion, and icon-source resolution. The decimals
-    # half of the price helper is mirrored in Rust by util/src/decimals.rs,
-    # but its probe step is TS-only, so these are the sole coverage of the
-    # flooring bug that collapsed adjacent ladder levels onto one displayed
-    # price. Runs before the build because a logic failure is faster to
-    # report and easier to read than a build log.
+    # would never fire for a frontend-only change. Two vitest projects run
+    # together (frontend/vitest.config.mts): pure logic under node, and the
+    # React hooks (`*.hook.test.ts(x)`) under jsdom. The decimals half of the
+    # price helper is mirrored in Rust by util/src/decimals.rs, but its probe
+    # step is TS-only, so these are the sole coverage of the flooring bug
+    # that collapsed adjacent ladder levels onto one displayed price. Runs
+    # before the build because a logic failure is faster to report and easier
+    # to read than a build log.
     #
     # The currencies suite asserts the icon manifest is populated. That no
     # longer depends on step order: `postinstall` builds the manifest from
