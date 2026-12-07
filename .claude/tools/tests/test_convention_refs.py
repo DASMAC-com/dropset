@@ -644,6 +644,20 @@ class Budget(_Fixture, unittest.TestCase):
             )
         self.assertEqual(listed, 0)
 
+    def test_budget_mode_gates_the_budget_and_ignores_drift(self):
+        """The lint hook's form: a dangling citation passes it, an
+        over-budget pointer fails it."""
+        argv = ["convention_refs.py", "--repo", str(self.repo), "--budget"]
+        self._skill('See `thing.md` → "nope".\n')
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(cr.run(argv), 0)
+        self._skill('See `big.md` → "Huge".\n')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cr.run(argv), 1)
+        self.assertIn("over-budget", out.getvalue())
+        self.assertNotIn("missing-anchor", out.getvalue())
+
 
 class BoundedTargets(unittest.TestCase):
     def test_bounded_and_unbounded_paths(self):

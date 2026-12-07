@@ -92,6 +92,7 @@ UNCLAIMED = {
     "cfg/doc-size-baseline.json",
     "cfg/markdownlint.yml",
     "cfg/pnpm-audit.toml",
+    "cfg/pointer-budget-baseline.json",
     "cfg/pre-commit-lint.yml",
     "cfg/sqlfluff-dashboards.cfg",
     "cfg/sqlfluff.cfg",

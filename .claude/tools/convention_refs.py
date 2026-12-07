@@ -720,8 +720,14 @@ def render(result: dict) -> str:
     else:
         lines.append(f"convention-refs | all {result['checked']} citation(s) resolve")
     budget = result.get("budget")
-    if budget is None:
-        return "\n".join(lines)
+    if budget is not None:
+        lines.extend(render_budget(budget))
+    return "\n".join(lines)
+
+
+def render_budget(budget: dict) -> list[str]:
+    """The pointer-budget lines: each failure, a verdict, the entry counts."""
+    lines: list[str] = []
     for fault in budget["faults"]:
         lines.append(f"  {fault['kind']:<15} {fault['citer']}: {fault['detail']}")
     for stale in budget["stale"]:
@@ -739,7 +745,7 @@ def render(result: dict) -> str:
         "pointers per entry file: "
         + ", ".join(f"{path} {count}" for path, count in counts.items())
     )
-    return "\n".join(lines)
+    return lines
 
 
 def render_over(budget: dict) -> str:
@@ -781,6 +787,12 @@ def run(argv: list[str]) -> int:
         help="list every pointer over the budget, frozen or not, and exit 0",
     )
     mode.add_argument(
+        "--budget",
+        action="store_true",
+        help="check only the pointer budget, the cold rule and the baseline "
+        "(the lint hook's form; citation drift stays the upkeep pass's)",
+    )
+    mode.add_argument(
         "--write",
         action="store_true",
         help="lower each pointer-baseline ceiling; drop entries no longer needed",
@@ -801,6 +813,10 @@ def run(argv: list[str]) -> int:
         kept = write_baseline(repo, budget)
         print(f"pointer-budget | {POINTER_BASELINE}: {len(kept)} entry(ies) kept")
         return 0
+
+    if args.budget:
+        print("\n".join(render_budget(budget)))
+        return 1 if budget["faults"] or budget["stale"] else 0
 
     result = scan(repo)
     result["budget"] = budget
