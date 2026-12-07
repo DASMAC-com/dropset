@@ -25,12 +25,11 @@ concrete that already exists; an empty checklist goes straight to the
 question. It does not re-run the review: work found unfinished is
 `/review-pr`'s, so say so and stop.
 
-**A diversion does not discharge it** — another skill, a peer
-session's message, a fresh request or a long wait closes nothing
-(`.claude/skills/review-pr/history.md` → "Diverted tail"). Come back
-and finish, or say which item is skipped and why. An unanswered
-`AskUserQuestion` is a deferral the operator chose; an unasked one is
-a dropped step.
+**A diversion does not discharge it** — another skill, a peer session's message,
+a fresh request or a long wait closes nothing (the Diverted tail entry in
+`.claude/skills/review-pr/history.md`). Come back and finish, or say which item
+is skipped and why. An unanswered `AskUserQuestion` is a deferral the operator
+chose; an unasked one is a dropped step.
 
 ## The sequence
 

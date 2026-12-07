@@ -443,6 +443,18 @@ cross its cap or ceiling makes room for the addition: move evidence or
 history to a cold sibling, compress, or split a section into a new
 bounded file. A new exception is not an option.
 
+**A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, an
+entry file, a shared fragment or a convention doc) costs its target
+extent when followed: a heading's block down to the next heading of the
+same or a shallower level; a bold lead-in's paragraph down to the next
+bold lead-in or heading; for a file named with no anchor, the whole
+file. `convention_refs.py` fails an extent over **8,000 bytes**, so
+cite the section, not the file. A path-arrow-anchor pointer to a cold
+file fails; naming one in plain prose passes. The pointers over budget
+on arrival are frozen per target in `cfg/pointer-budget-baseline.json`,
+closed and ratcheted down as the doc baseline is, by
+`convention_refs.py --write`.
+
 **The 95 percent watch** flags a file before it hits its cap: the `skill-size`
 hook notes, without failing, every subject above 95 percent but a frozen one, on
 every lint run. `make skill-size ARGS=--utilization` prints size, cap and

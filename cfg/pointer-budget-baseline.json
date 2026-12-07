@@ -1,0 +1,116 @@
+{
+  "files": {
+    ".claude/skills/architect/closeout.md": {
+      "ceiling": 8050,
+      "issue": "ENG-2684"
+    },
+    ".claude/skills/init-pr/history.md": {
+      "ceiling": 9827,
+      "issue": "ENG-2684"
+    },
+    ".claude/skills/schedule/rulings.md": {
+      "ceiling": 33889,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/audit-registry.md": {
+      "ceiling": 35216,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/aws-infra.md": {
+      "ceiling": 16112,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/commits-and-prs.md": {
+      "ceiling": 11030,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy-commands.md": {
+      "ceiling": 25656,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy-evidence.md": {
+      "ceiling": 23002,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy-images.md": {
+      "ceiling": 8593,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy-reading.md": {
+      "ceiling": 24070,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy.md": {
+      "ceiling": 31465,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/context-economy.md#session length is itself a cost lever": {
+      "ceiling": 20719,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/docs-and-style.md": {
+      "ceiling": 19602,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/docs-and-style.md#spelling (cspell)": {
+      "ceiling": 9301,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/fleet-winddown.md": {
+      "ceiling": 15421,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/github-mcp.md": {
+      "ceiling": 37470,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/linear-automation.md": {
+      "ceiling": 116734,
+      "issue": "ENG-2728"
+    },
+    "docs/conventions/linear-automation.md#blocking relations": {
+      "ceiling": 10826,
+      "issue": "ENG-2728"
+    },
+    "docs/conventions/linear-automation.md#partial edits \u2014 the patch argument": {
+      "ceiling": 34377,
+      "issue": "ENG-2728"
+    },
+    "docs/conventions/linear-automation.md#the curator owns review": {
+      "ceiling": 26529,
+      "issue": "ENG-2728"
+    },
+    "docs/conventions/local-integrations.md": {
+      "ceiling": 228897,
+      "issue": "ENG-2662"
+    },
+    "docs/conventions/local-integrations.md#architect sessions: temporary worktree, no pr": {
+      "ceiling": 16950,
+      "issue": "ENG-2662"
+    },
+    "docs/conventions/local-integrations.md#session secrets": {
+      "ceiling": 33652,
+      "issue": "ENG-2662"
+    },
+    "docs/conventions/local-integrations.md#the cargo pool": {
+      "ceiling": 18382,
+      "issue": "ENG-2662"
+    },
+    "docs/conventions/local-integrations.md#the family, one line each": {
+      "ceiling": 38097,
+      "issue": "ENG-2662"
+    },
+    "docs/conventions/shell-commands.md": {
+      "ceiling": 32200,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/skill-tooling.md": {
+      "ceiling": 20002,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/sub-agent-brief.md": {
+      "ceiling": 13771,
+      "issue": "ENG-2684"
+    }
+  }
+}

@@ -941,12 +941,19 @@ def step_user_allowlist(ctx: Ctx) -> None:
 def step_checks(ctx: Ctx) -> None:
     refs = _json_tool(ctx, "convention-refs", "convention_refs.py", "--json")
     if refs is not None:
+        budget = refs.get("budget", {})
+        failures = budget.get("faults", []) + [
+            {"kind": "stale-entry", "citer": "", "detail": s}
+            for s in budget.get("stale", [])
+        ]
         ctx.record(
             "convention-refs",
-            f"{refs['count']} dangling reference(s) of {refs['checked']}",
+            f"{refs['count']} dangling reference(s) of {refs['checked']}; "
+            f"{len(failures)} pointer-budget failure(s)",
             dangling=[
                 f"{d['citer']} -> {d['target']} ({d['kind']})" for d in refs["dangling"]
-            ],
+            ]
+            + [f"{f['citer']} {f['detail']} ({f['kind']})" for f in failures],
         )
     hooks = _json_tool(ctx, "hook-wiring", "hook_wiring.py", "--json")
     if hooks is not None:
