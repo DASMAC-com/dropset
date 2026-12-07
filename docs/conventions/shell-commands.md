@@ -48,9 +48,9 @@ back to `python3 .claude/tools/search_source.py`, else a **bare, single** `grep`
 / `find` Bash command scoped to source directories — never `git grep` (the
 bullet below), and never a piped compound. This holds on the **main-loop** path,
 not only in the sub-agent brief: whichever agent loses the Grep tool reaches for
-the same fallback (a sub-agent's brief says so when the spawning session passes
-`lens_preamble.py --no-grep-tool`). Bare `grep` / `find` reduce to the retained
-`Bash(grep:*)` / `Bash(find:*)` allow-rules and prompt once; it's the
+the same fallback (a sub-agent's brief says so unless the spawning session
+passes `lens_preamble.py --grep-tool`). Bare `grep` / `find` reduce to the
+retained `Bash(grep:*)` / `Bash(find:*)` allow-rules and prompt once; it's the
 `grep … | head` / `find … | xargs` **pipes** that can't generalize and re-prompt
 forever. The `Bash(grep:*)`, `Bash(find:*)`, `Bash(head:*)`, and `Bash(tail:*)`
 allow-rules are kept for exactly this fallback.

@@ -49,14 +49,19 @@ file's own ``<!-- default-cap: ... -->`` line. An unknown name is refused, and
 ``LENSES`` is the table a unittest holds equal to the directory listing, so a
 name the tool accepts cannot be missing its file, nor a file be orphaned.
 
-**``--no-grep-tool`` briefs a session that has no Grep tool.** A native macOS
-build lacks the Grep and Glob tools, and a brief that leads with them spent
-each lens agent's first search call on the absent tool (some then hit their
-caps). The flag opens the brief with ``NO_GREP_LEAD``, swaps the search bullet
-for the doc's no-Grep bullet, re-points the brief's other mentions
-(``NO_GREP_SWAPS``) and the first-call rule at ``search_source.py``, and
-refuses a brief that still names Grep or Glob. The tool cannot see the
-harness's tool list, so the spawning session, which can, passes the flag.
+**The CLI briefs a session with no Grep tool unless ``--grep-tool`` says
+otherwise.** A native macOS build lacks the Grep and Glob tools, and a brief
+that leads with them spent each lens agent's first search call on the absent
+tool (some then hit their caps). The no-Grep brief opens with
+``NO_GREP_LEAD``, swaps the search bullet for the doc's no-Grep bullet,
+re-points the brief's other mentions (``NO_GREP_SWAPS``) and the first-call
+rule at ``search_source.py``, and refuses a brief that still names Grep or
+Glob. The tool cannot see the harness's tool list, so the spawning session,
+which can, passes ``--grep-tool`` when Grep is present. The default is the
+no-Grep brief because the two errors are not symmetric: the old opt-out flag,
+forgotten, sent lens agents to bare ``grep`` (one review lost two lenses to
+it), while a forgotten ``--grep-tool`` costs only the faster tool.
+``--no-grep-tool`` is still accepted, as the default stated explicitly.
 
 Usage::
 
@@ -151,8 +156,9 @@ FIRST_CALL_NO_GREP = (
     "gives."
 )
 
-# `--no-grep-tool`: the doc's replacement search bullet, found by its own
-# marker, and the brief bullet it replaces, found by its opening text.
+# The no-Grep brief (the CLI default): the doc's replacement search bullet,
+# found by its own marker, and the brief bullet it replaces, found by its
+# opening text.
 NO_GREP_MARKER = "**The search bullet in a session with no Grep tool:**"
 SEARCH_BULLET_PREFIX = "- **Searching file *contents*"
 
@@ -248,7 +254,7 @@ def no_grep_brief(text: str) -> str:
     except StopIteration:
         raise LensPreambleError(
             f"the brief in {BRIEF_DOC} has no bullet opening "
-            f"{SEARCH_BULLET_PREFIX!r} for --no-grep-tool to replace"
+            f"{SEARCH_BULLET_PREFIX!r} for the no-Grep brief to replace"
         ) from None
     end = next(
         (i for i in range(start + 1, len(lines)) if lines[i].startswith("- ")),
@@ -260,7 +266,7 @@ def no_grep_brief(text: str) -> str:
         count = brief.count(old)
         if count != 1:
             raise LensPreambleError(
-                f"--no-grep-tool expects {old!r} once in the brief in "
+                f"the no-Grep brief expects {old!r} once in the brief in "
                 f"{BRIEF_DOC}, found {count} — update NO_GREP_SWAPS with the doc"
             )
         brief = brief.replace(old, new)
@@ -268,7 +274,7 @@ def no_grep_brief(text: str) -> str:
     left = sorted(set(re.findall(r"\bGrep\b|\bGlob\b", brief)))
     if left:
         raise LensPreambleError(
-            f"--no-grep-tool left {', '.join(left)} in the brief from "
+            f"the no-Grep brief left {', '.join(left)} in the brief from "
             f"{BRIEF_DOC} — add a swap to NO_GREP_SWAPS for the new mention"
         )
     return brief
@@ -478,13 +484,21 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="state on the record that nothing was verified before this run",
     )
-    parser.add_argument(
+    grep = parser.add_mutually_exclusive_group()
+    grep.add_argument(
+        "--grep-tool",
+        action="store_true",
+        help="this session has the Grep tool: brief the agent with Grep and "
+        "Glob (the default briefs search_source.py, since a forgotten flag "
+        "must not send an agent to an absent tool)",
+    )
+    grep.add_argument(
         "--no-grep-tool",
         action="store_true",
-        help="this session has no Grep tool: brief the agent with "
-        "search_source.py and no mention of Grep",
+        help="the default, stated: brief search_source.py and no mention of Grep",
     )
     args = parser.parse_args(argv[1:])
+    no_grep_tool = not args.grep_tool
 
     root = Path(args.root)
     facts = list(args.fact)
@@ -514,7 +528,7 @@ def run(argv: list[str]) -> int:
         args.no_facts,
         lens=args.lens,
         cap=args.cap,
-        no_grep_tool=args.no_grep_tool,
+        no_grep_tool=no_grep_tool,
     )
 
     if args.out is None:
@@ -533,8 +547,7 @@ def run(argv: list[str]) -> int:
 
     print(out)
     lens_note = f", lens {args.lens}" if args.lens else ""
-    if args.no_grep_tool:
-        lens_note += ", no Grep tool"
+    lens_note += ", no Grep tool" if no_grep_tool else ", Grep tool"
     print(
         f"lens-preamble | {len(text.splitlines())} line(s), "
         f"{len(facts)} established fact(s), "

@@ -123,17 +123,16 @@ tool. Change both together.
 >   substitution `$(…)`, redirects, or heredocs. Each call must reduce
 >   to a `prefix:*` allow-rule.
 
-**A session with no Grep tool briefs without it.** In a native macOS
-build the Grep and Glob tools are absent, and a brief that leads with
-them costs every agent its first search call, and some their caps
-(three review fan-outs measured it). So a session that lacks Grep
-passes `lens_preamble.py --no-grep-tool`. The tool opens the brief by
-saying both tools are absent, swaps the search bullet above for the one
-below, and re-points the other Grep and Glob mentions at
-`search_source.py`. It refuses to emit a brief with a Grep mention
-left in it, so an edit adding one here must add its swap to the tool
-(`NO_GREP_SWAPS`). The bold line below is load-bearing in the same way
-as the one above.
+**The brief omits Grep unless told it exists.** In a native macOS build the Grep
+and Glob tools are absent, and a brief that leads with them costs every agent
+its first search call, and some their caps (three review fan-outs measured it).
+So `lens_preamble.py` briefs without Grep by default; only a session that has it
+passes `--grep-tool`, since a forgotten flag must cost speed, not a lens. It
+opens the brief by saying both tools are absent, swaps the search bullet above
+for the one below, and re-points the other Grep and Glob mentions at
+`search_source.py`. It refuses to emit a brief with a Grep mention left in it,
+so an edit adding one here must add its swap to the tool (`NO_GREP_SWAPS`). The
+bold line below is load-bearing in the same way as the one above.
 
 **The search bullet in a session with no Grep tool:**
 

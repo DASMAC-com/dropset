@@ -221,8 +221,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`ListAgents`) for a pending amendment: fold it in, or say a re-spawn is
      coming; a late one gets a scoped re-review.
 
-   Compose each brief with the tool (`--no-grep-tool` without
-   Grep):
+   Compose each brief with the tool (`--grep-tool` with Grep):
 
    ```sh
    python3 .claude/tools/lens_preamble.py \

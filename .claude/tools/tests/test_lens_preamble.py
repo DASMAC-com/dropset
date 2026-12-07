@@ -156,6 +156,7 @@ class EstablishedFactsTests(unittest.TestCase):
             code = lp.run(
                 [
                     "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -181,6 +182,7 @@ class EstablishedFactsTests(unittest.TestCase):
             code = lp.run(
                 [
                     "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -200,6 +202,7 @@ class EstablishedFactsTests(unittest.TestCase):
             lp.run(
                 [
                     "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -215,6 +218,7 @@ class EstablishedFactsTests(unittest.TestCase):
             lp.run(
                 [
                     "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -243,6 +247,7 @@ class CliTests(unittest.TestCase):
         code, out, err = self._capture(
             [
                 "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -258,7 +263,7 @@ class CliTests(unittest.TestCase):
 
     def test_without_out_it_writes_to_the_worktree_scratch(self):
         code, out, _ = self._capture(
-            ["lens_preamble.py", "--root", str(self.root), "--no-facts"]
+            ["lens_preamble.py", "--grep-tool", "--root", str(self.root), "--no-facts"]
         )
         self.assertEqual(code, 0)
         target = self.root / ".claude" / "scratch" / "brief.md"
@@ -270,6 +275,7 @@ class CliTests(unittest.TestCase):
         code, _, _ = self._capture(
             [
                 "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -286,6 +292,7 @@ class CliTests(unittest.TestCase):
         _, _, err = self._capture(
             [
                 "lens_preamble.py",
+                "--grep-tool",
                 "--root",
                 str(self.root),
                 "--out",
@@ -395,6 +402,7 @@ class LensTests(unittest.TestCase):
             code = lp.run(
                 [
                     "lens_preamble.py",
+                    "--grep-tool",
                     "--root",
                     str(self.root),
                     "--out",
@@ -548,6 +556,34 @@ class NoGrepToolTests(unittest.TestCase):
         out = lp.compose(self.root, [], ["A fact."])
         self.assertNotIn("has no Grep or Glob tool", out)
         self.assertIn("prefer the Grep tool", out)
+
+    def _cli(self, *flags: str) -> tuple[str, str]:
+        target = self.root / "brief.md"
+        err = io.StringIO()
+        argv = ["lens_preamble.py", "--root", str(self.root), "--out", str(target)]
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = lp.run([*argv, "--no-facts", *flags])
+        self.assertEqual(code, 0)
+        return target.read_text(encoding="utf-8"), err.getvalue()
+
+    def test_the_cli_defaults_to_the_no_grep_brief(self):
+        """A forgotten flag must not send an agent to an absent Grep tool."""
+        for flags in ((), ("--no-grep-tool",)):
+            with self.subTest(flags=flags):
+                brief, err = self._cli(*flags)
+                self.assertIn("has no Grep or Glob tool", brief)
+                self.assertNotRegex(brief, r"\bGrep\b(?! or Glob tool)")
+                self.assertIn(", no Grep tool", err)
+
+    def test_grep_tool_opts_into_the_grep_brief(self):
+        brief, err = self._cli("--grep-tool")
+        self.assertIn("prefer the Grep tool", brief)
+        self.assertNotIn("has no Grep or Glob tool", brief)
+        self.assertIn(", Grep tool", err)
+
+    def test_both_grep_flags_are_refused(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._cli("--grep-tool", "--no-grep-tool")
 
 
 if __name__ == "__main__":

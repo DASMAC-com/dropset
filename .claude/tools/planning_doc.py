@@ -713,6 +713,8 @@ def run_patch(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="planning_doc.py patch",
         description="Apply anchored ops to the Planning document, or verify one.",
+        epilog=linear_patch.OPS_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--ops", metavar="FILE", help="a JSON array of patch ops")

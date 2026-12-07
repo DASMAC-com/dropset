@@ -2332,5 +2332,78 @@ class InheritTests(unittest.TestCase):
         self.assertEqual(fake.writes, [])
 
 
+class InputShapeExampleTests(unittest.TestCase):
+    """Each file shape's worked example is in the subcommand's ``--help`` and
+    its refusal, and is itself a payload the validation accepts."""
+
+    def _help(self, cmd: str) -> str:
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            bb._parse_args(["prog", cmd, "--help"])
+        return out.getvalue()
+
+    def test_help_shows_each_file_example(self):
+        for cmd, example in (
+            ("fields", bb.FIELDS_FILE_EXAMPLE),
+            ("priorities", bb.PRIORITIES_FILE_EXAMPLE),
+            ("edges", bb.EDGES_FILE_EXAMPLE),
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIn(example, self._help(cmd))
+        self.assertIn("--retoken is passed", self._help("fields"))
+
+    def test_fields_example_passes_validation(self):
+        updates = json.loads(bb.FIELDS_FILE_EXAMPLE)
+        reasons = 0
+        for ref, fields in updates.items():
+            bb._as_ref(ref)
+            rest, reason = bb.split_reason(fields, {"identifier": ref})
+            reasons += reason is not None
+            self.assertTrue(bb.build_update_input(rest))
+        self.assertEqual(reasons, 1)
+
+    def test_priorities_and_edges_examples_are_well_formed(self):
+        widened = bb._normalize_priority_updates(json.loads(bb.PRIORITIES_FILE_EXAMPLE))
+        for fields in widened.values():
+            bb.build_update_input(fields)
+        pairs = json.loads(bb.EDGES_FILE_EXAMPLE)
+        self.assertEqual(sorted(pairs[0]), ["blocked", "blocker"])
+
+    def _refusal(self, cmd: str, flag: str, payload: object) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "in.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+            with mock.patch.dict(os.environ, env):
+                with self.assertRaises(BoardBatchError) as caught:
+                    bb.run(["prog", cmd, flag, str(path)])
+        return str(caught.exception)
+
+    def test_a_malformed_file_refusal_carries_the_example(self):
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", [1]))
+        self.assertIn(
+            bb.PRIORITIES_FILE_EXAMPLE,
+            self._refusal("priorities", "--updates", [1]),
+        )
+        self.assertIn(
+            bb.EDGES_FILE_EXAMPLE, self._refusal("edges", "--pairs", {"a": 1})
+        )
+
+    def test_an_empty_file_shows_its_own_commands_example(self):
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, self._refusal("fields", "--updates", {}))
+        refusal = self._refusal("priorities", "--updates", {})
+        self.assertIn(bb.PRIORITIES_FILE_EXAMPLE, refusal)
+        self.assertNotIn(bb.FIELDS_FILE_EXAMPLE, refusal)
+
+    def test_the_other_shape_refusals_carry_an_example(self):
+        with self.assertRaises(BoardBatchError) as caught:
+            bb.build_update_input(5)
+        self.assertIn(bb.FIELDS_FILE_EXAMPLE, str(caught.exception))
+        args = bb._parse_args(["prog", "fields", "--id", "ENG-1"])
+        with self.assertRaises(BoardBatchError) as caught:
+            bb.inline_updates(args)
+        self.assertIn("--set state=Todo --set milestone=null", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

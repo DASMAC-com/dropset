@@ -122,6 +122,24 @@ class LinearPatchError(Exception):
     """A user-facing failure: surfaced to stderr, exits non-zero."""
 
 
+#: Each op's argument names, and a worked ops file, printed in the `--help` of
+#: every `--ops` consumer and in the refusal a malformed op earns: sessions were
+#: learning the shape from errors, one round trip per key.
+OPS_VOCABULARY = (
+    "append / prepend {text}; insert_before / insert_after / replace "
+    "{anchor, text}; replace_range {start, end, text} (end survives)"
+)
+OPS_EXAMPLE = (
+    '[{"op": "insert_after", "anchor": "## Notes\\n", "text": "- a line\\n"}, '
+    '{"op": "replace", "anchor": "old words", "text": "new words"}]'
+)
+OPS_EPILOG = f"""\
+ops file (--ops FILE), a JSON array applied in order, atomically:
+  {OPS_EXAMPLE}
+ops: {OPS_VOCABULARY}.
+An anchor matches the stored text exactly once and never holds an ENG-###."""
+
+
 # --------------------------------------------------------------------------
 # Pure helpers — every one of these is testable without a network call.
 # --------------------------------------------------------------------------
@@ -131,7 +149,8 @@ def _require_anchor(op_index: int, op: dict, key: str) -> str:
     value = op.get(key)
     if not isinstance(value, str) or not value:
         raise LinearPatchError(
-            f"op {op_index}: {op.get('op')!r} needs a non-empty {key!r}"
+            f"op {op_index}: {op.get('op')!r} needs a non-empty {key!r} — ops: "
+            f"{OPS_VOCABULARY}"
         )
     if ISSUE_MENTION_RE.search(value):
         raise LinearPatchError(
@@ -202,7 +221,9 @@ def apply_ops(body: str, ops: list) -> str:
     is far worse than a refused one.
     """
     if not isinstance(ops, list):
-        raise LinearPatchError("the ops file must contain a JSON array")
+        raise LinearPatchError(
+            f"the ops file must contain a JSON array, e.g. {OPS_EXAMPLE}"
+        )
     if not ops:
         raise LinearPatchError("the ops file is empty — nothing to apply")
     if len(ops) > MAX_OPS:
@@ -216,12 +237,16 @@ def apply_ops(body: str, ops: list) -> str:
     # caller reads it; a zero-based count named the op before the failing one.
     for index, op in enumerate(ops, start=1):
         if not isinstance(op, dict):
-            raise LinearPatchError(f"op {index}: each op must be a JSON object")
+            raise LinearPatchError(
+                f"op {index}: each op must be a JSON object, e.g. {OPS_EXAMPLE}"
+            )
         op = _normalize_op_keys(op)
         kind = op.get("op")
         text = op.get("text")
         if not isinstance(text, str):
-            raise LinearPatchError(f"op {index}: {kind!r} needs a string 'text'")
+            raise LinearPatchError(
+                f"op {index}: {kind!r} needs a string 'text' — ops: {OPS_VOCABULARY}"
+            )
 
         if kind == "append":
             result = result + text
@@ -260,7 +285,9 @@ def apply_ops(body: str, ops: list) -> str:
             # the deleted end, and a re-scope deleted the label it stopped at.
             result = result[:begin] + text + result[tail:]
         else:
-            raise LinearPatchError(f"op {index}: unknown op {kind!r}")
+            raise LinearPatchError(
+                f"op {index}: unknown op {kind!r} — ops: {OPS_VOCABULARY}"
+            )
 
     return result
 
@@ -446,7 +473,12 @@ def build_parser() -> argparse.ArgumentParser:
     read.add_argument("identifier")
     read.add_argument("--out", required=True, help="file to write the body into")
 
-    patch = sub.add_parser("patch", help="apply an ops file to the description")
+    patch = sub.add_parser(
+        "patch",
+        help="apply an ops file to the description",
+        epilog=OPS_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     patch.add_argument("identifier")
     patch.add_argument(
         "--ops",

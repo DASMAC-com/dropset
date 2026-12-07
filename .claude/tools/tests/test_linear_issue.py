@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import io
 import os
+import shlex
 import shutil
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -1503,6 +1505,51 @@ class Read(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(li.LinearIssueError, "once"):
                     li.run(["prog", *argv])
+
+
+class InputShapeExamples(unittest.TestCase):
+    """The ``create`` and ``find`` input shapes are shown in ``--help`` and in
+    the refusal, and the body-file example parses."""
+
+    def _help(self, cmd: str) -> str:
+        out = io.StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            li._parse_args(["prog", cmd, "--help"])
+        return out.getvalue()
+
+    def test_help_shows_the_examples(self):
+        indented = textwrap.indent(li.BODY_FILE_EXAMPLE, "  ")
+        self.assertIn(indented, self._help("create"))
+        self.assertIn(li.FIND_EXAMPLE, self._help("find"))
+
+    def test_the_example_commands_parse(self):
+        """A renamed flag must fail here, not in a session copying the help."""
+        find_args = li._parse_args(["prog", *shlex.split(li.FIND_EXAMPLE)[1:]])
+        self.assertEqual(find_args.query, ["board tool help", "call shapes"])
+        self.assertEqual(find_args.limit, 5)
+        create_line = li.CREATE_EPILOG.split("one issue: ", 1)[1]
+        create_args = li._parse_args(
+            ["prog", *shlex.split(create_line.replace("\\\n", " "))[1:]]
+        )
+        self.assertEqual(create_args.milestone, "Session pending")
+
+    def test_the_body_file_example_parses_as_copied(self):
+        """Stored flush left: a file copied verbatim from the refusal parses."""
+        fields, body = li.parse_body_file(li.BODY_FILE_EXAMPLE, "example.md")
+        self.assertEqual(fields["title"], "Claude: Give the tool a read")
+        self.assertEqual(fields["parent"], "ENG-120")
+        self.assertIn("**Fingerprint**", body)
+
+    def test_a_body_file_with_no_title_line_shows_the_shape(self):
+        with self.assertRaises(li.LinearIssueError) as caught:
+            li.parse_body_file("# Part 1\n\nbody", "bad.md")
+        self.assertIn(li.BODY_FILE_EXAMPLE, str(caught.exception))
+
+    def test_find_with_no_query_shows_the_flags(self):
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            with self.assertRaises(li.LinearIssueError) as caught:
+                li.run(["prog", "find"])
+        self.assertIn(li.FIND_EXAMPLE, str(caught.exception))
 
 
 if __name__ == "__main__":

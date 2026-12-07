@@ -99,6 +99,7 @@ import argparse
 import os
 import re
 import sys
+import textwrap
 
 import linear_api
 import linear_patch
@@ -1022,6 +1023,35 @@ HEADER_KEYS = (
     "parent",
 )
 
+#: Worked examples of the input shapes, printed in the subcommand's ``--help``
+#: and in the refusal a malformed input earns: board sessions were learning
+#: them from errors, one round trip per flag. The body-file example is stored
+#: flush left, as a file must start, so the refusal prints a copyable shape;
+#: only the help indents it.
+BODY_FILE_EXAMPLE = """\
+title: Claude: Give the tool a read
+priority: high
+parent: ENG-120
+
+# Part 1 — ...
+**Fingerprint**: claude-tools:give-tool-read"""
+
+CREATE_EPILOG = f"""\
+a --body-dir file: a header of 'key: value' lines ({", ".join(HEADER_KEYS)};
+title first, required), one blank line, then the body:
+{textwrap.indent(BODY_FILE_EXAMPLE, "  ")}
+one issue: linear_issue.py create --title 'Claude: ...' --body-file body.md \\
+  --verb task --substrate bedrock --state Backlog --milestone 'Session pending'"""
+
+FIND_EXAMPLE = (
+    "linear_issue.py find --query 'board tool help' --query 'call shapes' "
+    "--state Backlog --limit 5"
+)
+FIND_EPILOG = f"""\
+every query is a --query flag (no positional), one result group each:
+  {FIND_EXAMPLE}
+many candidates: --queries-file FILE, one query per line."""
+
 
 def parse_body_file(text: str, path: str) -> tuple[dict, str]:
     """Split one ``--body-dir`` file into its header fields and its body.
@@ -1035,7 +1065,10 @@ def parse_body_file(text: str, path: str) -> tuple[dict, str]:
     """
     lines = text.splitlines()
     if not lines or not lines[0].lower().startswith("title:"):
-        raise LinearIssueError(f"{path}: the first line must be 'title: <title>'")
+        raise LinearIssueError(
+            f"{path}: the first line must be 'title: <title>', e.g.\n"
+            f"{BODY_FILE_EXAMPLE}"
+        )
     fields: dict = {}
     end = 0
     for end, line in enumerate(lines):
@@ -1260,7 +1293,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     state_cmd.add_argument("identifiers", nargs="+", help="ENG-### identifiers")
 
-    create = subs.add_parser("create", help="file issues, zero echo")
+    create = subs.add_parser(
+        "create",
+        help="file issues, zero echo",
+        epilog=CREATE_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     _add_dry_run(create, top_level=False)
     create.add_argument("--title", default=None, help="required with --body-file")
     body_source = create.add_mutually_exclusive_group(required=True)
@@ -1310,7 +1348,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         help="file a 'Claude:' title with no stated priority at Urgent",
     )
 
-    find_cmd = subs.add_parser("find", help="title-only search")
+    find_cmd = subs.add_parser(
+        "find",
+        help="title-only search",
+        epilog=FIND_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     find_cmd.add_argument(
         "--query",
         action="append",
@@ -1440,7 +1483,9 @@ def run(argv: list[str]) -> int:
     # group twice, so the first occurrence wins and the order is kept.
     queries = list(dict.fromkeys(queries))
     if not queries:
-        raise LinearIssueError("find needs at least one --query or --queries-file")
+        raise LinearIssueError(
+            f"find needs at least one --query or --queries-file, e.g. {FIND_EXAMPLE}"
+        )
     results = [
         (
             query,
