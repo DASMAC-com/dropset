@@ -115,7 +115,8 @@ what to file.
      **No `**Touches**:` line.** The declared-scope
      glob field is retired: nothing consumed it once
      the collision machinery went, so composing one
-     is filing overhead. See `CLAUDE.md` →
+     is filing overhead. See
+     `docs/conventions/linear-filing.md` →
      "Structured filing fields".
 
      **A rate-change task carries its prices.** When

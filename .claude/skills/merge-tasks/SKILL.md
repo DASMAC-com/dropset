@@ -51,7 +51,8 @@ to override, the user names one explicitly (e.g. "merge
 
 - **Carries a legacy `**Touches**:` line without inventing
   one.** The declared-scope glob field is **retired** — no
-  filing emits it any more (`CLAUDE.md` → "Structured filing
+  filing emits it any more
+  (`docs/conventions/linear-filing.md` → "Structured filing
   fields"). Issues filed before that still have one, so when
   any folded body carries globs the merged issue keeps a
   single consolidated line holding their union, and when none
