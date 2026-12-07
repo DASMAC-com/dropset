@@ -282,8 +282,8 @@ Beyond coloring, `iterm-reorder.py` keeps each window's tabs sorted into
 attention groups so you can park at position 1 and sweep right:
 
 ```txt
-[ yellow (permission) … ] [ green (reply) … ] [ the rest … ]
-                           resting daily roles: [ analyze ] [ curate ] [ plan ]
+[ board ] [ yellow (permission) … ] [ green (reply) … ] [ the rest … ]
+                     resting daily roles: [ analyze ] [ curate ] [ plan ]
 ```
 
 The bracketed names on the second row are `user.ds_role` **values, not
@@ -295,10 +295,10 @@ resume broke; see the `schedule` verb in `session-verbs.md`).
 its own). While it is resting it sorts last, so `Cmd-9` — which selects
 the last tab even with fewer than nine — always lands on it; a resting
 curator tab sits just left of it and a resting analyst tab left of
-that, so the daily-role tabs sit together at the far right. While one needs
-attention it queues in its yellow or green group like any other tab,
-so a daily-role ask still surfaces at position 1 in FIFO order, and it
-returns to its resting slot once cleared. The reorderer finds them by
+that, so the daily-role tabs sit together at the far right. A waiting
+curator or scheduler tab, either color, heads the window (`board`) left
+of every waiting worker, FIFO between the two; a waiting analyst queues
+like a worker. Cleared, each rests. The reorderer finds them by
 the iTerm user variable `user.ds_role` — `plan`, `curate` or `analyze`,
 which those launchers set around their sessions and clear on exit —
 never by title. `session_dispatch.py` places a new tab by the same
@@ -310,8 +310,8 @@ all three; the daily-role tabs then sort like any other.
 Within each attention group the order is **FIFO**: the tab that has
 waited longest stays leftmost, and a tab that newly needs attention goes
 to the *back* of its group (just before the next group). So position 1 is
-always the longest-waiting item — clear it, it drops below all attention
-tabs, and the next-oldest slides into position 1.
+the oldest waiting board tab, else yellow, then green — clear it, it
+drops below all attention tabs, and the next slides in.
 
 The reorderer never steals focus: `async_set_tabs` preserves the selected
 tab, so a tab you're working in slides to its queue position but stays
