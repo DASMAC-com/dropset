@@ -14,6 +14,7 @@ import {
   FALLBACK_RPC_URL,
   FALLBACK_WS_URL,
   RPC_PROXY,
+  RPC_RELAY,
 } from "./env";
 import {
   appBackoffCapMs,
@@ -23,7 +24,11 @@ import {
   RpcPausedError,
   setAppEndpoints,
 } from "./rpcBreaker";
-import { RPC_PROXY_METHODS, RPC_PROXY_PATH } from "./rpcMethods";
+import {
+  RPC_PROXY_METHODS,
+  RPC_PROXY_PATH,
+  RPC_RELAY_PATH,
+} from "./rpcMethods";
 
 // Solana mainnet-beta's genesis hash, the chain's permanent identity. Mirrors
 // the TUI's `MAINNET_GENESIS_HASH` (tui/src/cluster.rs).
@@ -139,17 +144,30 @@ const getAppTransport = (): RpcTransport => {
   return appTransport;
 };
 
-// The app's RPC runtime over that transport. Subscriptions take the standing
-// endpoint's websocket; they do not fail over, but the one consumer (the
-// trades tape) already re-subscribes after a drop. The websocket cannot be
-// asked its genesis, so the tape waits on the verdict of the RPC endpoint
-// from the same provider (`SUBSCRIPTIONS_RPC_URL`).
+// The relay's websocket URL on this page's origin, or null when the relay is
+// off or there is no page.
+const relayUrl = (): string | null => {
+  if (!RPC_RELAY || typeof window === "undefined") return null;
+  const url = new URL(absoluteUrl(RPC_RELAY_PATH));
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.toString();
+};
+
+// The app's RPC runtime over that transport. Subscriptions take one socket:
+// the keyed relay when it is on, else the standing endpoint's. They never
+// fail over to the other: on a relay that refuses or keeps failing, the
+// market feed takes its poll fallback, whose reads go through the route, and
+// the trades tape re-subscribes. The websocket cannot be asked its genesis,
+// so its consumers wait on the verdict of the RPC endpoint from the same
+// provider (`subscriptionsRpcUrl`).
 export function createAppRuntime(): SolanaClientRuntime {
   return {
     rpc: createSolanaRpcFromTransport(
       getAppTransport(),
     ) as SolanaClientRuntime["rpc"],
-    rpcSubscriptions: createSolanaRpcSubscriptions(FALLBACK_WS_URL),
+    rpcSubscriptions: createSolanaRpcSubscriptions(
+      relayUrl() ?? FALLBACK_WS_URL,
+    ),
   };
 }
 
@@ -167,8 +185,11 @@ export const getInFlightRpc = (): SolanaClientRuntime["rpc"] => {
   return inFlightRpc;
 };
 
-// The RPC endpoint whose provider serves the subscriptions' websocket.
-export const SUBSCRIPTIONS_RPC_URL = FALLBACK_RPC_URL;
+// The RPC endpoint whose provider serves the subscriptions' websocket: the
+// keyed route when the relay is on (both reach the keyed provider), else the
+// standing endpoint.
+export const subscriptionsRpcUrl = (): string =>
+  (relayUrl() && primaryUrl()) || FALLBACK_RPC_URL;
 
 // The one-line note naming the live provider, so a post-event deploy still
 // pointed at the paid endpoint is visible in any browser console. The route
@@ -176,7 +197,7 @@ export const SUBSCRIPTIONS_RPC_URL = FALLBACK_RPC_URL;
 export function providerNote(): string {
   const fallback = endpointHost(FALLBACK_RPC_URL);
   return RPC_PROXY
-    ? `[rpc] ${CLUSTER}: primary the keyed route (${RPC_PROXY_PATH}), fallback ${fallback}`
+    ? `[rpc] ${CLUSTER}: primary the keyed route (${RPC_PROXY_PATH}), fallback ${fallback}; subscriptions ${RPC_RELAY ? `the keyed relay (${RPC_RELAY_PATH})` : fallback}`
     : `[rpc] ${CLUSTER}: ${fallback} (no primary configured)`;
 }
 

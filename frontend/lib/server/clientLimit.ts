@@ -120,18 +120,24 @@ export type ClientLimiter = {
   size: () => { people: number; rooms: number };
 };
 
+// The request's two keys: its person and its room. A request with no session,
+// or a malformed one, shares one person key per address. The prefixes keep a
+// cookie from naming an address's shared key.
+export function callerKeys(req: Request): { person: string; room: string } {
+  const room = clientAddress(req);
+  const session = sessionId(req);
+  return {
+    person: session === null ? `address:${room}` : `session:${session}`,
+    room,
+  };
+}
+
 export function clientLimiter(limits: ClientLimits): ClientLimiter {
   const people = tokenBuckets(limits.person);
   const rooms = tokenBuckets(limits.room);
   return {
     take(req, now = Date.now()) {
-      const room = clientAddress(req);
-      // A request with no session, or a malformed one, shares one person
-      // bucket per address. The prefixes keep a cookie from naming an
-      // address's shared bucket.
-      const session = sessionId(req);
-      const person =
-        session === null ? `address:${room}` : `session:${session}`;
+      const { person, room } = callerKeys(req);
       const personWait = people.wait(person, now);
       const roomWait = rooms.wait(room, now);
       if (personWait !== null || roomWait !== null) {
@@ -142,6 +148,50 @@ export function clientLimiter(limits: ClientLimits): ClientLimiter {
       return null;
     },
     size: () => ({ people: people.size(), rooms: rooms.size() }),
+  };
+}
+
+// The most connections one caller may hold open at once (the relay's sockets,
+// lib/server/rpcRelay.ts): a count, not a rate, so it is held while open and
+// handed back on close rather than refilled. A person and a room are keyed as
+// `clientLimiter` keys them, and the instance has a ceiling of its own.
+export type SlotLimits = { person: number; room: number; instance: number };
+
+export type SocketSlots = {
+  // A slot for the request, as the function that hands it back (safe to call
+  // more than once), or which cap refused it. A refusal holds nothing.
+  claim: (req: Request) => (() => void) | "person" | "room" | "instance";
+  open: () => number;
+};
+
+export function socketSlots(limits: SlotLimits): SocketSlots {
+  const people = new Map<string, number>();
+  const rooms = new Map<string, number>();
+  let open = 0;
+  const bump = (map: Map<string, number>, key: string, by: number) => {
+    const next = (map.get(key) ?? 0) + by;
+    if (next > 0) map.set(key, next);
+    else map.delete(key);
+  };
+  return {
+    claim(req) {
+      const { person, room } = callerKeys(req);
+      if (open >= limits.instance) return "instance";
+      if ((rooms.get(room) ?? 0) >= limits.room) return "room";
+      if ((people.get(person) ?? 0) >= limits.person) return "person";
+      open += 1;
+      bump(people, person, 1);
+      bump(rooms, room, 1);
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        open -= 1;
+        bump(people, person, -1);
+        bump(rooms, room, -1);
+      };
+    },
+    open: () => open,
   };
 }
 

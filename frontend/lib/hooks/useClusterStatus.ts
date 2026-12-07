@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { type ClusterStatus, clusterGate, SUBSCRIPTIONS_RPC_URL } from "../rpc";
+import { type ClusterStatus, clusterGate, subscriptionsRpcUrl } from "../rpc";
 
 // Whether the RPC endpoints serve the cluster the build targets (see
 // `createClusterGate`). Every chain read already goes through the gate; this
@@ -20,7 +20,7 @@ export function useClusterStatus(): ClusterStatus {
 export function useSubscriptionsVerified(): boolean {
   return useSyncExternalStore(
     clusterGate.subscribe,
-    () => clusterGate.verified(SUBSCRIPTIONS_RPC_URL),
+    () => clusterGate.verified(subscriptionsRpcUrl()),
     () => false,
   );
 }

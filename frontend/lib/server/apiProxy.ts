@@ -340,6 +340,26 @@ export function rpcProvider(env: Env = process.env): RpcProvider | null {
   };
 }
 
+// The keyed websocket relay's switch, `GET /api/rpc/ws` (lib/server/rpcRelay.ts):
+// on only when `RPC_RELAY` is "1", so the relay ships dormant and is turned on
+// in the host's environment alone. It relays the provider's websocket, so it
+// needs the provider; on without one is refused.
+export const RPC_RELAY_VAR = "RPC_RELAY";
+
+export function relayEnabled(env: Env = process.env): boolean {
+  const value = env[RPC_RELAY_VAR]?.trim();
+  if (!value) return false;
+  if (value !== "1") {
+    throw new Error(`${RPC_RELAY_VAR} must be 1 or unset`);
+  }
+  if (rpcProvider(env) === null) {
+    throw new Error(
+      `${RPC_RELAY_VAR}=1 requires ${RPC_PROVIDER_URL_VAR} and ${RPC_PROVIDER_WS_URL_VAR}`,
+    );
+  }
+  return true;
+}
+
 // The build-time switches next.config.ts bakes into the browser bundle: "1"
 // when the browser should call the keyed route, "" when it should keep calling
 // the public endpoint directly. DFlow's follows `dflowEndpoint`, Jupiter's the
@@ -354,6 +374,7 @@ export function proxyFlags(env: Env = process.env): {
   NEXT_PUBLIC_DFLOW_PROXY: string;
   NEXT_PUBLIC_JUPITER_PROXY: string;
   NEXT_PUBLIC_RPC_PROXY: string;
+  NEXT_PUBLIC_RPC_RELAY: string;
 } {
   for (const [name, replacement] of Object.entries(RETIRED_RPC_VARS)) {
     if (env[name]?.trim()) {
@@ -363,11 +384,19 @@ export function proxyFlags(env: Env = process.env): {
     }
   }
   const provider = rpcProvider(env);
+  const relay = relayEnabled(env);
   console.log(
     provider
       ? `RPC: keyed, via the route handler to ${provider.url.hostname}`
       : "RPC: no keyed provider, browser direct to the public endpoint",
   );
+  if (provider) {
+    console.log(
+      relay
+        ? `RPC subscriptions: keyed, via the relay to ${provider.wsUrl.hostname}`
+        : "RPC subscriptions: relay off, browser direct to the public websocket",
+    );
+  }
   const flag = (label: string, urls: UpstreamUrls, keyed: boolean): string => {
     const host = new URL(keyed ? urls.keyed : urls.keyless).hostname;
     console.log(
@@ -387,5 +416,6 @@ export function proxyFlags(env: Env = process.env): {
       serverKey(JUPITER_SEARCH_UPSTREAM.keyVar, env) !== null,
     ),
     NEXT_PUBLIC_RPC_PROXY: provider ? "1" : "",
+    NEXT_PUBLIC_RPC_RELAY: relay ? "1" : "",
   };
 }

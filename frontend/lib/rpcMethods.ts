@@ -30,3 +30,7 @@ export const RPC_SEND_METHOD = "sendTransaction";
 
 // The route's path on the app's own origin.
 export const RPC_PROXY_PATH = "/api/rpc";
+
+// The keyed websocket relay's path on the app's own origin
+// (lib/server/rpcRelay.ts).
+export const RPC_RELAY_PATH = "/api/rpc/ws";

@@ -494,3 +494,56 @@ describe("app runtime", () => {
     warn.mockRestore();
   });
 });
+
+// The subscriptions take one socket, the keyed relay or the public one, and
+// wait on the verdict of the RPC endpoint reaching the same provider.
+describe("subscriptions endpoint", () => {
+  const load = async (
+    href: string,
+    { proxy = "1", relay = "1" }: { proxy?: string; relay?: string } = {},
+  ) => {
+    vi.resetModules();
+    vi.stubGlobal("window", { location: { href } });
+    vi.stubEnv("NEXT_PUBLIC_RPC_URL", "https://fallback.test");
+    vi.stubEnv("NEXT_PUBLIC_WS_URL", "wss://fallback.test");
+    vi.stubEnv("NEXT_PUBLIC_RPC_PROXY", proxy);
+    vi.stubEnv("NEXT_PUBLIC_RPC_RELAY", relay);
+    const sockets: string[] = [];
+    vi.doMock("@solana/kit", async (original) => ({
+      ...(await original<typeof import("@solana/kit")>()),
+      createSolanaRpcSubscriptions: (url: string) => {
+        sockets.push(url);
+        return {};
+      },
+    }));
+    const rpc = await import("./rpc");
+    rpc.createAppRuntime();
+    return { sockets, verdictOf: rpc.subscriptionsRpcUrl() };
+  };
+
+  afterEach(() => {
+    vi.doUnmock("@solana/kit");
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("opens the relay on the page's origin, gated on the keyed route", async () => {
+    await expect(load("https://app.test/swap")).resolves.toEqual({
+      sockets: ["wss://app.test/api/rpc/ws"],
+      verdictOf: "https://app.test/api/rpc",
+    });
+    await expect(load("http://localhost:3000/swap")).resolves.toMatchObject({
+      sockets: ["ws://localhost:3000/api/rpc/ws"],
+    });
+  });
+
+  it.each([
+    ["the relay is off", { relay: "" }],
+    ["the keyed route is off", { proxy: "" }],
+  ])("keeps the public socket when %s", async (_, flags) => {
+    const { sockets, verdictOf } = await load("https://app.test/swap", flags);
+    expect(sockets).toEqual(["wss://fallback.test"]);
+    expect(new URL(verdictOf).hostname).toBe("fallback.test");
+  });
+});

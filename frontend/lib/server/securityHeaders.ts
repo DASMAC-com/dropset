@@ -58,6 +58,12 @@ export function connectSources(
     const source = url ? sourceOf(url) : null;
     return source ? [source] : [];
   });
+  // The keyed relay is a socket on the site's own origin. CSP Level 3 counts
+  // a same-host `wss:` as 'self', but not every browser in use does, so the
+  // origin is also named with the socket's scheme.
+  const site = env.RPC_PROVIDER_ORIGIN?.trim();
+  const own = env.RPC_RELAY?.trim() === "1" && site ? sourceOf(site) : null;
+  if (own) sources.push(own.replace(/^http/, "ws"));
   return [...new Set(sources)];
 }
 

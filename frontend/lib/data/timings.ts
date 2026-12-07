@@ -64,6 +64,18 @@ export const RPC_PROXY_SEND_LIMIT = withRoom({
   refillPerSec: 0.2,
 });
 
+// The keyed websocket relay, `GET /api/rpc/ws` (lib/server/rpcRelay.ts). A
+// tab opens one socket, so four per person carries a few tabs; the room is
+// ROOM_SIZE people's worth, and the instance ceiling (overridable with
+// RPC_RELAY_MAX_SOCKETS) keeps the provider's concurrent-connection cap (150
+// on Helius's Developer plan) out of reach of one instance. The ping keeps
+// the provider's socket alive: Helius closes one idle for 10 minutes and asks
+// for a ping at least once a minute.
+export const RPC_RELAY_SOCKETS_PER_PERSON = 4;
+export const RPC_RELAY_SOCKETS_PER_ROOM = RPC_RELAY_SOCKETS_PER_PERSON * ROOM_SIZE;
+export const RPC_RELAY_MAX_SOCKETS_DEFAULT = 100;
+export const RPC_RELAY_PING_MS = 30_000;
+
 // Defensive floor for projected `remaining` tokens. Drop below this and
 // the timer defers another cycle rather than risk a 429.
 export const MIN_TOKENS_TO_FETCH = 3;
