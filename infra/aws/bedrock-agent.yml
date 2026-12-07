@@ -1,26 +1,32 @@
 ---
+# cspell:word timedelta
 AWSTemplateFormatVersion: '2010-09-09'
 Conditions:
   HasBudgetAlertEmail: !Not
   - !Equals
     - !Ref 'BudgetAlertEmail'
     - ''
+  HasSourceAddressGate: !Not
+  - !Equals
+    - !Ref 'AllowedSourceCidr'
+    - '0.0.0.0/0'
   IsSpendKillSwitchEnabled: !Equals
   - !Ref 'SpendKillSwitchEnabled'
   - 'true'
 Description: >-
   Dropset Bedrock agent identity: the IAM user that backs the long-term
   Amazon Bedrock API key used by agent sessions, a managed policy scoped to
-  model invocation alone, a daily spend cap that warns and then, when
-  armed, blocks invocation once a rolling 24-hour estimate from Bedrock
-  token metrics reaches its limit, and an optional monthly spend ALERT that
-  fires once monthly spend before credits reaches its threshold - a coarse
-  runaway tripwire that never blocks anything. No credential value is
-  created or stored by this template - the API key is minted out of band
-  and kept in
-  1Password (see infra/aws/README.md). The identity is model-agnostic: it is
-  shared by every role's Bedrock sessions, and which model a session runs is
-  launcher runtime config, never a stack value.
+  model invocation alone from one source address and through inference
+  profiles in the stack's own region, a daily spend cap that, when armed,
+  blocks invocation once a rolling 24-hour estimate from Bedrock token
+  metrics reaches its limit, a daily email of the previous day's estimate,
+  and an optional monthly spend ALERT that fires once monthly spend before
+  credits reaches its threshold - a coarse runaway tripwire that never
+  blocks anything. No credential value is created or stored by this
+  template - the API key is minted out of band and kept in 1Password (see
+  infra/aws/README.md). The identity is model-agnostic: it is shared by
+  every role's Bedrock sessions, and which model a session runs is launcher
+  runtime config, never a stack value.
 Outputs:
   BedrockAgentPolicyArn:
     Description: 'ARN of the invoke-only managed policy.'
@@ -33,20 +39,33 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-bedrock-agent-user'
     Value: !Ref 'BedrockAgentUser'
+# Every parameter is edited in the CloudFormation console (Update, use the
+# current template), never in a committed file: the documented deploy passes
+# no parameter override, so a routine deploy keeps each live value.
 Parameters:
+  AllowedSourceCidr:
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$'
+    ConstraintDescription: 'One IPv4 CIDR, such as 203.0.113.7/32.'
+    Default: '0.0.0.0/0'
+    Description: >-
+      The one CIDR the agent identity may invoke Bedrock from. A call from
+      any other source address is refused. The default 0.0.0.0/0 is the open
+      value: it removes the address gate altogether. Entered by the operator
+      in the console and never committed.
+    Type: 'String'
   BudgetAlertEmail:
     Default: ''
     Description: >-
-      Address the monthly spend alert, the daily spend-cap alarms and the
-      cost anomaly subscription notify. Entered by the operator at deploy
-      time and never committed, which is why the committed parameter file
-      omits it - a redeploy then keeps the previous value rather than wiping
-      it. Left empty, no budget or anomaly subscription is created at all,
-      because an alert with an undeliverable subscriber is a tripwire that
-      silently never fires, and the spend-cap topic gets no subscriber; the
-      kill switch works either way. Clearing it on a stack that already
-      holds the imported anomaly subscription does not delete that
-      subscription: Retain orphans it, still mailing the old address.
+      Address the monthly spend alert, the spend-cap alarms, the daily
+      estimate email and the cost anomaly subscription notify. Entered by
+      the operator in the console and never committed; a routine deploy
+      keeps the previous value rather than wiping it. Left empty, no budget
+      or anomaly subscription is created at all, because an alert with an
+      undeliverable subscriber is a tripwire that silently never fires, and
+      the spend-cap topic gets no subscriber; the kill switch works either
+      way. Clearing it on a stack that already holds the imported anomaly
+      subscription does not delete that subscription: Retain orphans it,
+      still mailing the old address.
     Type: 'String'
   BudgetLimitUsd:
     Default: '10000'
@@ -69,16 +88,21 @@ Parameters:
       every template rather than hard-coding literals in this one. The
       divergence is a decision, not drift - see docs/conventions/aws-infra.md.
     Type: 'String'
-  SpendCapUsd:
-    Default: 2000
+  ReportTimeZone:
+    Default: 'America/Los_Angeles'
     Description: >-
-      Rolling 24-hour USD cap on ESTIMATED Bedrock spend. Warnings fire at
-      25, 50 and 75 percent of it; at 100 percent the kill switch attaches
-      the deny policy to the agent user. The estimate prices every model
-      at the TokenRate parameters, so it is an upper bound on the real
-      charge ONLY while those are the rates of the dearest model in use - a
-      pricier model left running is under-counted (measured: Opus 5 traffic
-      priced at Opus 5.5 rates estimated 162 against 210 billed).
+      IANA time-zone name whose midnight the daily estimate email follows.
+      The schedule fires just after midnight here; the function itself holds
+      no time-zone logic, reporting the 24 hours up to the top of the UTC
+      hour, so a zone with a half-hour offset is off by that half hour.
+    Type: 'String'
+  SpendCapUsd:
+    Default: 2500
+    Description: >-
+      Rolling 24-hour USD cap on ESTIMATED Bedrock spend. At 100 percent the
+      kill switch attaches the deny policy to the agent user. The estimate
+      prices every token at the TokenRate parameters, the ceiling rates, so
+      it over-counts a fleet running any cheaper model.
     MinValue: 1
     Type: 'Number'
   SpendKillSwitchEnabled:
@@ -88,25 +112,28 @@ Parameters:
     Default: 'true'
     Description: >-
       Whether reaching SpendCapUsd blocks invocation. Set to false to disarm
-      the kill switch while keeping every warning; nothing else changes.
+      the kill switch while keeping the cut-off email; nothing else changes.
     Type: 'String'
   TokenRateCacheRead:
-    Default: 0.22
-    Description: 'USD per million cache-read input tokens (Opus 5.5).'
+    Description: >-
+      Ceiling USD per million cache-read input tokens: the dearest such rate
+      of any model the fleet runs. Entered in the console, never committed.
     Type: 'Number'
   TokenRateCacheWrite:
-    Default: 8.80
     Description: >-
-      USD per million cache-write input tokens (Opus 5.5, 1-hour cache - the
-      dearer of the two cache lifetimes, keeping the estimate an upper bound).
+      Ceiling USD per million cache-write input tokens: the dearest such
+      rate of any model the fleet runs, at the dearer of the two cache
+      lifetimes. Entered in the console, never committed.
     Type: 'Number'
   TokenRateInput:
-    Default: 4.40
-    Description: 'USD per million uncached input tokens (Opus 5.5).'
+    Description: >-
+      Ceiling USD per million uncached input tokens: the dearest such rate
+      of any model the fleet runs. Entered in the console, never committed.
     Type: 'Number'
   TokenRateOutput:
-    Default: 22.00
-    Description: 'USD per million output tokens (Opus 5.5).'
+    Description: >-
+      Ceiling USD per million output tokens: the dearest such rate of any
+      model the fleet runs. Entered in the console, never committed.
     Type: 'Number'
 Resources:
   AgentSpendAlertBudget:
@@ -185,29 +212,58 @@ Resources:
           Resource: '*'
           Sid: 'DiscoverInferenceProfiles'
         # The MODEL dimension is deliberately left open so models can be
-        # swapped without a redeploy (operator decision). The REGION dimension
-        # stays pinned to us-*, which is a separate axis and load-bearing:
-        # it keeps inference on US soil, and data retention is configured
-        # PER REGION and follows the DESTINATION region. Note us-* is a
-        # prefix match, so it NARROWS TO BUT DOES NOT EQUAL the three
-        # regions opted in (us-east-1, us-east-2, us-west-2) - us-west-1
-        # matches too. A bare * would additionally let a global. profile
-        # route to a region-less destination this account never opted in.
-        # Spend is guarded on the cost side, not here.
+        # swapped without a redeploy (operator decision). The REGION
+        # dimension is locked in two steps. The caller may name only an
+        # inference profile in the stack's own region, the one region the
+        # spend estimate's per-region metrics see, so no call escapes the
+        # cap by going to another region. The profile then routes to a
+        # foundation model in any US region: data retention is configured
+        # PER REGION and follows that DESTINATION, and us-* keeps it on US
+        # soil. Note us-* is a prefix match, so it NARROWS TO BUT DOES NOT
+        # EQUAL the three regions opted in (us-east-1, us-east-2, us-west-2) -
+        # us-west-1 matches too. The foundation-model allow holds only for a
+        # call made through a profile in the stack's region, which also
+        # refuses a direct, profile-less model call.
         - Action:
           - 'bedrock:GetInferenceProfile'
           - 'bedrock:InvokeModel'
           - 'bedrock:InvokeModelWithResponseStream'
           Effect: 'Allow'
           Resource: !Sub >-
-            arn:aws:bedrock:us-*:${AWS::AccountId}:inference-profile/*
-          Sid: 'InvokeAnyInferenceProfileInUsRegions'
+            arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*
+          Sid: 'InvokeAnyInferenceProfileInStackRegion'
         - Action:
           - 'bedrock:InvokeModel'
           - 'bedrock:InvokeModelWithResponseStream'
+          Condition:
+            StringLike:
+              bedrock:InferenceProfileArn: !Sub >-
+                arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*
           Effect: 'Allow'
           Resource: 'arn:aws:bedrock:us-*::foundation-model/*'
-          Sid: 'InvokeAnyFoundationModelInUsRegions'
+          Sid: 'InvokeAnyFoundationModelInUsRegionsViaStackRegionProfile'
+        # The address gate, present only while AllowedSourceCidr is not the
+        # open value. It refuses invocation and both bearer-token auth gates
+        # from any other source address. The aws:ViaAWSService test exempts
+        # a request AWS itself makes on the caller's behalf - the cross-region
+        # hop from the profile to the destination model - whose source is an
+        # AWS service, not the caller.
+        - !If
+          - 'HasSourceAddressGate'
+          - Action:
+            - 'bedrock-mantle:CallWithBearerToken'
+            - 'bedrock:CallWithBearerToken'
+            - 'bedrock:InvokeModel'
+            - 'bedrock:InvokeModelWithResponseStream'
+            Condition:
+              Bool:
+                aws:ViaAWSService: 'false'
+              NotIpAddress:
+                aws:SourceIp: !Ref 'AllowedSourceCidr'
+            Effect: 'Deny'
+            Resource: '*'
+            Sid: 'DenyInvocationFromOtherSourceAddresses'
+          - !Ref 'AWS::NoValue'
         Version: '2012-10-17'
     Type: 'AWS::IAM::ManagedPolicy'
   BedrockAgentUser:
@@ -259,183 +315,6 @@ Resources:
         "MatchOptions": ["GREATER_THAN_OR_EQUAL"], "Values": ["40.0"]}}]}
     Type: 'AWS::CE::AnomalySubscription'
     UpdateReplacePolicy: 'Retain'
-  # The three warning alarms and the kill alarm share one metric-math
-  # estimate, repeated per alarm because CloudFormation has no way to share
-  # it: the four Bedrock token metrics WITHOUT the ModelId dimension (so
-  # every model counts, the Sonnet permission classifier included), summed
-  # over a 24-hour period, priced at the TokenRate parameters, and expressed
-  # as a percentage of SpendCapUsd. One 86400-second period is a SLIDING
-  # window re-evaluated every minute - a true rolling 24 hours, not a UTC
-  # day. The metrics are per region, so this covers invocations made from
-  # the region the stack is deployed in.
-  SpendAlarm25:
-    Properties:
-      AlarmActions:
-      - !Ref 'SpendAlertTopic'
-      AlarmDescription: >-
-        Estimated Bedrock spend over the last 24 hours reached 25 percent of
-        the daily spend cap.
-      AlarmName: !Sub '${EnvironmentName}-bedrock-spend-25pct'
-      ComparisonOperator: 'GreaterThanOrEqualToThreshold'
-      DatapointsToAlarm: 1
-      EvaluationPeriods: 1
-      Metrics:
-      - Expression: !Sub >-
-          100 * (FILL(input, 0) * ${TokenRateInput}
-          + FILL(output, 0) * ${TokenRateOutput}
-          + FILL(cache_read, 0) * ${TokenRateCacheRead}
-          + FILL(cache_write, 0) * ${TokenRateCacheWrite})
-          / 1000000 / ${SpendCapUsd}
-        Id: 'pct'
-        Label: 'Estimated 24h spend, percent of cap'
-        ReturnData: true
-      - Id: 'input'
-        MetricStat:
-          Metric:
-            MetricName: 'InputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'output'
-        MetricStat:
-          Metric:
-            MetricName: 'OutputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_read'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheReadInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_write'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheWriteInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      Threshold: 25
-      TreatMissingData: 'notBreaching'
-    Type: 'AWS::CloudWatch::Alarm'
-  SpendAlarm50:
-    Properties:
-      AlarmActions:
-      - !Ref 'SpendAlertTopic'
-      AlarmDescription: >-
-        Estimated Bedrock spend over the last 24 hours reached 50 percent of
-        the daily spend cap.
-      AlarmName: !Sub '${EnvironmentName}-bedrock-spend-50pct'
-      ComparisonOperator: 'GreaterThanOrEqualToThreshold'
-      DatapointsToAlarm: 1
-      EvaluationPeriods: 1
-      Metrics:
-      - Expression: !Sub >-
-          100 * (FILL(input, 0) * ${TokenRateInput}
-          + FILL(output, 0) * ${TokenRateOutput}
-          + FILL(cache_read, 0) * ${TokenRateCacheRead}
-          + FILL(cache_write, 0) * ${TokenRateCacheWrite})
-          / 1000000 / ${SpendCapUsd}
-        Id: 'pct'
-        Label: 'Estimated 24h spend, percent of cap'
-        ReturnData: true
-      - Id: 'input'
-        MetricStat:
-          Metric:
-            MetricName: 'InputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'output'
-        MetricStat:
-          Metric:
-            MetricName: 'OutputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_read'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheReadInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_write'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheWriteInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      Threshold: 50
-      TreatMissingData: 'notBreaching'
-    Type: 'AWS::CloudWatch::Alarm'
-  SpendAlarm75:
-    Properties:
-      AlarmActions:
-      - !Ref 'SpendAlertTopic'
-      AlarmDescription: >-
-        Estimated Bedrock spend over the last 24 hours reached 75 percent of
-        the daily spend cap.
-      AlarmName: !Sub '${EnvironmentName}-bedrock-spend-75pct'
-      ComparisonOperator: 'GreaterThanOrEqualToThreshold'
-      DatapointsToAlarm: 1
-      EvaluationPeriods: 1
-      Metrics:
-      - Expression: !Sub >-
-          100 * (FILL(input, 0) * ${TokenRateInput}
-          + FILL(output, 0) * ${TokenRateOutput}
-          + FILL(cache_read, 0) * ${TokenRateCacheRead}
-          + FILL(cache_write, 0) * ${TokenRateCacheWrite})
-          / 1000000 / ${SpendCapUsd}
-        Id: 'pct'
-        Label: 'Estimated 24h spend, percent of cap'
-        ReturnData: true
-      - Id: 'input'
-        MetricStat:
-          Metric:
-            MetricName: 'InputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'output'
-        MetricStat:
-          Metric:
-            MetricName: 'OutputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_read'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheReadInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      - Id: 'cache_write'
-        MetricStat:
-          Metric:
-            MetricName: 'CacheWriteInputTokenCount'
-            Namespace: 'AWS/Bedrock'
-          Period: 86400
-          Stat: 'Sum'
-        ReturnData: false
-      Threshold: 75
-      TreatMissingData: 'notBreaching'
-    Type: 'AWS::CloudWatch::Alarm'
   SpendAlertSubscription:
     Condition: 'HasBudgetAlertEmail'
     Properties:
@@ -464,6 +343,7 @@ Resources:
       PolicyDocument:
         Statement:
         - Action:
+          - 'bedrock-mantle:CallWithBearerToken'
           - 'bedrock:CallWithBearerToken'
           - 'bedrock:InvokeModel'
           - 'bedrock:InvokeModelWithResponseStream'
@@ -472,6 +352,16 @@ Resources:
           Sid: 'DenyInvocationWhileSpendCapTripped'
         Version: '2012-10-17'
     Type: 'AWS::IAM::ManagedPolicy'
+  # The cut-off alarm, the stack's one estimate: the four Bedrock token
+  # metrics WITHOUT the ModelId dimension (so every model counts, the
+  # permission classifier included), summed over a 24-hour period, priced at
+  # the ceiling TokenRate parameters, and expressed as a percentage of
+  # SpendCapUsd. One 86400-second period is a SLIDING window re-evaluated
+  # every minute - a true rolling 24 hours, not a calendar day. The metrics
+  # are per region, so this covers invocations made in the region the stack
+  # is deployed in, which the invoke policy's region lock makes every
+  # invocation. With SpendKillErrorAlarm the stack holds two alarms reading
+  # five metrics, inside CloudWatch's free allowance of ten.
   SpendKillAlarm:
     Properties:
       # Disarming drops only the Lambda action: the alarm still emails.
@@ -531,6 +421,28 @@ Resources:
           Stat: 'Sum'
         ReturnData: false
       Threshold: 100
+      TreatMissingData: 'notBreaching'
+    Type: 'AWS::CloudWatch::Alarm'
+  # A kill switch that errors would leave the cap tripped but nothing
+  # blocked, so a failed run of the kill function emails too.
+  SpendKillErrorAlarm:
+    Properties:
+      AlarmActions:
+      - !Ref 'SpendAlertTopic'
+      AlarmDescription: >-
+        The spend-cap kill function failed, so the deny policy may NOT be
+        attached - see infra/aws/README.md to attach it by hand.
+      AlarmName: !Sub '${EnvironmentName}-bedrock-spend-kill-errors'
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold'
+      Dimensions:
+      - Name: 'FunctionName'
+        Value: !Ref 'SpendKillFunction'
+      EvaluationPeriods: 1
+      MetricName: 'Errors'
+      Namespace: 'AWS/Lambda'
+      Period: 300
+      Statistic: 'Sum'
+      Threshold: 1
       TreatMissingData: 'notBreaching'
     Type: 'AWS::CloudWatch::Alarm'
   SpendKillFunction:
@@ -597,5 +509,126 @@ Resources:
       Tags:
       - Key: 'Name'
         Value: !Sub '${EnvironmentName}-bedrock-spend-kill'
+    Type: 'AWS::IAM::Role'
+  SpendReportFunction:
+    Properties:
+      Code:
+        # Reads the four token sums for the 24 hours ending at the top of
+        # the invocation hour, prices them at the deployed rates and mails
+        # one line. The schedule fires just after local midnight, so that
+        # hour is midnight and the window is the day just ended; the code
+        # itself holds no time-zone logic. Written flat for the same yamllint
+        # reason as SpendKillFunction: one-line defs, calls continued inside
+        # brackets.
+        ZipFile: |
+          import datetime as dt
+          import os
+          import boto3
+          CW = boto3.client('cloudwatch')
+          SNS = boto3.client('sns')
+          RATES = {'InputTokenCount': 'RATE_INPUT',
+          'OutputTokenCount': 'RATE_OUTPUT',
+          'CacheReadInputTokenCount': 'RATE_CACHE_READ',
+          'CacheWriteInputTokenCount': 'RATE_CACHE_WRITE'}
+          NAMES = sorted(RATES)
+          def query(i): return {'Id': 'm%d' % i, 'MetricStat': {
+          'Metric': {'Namespace': 'AWS/Bedrock', 'MetricName': NAMES[i]},
+          'Period': 86400, 'Stat': 'Sum'}}
+          def price(r): return sum(r['Values']) * float(
+          os.environ[RATES[NAMES[int(r['Id'][1:])]]]) / 1000000
+          def estimate(end): return sum(price(r) for r in CW.get_metric_data(
+          MetricDataQueries=[query(i) for i in range(len(NAMES))],
+          StartTime=end - dt.timedelta(days=1),
+          EndTime=end)['MetricDataResults'])
+          def hour(): return dt.datetime.now(dt.timezone.utc).replace(
+          minute=0, second=0, microsecond=0)
+          def handler(event, context): SNS.publish(
+          TopicArn=os.environ['TOPIC_ARN'],
+          Subject='Bedrock daily spend estimate',
+          Message='Estimated Bedrock spend for the day just ended: %.2f USD'
+          ' (daily cap %s USD).' % (estimate(hour()), os.environ['CAP_USD']))
+      Description: >-
+        Mails the previous day's estimated Bedrock spend and the daily cap.
+      Environment:
+        Variables:
+          CAP_USD: !Ref 'SpendCapUsd'
+          RATE_CACHE_READ: !Ref 'TokenRateCacheRead'
+          RATE_CACHE_WRITE: !Ref 'TokenRateCacheWrite'
+          RATE_INPUT: !Ref 'TokenRateInput'
+          RATE_OUTPUT: !Ref 'TokenRateOutput'
+          TOPIC_ARN: !Ref 'SpendAlertTopic'
+      Handler: 'index.handler'
+      Role: !GetAtt 'SpendReportFunctionRole.Arn'
+      Runtime: 'python3.13'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-bedrock-spend-report'
+      Timeout: 30
+    Type: 'AWS::Lambda::Function'
+  SpendReportFunctionRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'lambda.amazonaws.com'
+        Version: '2012-10-17'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          # Read metrics and publish to the one alert topic, nothing else -
+          # not even log writes. GetMetricData takes no resource scoping.
+          - Action: 'cloudwatch:GetMetricData'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action: 'sns:Publish'
+            Effect: 'Allow'
+            Resource: !Ref 'SpendAlertTopic'
+          Version: '2012-10-17'
+        PolicyName: 'read-metrics-publish-spend-report'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-bedrock-spend-report'
+    Type: 'AWS::IAM::Role'
+  # EventBridge Scheduler, not an EventBridge rule, because only Scheduler
+  # takes a time zone. It invokes through a role of its own rather than a
+  # function resource policy.
+  SpendReportSchedule:
+    Properties:
+      Description: >-
+        Fires the daily Bedrock spend estimate email just after midnight.
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      Name: !Sub '${EnvironmentName}-bedrock-spend-report'
+      ScheduleExpression: 'cron(5 0 * * ? *)'
+      ScheduleExpressionTimezone: !Ref 'ReportTimeZone'
+      Target:
+        Arn: !GetAtt 'SpendReportFunction.Arn'
+        RoleArn: !GetAtt 'SpendReportScheduleRole.Arn'
+    Type: 'AWS::Scheduler::Schedule'
+  SpendReportScheduleRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Condition:
+            StringEquals:
+              aws:SourceAccount: !Ref 'AWS::AccountId'
+          Effect: 'Allow'
+          Principal:
+            Service: 'scheduler.amazonaws.com'
+        Version: '2012-10-17'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action: 'lambda:InvokeFunction'
+            Effect: 'Allow'
+            Resource: !GetAtt 'SpendReportFunction.Arn'
+          Version: '2012-10-17'
+        PolicyName: 'invoke-spend-report'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-bedrock-spend-report-schedule'
     Type: 'AWS::IAM::Role'
 ...
