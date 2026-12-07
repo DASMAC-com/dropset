@@ -6,7 +6,8 @@ import {
 } from "@/lib/server/wsSpike";
 
 // The websocket upgrade spike; see lib/server/wsSpike.ts. Nothing in the app
-// calls it, and it goes away when the relay is turned on. Node, not edge: the
+// calls it, no flag gates it, and the change that turns the relay on deletes
+// it. Node, not edge: the
 // upgrade needs Node's socket and Vercel's `upgradeWebSocket`, so under
 // `next dev` or `next start` the route answers 503.
 export const runtime = "nodejs";

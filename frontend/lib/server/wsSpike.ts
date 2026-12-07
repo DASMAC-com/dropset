@@ -9,9 +9,9 @@ import { CLOSE_NORMAL, type RelaySocket, text } from "./rpcRelay";
 
 // The websocket upgrade spike, `GET /api/rpc/ws-spike`: proof that Vercel's
 // `upgradeWebSocket` works on this project's production deploy, which nothing
-// else can show (Next.js has no upgrade API, and only `main` deploys). The
-// route goes away when the relay (lib/server/rpcRelay.ts) is turned on;
-// scripts/ws-spike-probe.mjs is its probe. It opens no upstream socket and
+// else can show (Next.js has no upgrade API, and only `main` deploys). No flag
+// gates it: the change that turns the relay (lib/server/rpcRelay.ts) on
+// deletes it. scripts/ws-spike-probe.mjs is its probe. It opens no upstream socket and
 // reads no key: `RPC_PROVIDER_ORIGIN` is the site's own origin.
 
 // The socket is closed this long after the upgrade whatever happens, and torn
