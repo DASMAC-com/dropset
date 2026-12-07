@@ -160,6 +160,9 @@ is not repeated here.
   \$2 in 1 of 13 and over \$5 in none, since the replayed prefix bills
   at the cached-read rate and a fresh session pays its own cold start.
   A cycled builder also meets review findings without its context.
-  One account spent 7 of its 15 operator-wait minutes on the
-  scope-band ask for a test-heavy overage, which now settles without
-  asking.
+  The handoff question itself once ranked as the day's top wait cause
+  (12.8h over 24 sessions), with overnight tails of a 20h gap (63% of
+  dollars after it) and an 18.8h stall (84% of tokens after it); the
+  in-band task entering review unasked is what answers that wait. One
+  account spent 7 of its 15 operator-wait minutes on the scope-band
+  ask for a test-heavy overage, which now settles without asking.
