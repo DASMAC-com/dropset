@@ -1,0 +1,136 @@
+---
+# cspell:word dorny
+#
+# The step-level change gate (docs/ci.md, "9. Step-level change gates"). A
+# job runs this right after checkout and conditions each heavy step on
+# `steps.reach.outputs.hit == 'true'`, so on a pull_request run whose files
+# reach none of the job's classes the job still starts, skips its heavy steps
+# and reports success. A job-level `if:` or a trigger `paths` filter is ruled
+# out (docs/conventions/github-mcp.md, "Required status checks").
+#
+# A file reaches a class when it matches that class's filter, the `every`
+# filter, or no class at all (`unclaimed`): a path no class claims reaches
+# everything, so a new tree over-runs rather than skips. The class filters
+# are the remote form of the local gate's reach classes and are held equal to
+# `REMOTE_CLASSES` in .claude/tools/ci_mirror_check.py, whose frontend class
+# is the local gate's own (.claude/tools/ci_reach.py). That check also
+# holds the backstop below: every `hit` term compares `!= 'false'`, and both
+# filter steps run only on pull_request with continue-on-error.
+#
+# On merge_group and push the filter steps are skipped, every output is
+# empty, and `hit` is true: the queue runs every step whatever changed. A
+# paths-filter or API error leaves the outputs empty too (fail-safe), so an
+# error over-runs and never skips. The calling job needs
+# `pull-requests: read`, which paths-filter uses to list a PR's files.
+description: >-
+  Whether a pull request's changed files reach any of the named classes;
+  always true off pull_request
+inputs:
+  classes:
+    description: >-
+      Space-separated reach classes the calling job's heavy steps serve
+      (any of frontend, rust, tools)
+    required: true
+name: 'Reach'
+outputs:
+  hit:
+    description: >-
+      'true' when the job's heavy steps must run
+    value: >-
+      ${{ steps.claimed.outputs.every != 'false'
+      || steps.unclaimed.outputs.unclaimed != 'false'
+      || (contains(format(' {0} ', inputs.classes), ' frontend ')
+      && steps.claimed.outputs.frontend != 'false')
+      || (contains(format(' {0} ', inputs.classes), ' rust ')
+      && steps.claimed.outputs.rust != 'false')
+      || (contains(format(' {0} ', inputs.classes), ' tools ')
+      && steps.claimed.outputs.tools != 'false') }}
+runs:
+  steps:
+  # Existential per filter: a filter is true when any changed file matches
+  # any of its globs. `every` lists the tool sources the clippy and rustdoc
+  # hooks run through (cargo_scope.py's import closure, which the check
+  # computes), which sit inside the tools class's `.claude/**` but reach
+  # every class.
+  - continue-on-error: true
+    id: 'claimed'
+    if: |
+      github.event_name == 'pull_request'
+    uses: >- # v3.0.4
+      dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
+    with:
+      filters: |
+        every:
+        - '.claude/tools/cargo_scope.py'
+        - '.claude/tools/lint_paths.py'
+        - '.claude/tools/render_skills.py'
+        - '.claude/tools/review_diff.py'
+        - '.claude/tools/review_tier.py'
+        - '.claude/tools/scratch_path.py'
+        frontend:
+        - 'brand-assets/**'
+        - 'decks/**'
+        - 'frontend/**'
+        - 'package.json'
+        - 'pnpm-lock.yaml'
+        - 'pnpm-workspace.yaml'
+        - 'sdk/ts/**'
+        rust:
+        - '**/*.rs'
+        - '**/Cargo.toml'
+        - 'Cargo.lock'
+        - 'rust-toolchain.toml'
+        - '**/build.rs'
+        - '**/*.s'
+        - '**/migrations/**'
+        - 'sdk/conformance/**'
+        - '.cargo/config.toml'
+        tools:
+        - '.claude/**'
+        - '.github/scripts/**'
+        - 'docs/**'
+        - '**/*.md'
+        - 'cfg/dictionary.txt'
+  # The deny-list of every glob claimed above, fail-closed as test.yml's
+  # `code` filter is: with predicate-quantifier 'every' a file matches only
+  # when it lands in no claimed glob.
+  - continue-on-error: true
+    id: 'unclaimed'
+    if: |
+      github.event_name == 'pull_request'
+    uses: >- # v3.0.4
+      dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad
+    with:
+      filters: |
+        unclaimed:
+        - '**'
+        - '!.claude/tools/cargo_scope.py'
+        - '!.claude/tools/lint_paths.py'
+        - '!.claude/tools/render_skills.py'
+        - '!.claude/tools/review_diff.py'
+        - '!.claude/tools/review_tier.py'
+        - '!.claude/tools/scratch_path.py'
+        - '!brand-assets/**'
+        - '!decks/**'
+        - '!frontend/**'
+        - '!package.json'
+        - '!pnpm-lock.yaml'
+        - '!pnpm-workspace.yaml'
+        - '!sdk/ts/**'
+        - '!**/*.rs'
+        - '!**/Cargo.toml'
+        - '!Cargo.lock'
+        - '!rust-toolchain.toml'
+        - '!**/build.rs'
+        - '!**/*.s'
+        - '!**/migrations/**'
+        - '!sdk/conformance/**'
+        - '!.cargo/config.toml'
+        - '!.claude/**'
+        - '!.github/scripts/**'
+        - '!docs/**'
+        - '!**/*.md'
+        - '!cfg/dictionary.txt'
+      predicate-quantifier: 'every'
+  using: 'composite'
+...

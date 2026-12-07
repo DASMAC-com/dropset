@@ -36,21 +36,36 @@ env:
 jobs:
   frontend:
     name: 'Frontend'
+    # `pull-requests: read` is the reach step's, which lists a PR's files.
     permissions:
       contents: 'read'
+      pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
     - uses: 'actions/checkout@v6'
-    - uses: >- # v6.0.10
+    # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
+    # every step below runs only when the PR's files reach the frontend, and
+    # always on merge_group and push.
+    - id: 'reach'
+      uses: './.github/actions/reach'
+      with:
+        classes: 'frontend'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: >- # v6.0.10
         pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
       with:
         package_json_file: 'frontend/package.json'
-    - uses: 'actions/setup-node@v6'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      uses: 'actions/setup-node@v6'
       with:
         cache: 'pnpm'
         cache-dependency-path: 'pnpm-lock.yaml'
         node-version-file: 'frontend/.node-version'
-    - run: 'pnpm install --frozen-lockfile'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      run: 'pnpm install --frozen-lockfile'
     # Token icons are COMMITTED (brand-assets/token-icons/), so this gate
     # dials nothing: it checks that every currency listed in currencies.json
     # has exactly one committed icon — none is a missing asset, and two is
@@ -79,9 +94,13 @@ jobs:
     # unchanged exposure, not new, and narrowing it is the wallet pipeline's
     # own call — the committed-icon redesign scoped itself to the token set
     # and left the wallet and flag pipelines alone.
-    - name: 'Every listed currency has exactly one committed icon'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Every listed currency has exactly one committed icon'
       run: 'node frontend/scripts/build-token-manifest.mjs --strict'
-    - name: 'Wallet icon URLs are live'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Wallet icon URLs are live'
       run: 'node frontend/scripts/fetch-wallet-icons.mjs --strict'
     # Every listed currency must have a platform-fee vault — its ATA under
     # the fee wallet — onchain. DFlow rejects any /order whose feeAccount
@@ -89,12 +108,13 @@ jobs:
     # 5 bps platform fee on every DFlow-routed swap into it. Nothing else
     # surfaces that: the swap succeeds, it just earns nothing.
     #
-    # Unscoped on purpose, on the same reasoning as the icon gates above. A
-    # filter on currencies.json edits would fire on the listing PR and never
-    # again, so it could not see a vault created late, or closed later to
-    # reclaim rent. That is not hypothetical — EUROP was listed, merged
-    # green, and its vault was still missing a day later, which is what
-    # prompted this gate.
+    # Not scoped to currencies.json edits. A filter on those would fire on the
+    # listing PR and never again, so it could not see a vault created late,
+    # or closed later to reclaim rent. That is not hypothetical — EUROP was
+    # listed, merged green, and its vault was still missing a day later,
+    # which is what prompted this gate. The reach gate skips it only on a PR
+    # run that does not reach the frontend; every merge-queue run still
+    # checks every vault, whatever the PR changed.
     #
     # Tradeoff, accepted knowingly: this couples listing a currency to a
     # funded mainnet transaction, and since it gates merge_group too, a
@@ -108,6 +128,8 @@ jobs:
     - env:
         NEXT_PUBLIC_PLATFORM_FEE_WALLET: '${{ secrets.PLATFORM_FEE_WALLET }}'
         RPC_URL: 'https://api.mainnet-beta.solana.com'
+      if: |
+        steps.reach.outputs.hit == 'true'
       name: 'Platform-fee vaults exist'
       run: 'node frontend/scripts/setup-fee-atas.mjs --check'
     # The frontend's unit tests. They run here rather than in test.yml, whose
@@ -127,7 +149,9 @@ jobs:
     # as currencies are added, but the tests no longer need it to have run
     # first — this used to be a hard ordering constraint and is now only a
     # preference for reporting a logic failure before a build log.
-    - name: 'Frontend unit tests'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Frontend unit tests'
       run: 'pnpm --filter dropset-frontend test'
     # Nothing else in CI runs the frontend's `next build`: lint.yml stops at
     # biome + tsc for frontend/**, so a build break only surfaced on Vercel
@@ -135,7 +159,9 @@ jobs:
     # the `prebuild` asset chain, which is the only thing that exercises
     # copy-brand-assets and copy-flags at all — they are prebuild-only, so
     # before this job they ran in CI zero times.
-    - name: 'Frontend builds'
+    - if: |
+        steps.reach.outputs.hit == 'true'
+      name: 'Frontend builds'
       run: 'pnpm --filter dropset-frontend build'
 name: 'Frontend'
 'on':

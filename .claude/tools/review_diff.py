@@ -569,7 +569,7 @@ def resolve_targets(
         entry(
             "pnpm --filter @dropset/sdk test",
             True,
-            "sdk.yml has no path filter, and the suite is node-only",
+            "the suite is node-only and cheap, so it runs whatever changed",
         ),
         gated(
             "make tools-tests",

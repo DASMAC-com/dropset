@@ -578,14 +578,11 @@ Note these are **job** names, not step names. A workflow can therefore
 add or remove a *step* inside a required job with no ruleset change at
 all, and adding a whole new **job** leaves the required set untouched
 unless someone also adds its context **to the ruleset** (and mirrors it
-here). Both directions have bitten: the token-icon liveness check was
-assumed to be a required check needing a ruleset edit to relax, when it
-was a step inside `Frontend` — relaxing it was a workflow edit and
-nothing more.
+here). The token-icon liveness check, once assumed to need a ruleset
+edit to relax, was a step inside `Frontend`: a workflow edit sufficed.
 
-Keep the direction of authority straight, since this paragraph exists to
-say which artifact to change: the **ruleset** is the gate and the list
-above is a mirror of it. Editing the list changes no gating, and leaving
+Keep the direction of authority straight: the **ruleset** is the gate and the
+list above is a mirror of it. Editing the list changes no gating, and leaving
 the list alone does not keep a job non-required.
 
 **A trigger-level skip leaves a required check pending; a job-level skip
@@ -593,14 +590,14 @@ satisfies it.** A workflow that never starts (an event its `on:` block
 does not name, a `paths` filter that excludes the change, a skip string
 or `skip-checks: true` trailer on the head commit) reports nothing, so
 its required contexts stay pending and the ruleset blocks the PR. A job
-skipped by its own `if:` instead reports **success**, and GitHub counts
-that as passing a required check. So a CI gate is **never** a job
-condition: a job-level `if:` on a label, a trailer or a draft flag
-would let a PR go green with no remote run at all. Gate at the trigger,
-as the local-first remote run does (`docs/ci.md` → "8. Local-first
-remote runs"); `semantic-pr.yml`'s merge-group skip is a **step**
-condition inside a job that still runs, which is the same green on
-purpose.
+skipped by its own `if:` reports **success**, which passes a required
+check. So a CI gate is **never** a job condition: a job-level `if:` on
+a label, a trailer or a draft flag would let a PR go green with no run
+at all. Gate the run at the trigger (`docs/ci.md` → "8. Local-first
+remote runs"). Scope a job's work with **step** conditions inside a job
+that still runs, which is the same green on purpose: `semantic-pr.yml`'s
+merge-group skip, `test.yml`'s `code` filter, and the reach action's
+change gates (`docs/ci.md` → "9. Step-level change gates").
 
 **A concurrency key never spans a merge-group or main run.** A
 `concurrency:` group that cancels on `pull_request` keys on the workflow
@@ -648,8 +645,9 @@ Every job names a `permissions:` block (`semantic-pr.yml` at workflow
 level), so no job inherits the repository's default `GITHUB_TOKEN`
 grant (which a session token cannot read:
 `actions/permissions/workflow` returns 403). The grants are
-`contents: read` and `pull-requests: read` (`Detect changes`,
-`Semantic PR`), with **two non-read grants**. The first is
+`contents: read` and `pull-requests: read` (`Semantic PR`, and every
+job that runs a change filter to list a PR's files), with **two non-read
+grants**. The first is
 `actions: write` on the three toolchain jobs (`Tests`,
 `Tests (no teardown)`, `Tests (asm parity)`). It lets the
 `install-toolchain` action delete a cache entry that restored
@@ -661,15 +659,15 @@ job adds its own block at the narrowest grant it uses.
 
 ### Forks get no secrets — so a secret-dependent required check is fork-hostile
 
-A `pull_request` run from a fork receives **no secrets**. This is a
-GitHub security property, not a setting, and it interacts badly with the
-required-checks list above: any required check with a secret dependency
+A `pull_request` run from a fork receives **no secrets**, a GitHub
+property, not a setting: any required check with a secret dependency
 **cannot pass on a fork PR**, and the contributor cannot fix it.
 
 `Frontend` is the first required check to acquire such a dependency, via
-the fee-vault step. The failure is **safe** — the secret is absent, so
-nothing leaks, and the step fails closed — but it is unfixable from the
-fork side and its message will not explain why.
+the fee-vault step, which a fork PR hits only when it reaches the
+frontend (`docs/ci.md` → "9. Step-level change gates"). The failure is
+**safe** — no secret, so nothing leaks, and the step fails closed — but
+unfixable from the fork side, and its message will not say why.
 
 **Dormant while the repo has no external contributors**, which is why
 this is recorded rather than fixed. The revisit condition is the first
