@@ -17,6 +17,10 @@ infra/aws/
   cloudtrail.yml      multi-region audit trail + private log bucket
   bedrock-agent.yml   Bedrock agent IAM user, invoke policy, spend cap
                       and kill switch, monthly spend alert
+  node-foundation.yml the node's Docker Hub pull-through cache and image
+                      repository, its secrets, its task roles (prod and
+                      staging)
+  node-network.yml    the node's VPC, subnets, routing, security groups
   deploy/             Git sync deployment files (node-prod.yml, the node's
                       prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
@@ -172,6 +176,73 @@ python3 .claude/tools/lint_paths.py --files infra/aws/network.yml -- cfn-lint
 aws cloudformation validate-template \
   --template-body file://infra/aws/network.yml
 ```
+
+### The node's shared stacks
+
+The node runs in **us-east-1**, and two shared stacks sit under its
+service stacks: `dropset-node-foundation` (`node-foundation.yml`) and
+`dropset-node-network` (`node-network.yml`). Both pass
+`EnvironmentName` `dropset-node`; the resources that exist once per
+environment inside them append `-prod` or `-staging` (the role
+`dropset-node-prod-task`, the secret `dropset-node-prod/solana/rpc-url`).
+Every node resource that takes tags carries `project=dropset-node`.
+
+**Both are created and changed from the admin login**, in the attended
+stack chore, and touched again only when their design changes. The
+foundation creates IAM, so it takes the named-IAM capability; the network
+does not, but it is deployed from the same login:
+
+```sh
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-network.yml \
+  --stack-name dropset-node-network \
+  --parameter-overrides file://infra/aws/params/node-network.prod.json
+
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-foundation.yml \
+  --stack-name dropset-node-foundation \
+  --parameter-overrides file://infra/aws/params/node-foundation.prod.json \
+  --capabilities CAPABILITY_NAMED_IAM
+```
+
+What each holds:
+
+- **Foundation.** The Docker Hub pull-through cache rule (prefix
+  `docker-hub`), its credential secret `ecr-pullthroughcache/docker-hub`,
+  and the cache repository `docker-hub/dasmac/dropset-node`, created
+  ahead of the first pull so that it is immutable and keeps the newest 50
+  images. The node's secrets, `<env>/solana/rpc-url` and
+  `<env>/evm/rpc-urls`, for prod and staging. A task execution role and a
+  task role per environment: the first pulls the image, writes the
+  environment's log group (`/dropset-node/<env>`) and reads its secrets
+  and parameters; the second carries the ECS Exec channel. Two
+  parameters wait for their readers: `ConnectionArn` (the GitHub
+  connection, from the `dropset-node-connection` stack) and
+  `ProdClusterResourceId` (empty until the prod database exists).
+- **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
+  in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
+  private route table has no default route, so the database subnets
+  cannot reach the internet. Security groups: `node` and `node-staging`
+  (no inbound rule, all outbound), and `database` and `database-staging`
+  (5432 from the matching node group only, no outbound).
+
+**Every secret is created empty.** After the foundation's first deploy,
+put a read-only Docker Hub access token in the credential secret and the
+RPC values in the node's secrets, by hand; a new container whose secret
+is empty does not start.
+
+**`NodeSubnetMode` has two values.** `public`, the default and the
+setting in use, runs the node in public subnet A with a public address:
+no NAT gateway, no per-gigabyte processing charge on the market data it
+receives, and still nothing can connect in, because the `node` group has
+no inbound rule. `private` adds private subnet C (`10.20.32.0/24`), one
+NAT gateway with a fixed address in public subnet A and a route to it,
+so the node has no public address and a fixed outbound one, at the NAT
+gateway's hourly and per-gigabyte charge. The network exports
+`NodeSubnetId` and `NodeAssignPublicIp` for whichever mode is set, so
+the service stack follows the switch without its own parameter.
 
 ## Tearing down
 

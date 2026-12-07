@@ -1,5 +1,4 @@
 ---
-# cspell:word pullthroughcache
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Dropset node foundation: the Docker Hub pull-through cache and the node's
