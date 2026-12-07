@@ -870,7 +870,9 @@ def render(
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     # The latest settled day: a complete UTC day at least two days old.
-    settled = (datetime.date.fromisoformat(date) - datetime.timedelta(days=2)).isoformat()
+    settled = (
+        datetime.date.fromisoformat(date) - datetime.timedelta(days=2)
+    ).isoformat()
     out += calibration_lines(calibration, flags, record, settled)
     out.append("")
 
