@@ -12,7 +12,8 @@ bucketed by the machine's own day:
     message is written one line per content block, each repeating the same
     usage — pricing lines instead of messages inflated cost 2.2 to 2.6x when it
     was measured), bucket it by the UTC day of the record and the model it
-    recorded, and price it at ``session_metrics.RATES_BY_MODEL``. Sessions are
+    recorded, and price it at the configured ``DROPSET_MODEL_RATES``
+    (``session_metrics.rates_for``). Sessions are
     split by substrate, which comes from the launch marker and **never** from
     the transcript's model id (a subscription and a Bedrock session record the same
     name). Every session is also keyed to its Linear issue the same way for
@@ -44,7 +45,7 @@ bucketed by the machine's own day:
     For one day, the per-million rate each Bedrock-edition service billed per
     tier (cost over quantity by usage type), every usage type listed by name so
     a long-context or other tier shows rather than averaging in, and whether
-    the model's ``RATES_BY_MODEL`` row reproduces the bill to the cent. A
+    your configured rate for the model reproduces the bill to the cent. A
     provisional day is fine: a rate is a ratio, so a partly billed day yields
     it too.
 
@@ -146,13 +147,10 @@ SPEND_CAP_STACK = "dropset-bedrock-agent"
 # The four metrics the spend-cap alarms sum, keyed by the stack parameter that
 # prices each. Dimensionless, so every model counts, as in the alarms.
 #
-# The stack's defaults mirror the Opus 5.5 row of `RATES_BY_MODEL`, so every
-# token is estimated at Opus rates whatever model spent it. Against the other
-# rows that is conservative for Sonnet 5.5 (0.5x on every tier) and Haiku
-# 5.5, but NOT for Fable 5.1: a Fable
-# token bills 2.5x the estimate on input, output and cache write, and 1.25x
-# on cache read, so a Fable-heavy day under-estimates and can leak past the
-# cap. Changing the stack parameters is an operator deploy decision.
+# The stack's parameters price every token at one model's rates whatever model
+# spent it, so a day heavy on a dearer model than the one they mirror
+# under-estimates and can leak past the cap. Changing them is an operator
+# deploy decision.
 SPEND_CAP_METRICS = {
     "InputTokenCount": "TokenRateInput",
     "OutputTokenCount": "TokenRateOutput",
@@ -172,7 +170,7 @@ MIN_JUDGED_DOLLARS = 5.0
 # missing dollars; a stateless call per tool use) while both cache tiers matched
 # within about 2 percent. The
 # Opus 5.5 rates were verified the same day: billed quantity times
-# `RATES_BY_MODEL` reproduced the bill to the cent. Drift is flagged AFTER this
+# the then-committed rate table reproduced the bill to the cent. Drift is flagged AFTER this
 # is applied, so a metering bug of the same size cannot hide inside it;
 # re-measure it when the model or the permission mode changes.
 CLASSIFIER_OVERHEAD = 0.082
@@ -931,8 +929,8 @@ def tier_of(usage_type: str) -> str | None:
 
 
 def model_for_service(service: str) -> str | None:
-    """The `RATES_BY_MODEL` key that bills under ``service``, if any."""
-    for model in sm.RATES_BY_MODEL:
+    """The configured-rates model that bills under ``service``, if any."""
+    for model in sm.configured_rates():
         if service_for_model(model) == service:
             return model
     return None
@@ -973,10 +971,10 @@ CENT = 0.01
 
 
 def check_rates(model: str | None, derived: dict) -> dict:
-    """Billed quantity per tier priced at the model's row, against the bill —
-    the same check that verified the Opus 5.5 row. ``matches`` is ``None`` when
-    there is no row or an unrecognized usage type carried dollars."""
-    rates = sm.RATES_BY_MODEL.get(model) if model else None
+    """Billed quantity per tier priced at the model's configured rate, against
+    the bill. ``matches`` is ``None`` when there is no configured rate or an
+    unrecognized usage type carried dollars."""
+    rates = sm.rates_for(model) if model else None
     unknown = sum(t["dollars"] for t in derived["usage_types"] if t["tier"] is None)
     if rates is None:
         return {"model": model, "priced": None, "billed": None, "matches": None}
@@ -1267,13 +1265,17 @@ def render_rates(service: str, derived: dict, check: dict) -> list[str]:
     if check["matches"] is not None:
         verdict = "reproduces the bill" if check["matches"] else "DOES NOT match"
         lines.append(
-            f"  row {check['model']}: {money(check['priced'])} priced vs "
+            f"  your configured rate for {check['model']}: "
+            f"{money(check['priced'])} priced vs "
             f"{money(check['billed'])} billed, {verdict}"
         )
     elif check["model"] is None:
-        lines.append("  no RATES_BY_MODEL row bills under this service")
+        lines.append(f"  no model with a {sm.RATES_ENV} line bills under this service")
     else:
-        lines.append(f"  row {check['model']}: not judged, an unrecognized type billed")
+        lines.append(
+            f"  your configured rate for {check['model']}: not judged, "
+            "an unrecognized type billed"
+        )
     return lines
 
 
@@ -1451,6 +1453,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
     for verb in sorted(sessions):
         dollars = 0.0
         unpriced: list[str] = []
+        rated = False
         for (d, v, model), tokens in sorted(meter.by_verb.items()):
             if d not in wanted or v != verb or not tokens.billable():
                 continue
@@ -1460,6 +1463,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                     unpriced.append(model)
             else:
                 dollars += priced
+                rated = True
         out.append(
             {
                 "verb": verb,
@@ -1467,6 +1471,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                 "dollars": dollars,
                 "sessions": len(sessions[verb]),
                 "unpriced": unpriced,
+                "rated": rated,
             }
         )
     out.sort(key=lambda r: (-r["dollars"], r["verb"]))
@@ -1480,18 +1485,31 @@ def group_verbs(rows: list[dict]) -> list[dict]:
     for r in rows:
         g = groups.setdefault(
             r.get("group") or group_of(r["verb"]),
-            {"dollars": 0.0, "sessions": 0, "unpriced": [], "members": []},
+            {
+                "dollars": 0.0,
+                "sessions": 0,
+                "unpriced": [],
+                "rated": False,
+                "members": [],
+            },
         )
         g["dollars"] += r["dollars"]
         g["sessions"] += r["sessions"]
+        g["rated"] = g["rated"] or r.get("rated", True)
         g["unpriced"] += [m for m in r.get("unpriced", []) if m not in g["unpriced"]]
         g["members"].append(r)
     return [{"group": name, **groups[name]} for name in GROUP_ORDER if name in groups]
 
 
 def _verb_cell(name: str, r: dict) -> str:
-    unpriced = " + unpriced " + ", ".join(r["unpriced"]) if r.get("unpriced") else ""
-    return f"{name} {money(r['dollars'])} ({r['sessions']}){unpriced}"
+    """One meter cell: the rated models' dollars, each unrated model named as
+    excluded, or the figure withheld when no model in it has a rate — never a
+    zero that reads as a price (``session_metrics.excluding`` / ``withheld``)."""
+    unpriced = r.get("unpriced") or []
+    if unpriced and not r.get("rated", True):
+        return f"{name} {sm.withheld(unpriced)} ({r['sessions']})"
+    excluded = f", {sm.excluding(unpriced)}" if unpriced else ""
+    return f"{name} {money(r['dollars'])} ({r['sessions']}){excluded}"
 
 
 def _group_cell(g: dict) -> str:

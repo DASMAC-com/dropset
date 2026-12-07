@@ -337,9 +337,6 @@ survey's empty list skips stage 2).
    Say where it is, in plain text, the moment it exists: in
    this tab **and** in a message to the live scheduler and curator, each
    if running.
-   A task that adds or changes a model rate carries its verified list
-   prices and their source (`docs/conventions/linear-filing.md` →
-   "A rate-change task carries its verified prices").
 
 1. **The operator edits it directly**, in a real editor or as
    comments on the issue, between turns.

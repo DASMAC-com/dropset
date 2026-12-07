@@ -203,8 +203,8 @@ neither claude.ai connector, which is the same split the spike measured.
 
 ## Filing fields and edges live in `linear-filing.md`
 
-The fingerprint field and the filing conventions (rate-change prices,
-overlap clusters, folding coupled findings), the blocking-relation rules
+The fingerprint field and the filing conventions (overlap clusters,
+folding coupled findings), the blocking-relation rules
 and the spec-tree edge defaults live in
 [`linear-filing.md`](linear-filing.md). The write-mangle rules every
 filed body obeys stay here, under "Write-mangle rules for every body you

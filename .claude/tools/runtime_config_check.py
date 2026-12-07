@@ -47,7 +47,7 @@ appears in the environment.
 (default d)``, and every ``DS_*`` / ``LINEAR_*`` name the manifest does not
 know. A row's ``required_unless`` map (``{"DS_CARGO_POOL": "0"}``) makes it
 optional while another variable holds that value. The value of a model id, a
-secret reference or a Linear id is never printed, only ``set`` — and such a
+rate table, a secret reference or a Linear id is never printed, only ``set`` — and such a
 row may carry no default, so no ``pinned:`` line can print one either. A Python process sees only EXPORTED variables, so a profile's plain
 assignments reach it only through a caller that hands them over — the
 ``_ds_upkeep`` shell helper does, for the upkeep pass's ``config`` step. It
@@ -92,12 +92,14 @@ KINDS = (
     "launcher-set",
     "linear-id",
     "model-id",
+    "rate-table",
     "retired",
     "secret-ref",
     "toggle",
 )
-#: Kinds whose value is never printed, only whether it is set.
-OPAQUE = ("linear-id", "model-id", "secret-ref")
+#: Kinds whose value is never printed, only whether it is set. A rate table is
+#: one: its value is a multi-line list of model ids and prices.
+OPAQUE = ("linear-id", "model-id", "rate-table", "secret-ref")
 #: Kinds the config never sets: the launcher sets them for one child, or the
 #: shell names them only to warn that they are retired.
 NOT_CONFIG = ("launcher-set", "retired")

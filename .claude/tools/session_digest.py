@@ -10,10 +10,11 @@ aggregation of ``session_metrics.py`` on each, and writes one untracked
 Markdown file, ``<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md``, with
 a JSON twin beside it that the allowlist-refresh mining reads.
 
-**The day header leads with rate calibration** — how the rate table matched
-the bill on the last settled day, from the reconcile and ``rates`` reads upkeep
-already makes and hands in as ``--calibration``, each rate row beside the date
-it was last verified, a row past :data:`RATE_TOLERANCE` flagged. Then the
+**The day header leads with rate calibration** — how the configured rates
+(``DROPSET_MODEL_RATES``) matched the bill on the last settled day, from the
+reconcile and ``rates`` reads upkeep already makes and hands in as
+``--calibration``, one line per configured rate, a rate past
+:data:`RATE_TOLERANCE` flagged. Then the
 window's figures — sessions, dollars per substrate and per model, the
 sub-agent share, the cost of re-warming caches across days — each beside its
 rolling :data:`MEDIAN_WINDOW`-digest median, so a day that ballooned is a
@@ -124,7 +125,7 @@ MEDIAN_MIN_POINTS = 3
 BALLOON_FACTOR = 2.0
 HISTORY_KEEP = 30
 
-# A rate row whose priced-against-billed drift on the settled day exceeds this
+# A configured rate whose priced-against-billed drift on the settled day exceeds this
 # is flagged. A verified row reproduces its bill to the cent, so one percent is
 # already a row that needs re-seeding, not rounding.
 RATE_TOLERANCE = 0.01
@@ -631,7 +632,7 @@ def calibration_lines(calibration: dict | None, flags: list[str]) -> list[str]:
             f"- friction: {fleet_cost.render_friction(calibration['friction'])}"
         )
     if calibration.get("rates_error"):
-        lines.append(f"- rate rows not read — {calibration['rates_error']}")
+        lines.append(f"- configured rates not read — {calibration['rates_error']}")
         return lines
     checks: dict[str, dict] = {}
     unrated: list[str] = []
@@ -642,33 +643,32 @@ def calibration_lines(calibration: dict | None, flags: list[str]) -> list[str]:
         if check.get("model"):
             checks[check["model"]] = check
         else:
-            # A billed service no `RATES_BY_MODEL` row bills under: exactly
-            # the row-needs-adding case, so it is a flagged line, not a gap.
+            # A billed service no configured rate bills under: exactly the
+            # line-needs-adding case, so it is a flagged line, not a gap.
             unrated.append(service.removesuffix(fleet_cost.EDITION_SUFFIX))
-    for model, rates in sm.RATES_BY_MODEL.items():
-        standing = f"verified {rates.verified}" if rates.verified else "unverified"
+    for model in sm.configured_rates():
         check = checks.get(model)
         if check is None:
-            lines.append(f"- `{model}` ({standing}): not billed on {day}")
+            lines.append(f"- `{model}`: not billed on {day}")
             continue
         priced, billed = check.get("priced") or 0.0, check.get("billed") or 0.0
         row_drift = (priced - billed) / billed if billed else None
         text = (
-            f"- `{model}` ({standing}): priced {sm.money(priced)} vs "
+            f"- `{model}`: priced {sm.money(priced)} vs "
             f"{sm.money(billed)} billed, drift {_pct(row_drift)}"
         )
         if check.get("matches") is None:
             text += " — not judged, an unrecognized usage type billed; FLAGGED"
-            flags.append(f"rate row {model} could not be judged on {day}")
+            flags.append(f"configured rate {model} could not be judged on {day}")
         elif check.get("matches") is False and (
             row_drift is None or abs(row_drift) > RATE_TOLERANCE
         ):
             text += " FLAGGED"
-            flags.append(f"rate row {model} drift {_pct(row_drift)} on {day}")
+            flags.append(f"configured rate {model} drift {_pct(row_drift)} on {day}")
         lines.append(text)
     for service in sorted(unrated):
-        lines.append(f"- {service}: billed on {day} with no rate row — FLAGGED")
-        flags.append(f"{service} billed on {day} with no rate row")
+        lines.append(f"- {service}: billed on {day} with no configured rate — FLAGGED")
+        flags.append(f"{service} billed on {day} with no configured rate")
     return lines
 
 
@@ -692,13 +692,26 @@ def session_block(s: SessionDigest) -> list[str]:
     if s.live:
         title += " · live"
     lines = [title, ""]
+    # With no rated model the session's figures are withheld by name, never a
+    # rated-only zero; a partial session's exclusion is named on Cumulative.
+    unrated = report["unpriced_models"]
+    none_rated = s.cumulative is None and bool(unrated)
     for day, d in s.days.items():
-        text = f"- {day}: {_dollars(d['dollars'], subscription)}, {d['turns']} turn(s)"
-        if d["rewarm"]:
+        figure = (
+            sm.withheld(unrated) if none_rated else _dollars(d["dollars"], subscription)
+        )
+        text = f"- {day}: {figure}, {d['turns']} turn(s)"
+        if d["rewarm"] and not none_rated:
             text += f"; cache re-warm {sm.money(d['rewarm'])}"
         lines.append(text)
+    if none_rated:
+        cumulative = sm.withheld(unrated)
+    else:
+        cumulative = _dollars(s.cumulative, subscription)
+        if unrated:
+            cumulative += f", {sm.excluding(unrated)}"
     lines.append(
-        f"- **Cumulative**: {_dollars(s.cumulative, subscription)}, {totals.turns} turn(s), "
+        f"- **Cumulative**: {cumulative}, {totals.turns} turn(s), "
         f"peak prefix {sm.human(totals.prefix_max)}"
     )
     if s.estimate is None:

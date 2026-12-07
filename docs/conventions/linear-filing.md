@@ -109,20 +109,6 @@ its absence. Content-based judgement in a scheduler session
 reconciles overlap; its coverage is unmeasured, an accepted trade since
 a spurious edge costs more than a missing one.
 
-### A rate-change task carries its verified prices
-
-When a filing skill (`linear-task`, `schedule`, `architect`) files a task
-that adds or changes a model rate, the body states the verified
-first-party list figures and names their source. The worker then
-checks the spec's figures against `HEAD` (`init-pr`'s
-verify-against-`HEAD` rule) instead of loading the bundled
-`claude-api` skill, whose entry is ≈107.6k bytes (≈40.7k tokens) and
-stays resident for the rest of the session. Measured once: a rate-table
-task invoked it at turn ~12 to confirm two price rows, and it sat
-resident for 78 turns, ≈3.2M token-turns and about a tenth of the
-session's cost, for one table and one sentence. This is a body
-convention, not a machine-read field.
-
 ### Overlap is a cluster, never an ordering
 
 When a scheduler session judges that two issues will edit the same code,

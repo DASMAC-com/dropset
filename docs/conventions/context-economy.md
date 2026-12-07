@@ -78,9 +78,9 @@ their place would save.
 
 **The line band: target 300–800 changed lines per PR**, measured
 across the fleet's merged PRs against per-session cost. Read it as a
-shape, not as current dollars — each model's rate lives in
-`session_metrics.py`'s `RATES_BY_MODEL` — and as **two separate
-bounds**, not one curve:
+shape, not as current dollars — each model's rate lives in the
+untracked runtime config's `DROPSET_MODEL_RATES` — and as **two
+separate bounds**, not one curve:
 
 **The LOWER bound is per-line, and it is what "smaller is not
 monotonically cheaper" means.** There is a per-PR overhead floor of
@@ -203,15 +203,17 @@ block and says so. A headline, a blank line, then one fact per row:
 ```
 
 Both substrates are priced at Bedrock rates; the first row reads
-`at Bedrock rates` on Bedrock and adds `not billed` on the
-subscription. A model with no rate keeps the headline
-`**Cost actual**: withheld, no Bedrock rate for <model>, <date>` over
-the same list, cold reloads unpriced. The last row is the branch's
-lines changed against main from the merge base, left off for a
+`at Bedrock rates` on Bedrock and adds `not billed` on the subscription. Rates
+are the runtime config's `DROPSET_MODEL_RATES`, one line per model; no price is
+committed. A model with no line is left out of the sum and named after it
+(`$58 estimate, excluding <model>, no rate`); with no rated model the headline
+reads `withheld, no rate for <model>`. Cold reloads go unpriced when any model
+in them has no line. The last row is
+the branch's lines changed against main from the merge base, left off for a
 base-repo session or when git cannot answer. The rows follow the money:
-cache-hit rate and cold reloads (see "The prompt-cache TTL" below), not
-peak prefix, which is right only while the cache is warm and stays in
-the full report.
+cache-hit rate and cold reloads (see "The prompt-cache TTL" below), not peak
+prefix, which is right only while the cache is warm and stays in the full
+report.
 
 **Only a Bedrock figure verifies against a bill**: deduplicated
 transcript pricing tracks it, about 8% under — the classifier's share —
@@ -249,8 +251,8 @@ bootstrap reads its per-day `reconcile` lines out loud, and only the
 settled reconcile is judged. Two rules bind beyond the tool: the bare
 `Amazon Bedrock` service reads zero every day, a convincing false
 negative (the bill is one Marketplace service per model), and the spend
-cap's `TokenRate*` stack parameters mirror the Opus 5.5 row of
-`RATES_BY_MODEL` and must move with it. The rest of what it encodes —
+cap's `TokenRate*` stack parameters mirror one model's configured
+rate and must move with it. The rest of what it encodes —
 the exact rates, the classifier's ~8% gap, the cap's 1% margin,
 substrate attribution and the local daily view — is in
 `context-economy-evidence.md` → "Reconciling against the bill".
@@ -280,9 +282,8 @@ with a JSON twin beside it, and puts one line in the report: sessions,
 dollars, flagged lines, and the path.
 
 - **It opens with rate calibration**: the last settled day's reconcile
-  drift, then each `RATES_BY_MODEL` row priced against that day's
-  `fleet_cost.py rates` read, shown next to the date the row was last
-  verified. A row past tolerance is flagged.
+  drift, then each configured rate priced against that day's
+  `fleet_cost.py rates` read. A rate past tolerance is flagged.
 - **The window's figures follow, each next to its rolling median**:
   dollars per substrate and per model, the sub-agent share, and the cost
   of re-warming caches across days. A figure over twice its median is

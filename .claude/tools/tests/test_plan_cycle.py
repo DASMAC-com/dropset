@@ -23,15 +23,22 @@ import session_metrics as sm  # noqa: E402
 
 DATE = "20260910"
 
-#: Placeholder model ids with rows patched in, so no test pins a real model.
-#: The advisor row carries the cache-read rate the dollar threshold derives
-#: from; round rates elsewhere keep the expected sums exact.
+#: Placeholder model ids with lines set in the rates variable, so no test pins
+#: a real model. The advisor line carries the cache-read rate the dollar
+#: threshold derives from; round rates elsewhere keep the expected sums exact.
 ADVISOR = "test-advisor"
 WORKER = "test-worker"
 RATES = {
-    ADVISOR: sm.Rates(10.0, 50.0, pc.ADVISOR_CACHE_READ, 20.0, verified=None),
-    WORKER: sm.Rates(4.0, 20.0, 0.5, 8.0, verified=None),
+    # The cache-read rate at which the token and dollar thresholds coincide.
+    ADVISOR: sm.Rates(
+        10.0, 50.0, pc.USD_THRESHOLD * pc.PER_MTOK / pc.TOKEN_THRESHOLD, 20.0
+    ),
+    WORKER: sm.Rates(4.0, 20.0, 0.5, 8.0),
 }
+RATES_TEXT = "\n".join(
+    f"{model} {r.input} {r.output} {r.cache_read} {r.cache_write_1h}"
+    for model, r in RATES.items()
+)
 
 
 def assistant(inp: int, read: int, write: int, model: str | None = None) -> dict:
@@ -49,7 +56,7 @@ def assistant(inp: int, read: int, write: int, model: str | None = None) -> dict
 
 
 def priced():
-    return mock.patch.dict(sm.RATES_BY_MODEL, RATES)
+    return mock.patch.dict(os.environ, {sm.RATES_ENV: RATES_TEXT})
 
 
 class Fixture:
@@ -169,7 +176,8 @@ class PricedCheckTests(unittest.TestCase):
         self.assertEqual(got["prefix_tokens"], pc.TOKEN_THRESHOLD)
         self.assertTrue(got["due"])
 
-    def test_an_unpriced_sub_agent_withholds_only_the_session_figure(self):
+    def test_an_unpriced_sub_agent_is_left_out_of_the_session_figure(self):
+        # The rated models still price; the unrated sub-agent adds nothing.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
             path = fx.transcript([assistant(0, 10, 0, WORKER)])
             sid = path.stem
@@ -177,12 +185,18 @@ class PricedCheckTests(unittest.TestCase):
             sub.parent.mkdir(parents=True)
             sub.write_text(json.dumps(assistant(5, 0, 0, "no-such-model")) + "\n")
             got = pc.check(fx.repo, DATE)
-        self.assertIsNone(got["session_usd"])
+            alone = sm.aggregate(path, sid)["session_cost"].total()
+        self.assertAlmostEqual(got["session_usd"], round(alone, 6), places=6)
         self.assertIsNotNone(got["next_turn_usd"])
+
+    def test_an_unpriced_session_withholds_the_session_figure(self):
+        with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx, priced():
+            path = fx.transcript([assistant(0, 10, 0, "no-such-model")])
+            self.assertIsNone(pc.session_usd(path, path.stem))
 
 
 class FallbackCheckTests(unittest.TestCase):
-    """A model with no rate row: due on the token threshold, said so."""
+    """A model with no rates line: due on the token threshold, said so."""
 
     def test_the_fallback_reports_tokens_and_says_so(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:

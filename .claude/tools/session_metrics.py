@@ -22,8 +22,9 @@ order of magnitude above the Agent tool's ``subagent_tokens`` for the same
 agent, since its context is re-sent every turn; never compare the two.
 
 ``--brief`` prints the one-paragraph estimate (:func:`to_brief`), headlined
-``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then the rates' verified
-date and the main loop and each sub-agent model's share; ``--brief --lines``
+``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then any model excluded
+for want of a ``DROPSET_MODEL_RATES`` line (:data:`RATES_ENV`) and the main
+loop and each sub-agent model's share; ``--brief --lines``
 (:func:`to_brief_lines`) stacks the same facts one per line, the launcher's
 exit print. ``--cost-line``
 prints the block a close appends to the issue (:func:`cost_line`): a
@@ -33,7 +34,7 @@ prefix is the full report's alone: it is right only while the cache is warm.
 
 **Dollars lead, on both substrates.** A Bedrock worker session is metered per
 token, so its headline is a dollar figure computed from its own transcript at
-the verified rates, with the prefix growth beside it — together they make the
+the configured rates, with the prefix growth beside it — together they make the
 quadratic visible, since every turn replays the whole prefix and a session's
 bill is roughly its average prefix times its turn count. A **subscription** session
 bills against the Claude subscription, which is in effect Bedrock-rate usage
@@ -85,6 +86,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import shlex
@@ -154,12 +156,8 @@ API_REQUEST_BLOB = "api-request-blob"
 
 @dataclass(frozen=True)
 class Rates:
-    """Bedrock per-million-token rates for one model, in US dollars.
-
-    ``verified`` is the date pricing a session's own transcript at these rates
-    was hand-checked against the real bill and agreed, or ``None`` for a rate
-    that is only projected. A verification is a single end-to-end agreement,
-    not a measured error bound — do not read it as one.
+    """Bedrock per-million-token rates for one model, in US dollars, as one
+    line of :data:`RATES_ENV` gives them.
 
     One-hour cache writes are the only write tier (this fleet's sessions run
     with the 1h TTL), so there is deliberately no 5-minute rate: adding one
@@ -170,67 +168,98 @@ class Rates:
     output: float
     cache_read: float
     cache_write_1h: float
-    verified: str | None
 
 
-# Keyed by ``message.model`` exactly as the transcript records it, so each
-# message is priced at its own model's rate and a session that switched models
-# mid-way prices both halves correctly. A Bedrock session records the plain
-# first-party name (see `resolve_substrate`), which is why the keys carry no
-# region or inference-profile prefix.
+# The runtime-config variable carrying every model's rates. No price is
+# committed to the repo: the operator keeps them in the untracked shell profile
+# beside the model ids, so pointing a tier at a new model and pricing it are
+# both edits to one file. One line per model — the bare id a transcript records
+# (after `normalize_model_id`), then fresh input, output, cache read and 1h
+# cache write, in dollars per million tokens — whitespace-separated, blank
+# lines ignored. `fleet_cost.py rates <day>` derives a day's billed rates by
+# usage type, the one check a line can be held to.
 #
-# A model missing here REFUSES to price — the report withholds every dollar
-# figure and names the model — rather than falling back to some default row,
-# because a wrong figure silently corrupts the daily Cost Explorer
-# reconciliation while a missing one is a visible gap. The dates are named so
-# that reconciliation knows exactly what to re-check: a rate change, a new
-# billed model, or an unexplained line shows up as drift between the billed day
-# and the sum of the fleet's transcript-priced estimates.
-#
-# Opus 5.5 was seeded at 1.10x the first-party list price, the Bedrock premium
-# Opus 5 carried, and verified against Cost Explorer by usage type on the
-# 2026-10-13 fleet day: that day's billed quantity per tier times these four
-# rates reproduced the bill to the cent. The public Price List API carries no
-# current Anthropic model, so that by-usage-type read is the only check, and
-# `fleet_cost.py rates <day>` runs it: re-seed or verify a row from its output.
-RATES_BY_MODEL: dict[str, Rates] = {
-    "claude-opus-5": Rates(5.50, 27.50, 0.55, 11.00, verified="2026-09-11"),
-    "claude-opus-5-5": Rates(4.40, 22.00, 0.22, 8.80, verified="2026-10-13"),
-    # The background tier. Same derivation as the Opus 5.5 row from the
-    # first-party list price ($0.10 / $0.50, cache read 0.1x and 1h write 2x
-    # input), at the up-to-100K-prompt tier, which background calls stay in.
-    "claude-haiku-5-5": Rates(0.11, 0.55, 0.011, 0.22, verified=None),
-    # No lane pins it, yet 2026-11-30 billed it (the harness's own small-model
-    # calls and sub-agents), so it is priced rather than left out of the drift
-    # check. Keyed by the dated id a transcript records, which maps to its
-    # Bedrock service. Seeded at the 1.10x premium over the first-party list
-    # price ($1 / $5, cache read 0.1x and 1h write 2x input); only projected
-    # until a settled day reproduces it by usage type (`fleet_cost.py rates`).
-    "claude-haiku-4-5-20251001": Rates(1.10, 5.50, 0.11, 2.20, verified=None),
-    # The advisor tier. Seeded at the Opus 5.5 row's 1.10x Bedrock premium over
-    # the first-party list price, cache read $0.25 list (0.025x input), 1h
-    # write 2x input. The first Bedrock Fable day, 2026-10-22, billed exactly
-    # these four rates by usage type (no long-context tier billed), and the
-    # settled day's quantities priced here reproduced its $58.33 to the cent.
-    "claude-fable-5-1": Rates(11.00, 55.00, 0.275, 22.00, verified="2026-10-22"),
-    # The advisor tier's successor, cheaper than 5.1. Seeded by the 5.1 row's
-    # derivation: the 1.10x Bedrock premium over the first-party list price
-    # ($8 / $40, cache read $0.20 at 0.025x input, 1h write 2x input). Only
-    # projected until a settled Bedrock day's bill reproduces it by usage type
-    # (`fleet_cost.py rates <day>`).
-    "claude-fable-5-2": Rates(8.80, 44.00, 0.22, 17.60, verified=None),
-    # A mechanical lane. Cache read is 0.05x input: AWS halved it on 2026-10-07,
-    # and 2026-10-21 billed every tier at these rates.
-    "claude-sonnet-5-5": Rates(2.20, 11.00, 0.11, 4.40, verified="2026-10-21"),
-    # No lane runs it, yet 2026-10-22 and 10-26 billed it, so it is priced
-    # rather than refused. The 1.10x premium over the first-party list price
-    # ($2 / $10, cache read $0.20 at 0.1x, unlike Sonnet 5.5's halved 0.05x,
-    # 1h write $4); both days reproduced their bill to the cent at these rates.
-    "claude-sonnet-5": Rates(2.20, 11.00, 0.22, 4.40, verified="2026-10-26"),
-}
+# A model with no line REFUSES to price rather than falling back to any default:
+# a wrong figure silently corrupts the daily Cost Explorer reconciliation while
+# a missing one is a visible gap. A session prices its rated models and names
+# each unrated one as excluded; only when no billable model has a line is every
+# figure withheld.
+RATES_ENV = "DROPSET_MODEL_RATES"
+
+# The four rate fields, in the order a line gives them.
+RATE_FIELDS = ("input", "output", "cache_read", "cache_write_1h")
+
+
+def parse_rates(text: str) -> tuple[dict[str, Rates], list[str]]:
+    """``(rates, refusals)`` for one :data:`RATES_ENV` value.
+
+    A malformed line — a field missing or extra, a rate that is not a finite
+    non-negative number — is refused and quoted in ``refusals`` while the other
+    lines still price; a bad line never reads as a zero rate. An id given on
+    two lines is refused on both, since either value would be a guess.
+    """
+    rates: dict[str, Rates] = {}
+    refusals: list[str] = []
+    lines: dict[str, list[str]] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        fields = line.split()
+        problem = None
+        values: list[float] = []
+        if len(fields) != 1 + len(RATE_FIELDS):
+            problem = f"expected a model id and {len(RATE_FIELDS)} rates"
+        else:
+            try:
+                values = [float(f) for f in fields[1:]]
+            except ValueError:
+                problem = "a rate is not a number"
+            else:
+                if any(not math.isfinite(v) or v < 0 for v in values):
+                    problem = "a rate is negative or not finite"
+        if problem:
+            refusals.append(f"{RATES_ENV} line refused ({problem}): {line!r}")
+            continue
+        model = normalize_model_id(fields[0])
+        lines.setdefault(model, []).append(line)
+        rates[model] = Rates(*values)
+    for model, seen in lines.items():
+        if len(seen) > 1:
+            del rates[model]
+            refusals += [
+                f"{RATES_ENV} line refused (duplicate id {model}): {line!r}"
+                for line in seen
+            ]
+    return rates, refusals
+
+
+# The last value parsed and its table, so a report prices every message without
+# re-parsing and warns about a refused line once, not once per message.
+_parsed: tuple[str, dict[str, Rates]] | None = None
+
+
+def configured_rates() -> dict[str, Rates]:
+    """Every model :data:`RATES_ENV` prices, read from the environment now.
+    Each refused line is warned about on stderr the first time it is seen."""
+    global _parsed
+    raw = os.environ.get(RATES_ENV, "")
+    if _parsed is None or _parsed[0] != raw:
+        rates, refusals = parse_rates(raw)
+        for refusal in refusals:
+            print(f"session_metrics: {refusal}", file=sys.stderr)
+        _parsed = (raw, rates)
+    return _parsed[1]
+
+
+def rates_for(model: str) -> Rates | None:
+    """``model``'s configured rates, or ``None`` when it has no line. The one
+    lookup every pricing surface reads through."""
+    return configured_rates().get(model)
+
 
 # The key a message with no recorded model is accumulated under. It is never
-# in `RATES_BY_MODEL`, so billable tokens under it refuse to price by name.
+# a model id a rates line can name, so billable tokens under it refuse by name.
 UNRECORDED_MODEL = "<unrecorded>"
 
 # Where a launch records the substrate it started on, relative to the base repo.
@@ -291,7 +320,7 @@ _BEDROCK_MODEL_ID_RE = re.compile(
 
 
 def normalize_model_id(model: str) -> str:
-    """The bare id a transcript model id prices under in `RATES_BY_MODEL`.
+    """The bare id a transcript model id prices under in :data:`RATES_ENV`.
 
     A sub-agent or a Bedrock session can record the Bedrock spelling of the
     same model the first-party id names, so both must reach one row: the
@@ -319,7 +348,7 @@ class Totals:
     cache_read: int = 0
     turns: int = 0
     # The same tokens split by the model each message recorded, which is what
-    # gets priced: see `RATES_BY_MODEL`.
+    # gets priced: see `RATES_ENV`.
     by_model: dict[str, Tokens] = field(default_factory=dict)
     # The prefix carried by the first and last billed request. Every turn
     # re-sends the whole conversation, so this pair is the growth curve that
@@ -366,7 +395,7 @@ class Totals:
 
 
 class UnpricedModel(KeyError):
-    """A model carried billable tokens and has no row in `RATES_BY_MODEL`."""
+    """A model carried billable tokens and has no :data:`RATES_ENV` line."""
 
     def __init__(self, model: str) -> None:
         super().__init__(model)
@@ -394,9 +423,9 @@ class Cost:
     def price(cls, tokens: Tokens | Totals | SubAgentLine, model: str) -> Cost:
         """Price a token profile at ``model``'s rates. Takes anything carrying
         the four token fields; raises :class:`UnpricedModel` for a model with
-        no row in `RATES_BY_MODEL` rather than pricing it at some default.
+        no :data:`RATES_ENV` line rather than pricing it at some default.
         """
-        rates = RATES_BY_MODEL.get(model)
+        rates = rates_for(model)
         if rates is None:
             raise UnpricedModel(model)
         per_mtok = 1_000_000.0
@@ -408,15 +437,21 @@ class Cost:
         )
 
     @classmethod
-    def price_by_model(cls, by_model: dict[str, Tokens]) -> Cost:
+    def price_by_model(
+        cls, by_model: dict[str, Tokens], rated_only: bool = False
+    ) -> Cost:
         """Price each model's share at its own rates and sum. A share with no
         billable tokens is skipped, so a zero-usage ``<synthetic>`` record never
-        trips the refusal.
+        trips the refusal. ``rated_only`` skips an unrated model's share too —
+        for a caller that names the exclusion beside the partial sum.
         """
         cost = cls()
         for model, tokens in by_model.items():
-            if tokens.billable():
-                cost = cost.plus(cls.price(tokens, model))
+            if not tokens.billable():
+                continue
+            if rated_only and rates_for(model) is None:
+                continue
+            cost = cost.plus(cls.price(tokens, model))
         return cost
 
     def total(self) -> float:
@@ -1466,24 +1501,29 @@ class SessionAggregator:
         # priced separately as well as summed, so the split stays visible.
         #
         # Every billable model across the main session and its sub-agents is
-        # checked BEFORE anything is priced: one unknown model withholds all
-        # three figures, since a partial sum would read as the whole bill.
+        # sorted BEFORE anything is priced: the three figures sum the rated
+        # models only, and every renderer names each unrated one as excluded,
+        # so the partial sum never reads as the whole bill. With no rated
+        # billable model at all (the variable unset included), all three are
+        # withheld.
         billable: set[str] = set()
         for by_model in [self.totals.by_model, *(s.by_model for s in subagents)]:
             billable.update(m for m, t in by_model.items() if t.billable())
-        unpriced_models = sorted(m for m in billable if m not in RATES_BY_MODEL)
-        priced_models = sorted(m for m in billable if m in RATES_BY_MODEL)
+        unpriced_models = sorted(m for m in billable if rates_for(m) is None)
+        priced_models = sorted(m for m in billable if rates_for(m) is not None)
         session_cost: Cost | None = None
         subagent_cost: Cost | None = None
         total_cost: Cost | None = None
-        if not unpriced_models:
-            session_cost = Cost.price_by_model(self.totals.by_model)
+        if priced_models or not unpriced_models:
+            session_cost = Cost.price_by_model(self.totals.by_model, rated_only=True)
             subagent_cost = Cost()
             for line in subagents:
-                subagent_cost = subagent_cost.plus(Cost.price_by_model(line.by_model))
+                subagent_cost = subagent_cost.plus(
+                    Cost.price_by_model(line.by_model, rated_only=True)
+                )
             total_cost = session_cost.plus(subagent_cost)
 
-        resident = self._resident_prose(total_input, unpriced_models)
+        resident = self._resident_prose(total_input)
         rebases, day_span = self.friction.finish()
         self.cold.cost = price_or_none(self.cold.by_model)
         flow_runs = self.flows.finish()
@@ -1526,9 +1566,7 @@ class SessionAggregator:
             "candidates_omitted": candidates_omitted,
         }
 
-    def _resident_prose(
-        self, total_input: int, unpriced_models: list[str]
-    ) -> ResidentProse:
+    def _resident_prose(self, total_input: int) -> ResidentProse:
         if self._calibration_samples:
             ratio = self._calibration_bytes / self._calibration_tokens
         else:
@@ -1545,12 +1583,15 @@ class SessionAggregator:
         share = 0.0 if total_input == 0 else token_turns / total_input
 
         # Resident prose is replayed, never re-written, so the cache-read rate
-        # is the one it pays: priced at the model that read the most.
+        # is the one it pays: priced at the model that read the most, and left
+        # unpriced when that model has no rate rather than borrowing another's.
         cost: float | None = None
         billable = {m: t for m, t in self.totals.by_model.items() if t.billable()}
-        if billable and not unpriced_models:
+        if billable:
             model = max(billable, key=lambda m: (billable[m].cache_read, m))
-            cost = token_turns / 1_000_000.0 * RATES_BY_MODEL[model].cache_read
+            rates = rates_for(model)
+            if rates is not None:
+                cost = token_turns / 1_000_000.0 * rates.cache_read
 
         lines.sort(key=lambda r: (-r.byte_turns(), r.kind, r.label))
         return ResidentProse(
@@ -1852,11 +1893,15 @@ def money(dollars: float) -> str:
     return f"${dollars:.3f}"
 
 
-def _rate_standing(model: str) -> str:
-    verified = RATES_BY_MODEL[model].verified
-    if verified:
-        return f"`{model}` verified {verified}"
-    return f"`{model}` projected, unverified"
+def excluding(unpriced: list[str]) -> str:
+    """``excluding <model>, no rate`` for each unrated model, comma-joined: the
+    clause every partial figure carries, so it never reads as the whole bill."""
+    return ", ".join(f"excluding {m}, no rate" for m in unpriced)
+
+
+def withheld(unpriced: list[str]) -> str:
+    """The figure when no billable model has a rate."""
+    return "withheld, no rate for " + ", ".join(unpriced)
 
 
 def _resident_headline(resident: ResidentProse, substrate: str) -> str:
@@ -1950,12 +1995,13 @@ def to_markdown(report: dict, session_label: str) -> str:
             "**Substrate**: subscription — billed to the Claude subscription, so any "
             f"figure below is {NOT_BILLED}.\n"
         )
-    if report["unpriced_models"]:
+    unpriced = report["unpriced_models"]
+    if report["total_cost"] is None:
         out.append(
-            "**Cost withheld**: no Bedrock rate for {} — add a row to "
-            "`RATES_BY_MODEL` rather than pricing at another model's rate; "
-            "substrate {}.\n".format(
-                ", ".join(f"`{m}`" for m in report["unpriced_models"]),
+            "**Cost withheld**: no rate for {} — add a line to `{}` rather than "
+            "pricing at another model's rate; substrate {}.\n".format(
+                ", ".join(f"`{m}`" for m in unpriced),
+                RATES_ENV,
                 report["substrate_reason"],
             )
         )
@@ -1965,6 +2011,8 @@ def to_markdown(report: dict, session_label: str) -> str:
         sub: Cost = report["subagent_cost"]
         verb = "would have cost" if subscription else "cost"
         out.append(f"**This session {verb} about {money(total.total())}** ")
+        if unpriced:
+            out.append(f"({excluding(unpriced)}) ")
         if sub.total() > 0.0:
             out.append(
                 "(main {} + sub-agents {}) ".format(
@@ -1976,13 +2024,13 @@ def to_markdown(report: dict, session_label: str) -> str:
         # marker-verified one — on precisely the figure the daily
         # reconciliation consumes, where that provenance is the point.
         #
-        # Each priced model names its rate's standing, because a projected rate
-        # rendered as if verified is exactly the drift the reconciliation hunts.
         out.append(
             "{} — {}; substrate {}.\n".format(
                 NOT_BILLED if subscription else "at Bedrock rates",
-                ", ".join(_rate_standing(m) for m in report["priced_models"])
-                or "no billable tokens",
+                "your configured rates for "
+                + ", ".join(f"`{m}`" for m in report["priced_models"])
+                if report["priced_models"]
+                else "no billable tokens",
                 report["substrate_reason"],
             )
         )
@@ -2623,22 +2671,15 @@ def _heaviest_models(by_model: dict[str, Tokens]) -> list[str]:
     return SubAgentLine(agent="", by_model=by_model).models()
 
 
-def _rates_note(models: list[str]) -> str:
-    """One verified date when every rate shares it, else each model's standing."""
-    dates = {RATES_BY_MODEL[m].verified for m in models}
-    if len(dates) == 1 and None not in dates:
-        return f"rates verified {dates.pop()}"
-    return "rates " + ", ".join(_rate_standing(m).replace("`", "") for m in models)
-
-
 def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
     """``sub-agents $B, of which 3 on <model> $C and 1 on <model> $D``, each
-    agent counted under its heaviest model and priced on its own split."""
+    agent counted under its heaviest model and priced on its own split, its
+    unrated models' share left out as the headline leaves it out."""
     groups: dict[str, list[float]] = {}
     for line in subagents:
         models = line.models()
         if models:
-            cost = Cost.price_by_model(line.by_model).total()
+            cost = Cost.price_by_model(line.by_model, rated_only=True).total()
             groups.setdefault(models[0], []).append(cost)
     parts = [
         f"{len(costs)} on {model} {money(sum(costs))}"
@@ -2667,16 +2708,15 @@ def cache_profile(report: dict, priced: bool = True) -> str:
 
 def _brief_rows(report: dict) -> list[str]:
     """The brief's facts in order, one per row: the headline, then (when
-    priced) the rate label, the main loop and any sub-agents, then the
-    instruction load. `to_brief` joins them into one paragraph and
-    `to_brief_lines` stacks them."""
+    priced) the rate label naming any model excluded for want of a rate, the
+    main loop and any sub-agents, then the instruction load. `to_brief` joins
+    them into one paragraph and `to_brief_lines` stacks them."""
     totals: Totals = report["totals"]
     total: Cost | None = report["total_cost"]
+    unpriced = report["unpriced_models"]
     if total is None:
         rows = [
-            "cost withheld, no Bedrock rate for {}".format(
-                ", ".join(report["unpriced_models"])
-            ),
+            "cost " + withheld(unpriced),
             cache_profile(report, priced=False),
         ]
     else:
@@ -2685,10 +2725,9 @@ def _brief_rows(report: dict) -> list[str]:
             if report["substrate"] == SUBSTRATE_BEDROCK
             else NOT_BILLED
         )
-        rates = _rates_note(report["priced_models"]) if report["priced_models"] else ""
         rows = [
             f"{money(total.total())} · {cache_profile(report)}",
-            label + (f" ({rates})" if rates else ""),
+            label + (f" ({excluding(unpriced)})" if unpriced else ""),
         ]
         main_models = _heaviest_models(totals.by_model)
         main = f"main loop {money(report['session_cost'].total())}"
@@ -2709,8 +2748,9 @@ def to_brief(report: dict, session_label: str) -> str:
 
     Every substrate is priced at Bedrock rates. A subscription session's figure says it
     was not billed, so it reads as what the work would have cost and not as a
-    bill. Only an unpriced model withholds the figure, as in `to_markdown`.
-    Peak prefix is the full report's: it is right only while the cache is warm.
+    bill. An unrated model is named as excluded, and the figure is withheld
+    only when no billable model has a rate, as in `to_markdown`. Peak prefix
+    is the full report's: it is right only while the cache is warm.
     """
     rows = _brief_rows(report)
     if report["total_cost"] is not None:
@@ -2735,14 +2775,18 @@ def cost_line(report: dict, day: str, changed: int | None = None) -> str:
     headline, a blank line, then one fact per list row
     (`docs/conventions/context-economy.md` → "Cost at close"). Both substrates
     are priced at Bedrock rates, the subscription's row saying it was not
-    billed; a model with no rate withholds the figure and the cold reloads'
-    price. The changed-lines row is left off when ``changed`` is falsy, so a
-    session with no branch never prints zero."""
+    billed; each unrated model is named as excluded, and with no rated model
+    the figure and the cold reloads' price are withheld. The changed-lines row
+    is left off when ``changed`` is falsy, so a session with no branch never
+    prints zero."""
     total: Cost | None = report["total_cost"]
+    unpriced = report["unpriced_models"]
     if total is None:
-        figure = "withheld, no Bedrock rate for " + ", ".join(report["unpriced_models"])
+        figure = withheld(unpriced)
     else:
         figure = f"{money(total.total())} estimate"
+        if unpriced:
+            figure += ", " + excluding(unpriced)
     cold: ColdReloads = report["cold_reloads"]
     reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
     if total is not None and cold.count and cold.cost is not None:
