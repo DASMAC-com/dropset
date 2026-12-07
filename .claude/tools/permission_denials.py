@@ -49,6 +49,9 @@ MAX_KEY = 40
 PHRASE_WINDOW = 200
 INTERPRETERS = frozenset({"python", "python3", "node", "bash", "sh", "zsh"})
 INLINE_FLAGS = frozenset({"-c", "-e"})
+# A word that only launches the next one (`env python3 x.py`).
+LAUNCHERS = frozenset({"env", "exec", "command"})
+_VERSIONED_RE = re.compile(r"^python3\.\d+$")
 _HASH_RE = re.compile(r"\b[0-9a-f]{7,64}\b")
 _ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -59,6 +62,9 @@ class Denial:
     tool: str
     reason: str
     preceded_by: str
+    # The denied call's id: a resumed session's copy of a record keeps it, so
+    # the digest counts a denial once across transcripts.
+    use_id: str = ""
 
     @property
     def day(self) -> str:
@@ -80,10 +86,12 @@ def bash_name(command: str) -> str:
     except ValueError:
         words = command.split()
     words = [w for w in words if not _ENV_RE.match(w)]
+    while words and Path(words[0]).name in LAUNCHERS:
+        words = words[1:]
     if not words:
         return "Bash"
     first = Path(words[0]).name
-    if first in INTERPRETERS:
+    if first in INTERPRETERS or _VERSIONED_RE.match(first):
         rest = iter(words[1:])
         for word in rest:
             if word in INLINE_FLAGS:
@@ -181,6 +189,7 @@ def scan_records(
                     tool=tool_key(name, tool_input),
                     reason=_reason(text),
                     preceded_by=call_summary(*before) if before else "(none)",
+                    use_id=use_id or "",
                 )
             )
     return out
@@ -250,7 +259,15 @@ def digest_section(
 ) -> tuple[list[str], list[str]]:
     """The ``## Permission denials`` body and its flagged lines. The
     per-session rows only with ``full``; otherwise a pointer to the flag."""
-    sessions = {k: v for k, v in sessions.items() if v}
+    seen: set[str] = set()
+    unique: dict[str, list[Denial]] = {}
+    for session, denials in sessions.items():
+        for d in denials:
+            if d.use_id and d.use_id in seen:
+                continue
+            seen.add(d.use_id)
+            unique.setdefault(session, []).append(d)
+    sessions = unique
     lines, flags = day_lines(sessions)
     if sessions:
         lines.append("")

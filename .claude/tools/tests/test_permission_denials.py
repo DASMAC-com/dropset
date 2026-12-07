@@ -160,6 +160,12 @@ class NamingTest(unittest.TestCase):
         self.assertEqual(pd.bash_name("python3 -c 'print(1)'"), "python3")
         self.assertEqual(pd.bash_name("python3 -m unittest -v"), "unittest")
 
+    def test_launchers_and_versioned_interpreters(self) -> None:
+        self.assertEqual(
+            pd.bash_name("env python3 .claude/tools/review_diff.py"), "review_diff.py"
+        )
+        self.assertEqual(pd.bash_name("python3.12 x/wait_for_checks.py"), "wait_for_checks.py")
+
     def test_tool_key_is_redacted_and_capped(self) -> None:
         key = pd.tool_key("Bash", {"command": "deadbeef1234 " + "y" * 99})
         self.assertTrue(key.startswith("<hash>"))
@@ -207,6 +213,11 @@ class SectionTest(unittest.TestCase):
         )
         self.assertEqual(len(flags), 1)
         self.assertIn("--denials-full", lines[-1])
+
+    def test_a_resumed_copy_of_a_denial_counts_once(self) -> None:
+        d = pd.Denial("2026-12-06T09:00:00", "git", "why", "x", use_id="t9")
+        lines, _ = pd.digest_section({"a": [d], "b": [d]})
+        self.assertTrue(lines[0].startswith("- 2026-12-06: 1 denial(s) over 1"))
 
     def test_no_probe_for_unrelated_tools(self) -> None:
         lines, flags = pd.digest_section({"a": [_denial("CronCreate")]})
