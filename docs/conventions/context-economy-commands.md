@@ -72,7 +72,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   - **`mcp__github__get_latest_release`** overflows the tool-result
     cap: release payloads embed every asset object. For a version or tag
     lookup use the field-selected `gh api` form — see
-    `docs/conventions/github-mcp.md`, which names single-scalar
+    `docs/conventions/github-mcp.md` → "A single-scalar commit or
+    metadata lookup", which names single-scalar
     lookups as a documented exception to the all-through-MCP rule.
 
 - **When a change renumbers or renames a referenced identifier, write
@@ -103,7 +104,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   result is also what a sub-agent brief should carry rather than the
   instruction to sweep. The bare-`grep` fallback, for when the Grep tool
   isn't present, and the scope it must be held to are in
-  `docs/conventions/shell-commands.md`.
+  `docs/conventions/shell-commands.md` → "The dedicated Grep / Glob
+  tools aren't always present".
 
   **Scope a hoisted sweep to non-generated paths.** Hoisting is correct
   and *unscoped* hoisting is expensive: the right sweep can return a
@@ -332,7 +334,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
 - **Polls multiply payload.** A read issued once is cheap; the same
   read polled across a CI / merge wait is paid per poll *and* per
   later turn — that's why `review-pr`'s waits use the compact `gh`
-  reads ([`github-mcp.md`](github-mcp.md)) rather than the full-object
+  reads ([`github-mcp.md`](github-mcp.md) → "The CI-wait and PR-state
+  reads") rather than the full-object
   MCP calls.
 
 - **When the question is "does property P hold across N sites",
@@ -347,7 +350,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   So report the checker's verdict, not the list it read; and if the
   property is worth verifying more than once, the script belongs
   under `.claude/tools/` with a test (see
-  [skill tooling](skill-tooling.md)).
+  [skill tooling](skill-tooling.md) → "Cover them with stdlib
+  `unittest`").
 
 - **Never read a verbose-by-refresh log whole — tail it.** This is a
   distinct class from a build cascade, and it bites hardest because the

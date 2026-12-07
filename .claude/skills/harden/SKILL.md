@@ -73,7 +73,7 @@ it was committed — once more than the exception requires.
 
 ## Step 2: design the narrow tool
 
-Per `docs/conventions/skill-tooling.md`:
+Per `docs/conventions/skill-tooling.md` → "Stdlib only":
 
 - **stdlib Python only**, under `.claude/tools/`;
 - **never a Cargo workspace member** — it must not compile

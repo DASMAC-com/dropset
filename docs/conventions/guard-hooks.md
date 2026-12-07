@@ -110,7 +110,8 @@ run the same check — don't collapse them into one.
 
 ## The compound-shell guard hook
 
-The [shell-commands](shell-commands.md) conventions are enforced
+The shell-commands conventions ([shell-commands](shell-commands.md) →
+"every Bash invocation should reduce") are enforced
 **mechanically**, not just by convention. A `PreToolUse` Bash hook
 (`.claude/hooks/no_compound_bash.py`) inspects each Bash command before
 it runs and **blocks** any that contains an unquoted shell compound /
@@ -287,7 +288,7 @@ onto it when it is next reworked.
 
 ## The git-grep guard hook
 
-The [shell-commands](shell-commands.md) rule "never `git grep`" is also
+The shell-commands rule "never `git grep`" is also
 enforced **mechanically**. A `PreToolUse` Bash hook
 (`.claude/hooks/no_git_grep.py`) inspects each Bash command and
 **blocks** any that runs `git grep` — including `git -C <path> grep`,
@@ -318,7 +319,8 @@ carve-out can't be made guard-safe, the indirect workarounds
 (`git log -S` / `-G`, `git show <rev>:<path>`, a throwaway
 `git worktree add --detach` plus the Grep tool), and the pre-registered
 trigger for building a tool instead of a carve-out — is in
-[shell-commands](shell-commands.md#why-the-git-grep-ban-stays-absolute).
+[shell-commands](shell-commands.md) → "Why the `git grep` ban stays
+absolute".
 
 ### Wiring the git-grep guard
 

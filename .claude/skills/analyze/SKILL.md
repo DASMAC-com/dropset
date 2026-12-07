@@ -355,5 +355,5 @@ is answered like any other, under step 2's once-per-day rule.
   finished worktrees and writes the fold and judge stamps; every
   other deletion — memories, the purge, allowlist entries — waits on
   the operator's tick.
-- **Shell discipline** (`docs/conventions/shell-commands.md`): every
-  command is one bare call.
+- **Shell discipline** (`docs/conventions/shell-commands.md` → "every
+  Bash invocation should reduce"): every command is one bare call.

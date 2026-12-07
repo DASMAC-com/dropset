@@ -235,5 +235,6 @@ any other un-parked Backlog task.
   commits or pushes; the edits it proposes land later through a
   normal PR.
 - **No blocking edges** (`CLAUDE.md` → "Blocking relations").
-- **Shell discipline** (`docs/conventions/shell-commands.md`): every
-  command is one bare call — no `&&`, pipes, `$(…)` or redirects.
+- **Shell discipline** (`docs/conventions/shell-commands.md` → "every
+  Bash invocation should reduce"): every command is one bare call — no
+  `&&`, pipes, `$(…)` or redirects.

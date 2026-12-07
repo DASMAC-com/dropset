@@ -243,7 +243,8 @@ whole-read licenses, declaration-only section maps, `run_quiet.py` by
 shape (dry runs included), never polling a backgrounded log,
 `make tools-tests` whole, `wait_for_checks.py` for CI, and never
 re-reading what you authored. A refused search leaves its question
-unanswered, never zero hits (`docs/conventions/shell-commands.md`).
+unanswered, never zero hits (`docs/conventions/shell-commands.md` →
+"A refused or blocked call").
 The reminders neither states:
 
 - **Test one tools module with the wrapper**:

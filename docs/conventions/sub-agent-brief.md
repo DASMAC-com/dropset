@@ -4,7 +4,8 @@ A sub-agent you spawn (via the `Agent` tool) does **not** inherit the
 project instructions, so left to itself it reaches for `find / …`,
 `sed -n '…p' … | grep`, `cat`, and other compounds that can't reduce
 to an allow-rule and re-prompt on **every** run — the exact churn the
-[shell rules](shell-commands.md) exist to avoid. So whenever a skill
+shell rules exist to avoid ([shell rules](shell-commands.md) → "every
+Bash invocation should reduce"). So whenever a skill
 spawns a sub-agent, it must carry the conventions into the agent
 itself. This is the single canonical brief; skills reference it by name
 ("prepend the sub-agent brief") rather than each pasting their own

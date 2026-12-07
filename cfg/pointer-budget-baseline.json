@@ -76,10 +76,6 @@
       "ceiling": 16991,
       "issue": "ENG-2798"
     },
-    "docs/conventions/github-mcp.md": {
-      "ceiling": 35073,
-      "issue": "ENG-2798"
-    },
     "docs/conventions/guard-hooks-edit-attribution-keys.md": {
       "ceiling": 20123,
       "issue": "ENG-2798"
@@ -154,18 +150,6 @@
     },
     "docs/conventions/session-verbs.md#the family, one line each": {
       "ceiling": 29437,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/shell-commands.md": {
-      "ceiling": 32785,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/skill-tooling.md": {
-      "ceiling": 21960,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/sub-agent-brief.md": {
-      "ceiling": 15230,
       "issue": "ENG-2798"
     }
   }

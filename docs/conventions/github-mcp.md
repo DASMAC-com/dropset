@@ -401,9 +401,9 @@ writes to confirm-on-use:
   `wait_for_checks.py --queue` and `upkeep.py`, each made in its own
   tool's process.
 
-  The ruleset call site passes a `--jq` filter containing a `|`, a
-  command **flag** the compound guard does not fire on
-  ([shell commands](shell-commands.md)). If it re-prompts on every
+  The ruleset call site passes a `--jq` filter containing a `|`, a command
+  **flag** the compound guard does not fire on ([shell
+  commands](shell-commands.md) → "The guard hooks"). If it re-prompts on every
   run, move the filtering into the consuming tool rather than drop the
   carve-out.
 

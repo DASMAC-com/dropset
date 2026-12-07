@@ -15,7 +15,8 @@ Deferred tools, one `ToolSearch` `select:` at entry: `SendMessage`,
 Review adversarially before the human does; mark ready only when clean. The
 issue goes In Progress on invocation (even from In Review) and In Review
 only at the merge-queue handoff. GitHub goes through the MCP bar the `gh`
-exceptions in `docs/conventions/github-mcp.md`. Each rule's provenance is in
+exceptions in `docs/conventions/github-mcp.md` → "the deliberate
+exceptions". Each rule's provenance is in
 [`history.md`](history.md), indexed by step; never read it on invocation.
 
 **A permission denial of `review_diff.py` (any step) or the enqueue is no
