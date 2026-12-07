@@ -1,0 +1,57 @@
+---
+# Hold the node's version to its code and to the prod deployment file: the
+# rules are docs/node.md's ("The version"), the base each event compares with
+# is docs/ci.md's (section 10), and the script is .github/scripts/
+# node_version_check.py, tested by `make tools-tests`.
+#
+# It runs on every pull request and every merge group with no path filter,
+# so the check always reports, which a required check needs
+# (docs/conventions/github-mcp.md → "Required status checks"). It is not
+# required yet; the ruleset edit comes after it is on main.
+concurrency:
+  # The backstop for a push that reaches GitHub without the trigger tool: a
+  # newer PR-head run cancels the stale one. Any other event takes a group of
+  # its own (the run id, not the ref), since a shared group evicts its pending
+  # run even with cancel-in-progress off, and a merge-group or main run must
+  # never be cancelled (docs/ci.md, "Local-first remote runs").
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request'
+    && format('pr-{0}', github.event.pull_request.number)
+    || format('run-{0}', github.run_id) }}
+jobs:
+  node-version:
+    name: 'Dropset node version'
+    permissions:
+      contents: 'read'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # Full history, so both commits and their merge base are present. The
+    # script makes no network call, so the token is not left in .git/config.
+    - uses: 'actions/checkout@v6'
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    # The commits reach the script through env, never interpolated into the
+    # shell line. In a merge group the base is the group commit's first
+    # parent, the commit the PR was put on top of: the entry ahead of it in
+    # the queue, whatever `base_sha` holds and however many PRs share a group.
+    - env:
+        BASE: >-
+          ${{ github.event.merge_group.head_sha
+          && format('{0}^1', github.event.merge_group.head_sha)
+          || github.event.pull_request.base.sha }}
+        HEAD: >-
+          ${{ github.event.merge_group.head_sha
+          || github.event.pull_request.head.sha }}
+      name: 'Check the node version'
+      run: >-
+        python3 .github/scripts/node_version_check.py
+        --base "$BASE"
+        --head "$HEAD"
+name: 'Dropset node version'
+'on':
+  merge_group: null
+  pull_request: null
+...

@@ -40,7 +40,7 @@ repos:
   - additional_dependencies:
     - 'cfn-lint==1.53.0'
     entry: 'python .claude/tools/cfn_lint_bundled.py'
-    exclude: '\.deploy\.yml$'
+    exclude: '(\.deploy\.yml|^infra/aws/deploy/.*)$'
     files: '^infra/aws/.*\.yml$'
     id: 'cfn-lint'
     language: 'python'
@@ -144,7 +144,7 @@ repos:
 # 80 chars (a leading recipe tab counts as one column). Wrap with `\`
 # continuations, as the existing multi-line recipes and Dockerfile `COPY`s do.
 # The one exemption is a `FROM` pinned by digest (`<image>:<tag>@sha256:<64
-# hex>`, as `infra/node/Dockerfile` does): the digest alone is 71 columns and a
+# hex>`, as `node/Dockerfile` does): the digest alone is 71 columns and a
 # continuation cannot split a token, so that line cannot be wrapped.
 - hooks:
   - entry: '^(?!FROM [^\s:@]+:\S+@sha256:[0-9a-f]{64}( AS [\w.-]+)?$).{81,}$'

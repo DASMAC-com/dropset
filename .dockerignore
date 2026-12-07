@@ -137,11 +137,13 @@ brand-assets
 # `migrations` (the compose file, the Makefile, the test fixtures) sit in
 # `tests/` trees or `#[cfg(test)]` modules, and no manifest declares an
 # explicit test, bench or example target whose path this would remove. The
-# Dockerfiles live under infra/ too, but a build reads its Dockerfile outside
-# the context, so excluding it here does not hide it.
+# Dockerfiles live under infra/ too, and the node's in its crate, but a build
+# reads its Dockerfile outside the context, so excluding one here does not
+# hide it.
 docs
 frontend
 infra
+node/Dockerfile
 cfg
 .github
 **/tests

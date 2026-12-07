@@ -100,6 +100,7 @@ jobs:
           - '!.github/workflows/frontend.yml'
           - '!.github/workflows/gitsync-branch-move.yml'
           - '!.github/workflows/lint.yml'
+          - '!.github/workflows/node-version.yml'
           - '!.github/workflows/sdk.yml'
           - '!.github/workflows/semantic-pr.yml'
           - '!.github/workflows/token-icon-audit.yml'
@@ -109,12 +110,10 @@ jobs:
           - '!pnpm-lock.yaml'
           - '!pnpm-workspace.yaml'
           - '!cfg/**'
-          # Only the CloudFormation tree and the node image's Dockerfile, which
-          # no Rust test reads: Rust tests in market-data, feeds and the TUI
-          # read the localnet compose file and the secrets template, so
-          # infra/localnet/ stays relevant.
+          # Only the CloudFormation tree, which no Rust test reads: Rust tests
+          # in market-data, feeds and the TUI read the localnet compose file
+          # and the secrets template, so infra/localnet/ stays relevant.
           - '!infra/aws/**'
-          - '!infra/node/**'
           # Grafana dashboard JSON, its provisioning, and the generated SQL
           # mirror under market-data/grafana/sql/. No Rust target reads any of
           # it (verified: no .rs file in db-schema/ or market-data/ references
