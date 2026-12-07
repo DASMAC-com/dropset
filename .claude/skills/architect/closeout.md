@@ -132,7 +132,8 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
 
 - **Mark Done and close** — nothing is left here: write the
   leftovers ledger and run the close tool ("Lifecycle") as the
-  last tool call.
+  last tool call. It ends the session: the tab goes green at the
+  left edge and the client exits, with no Control-C.
 - **Park, leave In Review** — append what the question named as
   left, with any note typed on the answer, as the issue body's
   last paragraph, the resume brief (`linear_issue.py append`); when

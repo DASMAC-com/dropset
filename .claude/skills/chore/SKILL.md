@@ -92,17 +92,18 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
       (Recommended)"** first, **"Leave In Review"** second. Ask only
       when every checklist item is done and nothing is left open; an
       open follow-up or an unticked item skips the ask and leaves In
-      Review, naming why. On the yes, write Done:
+      Review, naming why. On the yes, the session's **last** tool call
+      **ends** it: Done, the cost line, the tab marked green and moved
+      leftmost, then its own client, so the operator presses nothing
+      (a failed write or append keeps it alive, saying why):
 
       ```sh
-      python3 .claude/tools/board_batch.py state --id ENG-<n> \
-        --state Done
+      python3 .claude/tools/close_session.py --end --state Done \
+        --issue ENG-<n>
       ```
 
-   1. **Signal the tab**, either way, as the session's **last** tool
-      call: it marks this tab green and moves it leftmost, so the
-      operator sees a finished chore waiting only on its close
-      (best-effort; it always exits 0):
+   1. **On a no** (or a skipped ask), only signal the tab as the last
+      call, leaving the session open (best-effort; it always exits 0):
 
       ```sh
       python3 .claude/tools/iterm_api.py --signal-parked
@@ -110,8 +111,8 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
 
    Done stays the operator's word — the ask is the mechanism, never a
    self-marked Done. A no leaves In Review, for `post-merge`'s chore
-   branch later. There is no worktree to keep or remove, so `close_session.py`
-   (which refuses the base checkout) is not the close. A fleet
+   branch later. There is no worktree, so the end is `--end`, the close
+   tool's no-worktree mode. A fleet
    wind-down message is a pause: append the next step as a resume
    brief, print and message the scheduler "Standing down; ready to
    resume tomorrow.", then this tab signal

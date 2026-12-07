@@ -20,6 +20,8 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --state Done --leftovers-file L.json \
         --dry-run
     python3 .claude/tools/close_session.py --park
+    python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
+    python3 .claude/tools/close_session.py --end
 
 ``--state`` is required (unless ``--park``) and never guessed: an
 implementation session closes to Done, an ``architect`` session hands off at In Review. The issue
@@ -73,6 +75,24 @@ the refusal for a missing lock names it in the full call shape. A **stale**
 lock — its pid not an ancestor and not running, left behind by an exited
 client — is no refusal: the park releases it after the cost line, says so, and ends
 no client (the lock's is gone), as ``--no-exit`` does.
+
+A **Done or Canceled close ends its client the same way**: the operator's
+final yes is the session's end, so the operator presses nothing. The client is
+named at the gates (the lock's pid, or with no lock or a stale one the nearest
+``claude`` ancestor running in the tree), an unknown one refusing before any
+write; after the removal (or ``--keep-worktree``'s write) the tab gets the
+green mark and the client the bounded SIGTERM. A failed cost-line append keeps
+it alive with a note, and an exit 2 never ends it. An In Review handoff ends
+nothing. ``--no-exit`` keeps the client.
+
+``--end`` is the same end with **no worktree** — a chore or a daily role in the
+base checkout, which every other mode refuses. It takes an optional
+``--state`` (with ``--issue``) and no ledger: it names the client (the nearest
+``claude`` ancestor running in this checkout, refusing before any write), writes
+the state, appends the cost line to the issue (with no issue, it is only
+printed), then signals the tab and ends the client. A failed write or append
+exits 1, so the client stays to show why. A park is ended to be resumed;
+``--end`` and a Done close end a finished session.
 
 Every gate runs **before** any write, and each fails closed:
 
@@ -153,9 +173,10 @@ any run, the dry run included, so the close needs no separate metrics call.
 
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
-reclaimed, private_target, removed, cost_line, brief, client_pid, admitted,
-notes}`` (``client_pid``
-the client a park ends, or on a dry run would; ``admitted`` the untracked
+reclaimed, private_target, removed, cost_line, brief, client_pid, end,
+admitted, notes}`` (``client_pid``
+the client a park, a Done close or ``--end`` ends, or on a dry run would;
+``end`` whether a finished session's end signals the tab; ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
 was read; ``notifications`` the dismissal's one-line summary, ``None`` when no
@@ -236,6 +257,13 @@ EXIT_WAIT = 10.0
 EXIT_POLL = 0.25
 # The harness client's command name, as `ps -o comm=` reports it (basename).
 CLIENT_COMM = "claude"
+# The remedy every unknown-client refusal names, in the full call shape.
+NO_EXIT_RERUN = (
+    "the same call with `--no-exit` (`close_session.py --park --no-exit` for a "
+    "park) and close the tab by hand"
+)
+# The note a failed cost-line append leaves when it spares the client.
+KEPT_ALIVE = "client left running so this is seen; close the tab by hand"
 NO_UPSTREAM_PREFIX = "no upstream"
 MAX_ANCESTRY = 64
 # Matched by name, lowercased: an unrecognized name fails closed into
@@ -923,15 +951,14 @@ def client_pid(
             raise Refusal(
                 "worktree carries no session lock and no ancestor runs "
                 f"{CLIENT_COMM!r}, so the client to end is unknown — re-run "
-                "`close_session.py --park --no-exit` and close the tab by hand"
+                f"{NO_EXIT_RERUN}"
             )
         cwd = process_cwd(run, own)
         if worktree is None or cwd is None or not within(cwd, worktree):
             raise Refusal(
                 f"worktree carries no session lock, and the nearest {CLIENT_COMM!r} "
                 f"ancestor (pid {own}) runs in {cwd or 'an unreadable directory'}, "
-                "not this worktree — re-run `close_session.py --park --no-exit` "
-                "and close the tab by hand"
+                f"not this worktree — re-run {NO_EXIT_RERUN}"
             )
         return own
     lock_verdict(reason, ancestors, alive)
@@ -1008,19 +1035,23 @@ def close(
         "cost_line": None,
         "brief": None,
         "client_pid": None,
+        "end": False,
         "stale_lock": None,
         "admitted": [],
         "notes": [],
     }
+    if getattr(args, "end", False):
+        return ended(args, result, run, writer, pid, alive, coster, appender, briefer)
     try:
         worktree, branch, base, porcelain = locate(run)
         result.update(worktree=worktree, branch=branch)
         result["issue"] = issue_for(branch, args.issue)
+        closing = (args.state or "").strip().lower() in REMOVABLE_STATES
         if park:
             if args.state is not None:
                 raise Refusal("--park writes no state; drop --state")
-        elif getattr(args, "no_exit", False):
-            raise Refusal("--no-exit applies only to --park")
+        elif getattr(args, "no_exit", False) and not closing:
+            raise Refusal("--no-exit applies only to --park or a Done / Canceled close")
         try:
             tier = tier_reader(base, worktree)
         except (OSError, ValueError):  # an unreadable marker is no advisor
@@ -1097,6 +1128,18 @@ def close(
                 lock = reason
             elif lock_verdict(reason, ancestors, alive):
                 lock = reason
+        if closing and not getattr(args, "no_exit", False):
+            # The operator's Done yes is the session's end: name the client
+            # now, before any write, so an unknown one refuses with nothing
+            # changed. A stale lock's client is gone, so the nearest is used.
+            reason = lock_reasons(porcelain).get(worktree)
+            chain = ancestor_chain(run, os.getpid() if pid is None else pid)
+            if stale_pid(reason, set(chain), alive) is not None:
+                reason = None
+            result["client_pid"] = client_pid(
+                reason, set(chain), alive, run, chain, worktree
+            )
+            result["end"] = True
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1110,7 +1153,6 @@ def close(
         return 1, result
     # A closed issue's private target dir goes whether or not the worktree
     # does; an In Review handoff's session is still live, so it stays.
-    closing = args.state.strip().lower() in REMOVABLE_STATES
     if args.dry_run:
         result["cost_line"] = line
         if closing:
@@ -1124,13 +1166,16 @@ def close(
             result["cost_line"] = line
         except Exception as e:  # noqa: BLE001 — the state landed; go on
             result["notes"].append(f"cost line not appended: {e}")
+            if result["client_pid"] is not None:
+                result["notes"].append(KEPT_ALIVE)
+                result["client_pid"], result["end"] = None, False
     dismiss_threads(run, prs, result)
     if closing:
         reclaim_private(result["issue"], True, result, target_root)
 
     if args.keep_worktree:
         result["notes"].append("worktree kept; the operator removes it")
-        return 0, result
+        return 0, ending_note(result)
     reclaim(run, worktree, result)
     why = remove(run, base, worktree, branch, lock, result["notes"], admitted)
     if why is not None:
@@ -1143,7 +1188,79 @@ def close(
     if result["stale_lock"] is not None:
         result["notes"].append(stale_note(result["stale_lock"], False))
     result["removed"] = True
-    return 0, result
+    return 0, ending_note(result)
+
+
+def ending_note(result: dict) -> dict:
+    """Names the client a finished session's success ends, if any."""
+    if result["client_pid"] is not None:
+        result["notes"].append(
+            f"ending the client (pid {result['client_pid']}) once this prints; "
+            "the tab stays, green at the left edge, for the operator to close"
+        )
+    return result
+
+
+def ended(
+    args: argparse.Namespace,
+    result: dict,
+    run: Runner,
+    writer: Callable[[str, str, bool], None],
+    pid: int | None,
+    alive: Callable[[int], bool],
+    coster: Callable[[str | None, list[str]], str | None],
+    appender: Callable[[str, str], None],
+    briefer: Callable[[str | None], str | None],
+) -> tuple[int, dict]:
+    """``--end``: a finished session with no worktree to remove (a chore or a
+    daily role in the base checkout) ends on its last yes. The gates name the
+    client — the nearest ``claude`` ancestor running in this checkout — then
+    the optional state lands, then the cost line, and ``main`` ends the client.
+    A failed write or append exits 1, so the client stays to show why."""
+    result["keep_worktree"] = True
+    try:
+        if getattr(args, "park", False) or args.keep_worktree or args.leftovers_file:
+            raise Refusal("--end takes no --park, --keep-worktree or --leftovers-file")
+        issue = args.issue
+        if issue is not None and not ISSUE_RE.match(issue):
+            raise Refusal(f"--issue must be ENG-###, not {issue!r}")
+        if args.state is not None and issue is None:
+            raise Refusal("--end with --state needs --issue ENG-###")
+        result["issue"] = issue
+        rc, top, err = run(["git", "rev-parse", "--show-toplevel"], None)
+        if rc != 0:
+            raise Refusal(f"not inside a git checkout: {first_line(err)}")
+        result["worktree"] = str(Path(top.strip()).resolve())
+        if not getattr(args, "no_exit", False):
+            chain = ancestor_chain(run, os.getpid() if pid is None else pid)
+            result["client_pid"] = client_pid(
+                None, set(chain), alive, run, chain, result["worktree"]
+            )
+            result["end"] = True
+    except Refusal as e:
+        result["refused"] = str(e)
+        return 1, result
+    line = coster(args.session_id, result["notes"])
+    result["brief"] = briefer(args.session_id)
+    if args.state is not None:
+        try:
+            writer(issue, args.state, args.dry_run)
+        except Exception as e:  # noqa: BLE001 — keep the client to show it
+            result["refused"] = f"state write failed or unconfirmed: {e}"
+            return 1, result
+        result["state_written"] = not args.dry_run
+    if args.dry_run:
+        result["cost_line"] = line
+        result["notes"].append("dry run: end gates passed")
+        return 0, result
+    if line is not None and issue is not None:
+        try:
+            appender(issue, line)
+        except Exception as e:  # noqa: BLE001 — nothing to undo; keep the client
+            result["notes"].extend([f"cost line not appended: {e}", KEPT_ALIVE])
+            return 1, result
+    result["cost_line"] = line
+    return 0, ending_note(result)
 
 
 def parse_args(
@@ -1161,7 +1278,12 @@ def parse_args(
     parser.add_argument(
         "--no-exit",
         action="store_true",
-        help="with --park: leave the client running (a human-driven park)",
+        help="leave the client running (a human-driven park, close or end)",
+    )
+    parser.add_argument(
+        "--end",
+        action="store_true",
+        help="end a finished session with no worktree (base checkout)",
     )
     parser.add_argument("--issue", default=None, help="ENG-### when the branch is not")
     parser.add_argument(
@@ -1199,7 +1321,7 @@ def main() -> int:
     # line, the session's durable record. The printed result is best-effort —
     # the killed client seldom reads it — which is why a failed append exits 1
     # above and never reaches here.
-    if rc == 0 and not result["dry_run"] and result.get("park"):
+    if rc == 0 and not result["dry_run"] and (result.get("park") or result.get("end")):
         signal_tab()
     pid = result["client_pid"]
     if rc == 0 and not result["dry_run"] and pid is not None:

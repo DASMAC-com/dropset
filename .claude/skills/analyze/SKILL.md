@@ -313,11 +313,13 @@ In order, unprompted:
    the ask until that message (or `launch the scheduler now`)
    arrives and the scheduler is opened; a `schedule-<day>` already
    listed counts as opened, a held dispatch does not.
-   On a yes the last tool call signals the tab (no call ends the
-   client from the base checkout, which `close_session.py` refuses):
+   On a yes the last tool call **ends** the session: the tab marked
+   green and moved leftmost, then its own client, so the operator
+   presses nothing (the close tool's no-worktree end; no state, the
+   cost line already printed):
 
    ```sh
-   python3 .claude/tools/iterm_api.py --signal-parked
+   python3 .claude/tools/close_session.py --end
    ```
 
 **"Keep it open"** leaves the tab open, with no second ask. A
