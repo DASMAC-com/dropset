@@ -71,7 +71,7 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
 
    1. **Record the outcome on the issue** with a zero-echo append —
       what was produced, where it is, anything left over, and last the
-      cost line from `session_metrics.py --cost-line` (the id
+      cost block from `session_metrics.py --cost-line` (the id
       defaults to `CLAUDE_SESSION_ID`, so no `printenv` turn) — then
       move it to In Review. Left over is a filed number, never a restated
       operator action (`docs/conventions/linear-automation.md` → "A

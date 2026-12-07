@@ -30,7 +30,7 @@ build probe holds any busy lane); then run step 7's tail, and land
 the **last checkpoint** under `In-session notes`
 (`planning_doc.py patch --ops <path>`): the day report's figures —
 PRs merged today, spend since the previous close-out from the tail's
-cost line, and the wipe's one-line summary plus each held entry
+cost block, and the wipe's one-line summary plus each held entry
 named from the tool's per-entry rows — every proposal still
 unanswered, and every decision not yet in a checkpoint. The curator
 writes the close-out from these notes and the board, so what is not
@@ -67,8 +67,8 @@ Run `/session-metrics`, the shared tail, before the last
 checkpoint. Its id comes from
 `resolve_session.py --daily-id plan` (`--date YYYYMMDD`,
 `--cycle N` for an earlier one; [`history.md`](history.md)), and
-the checkpoint carries its `session_metrics.py --cost-line` output
-as one line, which the curator's rewrite moves under
+the checkpoint carries its `session_metrics.py --cost-line` output,
+the cost block (a headline over a list), which the curator's rewrite moves under
 `Session-metrics state`.
 
 ## The last line: today's progress

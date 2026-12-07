@@ -24,8 +24,9 @@ agent, since its context is re-sent every turn; never compare the two.
 ``--brief`` prints the one-paragraph estimate (:func:`to_brief`), headlined
 ``$X · N turns · cache-hit Y% · Z cold reloads ($W)``, then the rates' verified
 date and the main loop and each sub-agent model's share. ``--cost-line``
-prints the one line a close appends to the issue (:func:`cost_line`), which
-``close_session.py --session-id`` writes itself, under the same headline. Peak
+prints the block a close appends to the issue (:func:`cost_line`): a
+``**Cost actual**:`` headline over a list, the last row a worktree branch's
+changed lines. ``close_session.py --session-id`` writes it itself. Peak
 prefix is the full report's alone: it is right only while the cache is warm.
 
 **Dollars lead, on both substrates.** A Bedrock worker session is metered per
@@ -85,6 +86,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -2646,8 +2648,8 @@ def _subagent_clause(subagents: list[SubAgentLine], sub: Cost) -> str:
 def cache_profile(report: dict, priced: bool = True) -> str:
     """``N turns · cache-hit Y% · Z cold reloads ($W)``: the headline's tail,
     the figures that follow the money once the cache is the cost. The cold
-    reloads' price is left off when ``priced`` is false (the subscription's cost
-    line, whose dollars would be invented) or a model has no rate."""
+    reloads' price is left off when ``priced`` is false (the brief's withheld
+    form) or a model has no rate."""
     cold: ColdReloads = report["cold_reloads"]
     reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
     if priced and cold.count and cold.cost is not None:
@@ -2705,32 +2707,67 @@ def to_brief(report: dict, session_label: str) -> str:
     return f"Session {session_label}: {'; '.join(clauses)}. {BRIEF_CODA}\n"
 
 
-def cost_line(report: dict, day: str) -> str:
-    """The one line a close appends to the session's issue, marked estimate:
-    the dollar form on Bedrock, the token profile on the subscription, whose dollar
-    figure would be invented (`docs/conventions/context-economy.md` →
-    "Cost bands"). Both carry :func:`cache_profile`."""
-    if report["substrate"] != SUBSTRATE_BEDROCK:
-        profile = cache_profile(report, priced=False)
-        return (
-            f"**Token profile**: {human(report['totals'].cache_read)} cache-read "
-            f"· {profile}, {day}\n"
-        )
+def cost_line(report: dict, day: str, changed: int | None = None) -> str:
+    """The block a close appends to the session's issue: a ``**Cost actual**:``
+    headline, a blank line, then one fact per list row
+    (`docs/conventions/context-economy.md` → "Cost at close"). Both substrates
+    are priced at Bedrock rates, the subscription's row saying it was not
+    billed; a model with no rate withholds the figure and the cold reloads'
+    price. The changed-lines row is left off when ``changed`` is falsy, so a
+    session with no branch never prints zero."""
     total: Cost | None = report["total_cost"]
     if total is None:
         figure = "withheld, no Bedrock rate for " + ", ".join(report["unpriced_models"])
-        return f"**Cost actual**: {figure} · {cache_profile(report, False)}, {day}\n"
-    return (
-        f"**Cost actual**: {money(total.total())} estimate · "
-        f"{cache_profile(report)}, {day}\n"
-    )
+    else:
+        figure = f"{money(total.total())} estimate"
+    cold: ColdReloads = report["cold_reloads"]
+    reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
+    if total is not None and cold.count and cold.cost is not None:
+        reloads += f" ({money(cold.cost)})"
+    rows = [
+        "at Bedrock rates" if report["substrate"] == SUBSTRATE_BEDROCK else NOT_BILLED,
+        f"{report['totals'].turns} turns, "
+        f"cache-hit {report['cache_hit_rate'] * 100.0:.0f}%",
+        reloads,
+    ]
+    if changed:
+        rows.append(f"{changed} changed lines")
+    listing = "".join(f"- {row}\n" for row in rows)
+    return f"**Cost actual**: {figure}, {day}\n\n{listing}"
+
+
+def changed_lines(cwd: str | None, base: str = "origin/main") -> int | None:
+    """Lines a worktree session's branch changed against ``base``, added plus
+    deleted from the merge base, or ``None`` for a session with no branch (a
+    base-repo cwd) or when git cannot answer. Binary files count nothing."""
+    if not cwd or tag_from_cwd(cwd) is None:
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "-C", cwd, "diff", "--numstat", f"{base}...HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    total = 0
+    for row in out.splitlines():
+        fields = row.split("\t", 2)
+        if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
+            total += int(fields[0]) + int(fields[1])
+    return total
 
 
 def session_cost_line(session_id: str, substrate: str | None = None) -> str:
-    """`cost_line` for a session id, dated today. Raises ``FileNotFoundError``
-    when the id resolves to no transcript; the caller skips the line."""
+    """`cost_line` for a session id, dated today, with the changed-lines row
+    from the transcript's cwd. Raises ``FileNotFoundError`` when the id
+    resolves to no transcript; the caller skips the block."""
     report = aggregate(resolve_transcript(session_id), session_id, substrate)
-    return cost_line(report, datetime.date.today().isoformat())
+    return cost_line(
+        report, datetime.date.today().isoformat(), changed_lines(report.get("cwd"))
+    )
 
 
 def session_brief(session_id: str, substrate: str | None = None) -> str:
@@ -2807,8 +2844,8 @@ def main(argv: list[str] | None = None) -> int:
         "--cost-line",
         action="store_true",
         help=(
-            "print only the one-line issue cost line (Cost actual on Bedrock, "
-            "Token profile on the subscription), dated today"
+            "print only the issue's cost block (a Cost actual headline over "
+            "a list, at Bedrock rates on both substrates), dated today"
         ),
     )
     parser.add_argument(
@@ -2895,7 +2932,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.brief:
         sys.stdout.write(to_brief(report, short_id(session_id)))
     elif args.cost_line:
-        sys.stdout.write(cost_line(report, datetime.date.today().isoformat()))
+        sys.stdout.write(
+            cost_line(
+                report,
+                datetime.date.today().isoformat(),
+                changed_lines(report.get("cwd")),
+            )
+        )
     elif args.json:
         print(to_json(report))
     else:

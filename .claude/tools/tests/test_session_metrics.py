@@ -1298,7 +1298,7 @@ class SubstrateRendering(unittest.TestCase):
         self.assertIn("billed to the Claude subscription", md)
         self.assertNotIn("This session cost about", md)
 
-    def test_both_branches_report_the_token_profile(self):
+    def test_both_branches_report_the_totals_and_prefix(self):
         for substrate in (sm.SUBSTRATE_BEDROCK, sm.SUBSTRATE_SUBSCRIPTION):
             md = sm.to_markdown(self._report(substrate), "abcd1234")
             self.assertIn("**Totals**", md)
@@ -1646,7 +1646,7 @@ class ColdReloadTests(unittest.TestCase):
         write_1h = sm.RATES_BY_MODEL[MODEL].cache_write_1h
         self.assertAlmostEqual(cold.cost, 91_000 / 1_000_000 * write_1h)
         line = sm.cost_line(report, "2026-11-21")
-        self.assertIn(f"· 1 cold reload ({sm.money(cold.cost)}), 2026-11-21", line)
+        self.assertIn(f"- 1 cold reload ({sm.money(cold.cost)})\n", line)
         self.assertIn(
             "**Cold reloads**: 1 (a gap past the 60-minute TTL",
             sm.to_markdown(report, "x"),
@@ -1673,13 +1673,15 @@ class ColdReloadTests(unittest.TestCase):
         self.assertEqual(report["cold_reloads"].count, 0)
         self.assertIn("0 cold reloads", sm.to_brief(report, "x"))
 
-    def test_the_subscription_cost_line_counts_but_never_prices(self):
+    def test_the_subscription_cost_block_prices_its_cold_reloads(self):
         agg = sm.SessionAggregator()
         agg.ingest_main_line(cache_request("2026-11-20T10:00:00Z", 90_000, 0, "m1"))
         agg.ingest_main_line(cache_request("2026-11-20T14:00:00Z", 90_000, 0, "m2"))
-        line = sm.cost_line(agg.finish(sm.SUBSTRATE_SUBSCRIPTION), "d")
-        self.assertIn("· 1 cold reload, d", line)
-        self.assertNotIn("$", line)
+        report = agg.finish(sm.SUBSTRATE_SUBSCRIPTION)
+        line = sm.cost_line(report, "d")
+        cold = sm.money(report["cold_reloads"].cost)
+        self.assertIn(f"- 1 cold reload ({cold})\n", line)
+        self.assertIn("- at Bedrock rates, not billed\n", line)
 
     def test_an_older_stamp_never_winds_the_clock_back(self):
         # A spliced transcript: 10:00, then 12:00, then a stray 09:00, then
@@ -1767,24 +1769,75 @@ class ExitBrief(unittest.TestCase):
         # Haiku's rate is unverified, so the dates are named per model.
         self.assertIn("claude-haiku-5-5 projected, unverified", brief)
 
-    def test_the_cost_line_is_dollars_on_bedrock_and_tokens_on_the_subscription(self):
+    def test_the_bedrock_cost_block_is_a_headline_over_a_list(self):
         bedrock = self._report(sm.SUBSTRATE_BEDROCK)
-        line = sm.cost_line(bedrock, "2026-10-27")
         self.assertEqual(
-            line,
-            "**Cost actual**: {} estimate · 1 turns · cache-hit 99% · 0 cold "
-            "reloads, 2026-10-27\n".format(sm.money(bedrock["total_cost"].total())),
+            sm.cost_line(bedrock, "2026-10-27", 412),
+            "**Cost actual**: {} estimate, 2026-10-27\n\n"
+            "- at Bedrock rates\n"
+            "- 1 turns, cache-hit 99%\n"
+            "- 0 cold reloads\n"
+            "- 412 changed lines\n".format(sm.money(bedrock["total_cost"].total())),
         )
-        subscription = sm.cost_line(
-            self._report(sm.SUBSTRATE_SUBSCRIPTION), "2026-10-27"
-        )
+
+    def test_the_subscription_cost_block_is_priced_and_not_billed(self):
+        subscription = self._report(sm.SUBSTRATE_SUBSCRIPTION)
         self.assertEqual(
-            subscription,
-            "**Token profile**: 900 cache-read · 1 turns · cache-hit 99% · 0 cold "
-            "reloads, 2026-10-27\n",
+            sm.cost_line(subscription, "2026-10-27"),
+            "**Cost actual**: {} estimate, 2026-10-27\n\n"
+            "- at Bedrock rates, not billed\n"
+            "- 1 turns, cache-hit 99%\n"
+            "- 0 cold reloads\n".format(sm.money(subscription["total_cost"].total())),
         )
+
+    def test_the_withheld_cost_block_keeps_the_list(self):
         withheld = sm.cost_line(self._report(sm.SUBSTRATE_BEDROCK, "claude-x"), "d")
-        self.assertIn("withheld, no Bedrock rate for claude-x", withheld)
+        self.assertEqual(
+            withheld,
+            "**Cost actual**: withheld, no Bedrock rate for claude-x, d\n\n"
+            "- at Bedrock rates\n"
+            "- 1 turns, cache-hit 99%\n"
+            "- 0 cold reloads\n",
+        )
+
+    def test_the_withheld_cost_block_leaves_its_cold_reloads_unpriced(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")
+        report["cold_reloads"] = sm.ColdReloads(count=1, cost=4.2)
+        line = sm.cost_line(report, "d")
+        self.assertIn("- 1 cold reload\n", line)
+        self.assertNotIn("$", line)
+
+    def test_no_emphasis_span_wraps_a_newline_in_the_cost_block(self):
+        for line in sm.cost_line(self._report(sm.SUBSTRATE_BEDROCK), "d", 9).split(
+            "\n"
+        ):
+            self.assertEqual(line.count("**") % 2, 0, line)
+
+    def test_the_changed_lines_row_is_absent_without_a_branch(self):
+        report = self._report(sm.SUBSTRATE_BEDROCK)
+        for changed in (None, 0):
+            self.assertNotIn("changed lines", sm.cost_line(report, "d", changed))
+
+    def test_changed_lines_is_none_for_a_base_repo_cwd(self):
+        with mock.patch.object(sm.subprocess, "run") as run:
+            self.assertIsNone(sm.changed_lines("/repo"))
+            self.assertIsNone(sm.changed_lines(None))
+        run.assert_not_called()
+
+    def test_changed_lines_sums_added_and_deleted_from_the_merge_base(self):
+        done = mock.Mock(stdout="10\t2\ta.py\n-\t-\tlogo.png\n3\t0\tb.md\n")
+        cwd = "/repo/.claude/worktrees/2771"
+        with mock.patch.object(sm.subprocess, "run", return_value=done) as run:
+            self.assertEqual(sm.changed_lines(cwd), 15)
+        self.assertEqual(
+            run.call_args.args[0],
+            ["git", "-C", cwd, "diff", "--numstat", "origin/main...HEAD"],
+        )
+
+    def test_changed_lines_is_none_when_git_fails(self):
+        failed = sm.subprocess.CalledProcessError(128, "git")
+        with mock.patch.object(sm.subprocess, "run", side_effect=failed):
+            self.assertIsNone(sm.changed_lines("/repo/.claude/worktrees/2771"))
 
     def test_an_unpriced_model_withholds_the_figure(self):
         report = self._report(sm.SUBSTRATE_BEDROCK, "claude-x")

@@ -11,7 +11,7 @@ The tail every closing path shares. **The session makes no judgment
 about its own metrics**: the tool prices the session, the session
 says in its own words what it kept running into, and the fold
 analyst (`trim-context`) judges across the whole day's digest. The
-cost line on the issue is the close tool's write, not this skill's.
+cost block on the issue is the close tool's write, not this skill's.
 
 ## Steps
 
@@ -79,30 +79,31 @@ carry a credential into the digest.
 
 That is the whole skill.
 
-## Where the cost line goes
+## Where the cost block goes
 
 - **A close through the tool** resolves the same id from the same
-  variable, and the line lands after the state write, zero-echo:
+  variable, and the block lands after the state write, zero-echo:
   `python3 .claude/tools/close_session.py --state <state>`. Pass
   `--session-id <uuid>` only when step 2 had to derive it.
 - **A chore** has no close tool: print
-  `session_metrics.py --cost-line`, `Write` the line into the handoff
+  `session_metrics.py --cost-line`, `Write` the block into the handoff
   note, and append that with `linear_issue.py append`.
 - **A scheduler session** has no issue: its last checkpoint carries
-  the line under `In-session notes`, and the curator's close-out
+  the block under `In-session notes`, and the curator's close-out
   rewrite moves it under `Session-metrics state`.
 
-The line is `**Cost actual**: $<usd> estimate` on Bedrock (or
-`withheld, no Bedrock rate for <model>` when a model is unpriced) and a
-`**Token profile**` on the subscription, each followed by
-`N turns · cache-hit Y% · Z cold reloads ($W)` and the day; the
-withheld and subscription forms leave the cold reloads unpriced
-(`docs/conventions/context-economy.md` → "Cost bands"). The brief leads
-with the dollar figure (or the withheld note) and the same turns,
-cache-hit and cold-reload figures. A cold reload is a turn after a gap
-past the one-hour cache TTL that re-wrote at least half its prefix.
-Peak prefix is the full report's. An id that resolves to no transcript
-skips the line and says so.
+The block is a headline, `**Cost actual**: $<usd> estimate, <day>`
+(or `withheld, no Bedrock rate for <model>` when a model is unpriced),
+then a blank line and one fact per list row: `at Bedrock rates`
+(`at Bedrock rates, not billed` on the subscription), turns and
+cache-hit, the cold reloads (priced unless withheld), and, for a
+session with a branch, the lines changed against main
+(`docs/conventions/context-economy.md` → "Cost at close"). The brief
+leads with the same dollar figure and turns, cache-hit and cold-reload
+figures. A cold reload is a turn after a gap past the one-hour cache
+TTL that re-wrote at least half its prefix. Peak prefix is the full
+report's. An id that resolves to no transcript skips the block and
+says so.
 
 ## Notes
 
