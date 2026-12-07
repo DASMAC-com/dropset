@@ -206,17 +206,19 @@ Both substrates are priced at Bedrock rates; the first row reads
 `at Bedrock rates` on Bedrock and adds `not billed` on the
 subscription. A model with no rate keeps the headline
 `**Cost actual**: withheld, no Bedrock rate for <model>, <date>` over
-the same list, cold reloads unpriced. The last row is the lines
-changed against main from the merge base, left off for a session with
-no branch. The rows follow the money: cache-hit rate and cold reloads
-(see "The prompt-cache TTL" below), not peak prefix, which is right
-only while the cache is warm and stays in the full report.
+the same list, cold reloads unpriced. The last row is the branch's
+lines changed against main from the merge base, left off for a
+base-repo session or when git cannot answer. The rows follow the money:
+cache-hit rate and cold reloads (see "The prompt-cache TTL" below), not
+peak prefix, which is right only while the cache is warm and stays in
+the full report.
 
 **Only a Bedrock figure verifies against a bill**: deduplicated
 transcript pricing tracks it, about 8% under — the classifier's share —
 per "Reconciling against the bill" below. Two sessions on one issue
-append two blocks; a consumer sums them and says so.
-`fleet_cost.py reconcile` is the bill-side check.
+append two blocks; a consumer sums the dollars and takes the last
+changed-lines row, a running total. `fleet_cost.py reconcile` is the
+bill-side check.
 
 ### The ratified cost posture
 
