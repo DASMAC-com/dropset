@@ -11,9 +11,9 @@ with a new version. It needs nothing beyond stdlib and `git`.
 
 The base it compares with is the merge base of `--base` and `--head`. On a
 pull request the workflow passes main's tip, so that is the merge base with
-main. In the merge queue it passes the group's base commit, an ancestor of
-the group's head, so that is the base commit itself, and the second of two
-PRs that picked the same version fails there.
+main. In the merge queue it passes the group commit's first parent, the
+entry ahead in the queue and an ancestor of the head, so that is the base
+itself, and the second of two PRs that picked the same version fails there.
 
 The rules, both read at the head:
 
@@ -57,7 +57,7 @@ RELEASE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 #: The `ImageTag` entry of the deployment file's `parameters` map. The file
 #: is flat and single-quoted (the strict yamllint config), so a line match
 #: is enough and keeps the script stdlib-only.
-IMAGE_TAG = re.compile(r"^\s+ImageTag:\s*'?([^'\s]*)'?\s*$", re.MULTILINE)
+IMAGE_TAG = re.compile(r"^[ \t]+ImageTag:\s*'?([^'\s]*)'?\s*$", re.MULTILINE)
 
 #: Reads a file at a revision; `None` when it does not exist there.
 Show = Callable[[str, str], "str | None"]
@@ -145,9 +145,14 @@ def check(base: str, head: str, changed: Iterable[str], show: Show) -> Verdict:
             f"FAIL: node code changed ({where}), and {version} is not greater "
             f"than {prior} at the base {base[:12]}",
         )
+    compared = (
+        f"{version} > {prior}"
+        if prior_release is not None
+        else f"{version}, the base's {prior} not a plain release to beat"
+    )
     return Verdict(
         True,
-        f"ok: {version} > {prior} at the base {base[:12]}, ImageTag matches; "
+        f"ok: {compared} at the base {base[:12]}, ImageTag matches; "
         f"node code changed ({where})",
     )
 

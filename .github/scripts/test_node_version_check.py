@@ -157,15 +157,27 @@ class Git(unittest.TestCase):
         second = self.commit("0.2.0", "pr two")
         self.assertEqual(self.run_main(self.main_tip, first)[0], 0)
         self.assertEqual(self.run_main(self.main_tip, second)[0], 0)
-        # The queue puts the second on top of the first: its group's base
-        # commit is the first's group head, which already states 0.2.0.
+        # The queue puts the second on top of the first, and the workflow
+        # passes the group commit's first parent: the first's entry, which
+        # already states 0.2.0.
         self.git("checkout", "-q", "-b", "group", first)
         (self.repo / "node/src/main.rs").write_text("// pr two\n")
         self.git("commit", "-q", "-am", "pr two in the queue")
         group_head = self.git("rev-parse", "HEAD")
-        code, line = self.run_main(first, group_head)
+        code, line = self.run_main(f"{group_head}^1", group_head)
         self.assertEqual(code, 1, line)
-        self.assertIn("not greater than 0.2.0", line)
+        self.assertIn(f"not greater than 0.2.0 at the base {first[:12]}", line)
+
+    def test_tag_at_top_level_is_not_the_parameter(self):
+        files = {
+            HEAD: {
+                nvc.CRATE_MANIFEST: manifest("0.1.0"),
+                nvc.DEPLOY_FILE: "parameters:\n  DesiredCount: '1'\n\nImageTag: '0.1.0'\n",
+            }
+        }
+        verdict = nvc.check(BASE, HEAD, [], show_from(files))
+        self.assertFalse(verdict.ok)
+        self.assertIn("has no ImageTag", verdict.line)
 
     def test_path_with_a_space_is_one_path(self):
         (self.repo / "docs a").mkdir()

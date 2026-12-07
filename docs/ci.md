@@ -684,10 +684,11 @@ the bump rule `docs/node.md` states ("The version").
 
 The base the bump rule compares with is the merge base of the two
 commits the workflow passes. On a pull request that is the merge base
-with main. In the merge queue it is the group's base commit (the
-group's parent), which already carries every PR ahead in the queue, so
-the second of two PRs that picked the same version fails there, not on
-main. A base where the crate states no version of its own (it inherits
+with main. In the merge queue it is the group commit's first parent,
+the commit the PR was put on top of, which already carries every PR
+ahead in the queue, so the second of two PRs that picked the same
+version fails there, not on main. That parent is taken rather than the
+event's `base_sha` so the rule holds however many PRs share a group. A base where the crate states no version of its own (it inherits
 the workspace's, or has no manifest) has none to beat. The check prints
 one line: the verdict, the versions compared and the rule that failed.
 

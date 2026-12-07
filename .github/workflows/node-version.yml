@@ -34,10 +34,13 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
     # The commits reach the script through env, never interpolated into the
-    # shell line.
+    # shell line. In a merge group the base is the group commit's first
+    # parent, the commit the PR was put on top of: the entry ahead of it in
+    # the queue, whatever `base_sha` holds and however many PRs share a group.
     - env:
         BASE: >-
-          ${{ github.event.merge_group.base_sha
+          ${{ github.event.merge_group.head_sha
+          && format('{0}^1', github.event.merge_group.head_sha)
           || github.event.pull_request.base.sha }}
         HEAD: >-
           ${{ github.event.merge_group.head_sha
