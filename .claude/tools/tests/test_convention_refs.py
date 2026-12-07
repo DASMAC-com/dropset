@@ -566,7 +566,7 @@ class Budget(_Fixture, unittest.TestCase):
 
     def _baseline(self, entries):
         (self.repo / cr.POINTER_BASELINE).parent.mkdir(exist_ok=True)
-        cr.closed_files.dump_baseline(self.repo / cr.POINTER_BASELINE, entries)
+        cr.dump_baseline(self.repo / cr.POINTER_BASELINE, entries)
 
     def _kinds(self, result):
         return [fault["kind"] for fault in result["faults"]]

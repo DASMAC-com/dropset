@@ -1,15 +1,11 @@
 {
   "files": {
     ".claude/skills/architect/closeout.md": {
-      "ceiling": 9216,
+      "ceiling": 9192,
       "issue": "ENG-2798"
     },
     ".claude/skills/init-pr/history.md": {
       "ceiling": 10875,
-      "issue": "ENG-2798"
-    },
-    ".claude/skills/schedule/rulings.md": {
-      "ceiling": 37247,
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md": {
@@ -81,7 +77,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/fleet-winddown.md": {
-      "ceiling": 17003,
+      "ceiling": 16991,
       "issue": "ENG-2798"
     },
     "docs/conventions/github-mcp.md": {

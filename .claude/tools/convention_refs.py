@@ -66,8 +66,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-import closed_files
-from skill_size import ENTRY_NAME, is_cold
+from skill_size import ENTRY_NAME, dump_baseline, is_cold, load_baseline
 
 #: Where a citation may live. The skills are the point of the check; the
 #: convention docs and `CLAUDE.md` are included because they cite each other,
@@ -563,7 +562,7 @@ def budget_scan(repo: Path) -> dict:
     entries: dict[str, dict] = {}
     faults: list[dict] = []
     if baseline_path.is_file():
-        entries, errors = closed_files.load_baseline(baseline_path)
+        entries, errors = load_baseline(baseline_path)
         faults.extend(
             {"kind": "baseline", "citer": POINTER_BASELINE, "detail": error}
             for error in errors
@@ -663,7 +662,7 @@ def write_baseline(repo: Path, result: dict) -> dict[str, dict]:
             "ceiling": min(entry["ceiling"], pointer_headroom(size)),
             "issue": entry["issue"],
         }
-    closed_files.dump_baseline(repo / POINTER_BASELINE, tightened)
+    dump_baseline(repo / POINTER_BASELINE, tightened)
     return tightened
 
 
