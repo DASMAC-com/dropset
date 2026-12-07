@@ -488,7 +488,9 @@ class DenialsSectionTests(DigestFixture):
                 "type": "tool_use",
                 "id": "d-t1",
                 "name": "Bash",
-                "input": {"command": "python3 .claude/tools/review_diff.py --base main"},
+                "input": {
+                    "command": "python3 .claude/tools/review_diff.py --base main"
+                },
             }
         ]
         result = {
