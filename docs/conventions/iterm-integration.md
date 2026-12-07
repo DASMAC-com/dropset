@@ -42,12 +42,9 @@ All live in `.claude/scripts/` and are dependency-free bash:
   `iterm-monitor.sh` re-reads the palette on each state change, so a
   running session picks up an edit immediately, while
   `iterm-reorder.py` reads it **once at startup** and needs restarting.
-  (The reorderer used to carry its own hardcoded copies of three state
-  hexes instead, and classifies any unrecognized hex as "neutral" — so
-  recoloring the palette exactly as invited here left the colors correct
-  and silently killed FIFO attention ordering. It reads the palette now;
-  if it cannot find the file it falls back to built-in hexes and says so
-  on stderr rather than degrading quietly.)
+  The reorderer classifies any unrecognized hex as "neutral", which
+  would silently break FIFO attention ordering, so when it cannot find
+  the file it falls back to built-in hexes and says so on stderr.
 - `iterm-paint.sh` — the hook painter. Every hook calls this one script;
   it reads the hook event on stdin and picks the color itself (see
   below).
@@ -97,9 +94,9 @@ and reads the tab as neutral (an empty sentinel is skipped).
 
 The painter is the single decision point, and this is deliberate.
 **Matching `PreToolUse` hooks run in parallel with no ordering
-guarantee**, so the earlier design — one hook painting neutral on `*`
-alongside a second painting green on `AskUserQuestion` — was a race, and
-the tab color was non-deterministic. Collapsing every event to *one*
+guarantee**, so two hooks painting different colors for one event (neutral
+on `*`, green on `AskUserQuestion`) race, and the tab color is
+non-deterministic. Collapsing every event to *one*
 hook that calls `iterm-paint.sh`, which then derives the color from the
 event on stdin, makes the color a deterministic function of the event:
 
@@ -131,8 +128,8 @@ per-tty sentinel (`/tmp/iterm-color-<tty>.askq`), and **every**
 present. The harness **re-fires** that notification periodically while
 the selector waits, so the suppression must last until the selector is
 answered (its `PostToolUse`) or any other paint clears the sentinel —
-there is deliberately **no time window** (a fixed window let a re-fired
-notification repaint yellow mid-wait). The sentinel is cleared on any
+there is deliberately **no time window** (a re-fired notification would
+repaint yellow mid-wait). The sentinel is cleared on any
 other paint, and a stale one from a crashed session is dropped at session
 start, so a genuine permission prompt that follows unrelated work still
 turns the tab yellow.
@@ -141,7 +138,7 @@ turns the tab yellow.
 repaints.** The painter's only neutral-painting events are `PostToolUse`,
 `UserPromptSubmit` and a non-permission `PreToolUse` — and a tool that a
 `PreToolUse` guard blocks *after* the operator has already approved it
-runs none of them. The measured wedge is exactly that: approve, a guard
+runs none of them. The wedge is exactly that: approve, a guard
 denies, the tool errors red, and the tab stays yellow over a session that
 wants nothing; a dialog the operator denies is the same case. So the
 `PermissionRequest` that arms a yellow sets a per-tty `.permwait`
@@ -177,16 +174,14 @@ repo does not have.
 `ITERM_PERM_WAIT_STALE_SECONDS`'s default is the one behavioral constant
 here with **no measurement behind it**: its correctness rests on the
 harness re-firing `permission_prompt` more often than the threshold,
-which has never been measured. The test pins the value and its override
-rather than asserting the value is right; the failure direction is the
-argument for it, and measuring the re-fire interval is the follow-up
-that would actually close it.
+an interval nobody has measured. The test pins the value and its
+override rather than asserting the value is right; the failure direction
+is the argument for it.
 
 **The yellow trigger is a dialog actually shown, never a guess.** The
 rule: the tab turns yellow only while a permission request is waiting on
 the operator, never for one the auto-mode classifier or an allow rule
-decides, however many arrive. A hook tap across the live fleet (2026-11)
-measured what the harness sends:
+decides, however many arrive. What the harness sends:
 
 - An auto-approved call fires **neither** `PermissionRequest` nor
   `permission_prompt` — only its `PreToolUse` and `PostToolUse`, however
@@ -195,13 +190,11 @@ measured what the harness sends:
   0.1s after `PreToolUse`, then `permission_prompt` **6.0s later**, every
   time (tool prompts and `AskUserQuestion` selectors alike).
 
-So `PermissionRequest` is the trigger. The earlier design also armed a
-yellow on every edit tool's `PreToolUse`, on the guess that it might
-prompt; most edits are auto-approved, and many take 7–18s from
-`PreToolUse` to `PostToolUse`, so a session making edits back to back
-kept surfacing a yellow nobody was asked for. That was the residual
-flicker, and since it came from the trigger, no longer debounce window
-could have fixed it.
+So `PermissionRequest` is the trigger, and an edit tool's `PreToolUse`
+arms nothing: most edits are auto-approved, and many take 7–18s from
+`PreToolUse` to `PostToolUse`, so arming on the guess that one might
+prompt surfaces a yellow nobody was asked for, which no debounce window
+can fix.
 
 **The painter must be wired to `PermissionRequest`** (see "Wiring the
 hooks" below, in the path form your settings file takes). Without it a
@@ -245,7 +238,7 @@ the operator otherwise. The `Stop` payload lists exactly this
 (`background_tasks`, `session_crons`), so a `Stop` with either non-empty
 paints the **slate** `STATE_WAITING`, which the reorderer sorts with the
 neutral tabs. A harness that sends neither field reads as not waiting, which
-is the old green: silencing a session that needed a reply would be the worse
+paints green: silencing a session that needed a reply would be the worse
 error. The gap is a session that has anything long-lived in either list —
 a recurring `/loop` cron, a dev server left running in the background —
 **and** ends on a plain-text question: every such `Stop` reads slate, and
@@ -263,18 +256,17 @@ That switch is user-local and one-time: set notifications to disabled in
 
 `painter_owns_notifications` looks for that value in `~/.claude.json`, so
 through `/config` alone the two never both fire: until it is set the harness
-notifies exactly as before and the painter sends nothing. Where `/config`
-stores it is **unverified** — if the setting is written elsewhere the
-detection reads "not owned" (the safe direction: no double notification, just
-the old behavior). Exporting `ITERM_PAINTER_NOTIFY=1` hands it over by hand,
-and does so unconditionally, so set it only once the harness channel really is
-off or both will fire (`0` forces it back). Once it
-is set, the painter sends an iTerm OSC 9 notification for the needs-operator
-class only: a permission prompt when its debounce promotes it, an
-`AskUserQuestion` selector once (not on every re-fire), an elicitation or
-`agent_needs_input`, and `idle_prompt` **unless the tab is slate**. Covered by
-`.claude/scripts/test_iterm_attention.py`, which drives the real painter
-through an `ITERM_TTY_PATH` override of the tty walk.
+notifies and the painter sends nothing. Where `/config` stores it is
+**unverified** — if the setting is written elsewhere the detection reads "not
+owned" (the safe direction: no double notification, the harness keeps
+notifying). Exporting `ITERM_PAINTER_NOTIFY=1` hands it over by hand, and does
+so unconditionally, so set it only once the harness channel really is off or
+both will fire (`0` forces it back). Once it is set, the painter sends an iTerm
+OSC 9 notification for the needs-operator class only: a permission prompt when
+its debounce promotes it, an `AskUserQuestion` selector once (not on every
+re-fire), an elicitation or `agent_needs_input`, and `idle_prompt` **unless the
+tab is slate**. Covered by `.claude/scripts/test_iterm_attention.py`, which
+drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 
 ## FIFO attention ordering
 
@@ -288,8 +280,8 @@ attention groups so you can park at position 1 and sweep right:
 
 The bracketed names on the second row are `user.ds_role` **values, not
 verbs**: `analyze` and `curate` match their verbs, while `plan` is the
-scheduler's role, set by `schedule` (the role kept its old name so no
-resume broke; see the `schedule` verb in `session-verbs.md`).
+scheduler's role, set by `schedule` (see the `schedule` verb in
+`session-verbs.md`).
 
 **The scheduler tab is always locatable, by position alone** (no color of
 its own). While it is resting it sorts last, so `Cmd-9` — which selects
@@ -375,11 +367,10 @@ monitor:
 
 <!-- markdownlint-enable MD013 -->
 
-**The file and the path form have to agree**, and this block used to get
-it wrong — it named `~/.claude/settings.json` while pasting
-`$CLAUDE_PROJECT_DIR` paths, which resolve to the active checkout. In
-the user file that means every tool call in every *other* repo runs a
-hook pointing at a path that does not exist there. So: the project file
+**The file and the path form have to agree.** `$CLAUDE_PROJECT_DIR`
+paths resolve to the active checkout, so in the user file every tool
+call in every *other* repo would run a hook pointing at a path that
+does not exist there. So: the project file
 takes `$CLAUDE_PROJECT_DIR` (above), and the user file takes absolute
 `~/.claude/scripts/…` paths after a global deploy (see "Deploying to
 `~/.claude`" below). Pick one target per block; don't mix.
@@ -428,26 +419,20 @@ python3 .claude/tools/iterm_deploy.py          # report; exit 1 if not linked
 python3 .claude/tools/iterm_deploy.py --apply  # link, then restart monitors
 ```
 
-**The deploy is a pointer, the same shape as `init.zsh`.** The local
-config holds only a link and the code is whatever the base checkout's
-`main` has, so a fast-forward (which the upkeep pass does) *is* the deploy.
-This used to say "copy", and a copy is the measured failure: a deploy
-made once by hand ran three months and several merged fixes behind
-`main`, so the operator kept seeing flicker a merged fix had already
-removed. `--apply` moves each copy into a timestamped
-`.pre-symlink-<stamp>/` backup beside it rather than deleting it. It
-links `iterm-reorder.py` into iTerm2's `AutoLaunch/` folder too, where
-that folder exists (the reorderer needs iTerm2's **Python Runtime** —
-Scripts → Manage → Install Python Runtime — and the API enabled; it
-finds the palette through the link, since it resolves its own path).
-The reorderer runs **through the link** whether started from Scripts →
-AutoLaunch (verified 2026-10-14) or auto-launched by iTerm2 at startup
-(verified 2026-11-24: after an iTerm restart the reorderer started one
-second after iTerm2 itself, from the AutoLaunch path, which resolves into
-the checkout). So no launcher stub is needed, and a restart brings it
-back unattended. Never fall back to a copy — that is the drift
-`make hook-wiring` reports.
-Where the deploy directory is itself a link into the checkout, every
+**The deploy is a pointer, the same shape as `init.zsh`.** The local config
+holds only a link and the code is whatever the base checkout's `main` has, so a
+fast-forward (which the upkeep pass does) *is* the deploy. A copy drifts: it
+keeps running behind `main`, so a merged fix never reaches it. `--apply` moves
+each copy into a timestamped `.pre-symlink-<stamp>/` backup beside it rather
+than deleting it. It links `iterm-reorder.py` into iTerm2's `AutoLaunch/` folder
+too, where that folder exists (the reorderer needs iTerm2's **Python Runtime** —
+Scripts → Manage → Install Python Runtime — and the API enabled; it finds the
+palette through the link, since it resolves its own path). The reorderer runs
+**through the link** whether started from Scripts → AutoLaunch or auto-launched
+by iTerm2 at startup, from the AutoLaunch path, which resolves into the
+checkout. So no launcher stub is needed, and a restart brings it back
+unattended. Never fall back to a copy — that is the drift `make hook-wiring`
+reports. Where the deploy directory is itself a link into the checkout, every
 target reads `is-source` and is left untouched, since it already runs the
 committed code.
 
@@ -481,8 +466,8 @@ file-copy handles:
 
 ## Recovery
 
-The monitor is long-lived and used to cache the palette; it now re-reads
-`iterm-colors.sh` on each state change, so drift is rare. When it still
+The monitor is long-lived but re-reads `iterm-colors.sh` on each state
+change, so drift is rare. When it still
 happens:
 
 - `iterm-restart-monitors.sh` — stop every running monitor and drop its
