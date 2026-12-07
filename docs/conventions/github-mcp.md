@@ -199,13 +199,13 @@ are written against it. `gh` survives in the cases enumerated below
   `init_pr_bootstrap.py`'s own process, under the tools-directory
   rule, so no new permission is needed.
 
-- **The draft PR at bootstrap** (`init_pr_bootstrap.py`) —
-  `gh pr create --draft`. The bootstrap is one tool run so that none
-  of its deterministic acts costs a turn, and a tool process cannot
-  call the MCP; routing this one write back through the skill would
-  restore the turn the tool exists to remove. It touches only the new
-  PR's own title, body and draft state, the same low blast radius as
-  the pre-approved `create_pull_request`.
+- **The draft PR at bootstrap** (`init_pr_bootstrap.py`) and **the
+  ready flip at the merge gate** (`ci_runs.py gate --ready`) —
+  `gh pr create --draft` and `gh pr ready`. Each is one tool run so
+  that none of its deterministic acts costs a turn, and a tool process
+  cannot call the MCP. The flip runs after the gate's trigger lands,
+  never ahead of it. Both touch only the PR's own title, body and
+  draft state, the low blast radius of `create_pull_request`.
 
 - **The credential pre-check** (`init_pr_bootstrap.py`'s `auth`
   step) — `gh auth status`, run before anything that mutates the

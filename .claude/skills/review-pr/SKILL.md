@@ -52,30 +52,28 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 ## Steps
 
-1. **Locate the PR.**
-
-   ```sh
-   gh pr view --json number,title,state,isDraft,baseRefName
-   ```
-
-   No PR → stop; tell the user to run `/init-pr`. `baseRefName` is `<base>`
-   below. Check a non-`main` base for a merge before anything expensive
-   (`gh pr view <baseRefName> --json number,state,mergedAt`). On `MERGED`, now
-   or mid-review, retarget: `mcp__github__update_pull_request` with
-   `base: "main"`, `git rebase --onto origin/main <old-base>`, `main` as
-   `<base>` from then on.
+1. **Locate the PR**, in step 2's call: `--pr` prints its `pr` block (no PR →
+   stop; tell the user to run `/init-pr`), `<base>` being `main`. A PR on
+   another base refuses before the fetch, naming it: check that base for a
+   merge (`gh pr view <baseRefName> --json number,state,mergedAt`), unmerged
+   re-run with its `--base`. On `MERGED`, now or mid-review, retarget:
+   `mcp__github__update_pull_request` with `base: "main"`,
+   `git rebase --onto origin/main <old-base>`, `main` as `<base>` from then on.
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; tell
    the user to commit. One call triages the base delta, probes the signer and
-   rebases, here and at every re-rebase (steps 5, 6, 11):
-   `rebase_overlap.py --base <base> --rebase`. A `LOCKED` signer never stops it:
+   rebases: `rebase_overlap.py --base <base> --pr --rebase`, at a re-rebase
+   (steps 5, 6, 11) without `--pr`, or a stale `review_diff.py` re-run with
+   `--rebase`, which also re-checks. A `LOCKED` signer never stops it:
    it rebases `--no-gpg-sign` and step 17 signs once
    (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
    Exit 1 is git failing or refusing (nothing in progress); exit 3 is **held**,
    a conflict `git merge-tree` predicts, nothing moved: run its `next` command
-   into the conflicts below; exit 4 stopped mid-rebase. "Commit signed" below is
-   `commit_push.py`. State the unsigned count at every gate (here, step 12, the
-   CI wait, the handoff): `resign_branch.py count --base <base>`.
+   into the conflicts below; exit 4 stopped mid-rebase; exit 5 rebased, but an
+   overlap file's merge lost a line one side added (`completeness`): read it.
+   "Commit signed" below is `commit_push.py`. State the unsigned count at every
+   gate (here, step 12, the CI wait, the handoff):
+   `resign_branch.py count --base <base>`.
 
    - **Resolve conflicts here; the operator never rebases.**
      Mechanical (generated, lock, formatting, union-merge files,
@@ -193,10 +191,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --out <scratchpad>/review-diff.txt --overlap
    ```
 
-   - **`ready` is the gate**: a stale base → rebase (step 2), re-run; a
-     disjoint drift needs none. The tool owns every path list; an
-     unlisted generated family joins `DIFF_EXCLUDES` in this PR, the
-     material naming its paths until then.
+   - **`ready` is the gate**: a stale base → re-run with `--rebase`, read by
+     `rebase.outcome` (step 2's exits); a disjoint drift needs none. The tool
+     owns every path list; an unlisted generated family joins `DIFF_EXCLUDES` in
+     this PR, the material naming its paths until then.
    - **Echo `tier`, or override it naming the field and a reason**,
      upward freely; the summary names tier, override with its reason,
      and gate-added lenses.
@@ -361,8 +359,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or
-   suite. `targets` is `null` while a rebase is due: rebase and
-   re-check. Otherwise run each `run: true` entry through
+   suite. `targets` is `null` while a rebase is due: re-check with
+   `--rebase`. Otherwise run each `run: true` entry through
    `run_quiet.py` (`make test` is step 17's `verify_head.py --full`)
    and record each skip's `reason`; never re-derive the list (rules:
    the tool's docstring). `merge_group` runs everything.
@@ -449,21 +447,21 @@ The one `AskUserQuestion` exists only to opt down; reached through
    (`UNVERIFIABLE` noted); artifacts fresh, committed, skipped or
    honestly `unverifiable`; each step-11 target passing or honestly
    unverified, the `sdk/ts` suite passing; the title valid; step 16
-   `green`. Then `mcp__github__update_pull_request` with
-   `draft: false`.
+   `green`.
 
    Record the reviewed fingerprint (`fingerprint`, `head` of a
    `--gate-only` run) once every disposition is committed. Then
-   sign, trigger and wait in one backgrounded call, saying once CI
-   is in flight:
+   sign, trigger, mark ready and wait in one backgrounded call
+   (`--ready` flips the draft after the trigger), saying once CI is
+   in flight:
 
    ```sh
-   python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> \
+   python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \
      --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
    ```
 
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
-   step 18's wait). 2: a re-sign or trigger refusal, blocking. 3
+   step 18's wait). 2: a re-sign, trigger or ready-flip refusal, blocking. 3
    (`LOCKED`): trigger held; summary, then step 20's ask. The issue stays In
    Progress to step 20 (`CLAUDE.md` → "The Linear state tracks the session, not
    the PR"). On a blocker, stay draft, skip the wait, report.
