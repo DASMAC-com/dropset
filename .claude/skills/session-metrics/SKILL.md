@@ -96,7 +96,8 @@ The block is a headline, `**Cost actual**: $<usd> estimate, <day>`
 (`, excluding <model>, no rate` after the figure for each unrated
 model; `withheld, no rate for <model>` when no model is rated),
 then a blank line and one fact per list row: `at Bedrock rates`
-(`at Bedrock rates, not billed` on the subscription), turns and
+(`at Bedrock rates, not billed` on the subscription) with each priced
+model's standing in the true-up record, turns and
 cache-hit, the cold reloads (priced when every model in them has a
 rate), and, for a
 session with a branch, the lines changed against main

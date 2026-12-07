@@ -186,9 +186,7 @@ def drift_summary(rows: list[dict] | None) -> tuple[str, bool]:
     if not rows:
         return "drift over the last settled days: the record is empty", False
     end = datetime.date.fromisoformat(rows[-1]["day"])
-    span = [(end - datetime.timedelta(days=n)).isoformat() for n in range(WINDOW)][
-        ::-1
-    ]
+    span = [(end - datetime.timedelta(days=n)).isoformat() for n in range(WINDOW)][::-1]
     by_day = {r["day"]: r for r in rows}
     held = [by_day[d] for d in span if d in by_day]
     drifts = [r["drift"] for r in held if isinstance(r.get("drift"), (int, float))]

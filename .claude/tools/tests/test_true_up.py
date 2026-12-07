@@ -155,9 +155,7 @@ class StandingTest(unittest.TestCase):
             row("2026-12-03", 0, claude_haiku_5_5=tu.MISSED),
         ]
         self.assertEqual(tu.standing(rows, "claude-opus-5-5"), "reproduced 2026-12-01")
-        self.assertEqual(
-            tu.standing(rows, "claude-haiku-5-5"), "missed on 2026-12-03"
-        )
+        self.assertEqual(tu.standing(rows, "claude-haiku-5-5"), "missed on 2026-12-03")
         self.assertEqual(
             tu.standing(rows[:2], "claude-haiku-5-5"),
             "billed on 2026-12-02, never reproduced",
@@ -190,7 +188,8 @@ class DriftSummaryTest(unittest.TestCase):
 
     def test_no_record(self) -> None:
         self.assertEqual(
-            tu.drift_summary(None), ("drift over the last settled days: no record", False)
+            tu.drift_summary(None),
+            ("drift over the last settled days: no record", False),
         )
 
 
@@ -237,9 +236,7 @@ class CloseBlockTest(unittest.TestCase):
     def test_the_standing_rides_the_first_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            tu.upsert(
-                tu.record_path(base), row(DAY, 0, claude_opus_5_5=tu.REPRODUCED)
-            )
+            tu.upsert(tu.record_path(base), row(DAY, 0, claude_opus_5_5=tu.REPRODUCED))
             report = {
                 "priced_models": ["claude-opus-5-5", "claude-haiku-5-5"],
                 "cwd": f"{tmp}/.claude/worktrees/2773",

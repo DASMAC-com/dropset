@@ -1,0 +1,83 @@
+# Session costing
+
+How a session's dollar figure is made, where it travels, and how it is
+held to the bill. The rules for spending less are in
+[`context-economy.md`](context-economy.md); this page covers only the
+pricing.
+
+## How a session is priced
+
+A session is priced from its own transcript. Every reply records four
+token counts: fresh input, output, cache read and cache write. Each
+reply is priced at the configured rates of the model that sent it, and
+sub-agents are priced the same way from their own transcripts. Replies
+are counted once per message id, because a streamed reply is written
+once per content block.
+
+Rates come from the runtime config's `DROPSET_MODEL_RATES`. Each line
+holds the model id, then four dollars-per-million figures in order:
+fresh input, output, cache read, one-hour cache write. No price is
+committed to the repo. A model with no line is **refused**, never
+priced at another model's rate: its tokens are left out of the sum and
+named, and with no rated model the figure is withheld. A cold reload
+is priced only when every model in it has a line.
+
+## Why prefix and turns drive cost
+
+Every turn re-sends the whole conversation. The cached part of that
+prefix replays at the cache-read rate, which is cheap but not free, so
+a session costs roughly its average prefix times its turns, and cost
+grows about quadratically with session length. A turn after a gap
+longer than the one-hour cache TTL finds the cache gone and re-writes
+the prefix at the cache-write rate: a **cold reload**, which the close
+block counts and prices.
+
+## The two substrates
+
+A Bedrock session is billed by AWS. A subscription session is priced at
+the same Bedrock rates and labelled `at Bedrock rates, not billed`. Its
+figure is what the work would have cost, and it never enters the
+Bedrock total that is compared with the bill. The substrate comes from
+the launch marker, never from the transcript's model id.
+
+## The path
+
+- **Transcript**: the token counts per reply, written by the harness.
+- **Close block**: `session_metrics.py --cost-line`, which `close_session.py`
+  appends to the issue. Its first row names each priced model's standing
+  in the true-up record.
+- **Digest**: `session_metrics.py digest`, written each morning by the
+  upkeep pass. It prices every session since the last digest, and its
+  header carries the rate calibration.
+- **Reconcile**: `fleet_cost.py reconcile` compares the metered Bedrock
+  total with Cost Explorer over complete UTC days, and its `rates <day>`
+  subcommand derives the rates the bill implies per model.
+- **True-up record**: `true_up.py`, at
+  `.claude/session-metrics/true-up.jsonl` in the base repo. The upkeep
+  pass writes one row per settled day: the drift, and each billed model's
+  verdict (`reproduced`, `missed`, `unjudged` when an unrecognized usage
+  type billed, `unrated` when the model has no line), with the rates its
+  bill implies. A day already recorded is replaced. A failed AWS read
+  writes no row, and an older day is never written, because purged
+  transcripts make it meter low.
+
+A settled day is a complete UTC day at least two days old. The day
+before today is provisional and is never recorded.
+
+## Pricing a new model
+
+Add the model's line to `DROPSET_MODEL_RATES`. If its rates are not
+known, wait one settled day on which it billed. The upkeep report and
+the digest header then print the exact line the bill implies, for a
+model with no line or one whose line missed, ready to paste. Nothing
+writes the runtime config for you.
+
+## The two thresholds
+
+- **A close estimate may run 1 to 2 percent under** the next digest's
+  figure, because the turns after the close report are not in it.
+- **A day's drift flags past 15 percent.** Drift is the metered Bedrock
+  total against the billed total, after an allowance of about 8 percent
+  for the permission classifier, which bills on the session's model and
+  appears in no transcript. The digest names a flag that has held on
+  consecutive days.

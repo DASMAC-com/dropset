@@ -2809,7 +2809,9 @@ def cost_line(
     reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
     if total is not None and cold.count and cold.cost is not None:
         reloads += f" ({money(cold.cost)})"
-    label = "at Bedrock rates" if report["substrate"] == SUBSTRATE_BEDROCK else NOT_BILLED
+    label = (
+        "at Bedrock rates" if report["substrate"] == SUBSTRATE_BEDROCK else NOT_BILLED
+    )
     rows = [
         f"{label} ({standing})" if standing else label,
         f"{report['totals'].turns} turns, "

@@ -49,7 +49,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/context-economy.md#session length is itself a cost lever": {
-      "ceiling": 20040,
+      "ceiling": 20015,
       "issue": "ENG-2798"
     },
     "docs/conventions/docs-and-style.md": {
