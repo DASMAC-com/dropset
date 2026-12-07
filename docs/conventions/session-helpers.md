@@ -192,9 +192,7 @@ in this doc. A new model is one edit to the runtime config:
 DS_MODEL_ADVISOR='<model-id>[1m]'
 DS_MODEL_ADVISOR_SUBSTRATE=anthropic   # optional; the default; architect only
 DS_MODEL_EXECUTOR='<model-id>[1m]'
-DS_MODEL_EXECUTOR_SUBSTRATE=bedrock       # optional; the default
 DS_MODEL_HELPER='<model-id>[1m]'
-DS_MODEL_HELPER_SUBSTRATE=bedrock         # optional; the default
 DS_MODEL_BACKGROUND='<model-id>'
 ```
 

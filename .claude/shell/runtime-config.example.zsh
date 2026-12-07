@@ -33,13 +33,10 @@ DS_MODEL_HELPER='<model-id>'
 # Optional: Bedrock's background slot. Unset, Bedrock routes to the session's.
 DROPSET_MODEL_BACKGROUND='<model-id>'
 DS_MODEL_BACKGROUND='<model-id>'
-# Optional substrate overrides (defaults: advisor anthropic, the rest bedrock).
+# Optional advisor substrate override (default anthropic). A task's or chore's
+# substrate is its issue token's, so those tiers take none.
 # DROPSET_MODEL_ADVISOR_SUBSTRATE='bedrock'
 # DS_MODEL_ADVISOR_SUBSTRATE='bedrock'
-# DROPSET_MODEL_EXECUTOR_SUBSTRATE='anthropic'
-# DS_MODEL_EXECUTOR_SUBSTRATE='anthropic'
-# DROPSET_MODEL_HELPER_SUBSTRATE='anthropic'
-# DS_MODEL_HELPER_SUBSTRATE='anthropic'
 # Each model's Bedrock rates, dollars per million tokens: one line per model,
 # its id then fresh input, output, cache read and 1h cache write. A model with
 # no line prices as excluded; unset, every cost figure is withheld.

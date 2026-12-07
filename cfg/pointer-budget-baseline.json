@@ -121,15 +121,15 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md": {
-      "ceiling": 27921,
+      "ceiling": 27776,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md#model tiers: the role \u2192 model table": {
-      "ceiling": 13762,
+      "ceiling": 13616,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md#session helpers (.claude/shell/init.zsh)": {
-      "ceiling": 27921,
+      "ceiling": 27776,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md": {
