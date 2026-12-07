@@ -812,9 +812,7 @@ def run(argv: list[str]) -> int:
     if not repo.is_dir():
         raise HookWiringError(f"--repo is not a directory: {repo}")
 
-    # Pass the path at call time: `scan`'s default was bound at import, so a
-    # patched `USER_SETTINGS` would never reach it.
-    result = scan(repo, USER_SETTINGS)
+    result = scan(repo)
     result["guard_env"] = guard_env(os.environ)
 
     # Finding nothing is not a clean bill of health. Point `--repo` at a typo'd
