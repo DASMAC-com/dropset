@@ -196,6 +196,17 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(quote["paths"], ["a>shell-quote", "b>shell-quote"])
         self.assertEqual(quote["severity"], "critical")
 
+    def test_an_npm_unpatched_range_is_no_fix(self):
+        unpatched = json.loads(json.dumps(PNPM))
+        unpatched["advisories"]["1200000"]["patched_versions"] = "<0.0.0"
+        found = {f["id"]: f for f in parse_pnpm(unpatched)}
+        self.assertEqual(found["GHSA-pqg4-j6r4-53mv"]["fixed"], deps_audit.NO_FIX)
+        s = summarize(parse_pnpm(unpatched), {}, None, [])
+        # Never filed: a critical with no patched release awaits a fix.
+        self.assertEqual(s["awaiting_fix"], ["GHSA-pqg4-j6r4-53mv"])
+        row = next(a for a in s["advisories"] if a["id"] == "GHSA-pqg4-j6r4-53mv")
+        self.assertIsNone(row["fixed"])
+
 
 class IgnoreTests(unittest.TestCase):
     def test_reasons_parse_and_comment_lines_are_skipped(self):

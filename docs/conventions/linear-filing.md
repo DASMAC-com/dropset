@@ -126,7 +126,10 @@ Backlog (its body is frozen). A critical joining a task below Urgent
 goes to the curator as a proposal, never a write. An ignore entry
 (`cfg/audit.toml`, `cfg/pnpm-audit.toml`) carries
 `until YYYY-MM-DD: reason`, both required by the tool's test; past
-that date it is due and files like any other.
+that date it is due and files like any other. **Declining a bump is an
+ignore entry, never a canceled task**: a closed task does not count for
+dedup, so the next morning files it again. An ignore still needed at
+its expiry is renewed by re-dating it, on the operator's word.
 
 ### Overlap is a cluster, never an ordering
 

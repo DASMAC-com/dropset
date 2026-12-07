@@ -90,6 +90,7 @@ ECOSYSTEMS = {"cargo": "rust", "pnpm": "javascript"}
 # ride along for the task body.
 ADVISORY_FIELDS = ("id", "ecosystem", "severity", "package", "fixed", "ignored")
 NO_FIX = "no fix"
+NPM_UNPATCHED = "<0.0.0"
 
 # The cargo-audit release `--install` builds; bump it deliberately, by hand.
 CARGO_AUDIT_VERSION = "0.22.2"
@@ -317,7 +318,14 @@ def parse_pnpm(data: dict) -> list[dict]:
                 "package": adv.get("module_name", "?"),
                 "version": ", ".join(versions) or "?",
                 "severity": adv.get("severity") or "unrated",
-                "fixed": adv.get("patched_versions") or NO_FIX,
+                # npm's audit format writes an unpatched advisory's range as
+                # `<0.0.0`: no release is patched, so it is no fix.
+                "fixed": (
+                    NO_FIX
+                    if (adv.get("patched_versions") or "").strip()
+                    in ("", NPM_UNPATCHED)
+                    else adv["patched_versions"]
+                ),
                 "title": adv.get("title", ""),
                 "paths": paths,
             }

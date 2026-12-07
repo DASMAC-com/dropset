@@ -134,10 +134,10 @@ advisory to the ecosystem's Backlog task by fingerprint, and bumps
 nothing (`docs/conventions/linear-filing.md` → "Dependency bump
 tasks"). Say its lines, and carry them into the hand-off below: a
 filed task under `Batches filed:`; an append under `Folds made:`, one
-line per fingerprint, suffixed `critical: propose Urgent` when the
-tool printed a `CURATOR` line for that task, since a priority on the
-board is the curator's write. A refused stale list is one line, never
-a re-run of the upkeep pass.
+line per fingerprint, the critical one suffixed
+`critical: propose Urgent` when the tool printed a `CURATOR` line for
+that task, since a priority on the board is the curator's write. A
+refused stale list is one line, never a re-run of the upkeep pass.
 
 ## 2. The hand-off and the scheduler
 
