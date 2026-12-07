@@ -54,7 +54,13 @@ with ``--spawn-check``, and refused directly under a shared temp root; see
 ``ready`` and ``blockers`` — for a run made only to land a diff file),
 ``--spawn-check`` with ``--brief`` (repeatable) and ``--facts`` (the spawn
 gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
-(print the exclude flags a hoisted repo-wide grep should reuse, and exit).
+(print the exclude flags a hoisted repo-wide grep should reuse, and exit),
+``--rebase`` (on a stale base, ``rebase_overlap.py``'s triaged rebase, then a
+re-gate of the rebased tree: :func:`rebase_and_regate`).
+
+A stale base always carries ``rebase_overlap``, that tool's compact triage
+(:func:`rebase_triage`), its summary line on stderr, so no second call is
+needed to learn what the rebase would re-run.
 
 An ``--only`` run (a ``subdivide`` group) prints just ``diff_path``,
 ``diff_lines``, ``files``, ``ready`` and ``blockers`` — the full verdict was
@@ -86,6 +92,9 @@ Prints JSON::
       "base_drift": null,          // when stale: {files, overlap, lint_config,
                                    //   generation_input, fixture_readers,
                                    //   disjoint}
+      "rebase_overlap": null,      // when stale: rebase_overlap.py's compact
+                                   //   triage (overlap, rerun, summary)
+      "rebase": …,                 // --rebase only: rebase_overlap's block
       "commits": ["abc1234 Subject", …],
       "diff_path": ".claude/scratch/review-diff.txt",
       "diff_lines": 1234,
@@ -1756,6 +1765,53 @@ def measure_drift(base_ref: str) -> dict:
     )
 
 
+def rebase_triage(base_ref: str) -> dict:
+    """``rebase_overlap.py``'s triage of the base delta, in its compact form.
+
+    The branch's merge base with the fetched ``base_ref`` is the commit it sits
+    on, whoever fetched what, so it is the ``--from`` that tool's ``--base``
+    mode would capture. ``summary`` is its one human line. Imported here, not
+    at the top: ``rebase_overlap`` imports this module.
+    """
+    import rebase_overlap
+
+    previous = rebase_overlap.merge_base("HEAD", base_ref)
+    full = rebase_overlap.analyze(previous, base_ref)
+    return {**rebase_overlap.compact(full), "summary": rebase_overlap.summarize(full)}
+
+
+def rebase_and_regate(verdict: dict, regate) -> tuple[int, dict]:
+    """``--rebase``: run the triaged rebase a stale verdict asks for, then
+    re-gate the rebased tree, so "stale, rebase, re-check" is one call.
+
+    Returns ``(rebase exit, verdict)``. Nothing runs when the base is fresh
+    or the fetch failed (freshness unverified). A rebase that did not land
+    (held, stopped, refused) returns the stale verdict with its ``rebase``
+    block; one that landed returns ``regate()``'s verdict, the triage and
+    the block attached, and a lost line in an overlap file's merge
+    (``EXIT_INCOMPLETE``) becomes a blocker.
+    """
+    import rebase_overlap
+
+    triage = verdict.get("rebase_overlap")
+    if not triage or not verdict["fetched"]:
+        return 0, verdict
+    code, block = rebase_overlap.rebase_onto(triage, verdict["base"])
+    if block["outcome"] != "rebased":
+        return code, {**verdict, "rebase": block}
+    fresh = {**regate(), "rebase_overlap": triage, "rebase": block}
+    lost = block.get("completeness", {}).get("incomplete") or []
+    if lost:
+        files = ", ".join(f["path"] for f in lost)
+        fresh["blockers"] = [
+            *fresh["blockers"],
+            f"the rebase merged {files} with a side's added line missing; "
+            "read the merge before trusting it",
+        ]
+        fresh["ready"] = False
+    return code, fresh
+
+
 def base_trees(base_ref: str) -> set[str] | None:
     """The base's top-level directories, for the new-tree gate; ``None`` on error."""
     try:
@@ -1958,6 +2014,9 @@ def gate(
     # Over the whole branch, never the `--only` slice: a collision is a property
     # of what the BRANCH changed, not of what this call reviews.
     drift = measure_drift(base_ref) if base_ahead else None
+    # The triage the caller's next call used to be: what the rebase this
+    # stale base asks for would re-run (`rebase_triage`).
+    triage = rebase_triage(base_ref) if base_ahead else None
     diff_empty = diff_lines == 0
 
     # Computed from the WRITTEN diff, deliberately unlike the gate predicates
@@ -2077,6 +2136,9 @@ def gate(
         # Null when the base is fresh; otherwise why its movement does or does
         # not block (see `base_drift`).
         "base_drift": drift,
+        # Null when the base is fresh; otherwise `rebase_overlap.py`'s
+        # compact triage of the base delta, its `rerun` block included.
+        "rebase_overlap": triage,
         "commits": commits,
         "diff_path": str(out),
         "diff_lines": diff_lines,
@@ -2145,6 +2207,10 @@ GATE_ONLY_FIELDS = (
     "base_fresh",
     "base_ahead",
     "base_drift",
+    # The stale base's triage, and `--rebase`'s outcome: both bounded (the
+    # triage is the compact form, its file lists replaced by counts).
+    "rebase_overlap",
+    "rebase",
     "diff_empty",
     # The gate records both for the enqueue's stale-review check: one hash
     # and the head it was taken at.
@@ -2344,7 +2410,16 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="print the exclude flags a hoisted repo-wide grep should reuse, and exit",
     )
+    parser.add_argument(
+        "--rebase",
+        action="store_true",
+        help="on a stale base, also run rebase_overlap.py's triaged rebase "
+        "(signer probe, conflict prediction, merge audit) and re-gate the "
+        "rebased tree; exits with the rebase's code when it is not 0",
+    )
     args = parser.parse_args(argv[1:])
+    if args.rebase and (args.no_fetch or args.spawn_check):
+        parser.error("--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check")
 
     # A pure query about the exclude lists: no repo state, no --out, no git.
     if args.print_grep_excludes:
@@ -2352,14 +2427,33 @@ def run(argv: list[str]) -> int:
         sys.stdout.write("\n")
         return 0
 
+    rebase_code = 0
+
     def run_gate(out: Path) -> dict:
-        return gate(
+        nonlocal rebase_code
+        verdict = gate(
             args.base,
             out,
             fetch=not args.no_fetch,
             only=args.only,
             overlap=args.overlap,
         )
+        triage = verdict.get("rebase_overlap")
+        if triage:
+            print(triage["summary"], file=sys.stderr)
+        if not args.rebase:
+            return verdict
+        # The re-gate needs no second fetch: the rebase landed on the ref
+        # this call just fetched.
+        rebase_code, verdict = rebase_and_regate(
+            verdict,
+            lambda: gate(args.base, out, fetch=False, only=args.only, overlap=args.overlap),
+        )
+        if "rebase" in verdict:
+            import rebase_overlap
+
+            print(rebase_overlap.rebase_summary(verdict["rebase"], args.base), file=sys.stderr)
+        return verdict
 
     if args.spawn_check:
         if args.out is None:
@@ -2414,7 +2508,10 @@ def run(argv: list[str]) -> int:
     json.dump(shown, sys.stdout, indent=2)
     sys.stdout.write("\n")
     # Exit non-zero when the gate says don't fan out, so a caller that only
-    # checks the status still can't proceed on a stale base.
+    # checks the status still can't proceed on a stale base. A `--rebase` that
+    # held, stopped or lost a line says so in its own code (rebase_overlap's).
+    if rebase_code:
+        return rebase_code
     return 0 if verdict["ready"] else 1
 
 

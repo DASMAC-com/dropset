@@ -542,6 +542,54 @@ class GateTests(unittest.TestCase):
             [f["path"] for f in v["files"]], ["programs/dropset/src/swap.rs"]
         )
         self.assertTrue(self.out.exists())
+        self.assertIsNone(v["rebase_overlap"])
+
+    def test_a_stale_base_carries_the_rebase_triage(self):
+        """The call after a stale verdict used to be `rebase_overlap.py`: its
+        compact triage now rides in the verdict, the gate projection too."""
+        self.commit("shared.txt", "ours\n", "Ours")
+        git(self.repo, "checkout", "-q", "-b", "base", "origin/main")
+        self.commit("shared.txt", "theirs\n", "Base moves")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "main")
+        v = rd.gate("main", self.out, fetch=False)
+        triage = rd.gate_only(v)["rebase_overlap"]
+        self.assertEqual(triage["base_commits"], 1)
+        self.assertEqual(triage["overlap"], ["shared.txt"])
+        self.assertTrue(triage["rerun"]["lint"]["run"])
+        self.assertNotIn("base_files", triage)
+        self.assertIn("rebase-overlap | base gained 1 commit(s)", triage["summary"])
+
+    def test_rebase_and_regate_returns_the_rebased_verdict(self):
+        import rebase_overlap as ro
+
+        stale = {"base": "main", "fetched": True, "rebase_overlap": {"overlap": []},
+                 "ready": False, "blockers": ["stale"]}  # fmt: skip
+        fresh = {"ready": True, "blockers": []}
+        clean = {"outcome": "rebased", "completeness": {"incomplete": []}}
+        with mock.patch.object(ro, "rebase_onto", return_value=(0, clean)):
+            code, v = rd.rebase_and_regate(stale, lambda: dict(fresh))
+        self.assertEqual((code, v["ready"], v["rebase"]), (0, True, clean))
+        self.assertEqual(v["rebase_overlap"], {"overlap": []})
+
+        lost = {"outcome": "rebased", "completeness": {"incomplete": [{"path": "x"}]}}
+        with mock.patch.object(ro, "rebase_onto", return_value=(5, lost)):
+            code, v = rd.rebase_and_regate(stale, lambda: dict(fresh))
+        self.assertEqual((code, v["ready"]), (5, False))
+        self.assertIn("merged x", v["blockers"][0])
+
+        held = {"outcome": "held", "conflicts": ["x"]}
+        regate = mock.Mock()
+        with mock.patch.object(ro, "rebase_onto", return_value=(3, held)):
+            code, v = rd.rebase_and_regate(stale, regate)
+        self.assertEqual((code, v["blockers"], v["rebase"]), (3, ["stale"], held))
+        regate.assert_not_called()
+
+        # A fresh base, or an unverified one, rebases nothing.
+        with mock.patch.object(ro, "rebase_onto") as onto:
+            self.assertEqual(rd.rebase_and_regate({**stale, "fetched": False}, regate)[0], 0)
+            self.assertEqual(rd.rebase_and_regate({**stale, "rebase_overlap": None}, regate)[0], 0)
+        onto.assert_not_called()
 
     def test_the_fingerprint_survives_a_rebase_and_moves_with_the_change(self):
         """What the enqueue's stale-review check compares: a base that moves

@@ -48,6 +48,12 @@ Usage::
     # prediction (`rebase_onto` names the held and stopped shapes).
     python3 .claude/tools/rebase_overlap.py --base main --rebase
 
+    # `review-pr` step 1 and 2 in one: the PR's state (`--pr`, a `pr` block and
+    # a `pr:` segment; a PR on another base refuses before the fetch), then
+    # the triaged rebase. A clean rebase audits each overlap file's merge with
+    # `merge_completeness`; a line lost there exits 5 (`EXIT_INCOMPLETE`).
+    python3 .claude/tools/rebase_overlap.py --base main --pr --rebase
+
     # Explicit range, when the merge-base was captured by hand:
     python3 .claude/tools/rebase_overlap.py --from <prev> --to origin/main
 
@@ -89,7 +95,8 @@ with the correct merge-base named in the error.
 Prints JSON on stdout and a one-line human summary on stderr. Read-only apart
 from ``--base``'s ``git fetch`` and ``--rebase``'s rebase: otherwise it runs
 only ``git merge-base``, ``git log``, ``git diff --name-only`` and (under
-``--rebase``) ``git merge-tree``, and writes nothing.
+``--rebase``) ``git merge-tree`` and ``git show``, plus ``--pr``'s
+``gh pr view --json``, and writes nothing.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -104,8 +111,11 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
+from typing import Callable
 
 import closed_files
+import merge_completeness
 from review_diff import (
     ReviewDiffError,
     _git,
@@ -127,6 +137,15 @@ from skill_size import (
 # ran and stopped on one the prediction missed — the worktree is mid-rebase.
 EXIT_HELD = 3
 EXIT_STOPPED = 4
+# The rebase ran clean, but a line one side added is missing from an overlap
+# file (`completeness`): read the merge before trusting it.
+EXIT_INCOMPLETE = 5
+
+# Missing lines `completeness` lists per file, at most.
+COMPLETENESS_SHOWN = 5
+
+# The `gh pr view` fields `--pr` prints: what `review-pr` step 1 reads.
+PR_FIELDS = "number,title,state,isDraft,baseRefName,headRefName,mergeable"
 
 
 # A base change to any of these changes WHICH checks run or what they accept —
@@ -528,7 +547,9 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     conflict is left in progress for the caller to resolve (``EXIT_STOPPED``),
     never aborted here; one git refused to start (a dirty tree) leaves none,
     so it is a git failure, exit 1, as is a rebase already stopped here,
-    checked before anything else runs.
+    checked before anything else runs. A clean rebase then audits each overlap
+    file's merge (``completeness``), the check a caller used to run as a turn
+    of its own; a line lost there is ``EXIT_INCOMPLETE``, the rebase kept.
     """
     target = f"origin/{base}"
     if not result["base_commits"]:
@@ -541,6 +562,8 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     if code == 2:
         return 1, {"ran": False, "outcome": "probe-failed", "probe": line}
     signed = code == 0
+    # The pre-rebase head, which the completeness audit reads as "ours".
+    orig = resolve(branch)
     cmd = ["git", "rebase", *([] if signed else ["--no-gpg-sign"]), target]
     block = {"ran": False, "signed": signed, "probe": line}
     if result["overlap"]:
@@ -569,7 +592,51 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
         )
         return (EXIT_STOPPED if stopped else 1), block
     block["outcome"] = "rebased"
+    block["completeness"] = completeness(
+        result["overlap"], result["previous_base"], orig, target
+    )
+    if block["completeness"]["incomplete"]:
+        return EXIT_INCOMPLETE, block
     return 0, block
+
+
+def completeness(
+    paths: list[str],
+    base: str,
+    ours: str,
+    theirs: str,
+    show: Callable[[str, str], str] | None = None,
+) -> dict:
+    """``merge_completeness``'s audit over each overlap file a rebase merged.
+
+    A clean rebase merged ``ours`` (the pre-rebase branch head) and
+    ``theirs`` (the new base) onto ``HEAD`` with no conflict to resolve, so
+    the audit takes ``HEAD``'s blob as the resolution: every line either side
+    added since ``base`` must survive in it. Only the overlap can lose one, as
+    a file one side alone touched is that side's copy verbatim. A file that is
+    not text (the WASM binary) is skipped and counted.
+    """
+    if show is None:
+
+        def show(rev: str, path: str) -> str:
+            return merge_completeness.git_show(rev, path, Path("."))
+
+    checked, skipped, incomplete = 0, [], []
+    for path in paths:
+        if path == WASM_BINARY:
+            skipped.append(path)
+            continue
+        try:
+            blobs = [show(rev, path) for rev in (base, ours, theirs, "HEAD")]
+        except UnicodeDecodeError:
+            skipped.append(path)
+            continue
+        checked += 1
+        verdict = merge_completeness.audit(*blobs)
+        if not verdict["complete"]:
+            missing = verdict["ours"]["missing"] + verdict["theirs"]["missing"]
+            incomplete.append({"path": path, "missing": missing[:COMPLETENESS_SHOWN]})
+    return {"checked": checked, "skipped": skipped, "incomplete": incomplete}
 
 
 def rebase_in_progress() -> bool:
@@ -599,7 +666,44 @@ def rebase_summary(block: dict, base: str) -> str:
     form = "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"
     if outcome == "stopped":
         return f"rebase: STOPPED mid-rebase ({form}), resolve: {block['detail']}"
-    return f"rebase: onto origin/{base} ({form})"
+    line = f"rebase: onto origin/{base} ({form})"
+    audit = block.get("completeness")
+    if audit and audit["incomplete"]:
+        files = ", ".join(f["path"] for f in audit["incomplete"])
+        line += f"; INCOMPLETE merge, a side's line is missing in {files}"
+    elif audit and audit["checked"]:
+        line += f"; {audit['checked']} overlap file(s) merged complete"
+    return line
+
+
+def pr_state(pr: str) -> dict:
+    """The PR's ``PR_FIELDS`` from ``gh pr view`` (the checked-out branch's PR
+    when ``pr`` is empty), the read ``review-pr`` step 1 used to make first."""
+    proc = subprocess.run(
+        ["gh", "pr", "view", *([pr] if pr else []), "--json", PR_FIELDS],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+        detail = lines[-1] if lines else f"exit {proc.returncode}"
+        raise ReviewDiffError(f"no PR to read ({detail}); run /init-pr")
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise ReviewDiffError("gh pr view returned no JSON") from exc
+    return {key: data.get(key) for key in PR_FIELDS.split(",")}
+
+
+def pr_summary(pr: dict) -> str:
+    """The ``pr:`` segment of the one summary line."""
+    draft = "draft" if pr["isDraft"] else "ready"
+    return (
+        f"pr: #{pr['number']} {pr['state']} {draft}, {pr['headRefName']} -> "
+        f"{pr['baseRefName']}, {pr['mergeable']}"
+    )
 
 
 def summarize(result: dict) -> str:
@@ -670,11 +774,32 @@ def run(argv: list[str]) -> int:
         help="with --base: also probe the signer and rebase onto origin/<base> "
         "unless a conflict is predicted",
     )
+    parser.add_argument(
+        "--pr",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="N",
+        help="also print the PR's state (the checked-out branch's PR with no "
+        "N); with --base, refuse before the fetch when the PR's base differs",
+    )
     args = parser.parse_args(argv[1:])
     if args.rebase and not args.base:
         parser.error("--rebase needs --base: it rebases onto origin/<base>")
     if args.rebase and args.branch != "HEAD":
         parser.error("--rebase rebases the checked-out branch; drop --branch")
+
+    pr = None
+    if args.pr is not None:
+        pr = pr_state(args.pr)
+        # Before the fetch: a PR on another base (a stacked PR) needs step 1's
+        # merged-base check and maybe a retarget, never a rebase onto this one.
+        if args.base and pr["baseRefName"] != args.base:
+            raise ReviewDiffError(
+                f"PR #{pr['number']} targets {pr['baseRefName']}, not "
+                f"{args.base}; nothing moved — check that base for a merge, "
+                f"then re-run with --base {pr['baseRefName']} or retarget"
+            )
 
     if args.base:
         if args.new_base is not None:
@@ -690,6 +815,9 @@ def run(argv: list[str]) -> int:
             result["warning"] = warning
             print(f"rebase-overlap: WARNING: {warning}", file=sys.stderr)
     code, line = 0, summarize(result)
+    if pr is not None:
+        result["pr"] = pr
+        line += " | " + pr_summary(pr)
     if args.rebase:
         code, result["rebase"] = rebase_onto(result, args.base, args.branch)
         line += " | " + rebase_summary(result["rebase"], args.base)

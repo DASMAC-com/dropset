@@ -241,6 +241,34 @@ class CliTests(unittest.TestCase):
             ro.run(["rebase_overlap.py", "--base", "main", "--to", "origin/x"])
 
 
+class CompletenessTests(unittest.TestCase):
+    """The clean-rebase audit over a fixture of four blobs per path."""
+
+    def _show(self, blobs):
+        return lambda rev, path: blobs[path][rev]
+
+    def test_a_line_either_side_added_must_survive_in_head(self):
+        blobs = {
+            "kept.yml": {"b": "a\n", "o": "a\nmine\n", "t": "a\ntheirs\n",
+                         "HEAD": "a\nmine\ntheirs\n"},
+            "lost.yml": {"b": "a\n", "o": "a\nmine\n", "t": "a\ntheirs\n",
+                         "HEAD": "a\ntheirs\n"},
+        }  # fmt: skip
+        got = ro.completeness(
+            ["kept.yml", "lost.yml", ro.WASM_BINARY], "b", "o", "t", self._show(blobs)
+        )
+        self.assertEqual(got["checked"], 2)
+        self.assertEqual(got["skipped"], [ro.WASM_BINARY])
+        self.assertEqual(got["incomplete"], [{"path": "lost.yml", "missing": ["mine"]}])
+
+    def test_a_blob_that_is_not_text_is_skipped(self):
+        def show(rev, path):
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+        got = ro.completeness(["x.bin"], "b", "o", "t", show)
+        self.assertEqual((got["checked"], got["skipped"]), (0, ["x.bin"]))
+
+
 class RerunVerdictTests(unittest.TestCase):
     """Each verdict replaces a rule the review applied by eye to the file list,
     so each rule's trigger and its non-trigger are pinned."""
@@ -649,9 +677,60 @@ class FetchModeTests(unittest.TestCase):
             fh.write("pnpm-lock.yaml\n")  # the same bytes main added
         self._git(self.clone, "add", "pnpm-lock.yaml")
         self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
-        code, block, _, _ = self._rebase()
+        code, block, err, _ = self._rebase()
         self.assertEqual(code, 0)
         self.assertEqual(block["outcome"], "rebased")
+        # The overlap file's merge was audited in the same call.
+        self.assertEqual(
+            block["completeness"],
+            {"checked": 1, "skipped": [], "incomplete": []},
+        )
+        self.assertIn("1 overlap file(s) merged complete", err)
+
+    def test_a_lost_line_after_a_clean_rebase_exits_incomplete(self):
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("pnpm-lock.yaml\n")  # merges clean, as above
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+        lost = {"checked": 1, "skipped": [], "incomplete": [
+            {"path": "pnpm-lock.yaml", "missing": ["x"]}
+        ]}  # fmt: skip
+        with mock.patch.object(ro, "completeness", return_value=lost) as audit:
+            code, block, err, _ = self._rebase()
+        # base, ours (the pre-rebase head), theirs (the new base tip).
+        paths, base, _ours, theirs = audit.call_args.args
+        self.assertEqual((paths, base, theirs), (["pnpm-lock.yaml"], self.fork_point,
+                                                 "origin/main"))  # fmt: skip
+        self.assertEqual((code, block["outcome"]), (ro.EXIT_INCOMPLETE, "rebased"))
+        self.assertIn("INCOMPLETE merge", err)
+        self.assertIn("pnpm-lock.yaml", err)
+
+    def test_pr_prints_the_state_and_a_foreign_base_refuses_first(self):
+        state = {
+            "number": 7, "title": "t", "state": "OPEN", "isDraft": True,
+            "baseRefName": "main", "headRefName": "feature", "mergeable": "MERGEABLE",
+        }  # fmt: skip
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(ro, "pr_state", return_value=state) as read,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(["rebase_overlap.py", "--base", "main", "--pr"])
+        read.assert_called_once_with("")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())["pr"], state)
+        self.assertIn("pr: #7 OPEN draft, feature -> main, MERGEABLE", err.getvalue())
+
+        before = self._git(self.clone, "rev-parse", "origin/main")
+        stacked = dict(state, baseRefName="eng-1")
+        with (
+            mock.patch.object(ro, "pr_state", return_value=stacked),
+            self.assertRaisesRegex(ReviewDiffError, "targets eng-1, not main"),
+        ):
+            ro.run(["rebase_overlap.py", "--base", "main", "--pr", "7", "--rebase"])
+        # Refused before the fetch: the tracking ref did not move.
+        self.assertEqual(self._git(self.clone, "rev-parse", "origin/main"), before)
 
     def test_an_up_to_date_branch_runs_nothing(self):
         self._git(self.clone, "fetch", "-q", "origin", "main")
