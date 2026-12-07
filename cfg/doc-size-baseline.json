@@ -4,17 +4,9 @@
       "ceiling": 35216,
       "issue": "ENG-2668"
     },
-    "docs/conventions/github-mcp.md": {
-      "ceiling": 37470,
-      "issue": "ENG-2684"
-    },
     "docs/conventions/linear-automation.md": {
       "ceiling": 119496,
       "issue": "ENG-2728"
-    },
-    "docs/conventions/shell-commands.md": {
-      "ceiling": 32205,
-      "issue": "ENG-2684"
     }
   }
 }

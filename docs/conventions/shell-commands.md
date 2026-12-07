@@ -78,14 +78,9 @@ Concrete rules:
   "Unconditionally" is load-bearing, and it is a *main-loop* rule, not
   only a sub-agent one: the Grep tool honors gitignore, which makes the
   escape-into-build-output failure below **structurally impossible**
-  rather than something an agent has to remember at each call site. The
-  measured record is that remembering does not work — three separate
-  sessions spelled an unscoped recursive shell `grep` from the main loop
-  and got back 79.2KB (a repo-wide conflict-marker sweep that walked
-  `frontend/.next/`), 3.6MB (`decks/.next/`), and 8.6MB. Two of those
-  landed as harness-persisted blobs, so the context hit was small — but
-  only by luck of the transport, not by anything the call did right.
-  This is the same rule the
+  rather than something an agent has to remember at each call site, and
+  the record is that remembering does not work
+  ([evidence](shell-commands-evidence.md)). This is the same rule the
   sub-agent brief carries
   (see [the sub-agent brief](sub-agent-brief.md)); it holds for the
   main agent too, so the convention is one and the same — the brief
@@ -108,14 +103,10 @@ Concrete rules:
   - **Scope a recursive `grep` to source directories — never a package
     root.** The Grep tool honors gitignore; a bare `grep -r` does not,
     so aimed at a package root it walks `.next/`, `target/`,
-    `node_modules/`, and `dist/` too. One straggler-reference check ran
-    a bare recursive `grep` over the `decks/` root, matched a minified
-    webpack chunk under the gitignored `decks/.next/`, and returned a
-    ≈5.1k syntax-highlighter grammar blob — **48% of all Bash spend in
-    that session, from one call** — answering a question whose correct
-    answer was *zero hits*, as the scoped re-run confirmed. Name the
-    source directories (or the specific files), or exclude the build
-    output explicitly with `--exclude-dir`.
+    `node_modules/`, and `dist/` too, and a minified build chunk can
+    swamp a question whose answer was *zero hits*. Name the source
+    directories (or the specific files), or exclude the build output
+    explicitly with `--exclude-dir`.
 
     **The agent-config tree is the trap that does not look like one.**
     `.claude/` reads as a source directory and is not: the worktrees
@@ -411,25 +402,14 @@ don't write them, in ad-hoc shell or in committed skills/scripts:
   (`-w '%{http_code} %{redirect_url}'` — a 3xx with a non-empty URL;
   `%{num_redirects}` counts only redirects followed under `-L`): the
   feeds HTTP client refuses redirects by standing policy, so *reachable*
-  does not imply *reachable by our client*. One session found a central-bank
-  CSV endpoint that resolved only through a 301, and caught it purely
-  because its hand-written format string happened to include the
-  redirect count.
+  does not imply *reachable by our client*.
 
 **A refused or blocked call leaves its question UNANSWERED.** That is
 the shared failure mode behind every entry above, and it is silent: the
 call returns no result, and no-result reads exactly like "nothing
 found". Retry it in a simpler form, or record the question explicitly
-as unverified — never let a refusal stand as a negative finding.
-
-Measured: two `search_source.py` calls were refused in one session. The
-second was retried in a simpler form and answered; **the first never
-was**. It had been looking for a summing time-budget clause, which
-turned out to be that review's most consequential finding — a page's
-time budget contradicting the ledger by four seconds. A sub-agent found
-it instead, and reported it as "the one item I could not settle" after
-hitting its tool-call cap. One notch down the fan-out tiers and a stale
-figure ships.
+as unverified — never let a refusal stand as a negative finding (a refusal
+never retried once hid a review's most consequential finding).
 
 Read the refusal text with suspicion, because it can misdiagnose its
 own cause. A pattern rejected as "too complex to verify that it stays
@@ -552,15 +532,11 @@ tool result, and it rides the existing `python3 .claude/tools/*` grant.
 A mode is **required** — there is deliberately no print-it-all default,
 because that would rebuild the whole-file `git show` it replaces.
 
-**The earlier claim that this gap had "adequate indirect workarounds"
-was wrong, and is retracted.** Measured against the actual constraints,
-every conforming path failed: the Grep tool reads only the working tree;
-`git grep` is guard-blocked; piping `git show` into `grep` is a forbidden
-compound; and a throwaway `git worktree add --detach` costs more than the
-read it avoids. What was left was a **whole-blob `git show`** — measured
-at ~4.7k to learn one `Duration` default, and the largest single result
-of that run. The pre-registered trigger below therefore fired, and the
-tool was built.
+**Every other conforming path fails**: the Grep tool reads only the
+working tree; `git grep` is guard-blocked; piping `git show` into `grep`
+is a forbidden compound; and a throwaway `git worktree add --detach`
+costs more than the read it avoids, leaving only a whole-blob
+`git show`.
 
 Two narrower questions still have better answers than a content search:
 
@@ -569,11 +545,5 @@ Two narrower questions still have better answers than a content search:
   the **whole blob**, so prefer `show_at_ref.py` unless you genuinely
   want all of it. (`--no-patch` suppresses a *diff*, not a blob dump.)
 
-**The trigger that fired, kept for the record.** The rule was: build a
-committed `.claude/tools/` wrapper behind one firmable `python3 …:*`
-prefix if rev-scoped reading is hit **twice** in the session-metrics
-record. It was — and the shape is now routine rather than rare, because
-the review flow's freshness gates make cross-reference reads ordinary in
-any review that outlives a merge. **Never add a hook carve-out**, though;
-that part of the verdict is unchanged, and the tool is what made it
-unnecessary.
+**Never add a hook carve-out** for rev-scoped reading; the tool is what
+makes one unnecessary.
