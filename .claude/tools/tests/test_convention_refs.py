@@ -357,8 +357,32 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
         )
         self._tool("MSG = 'see docs/conventions/thing.md → \"' + name + '\"'\n")
         result = cr.scan(self.repo)
-        self.assertEqual(result["checked"], 1)
+        self.assertEqual((result["checked"], result["count"]), (1, 1))
         self.assertEqual(result["dangling"][0]["kind"], "seam-anchor")
+
+    def test_a_seam_quoted_on_one_edge_is_refused(self):
+        """Mixed delimiters put the borrowed `'` on one edge only: a
+        single-quoted opener with a double-quoted closer, or the reverse."""
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The ' + name + ' join\n", encoding="utf-8"
+        )
+        for source in (
+            "MSG = 'see docs/conventions/thing.md → \"' + name + \"x\\\"\"\n",
+            "MSG = \"see docs/conventions/thing.md → \" + name + '\"'\n",
+        ):
+            with self.subTest(source=source):
+                self._tool(source)
+                result = cr.scan(self.repo)
+                self.assertEqual(result["count"], 1)
+                self.assertEqual(result["dangling"][0]["kind"], "seam-anchor")
+
+    def test_an_edge_quoted_anchor_in_markdown_still_resolves(self):
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The 'quoted' term\n", encoding="utf-8"
+        )
+        self._skill('See `docs/conventions/thing.md` → "\'quoted\' term".\n')
+        result = cr.scan(self.repo)
+        self.assertEqual((result["checked"], result["count"]), (1, 0))
 
     def test_an_apostrophe_inside_a_code_citer_anchor_still_resolves(self):
         (self.repo / "docs" / "conventions" / "thing.md").write_text(
