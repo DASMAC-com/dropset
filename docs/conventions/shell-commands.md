@@ -376,8 +376,8 @@ don't write them, in ad-hoc shell or in committed skills/scripts:
 - **A search pattern containing `<` or `>`.** Angle brackets read as
   redirects, so a pattern carrying them is refused as "too complex to
   verify that it stays inside the worktree" even inside quotes. One
-  sweep for a `<->` interface notation was rejected on exactly this
-  and cost a retry with a reworded pattern. Search with
+  sweep for a literal `<->` was rejected on exactly this and cost a
+  retry with a reworded pattern. Search with
   `search_source.py` (it takes the pattern as an argument, not through
   the shell), or reword to avoid the characters — `--fixed` does not
   help, since the refusal happens before the tool ever runs.
