@@ -215,7 +215,7 @@ RATES_BY_MODEL: dict[str, Rates] = {
     # projected until a settled Bedrock day's bill reproduces it by usage type
     # (`fleet_cost.py rates <day>`).
     "claude-fable-5-2": Rates(8.80, 44.00, 0.22, 17.60, verified=None),
-    # An audit lane. Cache read is 0.05x input: AWS halved it on 2026-10-07,
+    # A mechanical lane. Cache read is 0.05x input: AWS halved it on 2026-10-07,
     # and 2026-10-21 billed every tier at these rates.
     "claude-sonnet-5-5": Rates(2.20, 11.00, 0.11, 4.40, verified="2026-10-21"),
     # No lane runs it, yet 2026-10-22 and 10-26 billed it, so it is priced

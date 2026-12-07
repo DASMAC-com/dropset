@@ -42,12 +42,12 @@ the pre-approval (a few named cases still ask). Full detail:
 
 ## Linear automation
 
-Filing skills (`linear-task`, `audit-scope`,
-`trim-context`, `schedule`) resolve team / project /
-assignee and the Planning document id from **environment variables**
-(`LINEAR_*`), never hard-coded UUIDs — each via its **own** bare
-`printenv` (a combined `printenv A B C` returns only the first on macOS
-/ BSD). A worktree branch and its Linear issue share one `ENG-###`.
+Filing skills (`linear-task`, `trim-context`, `schedule`) resolve
+team / project / assignee and the Planning document id from
+**environment variables** (`LINEAR_*`), never hard-coded UUIDs — each
+via its **own** bare `printenv` (a combined `printenv A B C` returns
+only the first on macOS / BSD). A worktree branch and its Linear issue
+share one `ENG-###`.
 
 Linear's MCP is reached **two ways**: the hosted `claude.ai Linear`
 connector never reaches a **Bedrock** session; a **locally configured**
@@ -71,7 +71,7 @@ Detail: the `schedule` skill and `docs/conventions/linear-automation.md`.
 ### The architect session
 
 `architect` asks whether the thing on the board is the right thing to build: the
-**one read-only advisor verb** (design, survey or audit, set by the issue body),
+**one read-only advisor verb** (design or survey, set by the issue body),
 launched with **`issue <n>`** on an `[Architect/…]` title. **Its worktree is
 temporary and it is read-only toward the repo: no commits, no PR.** Durable
 state goes to Linear, and anything repo-bound — a ratified spec included — lands
@@ -93,7 +93,7 @@ bare `name.ext`** — Linear linkifies a hostname-valid basename and
 corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
-hostname-valid `name.ext`**. A rotation folds coupled findings into the
+hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits
@@ -117,7 +117,7 @@ on PR-merged. Detail: `docs/conventions/linear-automation.md`.
 incidental product-code comment fix naming retired agent material —
 carry a leading **`Claude:`** token on their **Linear issue title**
 (capital C, colon, space) so agent-infra work batches apart. Filing
-skills (`linear-task`, `audit-scope`, `schedule`) emit it at filing time.
+skills (`linear-task`, `schedule`) emit it at filing time.
 It is a **Linear-title signal only — never a PR title** (PR titles keep
 `type(ENG-###): Subject`). Detail:
 `docs/conventions/linear-automation.md`.
@@ -180,16 +180,6 @@ of issues already on the board — edges, priorities, Todo bodies — and owns t
 Planning document; what a session needs changed on the board it messages to the
 curator. Detail: the `curate` skill and `docs/conventions/linear-automation.md`
 → "The curator owns review".
-
-### An audit is a board issue, not a directive
-
-**No upkeep pass runs an audit.** Beyond a typed `audit-scope` (a scope, or
-`--rotation N`), an audit runs only from a hand-filed **audit issue** naming
-**one** audit-registry target, as one scoped `audit-scope` run; its findings
-land **staged** (`Backlog` plus `Session pending`) and are ratified in that
-session's tab, never promoted by planning. The **adversarial sub-agent fan-out
-is authorized by the invocation itself**. Detail: the `audit-scope` skill and
-`docs/conventions/linear-automation.md`.
 
 ### Trims are the analyst's, not a session's
 
@@ -412,9 +402,9 @@ operator's direction is the default, and the case for changing it is
 put through `AskUserQuestion` with evidence, silence meaning no. The
 canonical instance is the blocking-edge prohibition. The test for which
 tier applies is **the asymmetry of the two errors**. Note that
-"propose, don't act" is the third tier only — invoking
-`audit-scope` / the review fan-out **is** their authorization. Full
-detail: `docs/conventions/decision-classification.md`.
+"propose, don't act" is the third tier only — invoking the review
+fan-out **is** its authorization. Full detail:
+`docs/conventions/decision-classification.md`.
 
 ## Briefing sub-agents
 

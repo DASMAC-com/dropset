@@ -90,8 +90,7 @@ step's heading is listed under every step whose rules draw on it.
   of many and an operator might want lint and CI without eight agents
   and ~2.9M of sub-agent input. Ruled otherwise on 2026-10-12, via the
   scheduler session: invoking the skill pre-approves the regular fan-out,
-  as invoking `audit-scope` does its own, and the question survives
-  only to offer an opt-down.
+  and the question survives only to offer an opt-down.
 
 ## Step 1: locating the PR
 

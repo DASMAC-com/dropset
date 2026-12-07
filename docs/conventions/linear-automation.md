@@ -5,7 +5,7 @@
 # Linear automation
 
 Skills that **file** Linear issues (`linear-task`,
-`audit-scope`, `trim-context`, `schedule`) resolve the
+`trim-context`, `schedule`) resolve the
 filing destination — team, project, assignee — from **environment
 variables**, never hard-coded UUIDs. (Skills that only **update**
 an existing issue by id — `init-pr`, `review-pr` — need no
@@ -77,9 +77,9 @@ writes a fold stamp the scheduler's bootstrap says
 (`upkeep.py fold-today`); the batches are reviewed from the
 curator's pool like any other un-parked Backlog task. A candidate
 rejected on judgment is filed `Canceled` with its reason, which
-suppresses it permanently. The coherence floor still governs audit
-findings and product filings, and the meta-work fold is **size-bound
-too**, because session cost is roughly quadratic in session length — see
+suppresses it permanently. The coherence floor still governs product
+filings, and the meta-work fold is **size-bound too**, because session
+cost is roughly quadratic in session length — see
 `docs/conventions/context-economy.md` → "Session length is itself a
 cost lever".
 
@@ -210,9 +210,9 @@ reads back, on top of the human prose — `**Fingerprint**:`. Keep the
 field **name** stable: the filing skills emit it and the dedup probes
 match on it.
 
-- `**Fingerprint**: <domain-token>:<slug>` — the dedup key `audit-scope`
-  matches on so a finding is never refiled. Mandatory on audit
-  findings; one line per finding (a merged issue carries several).
+- `**Fingerprint**: <domain-token>:<slug>` — the dedup key the filing
+  skills match on so a finding is never refiled. One line per finding
+  (a merged issue carries several).
 
   **The first token is a dotless domain token, never a bare
   `name.ext`.** Write `feeds-http:get-json-response-size-cap`, not
@@ -318,7 +318,7 @@ decided.
 
 ### Fold coupled findings into one issue
 
-A rotation should yield the **fewest coherent PRs**, not one issue per
+A filing should yield the **fewest coherent PRs**, not one issue per
 finding — subject to the session bound below. When a run turns up
 multiple findings, fold together every set that would sensibly land as
 **one PR** and file each set as a single issue — *before* the dedup check
@@ -335,8 +335,8 @@ The bar is **same-PR coherence**, not same-file: fold findings that
 share a subsystem, crate, or language-domain and that a reviewer would
 naturally review and land together. So every doc-/comment-freshness fix
 across the run → one issue; every low-risk refactor within one crate →
-one issue. This is wider than "same file or symbol" and spans **units
-within a rotation**, not only findings within a single unit.
+one issue. This is wider than "same file or symbol" and spans **every
+finding a run turns up**, not only findings in one file.
 
 A folded issue keeps **every** finding's own `**Fingerprint**:` line
 (one per line, so per-finding dedup still matches).
@@ -345,7 +345,7 @@ A folded issue keeps **every** finding's own `**Fingerprint**:` line
 findings a single PR can't sensibly review or land as a whole: different
 apps, languages, or deploy units stay apart. A TUI Rust rendering fix, a
 frontend TS hook fix, and an on-chain program refactor are **three** PRs,
-not one — even though all three are "cleanup from the same rotation".
+not one — even though all three are "cleanup from the same run".
 Fold *within* a coherent PR boundary; never across one. "Aggressive"
 means minimize PR count up to that floor **and up to the session bound
 above** — never build a mega-PR past either, incoherent or not.
@@ -416,44 +416,6 @@ its follow-up tail and moves to Done only on an explicit
 
 Nothing writes a state back on merge, and nothing sets Done except an
 explicit approval.
-
-## An audit is a board issue, not a directive
-
-Auditing is **hand-filed board work**. It is not a step in any automated pass,
-and no skill reads an audit directive from the Planning document. An audit runs
-only when someone files an audit issue; the curator's daily audit heartbeat that
-once filed them was retired by the operator's ruling of 2026-12-03 as little
-used. An audit is a real capacity spend, and the audits that matter are
-**issue-shaped**: they carry scope, rationale, sequencing, and accreted operator
-scope the way real work does.
-
-**The audit issue.** A first-class **Backlog** task carrying:
-
-- a **named target** from `docs/conventions/audit-registry.md` — a
-  subsystem or an inter-subsystem interface;
-- the **scope** (what is in, what is out);
-- the **rationale** — which criterion fired (*just settled*, *about to
-  be built on*, *suspect*) and its evidence;
-- the **sequencing**, as prose. No blocking edge unless the operator
-  ratifies one (see "Blocking relations").
-
-It competes in the queue like any capacity spend; one that cannot win
-that argument should not be filed. Title it `[Architect/Bedrock]`
-(`[Architect/Anthropic]` for web search): it runs as an `architect`
-session, never a `task` (operator rule, 2026-09-11), and an old In
-Progress audit is live, not stalled.
-
-The session that pulls it runs **one scoped `audit-scope`** pass
-against that target. Pulling and invoking it **is** the authorization
-for the adversarial sub-agent fan-out. Its findings file **staged** under
-`Session pending` and are ratified in the audit session's own tab —
-see "Backlog reviews, Todo pulls".
-
-**Because a filed audit is a snapshot, re-verify before running it.**
-An audit issue pulled weeks after filing states a premise about code
-that may have moved; check the target still exists in the shape the
-rationale describes before spending the fan-out, the same discipline a
-`trim-context` part gets.
 
 ## Reading the Planning document from outside a scheduler session
 
@@ -546,7 +508,7 @@ the operator's **inbox** until it has been reviewed.
 (operator ruling, 2026-10-23: nothing sits in a giant backlog). Who
 resolves a filing splits by the filer's tier:
 
-- **An advisor-tier session** (architect, audits included) resolves its
+- **An advisor-tier session** (architect) resolves its
   own proposals before it closes: they
   stage under `Session pending` and are ratified in that session's tab,
   its close gate leaving none behind.
@@ -555,19 +517,15 @@ resolves a filing splits by the filer's tier:
   not at all — see the trim-lever pipeline), where the curator reviews
   them with the rest of the pool.
 
-**New audit findings are ratified in the audit session's tab**, never
-promoted by the scheduler: `audit-scope` stages them under
-`Session pending` and runs `ratify-staged` before the audit issue goes
-In Review, and a scheduler session it messages about a finding answers
-with feedback only. `Audit findings` is **retired as a filing target**;
-its legacy contents drain one finding at a time — the curator's first
-ask promotes or kills what it holds (2026-12-02; the scheduler's
-before) — and it leaves the parking set once empty.
+**`Audit findings` is retired as a filing target**; its legacy contents
+drain one finding at a time — the curator's first ask promotes or kills
+what it holds (2026-12-02; the scheduler's before) — and it leaves the
+parking set once empty.
 
 **`Session pending` is never promoted by the scheduler or the
 curator.** It is the unified
 staging lane for every advisor session's filed tasks — an architect
-design's or survey's, and audit findings — so the
+design's or survey's — so the
 operator reviews them in one place, in the
 filing session's own tab, through the shared `ratify-staged` skill:
 one checkbox per task, and once every task is ticked and uncommented
@@ -577,22 +535,20 @@ bootstrap is a session that died mid-review, and the count-and-offer
 line is the backstop — offer to resume that session, never promote its
 tasks around it.
 
-**Where an advisor session's spec lands, and the record of what it filed.**
-At the filing yes, before the first create, the session posts the agreed
-spec verbatim, task list included, as **one comment on its governing
-issue** (`linear_patch.py comment`); a design written into the governing
-issue's body itself gets no comment. Each task is then filed as a
-**sub-issue of the governing issue**: `linear_issue.py create` with
-`--parent ENG-###` resolves the parent and sends `parentId` in the one
-`issueCreate`, so a filing costs no second write, and a parent that does
-not resolve refuses before anything is filed, since a half-parented set
-is worse than none. The **sub-issue relation is the filing record**; a
-reject shows as a canceled child. `ratify_staged.py` takes `--parent` in
-place of `--ids` on `ask`, `review`, `approve` and `gate` (and narrows
-`list` to it), so a session that died mid-review resumes from its issue
-number alone. An audit pulled from an audit issue parents its findings
-on that issue; an ad-hoc `--rotation` run has none. The curator's
-architect spin-off takes no parent: it is the future parent.
+**Where an advisor session's spec lands, and the record of what it filed.** At
+the filing yes, before the first create, the session posts the agreed spec
+verbatim, task list included, as **one comment on its governing issue**
+(`linear_patch.py comment`); a design written into the governing issue's body
+itself gets no comment. Each task is then filed as a **sub-issue of the
+governing issue**: `linear_issue.py create` with `--parent ENG-###` resolves the
+parent and sends `parentId` in the one `issueCreate`, so a filing costs no
+second write, and a parent that does not resolve refuses before anything is
+filed, since a half-parented set is worse than none. The **sub-issue relation is
+the filing record**; a reject shows as a canceled child. `ratify_staged.py`
+takes `--parent` in place of `--ids` on `ask`, `review`, `approve` and `gate`
+(and narrows `list` to it), so a session that died mid-review resumes from its
+issue number alone. The curator's architect spin-off takes no parent: it is the
+future parent.
 
 The governing issue closes **Done with its sub-issues still open**,
 which holds because the Engineering team's `autoCloseParentIssues` and
@@ -961,8 +917,8 @@ refiling, or offer it for a kill by ruling 3's necessity test as a question
 2 checkbox. Every kill on the operator's tick is one
 `board_batch.py fields --updates <file>` call whose entries carry
 `{"state": "Canceled", "reason": "<why>"}` (`--dry-run` first names the
-reason per issue). **Do not re-adjudicate a finding** — `audit-scope`
-cross-checked it before filing. The milestone leaves the parking set once
+reason per issue). **Do not re-adjudicate a finding** — it was
+cross-checked before filing. The milestone leaves the parking set once
 empty.
 
 **Rebase adjudication.** An executor rebasing onto main can meet two
@@ -1076,22 +1032,20 @@ aging at dispatch, or an age tiebreak with no priority write
 reasoning stays human); exempting a lowered item; the threshold as
 a literal in a tool or skill; a checkbox per bump.
 
-**Every filer proposes.** The `ratify-staged` filing ask carries a
-priority per task, with the filer's reasoning in a word; the yes writes
-it in the creating call; the filer then messages the curator alone the
-set, with any edges its yes placed, in one line. The curator confirms
-by silence or rewrites it; with no curator live the proposal stands and
-is named in the handoff. `linear-task` and `audit-scope` propose the
-same way; the curator's architect spin-off writes its own priority and
-messages the scheduler the id. `[Operator]` items stay fixed
-at Urgent. A `Claude:` issue is proposed at Urgent, so it lands ahead
-of product work rather than piling up into merge conflicts (operator,
-2026-12-01); in the `ratify-staged` filing it is the default, which
-`linear_issue.py create --claude-urgent` writes on every `Claude:`
-title with no stated priority (`ratify-staged` step 2). The curator
-writes Urgent on one that reaches Todo below it, and no edge follows.
-The review ask shows each task's filed
-priority, so an inflated proposal is a tick-and-comment away from
+**Every filer proposes.** The `ratify-staged` filing ask carries a priority per
+task, with the filer's reasoning in a word; the yes writes it in the creating
+call; the filer then messages the curator alone the set, with any edges its yes
+placed, in one line. The curator confirms by silence or rewrites it; with no
+curator live the proposal stands and is named in the handoff. `linear-task`
+proposes the same way; the curator's architect spin-off writes its own priority
+and messages the scheduler the id. `[Operator]` items stay fixed at Urgent. A
+`Claude:` issue is proposed at Urgent, so it lands ahead of product work rather
+than piling up into merge conflicts (operator, 2026-12-01); in the
+`ratify-staged` filing it is the default, which
+`linear_issue.py create --claude-urgent` writes on every `Claude:` title with no
+stated priority (`ratify-staged` step 2). The curator writes Urgent on one that
+reaches Todo below it, and no edge follows. The review ask shows each task's
+filed priority, so an inflated proposal is a tick-and-comment away from
 correction.
 
 ### Which milestones park, and which do not
@@ -1115,9 +1069,8 @@ Say which kind you mean when you write a rule against "a milestone",
 because the two behave oppositely. The distinction is by **name**, not
 by any field Linear exposes, so it lives here rather than being
 derivable — and the parking names are the closed set.
-`Audit findings` takes no new filings — audit findings stage under
-`Session pending` like any other advisor session's output — and it retires
-when its legacy contents drain.
+`Audit findings` takes no new filings, and it retires when its legacy
+contents drain.
 `Trim levers` retired with the per-session lever filing and is in
 neither kind: upkeep no longer counts it, so its residue of open
 levers is disposed of by hand in the curator's session (folded into one
@@ -1175,11 +1128,10 @@ e.g. `Claude: Add a /merge-tasks skill` — so all agent-infra work
 batches together and can be filtered, staged, and reviewed apart from
 product code on the board.
 
-- **Filing skills emit it.** `linear-task`, `audit-scope`,
-  and `schedule` prepend `Claude:` to a title when **every
-  path the fix will edit** is on the meta surface above. `/merge-tasks`
-  applies it when every issue it consolidates is meta, and the curator
-  when it files a handed task.
+- **Filing skills emit it.** `linear-task` and `schedule` prepend `Claude:` to a
+  title when **every path the fix will edit** is on the meta surface above.
+  `/merge-tasks` applies it when every issue it consolidates is meta, and the
+  curator when it files a handed task.
 - **The judgement is the filer's, not a field's.** The filer decides
   from what it already knows it is about to change: a filer composing
   an issue knows the surface it is describing.
@@ -1287,13 +1239,11 @@ substrate judgment is made once, in the table, rather than re-argued
 per issue.
 
 **Who writes it.** `linear-task` asks for the verb and substrate, and the filer
-writes `[Task/Bedrock]` for a default task; whoever files an audit issue writes
-`[Architect/Bedrock]` on it (`[Architect/Anthropic]` when the audit needs web
-search); `schedule` and the curator write `[Chore/Bedrock]` on
-operator-attended agent work and `[Operator]` on an item the operator executes;
-`architect` writes it on each task it files. Audit findings, trim batches and
-merge outputs are default tasks, and a filing through `linear_issue.py` gives
-them `[Task/Bedrock]`. **The dispatcher reads it**: planning dispatches
+writes `[Task/Bedrock]` for a default task; `schedule` and the curator write
+`[Chore/Bedrock]` on operator-attended agent work and `[Operator]` on an item
+the operator executes; `architect` writes it on each task it files. Trim batches
+and merge outputs are default tasks, and a filing through `linear_issue.py`
+gives them `[Task/Bedrock]`. **The dispatcher reads it**: planning dispatches
 `issue <n>` by number, and the dispatcher resolves the token through the title
 guard (`verb_check.py`, as a library) before admission, refusing the batch on a
 bare title, an `[Operator]` mark or an unreadable one; **the launcher reads it
@@ -1958,9 +1908,8 @@ wasted round trip entirely.
 ## Blocking relations
 
 **No automated writer files a blocking edge — ever.** Not a filing
-skill (`linear-task`, `audit-scope`, `trim-context`,
-`merge-tasks`, `schedule`),
-not an autonomous audit rotation. This holds for edges an agent believes are
+skill (`linear-task`, `trim-context`, `merge-tasks`, `schedule`).
+This holds for edges an agent believes are
 genuinely semantic, not just for file-overlap ones.
 
 **Where they *are* placed: where a human ticks or says yes.** A

@@ -94,9 +94,6 @@ restating them.
 
 ## The upkeep report
 
-**The close-out writes no audit directive** (why: `schedule`'s
-[`history.md`](../schedule/history.md)). **Carry the upkeep report
-forward verbatim** — its heading through its `End of upkeep report.`
-line:
-the tool splices only between the two and refuses a section whose
-end line is gone.
+**Carry the upkeep report forward verbatim** — its heading through its
+`End of upkeep report.` line: the tool splices only between the two and refuses
+a section whose end line is gone.

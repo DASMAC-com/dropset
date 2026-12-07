@@ -82,8 +82,8 @@ design because the fold convention asks for a part and a fingerprint per
 finding — which is exactly where the echo is worst. One audit session's nine
 ``save_issue`` calls cost ≈22.8k and supplied six of its eight largest single
 results; a scheduler session absorbing follow-ups made 27 for ≈30.1k. State,
-milestone and priority are parameters so one filer serves `audit-scope`
-(``Todo`` + ``Audit findings``), a planning follow-up (Backlog + a priority),
+milestone and priority are parameters so one filer serves an advisor session
+(Backlog + ``Session pending``), a planning follow-up (Backlog + a priority),
 and anything else that files in bulk.
 
 Each prints ONE line of accounting on success; ``find`` prints its rows —
@@ -922,8 +922,8 @@ def create_issue(
     decision-relevant is lost by suppressing them.
 
     State, milestone and priority are **parameters** rather than constants
-    precisely so one filer serves every bulk caller: `audit-scope` files
-    `Todo` + `Audit findings`, a planning follow-up files Backlog + a
+    precisely so one filer serves every bulk caller: an advisor session files
+    Backlog + `Session pending`, a planning follow-up files Backlog + a
     priority, and `trim_levers.py` keeps its own lever-specific writer for its
     fingerprint lifecycle. All of them go in the **creating** call — filing and
     then amending costs a second full echo and buys nothing.

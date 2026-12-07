@@ -316,7 +316,7 @@ GROUPS = [
 class SkillSizeTests(unittest.TestCase):
     def test_a_subject_key_becomes_a_dotless_lowercase_fingerprint(self):
         cases = {
-            ".claude/skills/audit-scope/SKILL.md": "skill-size:audit-scope",
+            ".claude/skills/ratify-staged/SKILL.md": "skill-size:ratify-staged",
             ".claude/skills/curate/SKILL.md#description": (
                 "skill-size:curate-description"
             ),

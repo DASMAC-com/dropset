@@ -17,8 +17,8 @@ reopens) and splits it with **no time argument**:
 - **finish**: the issue is In Review, so `review-pr` has already
   handed off at the queue, or an `architect` parent has put its
   filing ask ([the parent's finisher rule](#the-parents-finisher-rule));
-  any other `architect` session listed here (an empty-list survey or
-  an audit at its close ask) parks at In Review as a pauser does;
+  any other `architect` session listed here (an empty-list survey at
+  its close ask) parks at In Review as a pauser does;
 - **pause**: everything else, In Progress and chores included,
   however close the session thinks it is.
 

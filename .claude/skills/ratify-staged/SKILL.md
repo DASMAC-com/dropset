@@ -1,22 +1,17 @@
 ---
 name: ratify-staged
-description: The shared filing-and-review machinery an advisor-tier session (an architect design or survey, or audit findings) runs once its spec is agreed (an audit, having filed its findings already, enters at the review rounds). One filing ask names the N tasks and the blocking edges it proposes; on a yes they are filed Backlog plus the `Session pending` milestone. Then a one-checkbox-per-task review ask, repeated over held and unticked tasks until none is held, with commented tasks folded and their threads resolved. Ends in one batch write moving the whole set to Todo and a close gate asserting none is still parked. Drives `.claude/tools/ratify_staged.py`.
+description: The shared filing-and-review machinery an advisor-tier session (an architect design or survey) runs once its spec is agreed. One filing ask names the N tasks and the blocking edges it proposes; on a yes they are filed Backlog plus the `Session pending` milestone. Then a one-checkbox-per-task review ask, repeated over held and unticked tasks until none is held, with commented tasks folded and their threads resolved. Ends in one batch write moving the whole set to Todo and a close gate asserting none is still parked. Drives `.claude/tools/ratify_staged.py`.
 user-invocable: true
 ---
 
 # `ratify-staged`
 
 Stage 2 of an advisor session's output, written once for
-every consumer (`architect`'s design and survey shapes, and
-`audit-scope`'s findings).
-Stage 1 — the
-spec and its read-back loop — belongs to the consumer and ends with
-the task list the spec will file. **An audit enters at step 3**: its
-findings are the adversarial cross-check's survivors and carry no
-edges, so it has already filed them, makes step 2's announcement and
-goes straight to the review rounds. **Outside an audit, nothing is
-filed before the operator's yes to the filing ask**, and nothing moves
-to Todo until every filed task is ticked and uncommented.
+every consumer (`architect`'s design and survey shapes). Stage 1 —
+the spec and its read-back loop — belongs to the consumer and ends
+with the task list the spec will file. **Nothing is filed before the
+operator's yes to the filing ask**, and nothing moves to Todo until
+every filed task is ticked and uncommented.
 
 The tool reads `LINEAR_API_KEY` and `LINEAR_PROJECT_ID` and writes
 nothing but the final batch; `--help` on it lists the subcommands.
@@ -81,8 +76,7 @@ precedes a dispatched verb.
 issue to In Review with the board tool's `state` shape above; on a
 failed write, retry, since the ask is never put under In Progress.
 The filing and the review rounds run under In Review (`architect` →
-`closeout.md`). An audit, which enters at step 3, is excepted:
-`audit-scope` owns its state.
+`closeout.md`).
 
 When the operator says the spec is agreed, one `AskUserQuestion`,
 in the operator's wording (2026-10-23):
@@ -312,8 +306,7 @@ python3 .claude/tools/ratify_staged.py gate --ids <every filed id>
 
 Exit 1 names a task still under `Session pending`: the review is
 unfinished, so ask once more rather than closing. **There is no
-operator-absent approval path** (an audit files without an ask, but
-approves nothing that way). A session that dies mid-review leaves
+operator-absent approval path**. A session that dies mid-review leaves
 its tasks parked, where upkeep's `Session pending` count and `schedule`'s
 count-and-offer line catch them (`ratify_staged.py list` shows the
 pool; `list --parent <ENG-###>` narrows it to one session's set).

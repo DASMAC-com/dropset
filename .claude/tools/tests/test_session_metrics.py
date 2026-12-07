@@ -891,7 +891,7 @@ class Costing(unittest.TestCase):
             self.assertEqual(sm.RATES_BY_MODEL[model].verified, verified, model)
 
     def test_rollup_names_each_sub_agent_model_and_prices_it_at_its_row(self):
-        # The audit shape: a judgment lane on Fable, a mechanical lane on
+        # A fan-out's shape: a judgment lane on Fable, a mechanical lane on
         # Sonnet. Unequal output, so swapping the two rows changes the total.
         agg = sm.SessionAggregator()
         agg.ingest_main_line(

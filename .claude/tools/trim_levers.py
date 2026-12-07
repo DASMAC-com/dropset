@@ -10,9 +10,9 @@ deterministic acts in that loop:
   state? A **canceled** match is a recorded rejection and suppresses the lever
   permanently; an open match is a batch to fold into rather than a sibling to
   file. Titles and urls only — never a body. It takes any number of keys in one
-  call — ``audit-scope``'s dedup probes a whole finding set this way — and
-  prints ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key,
-  exiting 1 when any key is ``NONE``.
+  call, so a dedup probes a whole candidate set at once. It prints
+  ``MATCH <fingerprint> <issue> …`` or ``NONE <fingerprint>`` per key, exiting
+  1 when any key is ``NONE``.
 - ``compose`` — the batch bodies, from a parts file the analyst writes: one
   ``## <fingerprint> | <title>`` section per part. It numbers the parts, demotes
   their headings under ``# Part N``, carries exactly one ``**Fingerprint**:`` per
@@ -79,7 +79,7 @@ PAGE_SIZE = 100
 # Runaway backstop on a cursor-following read.
 MAX_PAGES = 40
 
-# Fingerprints per ``or`` filter in one probe read, so a large audit's keys
+# Fingerprints per ``or`` filter in one probe read, so a large batch's keys
 # never build one unbounded filter against Linear's query-complexity limit.
 PROBE_CHUNK = 25
 
@@ -265,7 +265,7 @@ def probe_many(
     So the body is fetched for the (few) candidates and matched line-anchored in
     this process.
 
-    An audit dedups every finding at once, so the keys share one ``or`` filter
+    A fold dedups every candidate at once, so the keys share one ``or`` filter
     per :data:`PROBE_CHUNK` keys — one paged read, not one per key — and each
     candidate is matched against every key in this process.
     """
@@ -690,8 +690,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument(
         "--fingerprints-file",
         metavar="FILE",
-        help="keys to probe, one per line (blank lines skipped) — an audit's "
-        "whole finding set in one call",
+        help="keys to probe, one per line (blank lines skipped) — a fold's "
+        "whole candidate set in one call",
     )
 
     comp = sub.add_parser("compose", help="batch bodies from a parts file")
