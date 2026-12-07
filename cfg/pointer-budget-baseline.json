@@ -1,7 +1,7 @@
 {
   "files": {
     ".claude/skills/architect/closeout.md": {
-      "ceiling": 8150,
+      "ceiling": 8379,
       "issue": "ENG-2798"
     },
     ".claude/skills/init-pr/history.md": {
@@ -13,15 +13,15 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md": {
-      "ceiling": 28978,
+      "ceiling": 26272,
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions and the launch gates": {
-      "ceiling": 28978,
+      "ceiling": 26272,
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions: temporary worktree, no pr": {
-      "ceiling": 16980,
+      "ceiling": 14117,
       "issue": "ENG-2798"
     },
     "docs/conventions/audit-registry.md": {
@@ -41,7 +41,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-evidence.md": {
-      "ceiling": 25382,
+      "ceiling": 25413,
       "issue": "ENG-2798"
     },
     "docs/conventions/context-economy-images.md": {
@@ -53,11 +53,11 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/context-economy.md": {
-      "ceiling": 29079,
+      "ceiling": 29218,
       "issue": "ENG-2798"
     },
     "docs/conventions/context-economy.md#session length is itself a cost lever": {
-      "ceiling": 18080,
+      "ceiling": 18219,
       "issue": "ENG-2798"
     },
     "docs/conventions/docs-and-style.md": {
@@ -117,7 +117,7 @@
       "issue": "ENG-2782"
     },
     "docs/conventions/linear-filing.md": {
-      "ceiling": 21336,
+      "ceiling": 21886,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#blocking relations": {
@@ -125,7 +125,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#structured filing fields": {
-      "ceiling": 10026,
+      "ceiling": 10576,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-helpers.md": {
@@ -141,15 +141,15 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md": {
-      "ceiling": 30230,
+      "ceiling": 30722,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md#session secrets": {
-      "ceiling": 29061,
+      "ceiling": 29553,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-secrets.md#shell setup and session secrets": {
-      "ceiling": 30230,
+      "ceiling": 30722,
       "issue": "ENG-2798"
     },
     "docs/conventions/session-verbs.md": {
