@@ -367,8 +367,8 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
             "# Thing\n\n## The ' + name + ' join\n", encoding="utf-8"
         )
         for source in (
-            "MSG = 'see docs/conventions/thing.md → \"' + name + \"x\\\"\"\n",
-            "MSG = \"see docs/conventions/thing.md → \" + name + '\"'\n",
+            'MSG = \'see docs/conventions/thing.md → "\' + name + "x\\""\n',
+            'MSG = "see docs/conventions/thing.md → " + name + \'"\'\n',
         ):
             with self.subTest(source=source):
                 self._tool(source)
@@ -380,7 +380,7 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
         (self.repo / "docs" / "conventions" / "thing.md").write_text(
             "# Thing\n\n## The 'quoted' term\n", encoding="utf-8"
         )
-        self._skill('See `docs/conventions/thing.md` → "\'quoted\' term".\n')
+        self._skill("See `docs/conventions/thing.md` → \"'quoted' term\".\n")
         result = cr.scan(self.repo)
         self.assertEqual((result["checked"], result["count"]), (1, 0))
 

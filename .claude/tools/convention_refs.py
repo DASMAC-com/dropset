@@ -727,7 +727,9 @@ def scan(repo: Path) -> dict:
             # `' + name + '`, which substring matching may still resolve. The
             # borrowed quotes are single-quoted delimiters at the anchor's
             # edges, so a code citer refuses an anchor that opens or closes
-            # with one; an apostrophe inside a word stays legal.
+            # with one; an apostrophe inside a word stays legal. Either edge
+            # alone, never both required: mixing `'` and `"` delimiters
+            # borrows on one side only.
             edges = anchor.strip()
             if comments and (edges[:1] == "'" or edges[-1:] == "'"):
                 dangling.append(
