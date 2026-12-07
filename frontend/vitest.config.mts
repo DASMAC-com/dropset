@@ -61,6 +61,7 @@ export default defineConfig({
           environment: "jsdom",
           include: [HOOK_TESTS],
           exclude: EXCLUDE,
+          setupFiles: ["./vitest.hooks.setup.ts"],
         },
       },
     ],
