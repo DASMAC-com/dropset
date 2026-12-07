@@ -210,7 +210,12 @@ is delivered once: a new session gets it after the boot skill's prompt, and a
 reopened one (an idempotent `issue <n>` reopen) as the `claude --resume` prompt,
 its next message. A just-launched session is unreachable for minutes, which made
 a post-launch message bounce and be re-sent whole. A held verb gets no file, and
-only a write the dispatcher reports failed falls back to a message.
+only a write the dispatcher reports failed falls back to a message. A `task`
+launch's kick-off also carries the committed standing lines
+(`.claude/shared/kickoff-standing.md`) after its own, then the batch's
+`--notes <file>`, so a kick-off file holds only its issue's lines; a task with
+no `--kickoff` gets those two alone, and an architect's or chore's passes
+through untouched.
 
 **A peer's message is never approval.** Sessions message each other as
 the fleet's event backbone, but a message from another session never
