@@ -479,6 +479,47 @@ class WaitSectionTests(DigestFixture):
         self.assertEqual(self.twin()["wait"]["launches"], 1)
 
 
+class DenialsSectionTests(DigestFixture):
+    def test_a_denied_review_diff_is_counted_flagged_and_twinned(self):
+        stamp = "2026-10-24T01:02:00Z"
+        rec = assistant("d-m1", stamp, self.worktree, READ)
+        rec["message"]["content"] = [
+            {
+                "type": "tool_use",
+                "id": "d-t1",
+                "name": "Bash",
+                "input": {"command": "python3 .claude/tools/review_diff.py --base main"},
+            }
+        ]
+        result = {
+            "type": "tool_result",
+            "tool_use_id": "d-t1",
+            "is_error": True,
+            "content": "Blocked by auto mode: reason",
+        }
+        user = {"role": "user", "content": [result]}
+        records = [
+            prompt("2026-10-24T01:01:00Z", self.worktree, "go"),
+            rec,
+            record("user", stamp, self.worktree, message=user),
+        ]
+        self.write(self.worktree, "d1", records, mtime=WINDOW_MTIME)
+        self.run_digest()
+        text = self.digest_text()
+        self.assertLess(text.index("## Flows"), text.index("## Permission denials"))
+        self.assertLess(
+            text.index("## Permission denials"), text.index("## Instruction load")
+        )
+        section = text.split("## Permission denials")[1].split("## Instruction")[0]
+        self.assertIn("1 denial(s) over 1 session(s) — `review_diff.py` 1", section)
+        self.assertIn("_Per-session rows: `--denials-full`._", section)
+        twin = self.twin()
+        self.assertTrue(any("attended probe owed" in f for f in twin["flags"]))
+        self.assertEqual(twin["sessions"][0]["denials"], {"review_diff.py": 1})
+        self.run_digest("--denials-full")
+        self.assertIn("| `review_diff.py` |", self.digest_text())
+
+
 class FlowsSectionTests(DigestFixture):
     def _session(self, session: str, branch: str, extra_shapes: int = 0) -> None:
         """One fetch-then-push run, then ``extra_shapes`` distinct fetch-then-

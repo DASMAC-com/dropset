@@ -4,7 +4,10 @@
 
 A **denial** is a tool result flagged ``is_error`` whose text carries one of
 :data:`DENIAL_PHRASES`. Only error results count: a file read or an issue
-body that merely quotes the phrase is not a denial. When a client version
+body that merely quotes the phrase is not a denial, nor is an error result
+quoting it past its opening :data:`PHRASE_WINDOW`. Only the main transcript is
+scanned: the review tools run in the main loop, so a sub-agent's denial is
+outside the count. When a client version
 words the denial differently the count goes to zero silently, so the phrases
 live in this one list and the test fixture pins the current wording.
 
@@ -38,9 +41,14 @@ DENIAL_PHRASES = (
 )
 # A denial of either names an owed attended probe.
 PROBE_TOOLS = ("review_diff.py", "wait_for_checks.py")
-# Truncation for the reason and the preceding call.
+# Truncation for the reason and the preceding call, and for a tool key.
 MAX_TEXT = 80
+MAX_KEY = 40
+# The phrase must open the result (the client's own wording leads it); an
+# error result quoting it further in — a failing test's output — is not one.
+PHRASE_WINDOW = 200
 INTERPRETERS = frozenset({"python", "python3", "node", "bash", "sh", "zsh"})
+INLINE_FLAGS = frozenset({"-c", "-e"})
 _HASH_RE = re.compile(r"\b[0-9a-f]{7,64}\b")
 _ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -76,7 +84,13 @@ def bash_name(command: str) -> str:
         return "Bash"
     first = Path(words[0]).name
     if first in INTERPRETERS:
-        for word in words[1:]:
+        rest = iter(words[1:])
+        for word in rest:
+            if word in INLINE_FLAGS:
+                # Inline code is never a key: it may carry anything.
+                return first
+            if word == "-m":
+                return next(rest, first)
             if not word.startswith("-"):
                 return Path(word).name
     return first
@@ -84,9 +98,8 @@ def bash_name(command: str) -> str:
 
 def tool_key(name: str, tool_input: dict) -> str:
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if name == "Bash" and isinstance(command, str):
-        return bash_name(command)
-    return name or "unknown"
+    key = bash_name(command) if name == "Bash" and isinstance(command, str) else name
+    return redact(key or "unknown", MAX_KEY).replace("`", "'")
 
 
 def call_summary(name: str, tool_input: dict) -> str:
@@ -134,9 +147,13 @@ def scan_records(
             continue
         if rec.get("type") == "assistant":
             for part in content:
-                if isinstance(part, dict) and part.get("type") == "tool_use":
-                    calls[part.get("id")] = (part.get("name"), part.get("input") or {})
-                    order.append(part.get("id"))
+                if (
+                    isinstance(part, dict)
+                    and part.get("type") == "tool_use"
+                    and part.get("id")
+                ):
+                    calls[part["id"]] = (part.get("name"), part.get("input") or {})
+                    order.append(part["id"])
             continue
         if rec.get("type") != "user":
             continue
@@ -151,7 +168,8 @@ def scan_records(
             ):
                 continue
             text = _result_text(part)
-            if not any(p in text for p in DENIAL_PHRASES):
+            head = text.lstrip()[:PHRASE_WINDOW]
+            if not any(p in head for p in DENIAL_PHRASES):
                 continue
             use_id = part.get("tool_use_id")
             name, tool_input = calls.get(use_id, ("unknown", {}))

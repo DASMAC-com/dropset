@@ -1,5 +1,6 @@
 """Tests for ``permission_denials.py`` — permission-mode denials counted
-from error tool results only — and its wiring into the digest."""
+from error tool results only. The digest wiring is covered in
+``test_session_digest.py`` (``DenialsSectionTests``)."""
 
 from __future__ import annotations
 
@@ -131,8 +132,39 @@ class ScanTest(unittest.TestCase):
             "denied by the Claude Code auto mode classifier", pd.DENIAL_PHRASES
         )
 
+    def test_an_error_quoting_the_phrase_deep_in_its_output_is_not_one(self) -> None:
+        output = "FAIL: test_x\n" + "x" * pd.PHRASE_WINDOW + " Blocked by auto mode"
+        records = [
+            FIXTURE[2],
+            {
+                "type": "user",
+                "timestamp": "2026-12-06T10:01:02Z",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": "t2",
+                            "is_error": True,
+                            "content": output,
+                        }
+                    ]
+                },
+            },
+        ]
+        self.assertEqual(pd.scan_records(records), [])
+
 
 class NamingTest(unittest.TestCase):
+    def test_inline_code_is_keyed_by_its_interpreter(self) -> None:
+        self.assertEqual(pd.bash_name("bash -c 'git show abc/`x`'"), "bash")
+        self.assertEqual(pd.bash_name("python3 -c 'print(1)'"), "python3")
+        self.assertEqual(pd.bash_name("python3 -m unittest -v"), "unittest")
+
+    def test_tool_key_is_redacted_and_capped(self) -> None:
+        key = pd.tool_key("Bash", {"command": "deadbeef1234 " + "y" * 99})
+        self.assertTrue(key.startswith("<hash>"))
+        self.assertLessEqual(len(key), pd.MAX_KEY)
+
     def test_bash_name(self) -> None:
         self.assertEqual(
             pd.bash_name("python3 .claude/tools/wait_for_checks.py --enqueue 9"),

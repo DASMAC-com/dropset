@@ -21,9 +21,9 @@ exceptions in `docs/conventions/github-mcp.md`. Each rule's provenance is in
 **A permission denial of `review_diff.py` (any step) or the enqueue is no
 verdict**: ask once ("yes, retry the review diff" or "… the enqueue" first;
 "stop here" or "skip, I'll merge by hand" second), then retry the same call
-once. A stop or second denial declines; a declined diff parks review with
-step 20's resume brief. Never retry unasked or route around it (no other
-command or permission edit).
+once. A stop, skip or second denial declines; a declined diff parks review with
+step 20's resume brief (no PR awaited, gates owed from the diff). Never retry
+unasked or route around it (no other command or permission edit).
 
 <!-- render:begin task-scratch -->
 
