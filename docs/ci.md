@@ -435,7 +435,7 @@ also appends a `machine_load.py --sample` line to the fleet log.
 
 A local pass is enough to take the next step, never to merge: CI runs
 once at the trigger, scoped to what the PR reaches (section 9), and the
-merge queue runs everything. CI is
+merge queue runs everything but the decks build. CI is
 skipped when it cannot speak for the tree: when the head carries the
 skip trailer, when HEAD is unpushed, when the tree is dirty, or after
 three failed reads in a row. The verdict then says `not-consulted`. An
@@ -642,8 +642,9 @@ builds neither Rust nor the frontend.
 - **The queue runs every step but the decks build.** The action's
   filter steps run only on `pull_request`, except the `decks` step (see
   "The decks build is gated in the queue too" below). On `merge_group`
-  and `push` their outputs are empty, and an empty output reads as a hit.
-  That is the unscoped backstop the local gate's scoping relies on.
+  and `push` the other steps' outputs are empty, and an empty output
+  reads as a hit. That is the unscoped backstop the local gate's scoping
+  relies on.
 - **An error over-runs.** The filter steps are `continue-on-error`, so a
   paths-filter or API failure also leaves the outputs empty and runs
   everything. Every gated job carries `pull-requests: read`, which the
@@ -666,7 +667,8 @@ builds neither Rust nor the frontend.
   `REMOTE_CLASSES` table, whose `rust` class is `review_diff.RUST_REACHABLE`
   itself and whose `every` list is the clippy hook entry's computed import
   closure. It also holds the backstop: every `hit` term compares `!= 'false'`,
-  and both filter steps run only on `pull_request` with `continue-on-error`.
+  and the `claimed` and `unclaimed` steps run only on `pull_request` with
+  `continue-on-error`.
   Each job's reach step must be `id: 'reach'` with the classes `REMOTE_REACH`
   gives it, and every later step must gate on
   `steps.reach.outputs.hit == 'true'` (`Lint` excepted). A job that drifts, or
@@ -681,16 +683,18 @@ builds neither Rust nor the frontend.
 ### The decks build is gated in the queue too
 
 The decks are rarely edited, and their build was about 0.4 minutes of
-`Lint`, the queue's slowest job on 42 of 80 entries (12-02 to 12-04). So
-the decks build is the one decided exception to the queue running
-everything: it runs only when the diff touches the `decks` queue class,
-on `pull_request` and `merge_group` alike. A `push` to main skips it
-regardless.
+`Lint`, the queue's slowest job on 42 of 80 entries (2026-12-02 to
+2026-12-04). So the decks build is the one decided exception to the
+queue running everything: it runs only when the diff touches the
+`decks` queue class, on `pull_request` and `merge_group` alike. A `push`
+to main skips it regardless.
 
 - **The filter**: `decks/**`, `brand-assets/**` (the build's `prebuild`
-  copies them in), `pnpm-lock.yaml`, `.github/workflows/lint.yml` and the
-  reach action itself. Neither `every` nor `unclaimed` widens it, so a
-  change elsewhere skips the build.
+  copies them in), `pnpm-lock.yaml`, `pnpm-workspace.yaml` (its
+  overrides reach the decks install), `frontend/.node-version` (the Node
+  the Lint job sets up), `.github/workflows/lint.yml` and the reach
+  action itself. Neither `every` nor `unclaimed` widens it, so a change
+  elsewhere skips the build.
 - **Same detector.** `decks` is a class of the same reach action, with
   its own filter step. That step runs only for a job naming `decks`
   (named alone), on both events. In the queue it diffs the entry's
@@ -703,8 +707,11 @@ regardless.
   branch.
 - **The accepted risk.** A change outside the filter that breaks the
   decks build is found at the next decks edit, not at the merge that
-  caused it. Locally nothing changes: the merge gate's `frontend` class
-  already runs `decks-build` only when its sources are reached.
+  caused it. The `Makefile`, whose `decks-build` recipe the step runs, is
+  left out on purpose: it changes often, and claiming it would forfeit
+  most of the saving. Locally nothing changes: the merge gate's
+  `frontend` class already runs `decks-build` only when its sources are
+  reached.
 
 ## 10. The node version check
 

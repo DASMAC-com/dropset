@@ -516,6 +516,35 @@ class ReachTest(unittest.TestCase):
         )
         self.assertOne(reach(action=action), "queue class `decks`")
 
+    def test_a_queue_term_off_its_positive_match(self):
+        # Unguarded, the skipped step's empty output is a hit for every job.
+        action = REACH_ACTION.replace(
+            "${{ (contains(format(' {0} ', inputs.classes), ' decks ')\n"
+            "      && steps.decks.outputs.decks != 'false')",
+            "${{ (steps.decks.outputs.decks != 'false')",
+        )
+        self.assertNotEqual(action, REACH_ACTION)
+        self.assertOne(reach(action=action), "queue class `decks`")
+
+    def test_a_queue_step_with_a_negated_match(self):
+        action = REACH_ACTION.replace(
+            "      contains(format(' {0} ', inputs.classes), ' decks ')\n"
+            "      && (github",
+            "      !contains(format(' {0} ', inputs.classes), ' decks ')\n"
+            "      && (github",
+        )
+        self.assertNotEqual(action, REACH_ACTION)
+        self.assertOne(reach(action=action), "only for a job naming `decks`")
+
+    def test_a_queue_step_off_the_pull_request(self):
+        action = REACH_ACTION.replace(
+            "      && (github.event_name == 'pull_request'\n"
+            "      || github.event_name == 'merge_group')\n",
+            "      && (github.event_name == 'merge_group')\n",
+        )
+        self.assertNotEqual(action, REACH_ACTION)
+        self.assertOne(reach(action=action), "`decks`", "pull_request and merge_group")
+
     def test_a_queue_step_off_the_merge_queue(self):
         action = REACH_ACTION.replace(
             "      || github.event_name == 'merge_group')\n", ")\n"

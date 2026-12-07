@@ -29,7 +29,8 @@ Two rules keep a gap from ever skipping a check:
   the tree a ``merge_group`` run checks in full.
 
 The accepted trade (``docs/ci.md`` → "The merge gate's reach classes"): the
-merge queue still runs everything, so a wrong skip costs one dequeue.
+merge queue still runs everything (the remote decks build excepted), so a
+wrong skip costs one dequeue.
 
 Standard library only; not a Cargo workspace member (``CLAUDE.md`` → "Skill
 tooling"). Tests: ``tests/test_ci_reach.py``, via ``make tools-tests``.

@@ -22,7 +22,7 @@ drifting. It fails, one line per finding, when:
 - the step-level change gate drifts (:func:`check_reach`): the reach
   action's filters differ from :data:`REMOTE_CLASSES` or
   :data:`QUEUE_CLASSES`, a queue class's step stops gating the queue on
-  the entry's own diff, its ``hit`` output
+  the entry's base and head commits, its ``hit`` output
   or filter steps would stop reading an empty output as a hit (the queue
   backstop), the ``every`` class is not the clippy hook entry's import
   closure, or a table job's reach step is missing, repeated, misnamed or
@@ -101,7 +101,10 @@ QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
         ".github/workflows/lint.yml",
         "brand-assets/**",
         "decks/**",
+        # The Node the Lint job sets up, which the build runs on.
+        "frontend/.node-version",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
     ),
 }
 
@@ -563,11 +566,18 @@ def action_backstop(
                 f"(its ' {name} ' input match and steps.claimed.outputs.{name})"
             )
     for name in sorted(queue):
-        guard = f"!contains(format(' {{0}} ', inputs.classes), ' {name} ')"
-        if f"{name}.{name}" not in read or guard not in value:
+        named = f"contains(format(' {{0}} ', inputs.classes), ' {name} ')"
+        # The term itself sits under the positive match: unguarded, an empty
+        # output (every job but the one naming it skips its step) would read
+        # as a hit for every job.
+        term = re.compile(
+            rf"(?<!!){re.escape(named)} && steps\.{name}\.outputs\.{name} != 'false'"
+        )
+        if not term.search(value) or f"!{named}" not in value:
             problems.append(
                 f"{REACH_ACTION} `hit` needs a term for queue class `{name}` "
-                f"(steps.{name}.outputs.{name}) and `{guard}` on the rest"
+                f"(`{named} && steps.{name}.outputs.{name}`) and `!{named}` "
+                f"on the rest"
             )
     runs = lines[next((i for i, x in enumerate(lines) if x == "runs:"), len(lines)) :]
     for step in _steps(runs, 2):
@@ -649,8 +659,9 @@ def check_reach(
     ``partial`` job at least one); no step may read the output any other
     way, and a job the table does not list must not run it. With
     ``every_closure``, the ``every`` class must be exactly those paths. Each
-    ``queue`` class's filter must hold exactly its globs, outside the
-    ``unclaimed`` deny-list, and a job naming one names nothing else.
+    ``queue`` class's filter must hold exactly its globs (the ``unclaimed``
+    comparison, derived from ``classes`` alone, keeps them off the
+    deny-list), and a job naming one names nothing else.
     """
     problems: list[str] = action_backstop(
         action, set(classes) - {"every"}, frozenset(queue)
@@ -689,7 +700,9 @@ def check_reach(
             f"{REACH_ACTION} filter `unclaimed` needs predicate-quantifier 'every'"
         )
     for name in sorted(set(filters) - set(classes) - set(queue) - {"unclaimed"}):
-        problems.append(f"{REACH_ACTION} filter `{name}` is not in REMOTE_CLASSES")
+        problems.append(
+            f"{REACH_ACTION} filter `{name}` is not in REMOTE_CLASSES or QUEUE_CLASSES"
+        )
 
     gated_classes = (set(classes) - {"every"}) | set(queue)
     for key, want_classes in sorted(reach.items()):
