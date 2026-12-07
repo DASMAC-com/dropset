@@ -895,8 +895,9 @@ class PassTests(unittest.TestCase):
             step["sections"][0],
             "Current direction and checkpoints: 100 chars (target 8,000)",
         )
-        done = render(result).split("DONE (")[1].split("\n\n")[0]
-        self.assertIn("Fleet state: 200 chars", done)
+        for doc in (False, True):
+            done = render(result, doc=doc).split("DONE (")[1].split("\n\n")[0]
+            self.assertIn("Fleet state: 200 chars", done)
 
     def test_an_over_target_section_is_marked_and_needs_a_look(self):
         step, result = self._planning_step(

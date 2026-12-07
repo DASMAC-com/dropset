@@ -53,7 +53,7 @@ since what a design decided stays on its issue. The scheduler's notes fold into
 their sections; `In-session notes` is swept, keeping only the dated notes whose
 task has not merged (a ruling note owed past 14 days is raised in your tab,
 since no bootstrap reads the section), and no ruling, doctrine or method text
-survives outside it. A handoff consolidated from
+survives outside `In-session notes`. A handoff consolidated from
 `Notes for the next planning session` is deleted, never annotated `Swept at`
 (SKILL → "Write the state of play"). A decision the scheduler did not checkpoint
 is not in the notes and is lost; write only what the notes and the board show.
@@ -64,8 +64,8 @@ issue, never document text.
 step sizes each top-level section and the whole document in characters against
 advisory targets (60,000 whole, 8,000 for the direction section). For each line
 marked `OVER`, the close-out either deletes under the rule above or names a
-one-line reason in your summary. Nothing fails, and no write is refused, on a
-size.
+one-line reason in your tab beside the inbox and operator counts. Nothing fails,
+and no write is refused, on a size.
 
 **The day report** goes under `Session-metrics state`, carried from
 the scheduler's last checkpoint: the PRs merged today, the spend
