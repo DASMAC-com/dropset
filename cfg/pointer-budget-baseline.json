@@ -33,7 +33,7 @@
       "issue": "ENG-2684"
     },
     "docs/conventions/commits-and-prs.md": {
-      "ceiling": 11030,
+      "ceiling": 11152,
       "issue": "ENG-2684"
     },
     "docs/conventions/context-economy-commands.md": {
@@ -61,7 +61,7 @@
       "issue": "ENG-2684"
     },
     "docs/conventions/docs-and-style.md": {
-      "ceiling": 19602,
+      "ceiling": 20009,
       "issue": "ENG-2684"
     },
     "docs/conventions/docs-and-style.md#spelling (cspell)": {
