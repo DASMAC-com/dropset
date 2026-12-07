@@ -497,9 +497,10 @@ so does an empty diff or a git failure. The gate prints one line per
 skipped target or hook with its class and the branch's, and the verdict
 carries `skipped=<targets>,lint:<hook>`. The convention docs and
 `CLAUDE.md` claim `tools` because the tools tests read them from the
-tree; other prose reaches only the file-level hooks. For the same reason
-the reach action, `.gitignore` and `frontend/package.json` claim `tools`
-beside their own class, and the audit ignore files claim it alone.
+tree; other prose reaches only the file-level hooks. A tools test also
+reads the reach action, `.gitignore` and `frontend/package.json` from the
+tree, so they claim `tools` beside their own class; the audit ignore files
+claim it alone.
 
 The trade, accepted: the merge queue still runs everything in full (the
 decks build excepted, section 9), so a wrong local skip costs one dequeue
@@ -681,7 +682,8 @@ fail-closed. A new tree, a workflow file or the action itself reaches
 every class, so forgetting to claim a path over-runs and never skips.
 Docs and markdown are claimed by `tools`, since some tools tests read
 the committed docs. A docs-only PR therefore runs the tools tests and
-builds neither Rust nor the frontend.
+builds neither Rust nor the frontend. The audit ignore files and
+`frontend/package.json` claim `tools` too, as in the local gate.
 
 - **The queue runs every step but the decks build.** The action's
   filter steps run only on `pull_request`, except the `decks` step (see

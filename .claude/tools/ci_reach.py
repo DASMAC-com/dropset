@@ -66,8 +66,9 @@ AUDIT_IGNORE_FILES = (
 )
 
 #: The frontend manifest, whose ``packageManager`` pin a tools test resolves
-#: on the real tree. The remote ``tools`` class claims it too, since the
-#: remote ``frontend`` class alone would skip the tools tests.
+#: on the real tree. The remote ``tools`` class claims it too
+#: (``ci_mirror_check.REMOTE_CLASSES``), since the remote ``frontend`` class
+#: alone would skip the tools tests.
 FRONTEND_PIN_FILES = ("frontend/package.json",)
 
 #: What ``make tools-tests`` reads: the Python trees it discovers, the shell
