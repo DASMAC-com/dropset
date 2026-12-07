@@ -207,7 +207,8 @@ type Call =
       subscription: Id;
     };
 
-const text = (data: Buffer | ArrayBuffer | Buffer[]): string =>
+// A socket message's text; the upgrade spike (lib/server/wsSpike.ts) shares it.
+export const text = (data: Buffer | ArrayBuffer | Buffer[]): string =>
   Array.isArray(data)
     ? Buffer.concat(data).toString("utf8")
     : Buffer.from(data as ArrayBuffer).toString("utf8");

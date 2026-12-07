@@ -302,7 +302,9 @@ const RETIRED_RPC_VARS: Record<string, string> = {
 
 export type RpcProvider = { url: URL; wsUrl: URL; origin: string };
 
-const parsed = (name: string, value: string, schemes: string[]): URL => {
+// The URL in `value`, or a throw naming `name` (never the value) when it does
+// not parse or its scheme is not one of `schemes`.
+export const parsed = (name: string, value: string, schemes: string[]): URL => {
   let url: URL;
   try {
     url = new URL(value);
