@@ -152,17 +152,13 @@ is not repeated here.
   returned 85 files from main's own commits (≈2.0k) against a 6-file
   branch diff; a premature "delivered" note was invalidated by the
   adversarial pass, forcing a second corrections append.
-- **Review on a long prefix (step 3).** A Bedrock session (\$20, 169
-  turns) grew its prefix 49.3k → 411.0k, and the review ran on top of
-  the whole implement phase. Main moved four times, forcing three
-  rebases (one re-running both full Rust suites), and every lens
-  hand-off, CI wait and rebase turn replayed ≈66k of implement-phase
-  file slices a fresh session would not have carried. The offer once
-  waited for a ~250k prefix. The review gate later ranked as the
-  day's top wait cause (12.8h over 24 sessions). Four accounts showed
-  its overnight tail, with most of the session's cost after the
-  question: a 20h gap with 63% of dollars after it, an 18.8h stall
-  with 84% of tokens after it. So it now opens past ~100 turns or a ~200k
-  prefix. One more account spent 7 of its 15 operator-wait minutes on
-  the scope-band ask for a test-heavy overage, which now settles
-  without asking.
+- **Review on a long prefix (step 3).** A fresh-session offer, past
+  ~100 turns or a ~200k prefix, was retired on 12-06. Over the 13
+  task transcripts that ran review, review entered at a median 150K
+  prefix and ran a median 40 turns (≈\$2.87 main loop); the modelled
+  saving of a fresh session had a median of −\$0.35, over \$2 in 1 of
+  13 and over \$5 in none, since the replayed prefix bills at the
+  cached-read rate and a fresh session pays its own cold start. A
+  cycled builder also meets review findings without its context. One
+  account spent 7 of its 15 operator-wait minutes on the scope-band
+  ask for a test-heavy overage, which now settles without asking.
