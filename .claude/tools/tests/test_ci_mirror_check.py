@@ -298,12 +298,15 @@ outputs:
     description: >-
       'true' when the job's heavy steps must run
     value: >-
-      ${{ steps.claimed.outputs.every != 'false'
+      ${{ (contains(format(' {0} ', inputs.classes), ' decks ')
+      && steps.decks.outputs.decks != 'false')
+      || (!contains(format(' {0} ', inputs.classes), ' decks ')
+      && (steps.claimed.outputs.every != 'false'
       || steps.unclaimed.outputs.unclaimed != 'false'
       || (contains(format(' {0} ', inputs.classes), ' rust ')
       && steps.claimed.outputs.rust != 'false')
       || (contains(format(' {0} ', inputs.classes), ' tools ')
-      && steps.claimed.outputs.tools != 'false') }}
+      && steps.claimed.outputs.tools != 'false'))) }}
 runs:
   steps:
   - continue-on-error: true
@@ -332,6 +335,19 @@ runs:
         - '!**/*.rs'
         - '!.claude/**'
       predicate-quantifier: 'every'
+  - continue-on-error: true
+    id: 'decks'
+    if: |
+      contains(format(' {0} ', inputs.classes), ' decks ')
+      && (github.event_name == 'pull_request'
+      || github.event_name == 'merge_group')
+    uses: 'example/paths-filter@x'
+    with:
+      base: '${{ github.event.merge_group.base_sha }}'
+      filters: |
+        decks:
+        - 'decks/**'
+      ref: '${{ github.event.merge_group.head_sha }}'
   using: 'composite'
 """
 
@@ -361,6 +377,7 @@ name: 'Lint'
 """
 
 CLASSES = {"every": ("tool.py",), "rust": ("**/*.rs",), "tools": (".claude/**",)}
+QUEUE = {"decks": ("decks/**",)}
 REACH = {"lint.yml:clippy": ("rust",)}
 
 
@@ -371,6 +388,7 @@ def reach(
     table=None,
     partial=frozenset(),
     every_closure=None,
+    queue=None,
 ):
     return cmc.check_reach(
         {"lint.yml": workflow},
@@ -379,6 +397,7 @@ def reach(
         REACH if table is None else table,
         partial,
         every_closure,
+        QUEUE if queue is None else queue,
     )
 
 
@@ -475,10 +494,63 @@ class ReachTest(unittest.TestCase):
     def test_a_class_with_no_hit_term(self):
         action = REACH_ACTION.replace(
             "      || (contains(format(' {0} ', inputs.classes), ' tools ')\n"
-            "      && steps.claimed.outputs.tools != 'false') }}",
-            " }}",
+            "      && steps.claimed.outputs.tools != 'false'))) }}",
+            ")) }}",
         )
         self.assertOne(reach(action=action), "no term for class `tools`")
+
+    def test_a_queue_class_glob_drift(self):
+        problems = reach(queue={"decks": ("decks/**", "pnpm-lock.yaml")})
+        self.assertOne(problems, "`decks` differs from QUEUE_CLASSES")
+
+    def test_a_queue_filter_not_in_the_table(self):
+        # Unlisted, its merge_group guard is also a pull_request-only breach.
+        problems = reach(queue={})
+        self.assertTrue(any("`decks` is not in REMOTE_CLASSES" in p for p in problems))
+        self.assertTrue(any("only on pull_request" in p for p in problems))
+
+    def test_a_queue_class_without_its_hit_term(self):
+        action = REACH_ACTION.replace(
+            "      || (!contains(format(' {0} ', inputs.classes), ' decks ')\n",
+            "      || (\n",
+        )
+        self.assertOne(reach(action=action), "queue class `decks`")
+
+    def test_a_queue_step_off_the_merge_queue(self):
+        action = REACH_ACTION.replace(
+            "      || github.event_name == 'merge_group')\n", ")\n"
+        )
+        self.assertOne(reach(action=action), "`decks`", "merge_group")
+
+    def test_a_queue_step_run_for_every_job(self):
+        action = REACH_ACTION.replace(
+            "      contains(format(' {0} ', inputs.classes), ' decks ')\n"
+            "      && (github",
+            "      (github",
+        )
+        self.assertOne(reach(action=action), "only for a job naming `decks`")
+
+    def test_a_queue_step_without_the_entry_diff(self):
+        action = REACH_ACTION.replace(
+            "      ref: '${{ github.event.merge_group.head_sha }}'\n", ""
+        )
+        self.assertOne(reach(action=action), "`ref: github.event.merge_group")
+
+    def test_a_pull_request_step_run_in_the_queue(self):
+        action = REACH_ACTION.replace(
+            "    id: 'unclaimed'\n    if: |\n      github.event_name == "
+            "'pull_request'\n",
+            "    id: 'unclaimed'\n    if: |\n      github.event_name == "
+            "'pull_request' || github.event_name == 'merge_group'\n",
+        )
+        self.assertOne(reach(action=action), "`unclaimed`", "only on pull_request")
+
+    def test_a_queue_class_named_beside_another(self):
+        workflow = REACH_YML.replace("classes: 'rust'", "classes: 'decks rust'")
+        problems = reach(
+            workflow=workflow, table={"lint.yml:clippy": ("decks", "rust")}
+        )
+        self.assertOne(problems, "named alone")
 
     def test_a_filter_step_off_the_pull_request_guard(self):
         action = REACH_ACTION.replace(

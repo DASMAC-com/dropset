@@ -499,9 +499,10 @@ carries `skipped=<targets>,lint:<hook>`. The convention docs and
 `CLAUDE.md` claim `tools` because the tools tests read them from the
 tree; other prose reaches only the file-level hooks.
 
-The trade, accepted: the merge queue still runs everything in full, so a
-wrong local skip costs one dequeue and a rerun, never a red main. This
-changes nothing the merge queue or a remote run executes.
+The trade, accepted: the merge queue still runs everything in full (the
+decks build excepted, section 9), so a wrong local skip costs one dequeue
+and a rerun, never a red main. This changes nothing the merge queue or a
+remote run executes.
 
 The trigger tool and the stale-run cancel of section 8 are
 `.claude/tools/ci_runs.py`. `trigger --pr N`
@@ -608,7 +609,8 @@ week re-opens what the local suite runs.
 
 ## 9. Step-level change gates
 
-CI runs what a change reaches, and the merge queue runs everything.
+CI runs what a change reaches, and the merge queue runs everything but
+the decks build.
 `test.yml` does this with its `Detect changes` job and `code` filter
 (section 6). The other heavy jobs do it with one step, the composite
 action `.github/actions/reach`: `Lint (clippy)`, `Lint (rustdoc)` and
@@ -625,7 +627,8 @@ and reports success in seconds.
 | `Lint (clippy)`, `Lint (rustdoc)` | `rust`               |
 | `Lint (tools-tests)`              | `tools`              |
 | `SDK`                             | `rust` or `frontend` |
-| `Frontend`, `Lint`'s decks build  | `frontend`           |
+| `Frontend`                        | `frontend`           |
+| `Lint`'s decks build              | `decks` (queue too)  |
 
 A changed file reaches a class when it matches that class's globs, the
 `every` list (the tool sources the clippy and rustdoc hooks run
@@ -636,10 +639,11 @@ Docs and markdown are claimed by `tools`, since some tools tests read
 the committed docs. A docs-only PR therefore runs the tools tests and
 builds neither Rust nor the frontend.
 
-- **The queue runs every step.** The action's filter steps run only on
-  `pull_request`. On `merge_group` and `push` their outputs are empty,
-  and an empty output reads as a hit. That is the unscoped backstop the
-  local gate's scoping relies on.
+- **The queue runs every step but the decks build.** The action's
+  filter steps run only on `pull_request`, except the `decks` step (see
+  "The decks build is gated in the queue too" below). On `merge_group`
+  and `push` their outputs are empty, and an empty output reads as a hit.
+  That is the unscoped backstop the local gate's scoping relies on.
 - **An error over-runs.** The filter steps are `continue-on-error`, so a
   paths-filter or API failure also leaves the outputs empty and runs
   everything. Every gated job carries `pull-requests: read`, which the
@@ -673,6 +677,34 @@ builds neither Rust nor the frontend.
   tests read committed docs, and `every` replaces the local gate's own-inputs
   list. A remote filter cannot see a Rust test that reads a frontend file as a
   fixture; the queue catches that case.
+
+### The decks build is gated in the queue too
+
+The decks are rarely edited, and their build was about 0.4 minutes of
+`Lint`, the queue's slowest job on 42 of 80 entries (12-02 to 12-04). So
+the decks build is the one decided exception to the queue running
+everything: it runs only when the diff touches the `decks` queue class,
+on `pull_request` and `merge_group` alike. A `push` to main skips it
+regardless.
+
+- **The filter**: `decks/**`, `brand-assets/**` (the build's `prebuild`
+  copies them in), `pnpm-lock.yaml`, `.github/workflows/lint.yml` and the
+  reach action itself. Neither `every` nor `unclaimed` widens it, so a
+  change elsewhere skips the build.
+- **Same detector.** `decks` is a class of the same reach action, with
+  its own filter step. That step runs only for a job naming `decks`
+  (named alone), on both events. In the queue it diffs the entry's
+  `merge_group.base_sha` against its `head_sha`, a diff that also covers
+  the entries ahead of it. A filter error still leaves the output empty,
+  and the build runs.
+- **Held by the check.** `ci_mirror_check.py` holds the filter equal to
+  its `QUEUE_CLASSES` table, and holds the step's guard, its `base` and
+  `ref`, and the `hit` term that excludes the class from the other
+  branch.
+- **The accepted risk.** A change outside the filter that breaks the
+  decks build is found at the next decks edit, not at the merge that
+  caused it. Locally nothing changes: the merge gate's `frontend` class
+  already runs `decks-build` only when its sources are reached.
 
 ## 10. The node version check
 

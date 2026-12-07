@@ -20,7 +20,9 @@ drifting. It fails, one line per finding, when:
   or the top-level ``hooks`` object names a class that is unknown or
   ``always`` (``ci_mirror.parse`` refuses both; the finding names why);
 - the step-level change gate drifts (:func:`check_reach`): the reach
-  action's filters differ from :data:`REMOTE_CLASSES`, its ``hit`` output
+  action's filters differ from :data:`REMOTE_CLASSES` or
+  :data:`QUEUE_CLASSES`, a queue class's step stops gating the queue on
+  the entry's own diff, its ``hit`` output
   or filter steps would stop reading an empty output as a hit (the queue
   backstop), the ``every`` class is not the clippy hook entry's import
   closure, or a table job's reach step is missing, repeated, misnamed or
@@ -89,13 +91,27 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+#: The queue classes, the decided exception to the queue running everything
+#: (docs/ci.md, "The decks build is gated in the queue too"): each has its
+#: own filter step, of its own name, that also runs on ``merge_group``, and
+#: neither ``every`` nor ``unclaimed`` widens it. A job names one alone.
+QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
+    "decks": (
+        ".github/actions/reach/action.yml",
+        ".github/workflows/lint.yml",
+        "brand-assets/**",
+        "decks/**",
+        "pnpm-lock.yaml",
+    ),
+}
+
 #: ``<workflow>:<job id>`` to the classes its reach step names: the job's
 #: heavy steps run when the diff reaches any of them.
 REMOTE_REACH: dict[str, tuple[str, ...]] = {
     # `Frontend`.
     "frontend.yml:frontend": ("frontend",),
     # `Lint`: only its decks build is gated; the hooks always run.
-    "lint.yml:lint": ("frontend",),
+    "lint.yml:lint": ("decks",),
     # `Lint (clippy)` and `Lint (rustdoc)`.
     "lint.yml:lint-rust": ("rust",),
     # `Lint (tools-tests)`.
@@ -505,13 +521,18 @@ def reach_jobs(text: str) -> dict[str, ReachJob]:
     return jobs
 
 
-def action_backstop(action: str, classes: set[str]) -> list[str]:
+def action_backstop(
+    action: str, classes: set[str], queue: frozenset[str] = frozenset(QUEUE_CLASSES)
+) -> list[str]:
     """What the queue backstop rests on in the action, each break named.
 
     Every output term of ``hit`` must compare ``!= 'false'`` (so an empty
     output, on ``merge_group``, ``push`` or a filter error, reads as a hit),
     each class needs its own term, and every paths-filter step must run only
-    on ``pull_request`` and carry ``continue-on-error: true``.
+    on ``pull_request`` and carry ``continue-on-error: true``. A ``queue``
+    class's term reads its own step, which must run only for a job naming
+    it, on ``pull_request`` and ``merge_group``, diffing the entry's base and
+    head commits; the other branch of ``hit`` must exclude it.
     """
     problems: list[str] = []
     lines = action.splitlines()
@@ -541,13 +562,48 @@ def action_backstop(action: str, classes: set[str]) -> list[str]:
                 f"{REACH_ACTION} `hit` has no term for class `{name}` "
                 f"(its ' {name} ' input match and steps.claimed.outputs.{name})"
             )
+    for name in sorted(queue):
+        guard = f"!contains(format(' {{0}} ', inputs.classes), ' {name} ')"
+        if f"{name}.{name}" not in read or guard not in value:
+            problems.append(
+                f"{REACH_ACTION} `hit` needs a term for queue class `{name}` "
+                f"(steps.{name}.outputs.{name}) and `{guard}` on the rest"
+            )
     runs = lines[next((i for i, x in enumerate(lines) if x == "runs:"), len(lines)) :]
     for step in _steps(runs, 2):
         uses = _key_text(step, "uses") or ""
         if "paths-filter" not in uses:
             continue
         step_id = _unquote(_key_text(step, "id") or "?")
-        if "github.event_name == 'pull_request'" not in (_key_text(step, "if") or ""):
+        condition = _key_text(step, "if") or ""
+        if step_id in queue:
+            named = f"contains(format(' {{0}} ', inputs.classes), ' {step_id} ')"
+            if (
+                not all(
+                    need in condition
+                    for need in (
+                        named,
+                        "github.event_name == 'pull_request'",
+                        "github.event_name == 'merge_group'",
+                    )
+                )
+                or f"!{named}" in condition
+            ):
+                problems.append(
+                    f"{REACH_ACTION} step `{step_id}` must run on pull_request "
+                    f"and merge_group, only for a job naming `{step_id}`"
+                )
+            for key, sha in (("base", "base_sha"), ("ref", "head_sha")):
+                if f"github.event.merge_group.{sha}" not in (
+                    _key_text(step, key) or ""
+                ):
+                    problems.append(
+                        f"{REACH_ACTION} step `{step_id}` needs "
+                        f"`{key}: github.event.merge_group.{sha}`"
+                    )
+        elif "github.event_name == 'pull_request'" not in condition or (
+            "merge_group" in condition
+        ):
             problems.append(
                 f"{REACH_ACTION} step `{step_id}` must run only on pull_request"
             )
@@ -581,6 +637,7 @@ def check_reach(
     reach: dict[str, tuple[str, ...]] = REMOTE_REACH,
     partial: frozenset[str] = REMOTE_PARTIAL,
     every_closure: list[str] | None = None,
+    queue: dict[str, tuple[str, ...]] = QUEUE_CLASSES,
 ) -> list[str]:
     """Every drift between the step-level change gate and its tables.
 
@@ -591,24 +648,29 @@ def check_reach(
     classes, and gate each later step on :data:`REACH_CONDITION` (a
     ``partial`` job at least one); no step may read the output any other
     way, and a job the table does not list must not run it. With
-    ``every_closure``, the ``every`` class must be exactly those paths.
+    ``every_closure``, the ``every`` class must be exactly those paths. Each
+    ``queue`` class's filter must hold exactly its globs, outside the
+    ``unclaimed`` deny-list, and a job naming one names nothing else.
     """
-    problems: list[str] = action_backstop(action, set(classes) - {"every"})
+    problems: list[str] = action_backstop(
+        action, set(classes) - {"every"}, frozenset(queue)
+    )
     if every_closure is not None and sorted(classes.get("every", ())) != every_closure:
         problems.append(
             f"REMOTE_CLASSES `every` must be {HOOK_ENTRY}.py's import closure "
             f"{every_closure}"
         )
     filters, quantifier = parse_reach_action(action)
-    for name, globs in classes.items():
+    for name, globs in {**classes, **queue}.items():
         have = filters.get(name)
         if have is None:
             problems.append(f"{REACH_ACTION} has no `{name}` filter")
         elif sorted(have) != sorted(globs):
             missing = sorted(set(globs) - set(have))
             extra = sorted(set(have) - set(globs))
+            table = "QUEUE_CLASSES" if name in queue else "REMOTE_CLASSES"
             problems.append(
-                f"{REACH_ACTION} filter `{name}` differs from REMOTE_CLASSES "
+                f"{REACH_ACTION} filter `{name}` differs from {table} "
                 f"(missing {missing}, extra {extra})"
             )
         elif quantifier.get(name) != "some":
@@ -626,10 +688,17 @@ def check_reach(
         problems.append(
             f"{REACH_ACTION} filter `unclaimed` needs predicate-quantifier 'every'"
         )
-    for name in sorted(set(filters) - set(classes) - {"unclaimed"}):
+    for name in sorted(set(filters) - set(classes) - set(queue) - {"unclaimed"}):
         problems.append(f"{REACH_ACTION} filter `{name}` is not in REMOTE_CLASSES")
 
-    gated_classes = set(classes) - {"every"}
+    gated_classes = (set(classes) - {"every"}) | set(queue)
+    for key, want_classes in sorted(reach.items()):
+        mixed = sorted(set(want_classes) & set(queue))
+        if mixed and len(want_classes) > 1:
+            problems.append(
+                f"REMOTE_REACH {key} names queue class(es) {mixed} beside "
+                f"others; a queue class is named alone"
+            )
     found = {
         f"{wf}:{job}": rj
         for wf, text in sorted(workflows.items())
