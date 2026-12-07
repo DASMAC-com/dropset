@@ -58,7 +58,7 @@ So **stage work so that a session stays short** — on the order of
 **4–5 levers or findings per PR**. This binds at *breakdown* time,
 which is the only place it can: a session cannot retroactively shorten
 itself, so the decision belongs to whoever splits the work. The fold
-rules in `docs/conventions/linear-automation.md` and the `schedule`,
+rules in `docs/conventions/linear-filing.md` and the `schedule`,
 `merge-tasks` and `trim-context` skills are where it is implemented.
 
 **Turns are the quantity to minimize; lines and result sizes are

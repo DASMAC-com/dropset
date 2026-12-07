@@ -177,7 +177,7 @@ Otherwise, the full bootstrap:
    (`linear-automation.md` → "The curator's branch procedures").
 
 1. **Cut the collision clusters from file overlap**, per
-   `docs/conventions/linear-automation.md` → "Overlap is a
+   `docs/conventions/linear-filing.md` → "Overlap is a
    cluster, never an ordering": per shared area, as prose, judged
    from the titles and any prose already held — a body only where
    the overlap turns on it. It is a

@@ -271,7 +271,7 @@ sessions append, and an abrupt close skips the close-out. So:
 
 **Reconcile file collisions as you dispatch — by reading.** The
 curator's bootstrap records a **first cut** of the collision
-clusters per `docs/conventions/linear-automation.md` → "Overlap is
+clusters per `docs/conventions/linear-filing.md` → "Overlap is
 a cluster, never an ordering" — per shared area, never by
 connected component, never as an ordering, as prose, never a
 `related` link. The automated machinery and the `**Touches**:`
@@ -332,7 +332,7 @@ units.
 
 **3. Propose blocking edges; place none.** Edges mean **semantic
 rollout ordering** or **a dispatch hold** (step 2), human-ticked
-and curator-placed (`docs/conventions/linear-automation.md` →
+and curator-placed (`docs/conventions/linear-filing.md` →
 "Blocking relations"). A proposal is one `SendMessage` to the
 curator in the turn that finds it — the pair and the reason —
 riding the curator's next ask; this session's own ask carries no

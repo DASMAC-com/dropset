@@ -427,7 +427,7 @@ missing ruling or section, and on a live ruling no row reads.
    its findings after the parent's spec, never editing its text —
    the one exception to writing nothing on another issue, never an
    ancestor's state, title or edges (2026-12-02). Mechanism:
-   `docs/conventions/linear-automation.md` → "Spec trees: two
+   `docs/conventions/linear-filing.md` → "Spec trees: two
    default edge proposals".
 
 ## Rulings index (beyond the numbered set)

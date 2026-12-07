@@ -125,7 +125,7 @@ what to file.
      against `HEAD` instead of loading the bundled
      `claude-api` skill (≈40.7k tokens, resident for the
      rest of its session). Per
-     `docs/conventions/linear-automation.md` → "A
+     `docs/conventions/linear-filing.md` → "A
      rate-change task carries its verified prices".
 
      **Two shapes Linear's writer mangles**, so keep them
