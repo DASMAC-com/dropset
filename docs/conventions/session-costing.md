@@ -64,6 +64,18 @@ the launch marker, never from the transcript's model id.
 A settled day is a complete UTC day at least two days old. The day
 before today is provisional and is never recorded.
 
+The record feeds two readers. A model's **standing** is judged on its
+newest entry that reproduced or missed: `reproduced <day>` or
+`missed on <day>`; a model billed only unjudged or unrated reads
+`billed on <day>, never reproduced`, and one with no entry `unchecked`.
+The close block's first row carries each priced model's standing. The
+digest header adds three lines under its rate calibration: the drift
+range over the seven days ending at the latest settled day, naming
+each day missing from the record and flagging a flag held on two or
+more consecutive days; each configured model's standing; and the line
+to paste for a model unrated or missed. With no record file the drift
+line reads `no record`.
+
 ## Pricing a new model
 
 Add the model's line to `DROPSET_MODEL_RATES`. If its rates are not

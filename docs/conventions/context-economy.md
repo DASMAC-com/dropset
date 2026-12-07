@@ -203,14 +203,14 @@ block and says so. A headline, a blank line, then one fact per row:
 ```
 
 The first row reads `at Bedrock rates` on Bedrock and adds `not billed` on the
-subscription, then each priced model's standing in the true-up record: the last
-day its rate reproduced the bill, or `unchecked`. A model with no rates line is
-left out of the sum and named after it (`excluding <model>, no rate`); with no
-rated model the headline reads `withheld, no rate for <model>`. The last row is
-the branch's lines changed against main, left off for a base-repo session or
-when git cannot answer. The rows follow the money: cache-hit rate and cold
-reloads (see "The prompt-cache TTL" below), not peak prefix, which is right only
-while the cache is warm. How a session is priced, end to end:
+subscription, then each priced model's standing in the true-up record
+(`reproduced <day>`, `missed on <day>`, or `unchecked`). An unrated model is
+left out of the sum and named (`excluding <model>, no rate`); with no rated
+model the headline reads `withheld, no rate for <model>`. The last row is the
+branch's lines changed against main, left off for a base-repo session or when
+git cannot answer. The rows follow the money: cache-hit rate and cold reloads
+(see "The prompt-cache TTL" below), not peak prefix, right only while the cache
+is warm. Pricing, the true-up record and its digest lines:
 [`session-costing.md`](session-costing.md).
 
 **Only a Bedrock figure verifies against a bill**: deduplicated
@@ -281,7 +281,8 @@ dollars, flagged lines, and the path.
 
 - **It opens with rate calibration**: the last settled day's reconcile
   drift, then each configured rate priced against that day's
-  `fleet_cost.py rates` read. A rate past tolerance is flagged.
+  `fleet_cost.py rates` read. A rate past tolerance is flagged; the true-up
+  record's lines follow.
 - **The window's figures follow, each next to its rolling median**:
   dollars per substrate and per model, the sub-agent share, and the cost
   of re-warming caches across days. A figure over twice its median is

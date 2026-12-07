@@ -88,19 +88,21 @@ def build_row(day: str, reconcile: dict, rates_report: dict) -> dict:
 
 def read(path: Path) -> list[dict] | None:
     """The record's rows oldest day first, or ``None`` when the file is
-    absent. A line that is not a row is skipped."""
+    absent or unreadable. A line that is not a row with an ISO ``day`` is
+    skipped, so a damaged file never fails a close block or a digest."""
     try:
         text = path.read_text("utf-8")
-    except FileNotFoundError:
+    except (OSError, UnicodeDecodeError):
         return None
     rows = {}
     for line in text.splitlines():
         try:
             row = json.loads(line)
-        except ValueError:
+            day = datetime.date.fromisoformat(row["day"]).isoformat()
+        except (ValueError, TypeError, KeyError):
             continue
-        if isinstance(row, dict) and isinstance(row.get("day"), str):
-            rows[row["day"]] = row
+        if isinstance(row, dict) and day == row["day"]:
+            rows[day] = row
     return [rows[d] for d in sorted(rows)]
 
 
@@ -154,22 +156,22 @@ def paste_lines(row: dict) -> list[str]:
 
 
 def standing(rows: list[dict] | None, model: str) -> str:
-    """A configured model's standing in the record: ``missed on <day>`` when
-    its newest entry missed, else ``reproduced <day>`` for the last day it
-    did, else ``billed on <day>, never reproduced``, else
+    """A configured model's standing in the record, judged on its newest
+    reproduced-or-missed entry (an unjudged day after a miss hides nothing):
+    ``missed on <day>`` when that entry missed, ``reproduced <day>`` when it
+    reproduced, else ``billed on <day>, never reproduced``, else
     :data:`UNCHECKED`."""
     entries = [
-        (r["day"], r["models"][model]["verdict"])
+        (r["day"], (r["models"][model] or {}).get("verdict"))
         for r in rows or []
-        if model in (r.get("models") or {})
+        if isinstance((r.get("models") or {}).get(model), dict)
     ]
     if not entries:
         return UNCHECKED
-    if entries[-1][1] == MISSED:
-        return f"missed on {entries[-1][0]}"
-    reproduced = [d for d, v in entries if v == REPRODUCED]
-    if reproduced:
-        return f"reproduced {reproduced[-1]}"
+    decisive = [(d, v) for d, v in entries if v in (REPRODUCED, MISSED)]
+    if decisive:
+        day, verdict = decisive[-1]
+        return f"missed on {day}" if verdict == MISSED else f"reproduced {day}"
     return f"billed on {entries[-1][0]}, never reproduced"
 
 
@@ -177,15 +179,19 @@ def _pct(fraction: float | None) -> str:
     return "n/a" if fraction is None else f"{fraction * 100:+.1f}%"
 
 
-def drift_summary(rows: list[dict] | None) -> tuple[str, bool]:
-    """The digest's drift line over the :data:`WINDOW` days ending at the
-    record's newest, and whether it carries a flag: the range, any missing
-    day named, and a count when the flag has held on consecutive days."""
+def drift_summary(
+    rows: list[dict] | None, through: str | None = None
+) -> tuple[str, bool]:
+    """The digest's drift line over the :data:`WINDOW` days ending at
+    ``through`` (the latest settled day; the record's newest when ``None``),
+    and whether it carries a flag: the range, any missing day named — so a
+    record that stopped being written shows its gap — and a count when the
+    flag has held on consecutive days."""
     if rows is None:
         return "drift over the last settled days: no record", False
     if not rows:
         return "drift over the last settled days: the record is empty", False
-    end = datetime.date.fromisoformat(rows[-1]["day"])
+    end = datetime.date.fromisoformat(through or rows[-1]["day"])
     span = [(end - datetime.timedelta(days=n)).isoformat() for n in range(WINDOW)][::-1]
     by_day = {r["day"]: r for r in rows}
     held = [by_day[d] for d in span if d in by_day]

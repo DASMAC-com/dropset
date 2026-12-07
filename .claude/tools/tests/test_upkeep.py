@@ -1968,6 +1968,43 @@ class PassTests(unittest.TestCase):
         self.assertEqual((step["step"], step["ok"]), ("true-up", True))
         self.assertEqual(step["line"], "2026-10-06 recorded, drift +2.0%")
 
+    def test_the_report_carries_the_lines_to_paste(self):
+        ctx = make_ctx(FakeRun())
+        rates = {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write_1h": 3}
+        calibration = {
+            "day": "2026-10-06",
+            "reconcile": {"billed_matched": 11.0, "drift": 0.01},
+            "rates": {
+                "services": {
+                    "a": {
+                        "model": "claude-x-1",
+                        "check": {"priced": None},
+                        "rates": rates,
+                    },
+                    "b": {
+                        "model": "claude-y-1",
+                        "check": {"priced": 1.0, "matches": False},
+                        "rates": rates,
+                    },
+                    "c": {
+                        "model": "claude-z-1",
+                        "check": {"priced": 1.0, "matches": True},
+                        "rates": rates,
+                    },
+                }
+            },
+        }
+        upkeep.record_true_up(ctx, calibration)
+        step = ctx.steps[-1]
+        self.assertEqual(step["kind"], upkeep.ATTENTION)
+        self.assertEqual(
+            step["parts"],
+            [
+                "claude-x-1 (no configured rate): paste `claude-x-1 1 2 0.1 3`",
+                "claude-y-1 (rate missed): paste `claude-y-1 1 2 0.1 3`",
+            ],
+        )
+
     def test_a_failed_read_or_a_provisional_day_writes_no_row(self):
         cases = [
             ({"error": "the fleet-cost read failed this pass"}, "fleet-cost read"),

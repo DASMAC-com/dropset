@@ -163,6 +163,28 @@ class StandingTest(unittest.TestCase):
         self.assertEqual(tu.standing(rows, "claude-fable-5-2"), tu.UNCHECKED)
         self.assertEqual(tu.standing(None, "claude-opus-5-5"), tu.UNCHECKED)
 
+    def test_a_later_unjudged_day_does_not_hide_a_miss(self) -> None:
+        rows = [
+            row("2026-12-01", 0, claude_opus_5_5=tu.REPRODUCED),
+            row("2026-12-02", 0, claude_opus_5_5=tu.MISSED),
+            row("2026-12-03", 0, claude_opus_5_5=tu.UNJUDGED),
+        ]
+        self.assertEqual(tu.standing(rows, "claude-opus-5-5"), "missed on 2026-12-02")
+
+
+class DamagedRecordTest(unittest.TestCase):
+    def test_bad_bytes_and_bad_rows_read_safely(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "true-up.jsonl"
+            path.write_bytes(b"\xff\xfe not utf-8\n")
+            self.assertIsNone(tu.read(path))
+            path.write_text(
+                '{"day": "?"}\n[1]\n"x"\n{"day": "2026-12-05", "drift": 0.1}\n'
+            )
+            rows = tu.read(path)
+            self.assertEqual([r["day"] for r in rows], [DAY])
+            tu.drift_summary(rows)
+
 
 class DriftSummaryTest(unittest.TestCase):
     def test_the_window_names_missing_days_and_a_held_flag(self) -> None:
@@ -180,6 +202,11 @@ class DriftSummaryTest(unittest.TestCase):
             "drift, 11-29 to 12-05: -3.0% to +20.0% over 4 day(s); "
             "missing 11-30, 12-02, 12-03; flagged 2 consecutive days",
         )
+
+    def test_a_stalled_record_names_its_gap(self) -> None:
+        text, _ = tu.drift_summary([row("2026-12-01", 0.01)], through=DAY)
+        self.assertIn("11-29 to 12-05", text)
+        self.assertIn("missing 11-29, 11-30, 12-02, 12-03, 12-04, 12-05", text)
 
     def test_one_flagged_day_is_not_a_held_flag(self) -> None:
         text, held = tu.drift_summary([row("2026-12-04", 0), row(DAY, 0.2, True)])

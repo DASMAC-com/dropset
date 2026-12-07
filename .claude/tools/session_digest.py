@@ -615,15 +615,16 @@ def calibration_lines(
     calibration: dict | None,
     flags: list[str],
     record: list[dict] | None = RECORD_NOT_READ,
+    through: str | None = None,
 ) -> list[str]:
     """The rate-calibration block: the settled day's reading, then, when the
-    true-up ``record`` was read, its seven-day drift line, each configured
-    model's standing, and the rates line to paste for a model unrated or
-    missed."""
+    true-up ``record`` was read, its seven-day drift line ending at
+    ``through`` (the latest settled day), each configured model's standing,
+    and the rates line to paste for a model unrated or missed."""
     lines = _reading_lines(calibration, flags)
     if record is RECORD_NOT_READ:
         return lines
-    text, held = true_up.drift_summary(record)
+    text, held = true_up.drift_summary(record, through)
     if held:
         text += " FLAGGED"
         flags.append(f"true-up {text}")
@@ -868,7 +869,9 @@ def render(
     per-session denial rows; ``record`` is the true-up record's rows."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
-    out += calibration_lines(calibration, flags, record)
+    # The latest settled day: a complete UTC day at least two days old.
+    settled = (datetime.date.fromisoformat(date) - datetime.timedelta(days=2)).isoformat()
+    out += calibration_lines(calibration, flags, record, settled)
     out.append("")
 
     def points(key: str, retired: str | None = None) -> list[float]:
