@@ -154,11 +154,12 @@ is not repeated here.
   adversarial pass, forcing a second corrections append.
 - **Review on a long prefix (step 3).** A fresh-session offer, past
   ~100 turns or a ~200k prefix, was retired on 12-06. Over the 13
-  task transcripts that ran review, review entered at a median 150K
-  prefix and ran a median 40 turns (≈\$2.87 main loop); the modelled
-  saving of a fresh session had a median of −\$0.35, over \$2 in 1 of
-  13 and over \$5 in none, since the replayed prefix bills at the
-  cached-read rate and a fresh session pays its own cold start. A
-  cycled builder also meets review findings without its context. One
-  account spent 7 of its 15 operator-wait minutes on the scope-band
-  ask for a test-heavy overage, which now settles without asking.
+  surviving task transcripts that ran review, review entered at a
+  median 150K prefix and ran a median 40 turns (≈\$2.87 main loop);
+  the modelled saving of a fresh session had a median of −\$0.35, over
+  \$2 in 1 of 13 and over \$5 in none, since the replayed prefix bills
+  at the cached-read rate and a fresh session pays its own cold start.
+  A cycled builder also meets review findings without its context.
+  One account spent 7 of its 15 operator-wait minutes on the
+  scope-band ask for a test-heavy overage, which now settles without
+  asking.
