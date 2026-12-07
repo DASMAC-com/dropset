@@ -1379,6 +1379,17 @@ class RateWarning(SubstrateHarness):
                 self.assertIn("rc=0", result.stdout)
                 self.assertEqual(result.stderr, "")
 
+    def test_a_bedrock_spelled_line_matches_its_bare_id(self):
+        # The loader keys a Bedrock-spelled line under its bare id, so the
+        # warning must reduce the line's id the same way.
+        rates = "us.anthropic.claude-test-3-v1:0 1 2 3 4\n"
+        result = self._warn("claude-test-3[1m]", rates=rates)
+        self.assertEqual(result.stderr, "")
+
+    def test_a_line_of_the_wrong_shape_does_not_count(self):
+        result = self._warn("claude-test-1", rates="claude-test-1 1 2 3\n")
+        self.assertIn("claude-test-1 has no line", result.stderr)
+
     def test_an_alias_is_silent(self):
         result = self._warn("opus")
         self.assertEqual(result.stderr, "")

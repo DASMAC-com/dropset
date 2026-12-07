@@ -255,6 +255,27 @@ class EndToEndTests(DigestFixture):
             f"- **Cumulative**: {dollars}, excluding claude-x, no rate, 1 turn(s)",
             "\n".join(sd.session_block(digest)),
         )
+        # No rated model: every figure in the block is withheld by name.
+        with rates_fixture.rates(""):
+            report = agg.finish(sm.SUBSTRATE_BEDROCK)
+            digest = sd.SessionDigest(
+                session_id="33333333-cccc",
+                head=sd.Head(),
+                substrate=sm.SUBSTRATE_BEDROCK,
+                live=False,
+                report=report,
+                estimate=None,
+                days={"2026-12-06": {"dollars": 0.0, "rewarm": 0.0, "turns": 1}},
+            )
+            block = "\n".join(sd.session_block(digest))
+        self.assertIn(
+            f"- 2026-12-06: withheld, no rate for {MODEL}, claude-x, 1 turn(s)", block
+        )
+        self.assertIn(
+            f"- **Cumulative**: withheld, no rate for {MODEL}, claude-x, 1 turn(s)",
+            block,
+        )
+        self.assertNotIn("$0", block)
 
     def test_the_digest_slices_prices_and_attributes_each_session(self):
         self.build()

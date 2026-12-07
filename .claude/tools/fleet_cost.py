@@ -170,7 +170,7 @@ MIN_JUDGED_DOLLARS = 5.0
 # missing dollars; a stateless call per tool use) while both cache tiers matched
 # within about 2 percent. The
 # Opus 5.5 rates were verified the same day: billed quantity times
-# the configured rates reproduced the bill to the cent. Drift is flagged AFTER this
+# the then-committed rate table reproduced the bill to the cent. Drift is flagged AFTER this
 # is applied, so a metering bug of the same size cannot hide inside it;
 # re-measure it when the model or the permission mode changes.
 CLASSIFIER_OVERHEAD = 0.082
@@ -1453,6 +1453,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
     for verb in sorted(sessions):
         dollars = 0.0
         unpriced: list[str] = []
+        rated = False
         for (d, v, model), tokens in sorted(meter.by_verb.items()):
             if d not in wanted or v != verb or not tokens.billable():
                 continue
@@ -1462,6 +1463,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                     unpriced.append(model)
             else:
                 dollars += priced
+                rated = True
         out.append(
             {
                 "verb": verb,
@@ -1469,6 +1471,7 @@ def verb_breakdown(meter: Meter, days: str | list[str]) -> list[dict]:
                 "dollars": dollars,
                 "sessions": len(sessions[verb]),
                 "unpriced": unpriced,
+                "rated": rated,
             }
         )
     out.sort(key=lambda r: (-r["dollars"], r["verb"]))
@@ -1482,18 +1485,31 @@ def group_verbs(rows: list[dict]) -> list[dict]:
     for r in rows:
         g = groups.setdefault(
             r.get("group") or group_of(r["verb"]),
-            {"dollars": 0.0, "sessions": 0, "unpriced": [], "members": []},
+            {
+                "dollars": 0.0,
+                "sessions": 0,
+                "unpriced": [],
+                "rated": False,
+                "members": [],
+            },
         )
         g["dollars"] += r["dollars"]
         g["sessions"] += r["sessions"]
+        g["rated"] = g["rated"] or r.get("rated", True)
         g["unpriced"] += [m for m in r.get("unpriced", []) if m not in g["unpriced"]]
         g["members"].append(r)
     return [{"group": name, **groups[name]} for name in GROUP_ORDER if name in groups]
 
 
 def _verb_cell(name: str, r: dict) -> str:
-    unpriced = " + unpriced " + ", ".join(r["unpriced"]) if r.get("unpriced") else ""
-    return f"{name} {money(r['dollars'])} ({r['sessions']}){unpriced}"
+    """One meter cell: the rated models' dollars, each unrated model named as
+    excluded, or the figure withheld when no model in it has a rate — never a
+    zero that reads as a price (``session_metrics.excluding`` / ``withheld``)."""
+    unpriced = r.get("unpriced") or []
+    if unpriced and not r.get("rated", True):
+        return f"{name} {sm.withheld(unpriced)} ({r['sessions']})"
+    excluded = f", {sm.excluding(unpriced)}" if unpriced else ""
+    return f"{name} {money(r['dollars'])} ({r['sessions']}){excluded}"
 
 
 def _group_cell(g: dict) -> str:

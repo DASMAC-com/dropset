@@ -125,7 +125,7 @@ MEDIAN_MIN_POINTS = 3
 BALLOON_FACTOR = 2.0
 HISTORY_KEEP = 30
 
-# A rate row whose priced-against-billed drift on the settled day exceeds this
+# A configured rate whose priced-against-billed drift on the settled day exceeds this
 # is flagged. A verified row reproduces its bill to the cent, so one percent is
 # already a row that needs re-seeding, not rounding.
 RATE_TOLERANCE = 0.01
@@ -632,7 +632,7 @@ def calibration_lines(calibration: dict | None, flags: list[str]) -> list[str]:
             f"- friction: {fleet_cost.render_friction(calibration['friction'])}"
         )
     if calibration.get("rates_error"):
-        lines.append(f"- rate rows not read — {calibration['rates_error']}")
+        lines.append(f"- configured rates not read — {calibration['rates_error']}")
         return lines
     checks: dict[str, dict] = {}
     unrated: list[str] = []
@@ -659,12 +659,12 @@ def calibration_lines(calibration: dict | None, flags: list[str]) -> list[str]:
         )
         if check.get("matches") is None:
             text += " — not judged, an unrecognized usage type billed; FLAGGED"
-            flags.append(f"rate row {model} could not be judged on {day}")
+            flags.append(f"configured rate {model} could not be judged on {day}")
         elif check.get("matches") is False and (
             row_drift is None or abs(row_drift) > RATE_TOLERANCE
         ):
             text += " FLAGGED"
-            flags.append(f"rate row {model} drift {_pct(row_drift)} on {day}")
+            flags.append(f"configured rate {model} drift {_pct(row_drift)} on {day}")
         lines.append(text)
     for service in sorted(unrated):
         lines.append(f"- {service}: billed on {day} with no configured rate — FLAGGED")
@@ -692,15 +692,26 @@ def session_block(s: SessionDigest) -> list[str]:
     if s.live:
         title += " · live"
     lines = [title, ""]
+    # With no rated model the session's figures are withheld by name, never a
+    # rated-only zero; a partial session's exclusion is named on Cumulative.
+    unrated = report["unpriced_models"]
+    none_rated = s.cumulative is None and bool(unrated)
     for day, d in s.days.items():
-        text = f"- {day}: {_dollars(d['dollars'], subscription)}, {d['turns']} turn(s)"
-        if d["rewarm"]:
+        figure = (
+            sm.withheld(unrated)
+            if none_rated
+            else _dollars(d["dollars"], subscription)
+        )
+        text = f"- {day}: {figure}, {d['turns']} turn(s)"
+        if d["rewarm"] and not none_rated:
             text += f"; cache re-warm {sm.money(d['rewarm'])}"
         lines.append(text)
-    unrated = report["unpriced_models"]
-    cumulative = _dollars(s.cumulative, subscription)
-    if s.cumulative is not None and unrated:
-        cumulative += f", {sm.excluding(unrated)}"
+    if none_rated:
+        cumulative = sm.withheld(unrated)
+    else:
+        cumulative = _dollars(s.cumulative, subscription)
+        if unrated:
+            cumulative += f", {sm.excluding(unrated)}"
     lines.append(
         f"- **Cumulative**: {cumulative}, {totals.turns} turn(s), "
         f"peak prefix {sm.human(totals.prefix_max)}"

@@ -276,6 +276,23 @@ class LiveTests(Fixture):
         "HOME": "/Users/me",
     }
 
+    def test_a_rate_table_value_is_never_printed(self):
+        manifest = {
+            "external": {},
+            "variables": [
+                {
+                    "name": "DROPSET_MODEL_RATES",
+                    "kind": "rate-table",
+                    "required": False,
+                    "default": None,
+                }
+            ],
+        }
+        table = "claude-secret-model-1 9.99 1 2 3"
+        _, lines, _ = rc.live_rows(manifest, {"DROPSET_MODEL_RATES": table})
+        self.assertIn("DROPSET_MODEL_RATES set", lines)
+        self.assertFalse(any("9.99" in ln or "claude-secret" in ln for ln in lines))
+
     def test_rows_report_set_default_and_pinned(self):
         code, out = self.call("--live", env=self.ENV)
         self.assertEqual(code, 0, out)

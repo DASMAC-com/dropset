@@ -983,6 +983,7 @@ class ByVerbTest(unittest.TestCase):
                     "dollars": 2 * ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
+                    "rated": True,
                 },
                 {
                     "verb": "schedule",
@@ -990,6 +991,7 @@ class ByVerbTest(unittest.TestCase):
                     "dollars": ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
+                    "rated": True,
                 },
                 {
                     "verb": "unattributed",
@@ -997,6 +999,7 @@ class ByVerbTest(unittest.TestCase):
                     "dollars": ONE_MESSAGE,
                     "sessions": 1,
                     "unpriced": [],
+                    "rated": True,
                 },
             ],
         )
@@ -1134,9 +1137,25 @@ class ByVerbTest(unittest.TestCase):
         self.assertEqual(schedule["dollars"], ONE_MESSAGE)
         self.assertEqual(schedule["unpriced"], [UNPRICED_MODEL])
         self.assertIn(
-            f"board (schedule) {fc.money(ONE_MESSAGE)} (1) + unpriced {UNPRICED_MODEL}",
+            f"board (schedule) {fc.money(ONE_MESSAGE)} (1), "
+            f"excluding {UNPRICED_MODEL}, no rate",
             fc.render_verbs([schedule])[0],
         )
+
+    def test_a_meter_cell_with_no_rated_model_is_withheld_not_zero(self) -> None:
+        # With the variable unset every model is unrated: the cell must not
+        # read as a $0 price.
+        meter = fc.walk(self.projects, [DAY])
+        tokens = sm.Tokens()
+        tokens.add(USAGE)
+        meter.by_verb[(DAY, "schedule", UNPRICED_MODEL)] = tokens
+        with rates_fixture.rates(""):
+            rows = fc.verb_breakdown(meter, DAY)
+        schedule = next(r for r in rows if r["verb"] == "schedule")
+        cell = fc.render_verbs([schedule])[0]
+        self.assertIn("withheld, no rate for", cell)
+        self.assertIn(UNPRICED_MODEL, cell)
+        self.assertNotIn("$0", cell)
 
     def test_local_prints_the_row_under_each_day_only_when_asked(self) -> None:
         def run(by_verb: bool) -> str:

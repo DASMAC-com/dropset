@@ -997,18 +997,29 @@ _ds_daily_sid() {
 # its cost will read as excluded at the close. NEVER fails: pricing does not
 # gate a launch. The id is reduced as `session_metrics.normalize_model_id`
 # reduces a transcript's — the window suffix and a Bedrock spelling's region,
-# vendor prefix and version dropped — and an alias (`opus`), which names no id
-# a line could carry, is not warned about. Pure shell: a launch spawns no
-# interpreter for it.
-_ds_rate_warn() {
-  local bare="${1%\[*\]}" line
-  if [[ "$bare" == (*.|)anthropic.claude-* ]]; then
-    bare="${bare#*anthropic.}"
-    bare="${bare%-v[0-9]*}"
+# vendor prefix and version dropped, on the launch id and on each line's id —
+# and an alias (`opus`), which names no id a line could carry, is not warned
+# about. Only a line of five fields counts, the shape the loader accepts; a
+# line it refuses for a bad rate still warns there, when the tools run. Pure
+# shell: a launch spawns no interpreter for it.
+_ds_rate_id() {
+  local id="${1%\[*\]}"
+  if [[ "$id" == (*.|)anthropic.claude-* ]]; then
+    id="${id#*anthropic.}"
+    id="${id%-v[0-9]*}"
   fi
+  print -r -- "$id"
+}
+
+_ds_rate_warn() {
+  local bare line
+  local -a fields
+  bare="$(_ds_rate_id "$1")"
   [[ "$bare" == claude-* ]] || return 0
   for line in "${(@f)DROPSET_MODEL_RATES}"; do
-    [[ "${${=line}[1]}" == "$bare" ]] && return 0
+    fields=(${=line})
+    (( $#fields == 5 )) && [[ "$(_ds_rate_id "$fields[1]")" == "$bare" ]] &&
+      return 0
   done
   print -ru2 -- "dropset: $bare has no line in DROPSET_MODEL_RATES — its cost" \
     'will read as excluded at the close. Launching anyway.'

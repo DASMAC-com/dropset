@@ -400,8 +400,9 @@ the one warning line. The bare `issue resume` picker prints nothing.
 
 **The sidecar.** The same call writes `sessions/<sid>.estimate` beside
 the per-session substrate record. It holds JSON with `session_id`,
-`substrate`, `cost_usd` (the total across main and sub-agents, null
-when an unpriced model withholds it), `turns` and `written_at`. The
+`substrate`, `cost_usd` (the rated models' total across main and
+sub-agents, null when no billable model has a rate), `turns` and
+`written_at`. The
 daily digest compares its own figure against it, and
 `prune_conversations.py` deletes a session's sidecar along with its
 transcript.

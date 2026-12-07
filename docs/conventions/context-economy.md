@@ -207,7 +207,8 @@ Both substrates are priced at Bedrock rates; the first row reads
 are the runtime config's `DROPSET_MODEL_RATES`, one line per model; no price is
 committed. A model with no line is left out of the sum and named after it
 (`$58 estimate, excluding <model>, no rate`); with no rated model the headline
-reads `withheld, no rate for <model>`, cold reloads unpriced. The last row is
+reads `withheld, no rate for <model>`. Cold reloads go unpriced when any model
+in them has no line. The last row is
 the branch's lines changed against main from the merge base, left off for a
 base-repo session or when git cannot answer. The rows follow the money:
 cache-hit rate and cold reloads (see "The prompt-cache TTL" below), not peak

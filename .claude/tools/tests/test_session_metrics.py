@@ -987,6 +987,14 @@ class ParseRatesTests(unittest.TestCase):
         self.assertEqual(len(refusals), 2)
         self.assertTrue(all("duplicate id dup" in r for r in refusals))
 
+    def test_a_duplicate_across_spellings_is_refused(self):
+        # The two lines name one model once normalized, so neither is trusted.
+        rates, refusals = sm.parse_rates(
+            "claude-x 1 2 3 4\nus.anthropic.claude-x-v1:0 5 6 7 8\n"
+        )
+        self.assertEqual(rates, {})
+        self.assertEqual(len(refusals), 2)
+
     def test_a_refused_line_never_prices_as_zero(self):
         with rates_fixture.rates("claude-opus-5 1 2 x 4"):
             with self.assertRaises(sm.UnpricedModel):
