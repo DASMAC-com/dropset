@@ -375,7 +375,7 @@ scheduler work.
 
 - **This skill is how aggressive folding lands on the
   board.** The filing/audit default is to file the **fewest
-  coherent PRs** (`docs/conventions/linear-automation.md` →
+  coherent PRs** (`docs/conventions/linear-filing.md` →
   "Fold coupled findings into one issue"); when coupled
   issues nonetheless landed separately, `merge-tasks` folds
   them back into one, usually on a scheduler session's

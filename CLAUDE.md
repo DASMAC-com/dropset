@@ -82,7 +82,7 @@ to its parent excepted). Its spec loop, spec trees, markers and close: the
 `architect` skill; the worktree mechanism:
 `docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
 temporary worktree, no PR"; the spec-tree edge defaults:
-`docs/conventions/linear-automation.md` → "Spec trees: two default edge
+`docs/conventions/linear-filing.md` → "Spec trees: two default edge
 proposals".
 
 ### Structured filing fields
@@ -97,7 +97,8 @@ hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits
-into sequential PRs**. Detail: `docs/conventions/linear-automation.md`.
+into sequential PRs**. Detail: `docs/conventions/linear-filing.md`;
+the write-mangle rules stay in `linear-automation.md`.
 
 ### The Linear state tracks the session, not the PR
 
@@ -209,7 +210,7 @@ them). **No exception**: the
 `Claude:` batches carry **no edge** and are **not serialized**. File
 overlap is **not** a dependency and records no collision link;
 reconciling it is the scheduler's work, judged on content. Detail:
-`docs/conventions/linear-automation.md`.
+`docs/conventions/linear-filing.md`.
 
 ## GitHub via MCP
 
