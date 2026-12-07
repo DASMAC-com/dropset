@@ -10,19 +10,30 @@
 //   4. the page's document response set the `ds_session` cookie, and the
 //      first call to the route carried it;
 //   5. the provider accepts a call carrying RPC_PROVIDER_ORIGIN and refuses
-//      one without it (its domain rule is set).
+//      one without it (its domain rule is set), and accepts a websocket
+//      handshake carrying it (one without is reported: a provider whose
+//      websocket ignores the rule is noted, not failed);
+//   6. with KEYED_CHECK_RELAY_URL set (a deploy's wss://<site>/api/rpc/ws),
+//      the relay opens a socket from the site's origin, confirms a
+//      subscription and delivers an account notification, and refuses a
+//      handshake from another origin.
+// The relay needs Vercel's runtime to upgrade (app/api/rpc/ws/route.ts), so
+// the local build runs with RPC_RELAY unset and check 6 is skipped with a
+// notice unless KEYED_CHECK_RELAY_URL names a deploy.
 // It prints counts and hostnames, never a URL: the provider's URL is the key.
 //
 // The provider variables come from the environment, as `op run` resolves them
 // (the Makefile runs this under it when .env.local holds `op://` lines). The
-// browser is BROWSER, else the first Chromium found. No new dependency: the
-// browser is driven over the DevTools protocol with Node's own WebSocket.
+// browser is BROWSER, else the first Chromium found. The browser is driven
+// over the DevTools protocol with Node's own WebSocket; the handshakes that
+// set an `Origin` use `ws`, a dependency of the relay already.
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import WebSocket from "ws";
 
 const PORT = Number(process.env.KEYED_CHECK_PORT ?? 3100);
 const DRIVE_MS = Number(process.env.KEYED_CHECK_MS ?? 60_000);
@@ -73,15 +84,81 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function providerUrl() {
   const raw = process.env.RPC_PROVIDER_URL?.trim();
+  const ws = process.env.RPC_PROVIDER_WS_URL?.trim();
   const origin = process.env.RPC_PROVIDER_ORIGIN?.trim();
-  if (!raw || raw.startsWith("op://") || !origin) {
+  if (
+    !raw ||
+    raw.startsWith("op://") ||
+    !ws ||
+    ws.startsWith("op://") ||
+    !origin
+  ) {
     console.error(
-      "keyed-check: RPC_PROVIDER_URL and RPC_PROVIDER_ORIGIN must be set and resolved; put their op:// references in frontend/.env.local and run make frontend-keyed-check",
+      "keyed-check: RPC_PROVIDER_URL, RPC_PROVIDER_WS_URL and RPC_PROVIDER_ORIGIN must be set and resolved; put their op:// references in frontend/.env.local and run make frontend-keyed-check",
     );
     process.exit(2);
   }
-  return { url: new URL(raw), origin };
+  return { url: new URL(raw), wsUrl: new URL(ws), origin };
 }
+
+// The clock sysvar changes every slot, so a subscription to it delivers a
+// notification within a second or two.
+const CLOCK = "SysvarC1ock11111111111111111111111111111111";
+
+// Open a socket, with `origin` as its handshake's `Origin` (none when null),
+// subscribe to the clock and wait for one notification. Settles on the
+// first notification, a refused handshake, an error or `ms`. Its error's
+// message is never printed: it can carry the URL.
+const probeSocket = (url, origin, ms = 10_000) =>
+  new Promise((resolve) => {
+    const out = {
+      opened: false,
+      status: 0,
+      subscribed: false,
+      notified: false,
+    };
+    const ws = new WebSocket(url, {
+      followRedirects: false,
+      ...(origin ? { origin } : {}),
+    });
+    const done = () => {
+      clearTimeout(timer);
+      ws.terminate();
+      resolve(out);
+    };
+    const timer = setTimeout(done, ms);
+    ws.on("unexpected-response", (_req, res) => {
+      out.status = res.statusCode ?? 0;
+      done();
+    });
+    ws.on("error", done);
+    ws.on("open", () => {
+      out.opened = true;
+      ws.send(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "accountSubscribe",
+          params: [CLOCK, { encoding: "base64", commitment: "confirmed" }],
+        }),
+      );
+    });
+    ws.on("message", (data) => {
+      let message;
+      try {
+        message = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (message.id === 1 && message.result !== undefined) {
+        out.subscribed = true;
+      }
+      if (message.method === "accountNotification") {
+        out.notified = true;
+        done();
+      }
+    });
+  });
 
 // Run a command to completion with its output on this one's.
 const run = (cmd, args) =>
@@ -310,6 +387,37 @@ async function domainRule({ url, origin }) {
   );
 }
 
+// The provider's websocket under the same rule. A socket without the origin
+// that still opens is the provider's websocket ignoring the rule: noted, as
+// the frontend's environment docs record, not failed.
+async function socketDomainRule({ wsUrl, origin }) {
+  const withOrigin = await probeSocket(wsUrl, origin);
+  check(
+    withOrigin.opened && withOrigin.subscribed,
+    `provider's websocket accepts a handshake from ${new URL(origin).host}`,
+  );
+  const without = await probeSocket(wsUrl, null);
+  console.log(
+    without.opened
+      ? "note provider's websocket opened a handshake with no origin: it ignores the domain rule"
+      : `ok   provider's websocket refuses a handshake with no origin (HTTP ${without.status})`,
+  );
+}
+
+// A deploy's relay: a socket from the site's origin is relayed through to a
+// notification, and one from another origin is refused before it opens.
+async function relayChecks(relayUrl, origin) {
+  const own = await probeSocket(relayUrl, origin);
+  check(own.opened, "the relay opened a socket from the site's origin");
+  check(own.subscribed, "the relay confirmed a subscription");
+  check(own.notified, "the relay delivered an account notification");
+  const foreign = await probeSocket(relayUrl, "https://keyed-check.invalid");
+  check(
+    !foreign.opened && foreign.status === 403,
+    `the relay refuses a handshake from another origin (HTTP ${foreign.status})`,
+  );
+}
+
 async function main() {
   const provider = providerUrl();
   const host = provider.url.host;
@@ -320,6 +428,13 @@ async function main() {
     process.exit(2);
   }
   console.log(`keyed-check: provider ${provider.url.hostname}`);
+  // `next start` cannot upgrade a socket, so the local build keeps the relay
+  // off: on, the app's market feed would fall back to polling and the route
+  // rate below would measure the fallback.
+  if (process.env.RPC_RELAY?.trim()) {
+    console.log("keyed-check: RPC_RELAY unset for the local build");
+    delete process.env.RPC_RELAY;
+  }
 
   await run("pnpm", ["build"]);
   // `api-key` as the key's parameter, not the `x-api-key` header name the
@@ -394,6 +509,15 @@ async function main() {
     }
   }
   await domainRule(provider);
+  await socketDomainRule(provider);
+  const relayUrl = process.env.KEYED_CHECK_RELAY_URL?.trim();
+  if (relayUrl) {
+    await relayChecks(relayUrl, provider.origin);
+  } else {
+    console.log(
+      "skip the relay: `next start` cannot upgrade a socket (the upgrade is Vercel's); set KEYED_CHECK_RELAY_URL=wss://<site>/api/rpc/ws to check a deploy's relay",
+    );
+  }
 
   console.log(
     failures.length === 0

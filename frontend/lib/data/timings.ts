@@ -72,7 +72,8 @@ export const RPC_PROXY_SEND_LIMIT = withRoom({
 // the provider's socket alive: Helius closes one idle for 10 minutes and asks
 // for a ping at least once a minute.
 export const RPC_RELAY_SOCKETS_PER_PERSON = 4;
-export const RPC_RELAY_SOCKETS_PER_ROOM = RPC_RELAY_SOCKETS_PER_PERSON * ROOM_SIZE;
+export const RPC_RELAY_SOCKETS_PER_ROOM =
+  RPC_RELAY_SOCKETS_PER_PERSON * ROOM_SIZE;
 export const RPC_RELAY_MAX_SOCKETS_DEFAULT = 100;
 export const RPC_RELAY_PING_MS = 30_000;
 

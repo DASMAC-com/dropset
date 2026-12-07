@@ -62,7 +62,10 @@ export type RelaySocket = {
   on(event: "open", listener: () => void): unknown;
   on(
     event: "message",
-    listener: (data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean) => void,
+    listener: (
+      data: Buffer | ArrayBuffer | Buffer[],
+      isBinary: boolean,
+    ) => void,
   ): unknown;
   on(event: "close", listener: () => void): unknown;
   on(event: "error", listener: (error: Error) => void): unknown;
@@ -118,7 +121,10 @@ const connectProvider = (provider: RpcProvider): RelaySocket =>
 // run and the upstream socket open. A runtime that cannot upgrade (a local
 // `next dev`) answers 503, which the browser sees as a failed socket and
 // meets with its poll fallback.
-export async function relayRpc(req: Request, deps: RelayDeps): Promise<Response> {
+export async function relayRpc(
+  req: Request,
+  deps: RelayDeps,
+): Promise<Response> {
   const env = deps.env ?? process.env;
   const log = deps.log ?? console.warn;
   let provider: RpcProvider | null;

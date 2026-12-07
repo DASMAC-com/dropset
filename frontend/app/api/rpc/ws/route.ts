@@ -1,5 +1,9 @@
 import { upgradeWebSocket } from "@vercel/functions";
-import { RELAY_MESSAGE_MAX_BYTES, type RelaySocket, relayRpc } from "@/lib/server/rpcRelay";
+import {
+  RELAY_MESSAGE_MAX_BYTES,
+  type RelaySocket,
+  relayRpc,
+} from "@/lib/server/rpcRelay";
 
 // The keyed websocket relay; see lib/server/rpcRelay.ts. Node, not edge: the
 // socket slots live in the instance's memory, and the upgrade needs Node's

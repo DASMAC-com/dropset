@@ -53,8 +53,7 @@ class FakeSocket extends EventEmitter {
     this.emit("open");
   }
   deliver(message: unknown, isBinary = false) {
-    const raw =
-      typeof message === "string" ? message : JSON.stringify(message);
+    const raw = typeof message === "string" ? message : JSON.stringify(message);
     this.emit("message", Buffer.from(raw), isBinary);
   }
 }
@@ -236,7 +235,10 @@ describe("relayRpc messages", () => {
     ["a batch", [subscribe(1)]],
     ["a call with no id", { jsonrpc: "2.0", method: "accountSubscribe" }],
     ["text that is not JSON", "{"],
-    ["an oversized message", { ...subscribe(1), pad: "x".repeat(RELAY_MESSAGE_MAX_BYTES) }],
+    [
+      "an oversized message",
+      { ...subscribe(1), pad: "x".repeat(RELAY_MESSAGE_MAX_BYTES) },
+    ],
   ])("closes the socket on %s", async (_, message) => {
     const { open, slots } = harness();
     const { browser, upstream } = await open();
@@ -261,18 +263,30 @@ describe("relayRpc messages", () => {
     const { browser, upstream } = await open();
     upstream.open();
     for (let id = 1; id <= RELAY_MAX_SUBSCRIPTIONS; id++) {
-      browser.deliver(subscribe(id, id % 2 ? "accountSubscribe" : "logsSubscribe"));
+      browser.deliver(
+        subscribe(id, id % 2 ? "accountSubscribe" : "logsSubscribe"),
+      );
     }
     // One is confirmed, one refused upstream: the refused one frees its place.
     upstream.deliver({ jsonrpc: "2.0", id: 1, result: 7 });
     upstream.deliver({ jsonrpc: "2.0", id: 2, error: { code: -32602 } });
     browser.deliver(subscribe(5));
     // Unsubscribing the confirmed one frees another.
-    browser.deliver({ jsonrpc: "2.0", id: 6, method: "accountUnsubscribe", params: [7] });
+    browser.deliver({
+      jsonrpc: "2.0",
+      id: 6,
+      method: "accountUnsubscribe",
+      params: [7],
+    });
     browser.deliver(subscribe(7));
     expect(browser.closedWith).toBeNull();
     // An unsubscribe naming no live subscription frees nothing.
-    browser.deliver({ jsonrpc: "2.0", id: 8, method: "logsUnsubscribe", params: [99] });
+    browser.deliver({
+      jsonrpc: "2.0",
+      id: 8,
+      method: "logsUnsubscribe",
+      params: [99],
+    });
     browser.deliver(subscribe(9));
     expect(browser.closedWith?.code).toBe(CLOSE_REFUSED);
     expect(browser.closedWith?.reason).toBe("Subscription limit reached");
@@ -282,8 +296,14 @@ describe("relayRpc messages", () => {
     const { open } = harness();
     const { browser, upstream } = await open();
     upstream.open();
-    const unsubscribe = { jsonrpc: "2.0", id: 1, method: "logsUnsubscribe", params: [1] };
-    for (let i = 0; i < RELAY_MESSAGE_LIMIT.capacity; i++) browser.deliver(unsubscribe);
+    const unsubscribe = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "logsUnsubscribe",
+      params: [1],
+    };
+    for (let i = 0; i < RELAY_MESSAGE_LIMIT.capacity; i++)
+      browser.deliver(unsubscribe);
     expect(browser.closedWith).toBeNull();
     browser.deliver(unsubscribe);
     expect(browser.closedWith?.reason).toBe("Message rate exceeded");
@@ -322,7 +342,10 @@ describe("relayRpc lifetime", () => {
       reason: "Upstream closed",
     });
     const b = await open();
-    b.upstream.emit("error", new Error(`connect ECONNREFUSED ${ENV.RPC_PROVIDER_WS_URL}`));
+    b.upstream.emit(
+      "error",
+      new Error(`connect ECONNREFUSED ${ENV.RPC_PROVIDER_WS_URL}`),
+    );
     expect(b.browser.closedWith?.code).toBe(CLOSE_UPSTREAM);
   });
 
