@@ -59,8 +59,7 @@ class FakeSocket extends EventEmitter {
     this.emit("open");
   }
   deliver(message: unknown, isBinary = false) {
-    const raw =
-      typeof message === "string" ? message : JSON.stringify(message);
+    const raw = typeof message === "string" ? message : JSON.stringify(message);
     this.emit("message", Buffer.from(raw), isBinary);
   }
 }

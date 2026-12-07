@@ -242,7 +242,10 @@ const paramsOk = (method: string, params: unknown[], program: string) => {
     return (
       typeof target === "string" &&
       BASE58_ADDRESS.test(target) &&
-      configOk(config, { commitment: COMMITMENT, encoding: (v) => v === "base64" })
+      configOk(config, {
+        commitment: COMMITMENT,
+        encoding: (v) => v === "base64",
+      })
     );
   }
   if (method === "logsSubscribe") {
