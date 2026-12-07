@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # cspell:word ftruncate
+# cspell:word getrusage
+# cspell:word pcpu
 # cspell:word RDWR
+# cspell:word RUSAGE
 """Machine-wide slots for the heavy check runs: at most N at once.
 
 The merge gate (``verify_head.py --full``) and a bare ``make tools-tests``
@@ -30,10 +33,14 @@ writes its worktree name and pid into the file, for the wait line.
 
 Usage::
 
-    python3 .claude/tools/gate_slots.py run -- make tools-tests-inner
+    python3 .claude/tools/gate_slots.py run [--measure] -- make lint
     python3 .claude/tools/gate_slots.py status
 
 ``run`` exits with the command's status, or 2 on a refused ``DS_GATE_SLOTS``.
+``--measure`` prints one ``gate-slots: measured`` line when the command ends:
+its wall time, CPU time, mean cores (CPU over wall, exact) and peak cores
+(the highest per-second ``ps`` sample of its process tree), the figure the
+operator sets ``DS_GATE_SLOTS`` from.
 ``--state-dir`` overrides the substrate directory (the tests' seam).
 Standard library only (``docs/conventions/skill-tooling.md``). Tests:
 ``tests/test_gate_slots.py``, via ``make tools-tests``.
@@ -45,6 +52,7 @@ import argparse
 import contextlib
 import fcntl
 import os
+import resource
 import subprocess
 import sys
 import time
@@ -184,11 +192,70 @@ def hold(
         sleep(POLL_S)
 
 
+def tree_cores(table: str, root: int) -> float:
+    """The cores ``root``'s descendants use, from a ``ps -o pid=,ppid=,pcpu=``
+    table (macOS's ``%cpu`` is a decaying average, so a sample smooths)."""
+    children: dict[int, list[int]] = {}
+    pcpu: dict[int, float] = {}
+    for line in table.splitlines():
+        parts = line.split()
+        if len(parts) != 3:
+            continue
+        try:
+            pid, ppid, cpu = int(parts[0]), int(parts[1]), float(parts[2])
+        except ValueError:
+            continue
+        children.setdefault(ppid, []).append(pid)
+        pcpu[pid] = cpu
+    total, stack, seen = 0.0, [root], set()
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        total += pcpu.get(pid, 0.0) if pid != root else 0.0
+        stack.extend(children.get(pid, []))
+    return total / 100
+
+
+def measured(cmd: list[str], interval: float = 1.0) -> tuple[int, str]:
+    """Run ``cmd``, sampling its process tree: ``(status, summary line)``.
+    The mean is exact (the reaped descendants' CPU time over the wall); the
+    peak is the highest sampled ``ps`` reading."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    began = time.monotonic()
+    proc = subprocess.Popen(cmd)
+    peak, samples = 0.0, 0
+    while proc.poll() is None:
+        table = subprocess.run(
+            ["ps", "-A", "-o", "pid=,ppid=,pcpu="],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        peak = max(peak, tree_cores(table, os.getpid()))
+        samples += 1
+        time.sleep(interval)
+    wall = time.monotonic() - began
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
+    return proc.returncode, (
+        f"gate-slots: measured exit={proc.returncode} wall={wall:.0f}s "
+        f"cpu={cpu:.0f}s mean={cpu / max(wall, 1e-9):.1f} cores "
+        f"peak={peak:.1f} cores samples={samples}"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--state-dir", type=Path, default=None)
     sub = parser.add_subparsers(dest="verb", required=True)
     run = sub.add_parser("run", help="hold a slot while running a command")
+    run.add_argument(
+        "--measure",
+        action="store_true",
+        help="print the command's mean and peak cores when it ends",
+    )
     run.add_argument("cmd", nargs=argparse.REMAINDER)
     sub.add_parser("status", help="print the slot count and the holders")
     opts = parser.parse_args(argv)
@@ -211,7 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     if not cmd:
         parser.error("run needs a command after --")
     with hold(state_dir=opts.state_dir):
-        return subprocess.run(cmd, check=False).returncode
+        if not opts.measure:
+            return subprocess.run(cmd, check=False).returncode
+        status, line = measured(cmd)
+        print(line, flush=True)
+        return status
 
 
 if __name__ == "__main__":

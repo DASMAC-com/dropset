@@ -550,7 +550,10 @@ tests). At most N heavy runs are in progress on the machine at once:
 - **The number.** `DS_GATE_SLOTS` (runtime config, read at each run, so a
   change needs no relaunch): default `4`, `off` for no slots; zero or a
   non-number is refused by name, exit 2 before any stage.
-  `gate_slots.py status` prints the count and the holders.
+  `gate_slots.py status` prints the count and the holders, and
+  `gate_slots.py run --measure -- <cmd>` prints a run's mean cores (CPU
+  time over wall, exact) and peak cores (the highest per-second `ps`
+  sample of its tree), the figure to set N from.
 
 ## 8. Local-first remote runs
 

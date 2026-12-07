@@ -72,6 +72,29 @@ class InProcess(unittest.TestCase):
         )
 
 
+class Measure(unittest.TestCase):
+    def test_tree_cores_sums_the_descendants_alone(self):
+        table = "\n".join(
+            [
+                "  10     1  50.0",  # the root: not counted
+                "  11    10 100.0",
+                "  12    11 150.0",
+                "  13     1 300.0",  # not a descendant
+                "garbage",
+            ]
+        )
+        self.assertEqual(gs.tree_cores(table, 10), 2.5)
+
+    def test_measured_reports_the_status_and_the_cores(self):
+        status, line = gs.measured(["sh", "-c", "exit 3"], interval=0.01)
+        self.assertEqual(status, 3)
+        self.assertRegex(
+            line,
+            r"^gate-slots: measured exit=3 wall=\d+s cpu=\d+s "
+            r"mean=\d+\.\d cores peak=\d+\.\d cores samples=\d+$",
+        )
+
+
 class AcrossProcesses(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
