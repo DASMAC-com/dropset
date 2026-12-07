@@ -601,8 +601,19 @@ class GateTests(unittest.TestCase):
         # A failed triage is a stub: nothing is rebased on it.
         onto = mock.Mock()
         errored = {**stale, "rebase_overlap": {"error": "boom"}}
-        self.assertEqual(rd.rebase_and_recheck(errored, recheck, onto), (0, errored))
+        onto = tool(0, clean)
+        code, v = rd.rebase_and_recheck(errored, lambda: dict(fresh), onto)
         onto.assert_not_called()
+        # ...and says why, so "re-run with --rebase" is never followed in a loop.
+        self.assertEqual((code, v["ready"]), (0, False))
+        self.assertIn("rebase_overlap.py --base main --rebase directly", v["blockers"][-1])
+
+        # A landed rebase's re-check skips the fetch; the verdict keeps the
+        # fetch this call made.
+        code, v = rd.rebase_and_recheck(
+            stale, lambda: {**fresh, "fetched": False}, tool(0, clean)
+        )
+        self.assertTrue(v["fetched"])
 
         # A tool reply with no rebase block is an error, never a pass.
         with self.assertRaises(rd.ReviewDiffError):
@@ -651,9 +662,20 @@ class GateTests(unittest.TestCase):
         self.assertEqual(err.getvalue().strip().splitlines(), ["rebase line"])
 
     def test_rebase_refuses_no_fetch_and_spawn_check(self):
-        for extra in ("--no-fetch", "--spawn-check"):
+        for extra in ("--no-fetch", "--spawn-check", "--only=a/**"):
             with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
                 rd.run(["review_diff.py", "--rebase", extra])
+
+    def test_run_rebase_tool_raises_on_a_reply_with_no_verdict(self):
+        for stdout in ("not json", "[1, 2]"):
+            reply = subprocess.CompletedProcess([], 2, stdout, "usage: boom\n")
+            with mock.patch.object(rd.subprocess, "run", return_value=reply):
+                with self.assertRaisesRegex(rd.ReviewDiffError, "no verdict: usage: boom"):
+                    rd.run_rebase_tool(["--base", "main"])
+        reply = subprocess.CompletedProcess([], 0, '{"overlap": []}', "a\nsummary\n")
+        with mock.patch.object(rd.subprocess, "run", return_value=reply) as run:
+            self.assertEqual(rd.run_rebase_tool(["x"]), (0, {"overlap": []}, "summary"))
+        self.assertEqual(run.call_args.args[0][1:], [str(rd.REBASE_TOOL), "x"])
 
     def test_the_rebase_tool_is_a_subprocess_not_an_import(self):
         """cargo_scope's import closure is CI's run-every-class list: an

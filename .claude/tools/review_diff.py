@@ -1824,8 +1824,20 @@ def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int
     tool's one line, its ``rebase:`` segment included.
     """
     triage = verdict.get("rebase_overlap")
-    if not triage or "error" in triage or not verdict["fetched"]:
+    if not triage or not verdict["fetched"]:
         return 0, verdict
+    if "error" in triage:
+        # The stale blocker says "re-run with --rebase": say why that cannot
+        # help, so the caller never loops on it.
+        return 0, {
+            **verdict,
+            "ready": False,
+            "blockers": [
+                *verdict["blockers"],
+                "the triage failed, so --rebase did not run; run "
+                f"rebase_overlap.py --base {verdict['base']} --rebase directly",
+            ],
+        }
     code, out, line = run(["--base", verdict["base"], "--rebase"])
     if not isinstance(out.get("rebase"), dict):
         raise ReviewDiffError(f"rebase_overlap.py --rebase reported no rebase: {line}")
@@ -1842,7 +1854,13 @@ def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int
                 f"--rebase did not land ({block['outcome']}); read `rebase`",
             ],
         }
-    fresh = {**recheck(), "rebase_overlap": triage, "rebase": block}
+    # The re-check skips the fetch, but this call fetched: keep that true.
+    fresh = {
+        **recheck(),
+        "fetched": verdict["fetched"],
+        "rebase_overlap": triage,
+        "rebase": block,
+    }
     lost = block.get("completeness", {}).get("incomplete") or []
     if lost:
         files = ", ".join(f["path"] for f in lost)
@@ -2467,9 +2485,10 @@ def run(argv: list[str]) -> int:
         "rebased tree; exits with the rebase's code when it is not 0",
     )
     args = parser.parse_args(argv[1:])
-    if args.rebase and (args.no_fetch or args.spawn_check):
+    if args.rebase and (args.no_fetch or args.spawn_check or args.only):
         parser.error(
-            "--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check"
+            "--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check "
+            "/ --only"
         )
 
     # A pure query about the exclude lists: no repo state, no --out, no git.
