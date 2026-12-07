@@ -106,8 +106,9 @@ FRESHNESS_SURFACE = (
 )
 
 # The meta review tier's surface. Deliberately wider than the `Claude:`
-# title prefix's meta-work list (`CLAUDE.md`), which takes only
-# `docs/conventions/**`: every doc is review-light, so all of `docs/` counts.
+# title prefix's meta-work list (`CLAUDE.md`), which takes only the
+# `docs/conventions/**` part of `docs/`: every doc is review-light, so all of
+# `docs/` counts here.
 META_SURFACE = (".claude/**", "CLAUDE.md", "docs/**", "cfg/**")
 
 # Infra / ops: build, container, CI and deploy files with no program, SDK or
