@@ -128,6 +128,18 @@ what to file.
      `docs/conventions/linear-filing.md` → "A
      rate-change task carries its verified prices".
 
+     **A task that adds text to a size-limited file says
+     so** — `CLAUDE.md`, a `SKILL.md`, or a bounded file
+     (`docs/conventions/*.md`, a skill side file,
+     `.claude/shared/*.md`): one line
+     `**Grows**: <path> +~<bytes>`, entries
+     comma-separated, each path holding a directory
+     (`./CLAUDE.md`), never a bare `name.ext`.
+     A task that only moves or removes text omits it. The
+     curator reads it in review. Per
+     `docs/conventions/linear-automation.md` → "Structured
+     filing fields".
+
      **Two shapes Linear's writer mangles**, so keep them
      out of the body:
 

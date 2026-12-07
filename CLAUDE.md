@@ -90,7 +90,10 @@ proposals".
 Every filed issue carries `**Fingerprint**: <domain-token>:<slug>`,
 the dedup key. Its first token is a **dotless domain token, never a
 bare `name.ext`** — Linear linkifies a hostname-valid basename and
-corrupts the key (`feeds-http:…`, not `http.rs:…`). Two more
+corrupts the key (`feeds-http:…`, not `http.rs:…`). A task adding
+text to a size-limited file also carries `**Grows**: <path> +~<bytes>`
+(a path with a directory), which the curator's review checks against
+the 95% mark. Two more
 write-mangle rules bind every filed body: **never let an emphasis span
 wrap a newline**, and **never start a machine-parsed field with a bare
 hostname-valid `name.ext`**. A filer folds coupled findings into the
