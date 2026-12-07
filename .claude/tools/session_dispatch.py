@@ -59,6 +59,14 @@ into the boot prompt — or, for a session that already exists, the resume's
 first message — and removes it. A message sent after the launch bounces while
 the new session is still starting, and was re-sent whole on a later wake.
 
+**A task's kick-off carries only its issue's lines.** Every `task` launch boots
+with the committed standing lines (`.claude/shared/kickoff-standing.md`) after
+its own, then the batch's `--notes <file>` (the day's notices — a sibling
+merged); a task with no `--kickoff` gets those two alone. A scheduler once
+re-typed the same four or five lines into almost every kick-off, and
+hand-edited three of them when a sibling merged. An architect's or chore's
+kick-off is passed through untouched.
+
 **So do the session secrets.** Each tab is handed the Linear key, GitHub PAT
 and Bedrock token this process holds (the token from the hand-over variable on
 the subscription) over a one-shot pipe made before its verb is typed
@@ -359,6 +367,9 @@ class Slot:
     issue: str | None = None
     #: An architect session, held to the architects' cap (`ArchitectCap`).
     architect: bool = False
+    #: An `issue <n>`'s role (`issue_role`); a `task` boots with the standing
+    #: lines (`compose_kickoffs`).
+    role: str | None = None
 
     @property
     def shown(self) -> str:
@@ -432,7 +443,14 @@ def classify(
     if role != "chore":
         cls = ROLE_CLASS.get(role, BUILDING)
         label = f"({role}, free)" if cls == FREE else f"({role})"
-        return Slot(command, cls, label, issue=issue, architect=role == "architect")
+        return Slot(
+            command,
+            cls,
+            label,
+            issue=issue,
+            architect=role == "architect",
+            role=role,
+        )
     if override:
         reason = "--class"
     else:
@@ -444,7 +462,7 @@ def classify(
         if override == BUILDING
         else ("(chore, free, --class)" if reason == "--class" else "(chore, free)")
     )
-    return Slot(command, override, label, record=issue, issue=issue)
+    return Slot(command, override, label, record=issue, issue=issue, role=role)
 
 
 #: The verbs whose launcher reads a kick-off at boot (`_ds_kickoff` in
@@ -492,6 +510,53 @@ def parse_kickoffs(specs: list[str], groups: list[list[str]]) -> dict[str, str]:
             raise ValueError(f"--kickoff {number}: {path} is empty")
         kickoffs[number] = text.strip() + "\n"
     return kickoffs
+
+
+#: The committed standing lines every task launch boots with, so a kick-off
+#: file carries only its issue's own lines.
+STANDING = Path(__file__).resolve().parents[1] / "shared" / "kickoff-standing.md"
+
+
+def read_notes(path: str | None) -> str:
+    """The ``--notes`` file's text — the day's notices for every task launch
+    in the batch — or ``ValueError``, checked before any tab like a kick-off."""
+    if path is None:
+        return ""
+    try:
+        text = Path(path).read_text()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"--notes: cannot read {path} ({exc})") from None
+    if not text.strip():
+        raise ValueError(f"--notes: {path} is empty")
+    return text.strip() + "\n"
+
+
+def compose_kickoffs(
+    slots: list[Slot],
+    kickoffs: dict[str, str],
+    notes: str = "",
+    standing: Path = STANDING,
+) -> tuple[dict[str, str], list[str]]:
+    """Each kick-off as it boots, and a warning when the standing file is
+    unreadable. A ``task`` gets its own lines, then the standing lines, then
+    the batch's ``notes`` — one source each, so a sibling's merge is one edit
+    to the notes file, never one per kick-off. Any other role gets its own
+    kick-off untouched: an architect's is fixed text, a chore builds nothing."""
+    warnings: list[str] = []
+    try:
+        lines = standing.read_text().strip() + "\n"
+    except (OSError, UnicodeDecodeError) as exc:
+        lines = ""
+        warnings.append(f"standing lines not added: cannot read {standing} ({exc})")
+    out = dict(kickoffs)
+    for slot in slots:
+        if slot.role != "task" or slot.issue is None:
+            continue
+        parts = [kickoffs.get(slot.issue, ""), lines, notes]
+        out[slot.issue] = "\n".join(p for p in parts if p)
+        if not out[slot.issue]:
+            del out[slot.issue]
+    return out, warnings
 
 
 def handoff_key(words: list[str]) -> str | None:
@@ -1568,6 +1633,13 @@ def run(argv: list[str]) -> int:
         "as its boot skill's arguments, instead of messaging it after launch; "
         "repeat per verb",
     )
+    parser.add_argument(
+        "--notes",
+        metavar="FILE",
+        default=None,
+        help="the day's notices (a sibling merged), added after the committed "
+        "standing lines to every task launch's kick-off in the batch",
+    )
     parser.add_argument("--state-dir", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument(
         "verb",
@@ -1589,6 +1661,7 @@ def run(argv: list[str]) -> int:
         "--over-budget",
         "--wait",
         "--kickoff",
+        "--notes",
         "--state-dir",
     )
     if stray := [word for word in args.verb if word.split("=")[0] in flags]:
@@ -1618,6 +1691,7 @@ def run(argv: list[str]) -> int:
     try:
         groups = [validate(group) for group in split_verbs(args.verb)]
         kickoffs = parse_kickoffs(args.kickoff, groups)
+        notes = read_notes(args.notes)
     except ValueError as exc:
         print(f"session-dispatch: {exc}", file=sys.stderr)
         return 2
@@ -1631,6 +1705,14 @@ def run(argv: list[str]) -> int:
                     f"({len(kickoffs[number])} bytes)",
                     file=sys.stderr,
                 )
+        # The role is read live only at dispatch, so the dry run names the
+        # rule rather than which verbs are tasks.
+        print(
+            "session-dispatch: a task launch also boots with the standing "
+            f"lines ({STANDING.name})"
+            + (f" and --notes ({len(notes)} bytes)" if notes else ""),
+            file=sys.stderr,
+        )
         # Names only: no mode prints a value.
         _, names = secrets_handoff.payload()
         print(
@@ -1670,6 +1752,7 @@ def run(argv: list[str]) -> int:
                 args,
                 by_hand=[command_line(w) for w in fleet],
                 kickoffs=kickoffs,
+                notes=notes,
             )
         if rc:
             return rc
@@ -1709,10 +1792,12 @@ def _dispatch_tabs(
     args: argparse.Namespace,
     by_hand: list[str],
     kickoffs: dict[str, str] | None = None,
+    notes: str = "",
 ) -> int:
     """Gate, open and confirm the tabs. ``by_hand`` names the in-process verbs
     a driver failure leaves never run, so they join its hand-run list.
-    ``kickoffs`` is `parse_kickoffs`' result, written for the admitted verbs."""
+    ``kickoffs`` is `parse_kickoffs`' result, composed with the standing lines
+    and ``notes`` (`compose_kickoffs`) and written for the admitted verbs."""
     # The machine gate, still before any tab. Unlike a malformed verb, a held
     # one is valid, so a partial batch is correct HERE: the held lines say
     # which, and re-dispatching them later cannot double an admitted one.
@@ -1732,6 +1817,9 @@ def _dispatch_tabs(
     except verb_check.VerbCheckError as exc:
         print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
         return 2
+    kickoffs, warnings = compose_kickoffs(slots, kickoffs or {}, notes)
+    for line in warnings:
+        print(f"session-dispatch: {line}", file=sys.stderr)
     sent: list[str] = []
     current: list[Slot] = []
     unmarked: list[str] = []
