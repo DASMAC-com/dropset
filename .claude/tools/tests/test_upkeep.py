@@ -1602,6 +1602,44 @@ class PassTests(unittest.TestCase):
         )
         self.assertEqual(ctx.steps[0]["kind"], upkeep.CLEAN)
 
+    def test_pointer_budget_failures_join_the_convention_refs_line(self):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            if len(cmd) > 1 and Path(cmd[1]).name == "convention_refs.py":
+                report = {
+                    "checked": 3,
+                    "count": 0,
+                    "dangling": [],
+                    "budget": {
+                        "faults": [
+                            {
+                                "kind": "over-budget",
+                                "citer": "CLAUDE.md:4",
+                                "detail": "d.md: 9,000 bytes",
+                            }
+                        ],
+                        "stale": ["e.md: no pointer over the budget names it"],
+                    },
+                }
+                return 1, json.dumps(report), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        run_pass(ctx)
+        step = {s["step"]: s for s in ctx.steps}["convention-refs"]
+        self.assertEqual(
+            step["line"],
+            "0 dangling reference(s) of 3; 2 pointer-budget failure(s)",
+        )
+        self.assertEqual(
+            step["dangling"],
+            [
+                "CLAUDE.md:4 d.md: 9,000 bytes (over-budget)",
+                "e.md: no pointer over the budget names it (stale-entry)",
+            ],
+        )
+
     def test_missing_deny_rules_get_their_own_line(self):
         base_run = FakeRun()
 

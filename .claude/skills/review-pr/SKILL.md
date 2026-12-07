@@ -283,12 +283,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    In flight, re-read no git, CI or agent state (`ListAgents` for a peer
    excepted); do genuinely independent work, or say once you are waiting and
-   stop calling tools. Auto-skip a
-   lens at zero findings over ten-plus dispatches, named; insurance lenses are
-   exempt, the cross-check never gated. A resume is a report-now order; repeated
-   529s back off once and probe with one lens, then relaunch or park, never
-   inline or looped. A trim proposal here argues against `history.md` →
-   "Exemplars". Two-plus lenses reporting → `review_summary.py --dedup <file>`.
+   stop calling tools. Auto-skip a lens at zero findings over ten-plus
+   dispatches, named; insurance lenses are exempt, the cross-check never gated.
+   A resume is a report-now order; repeated 529s back off once and probe with
+   one lens, then relaunch or park, never inline or looped. A trim proposal here
+   argues against the Exemplars entry in `history.md`. Two-plus lenses reporting
+   → `review_summary.py --dedup <file>`.
 
 1. **Adversarial cross-check**, every tier. Re-check freshness
    first (probe signing before a forced re-rebase); `--base` is bare,

@@ -26,13 +26,30 @@ and ``hook_wiring.py`` rather than describing their checks in prose.
    comment), then an arrow and the quoted anchor — so the extractor needs the
    set, not one literal.
 
+**The pointer budget.** A citation in a file a session reads as instructions
+(``POINTER_CITER_GLOBS``) is a *pointer*, and following one costs its target
+extent: a heading's block, a bold lead-in's run to the next lead-in, or for a
+file named with no anchor, the whole file. An extent of a bounded file over
+``POINTER_BUDGET`` fails unless ``POINTER_BASELINE`` freezes its target (file
+plus anchor) at a ceiling; that baseline was seeded once, is closed, and only
+ratchets down (``--write``). A house-form pointer to a cold file fails too;
+naming one in plain prose does not. The report closes with each entry file's
+pointer count, information only. The rules: ``docs/conventions/context-economy.md``
+→ "A pointer is bounded too".
+
 Usage::
 
-    python3 .claude/tools/convention_refs.py            # human-readable
-    python3 .claude/tools/convention_refs.py --json     # machine-readable
+    python3 .claude/tools/convention_refs.py              # human-readable
+    python3 .claude/tools/convention_refs.py --json       # machine-readable
+    python3 .claude/tools/convention_refs.py --budget     # the lint hook's form
+    python3 .claude/tools/convention_refs.py --over-budget  # every pointer over
+    python3 .claude/tools/convention_refs.py --write      # ratchet the baseline
 
 Exit status is grep-shaped, like ``hook_wiring.py``: ``0`` when every citation
-resolves, ``1`` when at least one dangles, ``2`` when the scan could not run.
+resolves and every pointer is within its bound, ``1`` otherwise, ``2`` when the
+scan could not run. ``--budget`` (the ``pointer-budget`` pre-commit hook) exits
+``1`` on a budget, cold-target, baseline or stale-entry failure only, never on
+drift; ``--over-budget`` and ``--write`` exit ``0``.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -47,6 +64,10 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
+
+import closed_files
+from skill_size import ENTRY_NAME, is_cold
 
 #: Where a citation may live. The skills are the point of the check; the
 #: convention docs and `CLAUDE.md` are included because they cite each other,
@@ -79,13 +100,63 @@ CONVENTION_DIR = "docs/conventions"
 #: The house citation form: a path ending in the markdown suffix, an arrow (either
 #: spelling, any space around it), then the quoted anchor. The path is wrapped
 #: in one backtick (markdown), two (a reST docstring), or none at all (a
-#: Makefile comment); a bare path must not follow a path character, so the
-#: tail of a wrapped one never matches on its own. Group 2 is the path, group 3
-#: the anchor.
+#: Makefile comment), or is a markdown link's target (``[`x.md`](x.md) →``);
+#: a bare path must not follow a path character, so the tail of a wrapped one
+#: never matches on its own. ``link`` or ``path`` is the path, ``anchor`` the
+#: anchor.
 CITATION_RE = re.compile(
-    r"(?:(?<!`)(`{1,2})|(?<![\w./`-]))([A-Za-z0-9_./-]+\.md)(?(1)\1)"
-    r"\s*(?:→|->)\s*[\"“]([^\"”]+)[\"”]"
+    r"(?:\[[^\]]*\]\((?P<link>[A-Za-z0-9_./-]+\.md)\)"
+    r"|(?:(?<!`)(?P<tick>`{1,2})|(?<![\w./`-]))"
+    r"(?P<path>[A-Za-z0-9_./-]+\.md)(?(tick)(?P=tick)))"
+    r"\s*(?:→|->)\s*[\"“](?P<anchor>[^\"”]+)[\"”]"
 )
+
+#: A markdown file named with no anchor: the third pointer form, which costs
+#: its whole target when followed. Matched only in a pointer citer, and only
+#: outside the span of a ``CITATION_RE`` match.
+FILE_MENTION_RE = re.compile(r"(?<![\w./-])([A-Za-z0-9_./-]+\.md)(?![\w/-])")
+
+#: A markdown link's text, group 1, whose target follows in parentheses.
+LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\(")
+
+#: Where a pointer lives: the files a session reads as instructions. A tool's
+#: docstring or a Makefile comment cites a section for its maintainer, not as
+#: an order to load it, so those citers are checked for drift only.
+POINTER_CITER_GLOBS = (
+    "CLAUDE.md",
+    ".claude/skills/*/SKILL.md",
+    ".claude/shared/*.md",
+    "docs/conventions/*.md",
+)
+
+#: The entry files whose pointer count the report prints (information only).
+ENTRY_GLOBS = ("CLAUDE.md", ".claude/skills/*/SKILL.md")
+
+#: The most one target extent may hold, in bytes.
+POINTER_BUDGET = 8_000
+
+#: The pointers already over the budget when it arrived, frozen per target.
+POINTER_BASELINE = "cfg/pointer-budget-baseline.json"
+
+#: A pointer-baseline ceiling may sit at most this percent above its extent.
+POINTER_HEADROOM_PERCENT = 10
+
+WRITE_COMMAND = "python3 .claude/tools/convention_refs.py --write"
+
+#: What an over-budget or over-ceiling failure tells its author to do. The
+#: baseline is closed, and a raised ceiling passes the hook (review is the only
+#: guard), so the message names that wrong fix explicitly.
+REMEDY = (
+    "Trim the section back under, re-point its citers to a smaller section, "
+    "or split it; never raise or add a baseline entry. A renamed frozen "
+    "heading renames its key in the same PR. Rules: "
+    'docs/conventions/context-economy.md → "A pointer is bounded too"'
+)
+
+HEADING_RE = re.compile(r"^(#{1,6})\s")
+
+#: A list-item marker, stripped before asking whether a line leads in bold.
+LIST_MARKER_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 
 #: A comment marker opening a line of a non-markdown citer: `#`, or the `#:`
 #: attribute-doc form. Folding it away is what lets a citation wrapped across
@@ -104,6 +175,19 @@ BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 BOLD_MULTILINE_RE = re.compile(r"\*\*(.+?)\*\*", re.DOTALL)
 
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
+
+#: A code span. A `**` inside one (a glob, `tests/**`) is no bold marker, and
+#: left in place it shifts every bold pairing after it in its paragraph.
+CODE_SPAN_RE = re.compile(r"`[^`]*`")
+
+
+def mask_code_spans(text: str) -> str:
+    """``text`` with each code span's ``*`` replaced, length kept.
+
+    Same length, so a match offset into the masked text is one into the
+    original.
+    """
+    return CODE_SPAN_RE.sub(lambda match: match.group(0).replace("*", "\x00"), text)
 
 
 class ConventionRefsError(Exception):
@@ -124,7 +208,12 @@ def normalize(text: str) -> str:
 
 
 def paragraphs(text: str) -> list[str]:
-    """The unfenced paragraphs of ``text``, each joined into one string.
+    """The unfenced paragraphs of ``text``; see ``paragraph_spans``."""
+    return [paragraph for _, paragraph in paragraph_spans(text)]
+
+
+def paragraph_spans(text: str) -> list[tuple[int, str]]:
+    """``[(start_line, paragraph), …]``: unfenced paragraphs, 0-based starts.
 
     Both halves of this tool compare constructs that **wrap** — a citation and
     a bold span alike — so both need to see across a line break, and neither
@@ -141,26 +230,23 @@ def paragraphs(text: str) -> list[str]:
     into 5, all of them false, by mispairing spans hundreds of lines away from
     the stray marker. Per paragraph, a desync cannot outlive its own paragraph.
     """
-    out: list[str] = []
+    out: list[tuple[int, str]] = []
     current: list[str] = []
+    start = 0
     in_fence = False
-    for line in text.splitlines():
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
+    for index, line in enumerate(text.splitlines()):
+        if FENCE_RE.match(line) or in_fence or not line.strip():
             if current:
-                out.append("\n".join(current))
+                out.append((start, "\n".join(current)))
                 current = []
+            if FENCE_RE.match(line):
+                in_fence = not in_fence
             continue
-        if in_fence:
-            continue
-        if not line.strip():
-            if current:
-                out.append("\n".join(current))
-                current = []
-            continue
+        if not current:
+            start = index
         current.append(line)
     if current:
-        out.append("\n".join(current))
+        out.append((start, "\n".join(current)))
     return out
 
 
@@ -187,8 +273,9 @@ def anchors(text: str) -> set[str]:
         for line in paragraph.splitlines():
             if line.startswith("#"):
                 found.add(normalize(line.lstrip("#")))
-        for match in BOLD_MULTILINE_RE.finditer(paragraph):
-            found.add(normalize(match.group(1)))
+        # Masked only to find the spans; the label is the original text.
+        for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
+            found.add(normalize(paragraph[match.start(1) : match.end(1)]))
     found.discard("")
     return found
 
@@ -277,13 +364,307 @@ def citations(text: str, *, comments: bool = False) -> list[tuple[str, str]]:
     from the count with no signal at all. `CITATION_RE`'s `\\s*` already spans a
     newline, so joining the surviving lines is the whole fix.
     """
+    return [
+        (pointer.path, pointer.anchor or "")
+        for pointer in pointers(text, comments=comments)
+        if pointer.anchor is not None
+    ]
+
+
+class Pointer(NamedTuple):
+    """One citation: its 1-based line, the path as written, and its anchor.
+
+    ``anchor`` is ``None`` for the whole-file form.
+    """
+
+    line: int
+    path: str
+    anchor: str | None
+
+
+def pointers(
+    text: str, *, comments: bool = False, whole_files: bool = False
+) -> list[Pointer]:
+    """Every citation in ``text``, with its line, in document order.
+
+    The house form always; with ``whole_files``, also each markdown file named
+    with no anchor, once per paragraph (a link's text and target are one
+    pointer, not two). Comment markers fold as in ``citations``; the fold keeps
+    every newline, so line numbers survive it.
+    """
     if comments:
         text = COMMENT_PREFIX_RE.sub("", text)
-    return [
-        (match.group(2), match.group(3))
-        for paragraph in paragraphs(text)
-        for match in CITATION_RE.finditer(paragraph)
+    found: list[Pointer] = []
+    for start, paragraph in paragraph_spans(text):
+        spans: list[tuple[int, int]] = []
+        for match in CITATION_RE.finditer(paragraph):
+            spans.append(match.span())
+            path = match.group("link") or match.group("path")
+            line = start + paragraph.count("\n", 0, match.start()) + 1
+            found.append(Pointer(line, path, match.group("anchor")))
+        if not whole_files:
+            continue
+        # A link's text is not a second pointer: only its target counts, so
+        # `[`x.md`](../conventions/x.md)` is one pointer however it is spelled.
+        spans.extend(match.span(1) for match in LINK_TEXT_RE.finditer(paragraph))
+        named: set[str] = set()
+        for match in FILE_MENTION_RE.finditer(paragraph):
+            if match.group(1) in named or any(
+                lo <= match.start() < hi for lo, hi in spans
+            ):
+                continue
+            named.add(match.group(1))
+            line = start + paragraph.count("\n", 0, match.start()) + 1
+            found.append(Pointer(line, match.group(1), None))
+    found.sort(key=lambda pointer: pointer.line)
+    return found
+
+
+def _lead_in(lines: list[str], fenced: list[bool], index: int) -> bool:
+    """Whether ``lines[index]`` opens a paragraph or list item in bold."""
+    line = lines[index]
+    if fenced[index] or not line.strip():
+        return False
+    item = LIST_MARKER_RE.match(line)
+    opens = item is not None or index == 0 or not lines[index - 1].strip()
+    body = line[item.end() :] if item else line.lstrip()
+    return opens and body.startswith("**")
+
+
+def extent(text: str, anchor: str | None) -> tuple[str, int] | None:
+    """``(label, bytes)`` of the part of ``text`` a pointer invites a read of.
+
+    A heading anchor spans its heading block, down to the next heading of the
+    same or a shallower level. A bold anchor spans from its paragraph (or list
+    item, when the bold leads one) to the next bold lead-in or heading. No
+    anchor spans the whole file, labeled ``""``. An exact match beats a
+    substring one, and a heading beats a bold span at either; ``None`` when
+    nothing matches, which the drift check reports on its own.
+    """
+    if anchor is None:
+        return "", len(text.encode("utf-8"))
+    wanted = normalize(anchor)
+    lines = text.splitlines(keepends=True)
+    fenced: list[bool] = []
+    in_fence = False
+    for line in lines:
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            fenced.append(True)
+        else:
+            fenced.append(in_fence)
+    headings = [
+        (index, len(match.group(1)), normalize(line.lstrip("#")))
+        for index, line in enumerate(lines)
+        if not fenced[index] and (match := HEADING_RE.match(line))
     ]
+    # (block start, the bold's own line, label). A bold that does not lead
+    # its line starts at the nearest list item at or above it, else its
+    # paragraph; the end is searched from its own line, so a lead-in item
+    # between the block start and the bold can never close the extent first.
+    bolds: list[tuple[int, int, str]] = []
+    for start, paragraph in paragraph_spans(text):
+        for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
+            line = start + paragraph.count("\n", 0, match.start())
+            block = line
+            if not _lead_in(lines, fenced, line):
+                block = next(
+                    (
+                        i
+                        for i in range(line, start - 1, -1)
+                        if LIST_MARKER_RE.match(lines[i])
+                    ),
+                    start,
+                )
+            label = paragraph[match.start(1) : match.end(1)]
+            bolds.append((block, line, normalize(label)))
+
+    def size(begin: int, end: int) -> int:
+        return len("".join(lines[begin:end]).encode("utf-8"))
+
+    for exact in (True, False):
+        for index, level, title in headings:
+            if title == wanted if exact else wanted in title:
+                end = next(
+                    (i for i, lv, _ in headings if i > index and lv <= level),
+                    len(lines),
+                )
+                return title, size(index, end)
+        for block, own, label in bolds:
+            if label == wanted if exact else wanted in label:
+                end = next(
+                    (
+                        i
+                        for i in range(own + 1, len(lines))
+                        if (HEADING_RE.match(lines[i]) and not fenced[i])
+                        or _lead_in(lines, fenced, i)
+                    ),
+                    len(lines),
+                )
+                return label, size(block, end)
+    return None
+
+
+def is_bounded(repo: Path, path: Path) -> bool:
+    """Whether ``path`` is a bounded file: a convention doc, a shared fragment,
+    or any markdown file under a skill directory but its ``SKILL.md``."""
+    try:
+        parts = path.resolve().relative_to(repo.resolve()).parts
+    except ValueError:
+        return False
+    if path.suffix != ".md":
+        return False
+    if len(parts) == 3 and parts[:2] in (
+        ("docs", "conventions"),
+        (".claude", "shared"),
+    ):
+        return True
+    return (
+        len(parts) >= 4
+        and parts[:2] == (".claude", "skills")
+        and parts[2:] != (parts[2], ENTRY_NAME)
+    )
+
+
+def iter_pointer_citers(repo: Path) -> list[Path]:
+    """Every pointer citer, in ``POINTER_CITER_GLOBS`` order."""
+    seen: dict[Path, None] = {}
+    for pattern in POINTER_CITER_GLOBS:
+        for path in sorted(repo.glob(pattern)):
+            if path.is_file():
+                seen.setdefault(path, None)
+    return list(seen)
+
+
+def pointer_headroom(size: int) -> int:
+    """The highest ceiling a pointer-baseline entry may hold for ``size``."""
+    return size + size * POINTER_HEADROOM_PERCENT // 100
+
+
+def budget_scan(repo: Path) -> dict:
+    """Bound every pointer's target extent and fail a pointer to a cold file.
+
+    Returns the over-budget pointers (``over``), the failures among them and
+    the cold-target pointers (``faults``), the baseline's stale entries, and
+    each entry file's pointer count.
+    """
+    repo = repo.resolve()
+    text_cache: dict[Path, str] = {}
+
+    def read(path: Path) -> str:
+        if path not in text_cache:
+            try:
+                text_cache[path] = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ConventionRefsError(f"could not read {path}: {exc}") from exc
+        return text_cache[path]
+
+    baseline_path = repo / POINTER_BASELINE
+    entries: dict[str, dict] = {}
+    faults: list[dict] = []
+    if baseline_path.is_file():
+        entries, errors = closed_files.load_baseline(baseline_path)
+        faults.extend(
+            {"kind": "baseline", "citer": POINTER_BASELINE, "detail": error}
+            for error in errors
+        )
+    entry_files = {path for pattern in ENTRY_GLOBS for path in repo.glob(pattern)}
+    counts: dict[str, int] = {}
+    over: list[dict] = []
+    largest: dict[str, int] = {}
+    for citer in iter_pointer_citers(repo):
+        rel = citer.relative_to(repo).as_posix()
+        if is_cold(citer):
+            continue  # no session reads it, so its pointers invite nothing
+        found = pointers(read(citer), whole_files=True)
+        if citer in entry_files:
+            counts[rel] = len(found)
+        for pointer in found:
+            target = resolve_target(repo, pointer.path, citer)
+            if target is None or target.resolve() == citer.resolve():
+                continue  # a doc naming itself loads nothing new
+            try:
+                target_rel = target.resolve().relative_to(repo).as_posix()
+            except ValueError:
+                # Outside the repo (a `../` path from a worktree reaching the
+                # base checkout): no bound applies to a file this repo lacks.
+                continue
+            where = f"{rel}:{pointer.line}"
+            if pointer.anchor is not None and is_cold(target):
+                faults.append(
+                    {
+                        "kind": "cold-target",
+                        "citer": where,
+                        "detail": f'{target_rel} → "{pointer.anchor}" is a cold '
+                        "file; name it in plain prose, never as a pointer",
+                    }
+                )
+                continue
+            if not is_bounded(repo, target) or is_cold(target):
+                continue
+            measured = extent(read(target), pointer.anchor)
+            if measured is None or measured[1] <= POINTER_BUDGET:
+                continue
+            label, size = measured
+            key = f"{target_rel}#{label}" if label else target_rel
+            largest[key] = max(largest.get(key, 0), size)
+            item = {"citer": where, "key": key, "bytes": size}
+            over.append(item)
+            entry = entries.get(key)
+            if entry is None:
+                faults.append(
+                    {
+                        "kind": "over-budget",
+                        "citer": where,
+                        "key": key,
+                        "detail": f"{key}: {size:,} bytes > the "
+                        f"{POINTER_BUDGET:,}-byte pointer budget. {REMEDY}",
+                    }
+                )
+            elif size > entry["ceiling"]:
+                faults.append(
+                    {
+                        "kind": "over-ceiling",
+                        "citer": where,
+                        "key": key,
+                        "detail": f"{key}: {size:,} bytes > its frozen "
+                        f"{entry['ceiling']:,}-byte ceiling ({entry['issue']}). "
+                        f"{REMEDY}",
+                    }
+                )
+    stale: list[str] = []
+    for key, entry in sorted(entries.items()):
+        size = largest.get(key)
+        if size is None:
+            stale.append(f"{key}: no pointer over the budget names it")
+        elif entry["ceiling"] > pointer_headroom(size):
+            stale.append(
+                f"{key}: ceiling {entry['ceiling']:,} is more than "
+                f"{POINTER_HEADROOM_PERCENT}% above its {size:,} bytes"
+            )
+    return {
+        "over": over,
+        "faults": faults,
+        "stale": stale,
+        "largest": largest,
+        "entries": entries,
+        "pointer_counts": counts,
+    }
+
+
+def write_baseline(repo: Path, result: dict) -> dict[str, dict]:
+    """Ratchet the pointer baseline down: never add an entry, never raise one."""
+    tightened: dict[str, dict] = {}
+    for key, entry in sorted(result["entries"].items()):
+        size = result["largest"].get(key)
+        if size is None:
+            continue
+        tightened[key] = {
+            "ceiling": min(entry["ceiling"], pointer_headroom(size)),
+            "issue": entry["issue"],
+        }
+    closed_files.dump_baseline(repo / POINTER_BASELINE, tightened)
+    return tightened
 
 
 def scan(repo: Path) -> dict:
@@ -380,6 +761,68 @@ def render(result: dict) -> str:
         )
     else:
         lines.append(f"convention-refs | all {result['checked']} citation(s) resolve")
+    budget = result.get("budget")
+    if budget is not None:
+        lines.extend(render_budget(budget))
+    return "\n".join(lines)
+
+
+def render_budget(budget: dict) -> list[str]:
+    """The pointer-budget lines: each failure, a verdict, the entry counts."""
+    lines: list[str] = []
+    # One line per (kind, target): a byte added to a doc cited from fifteen
+    # places is one fault to fix, not fifteen in files the author never read.
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for fault in budget["faults"]:
+        groups.setdefault((fault["kind"], fault.get("key", "")), []).append(fault)
+    for (kind, key), faults in groups.items():
+        if not key:
+            lines.extend(f"  {kind:<15} {f['citer']}: {f['detail']}" for f in faults)
+            continue
+        where = faults[0]["citer"]
+        if len(faults) > 1:
+            where += f" and {len(faults) - 1} more"
+        lines.append(f"  {kind:<15} {where}: {faults[0]['detail']}")
+    for stale in budget["stale"]:
+        lines.append(f"  {'stale-entry':<15} {stale} — run `{WRITE_COMMAND}`")
+    frozen = len(budget["over"]) - sum(
+        fault["kind"] in ("over-budget", "over-ceiling") for fault in budget["faults"]
+    )
+    lines.append(
+        f"pointer-budget | {len(budget['faults']) + len(budget['stale'])} "
+        f"failure(s); {frozen} pointer(s) over the {POINTER_BUDGET:,}-byte "
+        f"budget frozen in {POINTER_BASELINE}"
+    )
+    counts = budget["pointer_counts"]
+    lines.append(
+        "pointers per entry file: "
+        + ", ".join(f"{path} {count}" for path, count in counts.items())
+    )
+    return lines
+
+
+def render_over(budget: dict) -> str:
+    """Every pointer over the budget, grouped by target, largest first.
+
+    Each target line carries its extent, its pointer count and its baseline
+    issue (``-`` when unfrozen); its pointers follow, one citer each.
+    """
+    by_key: dict[str, list[str]] = {}
+    for item in budget["over"]:
+        by_key.setdefault(item["key"], []).append(item["citer"])
+    lines: list[str] = []
+    for key in sorted(by_key, key=lambda k: (-budget["largest"][k], k)):
+        entry = budget["entries"].get(key)
+        issue = entry["issue"] if entry else "-"
+        lines.append(
+            f"{budget['largest'][key]:>8,}  {len(by_key[key]):>3}  {issue:<9} {key}"
+        )
+        lines.extend(f"{'':>24}{citer}" for citer in sorted(by_key[key]))
+    rows = budget["over"]
+    lines.append(
+        f"pointer-budget | {len(rows)} pointer(s) over {POINTER_BUDGET:,} bytes, "
+        f"{len(budget['largest'])} distinct target(s)"
+    )
     return "\n".join(lines)
 
 
@@ -390,13 +833,46 @@ def run(argv: list[str]) -> int:
     )
     parser.add_argument("--repo", default=".", help="repo root (default: cwd)")
     parser.add_argument("--json", action="store_true", help="machine-readable")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--over-budget",
+        action="store_true",
+        help="list every pointer over the budget, frozen or not, and exit 0",
+    )
+    mode.add_argument(
+        "--budget",
+        action="store_true",
+        help="check only the pointer budget, the cold rule and the baseline "
+        "(the lint hook's form; citation drift stays the upkeep pass's)",
+    )
+    mode.add_argument(
+        "--write",
+        action="store_true",
+        help="lower each pointer-baseline ceiling; drop entries no longer needed",
+    )
     args = parser.parse_args(argv[1:])
 
     repo = Path(args.repo).resolve()
     if not repo.is_dir():
         raise ConventionRefsError(f"--repo is not a directory: {repo}")
 
+    budget = budget_scan(repo)
+    if args.over_budget:
+        print(
+            json.dumps(budget["over"], indent=2) if args.json else render_over(budget)
+        )
+        return 0
+    if args.write:
+        kept = write_baseline(repo, budget)
+        print(f"pointer-budget | {POINTER_BASELINE}: {len(kept)} entry(ies) kept")
+        return 0
+
+    if args.budget:
+        print("\n".join(render_budget(budget)))
+        return 1 if budget["faults"] or budget["stale"] else 0
+
     result = scan(repo)
+    result["budget"] = budget
 
     # A moved or renamed citer family is checked FIRST, because it is the more
     # specific diagnosis: when it fires, the zero-citation refusal below often
@@ -429,7 +905,8 @@ def run(argv: list[str]) -> int:
         print(json.dumps(result, indent=2))
     else:
         print(render(result))
-    return 1 if result["dangling"] else 0
+    failed = result["dangling"] or budget["faults"] or budget["stale"]
+    return 1 if failed else 0
 
 
 def main() -> int:

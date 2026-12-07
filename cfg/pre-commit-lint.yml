@@ -289,6 +289,22 @@ repos:
     pass_filenames: false
     verbose: true
   repo: 'local'
+# Pointer budget: a citation in an instruction file may invite at most 8,000
+# bytes of a bounded target (a section, or a whole file named with no anchor),
+# and
+# none may cite a cold file by path and anchor. Pointers already over it are
+# frozen per target in the closed cfg/pointer-budget-baseline.json and
+# ratcheted down. `--budget` gates only this; citation drift stays the upkeep
+# pass's report. Whole-set, like skill-size above.
+- hooks:
+  - always_run: true
+    entry: 'python3 .claude/tools/convention_refs.py --budget'
+    id: 'pointer-budget'
+    language: 'system'
+    name: 'Pointers invite at most their byte budget and never a cold file'
+    pass_filenames: false
+    verbose: true
+  repo: 'local'
 # Runtime-config drift: every DS_* / LINEAR_* / CARGO_* variable the shell init
 # or a tool reads is a row of .claude/shell/runtime-config.manifest.json, every
 # row is read somewhere, a knob's default matches the code's, and the example

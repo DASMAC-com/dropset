@@ -430,5 +430,329 @@ class Cli(_Fixture, unittest.TestCase):
         self.assertIn("convention-refs:", err.getvalue())
 
 
+#: A target with every extent shape: a heading with a nested sub-heading, a
+#: sibling heading, bold lead-ins in a list, and a fenced heading to ignore.
+EXTENT_DOC = (
+    "# Doc\n"
+    "\n"
+    "## Alpha\n"
+    "\n"
+    "alpha body\n"
+    "\n"
+    "### Alpha child\n"
+    "\n"
+    "child body\n"
+    "\n"
+    "```md\n"
+    "## Fenced, not a heading\n"
+    "```\n"
+    "\n"
+    "## Beta\n"
+    "\n"
+    "- **First lead.** one\n"
+    "  continues `a/**` here\n"
+    "- **Second lead.** two\n"
+    "\n"
+    "Plain with **inner bold** mid-line.\n"
+    "\n"
+    "**Third lead.** three\n"
+)
+
+
+def _span(text, start, end):
+    """Bytes from the line starting ``start`` up to the line starting ``end``."""
+    begin = text.index(start)
+    stop = text.index(end) if end else len(text)
+    return len(text[begin:stop].encode("utf-8"))
+
+
+class Extent(unittest.TestCase):
+    def test_a_heading_spans_to_the_next_same_or_shallower_heading(self):
+        """The nested child and the fenced sample stay inside Alpha's block."""
+        label, size = cr.extent(EXTENT_DOC, "Alpha")
+        self.assertEqual(label, "alpha")
+        self.assertEqual(size, _span(EXTENT_DOC, "## Alpha", "## Beta"))
+
+    def test_a_nested_heading_stops_at_its_parent_sibling(self):
+        _, size = cr.extent(EXTENT_DOC, "Alpha child")
+        self.assertEqual(size, _span(EXTENT_DOC, "### Alpha child", "## Beta"))
+
+    def test_the_last_heading_runs_to_end_of_file(self):
+        _, size = cr.extent(EXTENT_DOC, "Beta")
+        self.assertEqual(size, _span(EXTENT_DOC, "## Beta", None))
+
+    def test_a_bold_lead_in_spans_to_the_next_lead_in(self):
+        """The `**` inside the code span is no bold marker, so it cannot shift
+        the pairing and swallow the second item."""
+        label, size = cr.extent(EXTENT_DOC, "First lead")
+        self.assertEqual(label, "first lead")
+        self.assertEqual(size, _span(EXTENT_DOC, "- **First lead", "- **Second"))
+
+    def test_a_mid_line_bold_spans_from_its_paragraph(self):
+        """Not a lead-in itself, so it starts at its paragraph and runs to the
+        next lead-in."""
+        _, size = cr.extent(EXTENT_DOC, "inner bold")
+        self.assertEqual(size, _span(EXTENT_DOC, "Plain with", "**Third"))
+
+    def test_no_anchor_is_the_whole_file(self):
+        self.assertEqual(cr.extent(EXTENT_DOC, None), ("", len(EXTENT_DOC)))
+
+    def test_a_heading_beats_a_bold_span_and_exact_beats_substring(self):
+        text = "**Gamma ray** text\n\n## Gamma\n\nbody\n\n## Gamma rays\n"
+        self.assertEqual(cr.extent(text, "Gamma")[0], "gamma")
+        self.assertEqual(cr.extent(text, "Gamma ray")[0], "gamma ray")
+
+    def test_an_unmatched_anchor_has_no_extent(self):
+        self.assertIsNone(cr.extent(EXTENT_DOC, "nowhere"))
+
+    def test_a_mid_item_bold_in_a_tight_list_starts_at_its_own_item(self):
+        """With no blank lines the list is one paragraph; the earlier lead-in
+        items must neither start nor close the extent of a later one."""
+        text = "- **A** one\n- **B** two\n- three **C** four\n- **D** five\n"
+        _, size = cr.extent(text, "C")
+        self.assertEqual(size, _span(text, "- three", "- **D**"))
+
+    def test_a_bold_holding_a_starred_code_span_keeps_its_label(self):
+        """The mask finds the span; the label must be the original text, or
+        a correctly quoted anchor never matches."""
+        text = "**The `tests/**` rule** applies.\n"
+        self.assertEqual(cr.extent(text, "The tests/** rule")[0], "the tests/ rule")
+        self.assertIn("the tests/ rule", cr.anchors(text))
+        self.assertFalse(any("\x00" in anchor for anchor in cr.anchors(text)))
+
+
+class Pointers(unittest.TestCase):
+    def test_all_three_forms_with_lines(self):
+        text = (
+            "intro\n"
+            '`a.md` → "Head" and\n'
+            "[`b.md`](b.md) →\n"
+            '"Bold lead"\n'
+            "\n"
+            "See `c.md` and `c.md` again, and d.md.\n"
+        )
+        got = cr.pointers(text, whole_files=True)
+        self.assertEqual(
+            got,
+            [
+                cr.Pointer(2, "a.md", "Head"),
+                cr.Pointer(3, "b.md", "Bold lead"),
+                cr.Pointer(6, "c.md", None),
+                cr.Pointer(6, "d.md", None),
+            ],
+        )
+
+    def test_a_links_text_is_not_a_second_pointer(self):
+        got = cr.pointers("See [`x.md`](../conventions/x.md).\n", whole_files=True)
+        self.assertEqual(got, [cr.Pointer(1, "../conventions/x.md", None)])
+
+    def test_whole_file_mentions_are_off_by_default(self):
+        self.assertEqual(cr.pointers("See `c.md`.\n"), [])
+
+
+class Budget(_Fixture, unittest.TestCase):
+    """`budget_scan` over the embedded tree plus one large target."""
+
+    def setUp(self):
+        super().setUp()
+        big = "x" * (cr.POINTER_BUDGET + 100) + "\n"
+        (self.repo / "docs" / "conventions" / "big.md").write_text(
+            f"# Big\n\n## Huge\n\n{big}\n## Small\n\nsmall\n", encoding="utf-8"
+        )
+        self.huge = cr.extent(
+            (self.repo / "docs/conventions/big.md").read_text(encoding="utf-8"),
+            "Huge",
+        )[1]
+
+    def _baseline(self, entries):
+        (self.repo / cr.POINTER_BASELINE).parent.mkdir(exist_ok=True)
+        cr.closed_files.dump_baseline(self.repo / cr.POINTER_BASELINE, entries)
+
+    def _kinds(self, result):
+        return [fault["kind"] for fault in result["faults"]]
+
+    def test_a_small_section_passes(self):
+        self._skill('See `big.md` → "Small".\n')
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(result["faults"], [])
+        self.assertEqual(result["over"], [])
+
+    def test_an_over_budget_section_fails_naming_citer_line_and_size(self):
+        self._skill('line one\nSee `big.md` → "Huge".\n')
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(self._kinds(result), ["over-budget"])
+        fault = result["faults"][0]
+        self.assertEqual(fault["citer"], ".claude/skills/demo/SKILL.md:2")
+        self.assertIn("docs/conventions/big.md#huge", fault["detail"])
+        self.assertIn(f"{self.huge:,} bytes", fault["detail"])
+
+    def test_a_whole_file_pointer_costs_the_file(self):
+        self._skill("Detail: `docs/conventions/big.md`.\n")
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(self._kinds(result), ["over-budget"])
+        self.assertEqual(result["over"][0]["key"], "docs/conventions/big.md")
+
+    def test_a_frozen_entry_passes_and_its_growth_fails(self):
+        self._skill('See `big.md` → "Huge".\n')
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge, "issue": "ENG-1"}})
+        self.assertEqual(cr.budget_scan(self.repo)["faults"], [])
+        self._baseline({key: {"ceiling": self.huge - 1, "issue": "ENG-1"}})
+        self.assertEqual(self._kinds(cr.budget_scan(self.repo)), ["over-ceiling"])
+
+    def test_stale_entries_fail_and_write_ratchets_them_down(self):
+        self._skill('See `big.md` → "Huge".\n')
+        loose = self.huge * 2
+        self._baseline(
+            {
+                "docs/conventions/big.md#huge": {"ceiling": loose, "issue": "ENG-1"},
+                "docs/conventions/gone.md": {"ceiling": 9_000, "issue": "ENG-1"},
+            }
+        )
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(len(result["stale"]), 2)
+        kept = cr.write_baseline(self.repo, result)
+        self.assertEqual(
+            kept,
+            {
+                "docs/conventions/big.md#huge": {
+                    "ceiling": cr.pointer_headroom(self.huge),
+                    "issue": "ENG-1",
+                }
+            },
+        )
+        self.assertEqual(cr.budget_scan(self.repo)["stale"], [])
+
+    def test_a_house_form_pointer_to_a_cold_file_fails(self):
+        cold = self.repo / ".claude" / "skills" / "demo" / "history.md"
+        cold.write_text(
+            "<!-- cold-file: incident ledger -->\n# Ledger\n\n## Incident\n",
+            encoding="utf-8",
+        )
+        self._skill('See `history.md` → "Incident".\n')
+        self.assertEqual(self._kinds(cr.budget_scan(self.repo)), ["cold-target"])
+
+    def test_a_plain_mention_of_a_cold_file_passes(self):
+        cold = self.repo / ".claude" / "skills" / "demo" / "history.md"
+        cold.write_text(
+            "<!-- cold-file: incident ledger -->\n" + "y" * 20_000 + "\n",
+            encoding="utf-8",
+        )
+        self._skill("The incident is written in `history.md`.\n")
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(result["faults"], [])
+        self.assertEqual(result["over"], [])
+
+    def test_entry_files_report_their_pointer_count(self):
+        self._skill('See `big.md` → "Small" and `thing.md`.\n')
+        counts = cr.budget_scan(self.repo)["pointer_counts"]
+        self.assertEqual(counts[".claude/skills/demo/SKILL.md"], 2)
+        self.assertEqual(counts["CLAUDE.md"], 0)
+
+    def test_the_cli_exits_one_on_a_budget_failure_and_lists_it(self):
+        self._skill('See `big.md` → "Huge" and `thing.md` → "A real section".\n')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cr.run(["convention_refs.py", "--repo", str(self.repo)])
+        self.assertEqual(code, 1)
+        self.assertIn("over-budget", out.getvalue())
+        self.assertIn("pointers per entry file:", out.getvalue())
+        with redirect_stdout(io.StringIO()):
+            listed = cr.run(
+                ["convention_refs.py", "--repo", str(self.repo), "--over-budget"]
+            )
+        self.assertEqual(listed, 0)
+
+    def test_the_over_budget_listing_groups_by_target_largest_first(self):
+        """The PR body's list comes from this output, so its shape is a
+        contract: one target line (extent, count, issue or `-`), then its
+        citers, the largest target first."""
+        (self.repo / "CLAUDE.md").write_text(
+            '# Project\n\n## Context economy\n\nSee `big.md` → "Huge".\n',
+            encoding="utf-8",
+        )
+        self._skill('See `big.md` → "Huge" and `docs/conventions/big.md`.\n')
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge, "issue": "ENG-7"}})
+        lines = cr.render_over(cr.budget_scan(self.repo)).splitlines()
+        whole = len((self.repo / "docs/conventions/big.md").read_bytes())
+        self.assertEqual(
+            lines[0].split(), [f"{whole:,}", "1", "-", "docs/conventions/big.md"]
+        )
+        self.assertEqual(lines[1].strip(), ".claude/skills/demo/SKILL.md:1")
+        self.assertEqual(lines[2].split(), [f"{self.huge:,}", "2", "ENG-7", key])
+        self.assertEqual(
+            [line.strip() for line in lines[3:5]],
+            [".claude/skills/demo/SKILL.md:1", "CLAUDE.md:5"],
+        )
+        self.assertIn("3 pointer(s)", lines[-1])
+        self.assertIn("2 distinct target(s)", lines[-1])
+
+    def test_a_grown_target_is_one_line_naming_the_remedy(self):
+        """Fifteen citers of one grown doc are one fault to fix; the message
+        names what to do and the wrong fix (raising the ceiling) not to."""
+        self._skill('See `big.md` → "Huge".\n')
+        (self.repo / "CLAUDE.md").write_text(
+            '# Project\n\n## Context economy\n\nSee `big.md` → "Huge".\n',
+            encoding="utf-8",
+        )
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge - 1, "issue": "ENG-1"}})
+        budget = cr.budget_scan(self.repo)
+        self.assertEqual(self._kinds(budget), ["over-ceiling", "over-ceiling"])
+        lines = [line for line in cr.render_budget(budget) if "over-ceiling" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("and 1 more", lines[0])
+        self.assertIn("never raise or add a baseline entry", lines[0])
+
+    def test_a_doc_naming_its_own_path_is_not_a_pointer(self):
+        big = self.repo / "docs" / "conventions" / "big.md"
+        big.write_text(
+            big.read_text(encoding="utf-8") + "\nThis is `docs/conventions/big.md`.\n",
+            encoding="utf-8",
+        )
+        self._skill("nothing here\n")
+        self.assertEqual(cr.budget_scan(self.repo)["over"], [])
+
+    def test_a_target_outside_the_repo_is_skipped_not_a_traceback(self):
+        outside = Path(self._tmp.name).parent / f"{Path(self._tmp.name).name}-out.md"
+        outside.write_text("z" * 20_000 + "\n", encoding="utf-8")
+        self.addCleanup(outside.unlink)
+        cited = f"../{outside.name}"
+        self.assertIsNotNone(cr.resolve_target(self.repo, cited))
+        self._skill(f"See `{cited}`.\n")
+        self.assertEqual(cr.budget_scan(self.repo)["faults"], [])
+
+    def test_budget_mode_gates_the_budget_and_ignores_drift(self):
+        """The lint hook's form: a dangling citation passes it, an
+        over-budget pointer fails it."""
+        argv = ["convention_refs.py", "--repo", str(self.repo), "--budget"]
+        self._skill('See `thing.md` → "nope".\n')
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(cr.run(argv), 0)
+        self._skill('See `big.md` → "Huge".\n')
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(cr.run(argv), 1)
+        self.assertIn("over-budget", out.getvalue())
+        self.assertNotIn("missing-anchor", out.getvalue())
+
+
+class BoundedTargets(unittest.TestCase):
+    def test_bounded_and_unbounded_paths(self):
+        repo = Path("/r")
+        for rel, want in (
+            ("docs/conventions/x.md", True),
+            (".claude/shared/x.md", True),
+            (".claude/skills/s/history.md", True),
+            (".claude/skills/s/lenses/a.md", True),
+            (".claude/skills/s/SKILL.md", False),
+            ("CLAUDE.md", False),
+            ("docs/other/x.md", False),
+        ):
+            with self.subTest(rel=rel):
+                self.assertEqual(cr.is_bounded(repo, repo / rel), want)
+
+
 if __name__ == "__main__":
     unittest.main()
