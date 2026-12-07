@@ -4,14 +4,16 @@
 A single app-level daemon that keeps each iTerm2 window's tabs sorted into
 attention groups so you can park at position 1 and sweep right:
 
-    [ yellow … ] [ green … ] [ the rest … ] [ analyze ] [ curate ] [ plan ]
+    [ board … ] [ yellow … ] [ green … ] [ the rest … ] [ analyze ] [ curate ] [ plan ]
 
 The daily-role tabs, once attended, sort LAST — the analyst's, then the curator's,
-then the scheduler's, which stays outermost so Command-9 always lands on it;
-while one needs attention it queues in its yellow or green group like any other
-tab. Each is identified by the `user.ds_role` variable its launcher sets
-(`plan` / `curate` / `analyze`, see `.claude/shell/init.zsh`), never by its
-title.
+then the scheduler's, which stays outermost so Command-9 always lands on it.
+While a BOARD tab (the curator's or the scheduler's, `BOARD_ROLES`) needs
+attention, yellow or green, it heads the window in a tier of its own ahead of
+every waiting worker tab; a waiting analyst tab queues in its yellow or green
+group like any other. Each is identified by the `user.ds_role` variable its
+launcher sets (`plan` / `curate` / `analyze`, see `.claude/shell/init.zsh`),
+never by its title.
 
 Within each attention group the order is **FIFO** — the oldest tab to enter
 the group stays leftmost, and a tab that newly needs attention goes to the
@@ -71,17 +73,21 @@ _PALETTE_KEYS = {
 
 _STATE_ASSIGNMENT = re.compile(r'^(STATE_[A-Z]+)="([0-9a-fA-F]{6})"', re.MULTILINE)
 
-# Group ordering: yellow first, then green, then everything else, then a
-# resting analyst tab, a resting curator tab, and a resting scheduler tab at
-# the far right.
+# Group ordering: a waiting board tab first, then yellow, then green, then
+# everything else, then a resting analyst tab, a resting curator tab, and a
+# resting scheduler tab at the far right.
 _PRIORITY = {
-    "yellow": 0,
-    "green": 1,
-    "neutral": 2,
-    "analyze": 3,
-    "curate": 4,
-    "plan": 5,
+    "board": 0,
+    "yellow": 1,
+    "green": 2,
+    "neutral": 3,
+    "analyze": 4,
+    "curate": 5,
+    "plan": 6,
 }
+
+#: The groups a tab is waiting in: entering one starts its FIFO slot.
+WAITING_GROUPS = ("board", "yellow", "green")
 
 # The iTerm user variable the daily-role launchers set on their session, and the
 # values that mark them. A daily-role verb launched with the switch off carries no
@@ -92,6 +98,8 @@ CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"
 #: The daily roles, outermost first: a tab carrying two reads as the first.
 DAILY_ROLES = (PLAN_ROLE, CURATE_ROLE, ANALYZE_ROLE)
+#: The board sessions, whose waiting tabs head the window ahead of every worker.
+BOARD_ROLES = (PLAN_ROLE, CURATE_ROLE)
 
 POLL_SECONDS = 0.3
 
@@ -203,13 +211,19 @@ def _read_group(tty: str, session_uuid: str | None = None) -> str:
 
 
 def effective_group(group: str, role: str | None) -> str:
-    """The sort group of a tab: its attention group, except that a RESTING
-    daily-role tab (the scheduler's, the curator's or the analyst's) gets a group of its own at the
-    far right. A daily-role tab that needs attention keeps its yellow or green group,
-    so it still surfaces at position 1 in FIFO order.
+    """The sort group of a tab: its attention group, with two exceptions by role.
+
+    A RESTING daily-role tab (the scheduler's, the curator's or the analyst's)
+    gets a group of its own at the far right. A WAITING board tab (yellow or
+    green, `BOARD_ROLES`) gets the ``board`` group at the far left, one group for
+    both colors, so a yellow-to-green change keeps its FIFO slot: two waiting
+    board tabs sit in the order they began waiting. A waiting analyst tab keeps
+    its yellow or green group, like a worker's.
     """
     if role in DAILY_ROLES and group == "neutral":
         return role
+    if role in BOARD_ROLES and group in ("yellow", "green"):
+        return "board"
     return group
 
 
@@ -241,7 +255,7 @@ def plan_order(entries, seq: dict, last_group: dict, counter: int):
         # holds its place while newer entries queue behind it.
         if group != last_group.get(tid):
             last_group[tid] = group
-            if group in ("yellow", "green"):
+            if group in WAITING_GROUPS:
                 counter += 1
                 seq[tid] = counter
             else:
@@ -265,9 +279,9 @@ async def _reorder_window(window, seq: dict, last_group: dict, counter: int) -> 
             if tty:
                 # `session_id` is the bare UUID, the form the sentinel holds.
                 group = _read_group(tty, session.session_id)
-            # Only a resting tab can be re-grouped, so only it pays the reads.
-            if group == "neutral":
-                group = effective_group(group, await _tab_role(tab))
+            # Every tab can be re-grouped by its role: a resting daily-role tab
+            # to the right, a waiting board tab to the front.
+            group = effective_group(group, await _tab_role(tab))
         entries.append((tab.tab_id, group))
 
     order, counter = plan_order(entries, seq, last_group, counter)
