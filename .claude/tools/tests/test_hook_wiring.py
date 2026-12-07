@@ -701,6 +701,20 @@ class DenyRuleTests(RepoFixture):
 class InlineDenyRuleTests(RepoFixture):
     """The inline-code deny rules: a second tuple, reported the same way."""
 
+    def test_a_patched_user_settings_path_reaches_a_defaulted_scan(self):
+        """`scan`'s user-settings default used to bind at definition, so a
+        patched `USER_SETTINGS` never reached a call that omitted it and the
+        developer's real settings leaked into the run. A rule only the patched
+        file holds must be seen."""
+        user = self.repo / "patched-user-settings.json"
+        user.write_text(
+            json.dumps(_settings([], deny=["Bash(node -e:*)"])), encoding="utf-8"
+        )
+        with mock.patch.object(hw, "USER_SETTINGS", user):
+            result = hw.scan(self.repo)
+        self.assertNotIn("Bash(node -e:*)", result["inline_deny_missing"])
+        self.assertIn("Bash(python3 -c:*)", result["inline_deny_missing"])
+
     def test_no_settings_reports_every_inline_rule_missing(self):
         result = hw.scan(self.repo, self.no_user)
         self.assertEqual(

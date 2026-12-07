@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""convention_refs.py — report skill/doc citations that no longer resolve.
+"""convention_refs.py — report skill, doc and tool citations that no longer resolve.
 
 ``CLAUDE.md``'s own preamble requires that changing a convention updates both
 its ``docs/conventions/`` file **and** any skill that references it. Nothing
@@ -21,9 +21,10 @@ and ``hook_wiring.py`` rather than describing their checks in prose.
    headings alone reports false drift — the live instance was
    ``"Relations and state belong in the CREATING call"``, a bold lead-in rather
    than a section. So bold spans count as anchors.
-1. **Citations come in more than one form** — ``` `CLAUDE.md` → "X" ```,
-   ``` `docs/conventions/y.md` → "X" ```, and a bare doc mention — so the
-   extractor needs the set, not one regex.
+1. **Citations come in more than one form** — a root path or a bare doc
+   name, in one backtick (markdown), two (a docstring) or none (a Makefile
+   comment), then an arrow and the quoted anchor — so the extractor needs the
+   set, not one literal.
 
 Usage::
 
@@ -49,12 +50,17 @@ from pathlib import Path
 
 #: Where a citation may live. The skills are the point of the check; the
 #: convention docs and `CLAUDE.md` are included because they cite each other,
-#: and a dangling cross-reference between two docs is the same defect.
+#: and a dangling cross-reference between two docs is the same defect. Each
+#: tool's docstring and the Makefile cite convention sections too, and a doc
+#: split strands theirs just as silently: the context-economy split left a
+#: dangling docstring citation and two Makefile comments behind a green run.
 CITER_GLOBS = (
     "CLAUDE.md",
     ".claude/skills/*/SKILL.md",
     ".claude/shared/*.md",
     "docs/conventions/*.md",
+    ".claude/tools/*.py",
+    "Makefile",
 )
 
 #: The citer families whose absence is always a fault rather than a choice.
@@ -70,9 +76,21 @@ REQUIRED_CITER_GLOBS = (
 #: Where a bare (directory-less) doc name resolves.
 CONVENTION_DIR = "docs/conventions"
 
-#: ``·`` `path.md` → "Anchor" ·`` — the house citation form, with either arrow
-#: spelling and any amount of space around it.
-CITATION_RE = re.compile(r"`([A-Za-z0-9_./-]+\.md)`\s*(?:→|->)\s*[\"“]([^\"”]+)[\"”]")
+#: The house citation form: a path ending in the markdown suffix, an arrow (either
+#: spelling, any space around it), then the quoted anchor. The path is wrapped
+#: in one backtick (markdown), two (a reST docstring), or none at all (a
+#: Makefile comment); a bare path must not follow a path character, so the
+#: tail of a wrapped one never matches on its own. Group 2 is the path, group 3
+#: the anchor.
+CITATION_RE = re.compile(
+    r"(?:(?<!`)(`{1,2})|(?<![\w./`-]))([A-Za-z0-9_./-]+\.md)(?(1)\1)"
+    r"\s*(?:→|->)\s*[\"“]([^\"”]+)[\"”]"
+)
+
+#: A comment marker opening a line of a non-markdown citer: `#`, or the `#:`
+#: attribute-doc form. Folding it away is what lets a citation wrapped across
+#: two comment lines join, exactly as a wrapped markdown line does.
+COMMENT_PREFIX_RE = re.compile(r"^[ \t]*#:?[ \t]?", re.MULTILINE)
 
 #: A bold span. Anchors legitimately point at these, not only at headings.
 BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
@@ -214,7 +232,7 @@ def empty_families(repo: Path) -> list[str]:
     """The ``CITER_GLOBS`` entries that match no file at all.
 
     The zero-citation refusal in ``run`` cannot catch a renamed or moved
-    *family*: four globs feed the scan, so losing the whole skills tree still
+    *family*: several globs feed the scan, so losing the whole skills tree still
     leaves `docs/conventions/*.md` citing and the total non-zero. The count
     stays healthy, the exit stays 0, and the loss is invisible — which is the
     one failure the refusal exists to prevent, arriving one level down.
@@ -231,8 +249,15 @@ def empty_families(repo: Path) -> list[str]:
     ]
 
 
-def citations(text: str) -> list[tuple[str, str]]:
+def citations(text: str, *, comments: bool = False) -> list[tuple[str, str]]:
     """``[(cited_path, anchor), …]`` outside fenced blocks.
+
+    ``comments`` is for a citer that is not markdown — a tool's source, the
+    Makefile — whose citations sit in ``#`` comments as well as in prose.
+    Every line's comment marker is folded away first, so a wrapped comment
+    citation joins like a wrapped markdown one and an empty ``#`` line breaks
+    the paragraph. It is never applied to markdown, where a ``#`` line is a
+    heading.
 
     Fence-skipping matters on both sides: a skill that shows a citation inside
     a worked example is documenting the *form*, not making a claim that has to
@@ -252,8 +277,10 @@ def citations(text: str) -> list[tuple[str, str]]:
     from the count with no signal at all. `CITATION_RE`'s `\\s*` already spans a
     newline, so joining the surviving lines is the whole fix.
     """
+    if comments:
+        text = COMMENT_PREFIX_RE.sub("", text)
     return [
-        (match.group(1), match.group(2))
+        (match.group(2), match.group(3))
         for paragraph in paragraphs(text)
         for match in CITATION_RE.finditer(paragraph)
     ]
@@ -271,7 +298,7 @@ def scan(repo: Path) -> dict:
         except OSError as exc:
             raise ConventionRefsError(f"could not read {citer}: {exc}") from exc
 
-        for cited, anchor in citations(text):
+        for cited, anchor in citations(text, comments=citer.suffix != ".md"):
             checked += 1
             target = resolve_target(repo, cited, citer)
             rel = str(citer.relative_to(repo))
@@ -298,7 +325,13 @@ def scan(repo: Path) -> dict:
             # vacuous pass. `normalize` strips emphasis, backticks and trailing
             # punctuation, so `→ "."` and `→ "**"` both reach here empty. Report
             # it rather than letting it count as checked and resolving.
-            if not wanted:
+            #
+            # An anchor with no word character at all is the same pass one
+            # step removed: in a code citer, a string literal ending `→ "`
+            # lends the next literal's quotes, so the "anchor" is the seam
+            # between them — a lone `'` after folding — which resolves against
+            # any heading with an apostrophe in it.
+            if not re.search(r"\w", wanted):
                 dangling.append(
                     {
                         "citer": rel,
@@ -371,7 +404,7 @@ def run(argv: list[str]) -> int:
     # citation form when the actual fault is a missing tree.
     #
     # It is also the case the zero-citation refusal cannot reach on its own.
-    # Four globs feed the scan, so losing the whole skills tree still leaves
+    # Several globs feed the scan, so losing the whole skills tree still leaves
     # `docs/conventions/*.md` citing, the total non-zero and the exit 0 — the
     # loss invisible behind a healthy-looking count.
     missing = empty_families(repo)

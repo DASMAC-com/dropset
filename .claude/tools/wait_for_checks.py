@@ -438,9 +438,10 @@ FAILED_STEP_CONCLUSIONS = frozenset({"failure", "timed_out", "cancelled"})
 
 # How a failing step's log is read, keyed on what the step IS. A test runner
 # prints its summary after the failure and the post-steps epilogue after that,
-# so a tail lands in the epilogue (history.md → "Tail landed in the epilogue");
-# the Lint job runs every hook over `--all-files`, so its failing batch sits
-# above any tail and only a local reproduce is trustworthy.
+# so a tail lands in the epilogue (.claude/skills/review-pr/history.md →
+# "Tail landed in the epilogue"); the Lint job runs every hook over
+# `--all-files`, so its failing batch sits above any tail and only a local
+# reproduce is trustworthy.
 _LINT_STEP_RE = re.compile(r"\bpre-commit run\b")
 _TEST_STEP_RE = re.compile(
     r"\b(nextest|cargo test|pnpm (?:run )?test|pytest|unittest"
@@ -1853,8 +1854,9 @@ def _fetch_json(args: list[str]):
     """``(payload, error)`` for a ``gh api`` read; exactly one is ``None``.
 
     Empty stdout is a **fetch failure**, never an empty answer: an Actions
-    log read through ``gh api`` returns nothing at all (history.md →
-    "Empty-stdout scan"), and reading that as "no failed step" hides the cause.
+    log read through ``gh api`` returns nothing at all
+    (``.claude/skills/review-pr/history.md`` → "Empty-stdout scan"), and
+    reading that as "no failed step" hides the cause.
     """
     code, out, err = _gh(args)
     if code != 0:
@@ -2404,8 +2406,9 @@ def snapshot(path: Path, base: str) -> dict:
     deleted under the wait is one ``git apply`` on that base.
 
     Diffing committed history alone omits exactly the work at risk: a signing
-    failure leaves the fixes uncommitted (history.md → "Worktree deleted under
-    a wait"). Every git call's status is checked: a failure is reported in
+    failure leaves the fixes uncommitted
+    (``.claude/skills/review-pr/history.md`` → "Worktree deleted under a
+    wait"). Every git call's status is checked: a failure is reported in
     ``error``, never a silently shorter spill. Git runs from the top level, so
     the untracked listing covers the whole tree whatever the caller's cwd.
     """
@@ -2504,9 +2507,10 @@ def wait(
     ``conclusion: "none"``, ``counts: {}``, ``settled: true`` and
     ``mergeable: "MERGEABLE"``, while four runs were in fact already starting
     and ``Semantic PR`` had already completed on that exact SHA. Taking that
-    literally treats a CI-unverified commit as green (history.md →
-    "Registration race"). A mergeable ``none`` left after the rounds is then
-    judged on the head commit itself (:func:`head_evidence`): its skip
+    literally treats a CI-unverified commit as green
+    (``.claude/skills/review-pr/history.md`` → "Registration race"). A
+    mergeable ``none`` left after the rounds is then judged on the head
+    commit itself (:func:`head_evidence`): its skip
     directive and its Actions check suites decide the hint, never the empty
     check list alone.
 
