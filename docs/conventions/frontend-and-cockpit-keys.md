@@ -33,7 +33,9 @@ on, the websocket relay `GET /api/rpc/ws`, and
 `make frontend-keyed-check` is the operator's keyed run that confirms
 none of it reaches a browser. No agent session holds that key. The
 placeholders, the selector's rules and the Vercel variables live in
-`frontend/.env.example`.
+`frontend/.env.example`. `GET /api/rpc/ws-spike` exists only for the
+upgrade spike `frontend/scripts/ws-spike-probe.mjs` probes, and goes
+away when the relay is turned on.
 
 ## The cockpit's mainnet RPC URL
 
