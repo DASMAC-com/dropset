@@ -56,7 +56,7 @@ Dockerfile interpreter: no ``ARG`` substitution, no heredocs. Heredocs are
 absent from all six of this repo's Dockerfiles (checked). ``ARG`` is not — the
 Node-only ``explorer.Dockerfile`` interpolates one into its ``FROM`` — and that
 is harmless here only because the file has no Rust stage, so an unexpanded
-``${NODE_VERSION}`` never reaches a decision. (``infra/node/Dockerfile``'s
+``${NODE_VERSION}`` never reaches a decision. (``node/Dockerfile``'s
 ``BUILD_COMMIT`` is read only inside a ``RUN``, never in a ``FROM``.) A full
 parser would be a dependency this guard does not earn.
 """

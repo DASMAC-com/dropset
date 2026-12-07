@@ -142,11 +142,11 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
 
 ## The image
 
-`infra/node/Dockerfile` builds the image from the repo root as its
-context. It follows the localnet images' pattern: the pinned toolchain
-in its own early layer, cargo-chef so dependencies build once and cache
-apart from the source, and a slim Debian runtime with certificates
-only.
+`node/Dockerfile` builds the image from the repo root as its context. It lives
+with the crate, so a change to it is a node code path change and needs a version
+bump ("The version"). It follows the localnet images' pattern: the pinned
+toolchain in its own early layer, cargo-chef so dependencies build once and
+cache apart from the source, and a slim Debian runtime with certificates only.
 
 - Both base images come from Docker Hub, pinned by the digest of their
   multi-arch index, and the image is built for ARM (`linux/arm64`).

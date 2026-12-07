@@ -82,9 +82,8 @@ class ReachedTest(unittest.TestCase):
 
 
 #: The trees whose tracked files no class claims (each reaches every class),
-#: as their first two path segments: lint and CI configuration, the node
-#: infrastructure and the client generator. A new entry is a decision: claim
-#: the tree, or add it here.
+#: as their first two path segments: lint and CI configuration and the client
+#: generator. A new entry is a decision: claim the tree, or add it here.
 UNCLAIMED = {
     ".github/workflows",
     "cfg/audit.toml",
@@ -98,7 +97,6 @@ UNCLAIMED = {
     "cfg/sqlfluff.cfg",
     "cfg/taplo.toml",
     "cfg/yamllint.yml",
-    "infra/node",
     "sdk/codama",
 }
 
