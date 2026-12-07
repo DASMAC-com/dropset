@@ -73,7 +73,7 @@ refuses the whole pass, since every later step assumes it.
     stamping the marker whatever the yield, writing no allow-rule;
 12. the fleet cost: ``fleet_cost local --by verb`` first, the last seven
     local days and today so far, billed beside metered, with yesterday's
-    by-verb row under its line; then ``fleet_cost reconcile``, one line per
+    by-verb list under its line; then ``fleet_cost reconcile``, one line per
     UTC day (billed and drift, with its flag), the friction left to the
     digest;
 13. the session digest (``session_metrics digest``) over every transcript since
@@ -84,9 +84,12 @@ refuses the whole pass, since every later step assumes it.
     pre-filter the analyst's staleness sub-agent reads — and ``MEMORY.md``'s
     line count every run;
 15. the transcript-purge dry-run manifest;
-16. the dependency advisories (``deps_audit --json``): one line, by severity,
-    with the delta against the previous run's ids kept beside the stamp.
-    Report-only — never a CI gate.
+16. the dependency advisories (``deps_audit --json``): one line by severity,
+    the delta against the previous run's ids (kept beside the stamp) listed
+    under it. Report-only — never a CI gate.
+
+Every rendered line, in either copy, wraps at ``line_width.WIDTH`` columns
+(at spaces only, so a path too long for the room keeps one line whole).
 
 **Auth preflight.** Before the first step, ``gh auth status --active``
 (bounded by ``TIMEOUT_PREFLIGHT``, with ``GH_PROMPT_DISABLED`` set), the Linear
@@ -160,6 +163,7 @@ from typing import Callable
 import board_batch
 import cargo_lanes
 import fleet_cost
+import line_width
 import linear_api
 import planning_doc
 import prune_conversations
@@ -186,9 +190,10 @@ DEPS_STATE_NAME = ".deps-audit-last.json"
 REPORT_CHAR_CAP = 6000
 LIST_CAP = 6
 # The list keys rendered whole, never cut to `LIST_CAP` and an "and N more"
-# count: an over-broad allow rule must reach the analyst's one ask by name, and
-# every Planning section's size the curator's close-out.
-UNCAPPED_KEYS = frozenset({"over_broad", "sections"})
+# count: an over-broad allow rule must reach the analyst's one ask by name,
+# every Planning section's size the curator's close-out, and a step line's
+# parts are the line itself.
+UNCAPPED_KEYS = frozenset({"over_broad", "parts", "sections"})
 # The `allowlist.py cruft` category for a blanket interpreter or runner rule.
 OVER_BROAD = "over-broad"
 # The user-level settings file, where a "don't ask again" prompt can also write.
@@ -1219,15 +1224,21 @@ def step_digest(ctx: Ctx) -> None:
     path = Path(summary.get("path") or "")
     if path.is_relative_to(ctx.base):
         path = path.relative_to(ctx.base)
+    parts = [
+        f"Bedrock {fleet_cost.money(summary.get('bedrock', 0.0))}",
+        f"subscription {fleet_cost.money(summary.get('subscription', 0.0))}"
+        f" {fleet_cost.sm.NOT_BILLED}",
+        f"{summary.get('flagged', 0)} flagged line(s)",
+        str(path),
+    ]
+    if gh_down:
+        parts.append("CI section skipped (gh auth)")
     ctx.record(
         "digest",
-        f"{summary.get('sessions', 0)} session(s), "
-        f"Bedrock {fleet_cost.money(summary.get('bedrock', 0.0))}, subscription "
-        f"{fleet_cost.money(summary.get('subscription', 0.0))} {fleet_cost.sm.NOT_BILLED}, "
-        f"{summary.get('flagged', 0)} flagged line(s); {path}"
-        + ("; CI section skipped (gh auth)" if gh_down else ""),
+        f"{summary.get('sessions', 0)} session(s)",
         ok=bool(summary.get("path")),
         kind=CHANGED,
+        parts=parts,
     )
 
 
@@ -1330,11 +1341,14 @@ def step_deps(ctx: Ctx) -> None:
     # with a rating, is the operator's to ignore or fix.
     new = (data.get("delta") or {}).get("new")
     rated = [f for f in data.get("findings", []) if f.get("severity") not in UNRATED]
+    # The head on the step line, the delta, ignores and failures listed under
+    # it; a tool too old to split its line still prints it whole.
     ctx.record(
         "deps",
-        data["line"],
+        data.get("head") or data["line"],
         ok=not data.get("errors"),
         kind=ATTENTION if new or rated else CLEAN,
+        parts=data.get("parts") if data.get("head") else [],
     )
 
 
@@ -1694,7 +1708,10 @@ def defang(text: str) -> str:
     return _BASENAME_DOT.sub("․", text)
 
 
+# `parts` first: it is the step line itself broken into one item per line (the
+# deps and digest steps), so it reads directly under its short head.
 LIST_KEYS = (
+    "parts",
     "near",
     "flags",
     "skipped",
@@ -1867,13 +1884,15 @@ def cost_lines(steps: list[dict], doc: bool) -> list[str]:
                     f"  {label:<{label_w}}  "
                     + "  ".join(f"{c:>{w}}" for c, w in zip(cells, widths))
                 )
-            # Yesterday's by-verb row, the one full day the operator acts on,
-            # and the seven days' under the week line.
+            # Yesterday's by-verb list, the one full day the operator acts on,
+            # and the seven days' under the week line: one group per item, a
+            # group's members nested under its subtotal.
             if row.get("label") in ("yesterday", "week") and "by_verb" in row:
-                for verbs in fleet_cost.render_verbs(row["by_verb"]):
-                    # A group's member line nests under the subtotals.
-                    bullet = "    - " if verbs.startswith(" ") else "  - "
-                    lines.append(bullet + verbs.strip() if doc else f"    {verbs}")
+                lines.append("  - by verb:" if doc else "    by verb:")
+                tree = fleet_cost.verb_tree(row["by_verb"]) or [(0, "no session")]
+                for depth, cell in tree:
+                    pad = "  " * depth
+                    lines.append(f"    {pad}- {cell}" if doc else f"      {pad}{cell}")
     elif "local-cost" in by_name:
         lines.append(("- " if doc else "  ") + "no local-day table this run")
     fleet = by_name.get("fleet-cost")
@@ -1921,7 +1940,9 @@ def render(
         lines += textwrap.wrap(
             roll, WRAP, subsequent_indent="  ", break_on_hyphens=False
         )
-    text = "\n".join(lines).rstrip("\n")
+    # The backstop under the short layouts above: a path or an error no layout
+    # bounds still wraps at the column cap, in either copy, never mid-word.
+    text = "\n".join(line_width.fit_all(lines)).rstrip("\n")
     if len(text) > cap:
         text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"
     return text

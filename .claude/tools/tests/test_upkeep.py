@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import line_width
 import planning_doc
 import prune_conversations
 import upkeep
@@ -258,12 +259,59 @@ class ReportTests(unittest.TestCase):
         )
         self.assertEqual(rows[3].split(), ["11-25", "to", "27", "—", "—", "—"])
         self.assertEqual(rows[4].split()[0], "yesterday")
-        self.assertEqual(rows[5], "    by verb: build (task) $118.00 (15)")
+        self.assertEqual(rows[5:7], ["    by verb:", "      build (task) $118.00 (15)"])
         # A named day keeps its own row at zero spend, never folded into a range.
         self.assertEqual(
-            rows[6].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
+            rows[7].split(), ["today", "so", "far", "n/a", "$0.00", "$0.00"]
         )
         self.assertEqual(rows[-1], "  drift: no settled day past 15%")
+
+    def test_no_rendered_line_passes_the_column_cap(self):
+        """Long values in every block — a step line, its parts, a list item, a
+        by-verb list, a pre-launch note — fit 100 columns in both copies."""
+        path = "/Users/someone/repos/dropset/.claude/worktrees/" + "x" * 120
+        table = json.loads(json.dumps(self.TABLE))
+        table["days"][4]["by_verb"] = [
+            {"verb": f"Task/Bedrock-{'v' * 90}", "dollars": 9.0, "sessions": 1},
+            {"verb": "task", "dollars": 1.0, "sessions": 1},
+        ]
+        ctx = make_ctx(FakeRun())
+        ctx.record(
+            "deps",
+            "3 advisories (1 critical, 2 high)",
+            parts=[
+                "stale ignores: " + ", ".join(f"RUSTSEC-2099-{n:04}" for n in range(12))
+            ],
+            findings=["x"],
+        )
+        ctx.record(
+            "digest",
+            "3 session(s)",
+            kind=upkeep.CHANGED,
+            parts=["Bedrock $30.00", path],
+        )
+        ctx.record(
+            "prune",
+            "word " * 40,
+            kind=upkeep.CHANGED,
+            held=[f"{path}: held: not yet digested"],
+        )
+        ctx.record("local-cost", "legend", days=["x"], table=table)
+        result = {
+            "ran_at": "2026-11-30T15:12:00+00:00",
+            "armed": True,
+            "steps": ctx.steps,
+        }
+        for doc in (False, True):
+            text = render(result, cap=10**6, doc=doc, notes=["note " * 30])
+            # Past the cap only as one unbroken word: the path, kept whole.
+            wide = [line for line in text.splitlines() if line_width.over(line)]
+            self.assertEqual(wide, [], text)
+            self.assertEqual(text.count(path), 2)
+            # The parts list under its head in this copy's own form.
+            lead = "  - " if doc else "      "
+            self.assertIn(f"{lead}Bedrock $30.00\n", text)
+            self.assertIn("RUSTSEC-2099-0011", text)
 
     def test_the_cap_cuts_clean_first_and_keeps_needs_a_look(self):
         result = self._grouped()
@@ -1110,21 +1158,42 @@ class PassTests(unittest.TestCase):
             block[2].split(), ["Thu", "10-01", "$80.00", "$90.00", "$10.00"]
         )
         self.assertEqual(block[8].split()[0], "yesterday")
-        self.assertEqual(block[9], "  " + yesterday)
+        # The report lists the by-verb row, one group per line, a group's
+        # members nested under its subtotal.
         self.assertEqual(
-            block[11].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
+            block[9:12],
+            [
+                "    by verb:",
+                "      build (task) $80.00 (3)",
+                "      board (schedule) $20.00 (2)",
+            ],
         )
-        self.assertEqual(block[12:14], ["  " + line for line in week])
-        # The Planning-document form nests a group's members under the row.
+        self.assertEqual(
+            block[13].split(), ["7", "days", "$560.00", "$630.00", "$70.00"]
+        )
+        self.assertEqual(
+            block[14:19],
+            [
+                "    by verb:",
+                "      build $560.00 (11)",
+                "        Task/Bedrock $500.00 (9)",
+                "        task $60.00 (2)",
+                "      board (schedule) $70.00 (7)",
+            ],
+        )
+        # The Planning-document form nests the same list as bullets.
         doc = upkeep.cost_lines(
             [{"step": "local-cost", "table": json.loads(self.local_out())}], True
         )
         at = doc.index("- 7 days: billed $560.00, metered $630.00, subscription $70.00")
         self.assertEqual(
-            doc[at + 1 : at + 3],
+            doc[at + 1 : at + 6],
             [
-                "  - by verb: build $560.00 (11) · board (schedule) $70.00 (7)",
-                "    - build: Task/Bedrock $500.00 (9) · task $60.00 (2)",
+                "  - by verb:",
+                "    - build $560.00 (11)",
+                "      - Task/Bedrock $500.00 (9)",
+                "      - task $60.00 (2)",
+                "    - board (schedule) $70.00 (7)",
             ],
         )
         self.assertEqual(len({len(row) for row in block[1:9]}), 1)
@@ -1798,12 +1867,19 @@ class PassTests(unittest.TestCase):
         self.assertLess(names.index("digest"), names.index("purge"))
         step = next(s for s in ctx.steps if s["step"] == "digest")
         self.assertTrue(step["ok"])
+        # A short head, its figures listed under it one per line.
+        self.assertEqual(step["line"], "3 session(s)")
         self.assertEqual(
-            step["line"],
-            "3 session(s), Bedrock $30.00, subscription $12.50 at Bedrock rates, not billed, "
-            "1 flagged line(s); "
-            ".claude/session-metrics/digest-2026-10-08.md",
+            step["parts"],
+            [
+                "Bedrock $30.00",
+                "subscription $12.50 at Bedrock rates, not billed",
+                "1 flagged line(s)",
+                ".claude/session-metrics/digest-2026-10-08.md",
+            ],
         )
+        done = render({"ran_at": "x", "armed": True, "steps": [step]})
+        self.assertIn("DONE (1)\n  digest  3 session(s)\n      Bedrock $30.00\n", done)
         # The settled day, never the provisional one.
         self.assertEqual(seen["rates"], ["2026-10-06"])
         cal = seen["calibration"]
@@ -1855,6 +1931,22 @@ class PassTests(unittest.TestCase):
         calls, step = self._deps_step(1, {"line": line, "errors": []})
         self.assertTrue(step["ok"])
         self.assertEqual(step["line"], line)
+        # A split line: the head on the step line, the parts listed under it.
+        head, parts = "2 advisories (1 high, 1 moderate)", ["1 new / 0 resolved"]
+        rated = [{"id": "c", "severity": "high"}]
+        _calls, step = self._deps_step(
+            1,
+            {
+                "line": line,
+                "head": head,
+                "parts": parts,
+                "errors": [],
+                "findings": rated,
+            },
+        )
+        self.assertEqual((step["line"], step["parts"]), (head, parts))
+        look = render({"ran_at": "x", "armed": True, "steps": [step]})
+        self.assertIn(f"  deps  {head}\n      1 new / 0 resolved\n", look)
         state = calls[0][calls[0].index("--state") + 1]
         self.assertEqual(state, str(Path(BASE) / ".claude" / upkeep.DEPS_STATE_NAME))
 

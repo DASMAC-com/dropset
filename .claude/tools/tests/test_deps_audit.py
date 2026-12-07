@@ -241,6 +241,13 @@ class SummaryTests(unittest.TestCase):
         self.assertIn("no previous run", s["line"])
         self.assertIn("1 ignored", s["line"])
         self.assertIn("stale ignores: RUSTSEC-2099-0001", s["line"])
+        # The upkeep report lists the parts under the head, one per line.
+        self.assertEqual(s["head"], "5 advisories (1 critical, 2 high, 2 warning)")
+        self.assertEqual(
+            s["parts"],
+            ["no previous run", "1 ignored", "stale ignores: RUSTSEC-2099-0001"],
+        )
+        self.assertEqual(s["line"], "; ".join([s["head"], *s["parts"]]))
 
     def test_delta_against_the_previous_ids(self):
         previous = ["GHSA-w5p7-h5w8-2hfq", "RUSTSEC-2000-0001"]
@@ -254,7 +261,7 @@ class SummaryTests(unittest.TestCase):
         ids = {f["id"]: "known" for f in self.findings()}
         s = summarize(self.findings(), ids, [], [])
         self.assertEqual(s["total"], 0)
-        self.assertTrue(s["line"].startswith("0 advisories (none), 0 new / 0 resolved"))
+        self.assertTrue(s["line"].startswith("0 advisories (none); 0 new / 0 resolved"))
 
     def test_default_render_is_bounded_and_full_lists_paths(self):
         s = summarize(self.findings(), {}, None, [], top=2)

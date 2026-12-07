@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 import disk_report
+import line_width
 from disk_report import GB, MB, Row
 
 RESOLVED = ("completed", "canceled")  # upkeep.RESOLVED_TYPES, held fixed here
@@ -98,7 +99,9 @@ class CacheRowsTest(unittest.TestCase):
         by = {r.bucket: r for r in rows}
         tg = by["ru.keepcoder.Telegram updater downloads (Sparkle)"]
         self.assertEqual(tg.claimable, 20 * GB)
-        self.assertTrue(tg.command.startswith("quit the app, then rm -rf "))
+        # The command alone; the quit-first caveat is the row's note.
+        self.assertTrue(tg.command.startswith("rm -rf "))
+        self.assertEqual(tg.note, disk_report.QUIT)
         spotify = next(r for b, r in by.items() if b.startswith("Spotify"))
         self.assertEqual(spotify.claimable, 4 * GB)
         self.assertTrue(spotify.command.endswith("com.spotify.client/Data"))
@@ -120,13 +123,123 @@ class SelectRenderTest(unittest.TestCase):
         ]
 
     def test_top_five_floor_and_unavailable(self):
+        # By default only 5 GB and up, never an unavailable row.
         shown = disk_report.select(self.rows(), show_all=False)
-        self.assertEqual(
-            [r.bucket for r in shown], ["b6", "b5", "b4", "b3", "b2", "slow"]
-        )
+        self.assertEqual([r.bucket for r in shown], ["b6", "b5", "b4", "vm"])
         every = [r.bucket for r in disk_report.select(self.rows(), show_all=True)]
         self.assertNotIn("tiny", every)
         self.assertIn("vm", every)
+        self.assertEqual(every[-1], "slow")
+        # b3..b0 and slow; tiny is under even `--all`'s floor.
+        self.assertEqual(disk_report.omitted(self.rows(), shown), 5)
+        out = disk_report.render(["Disk: head"], self.rows(), [], [], {}, False)
+        self.assertIn("(5 bucket(s) omitted: under 5 GB,", out)
+        self.assertNotIn("slow", out)
+        self.assertNotIn("b3", out)
+        # Nothing left out: no count line at all.
+        big = [Row("big", 9 * GB, 9 * GB, "all", "clear it")]
+        out = disk_report.render(["Disk: head"], big, [], [], {}, False)
+        self.assertNotIn("omitted", out)
+
+    def test_all_only_rows_and_suspect_worktrees(self):
+        rows = [
+            Row(
+                "uv cache (~/.cache/uv)",
+                9 * GB,
+                9 * GB,
+                "all",
+                "uv cache clean",
+                all_only=True,
+            ),
+            Row(
+                "Worktrees",
+                8 * GB,
+                8 * GB,
+                "the suspect ones",
+                "per entry, below",
+                all_only=True,
+            ),
+        ]
+        wts = [(Path("/nowhere/wt/12"), "issue completed", "git worktree prune")]
+        default = disk_report.render(["Disk: head"], rows, [], wts, {}, False)
+        self.assertNotIn("uv cache", default)
+        self.assertNotIn("Worktrees", default)
+        self.assertNotIn("Suspect worktrees", default)
+        self.assertIn("(2 bucket(s) omitted", default)
+        every = disk_report.render(["Disk: head"], rows, [], wts, {}, True)
+        self.assertIn("uv cache clean", every)
+        self.assertIn("Suspect worktrees:", every)
+        self.assertIn(
+            "  /nowhere/wt/12 (gone): issue completed\n    git worktree prune", every
+        )
+
+    def test_no_line_passes_the_column_cap(self):
+        """Long bucket names, paths and notes all fit 100 columns."""
+        deep = "/Users/someone/Library/Caches/" + "com.example.a-very-long-bundle" * 4
+        rows = [
+            Row(
+                f"App cache {deep}",
+                40 * GB,
+                40 * GB,
+                "all",
+                f"rm -rf {deep}",
+                disk_report.QUIT,
+            ),
+            Row(
+                "Docker build cache",
+                22 * GB,
+                19 * GB,
+                "19.0 GB reclaimable",
+                "docker builder prune",
+                "docker",
+            ),
+            Row(
+                "Solana cache (~/.cache/solana)",
+                6 * GB,
+                6 * GB,
+                "all",
+                "rm -rf ~/.cache/solana",
+                "solana",
+            ),
+            Row(
+                "rustup toolchains",
+                12 * GB,
+                7 * GB,
+                "7.0 GB unpinned",
+                disk_report.BELOW,
+            ),
+        ]
+        chain = "nightly-2025-02-16-aarch64-apple-darwin-" + "z" * 40
+        rustup = [
+            f"  {chain}: 1.2 GB, unpinned, a note long enough to need a wrap here",
+            f"    rustup toolchain uninstall {chain}",
+        ]
+        wts = [
+            (
+                Path(deep),
+                "own target/ left from before the shared target",
+                f"rm -rf {deep}/target",
+            )
+        ]
+        # The fixture's values run past the cap unwrapped, so the test bites.
+        self.assertGreater(len(rustup[0]), 100)
+        self.assertGreater(len(disk_report.NOTES["docker"]), 100)
+        head = disk_report.headline("/", 4)
+        for show_all in (False, True):
+            out = disk_report.render(head, rows, rustup, wts, {}, show_all)
+            # Past the cap only as one unbroken word (a path).
+            wide = [line for line in out.splitlines() if line_width.over(line)]
+            self.assertEqual(wide, [], out)
+            self.assertIn("Docker: image SIZE double-counts", out)
+            self.assertIn("    - tmutil thinlocalsnapshots / <bytes> 4", out)
+            # A command too long for the line continues with ` \` and its
+            # path is never cut, so it still pastes as one command.
+            self.assertIn(f"    rm -rf \\\n      {deep}\n", out)
+            # The rustup sub-list's command wraps as a command too.
+            self.assertIn(f"    rustup toolchain uninstall \\\n      {chain}", out)
+            # A row whose commands are per entry says so as prose.
+            self.assertIn(f"    ({disk_report.BELOW})", out)
+        self.assertIn(f"    rm -rf \\\n      {deep}/target", out)
 
     def test_render_notes_and_report_only(self):
         rows = [
@@ -142,7 +255,9 @@ class SelectRenderTest(unittest.TestCase):
         ]
         out = disk_report.render(["Disk: head"], rows, [], [], {}, show_all=True)
         self.assertIn("never add `--volumes`", out)
-        self.assertIn("report only, no command", out)
+        self.assertIn("\n    report only", out)
+        self.assertIn("\n    docker builder prune", out)
+        self.assertNotIn("Quit an app", out)
         self.assertNotIn("Solana:", out)
         self.assertNotIn("rustup toolchains:", out)
         self.assertNotIn("Suspect worktrees", out)
@@ -151,6 +266,14 @@ class SelectRenderTest(unittest.TestCase):
         lines = disk_report.headline("/", 3)
         self.assertTrue(lines[0].startswith("Disk: "))
         self.assertIn("snapshot(s) pin deleted blocks", lines[1])
+        # The two commands as a list, one per line.
+        self.assertEqual(
+            lines[2:],
+            [
+                "    - tmutil thinlocalsnapshots / <bytes> 4",
+                "    - tmutil deletelocalsnapshots <date>",
+            ],
+        )
         self.assertEqual(len(disk_report.headline("/", 0)), 1)
 
     def test_quote_spaces(self):
@@ -227,7 +350,9 @@ class WorktreeTest(unittest.TestCase):
             )
             reasons = {p.name: (why, cmd) for p, why, cmd in got}
         self.assertIn("directory orphan", reasons["10"][0])
-        self.assertEqual(reasons["11"][0], "issue completed")
+        self.assertEqual(
+            reasons["11"][0], "issue completed; prune from the base checkout"
+        )
         self.assertNotIn("12", reasons)  # live and stale: nothing to say
         self.assertIn("own target/", reasons["target"][0])
         self.assertNotIn("14", reasons)  # canceled but touched recently
@@ -326,6 +451,31 @@ class GatherTest(unittest.TestCase):
             volume="/",
         )
 
+    def test_uv_cache_and_suspect_worktrees_print_only_under_all(self):
+        """The gather wiring: the uv row and the Worktrees row are built
+        `all_only`, so a big one still stays out of the default print."""
+        (self.home / ".cache/uv").mkdir(parents=True)
+        wt = self.repo / ".claude" / "worktrees" / "12"
+        (wt / "target").mkdir()
+        old = time.time() - 9 * 86400
+        os.utime(wt, (old, old))
+        self.sizes[str(self.home / ".cache/uv")] = 6 * GB
+        self.sizes[str(wt / "target")] = 7 * GB
+        porcelain = f"worktree {wt}\nHEAD 0\nbranch refs/heads/eng-12\n"
+        replies = {("git", "-C"): (0, porcelain)}
+        default = self.gather(replies, show_all=False)
+        self.assertNotIn("uv cache", default)
+        self.assertNotIn("Worktrees", default)
+        self.assertNotIn("Suspect worktrees", default)
+        every = self.gather(replies, show_all=True)
+        self.assertIn("uv cache clean", every)
+        self.assertIn("Suspect worktrees:", every)
+        # Whitespace-normalized: where the reason wraps depends on the temp
+        # path's length, which differs by machine.
+        self.assertIn(
+            "own target/ left from before the shared target", " ".join(every.split())
+        )
+
     def test_pool_rows_and_failure_shapes(self):
         out = self.gather(
             {
@@ -336,10 +486,12 @@ class GatherTest(unittest.TestCase):
             slow=[str(self.home / ".cache/pre-commit")],
         )
         self.assertIn("Claude app Cache", out)
-        self.assertIn("quit the Claude app, then rm -rf", out)
+        self.assertIn("Quit an app before clearing its cache.", out)
         self.assertIn("Cowork VM (reset it through the app)", out)
         self.assertIn("cargo registry", out)
-        self.assertRegex(out, r"pre-commit cache \S+ +unavailable")
+        # A bucket named past the column takes its own line, the size under it.
+        # (`\s+`: the long temp path may wrap under the name.)
+        self.assertRegex(out, r"\npre-commit cache\s+\S+\n +unavailable  all\n")
         self.assertRegex(out, r"Docker +unavailable")
         self.assertNotIn("Homebrew", out)
         self.assertNotIn("solana/install", out)  # installed software, never probed
@@ -348,7 +500,9 @@ class GatherTest(unittest.TestCase):
 
     def test_top_five_and_footer(self):
         out = self.gather({}, show_all=False)
-        self.assertIn("(top five by claimable size; --all for every bucket)", out)
+        self.assertIn("bucket(s) omitted: under 5 GB, past the top five", out)
+        # Nothing in the fixture reaches 5 GB but the report-only ones.
+        self.assertNotIn("pre-commit cache", out)
         self.assertNotIn("--all for every bucket", self.gather({}, show_all=True))
 
     def test_budget_bounds_a_hung_board_read(self):
@@ -366,13 +520,14 @@ class GatherTest(unittest.TestCase):
         finally:
             release.set()
         self.assertLess(time.monotonic() - start, 5)
-        self.assertNotIn("issue completed", out)
+        # Whitespace-normalized: the reason may wrap, by the temp path's length.
+        self.assertNotIn("issue completed", " ".join(out.split()))
         # The same board answering in time does name it, so the test can bite.
         out = self.gather(
             {("git", "-C"): (0, porcelain)},
             board=lambda n: ({12: "completed"}, RESOLVED),
         )
-        self.assertIn("issue completed", out)
+        self.assertIn("issue completed", " ".join(out.split()))
 
     def test_headline_low_space(self):
         class St:

@@ -393,6 +393,8 @@ def summarize(
         "delta": delta,
         "errors": errors,
     }
+    summary["head"] = upkeep_head(summary)
+    summary["parts"] = upkeep_parts(summary)
     summary["line"] = upkeep_line(summary)
     return summary
 
@@ -401,28 +403,38 @@ def counts_text(counts: dict[str, int]) -> str:
     return ", ".join(f"{n} {s}" for s, n in counts.items()) or "none"
 
 
-def upkeep_line(summary: dict) -> str:
-    """The upkeep report's one line: advisories by severity and the delta."""
-    text = f"{summary['total']} advisories ({counts_text(summary['counts'])})"
+def upkeep_head(summary: dict) -> str:
+    """The upkeep report's deps line: advisories by severity."""
+    return f"{summary['total']} advisories ({counts_text(summary['counts'])})"
+
+
+def upkeep_parts(summary: dict) -> list[str]:
+    """The items the upkeep report lists under :func:`upkeep_head`, one per
+    line: the delta, the ignores, a failed scanner each."""
     delta = summary["delta"]
     if summary["errors"]:
-        text += ", no delta over a partial run"
+        parts = ["no delta over a partial run"]
     elif delta is None:
-        text += ", no previous run"
+        parts = ["no previous run"]
     else:
-        text += (
-            f", {len(delta['new'])} new / {len(delta['resolved'])} resolved since"
+        text = (
+            f"{len(delta['new'])} new / {len(delta['resolved'])} resolved since"
             " the last run"
         )
         if delta["new"]:
             text += f" (new: {', '.join(delta['new'][:3])})"
+        parts = [text]
     if summary["ignored"]:
-        text += f"; {len(summary['ignored'])} ignored"
+        parts.append(f"{len(summary['ignored'])} ignored")
     if summary["stale_ignores"]:
-        text += f"; stale ignores: {', '.join(summary['stale_ignores'])}"
-    if summary["errors"]:
-        text += f"; FAILED: {'; '.join(summary['errors'])}"
-    return text
+        parts.append(f"stale ignores: {', '.join(summary['stale_ignores'])}")
+    parts += [f"FAILED: {e}" for e in summary["errors"]]
+    return parts
+
+
+def upkeep_line(summary: dict) -> str:
+    """The head and its parts on one line, for this tool's own print."""
+    return "; ".join([summary["head"], *summary["parts"]])
 
 
 def finding_line(f: dict) -> str:
