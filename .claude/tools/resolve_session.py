@@ -124,7 +124,7 @@ def slugify(path: Path) -> str:
     """Claude Code names each project's transcript dir after the working dir,
     replacing every ``/`` and ``.`` with ``-``. Same scheme as
     ``prune_conversations.py``, and the one
-    ``docs/conventions/local-integrations.md`` points at for the rule.
+    ``docs/conventions/session-verbs.md`` points at for the rule.
     """
     return "".join("-" if c in "/." else c for c in str(path))
 

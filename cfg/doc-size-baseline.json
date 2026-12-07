@@ -12,10 +12,6 @@
       "ceiling": 119496,
       "issue": "ENG-2728"
     },
-    "docs/conventions/local-integrations.md": {
-      "ceiling": 229390,
-      "issue": "ENG-2662"
-    },
     "docs/conventions/shell-commands.md": {
       "ceiling": 32205,
       "issue": "ENG-2684"

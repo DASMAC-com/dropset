@@ -54,7 +54,7 @@ that reaches toward them:
    offers; none holds key material.
 
 The ``permissions.deny`` rules in the user-local settings are the other
-layer (``docs/conventions/local-integrations.md`` → "The private-key guard
+layer (``docs/conventions/guard-hooks-edit-attribution-keys.md`` → "The private-key guard
 hook"): they hold under auto mode with no script running. This hook runs
 first, so its message is what the agent reads, and it covers the shapes a
 prefix rule cannot express.
@@ -68,7 +68,7 @@ holds there is the 1Password SSH agent's own per-key prompt: a signing
 request from any process names the key and the requesting process, and the
 operator refuses it. The literal inline-code spellings (``python3 -c``,
 ``sh -c``) have a partial backstop of their own, the inline-code deny rules
-(``local-integrations.md`` → "The inline-code deny rules").
+(``guard-hooks-edit-attribution-keys.md`` → "The inline-code deny rules").
 
 **Parsing** is the shared tokenizer, ``_shell_tokens.py`` beside this file:
 one quote-aware raw pass, one lex with an unquoted newline as a command

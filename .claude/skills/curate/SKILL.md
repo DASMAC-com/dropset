@@ -41,7 +41,7 @@ did not open), or the operator types `curate`. The `curate` shell
 verb pins the
 model and refuses an unresolved tier, so there is no in-session
 model check
-(`docs/conventions/local-integrations.md` → "The verb table").
+(`docs/conventions/session-helpers.md` → "The verb table").
 
 There is **no governing issue**: the curator is a session that
 runs every day, named by its date, so it writes no issue state of

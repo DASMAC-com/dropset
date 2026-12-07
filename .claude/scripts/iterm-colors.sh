@@ -34,7 +34,7 @@ STATE_WAITING="141c26"    # stopped, resumes by itself -> slate (no action)
 STATE_PREFIX="${ITERM_STATE_PREFIX:-/tmp/iterm-color-}"
 MONITOR_PID_PREFIX="${ITERM_MONITOR_PID_PREFIX:-/tmp/iterm-monitor-}"
 # The $ITERM_SESSION_ID (UUID) -> tty map written by shell startup (see the
-# local-integrations convention doc); read by the attend toggle.
+# session-secrets convention doc, "Shell setup"); read by the attend toggle.
 SESSION_TTY_PREFIX="/tmp/iterm-session-tty-"
 
 # How long a permission-prompt yellow may sit UNREFRESHED before the monitor

@@ -589,10 +589,15 @@ class CliTests(RepoFixture):
 
 
 CONVENTIONS = Path(__file__).resolve().parents[3] / "docs/conventions"
-CONVENTION = CONVENTIONS / "local-integrations.md"
+#: The private-key guard's section and its paste blocks.
+CONVENTION = CONVENTIONS / "guard-hooks-edit-attribution-keys.md"
 #: Every doc carrying a guard or hook paste block; the cycle-due hook's lives
 #: in its own file.
-PASTE_DOCS = (CONVENTION, CONVENTIONS / "cycle-due-hook.md")
+PASTE_DOCS = (
+    CONVENTIONS / "guard-hooks.md",
+    CONVENTION,
+    CONVENTIONS / "cycle-due-hook.md",
+)
 
 
 class DenyRuleTests(RepoFixture):

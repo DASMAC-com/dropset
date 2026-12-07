@@ -19,7 +19,7 @@ all: lint test
 # clean` would wipe the POOL (every worktree's build), not this one's outputs,
 # and `cargo clean -p <crate>` removes that crate for every checkout on the
 # lane. Never clean the pool from a worktree; see
-# docs/conventions/local-integrations.md → "The cargo pool".
+# docs/conventions/fleet-and-cargo-pool.md → "The cargo pool".
 .PHONY: clean
 clean:
 	rm -rf target
@@ -188,7 +188,7 @@ check-nextest:
 # single committed source; target/deploy/ is a pure build artifact.
 #
 # Under the shared cargo pool (CARGO_TARGET_DIR, exported by the shell init;
-# docs/conventions/local-integrations.md → "The cargo pool") anchor looks
+# docs/conventions/fleet-and-cargo-pool.md → "The cargo pool") anchor looks
 # for the keypair in the POOL's deploy/, a path no flag overrides, so the
 # localnet key is staged there too. Every worktree stages the same committed
 # file, so sharing it is harmless; without the pool both paths are one.
@@ -538,7 +538,8 @@ endef
 # one for the rehearsal, and the public endpoint for a watch-only session —
 # see `mainnet-demo`); DROPSET_OP_ACCOUNT, from the collectors' enclave file
 # below, is passed through when set so `op` knows which account to read.
-# See docs/conventions/local-integrations.md, "The cockpit's mainnet RPC URL".
+# See docs/conventions/frontend-and-cockpit-keys.md, "The cockpit's mainnet
+# RPC URL".
 # The variable has no default on purpose: a wrong-but-present endpoint fails
 # silently, while an absent one fails here with a message. The binary then
 # verifies the endpoint's genesis hash really is mainnet-beta's and requires a
@@ -563,7 +564,7 @@ TUI_KEYS_FILE ?= tui/private-keys.env
 TUI_MAINNET_ARGS ?=
 MAINNET_RPC_HINT := export it in your profile as a 1Password reference \
 	(op://<vault>/<item>/<field>) and never as the URL; see \
-	docs/conventions/local-integrations.md
+	docs/conventions/frontend-and-cockpit-keys.md
 AGENT_SHELL_REFUSAL := Refused: CLAUDECODE is set, which marks this as an \
 	agent's shell (Claude Code sets it in every shell it opens). An agent \
 	shell, sub-agents included, never runs mainnet operations. Do not run \

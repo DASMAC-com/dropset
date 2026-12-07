@@ -1,0 +1,408 @@
+<!-- cspell:word isabs -->
+
+# Guard hooks: edit path, AI attribution, private keys and deny rules
+
+## The worktree edit-path guard hook
+
+In a worktree session the build and tests run against the *worktree*
+checkout, so editing a file through its **base-repo absolute path**
+(`/…/dropset/foo.rs`) instead of the worktree path
+(`/…/dropset/.claude/worktrees/<tag>/foo.rs`) writes to a copy the
+worktree build never sees — a new test "doesn't appear," a fix "doesn't
+take," and the slip surfaces only after a wasted rebuild. It is a
+recurring, expensive mistake. A `PreToolUse` guard
+(`.claude/hooks/worktree_edit_guard.py`) catches it at the tool call:
+when the active checkout is a worktree and a **file-mutating** tool
+(`Edit` / `Write` / `MultiEdit` / `NotebookEdit`) targets a base-repo
+absolute path, it **blocks** and names the worktree-local path to use
+instead.
+
+A `Read` of a base path is wasteful, not corrupting, so it gets an
+**advisory** tier, never a block: when the worktree holds the same file,
+the guard lets the read run and hands the model a one-line "read the
+worktree copy" note (`additionalContext`). A deliberate read of the base
+copy is sometimes the point. The slip costs both copies: a session that
+read a tool file at the base path, then had its Edit refused there,
+re-read the same regions at the worktree path, and the first copy could
+have diverged from the file it edited. A sibling worktree, a base-only
+file and the base settings files get no note.
+
+Two carve-outs pass through: the base `.claude/settings.json` /
+`settings.local.json` files (which `allowlist.py add` writes on
+purpose), and the env escape `ALLOW_BASE_REPO_EDITS` for a rare
+deliberate base edit. The escape needs an **explicit affirmative** —
+`1`, `true`, `yes` or `on`. It used to test the variable for mere
+truthiness, which disabled the guard for `0`, `false` and `no`, the
+spellings someone reaches for believing they are turning the escape
+*off*.
+
+The guard fails *open* — a missing field or parse problem is allowed —
+so it never wedges a session. Genuinely **relative** paths are always
+allowed, since they resolve against the worktree cwd and so cannot be a
+stray base edit.
+
+**A `~`-spelled path is not one of those**, and used to be treated as
+one. A tilde fails `os.path.isabs`, so it fell into the relative-path
+allowance — while the harness itself expands `~` and performs the edit,
+making a tilde-spelled base-repo path both accepted by `Edit` and waved
+through by the guard, i.e. exactly the slip this exists to stop. Paths
+are now expanded before the absoluteness test.
+
+Like the compound guard, the **script** is committed with a built-in
+self-test —
+`python3 .claude/hooks/worktree_edit_guard.py --self-test` — but its
+`PreToolUse` **wiring** is not committed. To turn it on, add to your
+`.claude/settings.json`:
+
+<!-- markdownlint-disable MD013 -->
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree_edit_guard.py\" || { echo 'guard script missing: failing open' >&2 ; exit 0 ; } ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree_edit_guard.py\"",
+            "statusMessage": "Checking file target",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+<!-- markdownlint-enable MD013 -->
+
+The `Read` in the matcher turns on the advisory tier; a wiring without
+it keeps the block and simply never advises.
+
+## The AI-attribution guard hook
+
+The guards in `guard-hooks.md` and the worktree guard above check shell
+**form**, command
+**danger**, and edit **path**. This one checks authored **content**: it blocks a
+commit message or PR body that carries AI attribution, which
+`docs/conventions/commits-and-prs.md` forbids outright.
+
+**Why a guard for a rule that was never once broken.** Confirmed
+fleet-wide on 2026-09-11, a harness-level instruction tells every
+session to append a Claude co-author trailer to commit messages and a
+generated-with footer to PR descriptions, and says it supersedes earlier
+attribution guidance. Four concurrent sessions received it; all four
+resolved it correctly against the checked-in convention, and main's
+history stayed clean. The protection was therefore *each session
+noticing a contradiction* — and the failure it guards is permanent, since
+a trailer in merged history cannot be corrected there any more than a
+shipped migration's comment can.
+
+Four design properties, each deliberate:
+
+- **No escape marker**, unlike the compound guard's `#compound-ok`. The
+  rule admits no exception. A genuine human co-author is a real person
+  and passes.
+- **It reads the message/body argument VALUES only** — `git commit -m`,
+  and any `gh` `create` / `edit` / `comment` call's
+  `--body` / `--title` (so `gh issue create` too, not only `gh pr`) —
+  never the whole command string. The repo's own agent material quotes
+  the forbidden strings in order to forbid them, so a whole-command scan
+  would block `search_source.py 'Co-Authored-By'` and every grep of the
+  guard's own docstring. That is the false-positive class that gets a
+  guard turned off; the destructive guard learned the same lesson
+  through its read-only span suppression.
+- **Short flags include a CLUSTER.** `git commit -am` and `-Sam` are the
+  commonest shorthands, and matching only a token starting `-m` missed
+  both — in a repo that mandates `-S`, that was the widest hole the
+  guard had. It follows git's own parse-options semantics: within a
+  single-dash cluster the flag letter either ends the token (the value
+  is the next token) or the value is glued on after it.
+- **It fails open.** An unbalanced quote or unparseable payload allows
+  the call, like every other guard here.
+
+Two bounds worth knowing, since a guard trusted past its reach is worse
+than one that is not trusted:
+
+- It sees a message passed **inline** or as a **file**
+  (`git commit -F <file>`, `gh … --body-file`), which it reads and
+  scans. A commit written in an editor, or a message on stdin
+  (`-F -`), is invisible to it.
+- A PR created through the **GitHub MCP** never passes through `Bash`.
+  That is why `review-pr` and `pr-title-description` run the guard's
+  `--scan` mode over a body before submitting it —
+  `python3 .claude/hooks/no_ai_attribution.py --scan <file>`, exit 1 iff
+  attribution is present, exit 2 for a usage error so a typo'd path
+  cannot read as a clean bill of health. Same patterns, one owner.
+
+### Wiring the AI-attribution guard
+
+The **script** is committed with a self-test
+(`python3 .claude/hooks/no_ai_attribution.py --self-test`); the
+`PreToolUse` **wiring** is not. It shares the `Bash` matcher with the
+compound, git-grep and destructive guards, so add its `command` entry
+alongside theirs under the same matcher:
+
+<!-- markdownlint-disable MD013 -->
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_ai_attribution.py\" || { echo 'guard script missing: failing open' >&2 ; exit 0 ; } ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_ai_attribution.py\"",
+            "statusMessage": "Checking for AI attribution",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+<!-- markdownlint-enable MD013 -->
+
+## The private-key guard hook
+
+The mainnet private keys live in a 1Password vault and sign through the
+1Password SSH agent. **No agent session or sub-agent ever touches them,
+and an agent shell never runs mainnet operations** — a private key
+cannot be rotated once it leaks, because the address it controls *is*
+the identity. Two layers enforce that, because they fail differently:
+
+1. **Permission deny rules** in the user-local settings. A deny rule is
+   evaluated ahead of every allow, is not consulted by the auto-mode
+   classifier, and needs no script to run — so it holds under auto mode.
+   A prefix rule sees only the command's leading words, though.
+1. **The guard hook** (`.claude/hooks/no_private_key_access.py`). It
+   runs before the permission check, so its loud, plain-words message is
+   what the agent reads, and it catches the shapes a prefix rule cannot
+   express. It has **no escape marker**.
+
+The hook denies five groups. Its docstring is the full statement; in
+brief:
+
+1. A Bash command naming the private-keys **vault** (name or id, read
+   from `DS_OP_PRIVATE_KEYS_VAULT` in the session environment, comma
+   separated for both — export it in the runtime init, since the
+   committed script carries no real name), an `op://` reference to a
+   **key item** (titles read from `DS_OP_PRIVATE_KEY_ITEMS`, separated
+   by commas, semicolons or newlines, each matched on the item's leading
+   words so a wallet record's `(SSH)` signing duplicate matches too), or
+   the **1Password agent socket**. A reference is read with quotes and
+   backslashes removed and percent escapes decoded. The titles match only
+   inside an `op://` reference: their words may be ordinary here, and a
+   guard that blocks `grep signer` gets turned off.
+1. **`op` at any command position** — after `env`, `sudo`, `xargs`,
+   `find -exec`, a control operator, inside a `-c` payload, `eval` or a
+   command substitution. An agent never types `op`: the make targets
+   carry the `op run` the collectors and the keyed frontend need.
+1. Any `SSH_AUTH_SOCK`, `OP_SESSION_*` or `OP_SERVICE_ACCOUNT_TOKEN`
+   assignment, `ssh-add`, `ssh-keygen -Y sign`, and `--session`.
+1. The **mainnet cockpit** — the TUI pointed at mainnet, which signs
+   through the 1Password SSH agent, every prompt approved by the
+   operator with biometrics — and the key-handling commands the hook
+   groups with it: `make tui-mainnet`; `make teardown` (or
+   `dropset-teardown`) with a non-localnet `--rpc-url`, `ARGS` given as
+   a make argument or set in the environment; `dropset-tui` or any
+   `cargo run` with `--cluster mainnet` or `--keys-file`.
+   `make mainnet-demo` (watch-only, ephemeral key) is allowed by the
+   hook; the cockpit binary itself refuses a mainnet run when
+   `CLAUDECODE` is non-empty.
+1. Mutation of the four **reference files** — `tui/private-keys.env`,
+   `infra/localnet/secrets.local.env`, `frontend/.env.local` and
+   `~/.config/1Password/ssh/agent.toml` — through `Edit` / `Write` /
+   `MultiEdit`, a Bash redirection, or a mutating command (`rm`, `mv`,
+   `cp`, `ln`, `tee`, `sed -i`, …, a directory destination included).
+   Paths match by suffix after `~` / `$HOME` expansion and resolution
+   against the checkout, the edit-path guard's approach, so the base
+   copy, every worktree's copy and a `../../../` spelling all match.
+   Reading them is allowed: the env files hold `op://` references and
+   `agent.toml` names which keys the agent offers; none holds key
+   material.
+
+The hook tokenizes the whole command once with the [shared
+tokenizer](guard-hooks.md#the-guards-shared-shell-tokenizer), so a quoted string
+spanning lines — a commit message describing this guard — stays one word rather
+than reading as commands, and glued operators (`ls;(op …)`) split into their
+parts. A backtick or `$(` inside single quotes is literal text; inside double
+quotes it is scanned, as the shell would run it. A line whose quotes do not
+balance is scanned word by word rather than skipped.
+
+**What neither layer can stop**: a script whose contents a prefix rule
+and the hook's tokenizer never see (a make recipe, `python3 x.py`),
+variable indirection (`P=op; $P read`), a symlinked spelling of a
+reference file, a recursive delete of a parent directory, an MCP tool
+that shells out, and a session or sub-agent without the wiring. The
+hook's shell parse is also a best-effort model of bash, not bash itself:
+four adversarial review rounds each found a quoting shape it misread,
+so treat it as the loud first layer, never the last one. There
+the layer that holds is the **1Password SSH agent's own per-key
+prompt**: a signing request from any process names the key and the
+requesting process, and the operator refuses it. The literal
+inline-code spellings (`python3 -c`, `sh -c` and the like) have a
+separate, partial backstop, "The inline-code deny rules" below.
+
+### Wiring the private-key guard
+
+The **script** is committed with a self-test
+(`python3 .claude/hooks/no_private_key_access.py --self-test`), and
+`.claude/tools/tests/test_no_private_key_access.py` pins it under
+`make tools-tests`. Neither layer's **wiring** is committed. Wiring it
+takes three things.
+
+First, export the vault and its key items in the runtime init the
+session helpers source, so every session's hook process inherits them
+(a plain assignment never reaches it):
+
+```zsh
+export DS_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
+export DS_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
+```
+
+The vault variable takes the name, the id, or both comma separated.
+Unset, the hook's vault-name check is off; the other four groups still
+hold. The items variable takes the key items' titles, comma separated;
+update it whenever an item is renamed: a title missing from the list
+is a key the item check cannot see, while an extra or superseded title
+only over-blocks, so keep an old spelling until the rename is
+verified. Unset, the item check is off; a reference into the vault is
+still caught by name when the vault variable is set, and dereferencing
+any reference still needs `op` (group 2). `make hook-wiring` prints a
+`guard-env` line naming each variable with the number of entries it
+parses to in that session — never a value — and `UNSET` for one that
+parses to nothing; it is informational, not a gap.
+
+Second, the hook entry. Unlike the other guards, this one's matcher
+names the edit tools **and** `Bash`, so it takes its own entry rather
+than joining the shared `Bash` one. Filed under `Bash` alone, or
+copied from the edit-path guard's block, half of it never fires —
+`make hook-wiring` reports that as `MISMATCHED`, naming the tools no
+matcher selects:
+
+<!-- markdownlint-disable MD013 -->
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_private_key_access.py\" || { echo 'guard script missing: failing open' >&2 ; exit 0 ; } ; python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_private_key_access.py\"",
+            "statusMessage": "Checking for private-key access",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Third, the deny rules, in the same file, in three groups — every direct
+`op`, the mainnet cockpit target, and edits to the four reference
+files:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(op:*)",
+      "Bash(make tui-mainnet:*)",
+      "Edit(//**/tui/private-keys.env)",
+      "Edit(//**/infra/localnet/secrets.local.env)",
+      "Edit(//**/frontend/.env.local)",
+      "Edit(~/.config/1Password/ssh/agent.toml)"
+    ]
+  }
+}
+```
+
+<!-- markdownlint-enable MD013 -->
+
+Two path-rule facts shape the file rules (Claude Code's permissions
+docs, "Read and Edit" and "How path patterns match"). An `Edit(...)`
+rule covers **every** built-in file-editing tool, `Write` and
+`MultiEdit` included, while a `Write(...)` rule parses but never
+matches — so there is no `Write` twin to add. And `**/x` matches only
+under the session's cwd, which from a worktree misses the base
+checkout's copy; the `//` prefix anchors at the filesystem root, so
+`//**/x` matches every checkout's copy.
+
+The prefix rules' reach is narrower than it looks: a `Bash(op:*)` deny
+sees each subcommand after `&&`, `;` or `|`, but not `env op …`, an
+absolute `/…/op`, or a `sh -c 'op …'` payload. Those are the shapes the
+hook covers.
+
+`make hook-wiring` reports a missing deny rule as `DENY-MISSING`, the
+way it reports an unwired guard, and the upkeep pass records it as its
+own `deny-rules` line, so the daily upkeep sees either gap. The two
+guard variables live in the shell, not a settings file, so it reports
+them only as the informational `guard-env` line, never as a gap.
+Its rule table (`REQUIRED_DENY_RULES` in `.claude/tools/hook_wiring.py`)
+and the block above are pinned equal by `test_hook_wiring.py`; change
+both together. A rule in any of the three settings scopes counts, and
+the `Bash(x *)` spelling of a prefix rule is accepted for `Bash(x:*)`.
+
+## The inline-code deny rules
+
+A blanket interpreter allow rule (`Bash(python3 *)`) can reach a
+settings file through the harness's own "don't ask again" prompt, which
+no repo tool sees at write time. A deny rule is evaluated ahead of
+every allow and holds in auto mode, so six of them refuse the literal
+inline-code spellings even while such an allow rule exists. They go in
+the user-level settings, beside the private-key block:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(python3 -c:*)",
+      "Bash(python -c:*)",
+      "Bash(bash -c:*)",
+      "Bash(sh -c:*)",
+      "Bash(zsh -c:*)",
+      "Bash(node -e:*)"
+    ]
+  }
+}
+```
+
+They are a **backstop, not a boundary**: a prefix rule matches only
+the literal leading words, so it does not see `python3 -I -c`,
+combined flags (`bash -lc`), a wrapper or path spelling
+(`env python3 -c`, `/usr/bin/python3 -c`, `python3.12 -c`), another
+eval flag (`node -p`, `node --eval`), stdin (`python3 -`,
+`bash -s`), a here-string, or code in a script file. No skill, tool
+or hook authors one of the six shapes as a Bash-tool command; a
+Makefile recipe `make` runs is not a Bash-tool command and is
+unaffected.
+
+`make hook-wiring` reports a missing one as `DENY-MISSING` under its
+own `inline-deny` summary line, and exits 1; the upkeep pass records
+it as its own `inline-deny` line beside `deny-rules`. Its rule table
+(`REQUIRED_INLINE_DENY_RULES` in `.claude/tools/hook_wiring.py`) and
+the block above are pinned equal by `test_hook_wiring.py`; change both
+together. As with the private-key rules, a rule in any settings scope
+counts.
+
+The allow side is watched too: the daily upkeep pass runs
+`allowlist.py cruft` over the user-level settings file as well as the
+shared project-local one, and lists every `over-broad` rule by its
+text, exempt from the per-list cap (the report's overall length cap
+still applies, and these lines sit after every deny line), under
+`allowlist` and `allowlist-user`, so a returned wildcard reaches the
+analyst's one ask, which removes an approved rule from the file its
+line names. A user-level file that is missing, not a file,
+unreadable, or not a settings-shaped JSON object is a failed
+`allowlist-user` line naming that state, never a clean one.
