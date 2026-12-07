@@ -565,7 +565,7 @@ one message per turn that needs it:
 Backlog, no edge, the sender acknowledged with the number (the convention's "Who
 files what") — plus the architect task below and a ruling note's task. Each body
 whose task adds text to a size-limited file carries the `**Grows**:` line
-(`linear-automation.md` → "Structured filing fields").
+(`linear-filing.md` → "Structured filing fields").
 
 ## Rebase adjudication
 

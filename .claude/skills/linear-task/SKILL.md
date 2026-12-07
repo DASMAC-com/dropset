@@ -137,7 +137,7 @@ what to file.
      (`./CLAUDE.md`), never a bare `name.ext`.
      A task that only moves or removes text omits it. The
      curator reads it in review. Per
-     `docs/conventions/linear-automation.md` → "Structured
+     `docs/conventions/linear-filing.md` → "Structured
      filing fields".
 
      **Two shapes Linear's writer mangles**, so keep them

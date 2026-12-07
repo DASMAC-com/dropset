@@ -157,7 +157,7 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 one `**Grows**: <path> +~<bytes>` line, entries comma-separated, each
 path holding a directory (`./CLAUDE.md`); a task that only moves or
 removes text omits it. The curator reads it in review
-(`docs/conventions/linear-automation.md` → "Structured filing fields").
+(`docs/conventions/linear-filing.md` → "Structured filing fields").
 
 Then file every task `Backlog` plus the **`Session pending`**
 milestone and its **proposed priority** (none stated for a `Claude:`

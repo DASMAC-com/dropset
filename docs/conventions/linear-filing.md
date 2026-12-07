@@ -13,9 +13,10 @@ review flow, the title tokens, the PR-body tag rule and the write paths
 ## Structured filing fields
 
 Every filed issue carries one machine-readable field the automation
-reads back, on top of the human prose — `**Fingerprint**:`. Keep the
-field **name** stable: the filing skills emit it and the dedup probes
-match on it.
+reads back, on top of the human prose — `**Fingerprint**:` — and a
+task that grows a size-limited file a second, `**Grows**:`. Keep the
+field **names** stable: the filing skills emit them, the dedup probes
+match on the first and the curator's review reads the second.
 
 - `**Fingerprint**: <domain-token>:<slug>` — the dedup key the filing
   skills match on so a finding is never refiled. One line per finding
@@ -81,7 +82,24 @@ match on it.
   `linear_patch.py read --out <file>` and slice the file thereafter
   rather than re-reading the field.
 
-That is the whole field set. `**Fingerprint**:` is the only one.
+- `**Grows**: <path> +~<bytes>` — written only on a task that adds
+  text to a **size-limited file**: `CLAUDE.md`, a skill entry file
+  (`SKILL.md`), or a bounded file (`docs/conventions/*.md`, every other
+  markdown file under `.claude/skills/*/`, `.claude/shared/*.md`), each
+  capped at 32,000 bytes or frozen at a lower-only ceiling. One entry
+  per file, comma-separated; a task that only moves or removes text
+  omits it. In review the curator runs `skill_size.py --utilization`
+  and names, beside the task, any file the stated bytes would leave
+  above 95% of its limit: its cap, or for a frozen file its ceiling in
+  `cfg/doc-size-baseline.json` (a frozen row's printed percent is still
+  against the cap). The operator's tick decides, and nothing is
+  refused at filing. The write-mangle rule for machine-parsed fields
+  binds it: the value starts with a path that contains a directory,
+  never a bare hostname-valid `name.ext` (`CLAUDE.md` is written
+  `./CLAUDE.md`).
+
+Those are the whole field set: `**Fingerprint**:` on every issue,
+`**Grows**:` where it applies.
 
 **No `**Touches**:` field.** No filing emits a path-glob scope line; do
 not reintroduce one or the collision machinery that consumed it. An old body's
