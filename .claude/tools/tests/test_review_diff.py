@@ -606,7 +606,9 @@ class GateTests(unittest.TestCase):
         onto.assert_not_called()
         # ...and says why, so "re-run with --rebase" is never followed in a loop.
         self.assertEqual((code, v["ready"]), (0, False))
-        self.assertIn("rebase_overlap.py --base main --rebase directly", v["blockers"][-1])
+        self.assertIn(
+            "rebase_overlap.py --base main --rebase directly", v["blockers"][-1]
+        )
 
         # A landed rebase's re-check skips the fetch; the verdict keeps the
         # fetch this call made.
@@ -670,7 +672,9 @@ class GateTests(unittest.TestCase):
         for stdout in ("not json", "[1, 2]"):
             reply = subprocess.CompletedProcess([], 2, stdout, "usage: boom\n")
             with mock.patch.object(rd.subprocess, "run", return_value=reply):
-                with self.assertRaisesRegex(rd.ReviewDiffError, "no verdict: usage: boom"):
+                with self.assertRaisesRegex(
+                    rd.ReviewDiffError, "no verdict: usage: boom"
+                ):
                     rd.run_rebase_tool(["--base", "main"])
         reply = subprocess.CompletedProcess([], 0, '{"overlap": []}', "a\nsummary\n")
         with mock.patch.object(rd.subprocess, "run", return_value=reply) as run:
