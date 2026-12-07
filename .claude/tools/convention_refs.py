@@ -743,9 +743,23 @@ def render(result: dict) -> str:
 
 
 def render_over(budget: dict) -> str:
-    """Every pointer over the budget, largest target first, frozen or not."""
-    rows = sorted(budget["over"], key=lambda item: (-item["bytes"], item["citer"]))
-    lines = [f"  {item['bytes']:>7,}  {item['citer']} → {item['key']}" for item in rows]
+    """Every pointer over the budget, grouped by target, largest first.
+
+    Each target line carries its extent, its pointer count and its baseline
+    issue (``-`` when unfrozen); its pointers follow, one citer each.
+    """
+    by_key: dict[str, list[str]] = {}
+    for item in budget["over"]:
+        by_key.setdefault(item["key"], []).append(item["citer"])
+    lines: list[str] = []
+    for key in sorted(by_key, key=lambda k: (-budget["largest"][k], k)):
+        entry = budget["entries"].get(key)
+        issue = entry["issue"] if entry else "-"
+        lines.append(
+            f"{budget['largest'][key]:>8,}  {len(by_key[key]):>3}  {issue:<9} {key}"
+        )
+        lines.extend(f"{'':>24}{citer}" for citer in sorted(by_key[key]))
+    rows = budget["over"]
     lines.append(
         f"pointer-budget | {len(rows)} pointer(s) over {POINTER_BUDGET:,} bytes, "
         f"{len(budget['largest'])} distinct target(s)"

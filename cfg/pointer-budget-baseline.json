@@ -12,12 +12,24 @@
       "ceiling": 33889,
       "issue": "ENG-2684"
     },
+    "docs/conventions/architect-sessions-and-gates.md": {
+      "ceiling": 28978,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/architect-sessions-and-gates.md#architect sessions and the launch gates": {
+      "ceiling": 28978,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/architect-sessions-and-gates.md#architect sessions: temporary worktree, no pr": {
+      "ceiling": 16980,
+      "issue": "ENG-2684"
+    },
     "docs/conventions/audit-registry.md": {
       "ceiling": 35216,
       "issue": "ENG-2684"
     },
     "docs/conventions/aws-infra.md": {
-      "ceiling": 16112,
+      "ceiling": 16134,
       "issue": "ENG-2684"
     },
     "docs/conventions/commits-and-prs.md": {
@@ -56,16 +68,44 @@
       "ceiling": 9301,
       "issue": "ENG-2684"
     },
+    "docs/conventions/fleet-and-cargo-pool.md": {
+      "ceiling": 28935,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/fleet-and-cargo-pool.md#the cargo pool": {
+      "ceiling": 18445,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/fleet-and-cargo-pool.md#the fleet verbs": {
+      "ceiling": 10426,
+      "issue": "ENG-2684"
+    },
     "docs/conventions/fleet-winddown.md": {
-      "ceiling": 15421,
+      "ceiling": 15422,
       "issue": "ENG-2684"
     },
     "docs/conventions/github-mcp.md": {
-      "ceiling": 37470,
+      "ceiling": 37457,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/guard-hooks-edit-attribution-keys.md": {
+      "ceiling": 18814,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/guard-hooks-edit-attribution-keys.md#the private-key guard hook": {
+      "ceiling": 9096,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/guard-hooks.md": {
+      "ceiling": 29301,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/iterm-integration.md": {
+      "ceiling": 27815,
       "issue": "ENG-2684"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 116734,
+      "ceiling": 116718,
       "issue": "ENG-2728"
     },
     "docs/conventions/linear-automation.md#blocking relations": {
@@ -80,32 +120,44 @@
       "ceiling": 26529,
       "issue": "ENG-2728"
     },
-    "docs/conventions/local-integrations.md": {
-      "ceiling": 228897,
-      "issue": "ENG-2662"
+    "docs/conventions/session-helpers.md": {
+      "ceiling": 27792,
+      "issue": "ENG-2684"
     },
-    "docs/conventions/local-integrations.md#architect sessions: temporary worktree, no pr": {
-      "ceiling": 16950,
-      "issue": "ENG-2662"
+    "docs/conventions/session-helpers.md#model tiers: the role \u2192 model table": {
+      "ceiling": 12819,
+      "issue": "ENG-2684"
     },
-    "docs/conventions/local-integrations.md#session secrets": {
-      "ceiling": 33652,
-      "issue": "ENG-2662"
+    "docs/conventions/session-helpers.md#session helpers (.claude/shell/init.zsh)": {
+      "ceiling": 27792,
+      "issue": "ENG-2684"
     },
-    "docs/conventions/local-integrations.md#the cargo pool": {
-      "ceiling": 18382,
-      "issue": "ENG-2662"
+    "docs/conventions/session-secrets.md": {
+      "ceiling": 30021,
+      "issue": "ENG-2684"
     },
-    "docs/conventions/local-integrations.md#the family, one line each": {
-      "ceiling": 38097,
-      "issue": "ENG-2662"
+    "docs/conventions/session-secrets.md#session secrets": {
+      "ceiling": 28852,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/session-secrets.md#shell setup and session secrets": {
+      "ceiling": 30021,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/session-verbs.md": {
+      "ceiling": 30232,
+      "issue": "ENG-2684"
+    },
+    "docs/conventions/session-verbs.md#the family, one line each": {
+      "ceiling": 28139,
+      "issue": "ENG-2684"
     },
     "docs/conventions/shell-commands.md": {
-      "ceiling": 32200,
+      "ceiling": 32172,
       "issue": "ENG-2684"
     },
     "docs/conventions/skill-tooling.md": {
-      "ceiling": 20002,
+      "ceiling": 19988,
       "issue": "ENG-2684"
     },
     "docs/conventions/sub-agent-brief.md": {
