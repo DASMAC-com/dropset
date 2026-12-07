@@ -1315,6 +1315,26 @@ class GatedRun(unittest.TestCase):
         self.assertEqual(out, {"5": "own\n"})
         self.assertIn("standing lines not added", warnings[0])
 
+    def test_a_reopen_keeps_only_its_own_kickoff(self):
+        """A reopened live task gets the kick-off as its next message, so
+        the boot-time standing lines are never typed into it again."""
+        slots = [
+            session_dispatch.Slot("issue 5", "building", issue="5", role="task"),
+            session_dispatch.Slot("issue 6", "building", issue="6", role="task"),
+        ]
+        with unittest.mock.patch.object(
+            session_dispatch, "recorded_role", lambda _d, _n: "task"
+        ):
+            out, _ = session_dispatch.compose_kickoffs(
+                slots, {"5": "own\n"}, "notes\n", directory=Path("/nonexistent")
+            )
+        self.assertEqual(out, {"5": "own\n"})
+
+    def test_notes_after_the_verb_is_refused(self):
+        rc, seen, _, err, _ = self._run("issue", "2563", "--notes", "x.md")
+        self.assertEqual((rc, seen), (2, []))
+        self.assertIn("--notes must come BEFORE the verb", err)
+
     def test_a_failed_kickoff_write_still_dispatches_and_says_to_message(self):
         path = self._kickoff_file("go")
         # Under a regular file, so the write fails as a real OSError would.

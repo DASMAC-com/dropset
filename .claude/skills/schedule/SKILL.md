@@ -177,7 +177,7 @@ result and keeps the live day. Read the schedule slice of
 obeys, never the whole file. Then read the Planning document with
 `python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
 prints only the heading map, and slice the dump with
-`read_result.py <scratch> --section <re>` — **never a whole `Read` of it** —
+`read_result.py <scratch> --section <re>` (**never a whole `Read`**), and
 never `In-session notes` but on a relaunch (its predecessor's checkpoint). **The
 document and the slice are each read once**; a later check is a `--section` or
 `--ruling <n>` read, never the whole body twice.
@@ -473,12 +473,13 @@ an item the operator executes by hand `[Operator]`.
   exists gets it as its next message. Pass a held verb's kick-off
   again with its re-dispatch; message only one the dispatcher reports
   `not written`.
-- **A kick-off file holds only its issue's lines.** Every task launch
-  boots with the standing lines in `.claude/shared/kickoff-standing.md`
-  after them, then the day's notices: keep those (a sibling merged, a
-  settings change) in one scratch file passed as `--notes <file>` on
-  every dispatch, and edit that one file when a sibling merges, never
-  each kick-off. A line that stands for good goes in the shared file.
+- **A kick-off file holds only its issue's lines.** Every fresh task launch (a
+  reopen keeps only its own) boots with the standing lines in
+  `.claude/shared/kickoff-standing.md` after them, then the day's notices: keep
+  those (a sibling merged, a settings change) in one scratch file passed as
+  `--notes <file>` on every dispatch, and edit that one file when a sibling
+  merges, never each kick-off. A line that stands for good goes in the shared
+  file.
 - **A fleet-wide notice to live sessions is one turn.** Compose
   the text once, name the recipients from one `ListAgents` read,
   and send every `SendMessage` in the same turn — never one

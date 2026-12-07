@@ -59,10 +59,11 @@ into the boot prompt — or, for a session that already exists, the resume's
 first message — and removes it. A message sent after the launch bounces while
 the new session is still starting, and was re-sent whole on a later wake.
 
-**A task's kick-off carries only its issue's lines.** Every `task` launch boots
-with the committed standing lines (`.claude/shared/kickoff-standing.md`) after
-its own, then the batch's `--notes <file>` (the day's notices — a sibling
-merged); a task with no `--kickoff` gets those two alone. A scheduler once
+**A task's kick-off carries only its issue's lines.** Every fresh `task` launch
+boots with the committed standing lines (`.claude/shared/kickoff-standing.md`)
+after its own, then the batch's `--notes <file>` (the day's notices — a sibling
+merged); a task with no `--kickoff` gets those two alone, and a reopen only its
+own, since it reaches a live session as its next message. A scheduler once
 re-typed the same four or five lines into almost every kick-off, and
 hand-edited three of them when a sibling merged. An architect's or chore's
 kick-off is passed through untouched.
@@ -536,12 +537,16 @@ def compose_kickoffs(
     kickoffs: dict[str, str],
     notes: str = "",
     standing: Path = STANDING,
+    directory: Path | None = None,
 ) -> tuple[dict[str, str], list[str]]:
     """Each kick-off as it boots, and a warning when the standing file is
-    unreadable. A ``task`` gets its own lines, then the standing lines, then
-    the batch's ``notes`` — one source each, so a sibling's merge is one edit
-    to the notes file, never one per kick-off. Any other role gets its own
-    kick-off untouched: an architect's is fixed text, a chore builds nothing."""
+    unreadable. A ``task``'s fresh launch gets its own lines, then the
+    standing lines, then the batch's ``notes`` — one source each, so a
+    sibling's merge is one edit to the notes file, never one per kick-off. A
+    reopen (a launch already recorded in ``directory``) keeps only its own: the
+    kick-off is a live session's next message, and the standing lines are
+    boot text it already had. Any other role gets its own kick-off untouched:
+    an architect's is fixed text, a chore builds nothing."""
     warnings: list[str] = []
     try:
         lines = standing.read_text().strip() + "\n"
@@ -551,6 +556,8 @@ def compose_kickoffs(
     out = dict(kickoffs)
     for slot in slots:
         if slot.role != "task" or slot.issue is None:
+            continue
+        if recorded_role(directory or state_dir(), slot.issue) is not None:
             continue
         parts = [kickoffs.get(slot.issue, ""), lines, notes]
         out[slot.issue] = "\n".join(p for p in parts if p)
@@ -1817,7 +1824,9 @@ def _dispatch_tabs(
     except verb_check.VerbCheckError as exc:
         print(f"session-dispatch: refusing the batch — {exc}", file=sys.stderr)
         return 2
-    kickoffs, warnings = compose_kickoffs(slots, kickoffs or {}, notes)
+    kickoffs, warnings = compose_kickoffs(
+        slots, kickoffs or {}, notes, directory=directory
+    )
     for line in warnings:
         print(f"session-dispatch: {line}", file=sys.stderr)
     sent: list[str] = []

@@ -878,6 +878,16 @@ class StripTests(unittest.TestCase):
             kind = "NEEDS-FEEDBACK" if "FEEDBACK" in line else "NEEDS-CONFIRM"
             self.assertEqual(sm.strip_token(line, kind), want, line)
 
+    def test_only_the_seam_loses_spaces(self):
+        """Table padding, a code span's spaces and a hard break survive."""
+        cases = {
+            "| a  | NEEDS-CONFIRM b |": "| a  | b |",
+            "Keep `x  y` here. NEEDS-CONFIRM": "Keep `x  y` here.",
+            "NEEDS-CONFIRM: break here  ": "break here  ",
+        }
+        for line, want in cases.items():
+            self.assertEqual(sm.strip_token(line, "NEEDS-CONFIRM"), want, line)
+
 
 class FoldTests(unittest.TestCase):
     def setUp(self):

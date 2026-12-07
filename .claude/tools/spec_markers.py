@@ -64,7 +64,8 @@ against instead::
 ``snapshot`` copies the spec to ``<store>/<basename>.snapshot`` — run it after
 every agent write. ``diff`` prints a unified diff of the spec against that
 copy, which is the operator's edits since, or one ``unchanged`` line. It never
-advances the snapshot: fold the edits, then ``snapshot`` again. Exit 2 is an
+advances the snapshot: fold the edits, then ``snapshot`` again (or ``fold``,
+below, which snapshots). Exit 2 is an
 unreadable spec or a missing snapshot.
 
 ``--store`` defaults to the enclosing worktree's ``.claude/scratch/``
@@ -602,11 +603,17 @@ class FoldError(Exception):
 
 def strip_token(line: str, kind: str) -> str:
     """``line`` with its first ``kind`` marker token removed and the spacing
-    it left closed up."""
+    it left closed up — at the seam only, so table padding, a code span's
+    spaces and a hard line break elsewhere on the line survive."""
     for match in MARKER_TOKEN.finditer(line):
         if kind in match.group(0):
-            out = line[: match.start()] + line[match.end() :]
-            return re.sub(r"(?<=\S)[ \t]{2,}", " ", out).rstrip()
+            head, tail = line[: match.start()], line[match.end() :]
+            if not tail.strip():
+                # The token ended the line: drop the space that led to it.
+                return head.rstrip(" \t") + tail.lstrip(" \t")
+            if head.endswith((" ", "\t")):
+                head = head.rstrip(" \t") + " "
+            return head + tail
     return line
 
 
@@ -984,8 +991,12 @@ def run_fold(argv: list[str], env=None, spec_writer=write_issue_spec) -> int:
     store = store_of(args.file, args.store)
     try:
         if folded != text:
-            with open(args.file, "w", encoding="utf-8") as handle:
+            # Beside the spec, then renamed over it: the operator's only copy
+            # is never left empty or half-written by a failed write.
+            partial = args.file + ".fold-tmp"
+            with open(partial, "w", encoding="utf-8") as handle:
                 handle.write(folded)
+            os.replace(partial, args.file)
         os.makedirs(store, exist_ok=True)
         shutil.copyfile(args.file, snapshot_path(args.file, store))
     except OSError as exc:

@@ -77,8 +77,8 @@ scheduler's cost line.
 `planning_doc.py --headings` (each section's size), then
 `planning_doc.py --section <re>` for each section the close-out
 rewrites, once; never the dump whole, nor a section re-read that is
-already in context. One close-out read an 8.8k document and then the
-whole 18k `Fleet state` again.
+already in context. One close-out read an 8.8k document whole and then
+re-read its whole `Fleet state` section.
 
 **Write only the sections that changed**, never the whole body:
 put each changed top-level section in one file and run
