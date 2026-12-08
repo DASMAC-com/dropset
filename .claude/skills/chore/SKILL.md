@@ -89,7 +89,8 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
    1. **Ask once, carrying the metrics.** Ask only when every
       checklist item is done and nothing is left open; an open
       follow-up or an unticked item skips the ask and leaves In
-      Review, naming why, after `/session-metrics` whole. Otherwise
+      Review, naming why, after `/session-metrics` steps 1 and 3 (the
+      cost block is already on the issue). Otherwise
       dry-run the end, which re-checks its gates and carries the
       `brief`, so there is no separate `session_metrics.py` call:
 
