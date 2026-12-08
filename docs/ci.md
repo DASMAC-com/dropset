@@ -922,12 +922,12 @@ commit `prod` is already at or past is refused and the run ends red.
 Every move is leased on the `prod` tip `target` read before the wait, so
 a run approved after another run moved `prod`, a rollback included, is
 refused rather than undoing it. The run summary states the commit, the
-tag and the image digest. The `node-prod` environment, with its required
-reviewers and deployments from `main` only, is created with the node's
-stacks, not by this workflow. GitHub creates a missing environment
-unprotected when a job names it, so it must exist before a run reaches
-`point`; it, and a ruleset on `prod`, are what protect the branch, since
-the dispatcher picks the ref a run executes.
+tag and the image digest. The `node-prod` environment's required
+reviewers and main-only deployments, and a ruleset on `prod`, are what
+protect the branch, since the dispatcher picks the ref a run executes;
+this workflow configures neither. GitHub creates a missing environment
+unprotected when a job names it, so a run before it is configured moves
+`prod` without an approval.
 
 A rollback is the same workflow run by hand with a `commit` input.
 Before the wait, `target` checks that main's tip reaches the commit and
@@ -935,10 +935,10 @@ that the tag the deployment file names there already has an image; it
 rebuilds nothing. After the same approval, `point` makes a forced move
 under the same lease. Either way `prod` only names a commit main
 reaches: the move checks it again, against the full
-`refs/remotes/origin/main`. `point` holds `contents: write` and no secret, and
-the ordinary workflow token pushes; only the build job holds the two
-Docker Hub secrets. `deploy_wait.py run --workflow node-image.yml`
-dispatches a rollback and waits for its sync
+`refs/remotes/origin/main`. `point` holds `contents: write` and no
+secret, and the ordinary workflow token pushes; only the build job holds
+the two Docker Hub secrets. Only the operator runs or approves it; a
+session waits for the sync with `deploy_wait.py sync`
 (`docs/conventions/aws-infra.md` → "Waiting on a Git sync deploy").
 
 The build job runs on GitHub's ARM runner (`ubuntu-24.04-arm`), so the

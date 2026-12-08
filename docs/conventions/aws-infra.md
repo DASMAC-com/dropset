@@ -141,8 +141,8 @@ five times, 31 sync polls and 9 run watches):
 
 ```sh
 python3 .claude/tools/deploy_wait.py run \
-  --workflow node-image.yml --field commit=<sha> \
-  --branch prod --stack <stack-name>
+  --workflow <workflow>.yml --field commit=<sha> \
+  --branch <branch> --stack <stack-name>
 ```
 
 It dispatches the workflow, waits for the run the dispatch started
@@ -157,8 +157,9 @@ line) or a refused tip, 2 on a timeout, 3 when a command it drives
 fails — an expired SSO session among them, which it reports rather
 than polls. `--expect-sha` names the commit outright and skips both tip
 checks. `sync --stack <name> --expect-sha <sha>` runs the last phase
-alone. The AWS calls take `--profile` (default `DS_AWS_PROFILE`) and
-`--region`.
+alone, a session's only form for `prod`
+(`docs/conventions/node-staging.md` → "The pointer-branch guard"). The
+AWS calls take `--profile` (default `DS_AWS_PROFILE`) and `--region`.
 
 ## Agent Toolkit for AWS
 

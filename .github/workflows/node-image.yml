@@ -22,8 +22,9 @@
 # These checks guard against a bad input, not a writer: the dispatcher picks
 # the ref the workflow runs from. What protects `prod` is the `node-prod`
 # environment (required reviewers, deployments from `main` only) and a ruleset
-# on `prod`. A job naming an environment that does not exist creates it
-# unprotected, so `node-prod` must exist with its reviewers before a run.
+# on `prod`, neither configured here. A job naming an environment that does
+# not exist creates it unprotected, so a run before `node-prod` is configured
+# moves `prod` without an approval.
 #
 # The paths are the node code paths of docs/node.md ("The version"), the
 # service template and the deployment files, plus the two workflow files
