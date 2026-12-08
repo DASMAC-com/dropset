@@ -1657,6 +1657,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "dropset-admin"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bs58",
+ "bytemuck",
+ "dropset-sdk",
+ "dropset-util",
+ "libc",
+ "solana-client",
+ "solana-commitment-config",
+ "solana-instruction 3.5.1",
+ "solana-keypair",
+ "solana-loader-v3-interface 6.1.1",
+ "solana-message 3.1.0",
+ "solana-pubkey 3.0.0",
+ "solana-signature",
+ "solana-signer",
+ "solana-transaction 3.1.0",
+ "tempfile",
+]
+
+[[package]]
 name = "dropset-db-schema"
 version = "0.1.0"
 dependencies = [

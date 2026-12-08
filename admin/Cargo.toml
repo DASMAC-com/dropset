@@ -1,0 +1,51 @@
+# The admin tool: commands for the admin work done to the mainnet program by
+# hand. Each role is an address the SSH agent signs for, so no private key
+# enters the process. One RPC endpoint, one SSH agent, nothing else: no
+# screen, no database, no validator orchestration. Rust-only, not published.
+
+[[bin]]
+name = "dropset-admin"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+# The state fingerprint a plan compares after the `yes` (the profile's bytes).
+bytemuck = "1"
+# The Codama instruction builders and the slab layout mirror the plans read,
+# behind the blocking `RpcClient` the `fetch` feature brings.
+dropset-sdk = { path = "../sdk/rs", features = ["fetch"] }
+# EINVAL on macOS's read-timeout set after the SSH agent hangs up.
+libc = "0.2"
+# Pinned to the SDK's 3.x line, as the existing cockpit is, so there is one
+# `Pubkey` / `Instruction` / `RpcClient` type across builder and send paths.
+solana-client = "~3.1"
+solana-commitment-config = "3"
+solana-instruction = "3"
+solana-message = "3"
+solana-pubkey = "3"
+# `verify` checks each signature the SSH agent returns against its address.
+solana-signature = { version = "3", features = ["verify"] }
+solana-signer = "3"
+solana-transaction = "3"
+
+[dev-dependencies]
+bs58 = "0.5"
+# The localnet harness: the validator's test authority and role keys, the
+# mint and registry setup, and the throwaway SSH agent's sockets.
+dropset-util = { path = "../util" }
+solana-keypair = "3"
+solana-loader-v3-interface = { version = "6", features = ["bincode"] }
+tempfile = "3"
+
+[lib]
+name = "dropset_admin"
+path = "src/lib.rs"
+
+[package]
+description = "Commands-only admin tool for the Dropset program, signing through the SSH agent."
+name = "dropset-admin"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
