@@ -223,8 +223,8 @@ What each holds:
   task role per environment: the first pulls the image, writes the
   environment's log group (`/dropset-node/<env>`) and reads its secrets
   and parameters; the second carries the ECS Exec channel. A service
-  stack role per environment (`dropset-node-<env>-service-stack`,
-  trusted by CloudFormation only), described with the service stacks
+  stack role per environment (`<env>-service-stack`, trusted by
+  CloudFormation only), described with the service stacks
   below. The deploy watcher, behind two switches, `ProdSyncEnabled` and
   `StagingSyncEnabled`, both `false` by default: the repository link to
   `DASMAC-com/dropset` exists when either is `true`, and each
@@ -234,8 +234,10 @@ What each holds:
   until the connection exists; a rule refuses a `true` switch while it
   is empty. The Git sync role `dropset-node-git-sync` exists with the
   link, trusted by the Git sync service for that connection only, and
-  may only open and run change sets on the two service stacks; it holds
-  no `iam:PassRole`, since a synced update runs as the stack's own role.
+  may open and run change sets on the two service stacks only, beside
+  the account-wide stack listing and template check and the EventBridge
+  rule Git sync manages; it holds no `iam:PassRole`, since a synced
+  update runs as the stack's own role.
   The managed policy `dropset-node-deploy-read`, attached to the agent
   user `dropset-bedrock-agent`, reads the deploy: the two service stacks
   and their events, the two services and their tasks, and the two log
@@ -295,16 +297,16 @@ exports and the node's group, subnet and public-address setting from the
 network's.
 
 **Each service stack runs as its own role**, the foundation's
-`dropset-node-<env>-service-stack` (exported as
-`dropset-node-<env>-service-stack-role-arn`), passed with `--role-arn` when the
-stack is created; every later update, a synced one included, runs as it. The
+`<env>-service-stack` (exported as `<env>-service-stack-role-arn`), passed with
+`--role-arn` when the stack is created; every later update, a synced one
+included, runs as it. The
 role holds what CloudFormation needs to create, update and delete the stack's
 four resources, each by its `<env>` name: the cluster, the log group, the task
 definition and the service. Its `iam:PassRole` names only that environment's
 task role and execution role, passed to ECS tasks only, which is what keeps a
 prod stack off the staging roles. Five actions that AWS defines on no resource
 type are on `*`: the task definition's describe and deregister, and three
-read-only log group listings. Once the stack and its branch exist, set the
+read-only log describes. Once the stack and its branch exist, set the
 environment's sync switch on the foundation to `true`.
 
 **With `ImageTag` empty the stack holds only the log group**
