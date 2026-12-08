@@ -185,17 +185,16 @@ are written against it. `gh` survives in the cases enumerated below
     }'
   ```
 
-  The bootstrap first resolves the node id with
-  `gh pr view <number> --json id` (`gh pr create` prints only the URL).
-  A success returns `viewerSubscription: "UNSUBSCRIBED"` (GitHub
-  normalizes the `IGNORED` readback). The mutation needs the `gh`
-  token's **`notifications`** OAuth scope — a one-time operator grant
-  (`gh auth refresh -h github.com -s notifications`); without it the
-  call fails with `INSUFFICIENT_SCOPES`. It's **best-effort**:
-  `init-pr` continues if it errors, and the upkeep pass's notification
-  sweep is the catch-all. Both commands run inside
-  `init_pr_bootstrap.py`'s own process, under the tools-directory
-  rule, so no new permission is needed.
+  The bootstrap first resolves the node id with `gh pr view <number> --json id`
+  (`gh pr create` prints only the URL). A success reads back
+  `viewerSubscription: "IGNORED"` (formerly `"UNSUBSCRIBED"`; either passes).
+  The mutation needs the `gh` token's **`notifications`** OAuth scope, one of
+  the needed set in `gh_scopes.py`; the upkeep auth preflight runs the refresh
+  when one is missing. Without it the call fails with `INSUFFICIENT_SCOPES`.
+  It's **best-effort**: `init-pr` continues if it errors, and the upkeep pass's
+  notification sweep is the catch-all. Both commands run inside
+  `init_pr_bootstrap.py`'s own process, under the tools-directory rule, so no
+  new permission is needed.
 
 - **The draft PR at bootstrap** (`init_pr_bootstrap.py`) and **the
   ready flip at the merge gate** (`ci_runs.py gate --ready`) —
@@ -206,13 +205,13 @@ are written against it. `gh` survives in the cases enumerated below
   draft state, the low blast radius of `create_pull_request`.
 
 - **The credential pre-check** (`init_pr_bootstrap.py`'s `auth`
-  step) — `gh auth status`, run before anything that mutates the
+  step) — `gh auth status --active`, run before anything that mutates the
   worktree. The question *is* whether the `gh` CLI holds a working
   credential; the server carries its own PAT ("Authentication" below)
   and stays connected while `gh`'s token is expired, so an MCP call
   would give a **false all-clear**. The same output
-  reports the **scope set**, which is where the `notifications` scope
-  above is confirmed. Run in-process, as is the bootstrap's next read.
+  reports the **scope set**, checked against `gh_scopes.py`'s needed
+  set. Run in-process, as is the bootstrap's next read.
 
 - **The merged-PR pre-check** (`init_pr_bootstrap.py`'s
   `merged_check` step) — `gh pr list --search <ENG-###> --state all`
