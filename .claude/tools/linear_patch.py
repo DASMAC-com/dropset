@@ -391,7 +391,8 @@ def _fetch_for_read(api_key: str, identifier: str) -> dict:
     try:
         issue = _post(api_key, _READ_QUERY, variables).get("issue") or {}
     except LinearPatchError as exc:
-        issue = {**_fetch(api_key, identifier), "tree_error": str(exc)[:120]}
+        reason = " ".join(str(exc).split())[:120]  # one row, like a title
+        issue = {**_fetch(api_key, identifier), "tree_error": reason}
     if not issue.get("id"):
         raise LinearPatchError(
             f"{identifier} did not resolve — it may be archived, deleted, or misspelled"

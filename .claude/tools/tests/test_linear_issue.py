@@ -1523,7 +1523,7 @@ class Read(unittest.TestCase):
         # which the init-pr bootstrap's spec step needs, must still land.
         def post(_key, query, _variables):
             if "children(" in query:
-                raise li.linear_patch.LinearPatchError("Entity not found: Issue")
+                raise li.linear_patch.LinearPatchError("Entity not found:\nIssue")
             return {"issue": {"id": "u", "identifier": "ENG-7", "description": "b\nx"}}
 
         li.linear_patch._post = post
