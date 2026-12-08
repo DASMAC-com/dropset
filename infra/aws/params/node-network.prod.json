@@ -1,0 +1,18 @@
+[
+  {
+    "ParameterKey": "EnvironmentName",
+    "ParameterValue": "dropset-node"
+  },
+  {
+    "ParameterKey": "HostZoneId",
+    "ParameterValue": "use1-az4"
+  },
+  {
+    "ParameterKey": "NodeSubnetMode",
+    "ParameterValue": "public"
+  },
+  {
+    "ParameterKey": "SecondZoneId",
+    "ParameterValue": "use1-az6"
+  }
+]

@@ -1,0 +1,357 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Conditions:
+  PrivateNodeSubnet: !Equals
+  - !Ref 'NodeSubnetMode'
+  - 'private'
+Description: >-
+  Dropset node network: one VPC with a public subnet for the node, two private
+  subnets for the database (no route to the internet), and the node and
+  database security groups. NodeSubnetMode public (the default) creates no NAT
+  gateway; private adds a node subnet behind one NAT gateway with a fixed
+  address.
+Outputs:
+  DatabaseSecurityGroupId:
+    Description: 'Prod database group: 5432 from the prod node group only.'
+    Export:
+      Name: !Sub '${EnvironmentName}-database-sg-id'
+    Value: !Ref 'DatabaseSecurityGroup'
+  DatabaseStagingSecurityGroupId:
+    Description: 'Staging clone group: 5432 from the staging node group only.'
+    Export:
+      Name: !Sub '${EnvironmentName}-database-staging-sg-id'
+    Value: !Ref 'DatabaseStagingSecurityGroup'
+  NodeAssignPublicIp:
+    Description: >-
+      The awsvpc AssignPublicIp value for the node's service: ENABLED in public
+      mode, DISABLED in private mode.
+    Export:
+      Name: !Sub '${EnvironmentName}-node-assign-public-ip'
+    Value: !If
+    - 'PrivateNodeSubnet'
+    - 'DISABLED'
+    - 'ENABLED'
+  NodeSecurityGroupId:
+    Description: 'Prod node group: no inbound rule, all outbound.'
+    Export:
+      Name: !Sub '${EnvironmentName}-node-sg-id'
+    Value: !Ref 'NodeSecurityGroup'
+  NodeStagingSecurityGroupId:
+    Description: 'Staging node group: no inbound rule, all outbound.'
+    Export:
+      Name: !Sub '${EnvironmentName}-node-staging-sg-id'
+    Value: !Ref 'NodeStagingSecurityGroup'
+  NodeSubnetId:
+    Description: >-
+      The subnet the node's service runs in: public subnet A in public mode,
+      private subnet C in private mode.
+    Export:
+      Name: !Sub '${EnvironmentName}-node-subnet-id'
+    Value: !If
+    - 'PrivateNodeSubnet'
+    - !Ref 'PrivateNodeSubnetC'
+    - !Ref 'PublicSubnetA'
+  PrivateSubnetAId:
+    Description: 'Private subnet A, in the host zone (database subnet group).'
+    Export:
+      Name: !Sub '${EnvironmentName}-private-subnet-a-id'
+    Value: !Ref 'PrivateSubnetA'
+  PrivateSubnetBId:
+    Description: 'Private subnet B, in the second zone (database subnet group).'
+    Export:
+      Name: !Sub '${EnvironmentName}-private-subnet-b-id'
+    Value: !Ref 'PrivateSubnetB'
+  PublicSubnetAId:
+    Description: 'Public subnet A, in the host zone.'
+    Export:
+      Name: !Sub '${EnvironmentName}-public-subnet-a-id'
+    Value: !Ref 'PublicSubnetA'
+  VpcId:
+    Description: 'The node VPC id.'
+    Export:
+      Name: !Sub '${EnvironmentName}-vpc-id'
+    Value: !Ref 'Vpc'
+Parameters:
+  EnvironmentName:
+    Default: 'dropset-node'
+    Description: 'Name prefix for the shared node stacks: tags and exports.'
+    Type: 'String'
+  HostZoneId:
+    AllowedPattern: '^[a-z]+[0-9]+-az[0-9]+$'
+    Default: 'use1-az4'
+    Description: >-
+      Availability Zone id of the node's subnets and private subnet A (by id,
+      not name, so it is the same physical zone in every account).
+    Type: 'String'
+  NodeSubnetMode:
+    AllowedValues:
+    - 'public'
+    - 'private'
+    Default: 'public'
+    Description: >-
+      public: the node runs in public subnet A with a public address and no
+      NAT gateway. private: the node runs in private subnet C with no public
+      address and goes out through one NAT gateway with a fixed address.
+    Type: 'String'
+  PrivateNodeSubnetCidr:
+    Default: '10.20.32.0/24'
+    Description: 'CIDR block for private subnet C (private mode only).'
+    Type: 'String'
+  PrivateSubnetACidr:
+    Default: '10.20.16.0/24'
+    Description: 'CIDR block for private subnet A.'
+    Type: 'String'
+  PrivateSubnetBCidr:
+    Default: '10.20.17.0/24'
+    Description: 'CIDR block for private subnet B.'
+    Type: 'String'
+  PublicSubnetACidr:
+    Default: '10.20.0.0/24'
+    Description: 'CIDR block for public subnet A.'
+    Type: 'String'
+  SecondZoneId:
+    AllowedPattern: '^[a-z]+[0-9]+-az[0-9]+$'
+    Default: 'use1-az6'
+    Description: >-
+      Availability Zone id of private subnet B: any zone other than
+      HostZoneId (an Aurora subnet group spans two zones).
+    Type: 'String'
+  VpcCidr:
+    Default: '10.20.0.0/16'
+    Description: 'CIDR block for the node VPC.'
+    Type: 'String'
+Resources:
+  DatabaseSecurityGroup:
+    Properties:
+      GroupDescription: 'Prod database: 5432 from the prod node group only.'
+      # A placeholder egress rule to loopback, because a group declared with
+      # no egress rule gets AWS's default allow-all one.
+      SecurityGroupEgress:
+      - CidrIp: '127.0.0.1/32'
+        Description: 'No outbound traffic.'
+        IpProtocol: '-1'
+      SecurityGroupIngress:
+      - Description: 'PostgreSQL from the prod node.'
+        FromPort: 5432
+        IpProtocol: 'tcp'
+        SourceSecurityGroupId: !Ref 'NodeSecurityGroup'
+        ToPort: 5432
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-database'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::SecurityGroup'
+  DatabaseStagingSecurityGroup:
+    Properties:
+      GroupDescription: 'Staging clone: 5432 from the staging node group only.'
+      SecurityGroupEgress:
+      - CidrIp: '127.0.0.1/32'
+        Description: 'No outbound traffic.'
+        IpProtocol: '-1'
+      SecurityGroupIngress:
+      - Description: 'PostgreSQL from the staging node.'
+        FromPort: 5432
+        IpProtocol: 'tcp'
+        SourceSecurityGroupId: !Ref 'NodeStagingSecurityGroup'
+        ToPort: 5432
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-database-staging'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::SecurityGroup'
+  InternetGateway:
+    Properties:
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-igw'
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::EC2::InternetGateway'
+  NatGateway:
+    Condition: 'PrivateNodeSubnet'
+    Properties:
+      AllocationId: !GetAtt 'NatGatewayEip.AllocationId'
+      SubnetId: !Ref 'PublicSubnetA'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-nat'
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::EC2::NatGateway'
+  NatGatewayEip:
+    Condition: 'PrivateNodeSubnet'
+    DependsOn: 'VpcGatewayAttachment'
+    Properties:
+      Domain: 'vpc'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-nat-eip'
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::EC2::EIP'
+  NodeSecurityGroup:
+    Properties:
+      GroupDescription: 'Prod node: no inbound rule; all outbound.'
+      SecurityGroupEgress:
+      - CidrIp: '0.0.0.0/0'
+        Description: 'Venues and RPC providers, on many ports.'
+        IpProtocol: '-1'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-node'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::SecurityGroup'
+  NodeStagingSecurityGroup:
+    Properties:
+      GroupDescription: 'Staging node: no inbound rule; all outbound.'
+      SecurityGroupEgress:
+      - CidrIp: '0.0.0.0/0'
+        Description: 'Venues and RPC providers, on many ports.'
+        IpProtocol: '-1'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-node-staging'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::SecurityGroup'
+  PrivateNodeRoute:
+    Condition: 'PrivateNodeSubnet'
+    Properties:
+      DestinationCidrBlock: '0.0.0.0/0'
+      NatGatewayId: !Ref 'NatGateway'
+      RouteTableId: !Ref 'PrivateNodeRouteTable'
+    Type: 'AWS::EC2::Route'
+  PrivateNodeRouteTable:
+    Condition: 'PrivateNodeSubnet'
+    Properties:
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-private-node-rt'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::RouteTable'
+  PrivateNodeSubnetC:
+    Condition: 'PrivateNodeSubnet'
+    Properties:
+      AvailabilityZoneId: !Ref 'HostZoneId'
+      CidrBlock: !Ref 'PrivateNodeSubnetCidr'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-private-c'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::Subnet'
+  PrivateNodeSubnetCRouteTableAssociation:
+    Condition: 'PrivateNodeSubnet'
+    Properties:
+      RouteTableId: !Ref 'PrivateNodeRouteTable'
+      SubnetId: !Ref 'PrivateNodeSubnetC'
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+  # No default route: the database cannot reach the internet and needs no NAT.
+  PrivateRouteTable:
+    Properties:
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-private-rt'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::RouteTable'
+  PrivateSubnetA:
+    Properties:
+      AvailabilityZoneId: !Ref 'HostZoneId'
+      CidrBlock: !Ref 'PrivateSubnetACidr'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-private-a'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::Subnet'
+  PrivateSubnetARouteTableAssociation:
+    Properties:
+      RouteTableId: !Ref 'PrivateRouteTable'
+      SubnetId: !Ref 'PrivateSubnetA'
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+  PrivateSubnetB:
+    Properties:
+      AvailabilityZoneId: !Ref 'SecondZoneId'
+      CidrBlock: !Ref 'PrivateSubnetBCidr'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-private-b'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::Subnet'
+  PrivateSubnetBRouteTableAssociation:
+    Properties:
+      RouteTableId: !Ref 'PrivateRouteTable'
+      SubnetId: !Ref 'PrivateSubnetB'
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+  PublicRoute:
+    DependsOn: 'VpcGatewayAttachment'
+    Properties:
+      DestinationCidrBlock: '0.0.0.0/0'
+      GatewayId: !Ref 'InternetGateway'
+      RouteTableId: !Ref 'PublicRouteTable'
+    Type: 'AWS::EC2::Route'
+  PublicRouteTable:
+    Properties:
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-public-rt'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::RouteTable'
+  PublicSubnetA:
+    Properties:
+      AvailabilityZoneId: !Ref 'HostZoneId'
+      CidrBlock: !Ref 'PublicSubnetACidr'
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-public-a'
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::Subnet'
+  PublicSubnetARouteTableAssociation:
+    Properties:
+      RouteTableId: !Ref 'PublicRouteTable'
+      SubnetId: !Ref 'PublicSubnetA'
+    Type: 'AWS::EC2::SubnetRouteTableAssociation'
+  Vpc:
+    Properties:
+      CidrBlock: !Ref 'VpcCidr'
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+      - Key: 'Name'
+        Value: !Sub '${EnvironmentName}-vpc'
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::EC2::VPC'
+  VpcGatewayAttachment:
+    Properties:
+      InternetGatewayId: !Ref 'InternetGateway'
+      VpcId: !Ref 'Vpc'
+    Type: 'AWS::EC2::VPCGatewayAttachment'
+Rules:
+  ZonesDiffer:
+    Assertions:
+    - Assert: !Not
+      - !Equals
+        - !Ref 'HostZoneId'
+        - !Ref 'SecondZoneId'
+      AssertDescription: 'SecondZoneId must differ from HostZoneId.'
+...

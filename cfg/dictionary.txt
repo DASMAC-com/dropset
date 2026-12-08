@@ -251,6 +251,7 @@ programdata
 psql
 pubkeys
 pullable
+pullthroughcache
 pytest
 pyyaml
 qrcode

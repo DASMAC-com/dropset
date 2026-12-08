@@ -3,7 +3,8 @@
 Account foundation for the market-data warehouse and any later AWS
 work. These templates stand up the network and identity baseline that
 the warehouse stack (S3 + RDS + Fargate collectors, authored separately)
-attaches to.
+attaches to. The node's stacks stand apart, with their own network and
+roles in us-east-1: see "The node's shared stacks" below.
 
 Templates are CloudFormation YAML. They are deliberately plain and
 parameterized — no CDK, no hard-coded account ids, regions, or CIDRs.
@@ -17,6 +18,10 @@ infra/aws/
   cloudtrail.yml      multi-region audit trail + private log bucket
   bedrock-agent.yml   Bedrock agent IAM user, invoke policy, spend cap
                       and kill switch, monthly spend alert
+  node-foundation.yml the node's Docker Hub pull-through cache and image
+                      repository, its secrets, its task roles (prod and
+                      staging)
+  node-network.yml    the node's VPC, subnets, routing, security groups
   deploy/             Git sync deployment files (node-prod.yml, the node's
                       prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
@@ -172,6 +177,89 @@ python3 .claude/tools/lint_paths.py --files infra/aws/network.yml -- cfn-lint
 aws cloudformation validate-template \
   --template-body file://infra/aws/network.yml
 ```
+
+### The node's shared stacks
+
+The node runs in **us-east-1**, and two shared stacks sit under its
+service stacks: `dropset-node-foundation` (`node-foundation.yml`) and
+`dropset-node-network` (`node-network.yml`). Both pass
+`EnvironmentName` `dropset-node`; the resources that exist once per
+environment inside them append `-prod` or `-staging` (the role
+`dropset-node-prod-task`, the secret `dropset-node-prod/solana/rpc-url`).
+Every node resource that takes tags carries `project=dropset-node`.
+
+**Both are created and changed from the admin login**, in the attended
+stack chore, and touched again only when their design changes. The
+foundation creates IAM, so it takes the named-IAM capability. The network
+creates none and a PowerUser could deploy it, but it goes from the same
+login so that the chore runs under one identity:
+
+```sh
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-network.yml \
+  --stack-name dropset-node-network \
+  --parameter-overrides file://infra/aws/params/node-network.prod.json
+
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-foundation.yml \
+  --stack-name dropset-node-foundation \
+  --parameter-overrides file://infra/aws/params/node-foundation.prod.json \
+  --capabilities CAPABILITY_NAMED_IAM
+```
+
+What each holds:
+
+- **Foundation.** The Docker Hub pull-through cache rule (prefix
+  `docker-hub`), its credential secret `ecr-pullthroughcache/docker-hub`,
+  and the cache repository `docker-hub/dasmac/dropset-node`, created
+  ahead of the first pull so that it is immutable and keeps the newest 50
+  images. The node's secrets, `<env>/solana/rpc-url` and
+  `<env>/evm/rpc-urls`, for prod and staging. A task execution role and a
+  task role per environment: the first pulls the image, writes the
+  environment's log group (`/dropset-node/<env>`) and reads its secrets
+  and parameters; the second carries the ECS Exec channel. Two
+  parameters wait for readers a later change adds: `ConnectionArn` (the
+  GitHub connection, output by its own `dropset-node-connection` stack,
+  also still to come) and `ProdClusterResourceId` (empty until the prod
+  database exists). Three names carry no `dropset-node` prefix: AWS
+  fixes the `ecr-pullthroughcache/` secret prefix, and the cache rule's
+  `docker-hub` prefix and the repository name follow the Docker Hub path.
+- **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
+  in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
+  private route table has no default route, so the database subnets
+  cannot reach the internet. Security groups: `node` and `node-staging`
+  (no inbound rule, all outbound), and `database` and `database-staging`
+  (5432 from the matching node group only, no outbound).
+
+**Every secret is created empty.** After the foundation's first deploy,
+fill them by hand: the credential secret takes the JSON object
+`{"username": "<docker-hub-user>", "accessToken": "<read-only token>"}`,
+the shape ECR's Docker Hub cache reads, and the node's secrets take
+their RPC values. A new container whose secret is empty does not start.
+The AWS docs do not say whether the cache rule's create accepts a secret
+with no value yet, and a failed create rolls the stack back, deleting
+the secret with it. So run the foundation's **first** deploy with
+`--disable-rollback`: if the rule fails, the secret survives, and filling
+it and re-running the deploy finishes the stack. Because the repository
+is immutable, a tag re-pushed upstream never refreshes in the cache,
+which is why the node runs by digest.
+
+**`NodeSubnetMode` has two values.** `public`, the default and the
+setting in use, runs the node in public subnet A with a public address:
+no NAT gateway, no per-gigabyte processing charge on the market data it
+receives, and still nothing can connect in, because the `node` group has
+no inbound rule. `private` adds private subnet C (`10.20.32.0/24`), one
+NAT gateway with a fixed address in public subnet A and a route to it,
+so the node has no public address and a fixed outbound one, at the NAT
+gateway's hourly and per-gigabyte charge. The network exports the
+subnet and the `AssignPublicIp` value for the mode it is set to
+(`dropset-node-node-subnet-id`, `dropset-node-node-assign-public-ip`).
+CloudFormation refuses to change an export another stack imports, so
+switching the mode is a sequenced change: first stop the service stacks
+importing those two exports, then update the network, then point the
+service stacks back at them.
 
 ## Tearing down
 

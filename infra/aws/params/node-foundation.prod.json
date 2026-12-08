@@ -1,0 +1,14 @@
+[
+  {
+    "ParameterKey": "ConnectionArn",
+    "ParameterValue": ""
+  },
+  {
+    "ParameterKey": "EnvironmentName",
+    "ParameterValue": "dropset-node"
+  },
+  {
+    "ParameterKey": "ProdClusterResourceId",
+    "ParameterValue": ""
+  }
+]

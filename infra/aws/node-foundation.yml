@@ -1,0 +1,326 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Dropset node foundation: the Docker Hub pull-through cache and the node's
+  cache repository, the node's secrets (created empty), and the task execution
+  role and task role for each environment (prod and staging). The only node
+  stack that creates IAM; deployed from the admin login.
+# ConnectionArn and ProdClusterResourceId are declared ahead of their readers:
+# the deploy watcher's resources and the task role's database statement, each
+# added by its own later change. Drop this ignore once both are read.
+Metadata:
+  cfn-lint:
+    config:
+      ignore_checks:
+      - 'W2001'
+Outputs:
+  NodeImageRepositoryUri:
+    Description: 'The cache repository the node image is pulled from.'
+    Export:
+      Name: !Sub '${EnvironmentName}-image-repository-uri'
+    Value: !GetAtt 'NodeImageRepository.RepositoryUri'
+  ProdEvmRpcUrlsSecretArn:
+    Description: 'Prod EVM_RPC_URLS secret.'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-evm-rpc-urls-secret-arn'
+    Value: !Ref 'ProdEvmRpcUrlsSecret'
+  ProdSolanaRpcUrlSecretArn:
+    Description: 'Prod SOLANA_RPC_URL secret.'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-solana-rpc-url-secret-arn'
+    Value: !Ref 'ProdSolanaRpcUrlSecret'
+  ProdTaskExecutionRoleArn:
+    Description: 'Prod task execution role (what ECS uses to start the node).'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-task-execution-role-arn'
+    Value: !GetAtt 'ProdTaskExecutionRole.Arn'
+  ProdTaskRoleArn:
+    Description: 'Prod task role (the node''s own identity).'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-task-role-arn'
+    Value: !GetAtt 'ProdTaskRole.Arn'
+  StagingEvmRpcUrlsSecretArn:
+    Description: 'Staging EVM_RPC_URLS secret.'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-evm-rpc-urls-secret-arn'
+    Value: !Ref 'StagingEvmRpcUrlsSecret'
+  StagingSolanaRpcUrlSecretArn:
+    Description: 'Staging SOLANA_RPC_URL secret.'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-solana-rpc-url-secret-arn'
+    Value: !Ref 'StagingSolanaRpcUrlSecret'
+  StagingTaskExecutionRoleArn:
+    Description: 'Staging task execution role.'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-task-execution-role-arn'
+    Value: !GetAtt 'StagingTaskExecutionRole.Arn'
+  StagingTaskRoleArn:
+    Description: 'Staging task role.'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-task-role-arn'
+    Value: !GetAtt 'StagingTaskRole.Arn'
+Parameters:
+  ConnectionArn:
+    AllowedPattern: >-
+      ^(arn:aws[a-z-]*:codeconnections:[a-z0-9-]+:[0-9]{12}:connection/.+)?$
+    Default: ''
+    Description: >-
+      ARN of the GitHub connection, the output of the dropset-node-connection
+      stack. Read by the deploy watcher's resources once they are added here.
+    Type: 'String'
+  EnvironmentName:
+    Default: 'dropset-node'
+    Description: >-
+      Name prefix for the shared node stacks; the per-environment resources
+      append -prod or -staging.
+    Type: 'String'
+  ProdClusterResourceId:
+    Default: ''
+    Description: >-
+      Resource id of the prod Aurora cluster: empty until the cluster exists.
+      Read by the task role's database statement once that is added.
+    Type: 'String'
+Resources:
+  # R2. AWS fixes the ecr-pullthroughcache/ prefix. Created empty; a read-only
+  # Docker Hub access token is put in it by hand, in the first stack chore.
+  DockerHubCredentialSecret:
+    Properties:
+      Description: 'Read-only Docker Hub access token for the cache rule.'
+      Name: 'ecr-pullthroughcache/docker-hub'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  # R1. Images are pushed to Docker Hub only; AWS pulls them through this rule.
+  DockerHubPullThroughCacheRule:
+    Properties:
+      CredentialArn: !Ref 'DockerHubCredentialSecret'
+      EcrRepositoryPrefix: 'docker-hub'
+      UpstreamRegistry: 'docker-hub'
+      UpstreamRegistryUrl: 'registry-1.docker.io'
+    Type: 'AWS::ECR::PullThroughCacheRule'
+  # R3. Created ahead of the first pull so that it carries the lifecycle and
+  # the immutable setting, and so the task needs no CreateRepository.
+  NodeImageRepository:
+    Properties:
+      ImageTagMutability: 'IMMUTABLE'
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules": [{"rulePriority": 1,
+          "description": "Keep the newest 50 images.",
+          "selection": {"tagStatus": "any",
+          "countType": "imageCountMoreThan", "countNumber": 50},
+          "action": {"type": "expire"}}]}
+      RepositoryName: 'docker-hub/dasmac/dropset-node'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::ECR::Repository'
+  # C3. Each secret is created empty and filled by hand; ECS stops a new
+  # container whose secret is missing or empty.
+  ProdEvmRpcUrlsSecret:
+    Properties:
+      Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
+      Name: !Sub '${EnvironmentName}-prod/evm/rpc-urls'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  ProdSolanaRpcUrlSecret:
+    Properties:
+      Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-prod/solana/rpc-url'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  # I4, prod: what ECS itself uses to start the container. Its trust carries
+  # no source condition: AWS documents those keys for the task role's trust,
+  # not this one's, and a key ECS does not send would stop ECS from assuming
+  # the role.
+  ProdTaskExecutionRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'ecs-tasks.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Prod node task execution role: pull, log, read config.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          # GetAuthorizationToken defines no resource type, so AWS accepts
+          # only "*" here (operator-approved).
+          - Action: 'ecr:GetAuthorizationToken'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action:
+            - 'ecr:BatchCheckLayerAvailability'
+            - 'ecr:BatchGetImage'
+            - 'ecr:BatchImportUpstreamImage'
+            - 'ecr:GetDownloadUrlForLayer'
+            Effect: 'Allow'
+            Resource: !GetAtt 'NodeImageRepository.Arn'
+          - Action:
+            - 'logs:CreateLogStream'
+            - 'logs:PutLogEvents'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-prod:log-stream:*
+          - Action: 'secretsmanager:GetSecretValue'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}-prod/*
+          - Action: 'ssm:GetParameters'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}-prod/*
+          Version: '2012-10-17'
+        PolicyName: 'task-execution'
+      RoleName: !Sub '${EnvironmentName}-prod-task-execution'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
+  # I5, prod: the node's own identity. The database statement is added by the
+  # database task, reading ProdClusterResourceId.
+  ProdTaskRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Condition:
+            ArnLike:
+              aws:SourceArn: !Sub >-
+                arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+            StringEquals:
+              aws:SourceAccount: !Ref 'AWS::AccountId'
+          Effect: 'Allow'
+          Principal:
+            Service: 'ecs-tasks.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Prod node task role: the ECS Exec channel only, for now.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          # ECS Exec. These three actions define no resource type, so AWS
+          # accepts only "*" (operator-approved); OpenDataChannel is scoped.
+          - Action:
+            - 'ssmmessages:CreateControlChannel'
+            - 'ssmmessages:CreateDataChannel'
+            - 'ssmmessages:OpenControlChannel'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action: 'ssmmessages:OpenDataChannel'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:session/*
+          Version: '2012-10-17'
+        PolicyName: 'ecs-exec'
+      RoleName: !Sub '${EnvironmentName}-prod-task'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
+  StagingEvmRpcUrlsSecret:
+    Properties:
+      Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
+      Name: !Sub '${EnvironmentName}-staging/evm/rpc-urls'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  StagingSolanaRpcUrlSecret:
+    Properties:
+      Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-staging/solana/rpc-url'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  # I4, staging: as prod, for the staging log group, secrets and parameters.
+  StagingTaskExecutionRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'ecs-tasks.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Staging node task execution role: pull, log, read config.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action: 'ecr:GetAuthorizationToken'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action:
+            - 'ecr:BatchCheckLayerAvailability'
+            - 'ecr:BatchGetImage'
+            - 'ecr:BatchImportUpstreamImage'
+            - 'ecr:GetDownloadUrlForLayer'
+            Effect: 'Allow'
+            Resource: !GetAtt 'NodeImageRepository.Arn'
+          - Action:
+            - 'logs:CreateLogStream'
+            - 'logs:PutLogEvents'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging:log-stream:*
+          - Action: 'secretsmanager:GetSecretValue'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}-staging/*
+          - Action: 'ssm:GetParameters'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}-staging/*
+          Version: '2012-10-17'
+        PolicyName: 'task-execution'
+      RoleName: !Sub '${EnvironmentName}-staging-task-execution'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
+  # I5, staging. Its database statement (any cluster except prod) is the
+  # database task's.
+  StagingTaskRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Condition:
+            ArnLike:
+              aws:SourceArn: !Sub >-
+                arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
+            StringEquals:
+              aws:SourceAccount: !Ref 'AWS::AccountId'
+          Effect: 'Allow'
+          Principal:
+            Service: 'ecs-tasks.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Staging node task role: the ECS Exec channel only, for now.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action:
+            - 'ssmmessages:CreateControlChannel'
+            - 'ssmmessages:CreateDataChannel'
+            - 'ssmmessages:OpenControlChannel'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action: 'ssmmessages:OpenDataChannel'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:session/*
+          Version: '2012-10-17'
+        PolicyName: 'ecs-exec'
+      RoleName: !Sub '${EnvironmentName}-staging-task'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
+...
