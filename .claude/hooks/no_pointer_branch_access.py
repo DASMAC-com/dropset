@@ -191,7 +191,12 @@ def _gh_api(args):
         ):
             return "runs a GraphQL mutation naming a pointer branch or label"
         return None
-    if any(s in POINTERS for s in segments) or any(_is_pointer(v) for v in values):
+    # Branch names are case-sensitive; the label's name is not.
+    if (
+        any(s in POINTERS for s in segments)
+        or any(_is_pointer(v) for v in values)
+        or LABEL in _labels(segments + values)
+    ):
         return (
             "writes through the API to a ref, branch or label named `prod` or `staging`"
         )
@@ -440,6 +445,8 @@ CASES = [
     ("Bash", "gh api repos/o/r/branches/staging/rename --input body.json", True),
     ("Bash", "gh api repos/o/r/git/refs/heads/staging --input=body.json", True),
     ("Bash", "gh pr edit 12 --add-label Staging", True),
+    ("Bash", "gh api -X DELETE repos/o/r/issues/12/labels/Staging", True),
+    ("Bash", "gh api repos/o/r/issues/12/labels -f 'labels[]=STAGING'", True),
     ("Bash", "gh api -X PATCH repos/o/r/issues/12 -f 'labels[]=bug'", True),
     ("Bash", "gh api -X PATCH repos/o/r/issues/12 -f title=t", False),
     (GH + "label_write", {"method": "update", "name": "STAGING"}, True),
