@@ -44,36 +44,35 @@ fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec 
     let journal = journal.clone();
     let count = AtomicUsize::new(0);
     let markets = vec![MarketId::new(&format!("{id}-usd"))];
-    TaskSpec::new(
-        id.clone(),
-        TaskKind::Ingest,
-        markets,
-        runs,
-        move |context| {
-            let n = count.fetch_add(1, Ordering::Relaxed);
-            let act = acts[n.min(acts.len() - 1)].clone();
-            journal.push(Seen::Ran(context.id.clone()));
-            assert!(!matches!(act, Act::PanicInRun), "panicked in run");
-            async move {
-                match act {
-                    Act::Fail(error) => Err(error),
-                    Act::Panic => panic!("panicked in the future"),
-                    Act::ReturnOk | Act::PanicInRun => Ok(()),
-                    Act::FailAfter(ran_for) => {
-                        tokio::time::sleep(ran_for).await;
-                        Err(TaskError::Failed("late".into()))
-                    }
-                    Act::UntilStop(result) => {
-                        context.stop.wait().await;
-                        result
-                    }
-                    Act::IgnoreStop => loop {
-                        tokio::time::sleep(Duration::from_secs(3_600)).await;
-                    },
+    let kind = if id.as_str() == "writer" {
+        TaskKind::Writer
+    } else {
+        TaskKind::Ingest
+    };
+    TaskSpec::new(id.clone(), kind, markets, runs, move |context| {
+        let n = count.fetch_add(1, Ordering::Relaxed);
+        let act = acts[n.min(acts.len() - 1)].clone();
+        journal.push(Seen::Ran(context.id.clone()));
+        assert!(!matches!(act, Act::PanicInRun), "panicked in run");
+        async move {
+            match act {
+                Act::Fail(error) => Err(error),
+                Act::Panic => panic!("panicked in the future"),
+                Act::ReturnOk | Act::PanicInRun => Ok(()),
+                Act::FailAfter(ran_for) => {
+                    tokio::time::sleep(ran_for).await;
+                    Err(TaskError::Failed("late".into()))
                 }
+                Act::UntilStop(result) => {
+                    context.stop.wait().await;
+                    result
+                }
+                Act::IgnoreStop => loop {
+                    tokio::time::sleep(Duration::from_secs(3_600)).await;
+                },
             }
-        },
-    )
+        }
+    })
 }
 
 fn forever(journal: &Journal, id: &TaskId, acts: Vec<Act>) -> TaskSpec {
@@ -286,8 +285,7 @@ async fn the_stage_call_aborts_and_names_a_task_that_ignores_its_stop() {
     let polite = ingest("kraken");
     let stubborn = ingest("coinbase");
     let writer = TaskId::new(TaskKind::Writer, None).unwrap();
-    let mut writer_spec = forever(&journal, &writer, vec![Act::IgnoreStop]);
-    writer_spec.kind = TaskKind::Writer;
+    let writer_spec = forever(&journal, &writer, vec![Act::IgnoreStop]);
     let specs = vec![
         forever(&journal, &polite, vec![Act::UntilStop(Ok(()))]),
         forever(&journal, &stubborn, vec![Act::IgnoreStop]),
@@ -439,9 +437,43 @@ fn a_second_task_with_the_same_id_is_refused() {
         .register(forever(&journal, &id, vec![Act::ReturnOk]))
         .unwrap();
     let again = supervisor.register(forever(&journal, &id, vec![Act::ReturnOk]));
-    assert_eq!(again, Err(DuplicateTaskId(id)));
+    assert_eq!(again, Err(RegisterError::Duplicate(id)));
     let text = again.unwrap_err().to_string();
     assert_eq!(text, "task id ingest:kraken is registered twice");
+}
+
+#[test]
+fn a_spec_whose_kind_is_not_its_ids_is_refused() {
+    let journal = Journal::new();
+    let (mut supervisor, _handle) = Supervisor::new(journal.effects());
+    // `ingestion:x` only starts with the kind's text; it is not of it.
+    for text in ["writer", "ingestion:x"] {
+        let mut spec = forever(&journal, &ingest("kraken"), vec![Act::ReturnOk]);
+        spec.id = TaskId(text.into());
+        let refused = supervisor.register(spec);
+        assert_eq!(
+            refused,
+            Err(RegisterError::KindMismatch(
+                TaskId(text.into()),
+                TaskKind::Ingest
+            ))
+        );
+    }
+    let text = RegisterError::KindMismatch(ingest("a"), TaskKind::Writer).to_string();
+    assert_eq!(text, "task id ingest:a is not of kind writer");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_random_part_reaches_the_wait() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 1.0);
+    let acts = vec![failed("x"), Act::UntilStop(Ok(()))];
+    supervisor.register(forever(&journal, &id, acts)).unwrap();
+    tokio::spawn(supervisor.run());
+    journal.until(2, is_ran).await;
+    let runs = times(&journal, is_ran);
+    assert_eq!(runs[1] - runs[0], Duration::from_millis(1_250));
 }
 
 #[tokio::test(start_paused = true)]

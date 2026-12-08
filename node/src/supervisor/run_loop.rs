@@ -19,18 +19,38 @@ use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskError, TaskId, TaskKind, TaskState};
 
-/// A second task registered with an id already present. The caller turns
-/// it into a setup failure.
+/// Why a task was refused. The caller turns either into a setup failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DuplicateTaskId(pub TaskId);
+pub enum RegisterError {
+    /// A second task with an id already present.
+    Duplicate(TaskId),
+    /// A spec whose kind is not the kind its id names, which would put
+    /// the task in another kind's stop and stage.
+    KindMismatch(TaskId, TaskKind),
+}
 
-impl fmt::Display for DuplicateTaskId {
+impl fmt::Display for RegisterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "task id {} is registered twice", self.0)
+        match self {
+            Self::Duplicate(id) => write!(f, "task id {id} is registered twice"),
+            Self::KindMismatch(id, kind) => {
+                write!(f, "task id {id} is not of kind {}", kind.as_str())
+            }
+        }
     }
 }
 
-impl Error for DuplicateTaskId {}
+impl Error for RegisterError {}
+
+/// Whether `id` is an id of `kind`: the bare kind, or `<kind>:<name>`.
+fn is_of_kind(id: &TaskId, kind: TaskKind) -> bool {
+    let kind = kind.as_str();
+    let id = id.as_str();
+    id == kind
+        || id
+            .strip_prefix(kind)
+            .is_some_and(|rest| rest.starts_with(':'))
+}
 
 /// The task counts the heartbeat reads.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -96,8 +116,10 @@ impl Handle {
 
     /// Tells every task of `kinds` to stop, waits for them up to
     /// `deadline`, aborts the rest and returns the ids it aborted. A task
-    /// waiting or parked stops at once. Once the loop has returned there
-    /// is nothing to stop, and the list is empty.
+    /// waiting or parked stops at once. An aborted task may still be
+    /// ending when this returns: an abort lands at the task's next await.
+    /// Once the loop has returned there is nothing to stop, and the list
+    /// is empty.
     pub async fn stage(&self, kinds: &[TaskKind], deadline: Duration) -> Vec<TaskId> {
         let (reply, aborted) = oneshot::channel();
         let command = Command::Stage {
@@ -188,9 +210,12 @@ impl Supervisor {
     }
 
     /// Adds a task, started when `run` begins.
-    pub fn register(&mut self, spec: TaskSpec) -> Result<(), DuplicateTaskId> {
+    pub fn register(&mut self, spec: TaskSpec) -> Result<(), RegisterError> {
+        if !is_of_kind(&spec.id, spec.kind) {
+            return Err(RegisterError::KindMismatch(spec.id, spec.kind));
+        }
         if self.slots.iter().any(|slot| slot.spec.id == spec.id) {
-            return Err(DuplicateTaskId(spec.id));
+            return Err(RegisterError::Duplicate(spec.id));
         }
         let task = Task {
             state: None,

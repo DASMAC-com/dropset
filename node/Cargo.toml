@@ -17,8 +17,8 @@ rand = "0.8"
 reqwest = { version = "0.12", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
-# Catches the stop signal until the first deployable build, which takes
-# tokio's `signal` feature instead and removes this.
+# Catches the stop signal until the node takes tokio's `signal` feature in
+# its place.
 signal-hook = "0.3"
 # The runtime the supervisor runs its tasks on.
 tokio = { version = "1", features = [

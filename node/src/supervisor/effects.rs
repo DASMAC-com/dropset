@@ -2,6 +2,9 @@
 //! a small trait so the loop waits on no other design: excluding a
 //! task's markets (the state store), writing its lines (the log) and
 //! sending its task-state records (the record queue).
+//!
+//! The loop calls each one in line, on the one future `main` blocks on,
+//! so none may block: a slow write stalls every restart and every stop.
 
 use std::time::{Duration, SystemTime};
 
