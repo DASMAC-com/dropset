@@ -66,7 +66,11 @@ def healthy() -> dict:
             }],
         }]}),
         "logs": json.dumps({"events": [
-            {"message": f"dropset-node {TAG} {SHA} started"},
+            # The node's own shape: node/src/logger/fixtures/started.jsonl.
+            {"message": json.dumps({
+                "ts": "2026-12-08T10:00:00.000000Z", "level": "info",
+                "msg": "started", "version": TAG, "build": SHA, "pid": 1,
+            })},
             {"message": "dropset-node heartbeat 1"},
         ]}),
         "describe-services": json.dumps({"services": [{
@@ -250,6 +254,13 @@ class StatusTests(unittest.TestCase):
             (template_path, SHA): "Resources: {new: 1}\n",
             (template_path, OTHER_SHA): "Resources: {}\n",
         }
+        code, out = run_status(synced_behind(files))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertTrue(verdict_line(out).startswith("verdict: DISAGREE branch/sync"))
+
+    def test_template_absent_at_both_commits_is_not_unchanged(self) -> None:
+        deploy = nd.Names("prod").deploy_file
+        files = {(deploy, SHA): DEPLOY_FILE, (deploy, OTHER_SHA): DEPLOY_FILE}
         code, out = run_status(synced_behind(files))
         self.assertEqual(code, nd.EXIT_DISAGREE)
         self.assertTrue(verdict_line(out).startswith("verdict: DISAGREE branch/sync"))

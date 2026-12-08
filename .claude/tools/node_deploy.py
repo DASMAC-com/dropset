@@ -80,7 +80,8 @@ _DENIED = re.compile(
 # Checked before `_MISSING`: an absent SSO token reads "Token ... does not
 # exist", which is a login to renew, not a missing resource.
 _LOGIN = re.compile(
-    r"SSO Token|ExpiredToken|Unable to locate credentials|"
+    r"SSO Token|token from sso|Token has expired|ExpiredToken|"
+    r"Unable to locate credentials|"
     r"session has expired|sso login",
     re.IGNORECASE,
 )
@@ -299,9 +300,11 @@ class Deploy:
         if self.file_at(self.names.deploy_file, synced) != branch.raw["file"]:
             return False
         template = branch.values["template"]
-        return not template or self.file_at(template, synced) == self.file_at(
-            template, tip
-        )
+        if not template:
+            return True
+        # A template absent at a commit is no evidence it is unchanged.
+        at_synced = self.file_at(template, synced)
+        return at_synced is not None and at_synced == self.file_at(template, tip)
 
     def read_sync(self) -> Fact:
         reply = self._aws(

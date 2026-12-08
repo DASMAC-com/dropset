@@ -78,8 +78,8 @@ node; a leading `dropset-node` may be written or left out.
   when it is missing.
 - Its exit is the session's, not the node command's: read the output to
   learn whether the command succeeded.
-- The node knows nothing of AWS. The tool is only the way to reach this
-  deployment; the subcommands run the same on any machine.
+- The subcommands do not depend on ECS. The tool is only the way to
+  reach this deployment; they run the same on any machine.
 
 **Who may run it.** `exec` needs `ecs:ExecuteCommand`, which is granted
 to nobody by design. The operator's admin login has it and the agent
