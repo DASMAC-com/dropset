@@ -128,6 +128,19 @@ class NodeStagingTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("HTTP 403", err)
 
+    def test_a_missing_binary_is_a_failure_not_a_refusal(self):
+        def run(argv):
+            return node_staging._run(["/nonexistent/" + argv[0]] + argv[1:])
+
+        code, _, err = _main(run, "request")
+        self.assertEqual(code, 2)
+        self.assertIn("did not run", err)
+
+    def test_an_unresolvable_repository_is_a_failure(self):
+        run = FakeRun(view=(1, "", "GraphQL: Could not resolve to a Repository"))
+        code, _, _ = _main(run, "request")
+        self.assertEqual(code, 2)
+
     def test_the_guard_lets_the_tool_through(self):
         """The tool's own invocation is an allowed neighbor of the guard."""
         hooks = os.path.join(

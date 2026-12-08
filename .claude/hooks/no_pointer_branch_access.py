@@ -24,8 +24,10 @@ could take, in a Bash command or a GitHub MCP tool call:
 * a file, branch or PR-base write naming either branch through the MCP.
 
 Its limit is plain: it reads command text, so it guards sessions that follow
-the rules, not a determined bypass (a script file, an `--input` body, a
-numeric workflow id, a merge of a PR whose base it cannot see). The wall for
+the rules, not a determined bypass (a script file, an `--input` body's
+fields, a numeric workflow id or its display name, a merge of a PR whose base
+it cannot see, a push whose destination is implicit — a bare `git push` from a
+local `staging` checkout). The wall for
 prod is the operator's approval in the `node-prod` environment.
 
 There is **no escape marker**: no session task needs any of these. The guard
@@ -145,6 +147,7 @@ def _gh_api(args):
     method = None
     fields = []
     positional = []
+    has_input = any(a == "--input" or a.startswith("--input=") for a in args)
     i = 0
     while i < len(args):
         a = args[i]
@@ -170,7 +173,8 @@ def _gh_api(args):
             positional.append(a)
         i += 1
     if method is None:
-        method = "POST" if fields else "GET"
+        # gh defaults to POST when any field or an `--input` body is given.
+        method = "POST" if fields or has_input else "GET"
     if method == "GET":
         return None
     path = positional[0] if positional else ""
@@ -193,11 +197,22 @@ def _gh_api(args):
         )
     if re.search(r"issues/\d+/labels/?$", path) and method in ("PUT", "DELETE"):
         return "replaces or clears a PR's whole label set"
+    if re.search(r"(issues|pulls)/\d+/?$", path) and any(
+        f.partition("=")[0].startswith("labels") for f in fields
+    ):
+        return "replaces a PR's or issue's whole label set"
     return None
 
 
 def _labels(values):
-    return [v.strip() for value in values for v in value.split(",")]
+    """Label names, comma lists split, lowercased: GitHub matches label names
+    case-insensitively, so `Staging` applies the `staging` label."""
+    return [
+        v.strip().lower()
+        for value in values
+        if isinstance(value, str)
+        for v in value.split(",")
+    ]
 
 
 def _gh(argv):
@@ -213,7 +228,9 @@ def _gh(argv):
         if any(_is_node_workflow(a) for a in tail if not a.startswith("-")):
             return "runs a node workflow by hand"
     if sub == "label" and verb in ("create", "edit", "delete", "clone"):
-        if LABEL in tail or LABEL in _flag_values(tail, {"--name", "-n"}):
+        if LABEL in _labels(tail) or LABEL in _labels(
+            _flag_values(tail, {"--name", "-n"})
+        ):
             return "creates, edits or deletes the `staging` label"
     if sub in ("pr", "issue") and verb in ("edit", "create"):
         if LABEL in _labels(_flag_values(tail, LABEL_FLAGS)):
@@ -269,12 +286,13 @@ def mcp_reason(name, args):
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
         if _is_node_workflow(str(args.get("workflow_id", ""))):
             return "runs a node workflow by hand"
-    if op == "label_write" and LABEL in (args.get("name"), args.get("new_name")):
+    if op == "label_write" and LABEL in _labels([args.get("name"), args.get("new_name")]):
         return "creates, edits or deletes the `staging` label"
     if op == "issue_write" and args.get("labels") is not None:
         if args.get("method") != "create":
             return "replaces a PR's or issue's whole label set"
-        if LABEL in list(args["labels"]):
+        labels = args["labels"]
+        if LABEL in _labels(labels if isinstance(labels, list) else [labels]):
             return "sets the `staging` label outside `node_staging.py`"
     return None
 
@@ -346,6 +364,12 @@ CASES = [
     ("Bash", "gh pr create --label staging --title t", True),
     ("Bash", "gh issue edit 12 --add-label staging", True),
     ("Bash", "gh label delete staging --yes", True),
+    ("Bash", "gh label create staging --color ff0000", True),
+    ("Bash", "gh label edit bug --name staging", True),
+    ("Bash", "gh repo sync --branch prod", True),
+    ("Bash", "gh api graphql -f query='mutation { approveDeployments(input: {}) }'", True),
+    ("Bash", "gh label create bug --color ff0000", False),
+    ("Bash", "gh api graphql -f query='query { repository { name } }'", False),
     ("Bash", "gh api repos/o/r/issues/12/labels -f 'labels[]=staging'", True),
     ("Bash", "gh api -X PUT repos/o/r/issues/12/labels -f 'labels[]=bug'", True),
     ("Bash", "gh api -X DELETE repos/o/r/issues/12/labels", True),
@@ -405,6 +429,16 @@ CASES = [
     (GH + "issue_write", {"method": "update", "issue_number": 1, "title": "t"}, False),
     (GH + "issue_write", {"method": "create", "labels": ["bug"]}, False),
     ("Read", {"file_path": "staging"}, False),
+    # Review fixes: an `--input` body implies POST, label names match
+    # case-insensitively, a whole-set PATCH, a malformed labels value.
+    ("Bash", "gh api repos/o/r/branches/staging/rename --input body.json", True),
+    ("Bash", "gh api repos/o/r/git/refs/heads/staging --input=body.json", True),
+    ("Bash", "gh pr edit 12 --add-label Staging", True),
+    ("Bash", "gh api -X PATCH repos/o/r/issues/12 -f 'labels[]=bug'", True),
+    ("Bash", "gh api -X PATCH repos/o/r/issues/12 -f title=t", False),
+    (GH + "label_write", {"method": "update", "name": "STAGING"}, True),
+    (GH + "issue_write", {"method": "create", "labels": "staging"}, True),
+    (GH + "issue_write", {"method": "create", "labels": 5}, False),
 ]
 
 
@@ -430,9 +464,11 @@ def main(argv):
         return _self_test()
     try:
         payload = json.loads(sys.stdin.read())
+        code, message = evaluate(payload)
     except Exception:
+        # Fail open: a read, parse or internal error must never wedge the
+        # session.
         return 0
-    code, message = evaluate(payload)
     if message:
         sys.stderr.write(message + "\n")
     return code

@@ -35,7 +35,11 @@ class Failed(Exception):
 
 
 def _run(argv):
-    proc = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True)
+    except OSError as exc:
+        # A missing binary is a failure (exit 2), never a refusal.
+        raise Failed("%s did not run: %s" % (argv[0], exc))
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -57,7 +61,7 @@ def find_pr(run, branch, number=None):
     if code != 0:
         if (
             "no pull requests found" in err.lower()
-            or "could not resolve" in err.lower()
+            or "could not resolve to a pullrequest" in err.lower()
         ):
             raise Refused("no PR for %s" % (("#%s" % number) if number else branch))
         raise Failed("gh pr view failed: %s" % err.strip())

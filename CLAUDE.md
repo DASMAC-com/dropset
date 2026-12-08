@@ -364,6 +364,7 @@ does **not** commit: the compound-shell, **git-grep**, destructive-command
 and AI-attribution guards above; the **worktree
 edit-path guard** (blocks a file-mutating tool targeting a base-repo
 absolute path from a worktree session, and advises on a `Read` there);
+the **pointer-branch guard** (Node staging, above);
 and the **private-key guard**
 with its `permissions.deny` rules (no agent session or sub-agent
 touches the mainnet keys or runs a mainnet operation; no escape
@@ -379,8 +380,8 @@ including the **session secrets**, resolved from 1Password at launch
 (a dispatched tab is handed its dispatcher's over a one-shot pipe),
 never written to a config file. A 1Password SSH prompt for a private
 key from anything but the mainnet cockpit TUI is refused, commit
-signing excepted. Both settings files are git-ignored, so all
-of it is opt-in; `settings.local.json` is **one shared file resolved
+signing excepted. Both settings files are git-ignored, so all of it is opt-in;
+`settings.local.json` is **one shared file resolved
 through worktrees to the main checkout**. A committed guard is **inert
 until wired**:
 `make hook-wiring` (also run by the daily upkeep pass) names every

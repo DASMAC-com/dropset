@@ -75,10 +75,15 @@ Reads pass: a fetch, a log or a ref read of either branch, a push to an
 ordinary branch, and `node_staging.py` itself.
 
 **Its limit, plainly:** it reads command text, so it guards sessions
-that follow the rules, not a determined bypass. A script file, an
-`--input` request body, a numeric workflow id, or a merge or rerun whose
-target it cannot see all pass it. **The wall for prod is the operator's
-approval** in the `node-prod` environment, not this hook.
+that follow the rules, not a determined bypass. A script file, the fields
+of an `--input` request body, a workflow named by numeric id or display
+name, a merge or rerun whose target it cannot see, and a push whose
+destination is implicit all pass it. The last is the one a careful
+session could hit: a bare `git push` (or `git push origin HEAD`) from a
+local `staging` or `prod` checkout updates that branch, so never check
+either one out; read them as `origin/staging` and `origin/prod`. **The
+wall for prod is the operator's approval** in the `node-prod`
+environment, not this hook.
 
 ### Wiring the pointer-branch guard
 
@@ -86,8 +91,8 @@ The script is committed with a self-test
 (`python3 .claude/hooks/no_pointer_branch_access.py --self-test`); the
 wiring is not. It needs both the `Bash` matcher and the GitHub MCP's,
 and `make hook-wiring` reports it `MISMATCHED` when only one selects
-it. Add its entry beside the other guards under `Bash`, and under a
-`mcp__github__.*` matcher:
+it. One matcher selecting both, as below, is enough; so is its entry
+filed under each of `Bash` and `mcp__github__.*`:
 
 <!-- markdownlint-disable MD013 -->
 

@@ -56,7 +56,8 @@ three ways a committed guard stays inert:
   because each guard's paste block below invites copying the compound
   guard's `Bash` block and swapping the script path — and
   `worktree_edit_guard.py` under `"matcher": "Bash"` is inert. The
-  private-key guard spans `Bash` and the edit tools, so it is
+  private-key guard spans `Bash` and the edit tools, and the
+  pointer-branch guard `Bash` and the GitHub MCP, so each is
   `MISMATCHED` until its matchers select **all** of them.
 - `MISDIRECTED` — the command's script path resolves to nothing.
 - `UNWIRED` — nothing points at it. A script merely *mentioned* in an
@@ -83,8 +84,8 @@ blocks **every** call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree
 — leaving the session only Read and MCP. The script layer catches slips (see
 "The destructive-command guard hook" below) and the private-key guard's boundary
 is its deny rules, so a missing script must not brick a session. Every paste
-block below and in `guard-hooks-edit-attribution-keys.md` therefore probes the
-path first:
+block below, in `guard-hooks-edit-attribution-keys.md` and in `node-staging.md`
+therefore probes the path first:
 
 <!-- markdownlint-disable MD013 -->
 
