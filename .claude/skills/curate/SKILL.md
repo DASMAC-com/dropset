@@ -533,7 +533,7 @@ creators write their own new issues, edges included, on the
 operator's filing yes, and message here their priorities and
 edges. The scheduler writes none of it save the pinch and its
 **overlap edge**, the single unticked edge an automated session
-writes, and sends, one message per turn that needs it:
+writes that adds a new ordering, and sends, one message per turn that needs it:
 
 - **An edge proposal** (pair, reason), its row held — it rides the
   next ask's question 2; message the answer back. A hold's

@@ -4,7 +4,7 @@
 
 What a filer writes onto an issue beyond its prose: the fingerprint
 field and the filing conventions, and the rule that no automated writer
-files a blocking edge. Split out of
+files a blocking edge (one scheduler exception aside). Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
 the destination, the access paths, the session state machine, the title
 tokens, the PR-body tag rule and the write paths (the write-mangle rules
@@ -135,7 +135,8 @@ its expiry is renewed by re-dating it, on the operator's word.
 
 When a scheduler session judges that two issues will edit the same code,
 the conclusion it records is a **cluster** — the issues that collide on
-one shared area — never an ordering. A cluster is the candidate set for
+one shared area — never an ordering (the scheduler's overlap edge
+aside: "Blocking relations"). A cluster is the candidate set for
 "these would land as one PR", which is what the merge-group proposal
 step consumes (the curator also uses it to pick the parallelizable batch
 when promoting the legacy `Audit findings` pool).
@@ -248,14 +249,13 @@ withholds the row; the curator places it on the operator's tick, and
 removes one the same way (a completed blocker stops blocking on its
 own, so only a re-sequence needs it).
 
-**The scheduler's overlap edge** (operator, 2026-12-07) is the one
-edge an automated session writes with no tick. Unblocked Urgent
-`Claude:` tasks launch oldest first (the `schedule` skill), and an
-unseen hold breaks that order: when launching one would force a rebase
-on a live session, the scheduler places the edge from that session's
-issue onto it, notes it and messages the curator, and removes none by
-hand. What Next shows is what will launch. Every other row's overlap,
-a real dependency and a spec tree's edges stay as above.
+**The scheduler's overlap edge** (operator, 2026-12-07) is the one unticked edge
+an automated session writes that adds a new ordering. Unblocked Urgent `Claude:`
+tasks launch oldest first (the `schedule` skill), and an unseen hold breaks that
+order: when launching one would force a rebase on a live session, the scheduler
+places the edge from that session's issue onto it, notes it and messages the
+curator, and removes none by hand. What Next shows is what will launch. Every
+other row's overlap, a real dependency and a spec tree's edges stay as above.
 
 **There is no standing edge class.** Small meta batches may be in
 flight together: **no relation** is placed on a batch for being one,

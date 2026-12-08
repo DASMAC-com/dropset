@@ -972,10 +972,12 @@ def blockers_of(issue: dict) -> list[str]:
 
 
 def _is_urgent_claude(issue: dict) -> bool:
-    """An Urgent ``Claude:`` row with no live blocker: the class the scheduler
-    dispatches first in first out."""
+    """An un-parked Urgent ``Claude:`` row with no live blocker: the class the
+    scheduler dispatches first in first out. A parked row the view's filter lets
+    through keeps its number place, never the head of the order."""
     return (
         issue.get("priority") == 1
+        and not (issue.get("projectMilestone") or {}).get("name")
         and "Claude:" in title_token(issue.get("title") or "")
         and not blockers_of(issue)
     )
@@ -987,7 +989,8 @@ def dispatch_order(issues: list[dict]) -> list[dict]:
 
     The scheduler launches that class first in first out by creation date, so
     the order is read off the listing, never computed in the session. ISO-8601
-    UTC timestamps sort as strings; the number breaks a tie.
+    UTC timestamps sort as strings; the number breaks a tie, and a row with no
+    ``createdAt`` sorts last in its class rather than looking oldest.
     """
 
     def by_number(issue: dict) -> int:
@@ -995,7 +998,9 @@ def dispatch_order(issues: list[dict]) -> list[dict]:
 
     urgent = [i for i in issues if _is_urgent_claude(i)]
     rest = [i for i in issues if not _is_urgent_claude(i)]
-    urgent.sort(key=lambda i: (i.get("createdAt") or "", by_number(i)))
+    urgent.sort(
+        key=lambda i: (not i.get("createdAt"), i.get("createdAt") or "", by_number(i))
+    )
     return urgent + sorted(rest, key=by_number)
 
 

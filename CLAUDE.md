@@ -62,7 +62,8 @@ confusing the two forms gives a convincing false negative. Detail:
 Dispatch — reading the board, launching the unblocked Todo by priority — happens
 in a **scheduler session** (`schedule`, in the base repo, never a worktree),
 which warm-boots from the "Planning" Linear document
-(`LINEAR_PLANNING_DOC_ID`). It writes no edge, priority or body; what it needs
+(`LINEAR_PLANNING_DOC_ID`). It writes no edge (its overlap edge aside), priority
+or body; what it needs
 changed it messages to the curator. At close-out it **winds the fleet down**: a
 wind-down message names each session's verdict, **finish** (In Review, while its
 path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md`.
@@ -180,7 +181,8 @@ message the curator, or hand it the leftover to file.
 **The curator** (`curate`, a daily advisor-tier base-repo session) owns review:
 it moves each ticked, uncommented Backlog task to Todo and changes an issue
 token only on a tick (or an `attended chore` comment). It is the **one writer**
-of issues already on the board — edges, priorities, Todo bodies — and owns the
+of issues already on the board — edges (the scheduler's overlap edge aside),
+priorities, Todo bodies — and owns the
 Planning document; what a session needs changed on the board it messages to the
 curator. Detail: `linear-backlog.md`, `curate` and `linear-curator.md` →
 "The curator owns review".
@@ -202,7 +204,8 @@ and priority on an issue already on the board is its write (a filer's ratified
 creation-time edge excepted); the scheduler proposes by message, writing one
 only in the pinch — and the **single exception**, its **overlap edge**:
 unblocked Urgent `Claude:` tasks launch **oldest first** by creation date (an
-operator-named task first), never passed over for a non-Claude row, and one
+operator-named task first), never passed over for a non-Claude row save a limit
+the scheduler names, and one
 whose launch would force a rebase on a live session gets an edge from that
 session's issue, placed unticked, noted and messaged to the curator. A spurious
 edge (dropping an issue out of the available set) costs more than a missing one

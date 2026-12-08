@@ -273,6 +273,21 @@ class DispatchOrderTests(unittest.TestCase):
         order = [i["number"] for i in bb.dispatch_order(issues)]
         self.assertEqual(order, [8, 4, 6])
 
+    def test_a_parked_urgent_claude_row_keeps_its_number_place(self):
+        parked = self._row(3, "Claude: Parked", 1, "2026-11-01T00:00:00.000Z")
+        parked["projectMilestone"] = {"name": "Session pending"}
+        free = self._row(9, "Claude: Free", 1, "2026-12-01T00:00:00.000Z")
+        self.assertEqual(
+            [i["number"] for i in bb.dispatch_order([parked, free])], [9, 3]
+        )
+
+    def test_a_missing_creation_date_sorts_last_in_its_class(self):
+        undated = self._row(2, "Claude: Undated", 1, None)
+        dated = self._row(8, "Claude: Dated", 1, "2026-12-01T00:00:00.000Z")
+        self.assertEqual(
+            [i["number"] for i in bb.dispatch_order([undated, dated])], [8, 2]
+        )
+
     def test_a_creation_tie_breaks_on_number(self):
         same = "2026-12-01T00:00:00.000Z"
         issues = [
