@@ -218,7 +218,7 @@ class Bootstrap:
 
     def step_auth(self) -> tuple[str, str]:
         code, out, err = self.run(["gh", "auth", "status", "--active"], 30)
-        text = out + err
+        text = f"{out}\n{err}"
         if code != 0:
             raise Stop(f"no valid gh credential; re-authenticate ({_tail(text)})")
         verdict, lacking = gh_scopes.check(text)
