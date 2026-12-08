@@ -60,15 +60,11 @@ run beside the rest instead of after them. `Lint (tools-tests)` is its
 `lint-tools` job, `make tools-tests` split out of `Lint` for the same
 reason.
 
-Note these are **job** names, not step names. A workflow can therefore
-add or remove a *step* inside a required job with no ruleset change at
-all, and adding a whole new **job** leaves the required set untouched
-unless someone also adds its context **to the ruleset** (and mirrors it
-here).
-
-Keep the direction of authority straight: the **ruleset** is the gate and the
-list above is a mirror of it. Editing the list changes no gating, and leaving
-the list alone does not keep a job non-required.
+These are **job** names, not step names: a step added to or removed from
+a required job needs no ruleset change, and a new **job** stays
+non-required until its context is added **to the ruleset** (and
+mirrored here). The **ruleset** is the gate and the list only its
+mirror: editing the list changes no gating.
 
 **A trigger-level skip leaves a required check pending; a job-level skip
 satisfies it.** A workflow that never starts (an event its `on:` block
@@ -84,18 +80,16 @@ that still runs, which is the same green on purpose: `semantic-pr.yml`'s
 merge-group skip, `test.yml`'s `code` filter, and the reach action's
 change gates (`docs/ci.md` → "9. Step-level change gates").
 
-**A concurrency key never spans a merge-group or main run.** A
-`concurrency:` group that cancels on `pull_request` keys on the workflow
-name plus the PR number, and sets `cancel-in-progress` true only for a
-`pull_request` event, since two queue entries cancelling each other
-would dequeue both. Every other event gets a group of its own (the run
-id), not the ref: a group holds one running and one pending run, and a
-third arrival evicts the pending one even with cancellation off, so a
-ref key would let consecutive `push: main` runs (one shared ref) evict
-a queued main run. `.claude/tools/tests/test_ci_concurrency.py` renders
-every block for a `pull_request`, a `merge_group` and a `push` event
-and holds this. `explorer-image.yml` is the deliberate exception: its
-ref-keyed group lets a newer image publish supersede a pending one.
+**A concurrency key never spans a merge-group or main run.** A `concurrency:`
+group that cancels on `pull_request` keys on the workflow name plus the PR
+number, and sets `cancel-in-progress` true only for a `pull_request` event,
+since two queue entries cancelling each other would dequeue both. Every other
+event gets a group of its own (the run id), not the ref: a group holds one
+running and one pending run, so a third arrival evicts the pending one even with
+cancellation off. `.claude/tools/tests/test_ci_concurrency.py` holds this for a
+`pull_request`, a `merge_group` and a `push` event. `explorer-image.yml` is the
+deliberate exception: its ref-keyed group lets a newer image publish supersede a
+pending one.
 
 **`Token icon upstream audit` is deliberately absent** from the list
 above. It checks the committed token icons against their issuer URLs,
