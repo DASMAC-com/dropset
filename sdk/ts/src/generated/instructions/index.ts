@@ -37,6 +37,7 @@ export * from './setRegistryDefaults';
 export * from './setTakerFee';
 export * from './setVaultName';
 export * from './swap';
+export * from './swapExactIn';
 export * from './sweepResidual';
 export * from './withdraw';
 export * from './withdrawLeader';

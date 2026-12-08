@@ -25,6 +25,7 @@ pub mod set_quote_authority;
 pub mod set_reference_price;
 pub mod set_vault_name;
 pub mod swap;
+pub mod swap_exact_in;
 pub mod sweep_residual;
 #[allow(unused_variables)] // see `deposit`
 pub mod withdraw;
@@ -75,9 +76,9 @@ pub fn require_registry_admin(registry: &Registry, admin: &Signer) -> Result<()>
 /// signer's ATA into the market treasury via `transfer_checked`,
 /// authorized by the signer itself (`CpiContext::new`, no PDA seeds).
 ///
-/// Shared by `deposit`, `deposit_leader` and `swap`'s input leg so the
-/// zero-skip, CPI shape and received-amount check stay identical across
-/// all three. `transfer_checked` rejects zero
+/// Shared by `deposit`, `deposit_leader` and the input legs of `swap` and
+/// `swap_exact_in` so the zero-skip, CPI shape and received-amount check
+/// stay identical across all four. `transfer_checked` rejects zero
 /// amounts on classic SPL Token, so a zero leg is skipped here rather
 /// than at each call site. This is the **inbound** family (authority =
 /// the signer); the outbound treasury→user pair uses
@@ -209,6 +210,7 @@ pub use set_quote_authority::*;
 pub use set_reference_price::*;
 pub use set_vault_name::*;
 pub use swap::*;
+pub use swap_exact_in::*;
 pub use sweep_residual::*;
 pub use withdraw::*;
 pub use withdraw_leader::*;

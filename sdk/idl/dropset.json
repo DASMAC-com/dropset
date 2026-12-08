@@ -2873,6 +2873,125 @@
       ]
     },
     {
+      "name": "swap_exact_in",
+      "discriminator": [
+        34
+      ],
+      "accounts": [
+        {
+          "name": "taker",
+          "docs": [
+            "Taker. Signs the input transfer; pays for nothing, so read-only."
+          ],
+          "signer": true
+        },
+        {
+          "name": "market",
+          "docs": [
+            "Market the book lives on."
+          ],
+          "writable": true
+        },
+        {
+          "name": "base_mint",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "quote_mint",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "base_token_program"
+        },
+        {
+          "name": "quote_token_program"
+        },
+        {
+          "name": "taker_base_account",
+          "docs": [
+            "The taker's base token account: any account on the base mint whose",
+            "token owner is `taker`, not only its associated one."
+          ],
+          "writable": true
+        },
+        {
+          "name": "taker_quote_account",
+          "docs": [
+            "The taker's quote token account, on the same terms."
+          ],
+          "writable": true
+        },
+        {
+          "name": "market_base_treasury",
+          "writable": true
+        },
+        {
+          "name": "market_quote_treasury",
+          "writable": true
+        },
+        {
+          "name": "clock",
+          "address": "SysvarC1ock11111111111111111111111111111111"
+        },
+        {
+          "name": "event_authority",
+          "docs": [
+            "CHECK: Only the event authority can invoke self-CPI"
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  95,
+                  95,
+                  101,
+                  118,
+                  101,
+                  110,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program",
+          "docs": [
+            "CHECK: Kept for v1-compatible account ordering and IDL shape"
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "amount_in",
+          "type": "u64"
+        },
+        {
+          "name": "limit_price_bits",
+          "type": "u32"
+        }
+      ]
+    },
+    {
       "name": "sweep_residual",
       "discriminator": [
         28
@@ -3911,6 +4030,11 @@
       "code": 6066,
       "name": "LeaderAccountMismatch",
       "msg": "supplied leader account is not the vault's leader"
+    },
+    {
+      "code": 6067,
+      "name": "ExactInShortFill",
+      "msg": "swap_exact_in did not consume the whole amount_in (short fill)"
     }
   ],
   "types": [

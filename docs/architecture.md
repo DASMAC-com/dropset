@@ -1605,6 +1605,7 @@ authoritative.
 | Swap `amount_in == 0`                                       | `InvalidAmountIn`              |
 | Swap `side` neither Buy nor Sell                            | `InvalidSwapSide`              |
 | Swap `limit_price` sentinel wrong for the side              | `InvalidLimitPrice`            |
+| `SwapExactIn` leaves any of `amount_in` unspent             | `ExactInShortFill`             |
 | Close / sweep mint is not a market base/quote leg           | `NotAMarketTreasury`           |
 | Treasury received ≠ amount booked on an inbound leg         | `TransferShortfall`            |
 | Teardown ix invoked with the `admin-teardown` feature off   | `TeardownDisabled`             |
@@ -2610,6 +2611,8 @@ arithmetic at match time.
 The taker instruction is exposed on-chain as `swap` — that is its name in
 code, the IDL, and the SDK. This document calls it "the take" as a role
 name (and "the swap hot path" elsewhere); both name the same instruction.
+A second take, `swap_exact_in` (§ SwapExactIn), runs the same matching
+walk with all-or-nothing settlement for routers.
 
 ### Book construction
 
@@ -2973,6 +2976,48 @@ Worth stating plainly: this fee is charged to the taker, not to the
 LPs. The vault trades at exactly the price it quoted and books the
 same inventory either way; what the taker gives up is what the
 integrator gains.
+
+### SwapExactIn
+
+`swap_exact_in(side, amount_in, limit_price_bits)` is the take a
+router calls. A router (Titan, Jupiter) hands a venue only an input
+amount and reads the output as a balance difference, with no step that
+refunds unspent input. Under `swap`, a zero fill or a missed `min_out`
+soft-reverts with success, and a book that runs out fills what it can
+and leaves the rest with the taker. Either way the unspent input would
+be stranded in the router's own account.
+
+`swap_exact_in` runs the **same** matching walk as `swap` (one shared
+function: book construction, price-time sort, per-leg fill, flip, taker
+fee accrual and nonce bumps are identical), then requires the whole
+`amount_in` to be consumed. Anything else fails with `ExactInShortFill`,
+which reverts the transaction: no level filled, the book ran out, the
+limit price or level expiry stopped the walk, or the
+`MAX_LEGS_PER_SWAP` cap did. A taker-bound last leg that absorbs
+exact-in residue counts as a full fill. A nonce overflow keeps `swap`'s
+`MathOverflow`. On success the taker pays exactly `amount_in` and
+receives the output net of the taker fee, and one `FillEvent` per leg
+is emitted, byte-identical to what `swap` emits for the same legs.
+
+How it differs from `swap`:
+
+- **No `min_out`.** A short fill is an error, never a soft revert. The
+  output floor is the router's own check on the balance difference.
+- **No platform fee.** A router takes its cut on its own side, so there
+  is no `platform_fee_bps` and no `PlatformFeeEvent`.
+- **13 accounts, not 17**: `taker` (signer, read-only, since it funds
+  nothing), `market` (writable), `base_mint`, `quote_mint`, the two
+  token programs, the taker's base and quote token accounts, the two
+  market treasuries, `clock`, then the event authority and the program.
+  There is no platform-fee authority or fee account, no associated
+  token program and no system program.
+- **Taker token accounts are not pinned to the ATA.** Each is checked
+  for its mint and for token owner equal to `taker` only, so a router
+  can pass a program-derived account holding its intermediate balance.
+  This is the one deliberate loosening against `swap`.
+
+`swap` itself is unchanged: its arguments, accounts and soft-revert
+behavior are exactly as described above.
 
 ## Events and emission
 

@@ -496,6 +496,47 @@ pub fn create_token2022_token_account(
     acct_kp.pubkey()
 }
 
+/// A token account on `mint` whose token owner is `owner`, at a fresh
+/// keypair address — so **not** `owner`'s associated token account.
+/// Classic-SPL sized (no extensions), paid for by `payer`.
+#[allow(dead_code)]
+pub fn create_token_account(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    mint: &Pubkey,
+    owner: &Pubkey,
+    token_program: &Pubkey,
+) -> Pubkey {
+    let acct_kp = Keypair::new();
+    let lamports = svm.minimum_balance_for_rent_exemption(TOKEN_ACCOUNT_LEN);
+    let mut create_data = Vec::with_capacity(4 + 8 + 8 + 32);
+    create_data.extend_from_slice(&0u32.to_le_bytes());
+    create_data.extend_from_slice(&lamports.to_le_bytes());
+    create_data.extend_from_slice(&(TOKEN_ACCOUNT_LEN as u64).to_le_bytes());
+    create_data.extend_from_slice(&token_program.to_bytes());
+    let create = Instruction::new_with_bytes(
+        SYSTEM_PROGRAM_ID,
+        &create_data,
+        vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(acct_kp.pubkey(), true),
+        ],
+    );
+    // InitializeAccount3: [18u8, owner_pubkey(32)]
+    let mut init_data = vec![18u8];
+    init_data.extend_from_slice(&owner.to_bytes());
+    let init_acct = Instruction::new_with_bytes(
+        *token_program,
+        &init_data,
+        vec![
+            AccountMeta::new(acct_kp.pubkey(), false),
+            AccountMeta::new_readonly(*mint, false),
+        ],
+    );
+    send_signed(svm, &[payer, &acct_kp], &[create, init_acct]);
+    acct_kp.pubkey()
+}
+
 pub fn send_signed(svm: &mut LiteSVM, signers: &[&Keypair], instructions: &[Instruction]) {
     let blockhash = svm.latest_blockhash();
     let msg = Message::new_with_blockhash(instructions, Some(&signers[0].pubkey()), &blockhash);

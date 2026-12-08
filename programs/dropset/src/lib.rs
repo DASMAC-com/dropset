@@ -580,6 +580,29 @@ pub mod dropset {
         emit_cpi!(event);
         Ok(())
     }
+
+    // The router-facing take: `swap`'s matching walk with no `min_out` and
+    // no platform fee, erroring unless the whole `amount_in` is consumed.
+    // Appended at the tail so discriminants 0–33 keep their numbers. See
+    // the architecture spec, § SwapExactIn.
+    #[discrim = 34]
+    pub fn swap_exact_in(
+        ctx: &mut Context<SwapExactIn>,
+        side: u8,
+        amount_in: u64,
+        limit_price_bits: u32,
+    ) -> Result<()> {
+        let filled = ctx
+            .accounts
+            .swap_exact_in(side, amount_in, limit_price_bits)?;
+        // One `FillEvent` per filled leg, built and emitted one at a time,
+        // as `swap` does.
+        for leg in &filled {
+            let ev = ctx.accounts.fill_event(leg, side)?;
+            emit_cpi!(ev);
+        }
+        Ok(())
+    }
 }
 
 // Under `asm-entrypoint` the crate's `no-entrypoint` feature stops the
