@@ -10,21 +10,33 @@ path = "src/main.rs"
 [dependencies]
 # Decodes the exchange secrets, which arrive as standard base64.
 base64 = "0.22"
+# The random part of each restart wait; it needs no particular quality.
+rand = "0.8"
 # Only for its error type today: `secrets::endpoint::redact` strips the URL a
 # client error carries. Each client constructor adds the features it needs.
 reqwest = { version = "0.12", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
-# The standard library cannot catch a signal. There is deliberately no async
-# runtime: that choice belongs to the node core, which may replace the
-# handler. Already in the lockfile through crossterm.
+# Catches the stop signal until the node takes tokio's `signal` feature in
+# its place.
 signal-hook = "0.3"
+# The runtime the supervisor runs its tasks on.
+tokio = { version = "1", features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+# For the cancellation token behind the supervisor's stop handle.
+tokio-util = "0.7"
 # Parses the RPC entries.
 url = "2"
 
 [dev-dependencies]
 # Builds a real client error, with a URL in it, without a network call.
 http = "1"
+# The paused clock the supervisor's timing tests run on.
+tokio = { version = "1", features = ["test-util"] }
 
 [package]
 description = "The Dropset node."

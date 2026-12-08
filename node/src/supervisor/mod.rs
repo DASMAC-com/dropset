@@ -1,9 +1,12 @@
-//! The supervisor's decisions, as pure code: the task types, the state
-//! table and the restart wait. Nothing here spawns, sleeps or reads a
-//! clock; the loop that runs tasks on an async runtime feeds events in
-//! and carries out the actions that come back. See `docs/node.md`.
+//! The supervisor: the task types, the state table and the restart wait
+//! as pure code, and the loop that runs tasks on the async runtime,
+//! feeding events to the table and carrying out the actions that come
+//! back. See `docs/node.md`.
 
 pub mod backoff;
+pub mod effects;
+pub mod run_loop;
+pub mod task;
 pub mod transition;
 
 use std::fmt;
