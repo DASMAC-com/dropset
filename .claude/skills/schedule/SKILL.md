@@ -60,7 +60,7 @@ dated notes, and the scheduler's checkpoint notes under
 the `Bootstrap stamp`.
 
 **A new ruling or finding is messaged to the curator that day**
-(`linear-automation.md` → "Where a ruling or finding goes").
+(`linear-curator.md` → "Where a ruling or finding goes").
 
 ## Where it runs
 
@@ -193,7 +193,7 @@ nothing is dispatched before it.
 absent, reopen it through the dispatcher (`session_dispatch.py curate`, the
 pre-launch's own act) and say so. A proposal waits for the reopened session,
 never becomes this session's write — save the pinch
-(`docs/conventions/linear-automation.md` → "The scheduler's proposals"), each
+(`docs/conventions/linear-curator.md` → "The scheduler's proposals"), each
 recorded under `In-session notes` in the same turn.
 
 **No board read, no PR read, no parked counts** at boot: each

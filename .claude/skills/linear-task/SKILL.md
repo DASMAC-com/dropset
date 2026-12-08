@@ -186,7 +186,7 @@ what to file.
      with its reason in a word, and any edge the yes
      placed; it confirms by silence or rewrites, as the
      board's one priority writer
-     (`docs/conventions/linear-automation.md` →
+     (`docs/conventions/linear-curator.md` →
      "Priorities: the curator writes them"). With no
      curator live, the proposal stands and the report
      names it.

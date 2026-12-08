@@ -155,7 +155,7 @@ Otherwise, the full bootstrap:
    decision turns on it.
 
 1. **Bump stale Todo**, once, beside that read — one atomic
-   batch, no per-item tick (the rule: `linear-automation.md` →
+   batch, no per-item tick (the rule: `linear-curator.md` →
    "Priorities: the curator writes them"):
 
    ```sh
@@ -176,7 +176,7 @@ Otherwise, the full bootstrap:
    an edge whose blocker is already closed, an unblocked Urgent
    issue sitting behind one — and propose each fix in the first
    ask. The legacy `Audit findings` drain rides that ask too
-   (`linear-automation.md` → "The curator's branch procedures").
+   (`linear-curator.md` → "The curator's branch procedures").
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-filing.md` → "Overlap is a
@@ -324,7 +324,7 @@ python3 .claude/tools/ratify_staged.py ask --pool inbox \
 ranking takes effect only through which four ids you pass —
 carried tasks first, then the top of the ranking. The checkboxes
 come out in **ascending title order** whatever order you pass
-(`linear-automation.md` → "The curator owns review"). `--notes`
+(`linear-curator.md` → "The curator owns review"). `--notes`
 maps each id to its commentary line (no note: its title; a note
 for an id outside `--ids` is refused). The call prints each
 question set as one `CALL <n> questions: [...]` line: pass that
@@ -382,7 +382,7 @@ wants the operator's word on rides here too, as
 `{"priority": {"id": <id>, "to": <name>}}`; one it is sure of it
 simply writes (below). A **token change** rides here only, as
 `{"retoken": {"ids": [...], <change>}}`, a sweep one proposal
-(`docs/conventions/linear-automation.md` → "Retoken on the tick").
+(`docs/conventions/linear-curator.md` → "Retoken on the tick").
 A ticked
 proposal is executed after the ticks (below). An unticked one is
 **not executed and not re-asked** unless its evidence changes.
@@ -514,7 +514,7 @@ python3 .claude/tools/ratify_staged.py review --pool operator --ids <id>
   built only from the ids it cancelled; a merge only when every id
   is in the last pool listing, through `merge-tasks`. A refused kill
   or an out-of-pool merge goes to the scheduler. The steps:
-  `docs/conventions/linear-automation.md` → "The curator's branch
+  `docs/conventions/linear-curator.md` → "The curator's branch
   procedures".
 
 **Then one message to the scheduler for the batch** (`ListAgents`,
@@ -547,10 +547,10 @@ one message per turn that needs it:
 - **A mid-flight split**, from the worker, the scheduler copied:
   file and chain the units, re-point the dependents' edges to the
   tail **with no tick**, then message the scheduler it
-  landed. Steps: `linear-automation.md` → "The curator's branch
+  landed. Steps: `linear-curator.md` → "The curator's branch
   procedures".
 - **A ruling or finding**: a dated note, then a task to its home
-  (`linear-automation.md` → "Where a ruling or finding goes").
+  (`linear-curator.md` → "Where a ruling or finding goes").
 
 **What the curator never writes:**
 
@@ -581,7 +581,7 @@ notwithstanding: read the `Collision clusters` section and the two
 bodies, rule, reply to the executor, and **message the
 scheduler** when the ruling changes an
 in-flight issue's scope. The ruling is never a body write. The
-steps: `docs/conventions/linear-automation.md` → "The curator's
+steps: `docs/conventions/linear-curator.md` → "The curator's
 branch procedures".
 
 ## The architecture spin-off
@@ -595,7 +595,7 @@ Urgent by default), file it `[Architect/Bedrock]` in Backlog with
 no milestone, message the scheduler the id and priority in the
 same turn, ask once whether to launch it, and leave the displaced
 spec in the pool as "awaiting design". Steps and call shapes:
-`docs/conventions/linear-automation.md` → "The curator's branch
+`docs/conventions/linear-curator.md` → "The curator's branch
 procedures".
 
 ## Lifecycle

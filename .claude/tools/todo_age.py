@@ -8,7 +8,7 @@ Todo item one level, through ``board_batch.py aged``; this module is the rule
 that subcommand applies, kept apart from the board tool so it is testable
 without a transport and so the board tool stays the writer.
 
-The rule (``docs/conventions/linear-automation.md`` → "Priorities: the
+The rule (``docs/conventions/linear-curator.md`` → "Priorities: the
 curator writes them"):
 
 * **The clock** runs from the later of two events in the issue's history: its

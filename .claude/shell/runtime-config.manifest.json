@@ -578,7 +578,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/linear-automation.md \u2192 Priorities: the curator writes them",
+      "anchor": "docs/conventions/linear-curator.md \u2192 Priorities: the curator writes them",
       "default": "14",
       "kind": "knob",
       "name": "DS_TODO_AGE_BUMP_DAYS",

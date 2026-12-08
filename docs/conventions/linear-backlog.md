@@ -2,8 +2,8 @@
 
 Where an issue sits between filing and dispatch: the state-and-milestone
 table, the approval and dispatch rules, parking, and which milestones
-park. Split out of [`linear-automation.md`](linear-automation.md), which
-keeps the curator's review ("The curator owns review") and the rest.
+park. Split out of [`linear-automation.md`](linear-automation.md); the
+curator's review is in `linear-curator.md` → "The curator owns review".
 
 ## Backlog reviews, Todo pulls
 
@@ -21,7 +21,7 @@ The state and the milestone together say where an issue sits:
 **The operator's move from Backlog to Todo is the approval.** The
 scheduler never makes that move, nor does any session on its own
 judgment: the curator's one-at-a-time move executes the operator's
-tick in its tab (see `linear-automation.md` → "The curator owns
+tick in its tab (see `linear-curator.md` → "The curator owns
 review"), and an advisor
 session's `ratify-staged` batch executes the operator's final answer in
 its own. That single-writer rule is why "state is Todo" proves
@@ -148,8 +148,9 @@ harder, never to re-park.
 The project's milestones split into two kinds, and only one kind parks.
 **Parking** milestones — `Session pending`, `Curator pending`, and the
 legacy `Audit findings` — mean "filed, not yet reviewed", and an issue
-carrying one is read as parked by every rule here and in
-`linear-automation.md`, with one exception:
+carrying one is read as parked by every rule here, in
+`linear-automation.md` and in `linear-curator.md` → "The curator owns
+review", with one exception:
 `Curator pending` marks the curator's own batch **under** review, so
 its issues stay in the curator's pool. It keeps the parked rhythm:
 it is counted out loud at every bootstrap, and only the curator's own

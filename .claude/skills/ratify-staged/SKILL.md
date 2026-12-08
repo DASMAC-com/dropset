@@ -197,7 +197,7 @@ outgoing edges already include the inherited ones. Then message the live curator
 alone the set in one line, priorities and the edges placed
 (`filed ENG-1 High, ENG-2 Medium; ENG-1 blocks ENG-2 — <why>`); it confirms by
 silence or rewrites, as the board's one priority writer
-(`docs/conventions/linear-automation.md` → "Priorities: the curator writes
+(`docs/conventions/linear-curator.md` → "Priorities: the curator writes
 them"). With no curator live, the proposal stands and is named in the handoff.
 Then say, in plain text: "filed these N tasks; let me know what you think." The
 operator reads the filed bodies in Linear and comments on any that needs work.
