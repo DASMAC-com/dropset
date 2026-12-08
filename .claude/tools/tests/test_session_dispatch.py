@@ -102,6 +102,10 @@ def fake_resolve(number):
     return (ROLES.get(number, "task"), "bedrock")
 
 
+#: The real guard, taken before `setUpModule` swaps in `fake_resolve`.
+REAL_RESOLVE = verb_check.resolve
+
+
 #: The real marker reader, kept before `setUpModule` stubs it out.
 REAL_RECORDED_ROLE = session_dispatch.recorded_role
 
@@ -856,6 +860,24 @@ class IssueRole(unittest.TestCase):
         with self.assertRaises(verb_check.VerbCheckError) as caught:
             session_dispatch.issue_role("12", self.dir, refuse)
         self.assertEqual(str(caught.exception), "ENG-12: title not read (timed out)")
+
+    def test_a_discussion_title_refuses_through_the_launcher_s_guard(self):
+        # The real guard, its title read faked: a discussion in Todo with a
+        # launch token beside the mark is still no launch.
+        def resolve(number):
+            return REAL_RESOLVE(
+                number, lambda _key, _ident: "[Task/Bedrock] [Discussion] today"
+            )
+
+        with (
+            unittest.mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}),
+            self.assertRaises(verb_check.VerbCheckError) as caught,
+        ):
+            session_dispatch.issue_role("14", self.dir, resolve)
+        self.assertEqual(
+            str(caught.exception),
+            "ENG-14: a discussion has no agent; reply on the issue",
+        )
 
     def test_the_picker_is_building_and_names_no_issue(self):
         picker = slot(["issue", "resume"])

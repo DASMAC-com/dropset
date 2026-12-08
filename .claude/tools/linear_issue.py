@@ -208,12 +208,13 @@ def carries_claude_mark(title: str) -> bool:
 
 
 def leads_with_token(title: str) -> bool:
-    """Does ``title`` open with a whole issue token, or ``[Operator]``?"""
+    """Does ``title`` open with a whole issue token, or a no-agent mark
+    (``[Operator]``, ``[Discussion]``) the filer keeps verbatim?"""
     match = re.match(r"\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]", title)
     if match is None:
         return False
     verb, half = match.group(1).lower(), (match.group(2) or "").lower()
-    if verb == "operator":
+    if verb in ("operator", "discussion"):
         return not half
     return verb in TOKEN_VERBS and half in TOKEN_SUBSTRATES
 

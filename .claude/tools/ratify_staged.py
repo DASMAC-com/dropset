@@ -196,6 +196,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import re
 import sys
@@ -205,6 +206,7 @@ import board_batch
 import machine_load
 import verb_check
 from linear_issue import TOKEN_SUBSTRATES, TOKEN_VERBS
+from verb_check import is_discussion
 
 MILESTONE = "Session pending"
 # The curator's under-review mark: stamped on a batch before its ask, cleared by
@@ -295,9 +297,44 @@ query($id: String!, $first: Int!) {
 
 _THREAD_QUERY = """
 query($id: String!) {
-  comment(id: $id) { id parentId resolvedAt issue { id identifier } }
+  comment(id: $id) { id body parentId resolvedAt issue { id identifier title } }
 }
 """
+
+# A discussion's whole read: its body and every comment, with the times and
+# links the listing and the carry need.
+_DISCUSSION_QUERY = """
+query($id: String!, $first: Int!) {
+  issue(id: $id) {
+    id identifier title description state { name type }
+    comments(first: $first) {
+      pageInfo { hasNextPage }
+      nodes { id body resolvedAt parentId createdAt url }
+    }
+  }
+}
+"""
+
+_BODY_UPDATE = board_batch._UPDATE_MUTATION
+
+# The discussion item's flag and its own question, when the review checklist
+# has no room left for it.
+DISCUSSION_TEXT = (
+    "Have you read my replies on the discussion? Tick it once you have; a tick "
+    "writes nothing and does not close it."
+)
+DISCUSSION_HEADER = "Discussion"
+UNREAD_OPTION = {
+    "label": "Not yet",
+    "description": "Leave it unticked; it is shown again in the next ask.",
+}
+# The store a fresh curator reads a discussion's state from: moved or not, the
+# ledger's hash, the last read, the replies not yet shown.
+DISCUSSION_STORE = "ratify-discussions.json"
+# A reply that landed while its resolve failed: thread -> reply id, so the
+# re-run resolves by it and never replies twice.
+PENDING_STORE = "ratify-pending-resolves.json"
+EXCERPT_WORDS = 8
 
 _REPLY_MUTATION = """
 mutation($issueId: String!, $body: String!, $parentId: String) {
@@ -351,6 +388,9 @@ def resolve_threads(
     thread) fails with nothing posted. The reply lands before the resolve: a
     thread resolved with no reply would hide the fold's answer from the
     operator, while a reply left unresolved only shows the thread still open.
+    A reply whose resolve failed is kept in the pending store, so the re-run
+    resolves by it and never replies twice; a reply on a discussion is kept
+    for the next ask's flagged item (:func:`discussion_options`).
     """
     planned = []
     for thread, reply in pairs:
@@ -363,22 +403,31 @@ def resolve_threads(
             )
         planned.append((thread, reply, node))
     lines = []
+    pending = read_json_store(PENDING_STORE)
+    was = dict(pending)
     for thread, reply, node in planned:
         ident = node["issue"]["identifier"]
         if node.get("resolvedAt"):
+            pending.pop(thread, None)
             line = f"ALREADY {ident} thread {thread} | resolved, nothing posted"
         elif dry_run:
             line = f"WOULD RESOLVE {ident} thread {thread} | reply {len(reply)} char(s)"
         else:
-            data = board_batch._post(
-                api_key,
-                _REPLY_MUTATION,
-                {"issueId": node["issue"]["id"], "body": reply, "parentId": thread},
-            )
-            created = data.get("commentCreate") or {}
-            reply_id = (created.get("comment") or {}).get("id")
-            if not created.get("success") or not reply_id:
-                raise RatifyError(f"{ident}: the reply into {thread} failed")
+            reply_id = pending.get(thread)
+            if reply_id is None:
+                data = board_batch._post(
+                    api_key,
+                    _REPLY_MUTATION,
+                    {"issueId": node["issue"]["id"], "body": reply, "parentId": thread},
+                )
+                created = data.get("commentCreate") or {}
+                reply_id = (created.get("comment") or {}).get("id")
+                if not created.get("success") or not reply_id:
+                    raise RatifyError(f"{ident}: the reply into {thread} failed")
+                if is_discussion(node["issue"].get("title") or ""):
+                    record_reply(ident, node.get("body") or "", reply)
+                pending[thread] = reply_id
+                write_json_store(PENDING_STORE, pending)
             data = board_batch._post(
                 api_key,
                 _RESOLVE_MUTATION,
@@ -387,12 +436,16 @@ def resolve_threads(
             if not (data.get("commentResolve") or {}).get("success"):
                 raise RatifyError(
                     f"{ident}: replied ({reply_id}) but resolving {thread} failed "
-                    f"— finish it with linear_gate.py resolve {thread} {reply_id}, "
-                    "never a re-run of this pair (it would reply twice)"
+                    "— re-run the same pairs: the reply is kept, so the re-run "
+                    "resolves by it without replying twice"
                 )
+            pending.pop(thread, None)
+            write_json_store(PENDING_STORE, pending)
             line = f"RESOLVED {ident} thread {thread} | reply {len(reply)} char(s)"
         print(line)
         lines.append(line)
+    if not dry_run and pending != was:
+        write_json_store(PENDING_STORE, pending)
     return lines
 
 
@@ -417,7 +470,8 @@ def in_pool(issue: dict, pool: str) -> bool:
     with no milestone, never a chore-token one, for ``operator``."""
     milestone = (issue.get("projectMilestone") or {}).get("name")
     state = issue.get("state") or {}
-    if state.get("type") in RESOLVED_TYPES:
+    # A discussion is in no pool: never asked as a task, approved or canceled.
+    if state.get("type") in RESOLVED_TYPES or is_discussion(issue.get("title", "")):
         return False
     if pool == "inbox":
         return milestone in (None, "", CURATOR_MILESTONE) and (
@@ -564,6 +618,9 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
     for issue in issues:
         ident = issue["identifier"]
         state = issue.get("state") or {}
+        if is_discussion(issue.get("title") or ""):
+            problems.append(f"{ident} is a discussion, never retokened")
+            continue
         if state.get("type") in RETOKEN_REFUSED_TYPES:
             problems.append(f"{ident} is {state.get('name') or state.get('type')}")
             continue
@@ -648,6 +705,8 @@ def format_pool_listing(issues: list[dict]) -> list[str]:
         (line,) = board_batch.format_listing([issue])
         if is_operator_item(issue):
             line = f"{line}  {OPERATOR_TOKEN}"
+        if is_discussion(issue.get("title") or ""):
+            line = f"{line}  [discussion]"
         if curator_marked(issue):
             line = f"{line}  [{CURATOR_MILESTONE.lower()}]"
         lines.append(line)
@@ -921,12 +980,18 @@ def build_ask(
     notes: dict[str, str] | None = None,
     proposals: list[dict] | None = None,
     operator: dict | None = None,
+    discussions: list[dict] | None = None,
 ) -> dict:
     """The review ask as ``AskUserQuestion`` payloads, one per call: a checkbox
     per task (its priority, then its note or else its title, as the
-    description), in ascending title order across the whole set, then the one
+    description), in ascending title order across the whole set, then the
+    flagged ``discussions`` items (already described), then the one
     ``operator`` option (the fifth box, already described) as its own
     question, then any proposals as further questions.
+
+    A discussion item rides the last review question while it has room,
+    taking a lone task's filler's place; past four it gets its own question
+    after the review ticks, and with no task it is the review alone.
 
     The order is the operator's, never the caller's (operator direction,
     2026-11-23): the operator reviews the batch beside the dialog in a
@@ -947,6 +1012,16 @@ def build_ask(
         for issue in issues
     ]
     questions = _questions(options, ASK_TEXT, ASK_HEADER, NOT_YET_OPTION)
+    flagged = list(discussions or [])
+    if questions and flagged:
+        last = questions[-1]["options"]
+        if last[-1] == NOT_YET_OPTION:
+            last.pop()
+        while flagged and len(last) < MAX_OPTIONS:
+            last.append(flagged.pop(0))
+        if len(last) < MIN_OPTIONS:
+            last.append(dict(NOT_YET_OPTION))
+    questions += _questions(flagged, DISCUSSION_TEXT, DISCUSSION_HEADER, UNREAD_OPTION)
     if operator is not None:
         questions += _questions(
             [operator], OPERATOR_TEXT, OPERATOR_HEADER, NOT_TODAY_OPTION
@@ -1114,9 +1189,13 @@ def resolve_all(api_key: str, project: str, ids: list[str]) -> list[dict]:
 
 
 def review_lines(
-    api_key: str, issues: list[dict], pool: str = "staged"
+    api_key: str, issues: list[dict], pool: str = "staged", read: list | None = None
 ) -> tuple[list[str], list[str]]:
-    """``(report lines, held ids)`` for the ticked tasks."""
+    """``(report lines, held ids)`` for the ticked tasks.
+
+    An open inbox discussion beside them is the shared fetch: its open
+    threads print under one ``DISCUSSION`` line and its id joins ``read``,
+    never ``held``, so the curator's one read covers both."""
     lines: list[str] = []
     held: list[str] = []
     outside = {
@@ -1126,6 +1205,14 @@ def review_lines(
     }[pool]
     for issue in issues:
         ident = issue["identifier"]
+        if pool == "inbox" and open_discussion(issue):
+            threads = open_threads(fetch_comments(api_key, ident))
+            lines.append(f"DISCUSSION {ident} | {len(threads)} open thread(s)")
+            for thread in threads:
+                lines.extend(format_thread(thread))
+            if read is not None:
+                read.append(ident)
+            continue
         if not in_pool(issue, pool):
             lines.append(f"{outside} {ident} | {issue['title']}")
             continue
@@ -1230,6 +1317,13 @@ def plan_approval(
             + ", ".join(i["identifier"] for i in approve)
         )
     target = APPROVED_STATE[pool]
+    talk = [i["identifier"] for i in approve + cancel if is_discussion(i["title"])]
+    if talk:
+        # Ahead of the ALREADY skip: a discussion is never moved by a batch.
+        raise RatifyError(
+            "refusing the batch, nothing written — a discussion is never approved "
+            f"or canceled (it goes Done at the close): {', '.join(talk)}"
+        )
     overlap = {i["identifier"] for i in approve} & {i["identifier"] for i in cancel}
     already = [
         i["identifier"]
@@ -1297,7 +1391,12 @@ def plan_mark(issues: list[dict], mark_id: str) -> tuple[dict[str, dict], list[s
     updates: dict[str, dict] = {}
     skipped: list[str] = []
     for issue in issues:
-        if not in_pool(issue, "inbox"):
+        if open_discussion(issue) and not curator_marked(issue):
+            # The mark that rides a reply awaiting the operator's read.
+            updates[issue["identifier"]] = {"milestone": mark_id}
+        elif open_discussion(issue):
+            continue
+        elif not in_pool(issue, "inbox"):
             skipped.append(issue["identifier"])
         elif not curator_marked(issue):
             updates[issue["identifier"]] = {"milestone": mark_id}
@@ -1308,6 +1407,285 @@ def plan_unmark(issues: list[dict]) -> dict[str, dict]:
     """The writes clearing ``Curator pending`` from whichever of ``issues``
     carry it — never another milestone."""
     return {i["identifier"]: {"milestone": None} for i in issues if curator_marked(i)}
+
+
+# The day's discussion: the operator's notes, moved into the first comment on
+# the readiness yes, answered thread by thread, its body the curator's ledger.
+
+
+def read_json_store(name: str) -> dict:
+    """One of this tool's stores in the substrate directory; empty when absent."""
+    path = ask_record_dir() / name
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        raise RatifyError(f"unreadable store {path}: {exc}") from exc
+    return data if isinstance(data, dict) else {}
+
+
+def write_json_store(name: str, data: dict) -> None:
+    path = ask_record_dir() / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256((text or "").strip().encode()).hexdigest()
+
+
+def excerpt(text: str, words: int = EXCERPT_WORDS) -> str:
+    """The first few words of ``text`` on one line, for the flagged item."""
+    parts = " ".join((text or "").split()).split(" ")
+    return " ".join(parts[:words]) + (" …" if len(parts) > words else "")
+
+
+def open_discussion(issue: dict) -> bool:
+    """An open ``[Discussion]`` in Backlog, bare or under the curator's mark."""
+    state = issue.get("state") or {}
+    milestone = (issue.get("projectMilestone") or {}).get("name")
+    return (
+        is_discussion(issue.get("title") or "")
+        and state.get("type") not in RESOLVED_TYPES
+        and str(state.get("name", "")).lower() == INBOX_STATE.lower()
+        and milestone in (None, "", CURATOR_MILESTONE)
+    )
+
+
+def record_reply(ident: str, on: str, reply: str) -> None:
+    """Keep one reply on a discussion for the next ask's flagged item."""
+    store = read_json_store(DISCUSSION_STORE)
+    entry = store.setdefault(ident, {})
+    entry.setdefault("replies", []).append({"on": excerpt(on), "reply": excerpt(reply)})
+    write_json_store(DISCUSSION_STORE, store)
+
+
+def clear_replies(idents: list[str]) -> None:
+    """The operator's tick: the replies shown are read."""
+    store = read_json_store(DISCUSSION_STORE)
+    touched = [i for i in idents if store.get(i, {}).pop("replies", None)]
+    if touched:
+        write_json_store(DISCUSSION_STORE, store)
+
+
+def replied_ids() -> list[str]:
+    """The discussions holding a reply the operator has not ticked as read."""
+    store = read_json_store(DISCUSSION_STORE)
+    return sorted(i for i, entry in store.items() if entry.get("replies"))
+
+
+def discussion_options(issues: list[dict]) -> list[dict]:
+    """One flagged review item per open discussion with an unread reply: its
+    number, then which comments were answered and how, from the store."""
+    store = read_json_store(DISCUSSION_STORE)
+    options = []
+    for issue in sorted(issues, key=_number):
+        replies = store.get(issue["identifier"], {}).get("replies") or []
+        if not open_discussion(issue) or not replies:
+            continue
+        said = "; ".join(f"on “{r['on']}”: {r['reply']}" for r in replies)
+        options.append(
+            {"label": issue["identifier"], "description": f"Discussion · answered {said}"}
+        )
+    return options
+
+
+def fetch_discussion(api_key: str, ident: str) -> dict:
+    """A discussion's body and comments in one read; anything else refused."""
+    data = board_batch._post(
+        api_key, _DISCUSSION_QUERY, {"id": ident, "first": COMMENTS_PAGE}
+    )
+    issue = data.get("issue")
+    if not isinstance(issue, dict) or not issue.get("id"):
+        raise RatifyError(f"{ident}: no such issue")
+    if not is_discussion(issue.get("title") or ""):
+        raise RatifyError(f"{ident} is not a discussion — its title has no [Discussion]")
+    comments = issue.get("comments") or {}
+    if (comments.get("pageInfo") or {}).get("hasNextPage"):
+        raise RatifyError(f"{ident}: more than {COMMENTS_PAGE} comments")
+    issue["comments"] = comments.get("nodes") or []
+    return issue
+
+
+def _set_body(api_key: str, issue: dict, body: str) -> None:
+    data = board_batch._post(
+        api_key, _BODY_UPDATE, {"id": issue["id"], "input": {"description": body}}
+    )
+    if not (data.get("issueUpdate") or {}).get("success"):
+        raise RatifyError(f"{issue['identifier']}: the body write failed")
+
+
+def remaining_text(text: str, bodies: list[str]) -> str | None:
+    """What of the description a move still has to post: nothing when a
+    top-level comment already holds it whole, the part past the longest
+    comment that is its start (the operator typed on during a move), else
+    all of it."""
+    if not text:
+        return None
+    posted = [b.strip() for b in bodies if b and b.strip()]
+    if text in posted:
+        return None
+    starts = [b for b in posted if text.startswith(b)]
+    if starts:
+        return text[len(max(starts, key=len)) :].strip() or None
+    return text
+
+
+def discussion_line(issue: dict, entry: dict) -> str:
+    """One listing line: read or not, the body's state, the new comments since
+    the last read and the open threads."""
+    ident, text = issue["identifier"], (issue.get("description") or "").strip()
+    comments = issue.get("comments") or []
+    threads = open_threads(comments)
+    if not entry.get("moved_at"):
+        body = "notes waiting" if text else "no notes yet"
+        return f"UNREAD {ident} | {body} | {len(threads)} open thread(s) | {issue['title']}"
+    since = entry.get("read_at") or ""
+    new = [c for c in comments if not c.get("parentId") and c.get("createdAt", "") > since]
+    body = (
+        "ledger clean"
+        if _digest(text) == entry.get("ledger")
+        else "OPERATOR TEXT in the body — ask for it as a comment, act on none of it"
+    )
+    return (
+        f"READ {ident} | moved {entry['moved_at']} | {len(new)} new comment(s), "
+        f"{len(threads)} open thread(s) | {body} | {issue['title']}"
+    )
+
+
+def now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def begin_move(api_key: str, ident: str, *, dry_run: bool = False) -> list[str]:
+    """The readiness yes: post the body verbatim as a top-level comment,
+    confirm it, then clear the body — so a failure leaves the text in both
+    places, never in neither. A re-run finds the post and only clears; a body
+    that changed under the move is refused, and the re-run posts the rest."""
+    store = read_json_store(DISCUSSION_STORE)
+    if store.get(ident, {}).get("moved_at"):
+        raise RatifyError(
+            f"{ident} is already read — its body is the ledger; operator text "
+            "there is asked for as a comment, never moved"
+        )
+    issue = fetch_discussion(api_key, ident)
+    if not open_discussion(issue):
+        raise RatifyError(f"{ident} is not an open discussion in Backlog")
+    text = (issue.get("description") or "").strip()
+    top = [c.get("body") or "" for c in issue["comments"] if not c.get("parentId")]
+    post = remaining_text(text, top)
+    lines = []
+    if dry_run:
+        return [f"WOULD MOVE {ident} | post {len(post or '')} char(s), then clear"]
+    if post:
+        data = board_batch._post(
+            api_key,
+            _REPLY_MUTATION,
+            {"issueId": issue["id"], "body": post, "parentId": None},
+        )
+        created = data.get("commentCreate") or {}
+        comment_id = (created.get("comment") or {}).get("id")
+        if not created.get("success") or not comment_id:
+            raise RatifyError(f"{ident}: the post failed — the body is untouched")
+        node = board_batch._post(api_key, _THREAD_QUERY, {"id": comment_id})
+        if ((node.get("comment") or {}).get("body") or "").strip() != post:
+            raise RatifyError(
+                f"{ident}: the post {comment_id} did not read back — the body is "
+                "untouched"
+            )
+        lines.append(f"POSTED {ident} | comment {comment_id} | {len(post)} char(s)")
+    elif text:
+        lines.append(f"ALREADY {ident} | the body is posted, clearing only")
+    current = (fetch_discussion(api_key, ident).get("description") or "").strip()
+    if current != text:
+        raise RatifyError(
+            f"{ident}: the body changed during the move — nothing cleared; "
+            "re-run --begin and it posts the rest"
+        )
+    if text:
+        _set_body(api_key, issue, "")
+    store[ident] = {"moved_at": today_local(), "ledger": _digest(""), "read_at": now_iso()}
+    write_json_store(DISCUSSION_STORE, store)
+    lines.append(f"CLEARED {ident} | read; the body is now the ledger")
+    return lines
+
+
+def today_local() -> str:
+    return datetime.date.today().isoformat()
+
+
+def append_ledger(api_key: str, ident: str, text: str, *, dry_run: bool = False) -> str:
+    """Append ledger lines to a read discussion's body and keep their hash.
+    Operator text found there is flagged and kept: the ledger only grows."""
+    addition = text.strip("\n")
+    if not addition.strip():
+        raise RatifyError("refusing to append an empty ledger")
+    store = read_json_store(DISCUSSION_STORE)
+    entry = store.get(ident) or {}
+    if not entry.get("moved_at"):
+        raise RatifyError(f"{ident} is not read yet — the body is the operator's notes")
+    issue = fetch_discussion(api_key, ident)
+    stored = issue.get("description") or ""
+    flag = (
+        " | FLAGGED: operator text in the body, kept — ask for it as a comment"
+        if _digest(stored) != entry.get("ledger")
+        else ""
+    )
+    body = f"{stored.rstrip()}\n\n{addition}\n" if stored.strip() else f"{addition}\n"
+    if dry_run:
+        return f"WOULD APPEND {ident} | {len(addition)} char(s){flag}"
+    _set_body(api_key, issue, body)
+    entry["ledger"] = _digest(body)
+    store[ident] = entry
+    write_json_store(DISCUSSION_STORE, store)
+    return f"APPENDED {ident} | {len(addition)} char(s){flag}"
+
+
+def closing_title(date: str, topics: str) -> str:
+    topics = " ".join(topics.split()) or "nothing raised"
+    return f"[Discussion] {date}: {topics}"
+
+
+def close_discussion(
+    api_key: str,
+    project: str,
+    ident: str,
+    topics: str,
+    ledger: str,
+    date: str,
+    *,
+    dry_run: bool = False,
+) -> list[str]:
+    """The close's three writes: the last ledger lines, the rename, Done. The
+    open threads print with their links for the carry; a re-run skips a
+    ledger already appended and a discussion already Done."""
+    issue = fetch_discussion(api_key, ident)
+    title = closing_title(date, topics)
+    (board,) = resolve_all(api_key, project, [ident])
+    lines = [
+        f"OPEN {ident} thread {c['id']} | {c.get('url') or ''} | {excerpt(c.get('body'))}"
+        for c in open_threads(issue["comments"])
+    ]
+    if (issue.get("state") or {}).get("type") == "completed":
+        return lines + [f"ALREADY {ident} | Done"]
+    if not (issue.get("description") or "").rstrip().endswith(ledger.strip()):
+        store = read_json_store(DISCUSSION_STORE)
+        if not store.get(ident, {}).get("moved_at"):
+            raise RatifyError(f"{ident} was never read — nothing to close")
+        lines.append(append_ledger(api_key, ident, ledger, dry_run=dry_run))
+    board_batch.apply_fields(
+        api_key,
+        {ident: {"title": title, "state": "Done"}},
+        {int(board["number"]): board},
+        dry_run=dry_run,
+        retoken=True,
+    )
+    if not dry_run:
+        store = read_json_store(DISCUSSION_STORE)
+        store.pop(ident, None)
+        write_json_store(DISCUSSION_STORE, store)
+    return lines
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -1375,7 +1753,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     for command in (listing, ask, review, approve, gate):
         command.add_argument("--pool", choices=POOLS, default="staged")
     mark = sub.add_parser("mark", help=f"stamp an inbox batch {CURATOR_MILESTONE}")
-    mark.add_argument("--ids", nargs="+", required=True)
+    mark.add_argument(
+        "--ids",
+        nargs="*",
+        default=[],
+        help="the batch; every discussion with an unread reply is added",
+    )
     mark.add_argument("--dry-run", action="store_true")
     unmark = sub.add_parser("unmark", help=f"clear {CURATOR_MILESTONE}")
     which = unmark.add_mutually_exclusive_group(required=True)
@@ -1405,7 +1788,71 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     for mark_part in ("operator", "claude"):
         retoken.add_argument(f"--{mark_part}", choices=tuple(SWITCHES))
     retoken.add_argument("--dry-run", action="store_true")
+    talk = sub.add_parser(
+        "discussions", help="each open discussion's state; --begin moves one"
+    )
+    talk.add_argument("--begin", help="the readiness yes: post the body, then clear it")
+    talk.add_argument("--dry-run", action="store_true")
+    ledger = sub.add_parser("ledger", help="append ledger lines to a read discussion")
+    ledger.add_argument("--id", required=True)
+    ledger.add_argument("--file", required=True)
+    ledger.add_argument("--dry-run", action="store_true")
+    close = sub.add_parser(
+        "close-discussion", help="the close: last ledger lines, the rename, Done"
+    )
+    close.add_argument("--id", required=True)
+    close.add_argument("--topics", required=True, help="`nothing raised` when none")
+    close.add_argument("--ledger-file", required=True)
+    close.add_argument(
+        "--date", help="the operator's local date at the bootstrap; today by default"
+    )
+    close.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
+
+
+def _read_file(path: str, flag: str) -> str:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RatifyError(f"{flag} {path}: {exc}") from exc
+    if not text.strip():
+        raise RatifyError(f"{flag} {path} is empty")
+    return text
+
+
+def run_discussion(args: argparse.Namespace, key: str, project: str) -> int:
+    """``discussions``, ``ledger`` and ``close-discussion``."""
+    if args.cmd == "ledger":
+        (ident,) = parse_ids([args.id])
+        print(append_ledger(key, ident, _read_file(args.file, "--file"), dry_run=args.dry_run))
+        return 0
+    if args.cmd == "close-discussion":
+        (ident,) = parse_ids([args.id])
+        date = args.date or today_local()
+        try:
+            datetime.date.fromisoformat(date)
+        except ValueError as exc:
+            raise RatifyError(f"--date wants YYYY-MM-DD, got {date!r}") from exc
+        ledger = _read_file(args.ledger_file, "--ledger-file")
+        for line in close_discussion(
+            key, project, ident, args.topics, ledger, date, dry_run=args.dry_run
+        ):
+            print(line)
+        return 0
+    if args.begin:
+        (ident,) = parse_ids([args.begin])
+        for line in begin_move(key, ident, dry_run=args.dry_run):
+            print(line)
+        return 0
+    store = read_json_store(DISCUSSION_STORE)
+    issues = board_batch.fetch_issues(key, project, states=[INBOX_STATE])
+    found = sorted((i for i in issues if open_discussion(i)), key=_number)
+    for issue in found:
+        full = fetch_discussion(key, issue["identifier"])
+        print(discussion_line(full, store.get(issue["identifier"]) or {}))
+    if not found:
+        print("none open — no discussion is in Backlog")
+    return 0
 
 
 def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
@@ -1413,8 +1860,19 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
     ``board_batch`` field batch each."""
     if args.cmd == "unmark" and args.all:
         issues = board_batch.fetch_open_in_milestones(key, project, [CURATOR_MILESTONE])
+    elif args.cmd == "mark":
+        # A discussion awaiting the operator's read rides the batch's mark, so
+        # the mark and the ask's flagged item always appear together.
+        replied = replied_ids()
+        if not args.ids and not replied:
+            raise RatifyError("nothing to mark: no --ids and no discussion reply")
+        ids = parse_ids(list(args.ids) + replied)
+        issues = resolve_all(key, project, ids)
     else:
         issues = resolve_all(key, project, parse_ids(args.ids))
+    if args.cmd == "unmark" and not args.dry_run:
+        # The operator's tick on the flagged item: its replies are read.
+        clear_replies([i["identifier"] for i in issues if is_discussion(i["title"])])
     if args.cmd == "mark":
         updates, skipped = plan_mark(
             issues, milestone_id(key, project, CURATOR_MILESTONE)
@@ -1469,8 +1927,9 @@ def run(argv: list[str]) -> int:
             board_batch.env_var("LINEAR_API_KEY"), pairs, dry_run=args.dry_run
         )
         return 0
-    if args.cmd in ("mark", "unmark"):
-        return run_mark(
+    if args.cmd in ("mark", "unmark", "discussions", "ledger", "close-discussion"):
+        handler = run_mark if args.cmd in ("mark", "unmark") else run_discussion
+        return handler(
             args,
             board_batch.env_var("LINEAR_API_KEY"),
             board_batch.env_var("LINEAR_PROJECT_ID"),
@@ -1519,7 +1978,8 @@ def run(argv: list[str]) -> int:
             ]
         elif pool == "inbox":
             issues = board_batch.fetch_issues(key, project, states=[INBOX_STATE])
-            members = [i for i in issues if in_pool(i, pool)]
+            # A discussion is listed, marked, though it is no member.
+            members = [i for i in issues if in_pool(i, pool) or open_discussion(i)]
             lines = format_pool_listing(members) or [f"none {POOL_WHERE[pool]}"]
         elif pool == "operator":
             issues = board_batch.fetch_issues(key, project, states=[OPERATOR_STATE])
@@ -1536,7 +1996,10 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.cmd == "ask":
-        if not args.ids and parent is None and not args.operator:
+        # A discussion with a reply awaiting the operator's read rides every
+        # inbox ask as a flagged review item, an empty inbox included.
+        replied = replied_ids() if pool == "inbox" else []
+        if not args.ids and parent is None and not args.operator and not replied:
             raise RatifyError(
                 "nothing to ask: pass --ids or --parent, --operator, or both"
             )
@@ -1548,7 +2011,8 @@ def run(argv: list[str]) -> int:
             issues = resolve_all(key, project, ids) if ids else []
         staged = [i for i in issues if in_pool(i, pool)]
         skipped = [i["identifier"] for i in issues if not in_pool(i, pool)]
-        if ids and not staged:
+        flagged = discussion_options(resolve_all(key, project, replied)) if replied else []
+        if ids and not staged and not flagged:
             raise RatifyError(f"none of these is {POOL_WHERE[pool]}")
         operator_ids = parse_ids([args.operator]) if args.operator else []
         if len(operator_ids) > 1:
@@ -1562,10 +2026,22 @@ def run(argv: list[str]) -> int:
             if isinstance(raw, list)
             else []
         )
+        consumed = (
+            list(dict.fromkeys(i for p in raw for i in _hand_off_ids(p)))
+            if isinstance(raw, list)
+            else []
+        )
+        looked_up = list(dict.fromkeys(tokened + consumed))
         members = {
             i["identifier"]: i
-            for i in (resolve_all(key, project, tokened) if tokened else [])
+            for i in (resolve_all(key, project, looked_up) if looked_up else [])
         }
+        talk = [i for i in consumed if is_discussion(members[i]["title"])]
+        if talk:
+            # The merge path's guard: a discussion is never killed or merged.
+            raise RatifyError(
+                f"--proposals kills or merges a discussion: {', '.join(talk)}"
+            )
         proposals = parse_proposals(raw, members)
         operator = None
         if operator_ids:
@@ -1579,7 +2055,7 @@ def run(argv: list[str]) -> int:
                 "label": ident,
                 "description": operator_note(base, dates, datetime.date.today()),
             }
-        payload = build_ask(staged, notes, proposals, operator)
+        payload = build_ask(staged, notes, proposals, operator, flagged)
         if parent is not None:
             # What `approve --parent` checks its set against.
             write_ask_record(parent, [i["identifier"] for i in staged])
@@ -1589,6 +2065,8 @@ def run(argv: list[str]) -> int:
             with open(args.out, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(payload, indent=2) + "\n")
             print(f"WROTE {args.out} | {len(staged)} task(s)", end="")
+            talk = ", ".join(o["label"] for o in flagged)
+            print(f", discussion {talk}" if flagged else "", end="")
             print(f", operator {operator['label']}" if operator else "", end="")
             print(f", skipped {', '.join(skipped)}" if skipped else "")
             # The questions, ready to pass to AskUserQuestion unchanged, one
@@ -1607,8 +2085,14 @@ def run(argv: list[str]) -> int:
             # A parent names the whole set, already-moved tasks included; only
             # the ones still staged have anything to review.
             issues = [i for i in issues if in_pool(i, pool)] or issues
-        lines, _ = review_lines(key, issues, pool)
+        read: list[str] = []
+        lines, _ = review_lines(key, issues, pool, read)
         print("\n".join(lines))
+        if read:
+            store = read_json_store(DISCUSSION_STORE)
+            for ident in read:
+                store.setdefault(ident, {})["read_at"] = now_iso()
+            write_json_store(DISCUSSION_STORE, store)
         return 0
 
     if args.cmd == "approve" and args.chore is not None:
