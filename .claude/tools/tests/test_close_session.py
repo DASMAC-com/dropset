@@ -1704,6 +1704,8 @@ class SignalTabTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("iterm_api_tree", path)
         stale = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stale)
+        # The tool runs inside the tree it removes: its own cwd goes too.
+        os.chdir(tree)
         shutil.rmtree(tree)
         calls: list[tuple[list[str], str]] = []
 
