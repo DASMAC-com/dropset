@@ -25,6 +25,9 @@ import secrets_probe as sp  # noqa: E402
 SECRET_L = "lin_api_hunter2"
 SECRET_G = "ghp_hunter2"
 ENV = {"LINEAR_API_KEY": SECRET_L, "GITHUB_MCP_PAT": SECRET_G}
+SECRET_B = "bedrock_hunter2"
+BEDROCK_ENV = {"AWS_BEARER_TOKEN_BEDROCK": SECRET_B, "AWS_REGION": "us-west-2"}
+BEDROCK_URL = sp.BEDROCK_ENDPOINT.format(region="us-west-2")
 
 
 class _Response(io.BytesIO):
@@ -41,9 +44,9 @@ def _ok(request, timeout):
     return _Response(json.dumps({"login": "someone"}).encode())
 
 
-def _http(code):
+def _http(code, body=b""):
     def opener(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, code, "no", {}, io.BytesIO())
+        raise urllib.error.HTTPError(request.full_url, code, "no", {}, io.BytesIO(body))
 
     return opener
 
@@ -121,6 +124,54 @@ class SecretsProbeTest(unittest.TestCase):
         rc, out = _run(["github"], ENV, opener)
         self.assertEqual(rc, 1)
         self.assertEqual(out.strip(), "github: FAIL — unreachable (IncompleteRead)")
+
+    def test_bedrock_is_probed_only_when_named(self) -> None:
+        opener = mock.Mock(side_effect=_ok)
+        rc, out = _run([], {**ENV, **BEDROCK_ENV}, opener)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("bedrock", out)
+        self.assertNotIn(BEDROCK_URL, [c.args[0].full_url for c in opener.mock_calls])
+
+    def test_a_working_bedrock_token_passes_with_its_auth_shape(self) -> None:
+        seen = {}
+
+        def opener(request, timeout):
+            seen[request.full_url] = request.get_header("Authorization")
+            return _Response(json.dumps({"inferenceProfileSummaries": []}).encode())
+
+        rc, out = _run(["bedrock"], BEDROCK_ENV, opener)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.strip(), "bedrock: pass")
+        self.assertEqual(seen, {BEDROCK_URL: f"Bearer {SECRET_B}"})
+
+    def test_a_bedrock_authentication_403_is_a_rejection(self) -> None:
+        # The measured shape of a bad key: 403 `AccessDeniedException`.
+        body = (
+            b'{"Message":"Authentication failed: Please make sure your API Key'
+            b' is valid."}'
+        )
+        rc, out = _run(["bedrock"], BEDROCK_ENV, _http(403, body))
+        self.assertEqual(rc, 1)
+        self.assertEqual(out.strip(), "bedrock: FAIL — rejected (HTTP 403)")
+        self.assertNotIn("hunter2", out)
+        self.assertNotIn("Authentication", out)
+
+    def test_a_bedrock_permission_denial_is_not_a_rejection(self) -> None:
+        body = (
+            b'{"Message":"User: arn:aws:iam::1:user/agent is not authorized to'
+            b' perform: bedrock:ListInferenceProfiles"}'
+        )
+        _, out = _run(["bedrock"], BEDROCK_ENV, _http(403, body))
+        self.assertEqual(out.strip(), "bedrock: FAIL — HTTP 403")
+
+    def test_a_bedrock_probe_needs_a_valid_region_before_sending(self) -> None:
+        opener = mock.Mock()
+        _, out = _run(["bedrock"], {"AWS_BEARER_TOKEN_BEDROCK": SECRET_B}, opener)
+        self.assertIn("bedrock: FAIL — AWS_REGION unset", out)
+        bad = {**BEDROCK_ENV, "AWS_REGION": "evil.example.com/x"}
+        _, out = _run(["bedrock"], bad, opener)
+        self.assertIn("AWS_REGION is not a region", out)
+        opener.assert_not_called()
 
     def test_an_unknown_service_is_a_usage_error(self) -> None:
         with mock.patch("sys.stderr", io.StringIO()):

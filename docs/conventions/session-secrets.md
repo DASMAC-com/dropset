@@ -437,14 +437,15 @@ shell init (the taker):
   value fills only an empty variable, so a key pinned by hand still wins.
   Anything still empty falls back to the bounded 1Password read above, and a
   launch handed every secret it needs makes no read and so no sign-out.
-- **The gate's re-read is unchanged.** A handed Linear key or GitHub PAT
-  rotated since the morning is rejected and re-read once, like any held value;
-  the one addition is its notice, which names the secret and says the
-  dispatcher holds a stale value, so the operator can close and relaunch the
-  dispatcher's session. Unattended, that re-read times out and the launch
-  refuses, naming the secret. **A handed Bedrock token is never re-read** (no
-  Bedrock probe): a rotated one fails in that dispatcher's tabs until it is
-  relaunched or the switch is set.
+- **The gate re-reads every handed secret alike.** A handed Linear key, GitHub
+  PAT or Bedrock token rotated since the morning is rejected and re-read once,
+  like any held value; the one addition is its notice, which names the secret
+  and says the dispatcher holds a stale value, so the operator can close and
+  relaunch the dispatcher's session. Unattended, that re-read times out and the
+  launch refuses, naming the secret. **The Bedrock token is probed only when
+  handed** (a one-result `ListInferenceProfiles`): one this launch just read
+  from 1Password is as fresh as a re-read. Bedrock answers a bad key with a 403
+  that only its message tells from a permission denial, which is never re-read.
 - **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
   The hand-off is keyed on the launch, never on the verb's name. A pipe with no
   writer (its giver died) times out, is removed and falls back. So does a pipe

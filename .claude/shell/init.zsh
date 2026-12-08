@@ -671,6 +671,11 @@ _ds_op_timed_out() {
 # (Linear's `viewer`, GitHub's `/user`) and prints only pass or fail — never a
 # value, so nothing reaches the session's history.
 #
+# Bedrock is probed (a one-result `ListInferenceProfiles`) only when its token
+# came from the dispatcher's hand-off (`_ds_handed`, set by `_ds_bedrock_env`):
+# a token this launch just read from 1Password is as fresh as a re-read would
+# be, so only a handed one, held since the dispatcher launched, can be stale.
+#
 # A secret that is SET but REJECTED (the probe's `rejected (…)` reason) is
 # re-read from 1Password once, when its own `DS_OP_*` reference is configured,
 # then re-probed: the shell is holding a value rotated since it read it,
@@ -687,12 +692,16 @@ _ds_secrets_gate() {
   setopt localoptions noxtrace noverbose
   [[ "$DS_SECRETS_VERIFY" == 0 ]] && return 0
   local out svc var ref
-  local -a reread
-  out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py")" && return 0
+  local -a reread probed=()
+  (( ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
+    probed=(linear github bedrock)
+  out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")" &&
+    return 0
   for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
       linear) var=LINEAR_API_KEY ref=DS_OP_LINEAR_REF ;;
       github) var=GITHUB_MCP_PAT ref=DS_OP_GITHUB_REF ;;
+      bedrock) var=AWS_BEARER_TOKEN_BEDROCK ref=DS_OP_BEDROCK_REF ;;
       *) continue ;;
     esac
     [[ -n "${(P)var}" && -n "$DS_OP_ACCOUNT" && -n "${(P)ref}" ]] || continue
@@ -710,7 +719,15 @@ _ds_secrets_gate() {
   if (( ${#reread} )); then
     # A re-read that times out has refused already, naming the secret.
     _ds_secrets || return 1
-    if out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py")"; then
+    # `_ds_secrets` reads only the two keys; the Bedrock token is read here,
+    # and recorded as this launch's own so the substrate restore still
+    # recognizes it (`_ds_substrate_unset`).
+    if (( ${reread[(Ie)bedrock]} )); then
+      _ds_op_read AWS_BEARER_TOKEN_BEDROCK DS_OP_BEDROCK_REF || return 1
+      export AWS_BEARER_TOKEN_BEDROCK
+      _DS_LAUNCHER_TOKEN="$AWS_BEARER_TOKEN_BEDROCK"
+    fi
+    if out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")"; then
       print -u2 "dropset: re-read ${reread[*]} from 1Password — this shell" \
         'held a rejected value (a rotated token).'
       return 0
