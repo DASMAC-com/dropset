@@ -55,7 +55,7 @@ server at the same URL, user scope, sending
 `Authorization: Bearer ${LINEAR_API_KEY}`, is expected to reach every
 session. The Python board tools take that key **bare** —
 confusing the two forms gives a convincing false negative. Detail:
-`docs/conventions/linear-automation.md`.
+`linear-automation.md`.
 
 ### Scheduler sessions
 
@@ -67,7 +67,8 @@ or body; what it needs
 changed it messages to the curator. At close-out it **winds the fleet down**: a
 wind-down message names each session's verdict, **finish** (In Review, while its
 path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md`.
-Detail: the `schedule` skill and `docs/conventions/linear-automation.md`.
+Detail: the `schedule` skill and `linear-curator.md` → "The scheduler's
+proposals".
 
 ### The architect session
 
@@ -101,8 +102,8 @@ hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits
-into sequential PRs**. Detail: `docs/conventions/linear-filing.md`;
-the write-mangle rules stay in `linear-automation.md`.
+into sequential PRs**. Detail: `linear-filing.md`; the write-mangle
+rules: `linear-patch.md` → "Write-mangle rules for every body you file".
 
 ### The Linear state tracks the session, not the PR
 
@@ -113,7 +114,7 @@ operator-ratified complete — never merely merged. Linear makes **no
 state transition on merge** (a team setting), so the In Review state
 `review-pr` writes at the enqueue handoff persists until an explicit
 approval, and a worktree is pruned on the issue's **status type**, never
-on PR-merged. Detail: `docs/conventions/linear-automation.md`.
+on PR-merged. Detail: `linear-automation.md`.
 
 ### Claude: meta-work prefix
 
@@ -125,7 +126,7 @@ carry a leading **`Claude:`** token on their **Linear issue title**
 skills (`linear-task`, `schedule`) emit it at filing time.
 It is a **Linear-title signal only — never a PR title** (PR titles keep
 `type(ENG-###): Subject`). Detail:
-`docs/conventions/linear-automation.md`.
+`linear-automation.md`.
 
 ### The issue token
 
@@ -144,7 +145,7 @@ same doc.
 auto-links and can auto-transition issues merely mentioned. Refer to
 other work by title or a plain GitHub link. The two carve-outs (the
 `type(ENG-###):` title scope, terminal / TUI output):
-`docs/conventions/linear-automation.md`.
+`linear-automation.md`.
 
 ### Partial edits — use `patch`, don't re-send the body
 
@@ -164,7 +165,7 @@ the MCP `patch`, where the abort is worth the echo. Non-body field
 writes go through `board_batch.py` (`state` is a single-issue alias).
 Anchors must match the **stored** text exactly once; Linear rewrites an
 `ENG-###` into a mention node, so never anchor on one. Detail:
-`docs/conventions/linear-automation.md`.
+`linear-patch.md` → "Partial edits — the `patch` argument".
 
 ### Backlog reviews, Todo pulls
 
@@ -193,7 +194,7 @@ A session files **nothing that is only a trim**: what it kept running into goes
 in its `Session account` block, which the daily digest lifts for `trim-context`,
 the **fold analyst** that the analyst session (`analyze`) runs each morning.
 Detail:
-`docs/conventions/linear-automation.md`, `trim-context` and `analyze`.
+`linear-automation.md`, `trim-context` and `analyze`.
 
 ### Blocking relations
 

@@ -310,7 +310,7 @@ def add_claude_prefix(title: str) -> str:
 
 # Any Linear tag in an anchor is fatal: Linear rewrites `ENG-123` into an
 # issue-mention node, so the stored text is an element, not the literal string,
-# and the anchor can never match. See `docs/conventions/linear-automation.md`
+# and the anchor can never match. See `docs/conventions/linear-patch.md`
 # → "Partial edits — the `patch` argument".
 _ENG_TAG_RE = re.compile(r"ENG-\d+")
 
