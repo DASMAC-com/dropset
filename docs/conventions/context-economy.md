@@ -178,6 +178,10 @@ reports its own spend makes the ceiling checkable, and makes a long
 session visible while it is still running rather than in a mining pass
 weeks later.
 
+## Measuring the cost
+
+How a session's spend is stated, reconciled and watched.
+
 ### Cost at close
 
 No cost is forecast before a session runs, and nothing is stamped at
@@ -252,8 +256,8 @@ negative (the bill is one Marketplace service per model), and the spend
 cap's `TokenRate*` stack parameters mirror one model's configured
 rate and must move with it. The rest of what it encodes —
 the exact rates, the classifier's ~8% gap, the cap's 1% margin,
-substrate attribution and the local daily view — is in
-`context-economy-evidence.md` → "Reconciling against the bill".
+substrate attribution and the local daily view — is in the same-named
+section of the [evidence ledger](context-economy-evidence.md).
 
 ### The prompt-cache TTL
 
@@ -498,16 +502,28 @@ Session length bounds how many turns replay a result; the levers bound
 what a single call returns. They live in three bounded siblings, each
 read at its trigger:
 
-- [`context-economy-reading.md`](context-economy-reading.md) — searching
-  and reading files: the narrowest form, search scope, `--context`
-  density, slice reads, the four whole-read licenses and section maps.
-- [`context-economy-commands.md`](context-economy-commands.md) —
-  commands and their output: call-site sweeps, listing and blob
-  commands, the Grep tool, Linear and MCP reads, persisted results,
-  `run_quiet.py` and its logs, suites, builds, dry runs, fan-outs,
-  polls, checkers and the scripts you write.
-- [`context-economy-images.md`](context-economy-images.md) — screenshots
-  and rendered output: assert first, clip, downscale, measure.
+- Searching: `context-economy-reading.md` → "Ask for the narrowest
+  thing"; search scope, `context-economy-reading.md` → "Narrow by
+  SCOPE"; `--context` density, `context-economy-reading.md` → "scales
+  with match DENSITY".
+- Reading files: `context-economy-reading.md` → "Read large known files
+  by slice"; the whole-read licenses, `context-economy-reading.md` →
+  "Four sufficient conditions"; section maps,
+  `context-economy-reading.md` → "Make the map a PRECONDITION".
+- Sweeps: `context-economy-commands.md` → "Sweeps, listings and
+  searches" — call-site sweeps, listing and blob commands, the Grep tool.
+- MCP reads: `context-economy-commands.md` → "MCP reads and persisted
+  results" — Linear and MCP reads, persisted results, structure maps.
+- Builds: `context-economy-commands.md` → "Logs, suites and builds" —
+  `run_quiet.py` and its logs, suites, builds.
+- Polls: `context-economy-commands.md` → "Fan-outs, polls and log
+  tails".
+- Scripts: `context-economy-commands.md` → "Dry runs, scripts and
+  checkers" — dry runs, the scripts you write, checkers.
+- Screenshots: `context-economy-images.md` → "Screenshots you take" —
+  assert first, clip.
+- Images handed over: `context-economy-images.md` → "Supplied
+  screenshots and rendered output" — downscale, measure.
 
 ## When the harness prefers Bash
 
@@ -526,7 +542,7 @@ nudge arrives.
   `offset`/`limit`.** `cat` cannot slice, and the slice is the whole rule.
   Reach for `sed -n 'A,Bp'` only once a map has given you the range — and
   when you do, it counts against the slice tally
-  ([`context-economy-reading.md`](context-economy-reading.md)) like any
+  (`context-economy-reading.md` → "Before the third slice") like any
   other slice.
 - **A section map still comes first**, whichever tool draws it.
 

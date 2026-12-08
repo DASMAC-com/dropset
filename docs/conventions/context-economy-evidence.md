@@ -1,3 +1,5 @@
+<!-- cold-file: provenance only, never told to a session -->
+
 # Context economy: evidence ledger
 
 The measurements and incident narrative behind the rules in

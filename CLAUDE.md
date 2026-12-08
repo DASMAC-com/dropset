@@ -281,7 +281,7 @@ per-PR overhead floor), but the upper bound is **absolute**. Lines
 proxy turns; the metric is **dollars**, and **every session states its
 own cost at close**. **Sonnet-tier task workers are rejected.** Detail:
 `docs/conventions/context-economy.md` → "Session length is itself a
-cost lever".
+cost lever"; the Sonnet ruling: same doc → "The ratified cost posture".
 
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
 files and this file at 32,000 bytes, descriptions at 1,024, with no
@@ -305,7 +305,7 @@ result with `.claude/tools/read_result.py` and a file at another ref
 with `.claude/tools/show_at_ref.py`, never whole. A **script you write
 is a tool-result generator** — default it to a ranked summary, the full
 series behind a flag. Track wasteful payloads for `/session-metrics`.
-Detail: `docs/conventions/context-economy.md`.
+Detail: `docs/conventions/context-economy.md` → "The levers".
 
 ## Shell commands
 

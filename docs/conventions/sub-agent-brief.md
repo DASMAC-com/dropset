@@ -97,7 +97,7 @@ tool. Change both together.
 >   with `offset`/`limit`.** Don't pull a whole `CLAUDE.md`, doc, or
 >   SKILL.md into context to use a fraction of it; a whole-file Read of
 >   a large file is a top token sink (see
->   [context economy](context-economy.md)).
+>   `context-economy-reading.md` → "Read large known files by slice").
 > - **Read each file you need once, then reason from it.** Open the
 >   handful of files your task touches a single time up front (slicing
 >   the large ones as above) and work from what you've read — don't

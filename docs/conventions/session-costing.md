@@ -2,7 +2,8 @@
 
 How a session's dollar figure is made, where it travels, and how it is
 held to the bill. The rules for spending less are in
-[`context-economy.md`](context-economy.md); this page covers only the
+[`context-economy.md`](context-economy.md) → "Session length is itself a
+cost lever" and "The levers"; this page covers only the
 pricing.
 
 ## How a session is priced
