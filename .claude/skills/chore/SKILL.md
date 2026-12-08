@@ -61,13 +61,12 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
 1. **Do the work.** Decisions go through `AskUserQuestion`, the
    recommended option first.
 
-1. **Hand off: summary, metrics, then one Done ask** — `review-pr`'s
-   post-merge shape, so the operator answers Done in this tab rather
-   than finding the issue on the board.
+1. **Hand off: summary, record, then the metrics in one Done ask** —
+   `review-pr`'s post-merge shape, so the operator answers Done in this
+   tab, with the figure in front of them, rather than finding the issue
+   on the board.
 
    1. **Say what was done and where it landed**, in a few lines.
-
-   1. **Run `/session-metrics`**, the shared tail.
 
    1. **Record the outcome on the issue** with a zero-echo append —
       what was produced, where it is, anything left over, and last the
@@ -87,12 +86,31 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
         --state 'In Review'
       ```
 
-   1. **Ask once**, via `AskUserQuestion` — *"Everything on the
-      checklist is done: mark Done and close?"* — **"Mark Done
-      (Recommended)"** first, **"Leave In Review"** second. Ask only
-      when every checklist item is done and nothing is left open; an
-      open follow-up or an unticked item skips the ask and leaves In
-      Review, naming why. On the yes, the session's **last** tool call
+   1. **Ask once, carrying the metrics.** Ask only when every
+      checklist item is done and nothing is left open; an open
+      follow-up or an unticked item skips the ask and leaves In
+      Review, naming why, after the `/session-metrics` steps (the
+      cost block is already on the issue). Otherwise
+      dry-run the end, which re-checks its gates and carries the
+      `brief`, so there is no separate `session_metrics.py` call:
+
+      ```sh
+      python3 .claude/tools/close_session.py --end --state Done \
+        --issue ENG-<n> --dry-run
+      ```
+
+      A `refused` line is an item: fix it and re-run, or leave In
+      Review naming why, after the tail as above. A `null` `brief` is
+      an unpriced session: run `/session-metrics` step 2 for the id and
+      re-run the dry run with `--session-id <uuid>`.
+
+      Then, **in one turn**: print its `brief` verbatim, write the
+      `Session account` block (`/session-metrics` step 3), and ask via
+      `AskUserQuestion` — *"Everything on the checklist is done: mark
+      Done and close?"* — **"Mark Done (Recommended)"** first, **"Leave
+      In Review"** second. The figure excludes that turn and the close
+      call after it; the close's cost line and the exit estimate count
+      them. On the yes, the session's **last** tool call
       **ends** it: Done, the cost line, the tab marked green and moved
       leftmost, then its own client, so the operator presses nothing
       (a failed write or append keeps it alive, saying why):

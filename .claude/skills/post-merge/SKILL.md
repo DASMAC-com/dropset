@@ -117,20 +117,22 @@ chose; an unasked one is a dropped step.
      --leftovers-file <scratchpad>/leftovers.json --dry-run
    ```
 
-   Print its `brief` verbatim, then write the `Session account` block
-   (`/session-metrics` step 3) unprompted — no approval, no question —
-   then the close summary: the cost line, what landed (PR, merge time,
-   the issue's checklist state), the held notifications and the
-   leftovers with their dispositions. A `null` `brief` is an unpriced
-   session: run `/session-metrics` step 2 for the id and re-run the
-   dry run with `--session-id <uuid>`.
+   A `refused` line is an item: fix it, then re-run; print nothing
+   until it passes. A `null` `brief` is an unpriced session: run
+   `/session-metrics` step 2 for the id and re-run the dry run with
+   `--session-id <uuid>`. The session id defaults to
+   `CLAUDE_SESSION_ID`, so there is no `printenv` turn; pass
+   `--session-id <uuid>` only when `session-metrics` had to derive it.
 
-   The session id defaults to `CLAUDE_SESSION_ID`, so there is no
-   `printenv` turn; pass `--session-id <uuid>` only when
-   `session-metrics` had to derive it.
-
-   A `refused` line is an item: fix it, then re-run. Once it passes,
-   ask via `AskUserQuestion` — *"N leftovers disposed, metrics captured —
+   Then, **in the same turn as the ask**, so the operator answers with
+   the figure in front of them: its `brief` verbatim, the close summary
+   (the cost line, what landed — PR, merge time, the issue's checklist
+   state — the held notifications and the leftovers with their
+   dispositions), and last the `Session account` block
+   (`/session-metrics` step 3), written unprompted. The figure excludes
+   that turn and the close call after it, which the close's cost line
+   and the exit estimate count. Ask via
+   `AskUserQuestion` — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing
    the worktree also ends its shell."* — with **"Mark Done and remove the
    worktree (Recommended)"**, **"Mark Done, keep the worktree"** and
@@ -170,8 +172,8 @@ A **`chore`** runs in the base checkout, which `schedule` and
 other chores share: git safety is `git status --short` there (dirt
 this session made is an item; other dirt is reported unattributed),
 and a yes is the close tool's no-worktree end — Done, the cost line,
-the tab signal and the client's exit — so a chore, with no dry run to
-carry the brief, runs `/session-metrics` whole before the question:
+the tab signal and the client's exit — whose `--dry-run` carries the
+brief into the ask's turn (`chore`'s hand-off step):
 
 ```sh
 python3 .claude/tools/close_session.py --end --state Done --issue ENG-###

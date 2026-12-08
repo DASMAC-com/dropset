@@ -32,8 +32,10 @@ minutes, the running session's own, and names it
 `session id: <uuid> (via newest)`.
 
 **A close through `close_session.py` skips this call**: its result
-carries the same paragraph as `brief`, and `post-merge`'s dry run
-prints that field instead, then goes to step 3.
+carries the same paragraph as `brief`, and the `post-merge` and
+`chore` dry runs print that field instead, then go to step 3, in the
+turn of the Done ask; a `null` field takes step 2 first, and a second
+`null` prints `session id: unresolved`.
 
 **2. Only on its `no session id` refusal** (the variable is empty and
 the fallback found no fresh transcript, or more than one), derive the id by
@@ -85,7 +87,7 @@ That is the whole skill.
   variable, and the block lands after the state write, zero-echo:
   `python3 .claude/tools/close_session.py --state <state>`. Pass
   `--session-id <uuid>` only when step 2 had to derive it.
-- **A chore** has no close tool: print
+- **A chore** may stop at In Review, short of the close tool: print
   `session_metrics.py --cost-line`, `Write` the block into the handoff
   note, and append that with `linear_issue.py append`.
 - **A scheduler session** has no issue: its last checkpoint carries
