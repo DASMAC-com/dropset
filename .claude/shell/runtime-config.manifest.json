@@ -83,6 +83,16 @@
       ]
     },
     {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": "20",
+      "kind": "knob",
+      "name": "DROPSET_SPEC_MAX_TICKS",
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
@@ -557,7 +567,7 @@
     },
     {
       "anchor": ".claude/tools/spec_markers.py",
-      "default": "12",
+      "default": "8",
       "kind": "knob",
       "name": "DS_SPEC_MAX_OPEN_ITEMS",
       "required": false,
@@ -568,7 +578,7 @@
     },
     {
       "anchor": ".claude/tools/spec_markers.py",
-      "default": "5",
+      "default": "8",
       "kind": "knob",
       "name": "DS_SPEC_MAX_ROUNDS",
       "required": false,

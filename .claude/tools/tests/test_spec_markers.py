@@ -432,7 +432,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual(
             out,
             "spec-markers | 3 open item(s); index and inline agree; "
-            f"lines {lines}/400, open 3/12, rounds 0/5\n",
+            f"lines {lines}/400, open 3/8, ticks 0/20, rounds 0/8\n",
         )
 
     def test_quiet_prints_nothing(self):
@@ -446,7 +446,7 @@ class RunTests(unittest.TestCase):
         # size counts.
         self.assertEqual(len(lines), 4)
         self.assertEqual(lines[2], f"spec-markers | {sm.INDEX_EXAMPLE}")
-        self.assertIn("open 0/12", lines[3])
+        self.assertIn("open 0/8", lines[3])
 
     def test_example_entry_is_itself_a_valid_index_entry(self):
         entry = sm.INDEX_EXAMPLE.split("'")[1]
@@ -621,17 +621,22 @@ class SnapshotTests(unittest.TestCase):
 
 
 class LimitTests(unittest.TestCase):
-    """The three knobs: the environment first, then the manifest default."""
+    """The four knobs: the environment first, then the manifest default."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def manifest(self, defaults: dict[str, str | None]) -> sm.Path:
+    def manifest(
+        self, defaults: dict[str, str | None], successors: dict[str, str] = None
+    ) -> sm.Path:
         rows = [
             {"name": name, "kind": "knob", "default": value}
             for name, value in defaults.items()
         ]
+        for row in rows:
+            if row["name"] in (successors or {}):
+                row["successor"] = successors[row["name"]]
         path = sm.Path(self.tmp.name) / "manifest.json"
         path.write_text(sm.json.dumps({"variables": rows}), encoding="utf-8")
         return path
@@ -643,8 +648,9 @@ class LimitTests(unittest.TestCase):
             limits,
             {
                 "DS_SPEC_MAX_LINES": 400,
-                "DS_SPEC_MAX_OPEN_ITEMS": 12,
-                "DS_SPEC_MAX_ROUNDS": 5,
+                "DS_SPEC_MAX_OPEN_ITEMS": 8,
+                "DROPSET_SPEC_MAX_TICKS": 20,
+                "DS_SPEC_MAX_ROUNDS": 8,
             },
         )
 
@@ -653,11 +659,33 @@ class LimitTests(unittest.TestCase):
             {
                 "DS_SPEC_MAX_LINES": "7",
                 "DS_SPEC_MAX_OPEN_ITEMS": "2",
+                "DROPSET_SPEC_MAX_TICKS": "3",
                 "DS_SPEC_MAX_ROUNDS": "1",
             }
         )
         limits, _ = sm.resolve_limits({}, path)
-        self.assertEqual(list(limits.values()), [7, 2, 1])
+        self.assertEqual(list(limits.values()), [7, 2, 3, 1])
+
+    def test_the_marker_cap_reads_its_successor_first(self):
+        new, old = "DROPSET_SPEC_MAX_OPEN_ITEMS", "DS_SPEC_MAX_OPEN_ITEMS"
+        path = self.manifest({old: "8"}, {old: new})
+        for env, want in (
+            ({new: "3", old: "5"}, 3),
+            ({old: "5"}, 5),
+            ({new: "x", old: "5"}, 5),
+            ({}, 8),
+        ):
+            self.assertEqual(sm.resolve_limits(env, path)[0][old], want, env)
+
+    def test_only_the_marker_cap_reads_a_successor(self):
+        new, old = "DROPSET_SPEC_MAX_LINES", "DS_SPEC_MAX_LINES"
+        path = self.manifest({old: "400"}, {old: new})
+        self.assertEqual(sm.resolve_limits({new: "9"}, path)[0][old], 400)
+
+    def test_a_row_without_a_successor_reads_its_own_name(self):
+        path = self.manifest({"DS_SPEC_MAX_OPEN_ITEMS": "8"})
+        limits, _ = sm.resolve_limits({"DS_SPEC_MAX_OPEN_ITEMS": "4"}, path)
+        self.assertEqual(limits["DS_SPEC_MAX_OPEN_ITEMS"], 4)
 
     def test_the_environment_overrides_the_manifest(self):
         path = self.manifest({"DS_SPEC_MAX_LINES": "7"})
@@ -689,18 +717,24 @@ class LimitTests(unittest.TestCase):
     def test_report_marks_at_and_over(self):
         limits = {
             "DS_SPEC_MAX_LINES": 400,
-            "DS_SPEC_MAX_OPEN_ITEMS": 12,
+            "DS_SPEC_MAX_OPEN_ITEMS": 8,
+            "DROPSET_SPEC_MAX_TICKS": 20,
             "DS_SPEC_MAX_ROUNDS": 5,
         }
-        report, tripped = sm.size_report({"lines": 540, "open": 7, "rounds": 5}, limits)
-        self.assertEqual(report, "lines 540/400 OVER, open 7/12, rounds 5/5 AT")
+        counts = {"lines": 540, "open": 8, "ticks": 21, "rounds": 5}
+        report, tripped = sm.size_report(counts, limits)
+        self.assertEqual(
+            report, "lines 540/400 OVER, open 8/8 AT, ticks 21/20 OVER, rounds 5/5 AT"
+        )
+        # The caps are failures, never a break-down.
         self.assertEqual(tripped, ["DS_SPEC_MAX_LINES", "DS_SPEC_MAX_ROUNDS"])
 
     def test_report_without_a_limit_trips_nothing(self):
         report, tripped = sm.size_report(
-            {"lines": 9, "open": 0, "rounds": 0}, {"DS_SPEC_MAX_OPEN_ITEMS": 1}
+            {"lines": 9, "open": 0, "ticks": 0, "rounds": 0},
+            {"DS_SPEC_MAX_OPEN_ITEMS": 1},
         )
-        self.assertEqual(report, "lines 9/?, open 0/1, rounds 0/?")
+        self.assertEqual(report, "lines 9/?, open 0/1, ticks 0/?, rounds 0/?")
         self.assertEqual(tripped, [])
 
     def test_open_counts_inline_markers_only(self):
@@ -727,17 +761,25 @@ class ReportTests(unittest.TestCase):
             code = sm.run(["spec_markers.py", *argv], env=env or {})
         return code, out.getvalue(), err.getvalue()
 
-    def test_each_count_trips_its_own_knob(self):
+    def test_the_lines_count_trips_its_knob(self):
         lines = len(CLEAR.splitlines())
-        for name, value in (
-            ("DS_SPEC_MAX_LINES", str(lines)),
-            ("DS_SPEC_MAX_OPEN_ITEMS", "2"),
-        ):
-            code, out, _ = self.invoke(self.path, env={name: value})
-            self.assertEqual(code, 0, name)
-            self.assertEqual(
-                out.splitlines()[-1], f"spec-markers | BREAK-DOWN DUE: {name}"
-            )
+        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_LINES": str(lines)})
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines()[-1], "spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES"
+        )
+
+    def test_open_markers_at_the_cap_pass_and_over_it_fail(self):
+        # CLEAR carries three inline markers.
+        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "3"})
+        self.assertEqual(code, 0)
+        self.assertIn("open 3/3 AT", out)
+        self.assertNotIn("BREAK-DOWN DUE", out)
+        code, out, _ = self.invoke(self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "2"})
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "3 open marker(s), over the cap of 2 (DS_SPEC_MAX_OPEN_ITEMS)", out
+        )
 
     def test_rounds_trip_from_the_counter_file(self):
         with open(self.path + ".rounds", "w", encoding="utf-8") as handle:
@@ -748,12 +790,10 @@ class ReportTests(unittest.TestCase):
         self.assertIn("BREAK-DOWN DUE: DS_SPEC_MAX_ROUNDS", out)
 
     def test_quiet_still_prints_a_due_break_down(self):
-        code, out, _ = self.invoke(
-            "--quiet", self.path, env={"DS_SPEC_MAX_OPEN_ITEMS": "1"}
-        )
+        code, out, _ = self.invoke("--quiet", self.path, env={"DS_SPEC_MAX_LINES": "1"})
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 2)
-        self.assertIn("open 3/1 OVER", out)
+        self.assertIn("OVER", out)
 
     def test_over_never_changes_a_failing_exit(self):
         with open(self.path, "w", encoding="utf-8") as handle:
@@ -767,6 +807,116 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("DS_SPEC_MAX_LINES is 'x'", err)
         self.assertIn("/400", out)
+
+
+def boxes(ticked: int, unticked: int) -> str:
+    """A marker-free spec carrying ``ticked`` and ``unticked`` task boxes."""
+    rows = ["- [x] decided"] * ticked + ["- [ ] to tick"] * unticked
+    return "# Spec\n\n## 1. Types\n\n" + "\n".join(rows) + "\n"
+
+
+#: A section asking a question and offering boxes in one round, beside a
+#: section whose boxes stand alone and one whose box is ticked.
+BOXED_MARKER = """# Spec
+
+## Open items
+
+- §1 Types — NEEDS-CONFIRM the key shape
+- [ ] an index line is never counted
+
+## 1. Types
+
+The key is a pair. NEEDS-CONFIRM the key shape
+
+- [ ] the pair is ordered
+- [x] the pair is copied
+- [ ] the pair is hashed
+
+## 2. Methods
+
+- [ ] `get` returns a copy
+"""
+
+
+class TickTests(unittest.TestCase):
+    """The tick count, its cap, and a box under an open marker."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "spec.md")
+
+    def invoke(self, text: str, env=None) -> tuple[int, str]:
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = sm.run(["spec_markers.py", self.path], env=env or {})
+        return code, out.getvalue()
+
+    def test_only_unticked_boxes_count(self):
+        # A box glued to its text is no GFM task item.
+        text = boxes(2, 3) + "- [X] upper-case\n* [ ] star\n1. [ ] numbered\n"
+        text += "- [ ]glued\n- [ ]\n"
+        self.assertEqual(len(sm.unticked_boxes(text)), 6)
+
+    def test_fenced_and_indexed_boxes_do_not_count(self):
+        fenced = boxes(0, 1) + "\n```\n- [ ] an example\n```\n"
+        self.assertEqual(sm.unticked_boxes(fenced), [5])
+        # The index's box (line 6) is skipped; three boxes outside it count.
+        self.assertEqual(sm.unticked_boxes(BOXED_MARKER), [12, 14, 18])
+
+    def test_twenty_one_unticked_boxes_fail_and_one_ticked_passes(self):
+        code, out = self.invoke(boxes(0, 21))
+        self.assertEqual(code, 1, out)
+        self.assertIn(
+            "21 unticked box(es), over the cap of 20 (DROPSET_SPEC_MAX_TICKS)", out
+        )
+        self.assertIn("ticks 21/20 OVER", out)
+        code, out = self.invoke(boxes(1, 20))
+        self.assertEqual(code, 0, out)
+        self.assertIn("ticks 20/20 AT", out)
+        self.assertNotIn("BREAK-DOWN DUE", out)
+
+    def test_the_environment_sets_the_tick_cap(self):
+        code, out = self.invoke(boxes(0, 3), env={"DROPSET_SPEC_MAX_TICKS": "2"})
+        self.assertEqual(code, 1)
+        self.assertIn("over the cap of 2", out)
+
+    def test_a_box_under_an_open_marker_fails(self):
+        code, out = self.invoke(BOXED_MARKER)
+        self.assertEqual(code, 1, out)
+        self.assertIn(
+            "line 8: section '1. Types' holds an open marker and unticked "
+            "box(es) at line(s) 12, 14",
+            out,
+        )
+        # The section with no marker is not named.
+        self.assertNotIn("2. Methods", out)
+
+    def test_answering_the_marker_clears_its_section(self):
+        answered = BOXED_MARKER.replace(" NEEDS-CONFIRM the key shape", "")
+        self.assertEqual(sm.boxed_markers(answered), [])
+
+    def test_the_preamble_is_a_section_too(self):
+        text = "Pick one. NEEDS-FEEDBACK which\n- [ ] this\n"
+        self.assertEqual(len(sm.boxed_markers(text)), 1)
+        self.assertIn("the preamble", sm.boxed_markers(text)[0])
+
+    def test_fold_never_writes_an_over_cap_spec(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            handle.write(boxes(0, 21))
+        writes: list[str] = []
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = sm.run_fold(
+                [self.path, "--store", self.tmp.name, "--issue", "ENG-1"],
+                {},
+                lambda identifier, spec: writes.append(identifier) or "written",
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(writes, [])
+        self.assertIn("ENG-1 NOT replaced", out.getvalue())
 
 
 class RoundTests(unittest.TestCase):
@@ -797,7 +947,7 @@ class RoundTests(unittest.TestCase):
     def test_a_missing_counter_is_zero_rounds(self):
         self.assertFalse(os.path.exists(self.counter))
         _, out = self.invoke(self.path, "--store", self.store)
-        self.assertIn("rounds 0/5", out)
+        self.assertIn("rounds 0/8", out)
 
     def test_an_unchanged_diff_records_nothing(self):
         self.invoke("diff", self.path, "--store", self.store)
@@ -817,7 +967,7 @@ class RoundTests(unittest.TestCase):
         self.invoke("diff", self.path, "--store", self.store)
         self.assertEqual(self.rounds(), 2)
         _, out = self.invoke(self.path, "--store", self.store)
-        self.assertIn("rounds 2/5", out)
+        self.assertIn("rounds 2/8", out)
 
     def test_reset_restarts_the_count(self):
         self.write("# Spec\n\nedited\n")
