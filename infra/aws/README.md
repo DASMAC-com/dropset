@@ -22,6 +22,9 @@ infra/aws/
                       repository, its secrets, its task roles (prod and
                       staging)
   node-network.yml    the node's VPC, subnets, routing, security groups
+  node-service.yml    the node's service stack (prod or staging): log group,
+                      and with an image tag the cluster, task definition
+                      and service
   deploy/             Git sync deployment files (node-prod.yml, the node's
                       prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
@@ -243,8 +246,8 @@ with no value yet, and a failed create rolls the stack back, deleting
 the secret with it. So run the foundation's **first** deploy with
 `--disable-rollback`: if the rule fails, the secret survives, and filling
 it and re-running the deploy finishes the stack. Because the repository
-is immutable, a tag re-pushed upstream never refreshes in the cache,
-which is why the node runs by digest.
+is immutable, a tag re-pushed upstream never refreshes in the cache, so
+the tag the service stack names is one image for good.
 
 **`NodeSubnetMode` has two values.** `public`, the default and the
 setting in use, runs the node in public subnet A with a public address:
@@ -260,6 +263,57 @@ CloudFormation refuses to change an export another stack imports, so
 switching the mode is a sequenced change: first stop the service stacks
 importing those two exports, then update the network, then point the
 service stacks back at them.
+
+### The node's service stacks
+
+`node-service.yml` is the one template for both environments:
+`dropset-node-prod-service` and `dropset-node-staging-service`. Git sync deploys
+the prod stack from `deploy/node-prod.yml` on the `prod` branch (staging's
+deployment file is still to come); the prod stack is first created from the
+admin login with `params/node-service.prod.json`, which runs no task. Nothing in
+it creates IAM or a security group: the task roles come from the foundation's
+exports and the node's group, subnet and public-address setting from the
+network's.
+
+**With `ImageTag` empty the stack holds only the log group**
+(`/dropset-node/<env>`, 30-day retention). A set tag adds the cluster
+(`<env>-cluster`), the task definition (`<env>-node`) and the service
+(`<env>-node`); setting the tag back to empty removes those three and
+leaves the stack standing. The service runs one Fargate task on Linux
+ARM64 with ECS Exec on, replaces it in place (minimum healthy 0, maximum
+100 percent), and the deployment circuit breaker rolls a failed rollout
+back. The container runs the image from the cache repository by tag,
+checks health with `dropset-node health` every 60 seconds (timeout 5,
+3 retries, start period 60), has 30 seconds to stop, runs under an init
+process, and logs through `awslogs` in non-blocking mode.
+
+| Parameter         | Default                | Meaning                                                                 |
+| ----------------- | ---------------------- | ----------------------------------------------------------------------- |
+| `EnvironmentName` | `dropset-node-staging` | `dropset-node-prod` or `dropset-node-staging`: every name's prefix      |
+| `ImageTag`        | empty                  | the node's version; empty means no cluster, task definition or service  |
+| `DesiredCount`    | `0`                    | 0 or 1 tasks; the prod deployment file sets 1                           |
+| `Cpu`, `Memory`   | `256`, `512`           | the task's size                                                         |
+| `DatabaseMode`    | `none`                 | `none`, `prod` (prod only) or `clone` (staging only, resources to come) |
+| `DatabaseHost`    | empty                  | `DROPSET_NODE_DB_HOST` in `prod` mode, required there                   |
+| `DatabaseName`    | empty                  | `DROPSET_NODE_DB_NAME` in `prod` mode, required there                   |
+| `SharedStackName` | `dropset-node`         | the shared stacks' `EnvironmentName`, whose exports are imported        |
+| five switches     | `false`                | one per secret group, below                                             |
+
+**Where each variable comes from.** `DROPSET_NODE_RUN_DIR` is `/tmp`,
+and in `prod` mode the database host and name are plain values. The five
+plain settings (`DROPSET_NODE_ENABLE`, `_QUEUE_MB`, `_FEE_REFRESH_SECS`,
+`_HEARTBEAT_SECS`, `_SAMPLE_SECS`) are read from Parameter Store at
+`/<env>/enable`, `/<env>/queue-mb`, `/<env>/fee-refresh-secs`,
+`/<env>/heartbeat-secs` and `/<env>/sample-secs`. Create them by hand,
+once per environment, before the first tag is set; the template creates
+none, and ECS does not start a container that names a missing one. The
+secrets come from Secrets Manager, each behind a switch that stays
+`false` until the secret is filled, since an empty listed secret also
+stops the container: `SolanaRpcSecret`, `EthereumRpcSecret` and
+`BaseRpcSecret` (`<env>/rpc/<chain>`, as `DROPSET_NODE_RPC_<CHAIN>`),
+`KrakenSecrets` and `CoinbaseSecrets` (`<env>/<exchange>/key-id` and
+`<env>/<exchange>/secret`, as the pair's two variables). `AWS_REGION` is
+provided by ECS.
 
 ## Tearing down
 

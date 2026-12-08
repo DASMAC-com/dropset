@@ -7,7 +7,7 @@
 # a template, so the cfn-lint hook skips this directory.
 parameters:
   DesiredCount: '1'
-  EnvironmentName: 'dropset-prod'
+  EnvironmentName: 'dropset-node-prod'
   ImageTag: '0.1.0'
 template-file-path: 'infra/aws/node-service.yml'
 ...
