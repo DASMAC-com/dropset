@@ -4,10 +4,11 @@ This doc covers the **user-local Claude Code configuration** the repo
 *documents but does not commit*: the compound-shell guard hook, the
 git-grep guard hook, the worktree edit-path guard hook, the
 destructive-command guard hook, the AI-attribution guard hook, the
-private-key guard hook and its permission deny rules, the iTerm2
-tab-color integration, the shell setup they lean on, the session
-secrets, the cargo pool, and driving a headless browser — each in its
-own file, listed below. None of it is enforced on a checkout.
+private-key guard hook and its permission deny rules, the
+pointer-branch guard hook, the iTerm2 tab-color integration, the shell
+setup they lean on, the session secrets, the cargo pool, and driving a
+headless browser — each in its own file, listed below. None of it is
+enforced on a checkout.
 
 **One exception, and it is new:** the **session helpers** (their own
 files: the verb table, architect sessions, the login gates,
@@ -27,6 +28,8 @@ topic:
 - [`guard-hooks-edit-attribution-keys.md`](guard-hooks-edit-attribution-keys.md)
   — the worktree edit-path, AI-attribution and private-key guards, the
   private-key `permissions.deny` rules and the inline-code deny rules.
+- [`node-staging.md`](node-staging.md) → "The pointer-branch guard" —
+  the guard keeping sessions off `prod` and `staging`, and its wiring.
 - [`iterm-integration.md`](iterm-integration.md) — the iTerm2 tab-color
   integration: the signals, the scripts, the color rules, the hook
   wiring, deploying and recovery.

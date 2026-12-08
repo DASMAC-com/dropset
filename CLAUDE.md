@@ -261,6 +261,15 @@ credentials that resolve. The profile is an **optional**
 `docs/conventions/aws-infra.md` and
 `docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
+### Node staging
+
+A PR changing the node code paths is **staged before it merges**: the
+session agrees its turn with the scheduler, then asks and gives back only
+through `.claude/tools/node_staging.py`. Sessions never move `prod` or
+`staging`, approve a prod run or force-release; the guard
+`no_pointer_branch_access.py` (no escape marker) refuses those. Detail:
+`docs/conventions/node-staging.md`.
+
 ## Skill tooling
 
 A skill's deterministic helper is **Python under `.claude/tools/`**

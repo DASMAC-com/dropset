@@ -63,7 +63,9 @@ class NodeStagingTests(unittest.TestCase):
         run = FakeRun()
         code, out, _ = _main(run, "request")
         self.assertEqual(code, 0)
-        self.assertEqual(run.edits(), [["gh", "pr", "edit", "12", "--add-label", "staging"]])
+        self.assertEqual(
+            run.edits(), [["gh", "pr", "edit", "12", "--add-label", "staging"]]
+        )
         self.assertIn("requested", out)
 
     def test_withdraw_removes_the_label(self):
@@ -103,7 +105,7 @@ class NodeStagingTests(unittest.TestCase):
         self.assertEqual(run.edits(), [])
         self.assertIn(["gh", "pr", "view", "99"], [c[:4] for c in run.calls])
 
-    def test_the_current_branchs_own_pr_number_is_accepted(self):
+    def test_the_current_branch_pr_number_is_accepted(self):
         run = FakeRun()
         code, _, _ = _main(run, "request", "--pr", "12")
         self.assertEqual(code, 0)
@@ -127,9 +129,11 @@ class NodeStagingTests(unittest.TestCase):
         self.assertIn("HTTP 403", err)
 
     def test_the_guard_lets_the_tool_through(self):
-        """The tool's own invocation is an allowed neighbour of the guard."""
+        """The tool's own invocation is an allowed neighbor of the guard."""
         hooks = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            os.path.dirname(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            ),
             "hooks",
         )
         sys.path.insert(0, hooks)
@@ -140,7 +144,9 @@ class NodeStagingTests(unittest.TestCase):
         for command in ("request", "withdraw"):
             payload = {
                 "tool_name": "Bash",
-                "tool_input": {"command": "python3 .claude/tools/node_staging.py " + command},
+                "tool_input": {
+                    "command": "python3 .claude/tools/node_staging.py " + command
+                },
             }
             self.assertEqual(guard.evaluate(payload)[0], 0)
 

@@ -163,7 +163,9 @@ EXPECTED_TOOLS = {
 # pointer-branch guard Bash and the GitHub MCP. Wired under only one of them
 # (the shared `Bash` block is the likeliest paste) either reads as wired while
 # half of it never fires.
-REQUIRE_ALL_TOOLS = frozenset({"no_private_key_access.py", "no_pointer_branch_access.py"})
+REQUIRE_ALL_TOOLS = frozenset(
+    {"no_private_key_access.py", "no_pointer_branch_access.py"}
+)
 
 # The `permissions.deny` rules the private-key guard's other layer needs. A
 # deny rule is evaluated ahead of every allow and is not consulted by the
@@ -707,9 +709,9 @@ def render(result: dict) -> str:
         lines.append("")
         lines.append(
             f"hook-wiring | {inert} committed guard(s) never fire. Each "
-            "guard's section in docs/conventions/guard-hooks.md or "
-            "docs/conventions/guard-hooks-edit-attribution-keys.md "
-            "carries the PreToolUse block to paste into the main checkout's "
+            "guard's section in docs/conventions/guard-hooks.md, "
+            "docs/conventions/guard-hooks-edit-attribution-keys.md or "
+            "docs/conventions/node-staging.md carries the PreToolUse block to paste into the main checkout's "
             "settings; wiring is the operator's call, so nothing was written."
         )
     else:

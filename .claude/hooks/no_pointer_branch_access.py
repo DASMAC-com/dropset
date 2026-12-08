@@ -188,7 +188,9 @@ def _gh_api(args):
             return "runs a GraphQL mutation naming a pointer branch or label"
         return None
     if any(s in POINTERS for s in segments) or any(_is_pointer(v) for v in values):
-        return "writes through the API to a ref, branch or label named `prod` or `staging`"
+        return (
+            "writes through the API to a ref, branch or label named `prod` or `staging`"
+        )
     if re.search(r"issues/\d+/labels/?$", path) and method in ("PUT", "DELETE"):
         return "replaces or clears a PR's whole label set"
     return None
@@ -236,7 +238,9 @@ def shell_reason(cmd, depth=0):
         if not argv:
             continue
         program = os.path.basename(argv[0])
-        reason = _git(argv) if program == "git" else _gh(argv) if program == "gh" else None
+        reason = (
+            _git(argv) if program == "git" else _gh(argv) if program == "gh" else None
+        )
         if reason:
             return reason
     for payload in nested:
@@ -315,14 +319,26 @@ CASES = [
     ("Bash", "gh api repos/o/r/git/refs -f ref=refs/heads/staging -f sha=a", True),
     ("Bash", "gh api repos/o/r/merges -f base=prod -f head=eng-1", True),
     ("Bash", "gh api repos/o/r/branches/staging/rename -f new_name=x", True),
-    ("Bash", "gh api graphql -f query='mutation { updateRef(name: \"staging\") }'", True),
+    (
+        "Bash",
+        "gh api graphql -f query='mutation { updateRef(name: \"staging\") }'",
+        True,
+    ),
     # Deployment approval.
-    ("Bash", "gh api -X POST repos/o/r/actions/runs/1/pending_deployments -f state=approved", True),
+    (
+        "Bash",
+        "gh api -X POST repos/o/r/actions/runs/1/pending_deployments -f state=approved",
+        True,
+    ),
     # Hand runs of the node workflows.
     ("Bash", "gh workflow run node-staging.yml", True),
     ("Bash", "gh workflow run node-image.yml -f action=rollback", True),
     ("Bash", "gh workflow run node-image", True),
-    ("Bash", "gh api -X POST repos/o/r/actions/workflows/node-staging.yml/dispatches -f ref=main", True),
+    (
+        "Bash",
+        "gh api -X POST repos/o/r/actions/workflows/node-staging.yml/dispatches -f ref=main",
+        True,
+    ),
     # The label, outside the tool.
     ("Bash", "gh pr edit 12 --add-label staging", True),
     ("Bash", "gh pr edit --remove-label=staging", True),
@@ -334,7 +350,7 @@ CASES = [
     ("Bash", "gh api -X PUT repos/o/r/issues/12/labels -f 'labels[]=bug'", True),
     ("Bash", "gh api -X DELETE repos/o/r/issues/12/labels", True),
     ("Bash", "gh pr create --base staging --title t", True),
-    # Allowed neighbours.
+    # Allowed neighbors.
     ("Bash", "git push origin eng-2779", False),
     ("Bash", "git push -u origin HEAD", False),
     ("Bash", "git push origin staging-notes", False),
@@ -360,16 +376,32 @@ CASES = [
     (GH + "delete_file", {"branch": "staging", "path": "a"}, True),
     (GH + "create_pull_request", {"base": "prod", "head": "eng-1"}, True),
     (GH + "update_pull_request", {"pullNumber": 1, "base": "staging"}, True),
-    (GH + "actions_run_trigger", {"method": "run_workflow", "workflow_id": "node-image.yml"}, True),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image.yml"},
+        True,
+    ),
     (GH + "label_write", {"method": "delete", "name": "staging"}, True),
-    (GH + "label_write", {"method": "update", "name": "x", "new_name": "staging"}, True),
-    (GH + "issue_write", {"method": "update", "issue_number": 1, "labels": ["bug"]}, True),
+    (
+        GH + "label_write",
+        {"method": "update", "name": "x", "new_name": "staging"},
+        True,
+    ),
+    (
+        GH + "issue_write",
+        {"method": "update", "issue_number": 1, "labels": ["bug"]},
+        True,
+    ),
     (GH + "issue_write", {"method": "create", "labels": ["staging"]}, True),
     (GH + "create_branch", {"branch": "eng-1", "from_branch": "staging"}, False),
     (GH + "get_file_contents", {"path": "a", "ref": "staging"}, False),
     (GH + "list_commits", {"sha": "prod"}, False),
     (GH + "create_pull_request", {"base": "main", "head": "eng-1"}, False),
-    (GH + "actions_run_trigger", {"method": "run_workflow", "workflow_id": "ci.yml"}, False),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "ci.yml"},
+        False,
+    ),
     (GH + "issue_write", {"method": "update", "issue_number": 1, "title": "t"}, False),
     (GH + "issue_write", {"method": "create", "labels": ["bug"]}, False),
     ("Read", {"file_path": "staging"}, False),
