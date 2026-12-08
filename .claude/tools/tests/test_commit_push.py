@@ -109,7 +109,7 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(cp.Stop) as caught:
             self.run_checkpoint("a.txt")
         self.assertEqual(caught.exception.code, 1)
-        self.assertIn("UNPUSHED", str(caught.exception))
+        self.assertIn("UNPUSHED; re-run `git push`", str(caught.exception))
         head = self.git("rev-parse", "HEAD").strip()
         self.assertIn(head[:12], str(caught.exception))
         # Nothing landed, so nothing it superseded is cancelled.
@@ -322,6 +322,7 @@ class CheckpointTests(unittest.TestCase):
             self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
         self.assertEqual(caught.exception.code, 1)
         self.assertIn("UNPUSHED", str(caught.exception))
+        self.assertIn("reconcile by hand, never force", str(caught.exception))
         self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
 
     def test_a_fetched_foreign_commit_is_never_leased_over(self):
@@ -341,6 +342,7 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(cp.Stop) as caught:
             self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
         self.assertEqual(caught.exception.code, 1)
+        self.assertIn("reconcile by hand, never force", str(caught.exception))
         self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
 
     def test_a_fast_forward_takes_no_lease(self):

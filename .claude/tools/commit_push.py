@@ -69,6 +69,11 @@ TERM_GRACE_S = 10
 #: rejection (a non-fast-forward, a real ruleset refusal) stops at once.
 TRANSIENT_PUSH_ERROR = "commit_refs_rules"
 
+#: A refusal because the remote holds work ``HEAD`` lacks: a plain push's
+#: non-fast-forward, or a lease the remote's move made stale. Re-running the
+#: push cannot land it, and forcing it drops that work.
+DIVERGED_PUSH_ERRORS = ("non-fast-forward", "fetch first", "stale info")
+
 #: Seconds to wait before the one retry of a transient rejection.
 PUSH_RETRY_PAUSE_S = 5
 
@@ -91,6 +96,8 @@ class Stop(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code = code
+        #: A push the remote refused because it holds work ``HEAD`` lacks.
+        self.diverged = False
 
 
 def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -269,8 +276,11 @@ def lease(branch: str) -> str | None:
         return None
     if _git("merge-base", "--is-ancestor", sha, "HEAD").returncode == 0:
         return None
-    tips = _git("reflog", "show", "--format=%H", f"refs/heads/{branch}", "--")
-    if sha not in tips.stdout.split():
+    # The re-sign's own guard, so the two cannot drift: past the ancestor
+    # check above, it is true only for a tip in the branch's reflog.
+    import resign_branch
+
+    if not resign_branch._was_branch_tip(branch, sha, "HEAD"):
         return None
     return f"--force-with-lease={branch}:{sha}"
 
@@ -296,7 +306,10 @@ def push(branch: str) -> str:
         lambda d: (d.stderr + d.stdout) if d.returncode != 0 else None,
     )
     if done.returncode != 0:
-        raise Stop(1, f"push failed{retried} ({_tail(done)})")
+        output = done.stderr + done.stdout
+        stop = Stop(1, f"push failed{retried} ({_tail(done)})")
+        stop.diverged = any(s in output for s in DIVERGED_PUSH_ERRORS)
+        raise stop
     return f"pushed {where}{retried}"
 
 
@@ -336,7 +349,13 @@ def checkpoint(
     try:
         pushed = push(branch)
     except Stop as exc:
-        raise Stop(1, f"{done} | {exc} — UNPUSHED; re-run `git push`") from exc
+        then = (
+            "the remote holds work this branch lacks: fetch and reconcile by "
+            "hand, never force"
+            if exc.diverged
+            else "re-run `git push`"
+        )
+        raise Stop(1, f"{done} | {exc} — UNPUSHED; {then}") from exc
     try:
         cancelled = cancel(branch, head)
     except Exception as exc:  # best-effort: the push has landed
