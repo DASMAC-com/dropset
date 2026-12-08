@@ -388,8 +388,7 @@ scheduler work.
   only to Linear (the survivor update and the
   cancellations). It authors no code or skill diff, and
   never commits or pushes.
-- **Shell discipline** (per `docs/conventions/shell-commands.md`):
-  every command is a single bare call that reduces to an
-  allow-glob — the tool calls match
-  `Bash(python3 .claude/tools/*)`; pass the issues JSON
-  through a file, never a heredoc or pipe.
+- **Shell discipline** (per `docs/conventions/shell-commands.md` → "every Bash
+  invocation should reduce"): every command is a single bare call that reduces
+  to an allow-glob — the tool calls match `Bash(python3 .claude/tools/*)`; pass
+  the issues JSON through a file, never a heredoc or pipe.

@@ -479,7 +479,8 @@ happens:
 ## Why bash, not Python
 
 Skill *helpers* are Python under `.claude/tools/` (see
-[skill-tooling](skill-tooling.md)). These scripts are **not** skill
+[skill-tooling](skill-tooling.md) → "Every tool or hook invoked by a
+skill is written in Python"). These scripts are **not** skill
 helpers — they are user shell-integration glue that runs from shell
 hooks and an iTerm coprocess, where bash is the natural fit. So bash is
 the deliberate call here, kept consistent by `shfmt` (format) and

@@ -25,7 +25,8 @@ session, and a spawned agent's Bash calls surface to you for approval
 exactly like your own — but the agent doesn't inherit the project
 instructions, so it will reach for the forbidden compounds unless told
 not to. Brief every agent you spawn on these rules (see
-[the sub-agent brief](sub-agent-brief.md)) so its calls reduce to
+[the sub-agent brief](sub-agent-brief.md) → "Prepend this standing
+brief") so its calls reduce to
 allow-rules too. A session that follows the rules and briefs its
 agents on them prompts only for a genuinely novel command — which
 `allowlist.py add` then memorializes so it never prompts again.
@@ -82,7 +83,8 @@ Concrete rules:
   the record is that remembering does not work
   ([evidence](shell-commands-evidence.md)). This is the same rule the
   sub-agent brief carries
-  (see [the sub-agent brief](sub-agent-brief.md)); it holds for the
+  (see [the sub-agent brief](sub-agent-brief.md) → "Prepend this
+  standing brief"); it holds for the
   main agent too, so the convention is one and the same — the brief
   just restates it because a sub-agent doesn't inherit these
   instructions. Grep takes a real regex (alternation is `a|b|c`, not a
@@ -205,7 +207,8 @@ Concrete rules:
   the command line and the call reduces to a `prefix:*` rule. (PR
   titles and bodies are **no longer** a shell concern: they go through
   the GitHub MCP as structured tool arguments — see
-  [GitHub via MCP](github-mcp.md) — so there is no `--body-file`
+  [GitHub via MCP](github-mcp.md) → "the deliberate exceptions" — so
+  there is no `--body-file`
   workaround to manage.)
 
   **A task session keeps that file in `.claude/scratch/`**, its

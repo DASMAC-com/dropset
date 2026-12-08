@@ -267,7 +267,8 @@ skipped at bootstrap.
   a new product is not a context lapse.
 
 - **Delegate big surveys to sub-agents**, briefed per
-  `docs/conventions/sub-agent-brief.md`, with a named path
+  `docs/conventions/sub-agent-brief.md` → "Prepend this standing
+  brief", with a named path
   allowlist and a turn budget. Keep the conversation at
   decision altitude; a survey narration in the main context is
   what drops it.

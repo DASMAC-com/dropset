@@ -219,9 +219,11 @@ reconciling it is the scheduler's work, judged on content. Detail:
 All GitHub operations go through the **GitHub MCP** (`mcp__github__*`),
 passing `owner: "DASMAC-com"`, `repo: "dropset"`. The deliberate `gh`
 exceptions (the merge-queue enqueue + dequeue probe, and the polled
-CI / PR-state reads `gh api` / `gh pr checks` / `gh pr view --json`), the
-PAT-not-OAuth auth setup, and the read/write permission split all live
-in `docs/conventions/github-mcp.md`.
+CI / PR-state reads `gh api` / `gh pr checks` / `gh pr view --json`) live
+in `docs/conventions/github-mcp.md` → "the deliberate exceptions", the
+PAT-not-OAuth auth setup in `github-mcp.md` → "Authentication (PAT
+header, not OAuth)", and the read/write permission split in
+`github-mcp.md` → "Permission rules".
 
 **Actions configuration lives there too**: the secrets inventory; the
 rule that a value is **a secret when it must be masked in logs**
@@ -264,7 +266,7 @@ Python tool — **`/harden` is the verb**. **Repeated skill *prose*** gets
 one source under `.claude/shared/`, filled into marked regions by
 `make render-skills` and gated by `make render-check` (which fails on a
 dangling marker); extract only genuinely verbatim repetition. Detail:
-`docs/conventions/skill-tooling.md`.
+`docs/conventions/skill-tooling.md` → "Repeated prose gets one source".
 
 ## Context economy
 
@@ -328,7 +330,10 @@ you hand a sub-agent. Three opt-in `PreToolUse` guards enforce it:
 `.claude/hooks/no_git_grep.py` (no escape hatch), and
 `.claude/hooks/no_destructive_bash.py` (an overridable ask via
 `#destructive-ok`, plus a catastrophic deny no marker lifts). Detail:
-`docs/conventions/shell-commands.md`.
+`docs/conventions/shell-commands.md` → "every Bash invocation should
+reduce", the fallback in `shell-commands.md` → "The dedicated Grep /
+Glob tools aren't always present", the guards in `shell-commands.md` →
+"The guard hooks".
 
 **Firming has no per-session sweep**: `allowlist.py add` ad hoc,
 `fewer-permission-prompts` on demand, and the upkeep pass's roughly
@@ -336,7 +341,8 @@ monthly refresh gate; do not reinstate a per-session pass. **An interpreter or
 command-runner wildcard is never firmed** (`python3 *`, `bash -c:*`,
 `env:*`): `add` refuses it and `cruft` flags it, with no
 ratified-exception mechanism; never answer "don't ask again" on an
-interpreter prompt (`docs/conventions/shell-commands.md`).
+interpreter prompt (`docs/conventions/shell-commands.md` → "An
+interpreter or command-runner wildcard is never firmed").
 
 ## Local integrations and guard hooks
 
@@ -423,8 +429,8 @@ material passed inline — to **every** `Agent` prompt, **by pointer**:
 `--grep-tool` in a session with Grep), and each prompt opens
 "Read `<path>` first and obey it". Paste it verbatim
 only to an agent without Read. Source:
-`docs/conventions/sub-agent-brief.md`; a skill may narrow its subject
-scope but never loosen the shell rules.
+`docs/conventions/sub-agent-brief.md` → "Prepend this standing brief";
+a skill may narrow its subject scope but never loosen the shell rules.
 
 ## Docs and skills prose
 

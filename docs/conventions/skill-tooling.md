@@ -127,7 +127,8 @@ bytes and marks one over `DS_PLANNING_SECTION_MAX_BYTES`, so growth
 is visible), `check_home_paths.py` (the
 committed-agent-material hygiene guard, wired
 as a scoped pre-commit hook), and `lens_preamble.py` (composes a lens
-brief from the [sub-agent brief](sub-agent-brief.md) plus a skill's own
+brief from the [sub-agent brief](sub-agent-brief.md) → "Prepend this
+standing brief" plus a skill's own
 committed sections — for `review-pr`, `--lens` appends the standing
 half and that lens's file under `lenses/` — so a skill never reads
 them to quote them), alongside the `allowlist.py` / `upkeep.py` /
