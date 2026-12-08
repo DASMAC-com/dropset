@@ -414,14 +414,19 @@ wasm: check-wasm
 SDK_TEST_CRATES := dropset-math-core dropset-interface dropset-sdk
 CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
 	gen_simulate_swap
+# The copies are removed first so each lands on a fresh inode: a binary
+# rewritten in place keeps macOS's cached code signature and is killed.
 CONFORMANCE_GEN_DIR := target/conformance-gen
+CARGO_EXAMPLES := $(CARGO_TARGET)/debug/examples
+CONFORMANCE_GEN_BINS := \
+	$(addprefix $(CARGO_EXAMPLES)/,$(CONFORMANCE_GENERATORS))
 .PHONY: conformance-generators
 conformance-generators:
 	cargo build $(addprefix -p ,$(SDK_TEST_CRATES)) \
 		$(CONFORMANCE_GENERATORS:%=--example %)
+	rm -rf $(CONFORMANCE_GEN_DIR)
 	mkdir -p $(CONFORMANCE_GEN_DIR)
-	cp $(CONFORMANCE_GENERATORS:%=$(CARGO_TARGET)/debug/examples/%) \
-		$(CONFORMANCE_GEN_DIR)/
+	cp $(CONFORMANCE_GEN_BINS) $(CONFORMANCE_GEN_DIR)/
 
 .PHONY: conformance-vectors
 conformance-vectors: conformance-generators
