@@ -31,9 +31,10 @@ can fool the extractor at a seam between two literals (an anchor opening or
 closing on a borrowed ``'``, reported ``seam-anchor``) or at one literal's own
 closing quote (a curly open closed by a plain ``"``, reported
 ``mismatched-quotes``). A third join already fails safe without a check: an
-*interior* join, a plain-quoted anchor split across joined strings, captures
-the text up to the first literal's delimiter plus the join, which matches no
-heading, so it reports as ``missing-anchor`` rather than passing.
+*interior* join, a plain-quoted anchor split across joined single-quoted
+strings, captures the join and the second literal's text along with the
+anchor, which matches no heading, so it reports as ``missing-anchor`` rather
+than passing.
 
 **The pointer budget.** A citation in a file a session reads as instructions
 (``POINTER_CITER_GLOBS``) is a *pointer*, and following one costs its target
@@ -803,7 +804,7 @@ def scan(repo: Path) -> dict:
 def render(result: dict) -> str:
     """The human report: one line per dangling citation, then a verdict."""
     lines = [
-        f'  {d["kind"]:<15} {d["citer"]} → {d["target"]} "{d["anchor"]}"'
+        f'  {d["kind"]:<17} {d["citer"]} → {d["target"]} "{d["anchor"]}"'
         for d in result["dangling"]
     ]
     if result["dangling"]:
