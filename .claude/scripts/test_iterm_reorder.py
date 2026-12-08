@@ -313,7 +313,7 @@ class Promotion(_QueueCase):
         self.step([view("A", "green", cap=60)], advance=50)
         self.step([view("A", cap=60)])
         self.step([view("A", "green", cap=60)])
-        self.assertLess(self.queue.held["A"].waited, 60)
+        self.assertEqual(self.queue.held["A"].waited, 0.0)
 
     def test_the_cap_is_read_from_minutes(self):
         self.assertEqual(ir.promote_cap("2"), 120.0)
