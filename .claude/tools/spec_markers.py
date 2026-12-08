@@ -21,7 +21,9 @@ Exits 1, naming each failure, when:
 - the file carries markers but no index;
 - the index says "None" while an inline marker remains;
 - a code fence left open hides a marker;
-- a prose line runs past 80 columns (below).
+- a prose line runs past 80 columns (below);
+- a round asks too much: open markers or unticked boxes over their cap, or
+  a section holding both (below).
 
 **The index** is the body of a heading named ``Open items``, or failing that
 the first list carrying a marker before the first section heading (a leading
@@ -76,23 +78,32 @@ overnight park, which left the first resume with nothing to diff against
 survives the park. A snapshot the earlier beside-the-spec default wrote is
 still read while no scratch one exists.
 
-**Size limits.** A spec that keeps growing is due to be broken down, so the
-check's result also reports three counts against three runtime-config knobs
-(the limits shown are illustrative)::
+**Size limits and round caps.** The check's result also reports four counts
+against four runtime-config knobs (the limits shown are illustrative)::
 
     spec-markers | 7 open item(s); index and inline agree; lines 540/400 OVER,
-    open 7/12, rounds 3/5
+    open 7/8, ticks 3/20, rounds 3/8
     spec-markers | BREAK-DOWN DUE: DS_SPEC_MAX_LINES
 
-``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``), ``open`` its
-inline ``NEEDS-`` markers (``DS_SPEC_MAX_OPEN_ITEMS``) and ``rounds`` the
-read-backs that found operator edits (``DS_SPEC_MAX_ROUNDS``). Each limit is
-the environment's value, else the knob's ``default`` in
-``.claude/shell/runtime-config.manifest.json``; no limit is written here. A
-count at its limit reads ``AT``, past it ``OVER``, and either way one more line
-follows, ``BREAK-DOWN DUE`` naming each tripped knob — printed under
-``--quiet`` too. A limit that resolves to nothing reads ``/?``. The counts
-follow a failure's lines as well, and **never change the exit code**.
+Two count one round's asks, and **bind**. ``open`` counts the inline
+``NEEDS-`` markers, the round's questions (``DROPSET_SPEC_MAX_OPEN_ITEMS``,
+falling back to ``DS_SPEC_MAX_OPEN_ITEMS`` while the manifest row carries that
+name and its successor). ``ticks`` counts the unticked task-list boxes
+(``- [ ]``) outside fences and the index (``DROPSET_SPEC_MAX_TICKS``); a
+ticked one asks nothing. Over either cap is a failure naming the count and the
+cap; at the cap is clear. So is a section — a line's nearest heading above it
+— holding an open marker and an unticked box both: its boxes wait for the round
+after its questions are answered, and the failure names it and their lines.
+
+Two are **advisory**: a spec that keeps growing is due to be broken down.
+``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``) and ``rounds``
+the read-backs that found operator edits (``DS_SPEC_MAX_ROUNDS``). Either at
+its limit reads ``AT``, past it ``OVER``, and one more line follows,
+``BREAK-DOWN DUE`` naming each tripped knob — printed under ``--quiet`` too;
+neither **changes the exit code**. Each limit is the environment's value, else
+the knob's ``default`` in ``.claude/shell/runtime-config.manifest.json``; no
+limit is written here, and one that resolves to nothing reads ``/?`` and binds
+nothing. The counts follow a failure's lines as well.
 
 **The round counter** is ``<store>/<basename>.rounds``, beside the snapshot:
 one content hash per line. A ``diff`` that prints edits records the spec's
@@ -187,13 +198,27 @@ INDEX_EXAMPLE = (
 
 SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 
+#: A task-list checkbox on a list item, in a blockquote or not: its mark is
+#: a space when unticked, ``x`` or ``X`` when ticked.
+TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\]")
+
 #: Each count's label and the knob holding its limit. The limits themselves
 #: live in the manifest's rows, never here.
 KNOBS = (
     ("lines", "DS_SPEC_MAX_LINES"),
     ("open", "DS_SPEC_MAX_OPEN_ITEMS"),
+    ("ticks", "DROPSET_SPEC_MAX_TICKS"),
     ("rounds", "DS_SPEC_MAX_ROUNDS"),
 )
+#: The two caps on one round's asks: over either, the check fails. The other
+#: knobs only advise a break-down.
+CAPS = {
+    "DS_SPEC_MAX_OPEN_ITEMS": "open marker(s)",
+    "DROPSET_SPEC_MAX_TICKS": "unticked box(es)",
+}
+#: Knobs whose manifest row's ``successor`` is read before the row's own
+#: name. The successor is taken from the row, so it stays unquoted here.
+SUCCESSOR_FIRST = {"DS_SPEC_MAX_OPEN_ITEMS"}
 
 #: The manifest whose rows carry the knobs' defaults.
 MANIFEST = (
@@ -468,7 +493,8 @@ def width_failure(lines: list[str], live: list[int]) -> str | None:
 
 def check(text: str) -> tuple[int, list[str]]:
     """``(open_item_count, failures)`` for a spec's text: the index check's
-    failures, then the line-width one."""
+    failures, then the line-width one, then each section holding a marker and
+    an unticked box."""
     lines = text.splitlines()
     _, live, unclosed = scan(lines)
     count, failures = check_index(text)
@@ -483,7 +509,7 @@ def check(text: str) -> tuple[int, list[str]]:
             "is unchecked for width"
         )
     width = width_failure(lines, live)
-    return count, failures + ([width] if width else [])
+    return count, failures + ([width] if width else []) + boxed_markers(text)
 
 
 @dataclass
@@ -667,8 +693,68 @@ def open_markers(text: str) -> int:
     return sum(len(MARKER.findall(lines[n - 1])) for n in live if n not in in_index)
 
 
-def manifest_defaults(path: Path) -> dict[str, str]:
-    """Each knob row's ``default``; a manifest that cannot be read gives none."""
+def unticked_boxes(text: str) -> list[int]:
+    """The lines of unticked task-list boxes outside the index and any fence;
+    a ticked box asks nothing."""
+    lines = text.splitlines()
+    headings, live, _ = scan(lines)
+    in_index = set(find_index(lines, headings, live) or ())
+    return [
+        n
+        for n in live
+        if n not in in_index
+        and (box := TASK_BOX.match(lines[n - 1]))
+        and box.group(1) == " "
+    ]
+
+
+def boxed_markers(text: str) -> list[str]:
+    """A failure for each section holding both an open marker and an unticked
+    box: its boxes wait for the round after its questions are answered. The
+    section is a line's nearest heading above it."""
+    lines = text.splitlines()
+    headings, live, _ = scan(lines)
+    in_index = set(find_index(lines, headings, live) or ())
+
+    def section(n: int) -> int:
+        """The line of ``n``'s section heading, 0 before the first."""
+        return max((h.line for h in headings if h.line <= n), default=0)
+
+    marked = {
+        section(n) for n in live if n not in in_index and MARKER.search(lines[n - 1])
+    }
+    boxes: dict[int, list[int]] = {}
+    for n in unticked_boxes(text):
+        if section(n) in marked:
+            boxes.setdefault(section(n), []).append(n)
+    titles = {h.line: h.title for h in headings}
+    failures = []
+    for start, found in sorted(boxes.items()):
+        where = f"line {start}: section '{titles[start]}'" if start else "the preamble"
+        failures.append(
+            f"{where} holds an open marker and unticked box(es) at line(s) "
+            f"{', '.join(map(str, found))} — its boxes wait for the round after "
+            "its questions are answered"
+        )
+    return failures
+
+
+def cap_failures(counts: dict[str, int], limits: dict[str, int | None]) -> list[str]:
+    """A failure for each count over its cap; at the cap is clear."""
+    failures = []
+    for label, name in KNOBS:
+        limit = limits.get(name)
+        if name in CAPS and limit is not None and counts[label] > limit:
+            failures.append(
+                f"{counts[label]} {CAPS[name]}, over the cap of {limit} ({name}) "
+                "— hold the rest back to a later round"
+            )
+    return failures
+
+
+def manifest_rows(path: Path) -> dict[str, dict]:
+    """Each knob's manifest row by name; a manifest that cannot be read gives
+    none."""
     try:
         rows = json.loads(path.read_text(encoding="utf-8")).get("variables") or []
     except (OSError, ValueError, AttributeError):
@@ -677,11 +763,18 @@ def manifest_defaults(path: Path) -> dict[str, str]:
         return {}
     wanted = {name for _, name in KNOBS}
     return {
-        row["name"]: str(row["default"])
+        row["name"]: row
         for row in rows
-        if isinstance(row, dict)
-        and row.get("name") in wanted
-        and row.get("default") is not None
+        if isinstance(row, dict) and row.get("name") in wanted
+    }
+
+
+def manifest_defaults(path: Path) -> dict[str, str]:
+    """Each knob row's ``default``; a manifest that cannot be read gives none."""
+    return {
+        name: str(row["default"])
+        for name, row in manifest_rows(path).items()
+        if row.get("default") is not None
     }
 
 
@@ -694,29 +787,38 @@ def resolve_limits(
     env, manifest_path: Path = MANIFEST
 ) -> tuple[dict[str, int | None], list[str]]:
     """Each knob's limit — the environment's, else the manifest default — and
-    a note for every value that is not a positive whole number."""
+    a note for every value that is not a positive whole number. A
+    ``SUCCESSOR_FIRST`` knob reads its row's ``successor`` before its own
+    name; the limit stays keyed by the row's name."""
+    rows = manifest_rows(manifest_path)
     defaults = manifest_defaults(manifest_path)
     limits: dict[str, int | None] = {}
     notes: list[str] = []
     for _, name in KNOBS:
-        raw = (env.get(name) or "").strip()
-        if raw:
+        successor = rows.get(name, {}).get("successor")
+        names = [successor, name] if name in SUCCESSOR_FIRST and successor else [name]
+        for read in names:
+            raw = (env.get(read) or "").strip()
+            if not raw:
+                continue
             limit = positive(raw)
             if limit is not None:
                 limits[name] = limit
-                continue
+                break
             notes.append(
-                f"{name} is {raw!r}, not a positive whole number — ignoring "
-                "it for the manifest default"
+                f"{read} is {raw!r}, not a positive whole number — ignoring "
+                "it for the next name or the manifest default"
             )
-        limits[name] = positive(defaults.get(name, ""))
+        else:
+            limits[name] = positive(defaults.get(name, ""))
     return limits, notes
 
 
 def size_report(
     counts: dict[str, int], limits: dict[str, int | None]
 ) -> tuple[str, list[str]]:
-    """``lines 540/400 OVER, open 7/12, rounds 3/5`` and the tripped knobs."""
+    """``lines 540/400 OVER, open 7/8, ticks 3/20, rounds 3/8`` and the
+    tripped advisory knobs; a cap's OVER is a failure (``cap_failures``)."""
     parts: list[str] = []
     tripped: list[str] = []
     for label, name in KNOBS:
@@ -726,7 +828,7 @@ def size_report(
             continue
         mark = " OVER" if count > limit else " AT" if count == limit else ""
         parts.append(f"{label} {count}/{limit}{mark}")
-        if mark:
+        if mark and name not in CAPS:
             tripped.append(name)
     return ", ".join(parts), tripped
 
@@ -1042,9 +1144,11 @@ def report(path: str, text: str, store: str | None, env, quiet: bool) -> bool:
     counts = {
         "lines": len(text.splitlines()),
         "open": open_markers(text),
+        "ticks": len(unticked_boxes(text)),
         "rounds": len(recorded_rounds(counter)),
     }
     sizes, tripped = size_report(counts, limits)
+    failures += cap_failures(counts, limits)
     for failure in failures:
         print(f"spec-markers | {path}: {failure}")
     if any(INDEX_FAILURE.search(failure) for failure in failures):
