@@ -1,0 +1,18 @@
+[
+  {
+    "ParameterKey": "EngineVersion",
+    "ParameterValue": "16.6"
+  },
+  {
+    "ParameterKey": "EnvironmentName",
+    "ParameterValue": "dropset-node"
+  },
+  {
+    "ParameterKey": "MaxCapacity",
+    "ParameterValue": "4"
+  },
+  {
+    "ParameterKey": "MinCapacity",
+    "ParameterValue": "0.5"
+  }
+]

@@ -4,6 +4,10 @@ Conditions:
   AnySyncEnabled: !Or
   - !Condition 'ProdSyncEnabledSet'
   - !Condition 'StagingSyncEnabledSet'
+  ProdClusterResourceIdSet: !Not
+  - !Equals
+    - !Ref 'ProdClusterResourceId'
+    - ''
   ProdSyncEnabledSet: !Equals
   - !Ref 'ProdSyncEnabled'
   - 'true'
@@ -17,13 +21,6 @@ Description: >-
   watcher: the Git sync link, sync configurations and roles, and the agent's
   deploy read policy. The only node stack that creates IAM; deployed from the
   admin login.
-# ProdClusterResourceId is declared ahead of its reader, the task role's
-# database statement, which the database task adds. Drop this ignore then.
-Metadata:
-  cfn-lint:
-    config:
-      ignore_checks:
-      - 'W2001'
 Outputs:
   NodeImageRepositoryUri:
     Description: 'The cache repository the node image is pulled from.'
@@ -96,10 +93,12 @@ Parameters:
       append -prod or -staging.
     Type: 'String'
   ProdClusterResourceId:
+    AllowedPattern: '^(cluster-[A-Z0-9]+)?$'
     Default: ''
     Description: >-
-      Resource id of the prod Aurora cluster: empty until the cluster exists.
-      Read by the task role's database statement once that is added.
+      Resource id of the prod Aurora cluster (the database stack's
+      dropset-node-prod-database-resource-id export): empty until the cluster
+      exists, and while empty the prod task role has no database statement.
     Type: 'String'
   ProdSyncEnabled:
     AllowedValues:
@@ -480,8 +479,9 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
-  # I5, prod: the node's own identity. The database statement is added by the
-  # database task, reading ProdClusterResourceId.
+  # I5, prod: the node's own identity. The database statement exists once
+  # ProdClusterResourceId is set: a login as the user node, to the prod
+  # cluster only.
   ProdTaskRole:
     Properties:
       AssumeRolePolicyDocument:
@@ -497,8 +497,19 @@ Resources:
           Principal:
             Service: 'ecs-tasks.amazonaws.com'
         Version: '2012-10-17'
-      Description: 'Prod node task role: the ECS Exec channel only, for now.'
+      Description: 'Prod node task role: the ECS Exec channel and its database.'
       Policies:
+      - !If
+        - 'ProdClusterResourceIdSet'
+        - PolicyDocument:
+            Statement:
+            - Action: 'rds-db:connect'
+              Effect: 'Allow'
+              Resource: !Sub >-
+                arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${ProdClusterResourceId}/node
+            Version: '2012-10-17'
+          PolicyName: 'database'
+        - !Ref 'AWS::NoValue'
       - PolicyDocument:
           Statement:
           # ECS Exec. These three actions define no resource type, so AWS

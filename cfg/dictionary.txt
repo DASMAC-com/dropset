@@ -75,6 +75,7 @@ crossterm
 crowdsource
 dashlist
 dasmac
+dbuser
 dedup
 dedups
 deletelocalsnapshots
