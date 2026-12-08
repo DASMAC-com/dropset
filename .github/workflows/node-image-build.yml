@@ -1,5 +1,6 @@
 ---
 # cspell:word buildx
+# cspell:word imagetools
 # cspell:word opencontainers
 # Build the node image (node/Dockerfile) at a ref and push it to Docker Hub as
 # `dasmac/dropset-node:<tag>`, the image AWS's pull-through cache serves
@@ -45,7 +46,7 @@ jobs:
         TAG: '${{ inputs.tag }}'
       name: 'Check the tag'
       run: |
-        if ! printf '%s\n' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo "::error::tag '$TAG' is not MAJOR.MINOR.PATCH"
         exit 1
         fi
@@ -104,6 +105,22 @@ jobs:
       with:
         password: '${{ secrets.DOCKERHUB_TOKEN }}'
         username: '${{ secrets.DOCKERHUB_USERNAME }}'
+    # A second look, logged in: the anonymous API answers 404 for every tag of
+    # a private repository, so a repository made private would otherwise be
+    # rebuilt and overwritten on each run. A tag the registry already holds
+    # stops the job. Any failure here is read as absent, so this belt never
+    # blocks the first push, before the repository exists.
+    - env:
+        IMAGE: 'dasmac/dropset-node:${{ inputs.tag }}'
+      if: |
+        steps.published.outputs.digest == ''
+      name: 'Confirm the tag is absent, logged in'
+      run: |
+        if docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then
+        echo "::error::$IMAGE exists, but Docker Hub's public tag API" \
+        "missed it: is the repository private?"
+        exit 1
+        fi
     # The repo root is the context, as node/Dockerfile expects. The layer
     # cache is this image's own scope; the Dockerfile's cache mounts are not
     # carried between runs.

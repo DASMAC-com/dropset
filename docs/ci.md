@@ -807,7 +807,9 @@ job pushes nothing and reports that image's digest: a tag is written
 once, so a deployment-file change that keeps the version builds nothing.
 Only a 404 counts as absent; any other reply fails the job rather than
 risk overwriting a published tag. Otherwise it logs in with the two
-Docker Hub secrets, builds `node/Dockerfile` from the repo root with
+Docker Hub secrets, confirms through the registry that the tag is
+absent (the anonymous API answers 404 for a private repository's tags),
+builds `node/Dockerfile` from the repo root with
 `BUILD_COMMIT` set to the full commit, and pushes the tag. Either way it
 prints the image, the commit, the digest and whether it pushed, and
 writes them to the run summary. The workflow's outputs carry the commit,
