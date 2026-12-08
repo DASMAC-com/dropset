@@ -472,6 +472,42 @@ context with no local mirror (`Frontend`, `Detect changes`,
 job gets a local mirror by gaining a manifest row, never by an edit to
 the tool.
 
+### The merge gate's race
+
+At the merge gate, `ci_runs.py gate` starts the remote run first and races
+the local gate (`verify_head.py --full --remote-started`) against it on
+the trigger commit, so the gate pays the longer of the two sides, not
+their sum (section 8 has the order and its flag). The race's rules there:
+
+- **Any red stops both sides.** A local red returns to the session once
+  the gate has cancelled every unfinished run on the head, across all
+  workflows. A remote red in any job kills the local stages by process
+  group and cancels every unfinished run on the head, the failed job's own
+  run included, so its sibling jobs stop too. This head cancel is the one
+  cancel that touches the head; the push's stale-run cancel never does. A
+  failed cancel is reported on the gate's line and never fails the gate:
+  the run finishes, bounded by the next push's stale cancel and the per-PR
+  concurrency group.
+- **A remote green settles its local twin only**, as above. When the
+  remote has settled every raced check, the race ends whatever the local
+  side is doing, and a stage killed that way records no remembered pass.
+  A local green with the remote still running waits for the remote; it
+  never enqueues by itself.
+- **The slot.** The local side takes a gate slot as any `--full` run does,
+  waiting asleep when none is free. The trigger comes before that wait, so
+  the remote run is already going, and the wait reads CI every interval: a
+  raced check red, or every one green, gives the wait up with nothing run
+  locally. A check the remote settles meanwhile is never run locally.
+- **The first seconds after the push.** The trigger commit has no check
+  runs at first. The race reads that, and a PR still on the old head, as
+  not started, never green or red. A head that still has none after the
+  CI wait's own no-checks bound (`MAX_NONE_ROUNDS` reads in a row) ends
+  the race `NO-CHECKS`, and the gate refuses it rather than passing it.
+
+A local flake that cancels a remote run that would have passed costs one
+more gate round, accepted. A remote red that is a runner fault is the
+session's to re-trigger; nothing retries by itself.
+
 ### The merge gate's reach classes
 
 CI runs what a change reaches, and so does `--full`. Each manifest row
@@ -613,11 +649,11 @@ belongs to every class.
 ## 8. Local-first remote runs
 
 A PR's branch runs **no** remote CI while a session iterates. Remote CI
-runs once per readiness: after the full local suite passes and the
-session judges the PR ready. GitHub stays the gate of record, and every
-required check stays required. Only CI ever marks a required context;
-the local suite is the session's own gate on whether to start the
-remote run, nothing more.
+runs once per readiness: at the merge gate, once the session judges the
+PR ready, beside the full local suite. GitHub stays the gate of record,
+and every required check stays required. Only CI ever marks a required
+context; the local suite settles checks for the session and, on a red,
+stops the remote run early, nothing more.
 
 - **The skip trailer on every commit.** Each commit a session makes
   ends its message with two empty lines and then `skip-checks: true`,
@@ -631,14 +667,22 @@ remote run, nothing more.
   the squash merge composes its message from the PR title and body, so
   the trailer never reaches main and the `push: main` runs are
   untouched too.
-- **One trailer-free trigger commit.** Once `make lint` and `make test`
-  are green on the head and the session judges the PR ready, the
-  trigger tool makes one empty commit without the trailer, signed when
-  the signer answers, and pushes it. That push is the only one that
-  runs CI. A fix after it is an ordinary trailer commit, so the head
-  goes back to pending until the session triggers again. At the merge
-  gate the order is local full green, sign, trigger, wait, enqueue, so
-  the commit CI verifies is the commit that merges.
+- **One trailer-free trigger commit.** Once the session judges the PR ready, the
+  trigger tool makes one empty commit without the trailer, signed when the
+  signer answers, and pushes it. That push is the only one that runs CI. A fix
+  after it is an ordinary trailer commit, so the head goes back to pending until
+  the session triggers again. At the merge gate the order is sign, trigger, then
+  the local gate racing the remote run (section 7, "The merge gate's race"),
+  then the wait and the enqueue, so the commit CI verifies is the commit that
+  merges.
+- **The start flag.** `DROPSET_GATE_START_TOGETHER`, read from the
+  runtime config at each gate (a change needs no relaunch): `1` or unset
+  takes the order above; `0` takes the local-first order, local full
+  green, sign, trigger, wait. A locked signer takes the local-first order
+  for that gate whatever the flag says: the local gate runs, so local work
+  is never held on the signer, and the trigger holds for the unlock.
+  `DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS` (default 12, `0` never falls back)
+  is declared and validated at the gate; nothing reads it yet.
 - **The cancel at the push.** A run is tied to the commit it started
   on, and a stale one holds a runner to the end for a result nobody
   reads. Every push path calls the tool's stale-run cancel, which

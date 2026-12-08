@@ -30,6 +30,16 @@
       ]
     },
     {
+      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "default": "12",
+      "kind": "knob",
+      "name": "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS",
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate"
+      ]
+    },
+    {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
       "default": "4",
       "kind": "knob",
@@ -49,6 +59,16 @@
       "verbs": [
         "review-pr's merge gate",
         "tools-tests"
+      ]
+    },
+    {
+      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "default": "1",
+      "kind": "toggle",
+      "name": "DROPSET_GATE_START_TOGETHER",
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate"
       ]
     },
     {

@@ -183,6 +183,70 @@ def no_commit_or_push(fake):
 SIGNED = (0, "signing-probe | signed | 0123 (dangling, no ref moved)")
 LOCKED = (1, "signing-probe | LOCKED | unlock the op-ssh-sign backend | x")
 
+LOCAL_GREEN = "verify-head: GREEN sha=bbbbbbbbbbbb mode=full lint=local:green[l] ci=x"
+LOCAL_RED = "verify-head: RED sha=bbbbbbbbbbbb mode=full lint=local:red[l:1: e] ci=x"
+REMOTE_RED = "verify-head: RED sha=bbbbbbbbbbbb mode=full test=ci:red[Tests] ci=x"
+NO_CHECKS = "verify-head: NO-CHECKS sha=bbbbbbbbbbbb mode=full ci=consulted"
+TIMED_OUT = "verify-head: TIMEOUT sha=bbbbbbbbbbbb mode=full ci=consulted"
+
+
+class CancelHeadTest(unittest.TestCase):
+    def test_cancels_only_the_heads_unfinished_runs_across_workflows(self):
+        fake = FakeRunner(
+            [
+                ("/cancel", [(0, "", "")]),
+                ("pulls/7", [pr_reply(HEAD)]),
+                (
+                    "actions/runs",
+                    [
+                        runs_reply(
+                            run(1, OLD),
+                            run(2, HEAD),
+                            run(3, HEAD),
+                            run(4, HEAD, status="completed"),
+                        )
+                    ],
+                ),  # fmt: skip
+            ]
+        )
+        line = ci_runs.cancel_head(fake, REPO, 7, HEAD)
+        self.assertEqual(fake.cancelled(), ["2", "3"])
+        self.assertEqual(line, f"cancelled 2 head run(s) on {HEAD[:12]}")
+
+    def test_a_failed_list_is_reported_never_raised(self):
+        fake = FakeRunner(
+            [("pulls/7", [pr_reply(HEAD)]), ("actions/runs", [(1, "", "HTTP 500")])]
+        )
+        line = ci_runs.cancel_head(fake, REPO, 7, HEAD)
+        self.assertIn("head cancel failed", line)
+        self.assertEqual(fake.cancelled(), [])
+
+    def test_a_finished_run_409_is_no_failure(self):
+        fake = FakeRunner(
+            [
+                ("/cancel", [(1, "", "HTTP 409")]),
+                ("pulls/7", [pr_reply(HEAD)]),
+                ("actions/runs", [runs_reply(run(2, HEAD))]),
+            ]
+        )
+        self.assertNotIn("failed", ci_runs.cancel_head(fake, REPO, 7, HEAD))
+
+
+class KnobTest(unittest.TestCase):
+    def test_start_together_defaults_on_and_refuses_anything_but_0_or_1(self):
+        self.assertTrue(ci_runs.start_together({}))
+        self.assertTrue(ci_runs.start_together({ci_runs.START_ENV: " 1 "}))
+        self.assertFalse(ci_runs.start_together({ci_runs.START_ENV: "0"}))
+        for bad in ("true", "2", ""):
+            with self.assertRaisesRegex(ci_runs.Refused, ci_runs.START_ENV):
+                ci_runs.start_together({ci_runs.START_ENV: bad})
+
+    def test_max_queued_remote_runs_defaults_to_12_and_takes_0(self):
+        self.assertEqual(ci_runs.max_queued_remote_runs({}), 12)
+        self.assertEqual(ci_runs.max_queued_remote_runs({ci_runs.QUEUED_ENV: "0"}), 0)
+        with self.assertRaisesRegex(ci_runs.Refused, ci_runs.QUEUED_ENV):
+            ci_runs.max_queued_remote_runs({ci_runs.QUEUED_ENV: "1.5"})
+
 
 class TriggerTest(unittest.TestCase):
     def test_commits_signed_without_the_trailer_pushes_and_cancels(self):
@@ -333,28 +397,150 @@ class MainTest(unittest.TestCase):
 class GateTest(unittest.TestCase):
     """``gate``: re-sign, then trigger, then wait, folded into one line."""
 
-    def gate(self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False):
+    def gate(
+        self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False,
+        local=(0, LOCAL_GREEN), env=None,
+    ):  # fmt: skip
         import resign_branch
 
         self.waited = []
+        self.events = []  # "resign", "trigger", ("local", remote_started), "wait"
 
         def wait(repo, pr, base, snapshot, out):
+            self.events.append("wait")
             self.waited.append((repo, pr, base, snapshot, out))
             if isinstance(verdict, Exception):
                 raise verdict
             return verdict
 
         def resigner(base, push):
+            self.events.append("resign")
             if isinstance(resign, Exception):
                 raise resign
             return resign
+
+        def racer(repo, pr, remote_started):
+            if any(c[:2] == ["git", "push"] for c in self.fake.calls):
+                self.events.append("trigger")
+            self.events.append(("local", remote_started))
+            return local
 
         self.fake = fake or FakeRunner(trigger_rules())
         self.resign_prefix = resign_branch.PREFIX
         return ci_runs.gate(
             self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
-            ready=ready,
+            ready=ready, local=racer, env={} if env is None else env,
         )  # fmt: skip
+
+    GREEN_VERDICT = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+
+    def test_the_default_order_is_resign_trigger_then_the_race(self):
+        code, line = self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT)
+        self.assertEqual(code, 0, line)
+        self.assertEqual(self.events, ["resign", "trigger", ("local", True), "wait"])
+        self.assertIn(f"raced | {LOCAL_GREEN}", line)
+        # The trigger commit itself is unchanged by the new order.
+        commit = self.fake.calls[self.fake.index("git commit")]
+        self.assertEqual(commit[-1], ci_runs.TRIGGER_SUBJECT)
+
+    def test_flag_0_reproduces_the_local_first_order(self):
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=self.GREEN_VERDICT,
+            env={ci_runs.START_ENV: "0"},
+        )  # fmt: skip
+        self.assertEqual(code, 0, line)
+        self.assertEqual(self.events, [("local", False), "resign", "wait"])
+        self.assertLess(self.fake.index("git push"), len(self.fake.calls))
+
+    def test_the_flag_is_read_at_each_gate(self):
+        env = {ci_runs.START_ENV: "0"}
+        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT, env=env)
+        self.assertEqual(self.events[0], ("local", False))
+        env[ci_runs.START_ENV] = "1"  # changed between gates, no relaunch
+        self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT, env=env)
+        self.assertEqual(self.events[0], "resign")
+
+    def test_a_refused_knob_moves_nothing(self):
+        for env in ({ci_runs.START_ENV: "yes"}, {ci_runs.QUEUED_ENV: "-1"}):
+            code, line = self.gate((0, "resign-branch | x"), env=env)
+            self.assertEqual(code, 2)
+            self.assertIn("is refused", line)
+            self.assertEqual(self.events, [])
+            self.assertEqual(self.fake.calls, [])
+
+    def test_a_local_first_red_signs_and_triggers_nothing(self):
+        code, line = self.gate(
+            (0, "resign-branch | x"), local=(1, LOCAL_RED),
+            env={ci_runs.START_ENV: "0"},
+        )  # fmt: skip
+        self.assertEqual(code, 4)
+        self.assertEqual(self.events, [("local", False)])
+        self.assertIn("nothing triggered", line)
+
+    def test_a_local_red_in_the_race_cancels_the_head_runs(self):
+        code, line = self.gate((0, "resign-branch | x"), local=(1, LOCAL_RED))
+        self.assertEqual(code, 4)
+        self.assertNotIn("wait", self.events)
+        # The trigger's stale cancel took run 1 (OLD); the head cancel run 2.
+        self.assertEqual(self.fake.cancelled(), ["1", "2"])
+        self.assertIn(f"cancelled 1 head run(s) on {HEAD[:12]}", line)
+
+    def test_a_remote_red_cancels_the_failed_jobs_own_run_too(self):
+        code, line = self.gate((0, "resign-branch | x"), local=(1, REMOTE_RED))
+        self.assertEqual(code, 4)
+        # Run 2 is the head's, the failed job's run among them: cancelled.
+        self.assertIn("2", self.fake.cancelled())
+        self.assertIn("test=ci:red[Tests]", line)
+
+    def test_a_failed_head_cancel_is_reported_never_a_refusal(self):
+        fake = FakeRunner(trigger_rules(cancel=(1, "", "HTTP 403")))
+        code, line = self.gate((0, "resign-branch | x"), local=(1, LOCAL_RED),
+                               fake=fake)  # fmt: skip
+        self.assertEqual(code, 4)
+        self.assertIn("head cancel failed for run(s) 2, they finish", line)
+
+    def test_a_head_that_registered_no_check_is_refused(self):
+        code, line = self.gate((0, "resign-branch | x"), local=(1, NO_CHECKS))
+        self.assertEqual(code, 2)
+        self.assertIn("registered no check, refused", line)
+        self.assertEqual(self.waited, [])
+        # A run queued with no check run yet is cancelled on the head too.
+        self.assertEqual(self.fake.cancelled(), ["1", "2"])
+
+    def test_a_failed_head_read_after_the_trigger_is_a_refusal(self):
+        rules = trigger_rules()
+        rules[5] = ("rev-parse HEAD", [(0, HEAD + "\n", ""), (1, "", "fatal: x")])
+        code, line = self.gate((0, "resign-branch | x"), fake=FakeRunner(rules))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read HEAD", line)
+        self.assertNotIn(("local", True), self.events)
+
+    def test_a_timed_out_race_cancels_nothing_and_waits_on_nothing(self):
+        code, line = self.gate((0, "resign-branch | x"), local=(1, TIMED_OUT))
+        self.assertEqual(code, 4)
+        self.assertIn("nothing cancelled", line)
+        self.assertEqual(self.fake.cancelled(), ["1"])  # the stale cancel only
+
+    def test_a_locked_signer_runs_the_local_gate_and_holds_the_trigger(self):
+        code, line = self.gate((1, "resign-branch | 2 unsigned, nothing moved"))
+        self.assertEqual(code, 3)
+        self.assertEqual(self.events, ["resign", ("local", False)])
+        self.assertIn(f"signer locked, local first | {LOCAL_GREEN}", line)
+        self.assertTrue(no_commit_or_push(self.fake))
+
+    def test_a_locked_signer_with_a_local_red_reports_the_red(self):
+        code, line = self.gate((1, "resign-branch | 2 unsigned"), local=(1, LOCAL_RED))
+        self.assertEqual(code, 4)
+        self.assertIn("held", line)
+        self.assertTrue(no_commit_or_push(self.fake))
+
+    def test_a_locked_trigger_probe_runs_the_local_gate_once(self):
+        code, _ = self.gate(
+            (0, "resign-branch | nothing to sign"), probe=lambda: LOCKED,
+            env={ci_runs.START_ENV: "0"},
+        )  # fmt: skip
+        self.assertEqual(code, 3)
+        self.assertEqual(self.events, [("local", False), "resign"])
 
     def test_ready_flips_the_draft_after_the_trigger_and_before_the_wait(self):
         verdict = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
@@ -373,6 +559,13 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("ready flip failed", line)
         self.assertEqual(self.waited, [])
+
+    def test_a_red_race_leaves_the_draft_alone(self):
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, _ = self.gate((0, "resign-branch | x"), fake=fake, ready=True,
+                            local=(1, LOCAL_RED))  # fmt: skip
+        self.assertEqual(code, 4)
+        self.assertFalse(any("ready" in c for c in fake.calls))
 
     def test_a_trigger_refusal_leaves_the_draft_alone(self):
         fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules(staged=1)])
@@ -437,6 +630,8 @@ class GateTest(unittest.TestCase):
         self.assertIn("held, signer locked", line)
         self.assertTrue(no_commit_or_push(self.fake))
         self.assertEqual(self.waited, [])
+        # The default flag: the local gate runs once, local first, never raced.
+        self.assertEqual(self.events, ["resign", ("local", False)])
 
     def test_a_resign_refusal_is_a_blocker(self):
         import resign_branch

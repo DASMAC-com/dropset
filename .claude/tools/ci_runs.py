@@ -33,22 +33,39 @@ on that SHA is kept either way. ``resign_branch.py resign`` calls it after
 its force-push.
 
 ``gate`` is ``review-pr``'s merge gate in one call: ``resign_branch.py
-resign``, then ``trigger``, then ``wait_for_checks.py --pr`` with its
-``--snapshot`` and ``--verdict-out``, folded into one line::
+resign``, ``trigger``, the local gate (``verify_head.py --full``) and
+``wait_for_checks.py --pr`` with its ``--snapshot`` and ``--verdict-out``,
+folded into one line::
 
     python3 .claude/tools/ci_runs.py gate --pr 771 --base main --ready \\
       --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
 
+**The order is read at each gate** from ``DROPSET_GATE_START_TOGETHER``
+(runtime config, so a change needs no relaunch). ``1`` or unset: re-sign,
+trigger, then the local gate races the remote run on the trigger commit
+(``--remote-started``). ``0``: the local gate first, then re-sign, trigger,
+wait. A locked signer takes the ``0`` order for that gate whatever the flag
+says: the local gate runs, and the trigger holds. **Any red ends it on both
+sides**: a local red, or a remote red the race read, cancels every
+unfinished run on the trigger commit (:func:`cancel_head`, every workflow,
+the failed job's own run included); a failed cancel is reported on the line,
+never a refusal. A local green waits for the remote, as before; a remote
+that settles every raced check first ends the race with nothing more run
+locally. ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` is validated here and read
+by nothing else yet.
+
 ``--ready`` marks the draft ready (``gh pr ready``) after the trigger lands
-and before the wait, the flip ``review-pr`` used to make over the MCP a turn
-earlier, so it can no longer run ahead of the gate.
+and the local gate is green, before the wait, the flip ``review-pr`` used to
+make over the MCP a turn earlier, so it can no longer run ahead of the gate.
 
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
 stale one is never read; a wait that wrote none says ``no verdict
-written``), 2 when the verdict file cannot be cleared or the re-sign or the
-trigger refuses (nothing waited on), and 3 when the signer is locked — held,
-with no trigger made.
+written``), 2 when the verdict file cannot be cleared, a knob is refused, the
+re-sign or the trigger refuses, or the trigger commit never registered a
+check (nothing waited on), 3 when the signer is locked — held, with no
+trigger made — and 4 when the local gate ended anything but ``GREEN``
+(the line carries its verdict; nothing waited on).
 
 ``job`` is the failed-job read, in place of a whole ``gh run view --log``
 spilled and grepped::
@@ -79,19 +96,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 PREFIX = "ci-runs |"
 DEFAULT_REPO = "DASMAC-com/dropset"
 
 #: The checks wait ``gate`` blocks on.
 WAIT_TOOL = Path(__file__).resolve().parent / "wait_for_checks.py"
+
+#: The local gate ``gate`` runs.
+LOCAL_TOOL = Path(__file__).resolve().parent / "verify_head.py"
+
+#: The knob choosing the gate's order, and the queued-run fallback's bound.
+START_ENV = "DROPSET_GATE_START_TOGETHER"
+QUEUED_ENV = "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS"
 
 #: The trigger commit's subject. It carries no ``skip-checks`` trailer.
 TRIGGER_SUBJECT = "ci: Run the remote checks"
@@ -109,6 +134,25 @@ Runner = Callable[[list[str]], "tuple[int, str, str]"]
 
 class Refused(Exception):
     """A refusal; the message is the verdict line's tail."""
+
+
+def start_together(env: Mapping[str, str]) -> bool:
+    """``DROPSET_GATE_START_TOGETHER``: ``True`` (``1``, the default) for
+    re-sign, trigger, race; ``False`` (``0``) for the local gate first.
+    Anything else is refused by name."""
+    raw = env.get("DROPSET_GATE_START_TOGETHER", "1").strip()
+    if raw in ("0", "1"):
+        return raw == "1"
+    raise Refused(f"{START_ENV}={raw!r} is refused: set 0 or 1")
+
+
+def max_queued_remote_runs(env: Mapping[str, str]) -> int:
+    """``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS``: a whole number, default 12,
+    ``0`` meaning never fall back. Only validated at the gate so far."""
+    raw = env.get("DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS", "12").strip()
+    if raw.isdecimal():
+        return int(raw)
+    raise Refused(f"{QUEUED_ENV}={raw!r} is refused: set a whole number")
 
 
 def run(argv: list[str]) -> tuple[int, str, str]:
@@ -215,6 +259,34 @@ def cancel_stale(
     return line
 
 
+def cancel_head(runner: Runner, repo: str, pr: int, sha: str) -> str:
+    """Cancel every unfinished ``pull_request`` run on ``sha``, every
+    workflow's: the gate's answer to a red on either side. The one cancel
+    that touches the head; :func:`cancel_stale` never does.
+
+    Never raises: a failed list or cancel leaves the run to finish, bounded
+    by the next push's stale cancel and the per-PR concurrency group, and
+    the returned line says so."""
+    try:
+        branch, _ = read_pr(runner, repo, pr)
+        runs = [
+            r for r in active_runs(runner, repo, branch) if r.get("head_sha") == sha
+        ]
+    except Refused as exc:
+        return f"head cancel failed ({exc}); the runs finish"
+    failed = []
+    for r in runs:
+        code, _, err = runner(
+            ["gh", "api", "-X", "POST", f"repos/{repo}/actions/runs/{r['id']}/cancel"]
+        )
+        if code != 0 and "409" not in err:
+            failed.append(str(r["id"]))
+    line = f"cancelled {len(runs) - len(failed)} head run(s) on {sha[:12]}"
+    if failed:
+        line += f"; head cancel failed for run(s) {', '.join(failed)}, they finish"
+    return line
+
+
 def trigger(
     runner: Runner, repo: str, pr: int, probe: Callable[[], tuple[int, str]]
 ) -> str:
@@ -256,6 +328,42 @@ def trigger(
         # The run started; a stale run left going only holds a runner.
         cancelled = f"cancel-stale failed: {exc}"
     return f"triggered {sha[:12]} on origin/{branch} | {cancelled}"
+
+
+def run_local(repo: str, pr: int, remote_started: bool) -> tuple[int, str]:
+    """Run the local gate (``verify_head.py --full``) to its verdict line.
+
+    ``remote_started`` passes ``--remote-started``: the head is the trigger
+    commit, so a head that registers no check is refused, and the slot wait
+    ends when the remote settles first. Returns the exit code and the one
+    ``verify-head:`` verdict line (stderr's last line when it printed none).
+    """
+    argv = [sys.executable, str(LOCAL_TOOL), "--full", "--pr", str(pr), "--repo", repo]
+    if remote_started:
+        argv.append("--remote-started")
+    proc = subprocess.run(
+        argv, capture_output=True, text=True, errors="replace", check=False
+    )
+    verdicts = [
+        line for line in proc.stdout.splitlines() if line.startswith("verify-head: ")
+    ]
+    if verdicts:
+        return proc.returncode, verdicts[-1]
+    lines = (proc.stderr or proc.stdout).strip().splitlines()
+    return (
+        proc.returncode or 1,
+        f"verify-head: no verdict ({lines[-1] if lines else ''})",
+    )
+
+
+#: The local verdict a head that never registered a check ends on.
+NO_CHECKS = "NO-CHECKS"
+
+
+def outcome(verdict: str) -> str:
+    """A ``verify-head:`` line's outcome word (``GREEN``, ``RED``, …)."""
+    words = verdict.split()
+    return words[1] if len(words) > 1 else ""
 
 
 def wait_checks(
@@ -307,24 +415,32 @@ def gate(
     resign: Callable[[str, bool], tuple[int, str]] | None = None,
     wait: Callable[..., dict] = wait_checks,
     ready: bool = False,
+    local: Callable[[str, int, bool], tuple[int, str]] = run_local,
+    env: Mapping[str, str] | None = None,
 ) -> tuple[int, str]:
-    """Re-sign, trigger, wait: ``review-pr``'s merge gate as one call.
+    """``review-pr``'s merge gate as one call, in the order
+    ``DROPSET_GATE_START_TOGETHER`` names (read here, every call): re-sign,
+    trigger, then the local gate racing the remote run; or, under ``0`` or
+    a locked signer, the local gate first.
 
     Returns ``(exit, line)``: 0 when the verdict's ``hint.gate`` is
     ``green``, 1 for any other verdict (``verdict_out`` holds it), 2 on a
-    re-sign or trigger refusal (nothing waited on), 3 when the signer is
-    locked (held: no trigger, so CI never verifies a head a later re-sign
-    would rewrite).
+    refused knob, a re-sign or trigger refusal, or a trigger commit that
+    registered no check (nothing waited on), 3 when the signer is locked
+    (held: no trigger, so CI never verifies a head a later re-sign would
+    rewrite), 4 when the local gate ended anything but ``GREEN``.
 
     ``ready`` marks the draft ready for review (``gh pr ready``) once the
-    trigger has landed, so the flip can never precede the re-sign and the
-    trigger, and a refusal before it leaves the PR a draft. No workflow
+    trigger has landed and the local gate is green, so the flip can never
+    precede them, and a refusal or a red before it leaves the PR a draft.
+    No workflow
     listens on ``ready_for_review``, so the flip starts no second run. A
     failed flip is exit 2 with the run started and nothing waited on.
     """
     import resign_branch
 
     resign = resign or resign_branch.resign
+    env = os.environ if env is None else env
     # An earlier gate run's verdict at the same path must never be read as
     # this run's: with it gone, a missing file means the wait gave none.
     # Cleared before anything moves, so a failure here triggers nothing.
@@ -333,12 +449,38 @@ def gate(
     except OSError as exc:
         return 2, f"gate | cannot clear {verdict_out}, nothing moved | {exc}"
     try:
+        together = start_together(env)
+        max_queued_remote_runs(env)
+    except Refused as exc:
+        return 2, f"gate | {exc}, nothing moved"
+    ran: list[str] = []  # the local verdict, once the local gate has run
+
+    def local_first(why: str) -> tuple[int, str] | None:
+        """Run the local gate before any trigger; a non-green ends the gate."""
+        code, verdict = local(repo, pr, False)
+        ran.append(f"{why} | {verdict}")
+        if code != 0 or outcome(verdict) != "GREEN":
+            return 4, f"gate | {ran[-1]} | nothing triggered"
+        return None
+
+    if not together:
+        if stop := local_first("local first"):
+            return stop
+
+    def held(line: str) -> tuple[int, str]:
+        # A locked signer never holds local work: the local gate runs now,
+        # and only the trigger waits for the unlock.
+        if not ran and (stop := local_first("signer locked, local first")):
+            return stop[0], f"{stop[1]}, held | {line}"
+        return 3, f"gate | {ran[-1]} | held, signer locked | {line}"
+
+    try:
         code, signed = resign(base, True)
     except resign_branch.Refused as exc:
         return 2, f"gate | re-sign refused | {exc}"
     signed = signed.removeprefix(resign_branch.PREFIX).strip()
     if code == 1:
-        return 3, f"gate | held, signer locked | {signed}"
+        return held(signed)
     locked: list[str] = []
 
     def probing() -> tuple[int, str]:
@@ -351,9 +493,31 @@ def gate(
         triggered = trigger(runner, repo, pr, probing)
     except Refused as exc:
         if locked:
-            return 3, f"gate | {signed} | held, signer locked | {exc}"
+            return held(f"{signed} | {exc}")
         return 2, f"gate | {signed} | trigger refused | {exc}"
+    if together:
+        try:
+            head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
+        except Refused as exc:
+            return 2, f"gate | {signed} | {triggered} | cannot read HEAD | {exc}"
+        code, verdict = local(repo, pr, True)
+        raced = f"gate | {signed} | {triggered} | raced | {verdict}"
+        word = outcome(verdict)
+        if word == NO_CHECKS:
+            # A run queued with no check run yet is stopped too.
+            cancelled = cancel_head(runner, repo, pr, head)
+            return 2, f"{raced} | registered no check, refused | {cancelled}"
+        if word == "RED":
+            # Either side's red stops the other: the local side is already
+            # down, so every unfinished run on the head goes too.
+            return 4, f"{raced} | {cancel_head(runner, repo, pr, head)}"
+        if code != 0 or word != "GREEN":
+            return 4, f"{raced} | nothing cancelled"
+        triggered += f" | raced | {verdict}"
+    else:
+        triggered += f" | {ran[-1]}"
     if ready:
+        # After the local gate's green, so a red leaves the PR a draft.
         try:
             _ok(runner, ["gh", "pr", "ready", str(pr), "--repo", repo])
         except Refused as exc:

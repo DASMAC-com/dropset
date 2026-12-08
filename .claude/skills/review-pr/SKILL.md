@@ -446,18 +446,15 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `hint.gate`: `green` proceeds; `blocking` → rebase, resolve by step
    2, re-run from step 2; `unverified` holds.
 
-1. **Gate.** Mark ready only when every check is green: zero
-   blocking issues; `verify_head.py --full` `GREEN` for HEAD
-   (`UNVERIFIABLE` noted); artifacts fresh, committed, skipped or
-   honestly `unverifiable`; each step-11 target passing or honestly
-   unverified, the `sdk/ts` suite passing; the title valid; step 16
-   `green`.
-
-   Record the reviewed fingerprint (`fingerprint`, `head` of a
-   `--gate-only` run) once every disposition is committed. Then
-   sign, trigger, mark ready and wait in one backgrounded call
-   (`--ready` flips the draft after the trigger), saying once CI is
-   in flight:
+1. **Gate.** Enter only on zero blockers; artifacts fresh, committed,
+   skipped or honestly `unverifiable`; each step-11 target and the
+   `sdk/ts` suite passing or honestly unverified; the title valid; step
+   16 `green`. Record the reviewed fingerprint (`head` of a
+   `--gate-only` run) once every disposition is committed. One
+   backgrounded call signs, triggers, races `verify_head.py --full`
+   against the remote run, marks ready on its green and waits (flag
+   `0` or a locked signer: local first; `docs/ci.md` → "The merge
+   gate's race"). Say once CI is in flight:
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \
@@ -465,10 +462,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    ```
 
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
-   step 18's wait). 2: a re-sign, trigger or ready-flip refusal, blocking. 3
-   (`LOCKED`): trigger held; summary, then step 20's ask. The issue stays In
-   Progress to step 20 (`CLAUDE.md` → "The Linear state tracks the session, not
-   the PR"). On a blocker, stay draft, skip the wait, report.
+   step 18's wait). 2: a refusal, blocking. 3 (`LOCKED`): trigger held;
+   summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
+   The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear
+   state tracks the session, not the PR"). On a blocker, stay draft.
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait

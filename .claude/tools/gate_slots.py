@@ -75,6 +75,10 @@ class SlotConfigError(ValueError):
     pass
 
 
+class SlotAbandoned(Exception):
+    """The wait for a slot was given up: no slot is held."""
+
+
 def slot_count(env: Mapping[str, str]) -> int | None:
     """``DROPSET_GATE_SLOTS`` as a count, or ``None`` when slots are off.
     The default stays a quoted ``(name, default)`` literal, the form the
@@ -170,13 +174,16 @@ def hold(
     out: TextIO | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    abandon: Callable[[], bool] | None = None,
 ) -> Iterator[Path | None]:
     """Hold one slot for the ``with`` body, exporting it in ``env``.
 
     Yields the slot's path, or ``None`` when no slot was taken (slots off, or
     an ancestor really holds the slot ``DROPSET_GATE_SLOT_HELD`` names; a
     stale value is ignored). Raises :class:`SlotConfigError` before any wait
-    on a refused count."""
+    on a refused count, and :class:`SlotAbandoned` when ``abandon``, asked
+    after each miss, answers ``True`` (the gate's remote run settled while
+    the local side waited)."""
     env = os.environ if env is None else env
     inherited = env.get(HELD_ENV)
     if inherited and _held_by_ancestor(inherited):
@@ -218,6 +225,8 @@ def hold(
                 flush=True,
             )
             reported = now
+        if abandon is not None and abandon():
+            raise SlotAbandoned()
         sleep(POLL_S)
 
 
