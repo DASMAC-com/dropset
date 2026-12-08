@@ -290,7 +290,7 @@ worktree's `target/` with an unbounded job count.
 checkout compiles into its own `deps/` slot, but every build copies its
 result to the one top-level path, and the last build wins. A test that
 starts the binary this way (`node/tests/shutdown.rs`) runs a sibling
-checkout's build whenever that build lands between this test's compile
+checkout's build whenever that build lands between this test's build
 and its run, and fails on output its own branch never prints. It
 reproduces with two checkouts on one lane, each under its own key: compile
 one's tests (`cargo test --no-run`), build the other's binary, then run
