@@ -79,7 +79,12 @@ refuses the whole pass, since every later step assumes it.
 13. the session digest (``session_metrics digest``) over every transcript since
     the last digest's window closed, its rate-calibration line fed by step 12's
     reconcile figure and the settled day's ``fleet_cost rates`` read, and its
-    CI section (``--ci``) read from the merge queue over the same window;
+    CI section (``--ci``) read from the merge queue over the same window. First
+    that settled day's row goes to the true-up record (``true_up.py``,
+    ``.claude/session-metrics/true-up.jsonl``), replacing any row for the day:
+    the drift, each billed model's verdict and the rates its bill implies,
+    with the rates line to paste for a model unrated or missed. A failed AWS
+    read writes no row and says so;
 14. the memory scan gate, then the memory audit when due — the mechanical
     pre-filter the analyst's staleness sub-agent reads — and ``MEMORY.md``'s
     line count every run;
@@ -157,7 +162,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -171,6 +176,7 @@ import prune_conversations
 import prune_worktrees
 import read_result
 import session_digest
+import true_up
 
 TOOLS = Path(__file__).resolve().parent
 REPO = "DASMAC-com/dropset"
@@ -350,6 +356,8 @@ class Ctx:
     # The user-level settings file the allowlist-user step reads; None is
     # `USER_SETTINGS`.
     user_settings: Path | None = None
+    # The true-up record the digest step writes; None is the base repo's.
+    true_up_path: Path | None = None
 
     def tool(self, name: str, *args: str, timeout: float = TIMEOUT_TOOL):
         return self.run(
@@ -1201,12 +1209,49 @@ def digest_calibration(ctx: Ctx) -> dict:
     return out
 
 
+def record_true_up(ctx: Ctx, calibration: dict) -> None:
+    """Append the settled day's row to the true-up record (``true_up.py``),
+    with the rates line to paste for each billed model unrated or missed.
+
+    Only this pass's own default settled day, which `digest_calibration`
+    takes from the default reconcile window, and never a provisional one. A
+    failed AWS read writes no row and says so."""
+    why = calibration.get("error") or calibration.get("rates_error")
+    reconcile = calibration.get("reconcile") or {}
+    if not why and reconcile.get("billed_matched") is None:
+        why = "the settled day carried no reconcile figure"
+    day = calibration.get("day")
+    settled_by = (ctx.now.date() - timedelta(days=2)).isoformat()
+    if not why and not (isinstance(day, str) and day <= settled_by):
+        why = f"{day} is not a settled day"
+    if why:
+        ctx.record("true-up", f"no row written — {why}", ok=False)
+        return
+    row = true_up.build_row(day, reconcile, calibration.get("rates") or {})
+    path = ctx.true_up_path or true_up.record_path(ctx.base)
+    try:
+        true_up.upsert(path, row)
+    except OSError as e:
+        ctx.record("true-up", f"no row written — {first_line(str(e))}", ok=False)
+        return
+    paste = true_up.paste_lines(row)
+    ctx.record(
+        "true-up",
+        f"{day} recorded, drift {fleet_cost.pct(row['drift'])}"
+        + (" FLAGGED" if row["flagged"] else ""),
+        kind=ATTENTION if paste else CLEAN,
+        parts=paste,
+    )
+
+
 def step_digest(ctx: Ctx) -> None:
     """Write the day's session digest (``session_metrics.py digest``) over
     every transcript since the last digest closed its window; the previous
     stamped pass seeds the first one."""
     # Built before the file exists, so a raise here leaves nothing behind.
     calibration = digest_calibration(ctx)
+    # Before the digest runs, which reads the record into its header.
+    record_true_up(ctx, calibration)
     with tempfile.NamedTemporaryFile(
         "w", suffix=".json", prefix="upkeep-calibration-", delete=False
     ) as handle:

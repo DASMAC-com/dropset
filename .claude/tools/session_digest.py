@@ -14,7 +14,10 @@ a JSON twin beside it that the allowlist-refresh mining reads.
 (``DROPSET_MODEL_RATES``) matched the bill on the last settled day, from the
 reconcile and ``rates`` reads upkeep already makes and hands in as
 ``--calibration``, one line per configured rate, a rate past
-:data:`RATE_TOLERANCE` flagged. Then the
+:data:`RATE_TOLERANCE` flagged. The true-up record (``true_up.py``) adds the
+drift range over its last seven settled days (a flag held on consecutive days
+flagged), each configured model's standing, and the rates line to paste for a
+model unrated or missed; an absent record reads "no record". Then the
 window's figures — sessions, dollars per substrate and per model, the
 sub-agent share, the cost of re-warming caches across days — each beside its
 rolling :data:`MEDIAN_WINDOW`-digest median, so a day that ballooned is a
@@ -96,6 +99,7 @@ import instruction_load
 import machine_load
 import permission_denials
 import session_metrics as sm
+import true_up
 import wait_ledger
 
 # Relative to the base checkout, git-ignored with the rest of `.claude/`
@@ -602,7 +606,48 @@ def _pct(fraction: float | None) -> str:
     return "n/a" if fraction is None else f"{fraction * 100:+.1f}%"
 
 
-def calibration_lines(calibration: dict | None, flags: list[str]) -> list[str]:
+# `calibration_lines`' default record: not read, so no record lines at all —
+# distinct from `None`, a record file that is absent.
+RECORD_NOT_READ: list = []
+
+
+def calibration_lines(
+    calibration: dict | None,
+    flags: list[str],
+    record: list[dict] | None = RECORD_NOT_READ,
+    through: str | None = None,
+) -> list[str]:
+    """The rate-calibration block: the settled day's reading, then, when the
+    true-up ``record`` was read, its seven-day drift line ending at
+    ``through`` (the latest settled day), each configured model's standing,
+    and the rates line to paste for a model unrated or missed."""
+    lines = _reading_lines(calibration, flags)
+    if record is RECORD_NOT_READ:
+        return lines
+    text, held = true_up.drift_summary(record, through)
+    if held:
+        text += " FLAGGED"
+        flags.append(f"true-up {text}")
+    lines.append(f"- {text}")
+    if record is not None:
+        standings = [
+            f"`{model}` {true_up.standing(record, model)}"
+            for model in sm.configured_rates()
+        ]
+        if standings:
+            lines.append(f"- rate standing: {'; '.join(standings)}")
+    reading = calibration or {}
+    if isinstance(reading.get("rates"), dict) and isinstance(
+        reading.get("reconcile"), dict
+    ):
+        row = true_up.build_row(
+            reading.get("day", "?"), reading["reconcile"], reading["rates"]
+        )
+        lines += [f"- {line}" for line in true_up.paste_lines(row)]
+    return lines
+
+
+def _reading_lines(calibration: dict | None, flags: list[str]) -> list[str]:
     """The rate-calibration line and one row per rate-table model."""
     if not calibration or calibration.get("error"):
         why = (calibration or {}).get("error") or "no calibration supplied"
@@ -815,15 +860,20 @@ def render(
     wait: list[str] | None = None,
     flows: list[str] | None = None,
     denials_full: bool = False,
+    record: list[dict] | None = RECORD_NOT_READ,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
     :func:`wait_ledger.digest_section` lines and ``flows`` the
     :func:`flow_shapes.digest_section` lines; ``denials_full`` adds the
-    per-session denial rows."""
+    per-session denial rows; ``record`` is the true-up record's rows."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
-    out += calibration_lines(calibration, flags)
+    # The latest settled day: a complete UTC day at least two days old.
+    settled = (
+        datetime.date.fromisoformat(date) - datetime.timedelta(days=2)
+    ).isoformat()
+    out += calibration_lines(calibration, flags, record, settled)
     out.append("")
 
     def points(key: str, retired: str | None = None) -> list[float]:
@@ -1158,6 +1208,7 @@ def main(argv: list[str] | None = None) -> int:
         wait_lines,
         flow_lines,
         args.denials_full,
+        true_up.read(true_up.record_path(base)),
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")

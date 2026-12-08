@@ -98,6 +98,7 @@ from pathlib import Path
 
 import flow_shapes
 import instruction_load
+import true_up
 import wait_ledger
 
 # Rough bytes-per-token divisor for approximating a result's token cost from its
@@ -2770,7 +2771,24 @@ def to_brief_lines(report: dict, session_label: str) -> str:
     return f"Session {session_label}: {head}\n{body}"
 
 
-def cost_line(report: dict, day: str, changed: int | None = None) -> str:
+def rate_standing(report: dict) -> str | None:
+    """Each priced model's standing in the true-up record (``true_up.py``):
+    the last day its rate reproduced the bill, or ``unchecked`` when the
+    record holds no entry for it. A worktree session finds the record in its
+    base repo, as it finds the substrate marker. ``None`` with no priced
+    model or no cwd."""
+    models = report.get("priced_models") or []
+    cwd = report.get("cwd")
+    if not models or not cwd:
+        return None
+    base = base_repo_from_cwd(cwd) or Path(cwd)
+    rows = true_up.read(true_up.record_path(base))
+    return ", ".join(f"{m} {true_up.standing(rows, m)}" for m in models)
+
+
+def cost_line(
+    report: dict, day: str, changed: int | None = None, standing: str | None = None
+) -> str:
     """The block a close appends to the session's issue: a ``**Cost actual**:``
     headline, a blank line, then one fact per list row
     (`docs/conventions/context-economy.md` → "Cost at close"). Both substrates
@@ -2778,7 +2796,7 @@ def cost_line(report: dict, day: str, changed: int | None = None) -> str:
     billed; each unrated model is named as excluded, and with no rated model
     the figure and the cold reloads' price are withheld. The changed-lines row
     is left off when ``changed`` is falsy, so a session with no branch never
-    prints zero."""
+    prints zero. ``standing`` (`rate_standing`) rides the first row."""
     total: Cost | None = report["total_cost"]
     unpriced = report["unpriced_models"]
     if total is None:
@@ -2791,8 +2809,11 @@ def cost_line(report: dict, day: str, changed: int | None = None) -> str:
     reloads = f"{cold.count} cold reload{'' if cold.count == 1 else 's'}"
     if total is not None and cold.count and cold.cost is not None:
         reloads += f" ({money(cold.cost)})"
+    label = (
+        "at Bedrock rates" if report["substrate"] == SUBSTRATE_BEDROCK else NOT_BILLED
+    )
     rows = [
-        "at Bedrock rates" if report["substrate"] == SUBSTRATE_BEDROCK else NOT_BILLED,
+        f"{label} ({standing})" if standing else label,
         f"{report['totals'].turns} turns, "
         f"cache-hit {report['cache_hit_rate'] * 100.0:.0f}%",
         reloads,
@@ -2833,7 +2854,10 @@ def session_cost_line(session_id: str, substrate: str | None = None) -> str:
     resolves to no transcript; the caller skips the block."""
     report = aggregate(resolve_transcript(session_id), session_id, substrate)
     return cost_line(
-        report, datetime.date.today().isoformat(), changed_lines(report.get("cwd"))
+        report,
+        datetime.date.today().isoformat(),
+        changed_lines(report.get("cwd")),
+        rate_standing(report),
     )
 
 
@@ -3016,6 +3040,7 @@ def main(argv: list[str] | None = None) -> int:
                 report,
                 datetime.date.today().isoformat(),
                 changed_lines(report.get("cwd")),
+                rate_standing(report),
             )
         )
     elif args.json:

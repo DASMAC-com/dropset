@@ -196,24 +196,22 @@ block and says so. A headline, a blank line, then one fact per row:
 ```text
 **Cost actual**: $58 estimate, 2026-12-06
 
-- at Bedrock rates, not billed
+- at Bedrock rates, not billed (claude-opus-5-5 reproduced 2026-12-04)
 - 119 turns, cache-hit 95%
 - 1 cold reload ($4.20)
 - 412 changed lines
 ```
 
-Both substrates are priced at Bedrock rates; the first row reads
-`at Bedrock rates` on Bedrock and adds `not billed` on the subscription. Rates
-are the runtime config's `DROPSET_MODEL_RATES`, one line per model; no price is
-committed. A model with no line is left out of the sum and named after it
-(`$58 estimate, excluding <model>, no rate`); with no rated model the headline
-reads `withheld, no rate for <model>`. Cold reloads go unpriced when any model
-in them has no line. The last row is
-the branch's lines changed against main from the merge base, left off for a
-base-repo session or when git cannot answer. The rows follow the money:
-cache-hit rate and cold reloads (see "The prompt-cache TTL" below), not peak
-prefix, which is right only while the cache is warm and stays in the full
-report.
+The first row reads `at Bedrock rates` on Bedrock and adds `not billed` on the
+subscription, then each priced model's standing in the true-up record
+(`reproduced <day>`, `missed on <day>`, or `unchecked`). An unrated model is
+left out of the sum and named (`excluding <model>, no rate`); with no rated
+model the headline reads `withheld, no rate for <model>`. The last row is the
+branch's lines changed against main, left off for a base-repo session or when
+git cannot answer. The rows follow the money: cache-hit rate and cold reloads
+(see "The prompt-cache TTL" below), not peak prefix, right only while the cache
+is warm. Pricing, the true-up record and its digest lines:
+[`session-costing.md`](session-costing.md).
 
 **Only a Bedrock figure verifies against a bill**: deduplicated
 transcript pricing tracks it, about 8% under — the classifier's share —
@@ -283,7 +281,8 @@ dollars, flagged lines, and the path.
 
 - **It opens with rate calibration**: the last settled day's reconcile
   drift, then each configured rate priced against that day's
-  `fleet_cost.py rates` read. A rate past tolerance is flagged.
+  `fleet_cost.py rates` read. A rate past tolerance is flagged; the true-up
+  record's lines follow.
 - **The window's figures follow, each next to its rolling median**:
   dollars per substrate and per model, the sub-agent share, and the cost
   of re-warming caches across days. A figure over twice its median is
