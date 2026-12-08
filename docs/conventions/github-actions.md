@@ -1,5 +1,3 @@
-<!-- cspell:word DOCKERHUB -->
-
 # GitHub Actions: secrets, variables, and required checks
 
 This file is deliberately **inventory-shaped**: the *next* secret or
@@ -11,15 +9,16 @@ per-PR folklore.
 Three are configured, and the whole set is worth naming because a
 secret is invisible from the checkout:
 
-| Secret                | Consumed by          | For                |
-| --------------------- | -------------------- | ------------------ |
-| `DOCKERHUB_USERNAME`  | `explorer-image.yml` | Docker Hub login   |
-| `DOCKERHUB_TOKEN`     | `explorer-image.yml` | Docker Hub login   |
-| `PLATFORM_FEE_WALLET` | `frontend.yml`       | the fee-vault gate |
+| Secret                | Consumed by      | For                |
+| --------------------- | ---------------- | ------------------ |
+| `DOCKERHUB_USERNAME`  | the image builds | Docker Hub login   |
+| `DOCKERHUB_TOKEN`     | the image builds | Docker Hub login   |
+| `PLATFORM_FEE_WALLET` | `frontend.yml`   | the fee-vault gate |
 
-Values never appear here. `secrets.GITHUB_TOKEN` (`semantic-pr.yml`) is
-**not** one of these: Actions provides it per run, so it needs no
-configuration.
+The image builds are `explorer-image.yml` and `node-image-build.yml`
+(handed both by its caller, `node-image.yml`). Values never appear here.
+`secrets.GITHUB_TOKEN` (in `semantic-pr.yml`) is **not** one of these:
+Actions provides it per run, with no configuration.
 
 The fee wallet is a secret **by operator direction** — the address stays
 out of version control.
@@ -87,9 +86,9 @@ since two queue entries cancelling each other would dequeue both. Every other
 event gets a group of its own (the run id), not the ref: a group holds one
 running and one pending run, so a third arrival evicts the pending one even with
 cancellation off. `.claude/tools/tests/test_ci_concurrency.py` holds this for a
-`pull_request`, a `merge_group` and a `push` event. `explorer-image.yml` is the
-deliberate exception: its ref-keyed group lets a newer image publish supersede a
-pending one.
+`pull_request`, a `merge_group` and a `push` event. The deliberate exceptions:
+`explorer-image.yml`'s ref-keyed group lets a newer publish supersede a pending
+one, and `node-image-build.yml`'s tag-keyed job group serializes one tag's push.
 
 **`Token icon upstream audit` is deliberately absent** from the list
 above. It checks the committed token icons against their issuer URLs,
@@ -99,11 +98,11 @@ whatever it finds** (only its `--write` mode, never run in CI, can
 fail). Keep it out of the **ruleset**, which would recreate the
 merge-queue exposure it was built to remove.
 
-**`Explorer image` is non-required by construction.** It runs on
-`pull_request` behind a trigger-level `paths` filter, so most PRs never
-emit the context at all; made required, it would leave those PRs
-pending forever and hang the queue (the hazard the `changes` job in
-`test.yml` is designed around). Keep it out of the ruleset too.
+**`Explorer image` and `Node image` are non-required by construction.**
+The first runs on `pull_request` behind a `paths` filter, the second
+only on a push to main, so most PRs, or every PR, never emit the context;
+made required, either would hang the queue (the hazard `test.yml`'s
+`changes` job is designed around). Keep both out of the ruleset.
 
 **`Git sync branch move` is hand-run, never a check.**
 `gitsync-branch-move.yml` triggers only on `workflow_dispatch`, moving a

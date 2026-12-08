@@ -893,7 +893,7 @@ second exception to section 8's run-id rule, beside `explorer-image.yml`.
 
 The workflow holds no AWS secret, variable or identity, moves no branch
 and deploys nothing. It is not a required check and is never added to the
-ruleset (`docs/conventions/github-mcp.md` → "Required status checks").
+ruleset (`docs/conventions/github-actions.md` → "Required status checks").
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
 image's base pins weekly; each such PR touches `node/**`, so it fails
 the node version check until its version is raised.
