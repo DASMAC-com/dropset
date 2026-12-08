@@ -1,0 +1,372 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Conditions:
+  BaseRpcSet: !Equals
+  - !Ref 'BaseRpcSecret'
+  - 'true'
+  CoinbaseSet: !Equals
+  - !Ref 'CoinbaseSecrets'
+  - 'true'
+  EthereumRpcSet: !Equals
+  - !Ref 'EthereumRpcSecret'
+  - 'true'
+  HasImageTag: !Not
+  - !Equals
+    - !Ref 'ImageTag'
+    - ''
+  IsStaging: !Equals
+  - !Ref 'EnvironmentName'
+  - 'dropset-node-staging'
+  KrakenSet: !Equals
+  - !Ref 'KrakenSecrets'
+  - 'true'
+  ProdDatabase: !Equals
+  - !Ref 'DatabaseMode'
+  - 'prod'
+  SolanaRpcSet: !Equals
+  - !Ref 'SolanaRpcSecret'
+  - 'true'
+Description: >-
+  Dropset node service: one node container on Fargate (Linux, ARM64) in the
+  node network's public subnet, for prod or staging. With ImageTag empty the
+  stack holds only the log group; with a tag set it adds the cluster, the task
+  definition and the service.
+Outputs:
+  LogGroupName:
+    Description: 'The node''s log group.'
+    Value: !Ref 'LogGroup'
+  ServiceName:
+    Condition: 'HasImageTag'
+    Description: 'The node''s ECS service.'
+    Value: !GetAtt 'Service.Name'
+Parameters:
+  BaseRpcSecret:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: >-
+      true once <env>/rpc/base is filled: injects DROPSET_NODE_RPC_BASE. An
+      empty listed secret stops the container, so it stays off until then.
+    Type: 'String'
+  CoinbaseSecrets:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: >-
+      true once <env>/coinbase/key-id and <env>/coinbase/secret are both
+      filled: injects DROPSET_NODE_COINBASE_KEY_ID and _SECRET together.
+    Type: 'String'
+  Cpu:
+    AllowedValues:
+    - '256'
+    - '512'
+    - '1024'
+    - '2048'
+    - '4096'
+    Default: '256'
+    Description: 'Task CPU units; 256 suits the hello-world.'
+    Type: 'String'
+  DatabaseHost:
+    Default: ''
+    Description: >-
+      DROPSET_NODE_DB_HOST when DatabaseMode is prod: the prod cluster's
+      writer endpoint. Ignored otherwise.
+    Type: 'String'
+  DatabaseMode:
+    AllowedValues:
+    - 'none'
+    - 'prod'
+    - 'clone'
+    Default: 'none'
+    Description: >-
+      none: no database variable, no database resource. prod: the prod
+      database's host and name as plain variables (prod only). clone: the
+      staging clone, whose resources a later change adds (staging only).
+    Type: 'String'
+  DatabaseName:
+    Default: ''
+    Description: 'DROPSET_NODE_DB_NAME when DatabaseMode is prod.'
+    Type: 'String'
+  DesiredCount:
+    Default: 0
+    Description: >-
+      Tasks to run: 0 or 1. The prod stack is created with 0; its deployment
+      file sets 1.
+    MaxValue: 1
+    MinValue: 0
+    Type: 'Number'
+  EnvironmentName:
+    AllowedValues:
+    - 'dropset-node-prod'
+    - 'dropset-node-staging'
+    Default: 'dropset-node-staging'
+    Description: >-
+      The environment's name prefix. The service-stack roles reach only
+      resources under it, and the foundation's roles, secrets and parameters
+      are keyed on it.
+    Type: 'String'
+  EthereumRpcSecret:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: 'true once <env>/rpc/ethereum is filled.'
+    Type: 'String'
+  ImageTag:
+    AllowedPattern: '^([0-9]+\.[0-9]+\.[0-9]+)?$'
+    Default: ''
+    Description: >-
+      The node image's tag (the node's version), or empty for no task
+      definition and no service.
+    Type: 'String'
+  KrakenSecrets:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: >-
+      true once <env>/kraken/key-id and <env>/kraken/secret are both filled.
+    Type: 'String'
+  Memory:
+    AllowedValues:
+    - '512'
+    - '1024'
+    - '2048'
+    - '3072'
+    - '4096'
+    - '8192'
+    Default: '512'
+    Description: 'Task memory in MiB; must be valid for the chosen Cpu.'
+    Type: 'String'
+  SharedStackName:
+    Default: 'dropset-node'
+    Description: >-
+      EnvironmentName of the shared foundation and network stacks, whose
+      exports this stack imports.
+    Type: 'String'
+  SolanaRpcSecret:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: 'true once <env>/rpc/solana is filled.'
+    Type: 'String'
+Resources:
+  # H1. Created with the service: an empty stack holds the log group alone.
+  Cluster:
+    Condition: 'HasImageTag'
+    Properties:
+      ClusterName: !Sub '${EnvironmentName}-cluster'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::ECS::Cluster'
+  # S1, F3. Always present. The name is the one the foundation's task
+  # execution role may write to.
+  LogGroup:
+    Properties:
+      LogGroupName: !Sub '/dropset-node/${EnvironmentName}'
+      RetentionInDays: 30
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::Logs::LogGroup'
+  # S3, H4, H7. The security group, subnet and public-address setting come
+  # from the network stack, which owns every node group.
+  Service:
+    Condition: 'HasImageTag'
+    Properties:
+      Cluster: !Ref 'Cluster'
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+        MaximumPercent: 100
+        MinimumHealthyPercent: 0
+      DesiredCount: !Ref 'DesiredCount'
+      EnableExecuteCommand: true
+      LaunchType: 'FARGATE'
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: !ImportValue
+            Fn::Sub: '${SharedStackName}-node-assign-public-ip'
+          SecurityGroups:
+          - !If
+            - 'IsStaging'
+            - !ImportValue
+              Fn::Sub: '${SharedStackName}-node-staging-sg-id'
+            - !ImportValue
+              Fn::Sub: '${SharedStackName}-node-sg-id'
+          Subnets:
+          - !ImportValue
+            Fn::Sub: '${SharedStackName}-node-subnet-id'
+      PlatformVersion: 'LATEST'
+      PropagateTags: 'SERVICE'
+      ServiceName: !Sub '${EnvironmentName}-node'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+      TaskDefinition: !Ref 'TaskDefinition'
+    Type: 'AWS::ECS::Service'
+  # S2. The image is named by tag through the pull-through cache repository,
+  # which is immutable, so a tag names one image for good (R4).
+  TaskDefinition:
+    Condition: 'HasImageTag'
+    Properties:
+      ContainerDefinitions:
+      - Environment:
+        # H3. /tmp exists in the image and is writable by uid 10001.
+        - Name: 'DROPSET_NODE_RUN_DIR'
+          Value: '/tmp'
+        # C4. Plain values, not secrets: the node logs in through IAM.
+        - !If
+          - 'ProdDatabase'
+          - Name: 'DROPSET_NODE_DB_HOST'
+            Value: !Ref 'DatabaseHost'
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'ProdDatabase'
+          - Name: 'DROPSET_NODE_DB_NAME'
+            Value: !Ref 'DatabaseName'
+          - !Ref 'AWS::NoValue'
+        Essential: true
+        # H1. The node's own health subcommand, run directly.
+        HealthCheck:
+          Command:
+          - 'CMD'
+          - '/usr/local/bin/dropset-node'
+          - 'health'
+          Interval: 60
+          Retries: 3
+          StartPeriod: 60
+          Timeout: 5
+        Image: !Sub
+        - '${RepositoryUri}:${ImageTag}'
+        - RepositoryUri: !ImportValue
+            Fn::Sub: '${SharedStackName}-image-repository-uri'
+        LinuxParameters:
+          InitProcessEnabled: true
+        # S1, H5. Non-blocking, so a stalled log write never stalls the node.
+        LogConfiguration:
+          LogDriver: 'awslogs'
+          Options:
+            awslogs-group: !Ref 'LogGroup'
+            awslogs-region: !Ref 'AWS::Region'
+            awslogs-stream-prefix: 'node'
+            max-buffer-size: '25m'
+            mode: 'non-blocking'
+        Name: 'node'
+        # C1, C2, C5, H6. Each entry is a variable and where it comes from.
+        # The five plain settings are hand-made Parameter Store parameters,
+        # named and never created here. Each secret is behind its switch and
+        # named by its ARN without the random suffix; the stack chore proves
+        # ECS resolves that form.
+        Secrets:
+        - Name: 'DROPSET_NODE_ENABLE'
+          ValueFrom: !Sub >-
+            arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/enable
+        - Name: 'DROPSET_NODE_QUEUE_MB'
+          ValueFrom: !Sub >-
+            arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/queue-mb
+        - Name: 'DROPSET_NODE_FEE_REFRESH_SECS'
+          ValueFrom: !Sub >-
+            arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/fee-refresh-secs
+        - Name: 'DROPSET_NODE_HEARTBEAT_SECS'
+          ValueFrom: !Sub >-
+            arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/heartbeat-secs
+        - Name: 'DROPSET_NODE_SAMPLE_SECS'
+          ValueFrom: !Sub >-
+            arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${EnvironmentName}/sample-secs
+        - !If
+          - 'SolanaRpcSet'
+          - Name: 'DROPSET_NODE_RPC_SOLANA'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/rpc/solana
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'EthereumRpcSet'
+          - Name: 'DROPSET_NODE_RPC_ETHEREUM'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/rpc/ethereum
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'BaseRpcSet'
+          - Name: 'DROPSET_NODE_RPC_BASE'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/rpc/base
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'KrakenSet'
+          - Name: 'DROPSET_NODE_KRAKEN_KEY_ID'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/kraken/key-id
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'KrakenSet'
+          - Name: 'DROPSET_NODE_KRAKEN_SECRET'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/kraken/secret
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'CoinbaseSet'
+          - Name: 'DROPSET_NODE_COINBASE_KEY_ID'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/coinbase/key-id
+          - !Ref 'AWS::NoValue'
+        - !If
+          - 'CoinbaseSet'
+          - Name: 'DROPSET_NODE_COINBASE_SECRET'
+            ValueFrom: !Sub >-
+              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}/coinbase/secret
+          - !Ref 'AWS::NoValue'
+        # SP3, H2. The node handles SIGTERM and exits within this.
+        StopTimeout: 30
+      Cpu: !Ref 'Cpu'
+      ExecutionRoleArn: !ImportValue
+        Fn::Sub: '${EnvironmentName}-task-execution-role-arn'
+      Family: !Sub '${EnvironmentName}-node'
+      Memory: !Ref 'Memory'
+      NetworkMode: 'awsvpc'
+      RequiresCompatibilities:
+      - 'FARGATE'
+      RuntimePlatform:
+        CpuArchitecture: 'ARM64'
+        OperatingSystemFamily: 'LINUX'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+      TaskRoleArn: !ImportValue
+        Fn::Sub: '${EnvironmentName}-task-role-arn'
+    Type: 'AWS::ECS::TaskDefinition'
+Rules:
+  CloneIsStagingOnly:
+    Assertions:
+    - Assert: !Equals
+      - !Ref 'EnvironmentName'
+      - 'dropset-node-staging'
+      AssertDescription: 'DatabaseMode clone is for staging only.'
+    RuleCondition: !Equals
+    - !Ref 'DatabaseMode'
+    - 'clone'
+  ProdDatabaseNamed:
+    Assertions:
+    - Assert: !Equals
+      - !Ref 'EnvironmentName'
+      - 'dropset-node-prod'
+      AssertDescription: 'DatabaseMode prod is for prod only.'
+    - Assert: !Not
+      - !Equals
+        - !Ref 'DatabaseHost'
+        - ''
+      AssertDescription: 'DatabaseMode prod needs DatabaseHost.'
+    - Assert: !Not
+      - !Equals
+        - !Ref 'DatabaseName'
+        - ''
+      AssertDescription: 'DatabaseMode prod needs DatabaseName.'
+    RuleCondition: !Equals
+    - !Ref 'DatabaseMode'
+    - 'prod'
+...

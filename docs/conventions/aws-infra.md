@@ -54,7 +54,10 @@ resource names, tags, and exports with it. The sibling stacks pass
 shared stacks, `dropset-node-foundation` and `dropset-node-network`, pass
 `dropset-node`, and what exists once per environment inside them appends
 `-prod` or `-staging`; the per-environment service stacks pass
-`dropset-node-prod` and `dropset-node-staging`. Every node resource that
+`dropset-node-prod` and `dropset-node-staging` (the only values
+`node-service.yml` allows, since the service-stack roles reach only
+names under them), and import the shared stacks' exports through a
+`SharedStackName` parameter, `dropset-node`. Every node resource that
 takes tags carries `project=dropset-node`. Three foundation names carry
 no prefix, by decision: AWS fixes the pull-through cache's
 `ecr-pullthroughcache/` secret prefix, and the cache rule and repository

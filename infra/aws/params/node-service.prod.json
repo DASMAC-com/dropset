@@ -1,0 +1,14 @@
+[
+  {
+    "ParameterKey": "DatabaseMode",
+    "ParameterValue": "none"
+  },
+  {
+    "ParameterKey": "DesiredCount",
+    "ParameterValue": "0"
+  },
+  {
+    "ParameterKey": "EnvironmentName",
+    "ParameterValue": "dropset-node-prod"
+  }
+]
