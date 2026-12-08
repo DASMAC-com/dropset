@@ -1351,12 +1351,66 @@ class IssueKindMarker(SubstrateHarness):
             ],
         )
 
-    def test_an_unset_knob_passes_an_empty_cap(self):
+    def _marks(self, result):
+        return [
+            line for line in result.stdout.splitlines() if not line.startswith("12:")
+        ]
+
+    def test_an_empty_knob_passes_an_empty_cap(self):
         result = self._zsh(
-            self._STUBS + "_ds_chore_start() { :; }; issue 12",
+            self._STUBS + "_ds_chore_start() { print -r -- START }; issue 12",
             env={"DROPSET_TAB_PROMOTE_MINUTES": ""},
         )
-        self.assertIn("VAR ds_promote_min=", result.stdout.splitlines())
+        self.assertEqual(
+            self._marks(result)[:3],
+            ["VAR ds_role=chore", "VAR ds_promote_min=", "START"],
+        )
+
+    # A recorded launch: the marker exists and its session is found, so the
+    # verb reopens by the recorded tier with no title read.
+    _REOPEN = (
+        "_ds_marker_key() { print -r -- marker-12 }; "
+        'mkdir -p "$_DS_SUBSTRATE_DIR"; : >| "$_DS_SUBSTRATE_DIR/marker-12"; '
+        "_ds_issue_recorded() { return 0 }; _ds_substrate_read() { print bedrock }; "
+        "_ds_task_resume() { print -r -- RESUME }; "
+        "_ds_architect_start() { print -r -- ARCHITECT }; "
+    )
+
+    def _reopen(self, tier):
+        return self._zsh(
+            self._STUBS
+            + self._REOPEN
+            + f"_ds_resume_tier() {{ print {tier} }}; issue 12",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+
+    def test_a_reopened_chore_is_marked_a_chore(self):
+        self.assertEqual(
+            self._marks(self._reopen("helper")),
+            [
+                "VAR ds_role=chore",
+                "VAR ds_promote_min=7",
+                "RESUME",
+                "VAR ds_role=",
+                "VAR ds_promote_min=",
+            ],
+        )
+
+    def test_a_reopened_architect_is_marked_an_architect(self):
+        self.assertEqual(
+            self._marks(self._reopen("advisor"))[:3],
+            ["VAR ds_role=architect", "VAR ds_promote_min=7", "ARCHITECT"],
+        )
+
+    def test_the_picker_carries_the_cap_but_no_kind(self):
+        result = self._zsh(
+            self._STUBS + "_ds_task_resume() { print -r -- PICKER }; issue resume",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["VAR ds_promote_min=7", "PICKER", "VAR ds_role=", "VAR ds_promote_min="],
+        )
 
 
 class LauncherResolvedToken(SubstrateHarness):

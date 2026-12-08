@@ -192,6 +192,15 @@ class TheOrder(_QueueCase):
         tabs = [view("chore", "green", kind="chore"), view("closed", closed=True)]
         self.assertEqual(self.step(tabs), ["closed", "chore"])
 
+    def test_a_yellow_closed_tab_sits_in_yellow(self):
+        # A prompt outranks the close: it leads even the green board.
+        tabs = [
+            view("board", "green", role=ir.CURATE_ROLE),
+            view("closed", "green", closed=True),
+            view("prompt", "yellow", kind="task", closed=True),
+        ]
+        self.assertEqual(self.step(tabs), ["prompt", "board", "closed"])
+
 
 class Seniority(_QueueCase):
     def test_a_new_waiting_tab_goes_to_the_back_of_its_group(self):
@@ -307,6 +316,51 @@ class Promotion(_QueueCase):
         self.assertEqual(self.step(tabs[:1], advance=61), ["A"])
         self.assertEqual(self.queue.held["A"].waited, 61)
 
+    def test_closing_a_yellow_closed_tab_is_an_answer(self):
+        # A parked client at a prompt is still "a closed tab being closed".
+        self.step([view("A", "green"), view("X", "yellow", closed=True)])
+        self.queue.forget({"A"}, self.now)
+        self.assertEqual(self.queue.last_answer, self.now)
+
+    def test_closing_a_waiting_tab_is_no_answer(self):
+        self.step([view("A", "green"), view("B", "green")])
+        self.queue.forget({"A"}, self.now)
+        self.assertIsNone(self.queue.last_answer)
+
+    def test_yellow_time_counts_toward_the_cap(self):
+        # Waited time, like seniority, survives a yellow-to-green change, so
+        # a tab that waited at a prompt is promoted on turning green.
+        self.step(
+            [view("A", "yellow", kind="task", cap=60), view("B", "green", kind="chore")]
+        )
+        self.answer()
+        self.step(
+            [
+                view("A", "yellow", kind="task", cap=60),
+                view("B", "green", kind="chore"),
+            ],
+            advance=61,
+        )
+        ids = self.step(
+            [view("B", "green", kind="chore"), view("A", "green", kind="task", cap=60)]
+        )
+        self.assertEqual(ids, ["A", "B"])
+
+    def test_a_torn_read_holds_the_color_last_seen(self):
+        # An empty state file mid-write must not read as the operator
+        # answering, nor reset the tab's place and clock.
+        self.step([view("A", "green", cap=60), view("B", "green")])
+        self.step([view("A", "green", cap=60), view("B", "green")], advance=30)
+        self.queue.held["A"].waited = 30.0
+        ids = self.step([view("A", None, cap=60), view("B", "green")])
+        self.assertIsNone(self.queue.last_answer)
+        self.assertEqual(ids, ["A", "B"])
+        self.assertEqual(self.queue.held["A"].color, "green")
+        self.assertEqual(self.queue.held["A"].waited, 30.0)
+
+    def test_a_torn_read_on_a_new_tab_reads_neutral(self):
+        self.assertEqual(self.step([view("A", None), view("B", "green")]), ["B", "A"])
+
     def test_a_stopped_wait_resets_the_clock(self):
         self.step([view("A", "green", cap=60)])
         self.answer()
@@ -365,7 +419,7 @@ class TabMarkers(unittest.TestCase):
 
     def test_two_daily_roles_read_as_the_curators(self):
         tab = _FakeTab("S", "/dev/ttys1", ir.PLAN_ROLE, panes=(ir.CURATE_ROLE,))
-        self.assertEqual(asyncio.run(ir._tab_role(tab)), ir.CURATE_ROLE)
+        self.assertEqual(self.markers(tab)[0], ir.CURATE_ROLE)
 
     def test_the_cap_is_read_from_the_tab(self):
         tab = _FakeTab("S", "/dev/ttys1", "task", cap="2")
@@ -478,6 +532,14 @@ class ReadStateOnAReusedTty(unittest.TestCase):
     def test_no_sentinel_is_not_closed(self):
         self.parked.unlink()
         self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), ("green", False))
+
+    def test_an_empty_state_file_is_a_torn_read(self):
+        self.state.write_text("", encoding="utf-8")
+        self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), (None, True))
+
+    def test_a_missing_state_file_reads_neutral(self):
+        self.state.unlink()
+        self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), ("neutral", True))
 
 
 if __name__ == "__main__":

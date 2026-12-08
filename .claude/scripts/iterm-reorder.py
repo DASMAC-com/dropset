@@ -58,7 +58,7 @@ import asyncio
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 try:
@@ -230,25 +230,30 @@ def _clear_stale_parked(name: str, session_uuid: str | None) -> None:
             path.unlink(missing_ok=True)
 
 
-def _read_state(tty: str, session_uuid: str | None = None) -> tuple[str, bool]:
+def _read_state(tty: str, session_uuid: str | None = None) -> tuple[str | None, bool]:
     """``(color, closed)`` for the tab on ``tty`` (``/dev/ttysNNN``): its color
     group from the state file, and whether its parked sentinel is live.
 
-    A missing state file (a non-Claude tab) reads as neutral. A closed parked
-    tab's leftovers on a reused tty are deleted first (`parked_is_stale`), so a
-    new tab there is neither green nor closed. An empty sentinel cannot be
-    proven stale, so it reads as closed until the next session start on the
-    tty clears it.
+    A missing state file (a non-Claude tab) reads as neutral. A torn read — the
+    hooks truncate then write, so a poll can see an empty or half-written file —
+    reads as None, "unknown this poll", which the queue takes as the color it
+    last held: read as neutral, it would count as an answer and reset the
+    tab's place and clock. A closed parked tab's leftovers on a reused tty are
+    deleted first (`parked_is_stale`), so a new tab there is neither green nor
+    closed. An empty sentinel cannot be proven stale, so it reads as closed
+    until the next session start on the tty clears it.
     """
     name = tty.rsplit("/", 1)[-1]
     _clear_stale_parked(name, session_uuid)
     closed = Path(f"{STATE_PREFIX}{name}.parked").is_file()
     try:
         color = Path(f"{STATE_PREFIX}{name}").read_text(encoding="utf-8").strip()
-    except (OSError, ValueError):
-        # Missing file, or a torn concurrent write (non-UTF-8) — both self-correct
-        # on the next poll, so read as neutral rather than crashing.
+    except FileNotFoundError:
         return "neutral", closed
+    except (OSError, ValueError):
+        return None, closed
+    if not color:
+        return None, closed
     return _group_for_color(color), closed
 
 
@@ -281,7 +286,7 @@ class TabView:
     """One poll's reading of a tab: what its sort depends on."""
 
     tab_id: str
-    color: str = "neutral"  # yellow, green or neutral
+    color: str | None = "neutral"  # yellow, green, neutral; None a torn read
     role: str | None = None  # a daily role
     kind: str | None = None  # a worker kind
     closed: bool = False  # a live parked sentinel
@@ -296,6 +301,7 @@ class _Held:
     phase: str | None  # "waiting", "closed" or None
     seq: int = 0
     waited: float = 0.0
+    closed: bool = False  # the sentinel, whatever the phase
 
 
 def phase_of(view: TabView) -> str | None:
@@ -349,6 +355,7 @@ class Queue:
             # A tab leaving yellow or green is the operator answering it.
             self.last_answer = now
         held.color = view.color
+        held.closed = view.closed
         if phase != held.phase:
             # Entering waiting or closed takes a fresh number at the back;
             # yellow-to-green stays "waiting", so it keeps the number it has.
@@ -383,16 +390,21 @@ class Queue:
         self._tick(now)
         ranked = []
         for index, view in enumerate(views):
+            if view.color is None:
+                # A torn read: hold the color last seen, never a false change.
+                held = self.held.get(view.tab_id)
+                view = replace(view, color=held.color if held else "neutral")
             held = self._observe(view, now)
             group, rank = self.group(view, held)
             ranked.append((_PRIORITY[group], rank, held.seq, index))
         return [index for *_, index in sorted(ranked)]
 
     def forget(self, live: set, now: float) -> None:
-        """Drop the state of tabs gone since the last poll. A closed tab gone
-        is the operator closing it, which counts as an answer."""
+        """Drop the state of tabs gone since the last poll. A closed tab gone —
+        one carrying a live sentinel, yellow included — is the operator
+        closing it, which counts as an answer."""
         for tab_id in [t for t in self.held if t not in live]:
-            if self.held.pop(tab_id).phase == "closed":
+            if self.held.pop(tab_id).closed:
                 self.last_answer = now
 
 
@@ -415,11 +427,6 @@ async def _tab_markers(tab) -> tuple[str | None, str | None, float | None]:
         if cap is None:
             cap = promote_cap(await session.async_get_variable(PROMOTE_VARIABLE))
     return _first(found, DAILY_ROLES), _first(found, WORKER_KINDS), cap
-
-
-async def _tab_role(tab) -> str | None:
-    """The daily role if ANY pane of ``tab`` carries one, else None."""
-    return (await _tab_markers(tab))[0]
 
 
 async def _view(tab) -> TabView:

@@ -2348,6 +2348,9 @@ _ds_issue_launch() {
       print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
       return 1
     fi
+    # The picker resolves no role before it chooses, so its tab carries no
+    # kind (it queues as an executor) but does carry the promotion cap.
+    _ds_iterm_promote
     _ds_task_resume
     return
   fi

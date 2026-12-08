@@ -329,15 +329,20 @@ reaches a tab at its next launch or reopen. Unset, `0` or not a number
 means no promotion. A tab's waited time accrues **only while the
 operator is present**: within two minutes (a constant, not a knob) of
 the last answer in any tab of any window, an answer being a tab leaving
-yellow or green, or a closed tab being closed. Waited time is held in
-memory, so a restart of the reorderer resets it.
+yellow or green, or a closed tab being closed. Like seniority, waited
+time survives a yellow-to-green change, so time spent at a prompt
+counts toward the cap. It is held in memory, so a restart of the
+reorderer resets it.
 
 Failure paths, none of which breaks the order: a tab with no kind sorts
-as an executor; a stale sentinel on a reused tty is deleted by the
-reorderer, so no false closed tab, while an empty one cannot be proven
-stale and reads as closed until the next session start on that tty; a
-reorderer older than the launcher keeps the old order, and the reverse
-reads every worker as an executor.
+as an executor, a session resumed through the `issue resume` picker
+included (it carries the cap, but no kind); a stale sentinel on a reused
+tty is deleted by the reorderer, so no false closed tab, while an empty
+one cannot be proven stale and reads as closed until the next session
+start on that tty; an empty or torn state-file read holds the color the
+tab last showed, never reading as an answer; a reorderer older than the
+launcher keeps the old order, and the reverse reads every worker as an
+executor.
 
 The reorderer never steals focus: every reorder goes through
 `async_set_tabs`, which preserves the selected tab, and no code path
