@@ -268,9 +268,10 @@ Urgent set leads, and `Claude:` meta work rides in it, ahead of
 product work: it lands first, rather than piling up into merge
 conflicts that slow wave merges (operator, 2026-12-01). The flag is
 the priority field — a `Claude:` issue carries **Urgent**, which
-puts it at the head of the ranking and ahead in dispatch order:
-filers propose Urgent for one, and you write Urgent on one that
-reaches Todo below it. No edge follows from it.
+puts it at the head of the ranking and ahead in dispatch order,
+oldest first by creation date: filers propose Urgent for one, and
+you write Urgent on one that reaches Todo below it. No edge follows
+from it, save the scheduler's overlap edge (below).
 
 ## The pool
 
@@ -530,12 +531,17 @@ scheduler: the moves are on the board and nothing waits.
 **Every write to an issue already on the board is the curator's**;
 creators write their own new issues, edges included, on the
 operator's filing yes, and message here their priorities and
-edges. The scheduler writes none of it save the pinch, and sends,
-one message per turn that needs it:
+edges. The scheduler writes none of it save the pinch and its
+**overlap edge**, the single unticked edge an automated session
+writes, and sends, one message per turn that needs it:
 
 - **An edge proposal** (pair, reason), its row held — it rides the
   next ask's question 2; message the answer back. A hold's
   removal goes the same way.
+- **An overlap edge it placed**: a live session's issue onto an
+  unblocked Urgent `Claude:` row whose launch would force that
+  session a rebase. It is a notice, not a proposal; record it and
+  leave it in place.
 - **A priority request** (issue, level, reason) — apply it or
   decline with a reason; a disputed decline is one question to the
   operator here. You are the one priority writer, on judgment or a

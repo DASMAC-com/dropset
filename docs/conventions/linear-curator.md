@@ -238,19 +238,18 @@ section's rules.
 
 ### The scheduler's proposals
 
-The scheduler writes no edge, priority or body. What it needs
-changed it sends the curator, **one message per turn that needs it**:
+The scheduler writes no edge, priority or body, save its overlap edge
+(`linear-filing.md` → "Blocking relations"). What it needs changed it
+sends the curator, **one message per turn that needs it**:
 
-- **An edge proposal** — the pair and the reason, sent in the turn the
-  scheduler finds a row that should not dispatch (an in-flight surface, a
-  sequencing reason, a smell). The scheduler does not dispatch the row;
-  withholding needs no write, so a proposal in flight never leaves a row
-  wrongly launched, only briefly showing in Next, and the open proposal is
-  recorded in its in-session notes. The proposal rides the curator's next
-  ask (question 2 of the batch, or the first ask at bootstrap); a tick
-  places it, and a refusal is messaged back and the row dispatches.
-  Removing a hold on a re-sequence goes the same way. The scheduler's own
-  ask carries no edge question.
+- **An edge proposal** — the pair and the reason, sent in the turn the scheduler
+  finds a row that should not dispatch (an in-flight surface, a sequencing
+  reason, a smell). It withholds the row, which needs no write, and records the
+  open proposal in its in-session notes. The proposal rides the curator's next
+  ask (question 2 of the batch, or the first ask at bootstrap); a tick places
+  it, and a refusal is messaged back and the row dispatches. Removing a hold on
+  a re-sequence goes the same way. The scheduler's own ask carries no edge
+  question.
 - **A priority request** — issue, level, reason. The curator applies it or
   declines with a reason; a decline the scheduler still disputes is one
   question to the operator in the curator's tab.
@@ -464,6 +463,6 @@ than piling up into merge conflicts (operator, 2026-12-01); in the
 `ratify-staged` filing it is the default, which
 `linear_issue.py create --claude-urgent` writes on every `Claude:` title with no
 stated priority (`ratify-staged` step 2). The curator writes Urgent on one that
-reaches Todo below it, and no edge follows. The review ask shows each task's
-filed priority, so an inflated proposal is a tick-and-comment away from
-correction.
+reaches Todo below it; no edge follows, save the scheduler's overlap edge. The
+review ask shows each task's filed priority: an inflated one is a tick and a
+comment from correction.

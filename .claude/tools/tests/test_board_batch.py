@@ -231,6 +231,63 @@ class ListingTests(unittest.TestCase):
         self.assertIn("[Hardening]", lines[0])
 
 
+class DispatchOrderTests(unittest.TestCase):
+    """``view`` lists the unblocked Urgent ``Claude:`` rows first, oldest
+    first, so the scheduler reads its first-in-first-out order off the
+    listing."""
+
+    @staticmethod
+    def _row(number, title, priority, created, blocker=None):
+        issue = _issue(number, title, priority)
+        issue["createdAt"] = created
+        if blocker:
+            issue["inverseRelations"] = {
+                "nodes": [
+                    {
+                        "type": "blocks",
+                        "issue": {"identifier": blocker, "state": {"type": "started"}},
+                    }
+                ]
+            }
+        return issue
+
+    def test_urgent_claude_rows_lead_oldest_first_then_the_rest_by_number(self):
+        issues = [
+            self._row(5, "Plain urgent", 1, "2026-12-01T00:00:00.000Z"),
+            self._row(9, "[Task/Bedrock] Claude: Newer", 1, "2026-12-06T00:00:00.000Z"),
+            self._row(2, "Claude: High, not urgent", 2, "2026-11-01T00:00:00.000Z"),
+            self._row(
+                30, "[Task/Bedrock] Claude: Older", 1, "2026-12-02T00:00:00.000Z"
+            ),
+            self._row(1, "Low", 4, "2026-10-01T00:00:00.000Z"),
+        ]
+        order = [i["number"] for i in bb.dispatch_order(issues)]
+        self.assertEqual(order, [30, 9, 1, 2, 5])
+
+    def test_a_blocked_urgent_claude_row_keeps_its_number_place(self):
+        issues = [
+            self._row(4, "Claude: Blocked", 1, "2026-11-01T00:00:00.000Z", "ENG-3"),
+            self._row(8, "Claude: Free", 1, "2026-12-01T00:00:00.000Z"),
+            self._row(6, "Other", 0, "2026-10-01T00:00:00.000Z"),
+        ]
+        order = [i["number"] for i in bb.dispatch_order(issues)]
+        self.assertEqual(order, [8, 4, 6])
+
+    def test_a_creation_tie_breaks_on_number(self):
+        same = "2026-12-01T00:00:00.000Z"
+        issues = [
+            self._row(7, "Claude: B", 1, same),
+            self._row(3, "Claude: A", 1, same),
+        ]
+        self.assertEqual([i["number"] for i in bb.dispatch_order(issues)], [3, 7])
+
+    def test_ordered_listing_keeps_the_given_order(self):
+        issues = [self._row(9, "Claude: X", 1, "a"), self._row(2, "Y", 0, "b")]
+        lines = format_listing(issues, ordered=True)
+        self.assertTrue(lines[0].startswith("ENG-9 "))
+        self.assertTrue(format_listing(issues)[0].startswith("ENG-2 "))
+
+
 class BlockedMarkerTests(unittest.TestCase):
     """The listing answers "is this blocked" without a full-body fetch.
 
@@ -1331,6 +1388,22 @@ class ViewTests(unittest.TestCase):
         self.assertIn("[Follow-ups]", printed)
         self.assertEqual(calls[0][1], {"name": "Next"})
         self.assertEqual(calls[1][1]["id"], "v1")
+
+    def test_view_prints_urgent_claude_rows_oldest_first(self):
+        newer, older, plain = (
+            _issue(5, "Claude: Newer", 1),
+            _issue(40, "Claude: Older", 1),
+            _issue(2, "Plain", 1),
+        )
+        newer["createdAt"] = "2026-12-05T00:00:00.000Z"
+        older["createdAt"] = "2026-12-01T00:00:00.000Z"
+        plain["createdAt"] = "2026-11-01T00:00:00.000Z"
+        _, printed, calls = self._run_view(
+            [{"id": "v1", "name": "Next"}], [newer, plain, older]
+        )
+        rows = [line.split(" |")[0] for line in printed.splitlines()]
+        self.assertEqual(rows, ["ENG-40", "ENG-5", "ENG-2"])
+        self.assertIn("createdAt", calls[1][0])
 
     def test_view_name_is_overridable(self):
         _, _, calls = self._run_view(

@@ -195,24 +195,25 @@ Detail:
 
 ### Blocking relations
 
-**No automated writer files a blocking edge — ever**, semantic ones
-included; a human places them — by a ticked curator proposal, or by an
-advisor session's filing yes on its own new tasks. **The curator is the
-board's one writer**: every edge and priority on an issue already on
-the board is its write (a filer's ratified creation-time edge excepted);
-the scheduler proposes by message, writing one only in the pinch. A
-spurious edge (dropping an issue out of the available set) costs more
-than a missing one (a rebase). A filer
-that believes a real dependency exists **proposes** it via
-`AskUserQuestion` with the concrete evidence and writes it only on an
-explicit yes; in an autonomous run the default is **no edge**, the
-suspicion recorded as prose. Human-placed edges are authoritative and
-never rewritten (a split's re-point to the chain's tail preserves
-them). **No exception**: the
-`Claude:` batches carry **no edge** and are **not serialized**. File
-overlap is **not** a dependency and records no collision link;
-reconciling it is the scheduler's work, judged on content. Detail:
-`docs/conventions/linear-filing.md`.
+**No automated writer files a blocking edge**, semantic ones included; a human
+places them — by a ticked curator proposal, or by an advisor session's filing
+yes on its own new tasks. **The curator is the board's one writer**: every edge
+and priority on an issue already on the board is its write (a filer's ratified
+creation-time edge excepted); the scheduler proposes by message, writing one
+only in the pinch — and the **single exception**, its **overlap edge**:
+unblocked Urgent `Claude:` tasks launch **oldest first** by creation date (an
+operator-named task first), never passed over for a non-Claude row, and one
+whose launch would force a rebase on a live session gets an edge from that
+session's issue, placed unticked, noted and messaged to the curator. A spurious
+edge (dropping an issue out of the available set) costs more than a missing one
+(a rebase). A filer that believes a real dependency exists **proposes** it via
+`AskUserQuestion` with the concrete evidence and writes it only on an explicit
+yes; in an autonomous run the default is **no edge**, the suspicion recorded as
+prose. Human-placed edges are authoritative and never rewritten (a split's
+re-point to the chain's tail preserves them). The `Claude:` batches carry no
+edge for being one. File overlap is **not** a dependency and records no
+collision link, save the overlap edge; reconciling it is the scheduler's work,
+judged on content. Detail: `docs/conventions/linear-filing.md`.
 
 ## GitHub via MCP
 

@@ -287,7 +287,8 @@ with no refactor-later burden a later issue will undo.
   blocking edge. "Put it in Next" means resolving or re-scoping
   what blocks it — **never** silently dropping a real dependency.
 - **Edges, priorities and bodies are the curator's**: this
-  session reads them and writes none, save the pinch. A wave
+  session reads them and writes none, save the pinch and the
+  overlap edge (below). A wave
   dispatches on the priorities as they stand at that moment. To
   change one, message the curator the issue, the level and the
   reason; it applies or declines with a reason, and a decline you
@@ -309,6 +310,12 @@ with no refactor-later burden a later issue will undo.
   open proposal goes in the next checkpoint's notes. A completed
   blocker stops blocking on its own; removing a hold on a
   re-sequence is proposed the same way.
+- **The overlap edge is the one you place** (operator, 2026-12-07): when
+  launching an unblocked Urgent `Claude:` row would force a rebase on a live
+  session, place the edge yourself, no tick, from that session's issue onto the
+  row (`board_batch.py edges --blocker ENG-<live> --blocked ENG-<n>`), record it
+  in the next checkpoint's notes and tell the curator in your next message.
+  Remove none by hand. Every other row's hold stays a proposal.
 - **A hold message to a reviewed, green PR says park.** Tell the
   worker to append its resume brief and end the session with
   `close_session.py --park` (`review-pr` step 20), not to wait
@@ -327,10 +334,11 @@ subsystem, crate, language-domain) fold via `/merge-tasks`. Step
 floor** binds: never across separate apps, languages, or deploy
 units.
 
-**3. Propose blocking edges; place none.** Edges mean **semantic
-rollout ordering** or **a dispatch hold** (step 2), human-ticked
-and curator-placed (`docs/conventions/linear-filing.md` →
-"Blocking relations"). A proposal is one `SendMessage` to the
+**3. Propose blocking edges; place only the overlap edge.** Edges
+mean **semantic rollout ordering** or **a dispatch hold** (step 2),
+human-ticked and curator-placed, the overlap edge excepted
+(`docs/conventions/linear-filing.md` → "Blocking relations"). A
+proposal is one `SendMessage` to the
 curator in the turn that finds it — the pair and the reason —
 riding the curator's next ask; this session's own ask carries no
 edge question. Not edges: **file overlap** on its own (a
@@ -411,8 +419,14 @@ Review is a resume) and unblocked (Next, no pending hold: step 2). An open
 thread on a Todo issue is no refusal — only the operator makes that move
 (2026-10-21); the probe's count feeds a later fold. Dispatch unblocked Todo as
 the dispatcher's reading admits, in file-disjoint sets judged here on the
-collision clusters, overlap paid as a rebase, with no per-dispatch ask. Moving
-an issue back to Backlog is the operator's "not now".
+collision clusters, overlap paid as a rebase, with no per-dispatch ask. **The
+order**: a task the operator names to go first goes first; then the unblocked
+Urgent `Claude:` rows, oldest first, in the order `board_batch.py view` lists
+them, each launched into a free slot ahead of any non-Claude row (an overlap
+that would force a live rebase becomes step 2's overlap edge); then the rest. A
+non-Claude launch while such a row waits names its limit in the next checkpoint
+note (the architect cap, an attended chore, a proposal awaiting its tick).
+Moving an issue back to Backlog is the operator's "not now".
 
 ```sh
 python3 .claude/tools/session_dispatch.py issue 1234

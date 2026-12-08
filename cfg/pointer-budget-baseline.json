@@ -85,11 +85,11 @@
       "issue": "ENG-2782"
     },
     "docs/conventions/linear-filing.md": {
-      "ceiling": 24080,
+      "ceiling": 23921,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#blocking relations": {
-      "ceiling": 11905,
+      "ceiling": 11746,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#structured filing fields": {
