@@ -1544,8 +1544,8 @@ _ds_topic_sid() {
 # the tier → model + substrate table is the operator's untracked runtime config:
 #
 #   DS_MODEL_ADVISOR,  DS_MODEL_ADVISOR_SUBSTRATE
-#   DS_MODEL_EXECUTOR, DS_MODEL_EXECUTOR_SUBSTRATE
-#   DS_MODEL_HELPER,   DS_MODEL_HELPER_SUBSTRATE
+#   DS_MODEL_EXECUTOR                  (substrate: the issue token's)
+#   DS_MODEL_HELPER                    (substrate: the issue token's)
 #   DS_MODEL_BACKGROUND                (applied on Bedrock launches only)
 #
 # NO MODEL ID IS COMMITTED, deliberately, and there is no fallback. A model
@@ -1718,7 +1718,7 @@ _ds_advisor_may_mark() {
 # model then substrate. NON-ZERO MEANS DO NOT LAUNCH.
 #
 #   $1 tier (`advisor` | `executor` | `helper`)
-#   $2 substrate override, or "" for the config
+#   $2 substrate override, or "" for the default (the advisor's: its config)
 #
 # This is the deterministic, pre-session half of fail-fast: a tier whose config
 # does not resolve refuses here, offline and free, rather than starting a
@@ -1731,28 +1731,40 @@ _ds_advisor_may_mark() {
 # used: the override is the operator's to make, and Bedrock defaults an
 # unsuffixed id to 200k without saying so.
 _ds_tier() {
-  local tier="$1" override="$2" model substrate var
+  local tier="$1" override="$2" model substrate var retired=0
+  local src="the $tier substrate"
   case "$tier" in
     advisor)
       var=DS_MODEL_ADVISOR
       model="$DS_MODEL_ADVISOR"
       substrate="${override:-${DS_MODEL_ADVISOR_SUBSTRATE:-anthropic}}"
+      # A bad value from the config names the line to fix.
+      [[ -z "$override" ]] && src=DS_MODEL_ADVISOR_SUBSTRATE
       ;;
+    # A task's or chore's substrate is its issue token's, handed in as the
+    # override on every launch and reopen; only `models` passes none.
     executor)
       var=DS_MODEL_EXECUTOR
       model="$DS_MODEL_EXECUTOR"
-      substrate="${override:-${DS_MODEL_EXECUTOR_SUBSTRATE:-bedrock}}"
+      substrate="${override:-bedrock}"
+      [[ -n "$DS_MODEL_EXECUTOR_SUBSTRATE$DROPSET_MODEL_EXECUTOR_SUBSTRATE" ]] \
+        && retired=1
       ;;
     helper)
       var=DS_MODEL_HELPER
       model="$DS_MODEL_HELPER"
-      substrate="${override:-${DS_MODEL_HELPER_SUBSTRATE:-bedrock}}"
+      substrate="${override:-bedrock}"
+      [[ -n "$DS_MODEL_HELPER_SUBSTRATE$DROPSET_MODEL_HELPER_SUBSTRATE" ]] \
+        && retired=1
       ;;
     *)
       print -u2 "dropset: unknown model tier '$tier'"
       return 1
       ;;
   esac
+  # The retired substrate knobs are named, never silently ignored.
+  (( retired )) && print -u2 "dropset: ${var}_SUBSTRATE is retired, in" \
+    'either prefix — the issue token names the substrate; delete the line.'
 
   if [[ -z "$model" ]]; then
     print -u2 "dropset: $var is unset — set it to a model id in the runtime" \
@@ -1767,8 +1779,8 @@ _ds_tier() {
 
   if [[ "$substrate" != (anthropic|bedrock) ]]; then
     # `-r` throughout: these echo operator config, so escapes stay literal.
-    print -ru2 -- "dropset: ${var}_SUBSTRATE ('$substrate') must be anthropic or" \
-      'bedrock — refusing to launch.'
+    print -ru2 -- "dropset: $src ('$substrate') must be" \
+      'anthropic or bedrock — refusing to launch.'
     return 1
   fi
   if [[ "$model" == *[[:space:]]* ]]; then
@@ -3392,6 +3404,8 @@ models() {
     model='' substrate=''
     { read -r model; read -r substrate; } <<< "$(_ds_tier "$tier" '')"
     if [[ -n "$substrate" ]]; then
+      # A task's or chore's substrate is its issue token's, not a setting.
+      [[ "$tier" != advisor ]] && substrate="the issue token's"
       print -r -- "$tier  $model  ($substrate)"
     else
       rc=1

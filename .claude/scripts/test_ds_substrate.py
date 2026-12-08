@@ -136,13 +136,48 @@ class TierResolution(SubstrateHarness):
         # The runtime config is the one place a new model lands, so a
         # configured string must reach the launch untouched.
         result, lines = self._tier(
-            "executor",
+            "advisor",
             env={
-                "DS_MODEL_EXECUTOR": "next-model[1m]",
-                "DS_MODEL_EXECUTOR_SUBSTRATE": "anthropic",
+                "DS_MODEL_ADVISOR": "next-model[1m]",
+                "DS_MODEL_ADVISOR_SUBSTRATE": "bedrock",
             },
         )
-        self.assertEqual(lines, ["next-model[1m]", "anthropic"])
+        self.assertEqual(lines, ["next-model[1m]", "bedrock"])
+
+    #: The four retired names, blanked: the caller's own profile may still
+    #: set one, which would satisfy a warning meant for another.
+    _RETIRED_BLANK = {
+        f"{prefix}_MODEL_{tier}_SUBSTRATE": ""
+        for prefix in ("DS", "DROPSET")
+        for tier in ("EXECUTOR", "HELPER")
+    }
+
+    def test_a_retired_substrate_knob_warns_and_is_ignored(self):
+        # The issue token names a task's or chore's substrate, so the old
+        # per-tier knob is retired in both prefixes: named, never obeyed.
+        for tier, name in (
+            ("executor", "DS_MODEL_EXECUTOR_SUBSTRATE"),
+            ("executor", "DROPSET_MODEL_EXECUTOR_SUBSTRATE"),
+            ("helper", "DS_MODEL_HELPER_SUBSTRATE"),
+            ("helper", "DROPSET_MODEL_HELPER_SUBSTRATE"),
+        ):
+            with self.subTest(name=name):
+                env = {**self._RETIRED_BLANK, name: "anthropic"}
+                result, lines = self._tier(tier, env=env)
+                self.assertEqual(lines[1:], ["bedrock"], result.stderr)
+                self.assertIn("_SUBSTRATE is retired", result.stderr)
+
+    def test_an_unset_retired_knob_is_silent(self):
+        # The positive half keeps the `assertNotIn` from passing vacuously.
+        for tier in ("executor", "helper"):
+            with self.subTest(tier=tier):
+                result, lines = self._tier(tier, env=self._RETIRED_BLANK)
+                self.assertEqual(lines[1:], ["bedrock"], result.stderr)
+                self.assertNotIn("retired", result.stderr)
+
+    def test_a_bad_configured_advisor_substrate_names_its_variable(self):
+        result, _ = self._tier("advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "local"})
+        self.assertIn("DS_MODEL_ADVISOR_SUBSTRATE ('local')", result.stderr)
 
     def test_the_override_beats_the_configured_substrate(self):
         # An `[Architect/Bedrock]` token beats the config: no config edit.
@@ -176,9 +211,7 @@ class TierResolution(SubstrateHarness):
 
     def test_config_escapes_are_echoed_literally(self):
         # The refusal echoes operator config, so `print -r`: no escape expands.
-        result, _ = self._tier(
-            "executor", env={"DS_MODEL_EXECUTOR_SUBSTRATE": "x\\tbad"}
-        )
+        result, _ = self._tier("advisor", env={"DS_MODEL_ADVISOR_SUBSTRATE": "x\\tbad"})
         self.assertIn("x\\tbad", result.stderr)
 
     def test_an_unsuffixed_model_on_bedrock_warns_but_is_honored(self):
@@ -412,12 +445,13 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("MODEL=work-model[1m] USE=unset", out, result.stderr)
         self.assertIn("MARK=anthropic", out)
 
-    def test_a_task_takes_the_substrate_it_is_handed_over_the_config(self):
+    def test_a_task_takes_the_substrate_it_is_handed_over_a_retired_knob(self):
         result, out = self._launch(
             "_ds_task_start 7 bedrock",
             env={**self._TOKEN, "DS_MODEL_EXECUTOR_SUBSTRATE": "anthropic"},
         )
         self.assertIn("MODEL=work-model[1m] USE=1", out, result.stderr)
+        self.assertIn("DS_MODEL_EXECUTOR_SUBSTRATE is retired", result.stderr)
 
     def test_a_bad_substrate_launches_nothing(self):
         # With a token, so a missing-token refusal cannot satisfy it instead.
@@ -562,12 +596,13 @@ class VerbLaunch(SubstrateHarness):
         # On the substrate it recorded, not the helper tier's Bedrock default.
         self.assertIn("MODEL=help-model[1m] USE=unset", out)
 
-    def test_a_chore_takes_the_substrate_it_is_handed_over_the_config(self):
+    def test_a_chore_takes_the_substrate_it_is_handed_over_a_retired_knob(self):
         result, out = self._launch(
             "_ds_chore_start 7 bedrock",
             env={**self._TOKEN, "DS_MODEL_HELPER_SUBSTRATE": "anthropic"},
         )
         self.assertIn("MODEL=help-model[1m] USE=1", out, result.stderr)
+        self.assertIn("DS_MODEL_HELPER_SUBSTRATE is retired", result.stderr)
 
     #: A live transcript for issue 7's chore, so `issue 7` reopens it.
     _CHORE_LIVE = (
@@ -996,8 +1031,9 @@ class ModelsVerb(SubstrateHarness):
     def test_the_table_is_offline_and_complete(self):
         result, out = self._models("")
         self.assertIn("advisor  judge-model[1m]  (anthropic)", out, result.stderr)
-        self.assertIn("executor  work-model[1m]  (bedrock)", out)
-        self.assertIn("helper  help-model[1m]  (bedrock)", out)
+        # Not a configured value: a task or chore takes its issue token's.
+        self.assertIn("executor  work-model[1m]  (the issue token's)", out)
+        self.assertIn("helper  help-model[1m]  (the issue token's)", out)
         self.assertIn("background  bg-profile-id", out)
         self.assertNotIn("AWS ", out)
         self.assertIn("RC=0", out)

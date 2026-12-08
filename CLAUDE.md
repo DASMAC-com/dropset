@@ -391,7 +391,7 @@ session's life. The daily verbs default to Bedrock, with `anthropic` the
 escape (`schedule anthropic` puts planning back on the subscription).
 Models are named by
 **role tier** — advisor, executor, helper, background — each set in the
-untracked runtime config (`DS_MODEL_<TIER>[_SUBSTRATE]`); each verb
+untracked runtime config (`DS_MODEL_<TIER>`); each verb
 pins its tier at launch and refuses an unresolved one, so no skill
 checks its own model. `docs/conventions/session-helpers.md` → "The
 verb table" maps each verb to its tier and default substrate; "Substrate

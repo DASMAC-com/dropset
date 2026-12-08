@@ -52,6 +52,22 @@
       ]
     },
     {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "kind": "retired",
+      "name": "DROPSET_MODEL_EXECUTOR_SUBSTRATE",
+      "required": false,
+      "verbs": []
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "kind": "retired",
+      "name": "DROPSET_MODEL_HELPER_SUBSTRATE",
+      "required": false,
+      "verbs": []
+    },
+    {
       "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
       "default": null,
       "kind": "rate-table",
@@ -364,16 +380,12 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": "bedrock",
-      "kind": "knob",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "kind": "retired",
       "name": "DS_MODEL_EXECUTOR_SUBSTRATE",
       "required": false,
-      "successor": "DROPSET_MODEL_EXECUTOR_SUBSTRATE",
-      "verbs": [
-        "task",
-        "analyze"
-      ]
+      "verbs": []
     },
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
@@ -388,15 +400,12 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": "bedrock",
-      "kind": "knob",
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "kind": "retired",
       "name": "DS_MODEL_HELPER_SUBSTRATE",
       "required": false,
-      "successor": "DROPSET_MODEL_HELPER_SUBSTRATE",
-      "verbs": [
-        "chore"
-      ]
+      "verbs": []
     },
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
