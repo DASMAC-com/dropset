@@ -500,7 +500,7 @@ Two rules keep the cap from turning into deletion:
 
 Session length bounds how many turns replay a result; the levers bound
 what a single call returns. They live in three bounded siblings, each
-read at its trigger, one section at a time:
+read at its trigger:
 
 - Searching: `context-economy-reading.md` → "Ask for the narrowest
   thing" — the narrowest form, search scope, `--context` density.

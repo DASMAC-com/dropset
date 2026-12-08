@@ -281,7 +281,7 @@ per-PR overhead floor), but the upper bound is **absolute**. Lines
 proxy turns; the metric is **dollars**, and **every session states its
 own cost at close**. **Sonnet-tier task workers are rejected.** Detail:
 `docs/conventions/context-economy.md` → "Session length is itself a
-cost lever".
+cost lever"; the Sonnet ruling: same doc → "The ratified cost posture".
 
 **Resident size is capped**: the `skill-size` lint hook caps skill entry
 files and this file at 32,000 bytes, descriptions at 1,024, with no

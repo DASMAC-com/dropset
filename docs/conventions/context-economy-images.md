@@ -2,8 +2,8 @@
 
 The image levers of [`context-economy.md`](context-economy.md) → "The
 levers": a screenshot taken, a screenshot handed over, and output a
-build renders. The search, read, command and output levers are its
-siblings, indexed there.
+build renders. The search, read, command and output levers live in
+sibling files, indexed there.
 
 ## Screenshots you take
 

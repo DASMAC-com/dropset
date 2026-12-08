@@ -3,7 +3,7 @@
 The command and output levers of
 [`context-economy.md`](context-economy.md) → "The levers": what a sweep,
 a listing, a log, a suite or a script hands back into the transcript.
-The search, read and image levers are its siblings, indexed there.
+The search, read and image levers live in sibling files, indexed there.
 
 ## Sweeps, listings and searches
 
