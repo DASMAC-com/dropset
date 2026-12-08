@@ -6,6 +6,9 @@ deploy path, the logs and the stop signal can be proven on a program
 that cannot fail for its own reasons. It reads its settings and refuses
 a bad one, but it opens no connection yet.
 
+Whether a deploy of it landed, and how to run a node command on the
+deployed task, is in [`node-deploy.md`](node-deploy.md).
+
 ## Settings
 
 The node reads its environment once, at the top of `main`, before
