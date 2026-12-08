@@ -110,7 +110,10 @@ pub async fn token(db: &Db, sdk: &SdkConfig) -> Result<SecretString, DbError> {
 /// SQLx's constructor seeds the options from the `PG*` variables of the
 /// environment. Every field the node relies on is set here, so none of
 /// those can change where it connects, who it logs in as, or whether TLS is
-/// required.
+/// required. One passes through: `PGOPTIONS`, which `options` appends to,
+/// can still set other server settings (a `search_path`, say). The
+/// statement limit, set after it, wins. Whoever sets the task's environment
+/// already chooses its database.
 fn options(db: &Db, password: &SecretString, statement: Duration) -> PgConnectOptions {
     let ssl_mode = match db.auth() {
         // A local container offers no TLS, so it is used when offered.

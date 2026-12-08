@@ -93,12 +93,14 @@ optional at start.
   never its text.
 
 A secret is unwrapped in exactly two files: `node/src/secrets/endpoint.rs`,
-which hands a URL to a client library and the database password or IAM
-token to SQLx (`db_login`), and `node/src/secrets/sign.rs`, which signs
-a request. Nothing hands a URL out as a string; each client constructor
-lives in `endpoint.rs`, and every client error is passed through its
-`redact`, which strips the URL and names the host. Two tests hold the
-rule:
+which hands a URL to a client library, and `node/src/secrets/sign.rs`,
+which signs a request. Nothing hands a URL out as a string; each client
+constructor lives in `endpoint.rs`, and every client error is passed
+through its `redact`, which strips the URL and names the host. The
+database is the exception: `endpoint.rs` only sets its password or IAM
+token on the connect options (`db_login`), the connect is in
+`node/src/db/`, and its errors are covered by the database errors' own
+test ("The database"). Two tests hold the rule:
 
 - `node/tests/secret_sites.rs` fails if the unwrap's name appears in
   any other file under `node/src`, or if a site stops using it.
@@ -395,10 +397,12 @@ Starting the node does not call it yet; that belongs to the runtime.
   `NNNN_name.up.sql` and `NNNN_name.down.sql`, compiled into the
   binary. Migrating applies what is missing over one connection, each
   migration in its own transaction, with 60 seconds per statement. Two
-  nodes migrating at once take turns; the second finds nothing to do.
-- **Refusals.** Migrating refuses, applying nothing, when an applied
-  migration's file has changed, or when the database holds a migration
-  the binary does not know. The second names both versions and the
+  nodes migrating at once take turns on a lock: the second waits up to
+  10 minutes, then finds nothing to do.
+- **Refusals.** Migrating refuses, applying nothing, when the database
+  is dirty, when an applied migration's file has changed, or when the
+  database holds a migration the binary does not know. Every applied
+  migration is checked before anything runs. The second names both versions and the
   line to run: "the database is at 7, this binary knows up to 6; run
   `dropset-node db revert --to 6` from the newer image".
 - **`dropset-node db revert --to <version>`** runs the down file of

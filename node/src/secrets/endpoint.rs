@@ -1,9 +1,14 @@
 //! Site 2 of the two unwrap sites: connecting. This is the only file that
-//! turns an [`RpcUrl`] or the database password or IAM token into a live
-//! client. Each task that brings a client crate adds its constructor here,
-//! taking an endpoint and returning a connected client whose errors are
-//! already passed through [`redact`]. There is deliberately no method handing
-//! the URL out as a string: a caller could log it.
+//! turns an [`RpcUrl`] into a live client. Each task that brings a client
+//! crate adds its constructor here, taking an endpoint and returning a
+//! connected client whose errors are already passed through [`redact`].
+//! There is deliberately no method handing the URL out as a string: a caller
+//! could log it.
+//!
+//! The database is the one exception: [`db_login`] only sets the password
+//! or IAM token on SQLx's connect options. The connect itself is in
+//! `node/src/db/`, and its errors are `DbError`s, which never carry the
+//! login.
 
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::postgres::PgConnectOptions;

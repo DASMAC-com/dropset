@@ -41,8 +41,9 @@ pub enum DbError {
         database: i64,
         binary: i64,
     },
-    /// A migration failed part way; its transaction left nothing behind
-    /// unless SQLx marks it dirty.
+    /// Applying a migration failed, or the bookkeeping around one did: the
+    /// lock, the migrations table, a dirty database, or a gap in the applied
+    /// versions. A failed migration's transaction leaves nothing behind.
     Migrate {
         target: Target,
         source: sqlx::migrate::MigrateError,
@@ -83,7 +84,7 @@ impl fmt::Display for DbError {
                  the newer image"
             ),
             DbError::Migrate { target, source } => {
-                write!(f, "migrating {target} failed: {source}")
+                write!(f, "the migrations on {target} could not be run: {source}")
             }
             DbError::Revert {
                 target,

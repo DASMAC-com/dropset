@@ -131,6 +131,28 @@ async fn no_error_prints_a_password_or_a_token() {
     let unsigned = super::token(&iam, &SdkConfig::builder().build())
         .await
         .expect_err("no clock");
+    // A real connect error from options carrying a signed token: the IAM
+    // block pointed at a port nothing listens on. The refusal comes before
+    // TLS, so the required TLS does not get in the way.
+    let local_iam = db(&[
+        (DB_HOST, "127.0.0.1"),
+        (DB_PORT, "1"),
+        (DB_NAME, "dropset"),
+        (settings::AWS_REGION, "us-east-1"),
+    ]);
+    let signed = super::token(&local_iam, &fixed_sdk())
+        .await
+        .expect("signed");
+    let carried = reveal(&signed).to_owned();
+    let refused_with_token = options(&local_iam, &signed, STATEMENT_TIMEOUT)
+        .connect()
+        .await
+        .map(drop)
+        .map_err(|source| DbError::Connect {
+            target: target(&local_iam),
+            source,
+        })
+        .expect_err("refused");
 
     let target = target(&password_db("localhost", 5432));
     let errors = [
@@ -158,6 +180,7 @@ async fn no_error_prints_a_password_or_a_token() {
             version: 1,
             source: MigrateError::VersionMissing(1),
         },
+        refused_with_token,
     ];
     assert!(
         matches!(errors[0], DbError::Connect { .. }),
@@ -176,9 +199,30 @@ async fn no_error_prints_a_password_or_a_token() {
         for text in [error.to_string(), format!("{error:?}")] {
             assert!(!text.contains(PASSWORD), "password in {text}");
             assert!(!text.contains(&token), "token in {text}");
+            assert!(!text.contains(&carried), "carried token in {text}");
             assert!(!text.contains("MARKED-AWS-SECRET"), "AWS secret in {text}");
         }
     }
+}
+
+/// A server that completes the TCP handshake (from the listen backlog) and
+/// then never answers: the connect waits on SQLx's startup reply until the
+/// whole-connect limit ends it. The clock is paused, so the runtime jumps
+/// to the limit as soon as it is idle, without waiting 10 real seconds.
+#[tokio::test(start_paused = true)]
+async fn a_silent_server_ends_in_the_connect_limit() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let started = tokio::time::Instant::now();
+    let error = connect(&password_db("127.0.0.1", port))
+        .await
+        .expect_err("silent");
+    assert!(
+        matches!(error, DbError::ConnectTimeout { secs: 10, .. }),
+        "{error}"
+    );
+    assert!(started.elapsed() >= CONNECT_TIMEOUT, "{:?}", started.elapsed());
+    drop(listener);
 }
 
 #[test]
