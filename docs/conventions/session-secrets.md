@@ -148,28 +148,28 @@ rows are left out, and it prints one summary line when nothing is left.
 before the rename task moves it, and on a live `DS_` row with no
 successor, so a row added mid-migration carries its new name too.
 
-### The fleet budget
+### The fleet budget and dispatch
 
 **The fleet's size is a budget the machine sets, not a session count.**
 `.claude/tools/machine_load.py` reads the pool lock's build queue, memory,
 pressure and load, and answers how many more sessions of a class fit: `building`
 or `free`, classed per verb as the dispatcher does (`session-helpers.md` → "The
-verb table" → `session_dispatch.py`). Every class spends one ceiling on live
-top-level `claude` clients (a sub-agent runs inside its parent's process), the
-scheduler, curator, analyst and advisor sessions included; a builder is further
-refused on the pool-lock wait. Swap is reported, never a refusal — macOS leaves
-a stale residue paged out long after the pressure behind it has gone. Every
-launch, and every resume that knows its session id (all but the bare tag
-picker), appends its reading, under the class its `<key>.class` record carries,
-to `sessions/<id>.load` and its sample line to `fleet-load.log`, both beside the
-substrate markers, and the daily digest's `## Wait` section reads them back. The
-probe's knobs sit in the same file. The first two are **required**: unset or
-malformed, the probe answers no reading naming the variable and the launcher
-refuses the launch, as it does an unset model tier. The cargo pool's two knobs
-are required in the same way while the pool is on (`fleet-and-cargo-pool.md` →
-"Both knobs are required"). The launcher exports each knob it checked once they
-pass, since the probe and cargo read their environment and a plain profile
-assignment would not reach them.
+verb table"). Every class spends one ceiling on live top-level `claude` clients
+(a sub-agent runs inside its parent's process), the scheduler, curator, analyst
+and advisor sessions included; a builder is further refused on the pool-lock
+wait. Swap is reported, never a refusal — macOS leaves a stale residue paged out
+long after the pressure behind it has gone. Every launch, and every resume that
+knows its session id (all but the bare tag picker), appends its reading, under
+the class its `<key>.class` record carries, to `sessions/<id>.load` and its
+sample line to `fleet-load.log`, both beside the substrate markers, and the
+daily digest's `## Wait` section reads them back. The probe's knobs sit in the
+same file. The first two are **required**: unset or malformed, the probe answers
+no reading naming the variable and the launcher refuses the launch, as it does
+an unset model tier. The cargo pool's two knobs are required in the same way
+while the pool is on (`fleet-and-cargo-pool.md` → "Both knobs are required").
+The launcher exports each knob it checked once they pass, since the probe and
+cargo read their environment and a plain profile assignment would not reach
+them.
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its
 gate) does not trust that export: a long-lived scheduler or curator tab
@@ -292,7 +292,7 @@ machine-local by design.
 
 ### Launch-time resolution
 
-Four things about the boundary's shape are load-bearing:
+Four things about how `_ds_secrets` resolves are load-bearing:
 
 - **Resolution is lazy — at session launch, not at shell init.**
   `op read` costs a round trip and can raise a Touch ID prompt, and

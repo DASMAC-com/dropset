@@ -32,14 +32,14 @@ topic:
   wiring, deploying and recovery.
 - [`session-secrets.md`](session-secrets.md) → "Shell setup
   (`~/.zshrc`)" — the shell setup, then the session secrets resolved
-  from 1Password, a section each from the resolver to their hand-off to
-  a dispatched tab.
+  from 1Password, a section each from the resolver to the SSH-prompt
+  rules.
 - [`frontend-and-cockpit-keys.md`](frontend-and-cockpit-keys.md) — the
   frontend's server-side API keys and the cockpit's mainnet RPC URL.
 - [`fleet-and-cargo-pool.md`](fleet-and-cargo-pool.md) →
   "`CARGO_TARGET_DIR`" — the cargo pool, its variables first, then its
-  lanes; the fleet verbs follow from `fleet-and-cargo-pool.md` →
-  "`fleet down`" (`fleet down`, `fleet [go]`).
+  lanes, then the fleet verbs (`fleet-and-cargo-pool.md` →
+  "`fleet down`" on).
 - [`session-helpers.md`](session-helpers.md) → "Why committed" — the
   committed session helpers (`.claude/shell/init.zsh`), then the verb
   table, substrate, the model tiers and the exit estimate, a section
@@ -48,7 +48,8 @@ topic:
   — architect sessions (temporary worktree, no PR) and the AWS and
   1Password launch gates.
 - [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session
-  verb family, one line each (all but the fleet verbs), and
-  `session-verbs.md` → "Why `schedule` computes a session id".
+  verb family from its first entry, one line each (all but the fleet
+  verbs), then why `schedule` computes a session id
+  (`session-verbs.md` → "Why `schedule` computes a session id").
 - [`headless-browser.md`](headless-browser.md) — driving a headless
   browser.

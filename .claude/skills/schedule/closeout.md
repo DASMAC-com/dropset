@@ -13,15 +13,13 @@ significant decisions, offer via `AskUserQuestion` — "close out
 now? (winds the fleet down and hands the curator the Planning
 doc)" — recommended first.
 
-**On the yes, wind the fleet down**
-(`docs/conventions/fleet-winddown.md`): run `fleet down`, send each
-open-tab session but the curator its one-line message verbatim from
-the listing (its finish-or-pause verdict and a pointer to the doc's
-stand-down section, which it reads itself; never paste the rule),
-and count the stand-down replies (re-running the listing on each)
-until every session messaged has stood down or gone unreachable.
-The curator is never stood down here: it is the last session of the
-day.
+**On the yes, wind the fleet down** (`docs/conventions/fleet-winddown.md` → "The
+listing"): run `fleet down`, send each open-tab session but the curator its
+one-line message verbatim from the listing (its finish-or-pause verdict and a
+pointer to the doc's stand-down section, which it reads itself; never paste the
+rule), and count the stand-down replies (re-running the listing on each) until
+every session messaged has stood down or gone unreachable. The curator is never
+stood down here: it is the last session of the day.
 
 **Then dismiss every PR's notifications** (below); then, with the roll-call
 complete, wipe the cargo lanes unasked
