@@ -10,6 +10,7 @@ documenting the form rather than making a claim.
 from __future__ import annotations
 
 import io
+import json
 import shutil
 import tempfile
 import unittest
@@ -610,6 +611,25 @@ class Extent(unittest.TestCase):
         self.assertFalse(any("\x00" in anchor for anchor in cr.anchors(text)))
 
 
+class ExtentPlanner(unittest.TestCase):
+    def test_blocks_carry_the_extent_extent_reports(self):
+        blocks = cr.measured_blocks(EXTENT_DOC)
+        for block in blocks:
+            self.assertEqual(
+                cr.extent(EXTENT_DOC, block["label"])[1], block["bytes"], block
+            )
+
+    def test_the_planner_lists_lead_ins_and_hides_mid_line_bolds(self):
+        rows = cr.render_extents("x.md", EXTENT_DOC).splitlines()
+        labels = [row.split("  ")[-1] for row in rows[:-1]]
+        self.assertIn("First lead.", labels)
+        self.assertIn("Third lead.", labels)
+        self.assertNotIn("inner bold", labels)
+        self.assertNotIn("Fenced, not a heading", labels)
+        every = cr.render_extents("x.md", EXTENT_DOC, every_bold=True)
+        self.assertIn("inner bold", every)
+
+
 class Pointers(unittest.TestCase):
     def test_all_three_forms_with_lines(self):
         text = (
@@ -811,6 +831,68 @@ class Budget(_Fixture, unittest.TestCase):
         self.assertIsNotNone(cr.resolve_target(self.repo, cited))
         self._skill(f"See `{cited}`.\n")
         self.assertEqual(cr.budget_scan(self.repo)["faults"], [])
+
+    def _cli(self, *flags):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = cr.run(["convention_refs.py", "--repo", str(self.repo), *flags])
+        return code, out.getvalue()
+
+    def _two_targets(self):
+        (self.repo / "docs" / "conventions" / "other.md").write_text(
+            "# Other\n\n" + "o" * (cr.POINTER_BUDGET + 10) + "\n", encoding="utf-8"
+        )
+        self._skill(
+            'See `big.md` → "Huge", `docs/conventions/big.md` and '
+            "`docs/conventions/other.md`.\n"
+        )
+
+    def test_target_keeps_only_that_files_pointers(self):
+        self._two_targets()
+        code, out = self._cli(
+            "--over-budget", "--target", "./docs/conventions/other.md"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("docs/conventions/other.md", out)
+        self.assertNotIn("big.md", out)
+        self.assertIn("1 pointer(s)", out.splitlines()[-1])
+        _, both = self._cli(
+            "--over-budget",
+            "--target",
+            "docs/conventions/other.md",
+            "--target",
+            "docs/conventions/big.md",
+        )
+        self.assertIn("3 pointer(s)", both.splitlines()[-1])
+
+    def test_count_prints_the_summary_line_alone(self):
+        self._two_targets()
+        key = "docs/conventions/big.md#huge"
+        self._baseline({key: {"ceiling": self.huge, "issue": "ENG-7"}})
+        _, out = self._cli("--over-budget", "--count")
+        self.assertEqual(
+            out.strip(),
+            f"pointer-budget | 3 pointer(s) over {cr.POINTER_BUDGET:,} bytes, "
+            "3 distinct target(s), 1 frozen",
+        )
+        _, js = self._cli(
+            "--over-budget", "--count", "--json", "--target", "docs/conventions/big.md"
+        )
+        self.assertEqual(json.loads(js), {"pointers": 2, "targets": 2})
+
+    def test_target_and_count_without_over_budget_are_refused(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self._cli("--count")
+
+    def test_extents_plans_a_cut_and_marks_the_over_budget_block(self):
+        code, out = self._cli("--extents", "docs/conventions/big.md")
+        self.assertEqual(code, 0)
+        rows = out.splitlines()
+        self.assertEqual([r.split()[-1] for r in rows[:-1]], ["Big", "Huge", "Small"])
+        self.assertTrue(rows[1].startswith("!"), rows[1])
+        self.assertTrue(rows[2].startswith(" "), rows[2])
+        self.assertIn(f"{self.huge:,}", rows[1])
+        self.assertIn("3 block(s), 2 over", rows[-1])
 
     def test_budget_mode_gates_the_budget_and_ignores_drift(self):
         """The lint hook's form: a dangling citation passes it, an

@@ -53,6 +53,8 @@ Usage::
     python3 .claude/tools/convention_refs.py --json       # machine-readable
     python3 .claude/tools/convention_refs.py --budget     # the lint hook's form
     python3 .claude/tools/convention_refs.py --over-budget  # every pointer over
+    python3 .claude/tools/convention_refs.py --over-budget --target <path> --count
+    python3 .claude/tools/convention_refs.py --extents <path>  # plan a cut
     python3 .claude/tools/convention_refs.py --write      # ratchet the baseline
 
 Exit status is grep-shaped, like ``hook_wiring.py``: ``0`` when every citation
@@ -461,6 +463,24 @@ def extent(text: str, anchor: str | None) -> tuple[str, int] | None:
     if anchor is None:
         return "", len(text.encode("utf-8"))
     wanted = normalize(anchor)
+    blocks = measured_blocks(text)
+    for exact in (True, False):
+        for kind in ("heading", "bold"):
+            for block in blocks:
+                title = block["key"]
+                if block["kind"] == kind and (
+                    title == wanted if exact else wanted in title
+                ):
+                    return title, block["bytes"]
+    return None
+
+
+def measured_blocks(text: str) -> list[dict]:
+    """Every heading and bold span in ``text`` with the extent a pointer to it
+    costs, in file order: ``line`` (1-based), ``kind`` (``heading`` /
+    ``bold``), ``label`` as written, ``key`` (its normalized form, the
+    pointer-baseline key's anchor), ``bytes``, and for a bold whether it
+    leads its paragraph or item (``lead_in``)."""
     lines = text.splitlines(keepends=True)
     fenced: list[bool] = []
     in_fence = False
@@ -471,55 +491,90 @@ def extent(text: str, anchor: str | None) -> tuple[str, int] | None:
         else:
             fenced.append(in_fence)
     headings = [
-        (index, len(match.group(1)), normalize(line.lstrip("#")))
+        (index, len(match.group(1)), line.lstrip("#").strip())
         for index, line in enumerate(lines)
         if not fenced[index] and (match := HEADING_RE.match(line))
     ]
-    # (block start, the bold's own line, label). A bold that does not lead
-    # its line starts at the nearest list item at or above it, else its
-    # paragraph; the end is searched from its own line, so a lead-in item
-    # between the block start and the bold can never close the extent first.
-    bolds: list[tuple[int, int, str]] = []
-    for start, paragraph in paragraph_spans(text):
-        for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
-            line = start + paragraph.count("\n", 0, match.start())
-            block = line
-            if not _lead_in(lines, fenced, line):
-                block = next(
-                    (
-                        i
-                        for i in range(line, start - 1, -1)
-                        if LIST_MARKER_RE.match(lines[i])
-                    ),
-                    start,
-                )
-            label = paragraph[match.start(1) : match.end(1)]
-            bolds.append((block, line, normalize(label)))
 
     def size(begin: int, end: int) -> int:
         return len("".join(lines[begin:end]).encode("utf-8"))
 
-    for exact in (True, False):
-        for index, level, title in headings:
-            if title == wanted if exact else wanted in title:
-                end = next(
-                    (i for i, lv, _ in headings if i > index and lv <= level),
-                    len(lines),
-                )
-                return title, size(index, end)
-        for block, own, label in bolds:
-            if label == wanted if exact else wanted in label:
-                end = next(
+    blocks: list[dict] = []
+    for index, level, title in headings:
+        end = next(
+            (i for i, lv, _ in headings if i > index and lv <= level), len(lines)
+        )
+        blocks.append(
+            {
+                "line": index + 1,
+                "kind": "heading",
+                "label": title,
+                "key": normalize(title),
+                "bytes": size(index, end),
+            }
+        )
+    # A bold that does not lead its line starts at the nearest list item at
+    # or above it, else its paragraph; the end is searched from its own line,
+    # so a lead-in item between the block start and the bold can never close
+    # the extent first.
+    for start, paragraph in paragraph_spans(text):
+        for match in BOLD_MULTILINE_RE.finditer(mask_code_spans(paragraph)):
+            own = start + paragraph.count("\n", 0, match.start())
+            block = own
+            lead = _lead_in(lines, fenced, own)
+            if not lead:
+                block = next(
                     (
                         i
-                        for i in range(own + 1, len(lines))
-                        if (HEADING_RE.match(lines[i]) and not fenced[i])
-                        or _lead_in(lines, fenced, i)
+                        for i in range(own, start - 1, -1)
+                        if LIST_MARKER_RE.match(lines[i])
                     ),
-                    len(lines),
+                    start,
                 )
-                return label, size(block, end)
-    return None
+            end = next(
+                (
+                    i
+                    for i in range(own + 1, len(lines))
+                    if (HEADING_RE.match(lines[i]) and not fenced[i])
+                    or _lead_in(lines, fenced, i)
+                ),
+                len(lines),
+            )
+            label = paragraph[match.start(1) : match.end(1)]
+            blocks.append(
+                {
+                    "line": own + 1,
+                    "kind": "bold",
+                    "label": label,
+                    "key": normalize(label),
+                    "bytes": size(block, end),
+                    "lead_in": lead,
+                }
+            )
+    blocks.sort(key=lambda b: (b["line"], b["kind"] != "heading"))
+    return blocks
+
+
+def render_extents(path: str, text: str, every_bold: bool = False) -> str:
+    """The extent planner: each heading and bold lead-in of ``path`` with the
+    bytes a pointer to it costs, ``!`` marking one over the budget, so a
+    pointer-budget unit picks its cut without a scratch script."""
+    rows = [
+        b
+        for b in measured_blocks(text)
+        if b["kind"] == "heading" or every_bold or b["lead_in"]
+    ]
+    lines = [
+        f"{'!' if b['bytes'] > POINTER_BUDGET else ' '}{b['bytes']:>7,}  "
+        f"{b['line']:>5}  {'#' if b['kind'] == 'heading' else '*'}  {b['label']}"
+        for b in rows
+    ]
+    over = sum(1 for b in rows if b["bytes"] > POINTER_BUDGET)
+    lines.append(
+        f"extents | {path}: {len(text.encode('utf-8')):,} bytes, {len(rows)} "
+        f"block(s), {over} over {POINTER_BUDGET:,}"
+    )
+    return "\n".join(lines)
 
 
 def is_bounded(repo: Path, path: Path) -> bool:
@@ -874,12 +929,27 @@ def render_over(budget: dict) -> str:
             f"{budget['largest'][key]:>8,}  {len(by_key[key]):>3}  {issue:<9} {key}"
         )
         lines.extend(f"{'':>24}{citer}" for citer in sorted(by_key[key]))
-    rows = budget["over"]
-    lines.append(
-        f"pointer-budget | {len(rows)} pointer(s) over {POINTER_BUDGET:,} bytes, "
-        f"{len(budget['largest'])} distinct target(s)"
-    )
+    lines.append(over_summary(budget))
     return "\n".join(lines)
+
+
+def over_summary(budget: dict) -> str:
+    """The ``--over-budget`` report's one closing line, ``--count``'s whole."""
+    keys = {item["key"] for item in budget["over"]}
+    frozen = sum(1 for key in keys if key in budget["entries"])
+    return (
+        f"pointer-budget | {len(budget['over'])} pointer(s) over "
+        f"{POINTER_BUDGET:,} bytes, {len(keys)} distinct target(s), "
+        f"{frozen} frozen"
+    )
+
+
+def filter_targets(budget: dict, targets: list[str]) -> dict:
+    """``budget`` with ``over`` kept to the pointers whose target file is one
+    of ``targets`` (repo-relative paths, a leading ``./`` ignored)."""
+    wanted = {t.removeprefix("./").rstrip("/") for t in targets}
+    kept = [i for i in budget["over"] if i["key"].split("#", 1)[0] in wanted]
+    return {**budget, "over": kept}
 
 
 def run(argv: list[str]) -> int:
@@ -906,17 +976,67 @@ def run(argv: list[str]) -> int:
         action="store_true",
         help="lower each pointer-baseline ceiling; drop entries no longer needed",
     )
+    mode.add_argument(
+        "--extents",
+        metavar="PATH",
+        help="the extent planner: each heading and bold lead-in of PATH with "
+        "the bytes a pointer to it costs, and exit 0",
+    )
+    parser.add_argument(
+        "--target",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="with --over-budget: keep only pointers into PATH (repeatable)",
+    )
+    parser.add_argument(
+        "--count",
+        action="store_true",
+        help="with --over-budget: print only the summary line",
+    )
+    parser.add_argument(
+        "--every-bold",
+        action="store_true",
+        help="with --extents: list mid-paragraph bold spans too",
+    )
     args = parser.parse_args(argv[1:])
+    if (args.target or args.count) and not args.over_budget:
+        parser.error("--target and --count narrow --over-budget")
+    if args.every_bold and not args.extents:
+        parser.error("--every-bold narrows --extents")
 
     repo = Path(args.repo).resolve()
     if not repo.is_dir():
         raise ConventionRefsError(f"--repo is not a directory: {repo}")
 
+    if args.extents:
+        path = Path(args.extents)
+        path = path if path.is_absolute() else repo / path
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ConventionRefsError(f"--extents: {exc}") from exc
+        if args.json:
+            print(json.dumps(measured_blocks(text), indent=2))
+        else:
+            print(render_extents(args.extents, text, args.every_bold))
+        return 0
+
     budget = budget_scan(repo)
     if args.over_budget:
-        print(
-            json.dumps(budget["over"], indent=2) if args.json else render_over(budget)
-        )
+        if args.target:
+            budget = filter_targets(budget, args.target)
+        if args.count:
+            keys = {item["key"] for item in budget["over"]}
+            print(
+                json.dumps({"pointers": len(budget["over"]), "targets": len(keys)})
+                if args.json
+                else over_summary(budget)
+            )
+        elif args.json:
+            print(json.dumps(budget["over"], indent=2))
+        else:
+            print(render_over(budget))
         return 0
     if args.write:
         kept = write_baseline(repo, budget)

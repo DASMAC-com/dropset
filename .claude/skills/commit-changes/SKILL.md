@@ -231,6 +231,12 @@ changes here belong to this session.
      succeeded (so a failed commit can never push
      the tree without its change), with
      `-u origin <branch>` when no upstream is set.
+     After a rebase (`origin/<branch>` not an
+     ancestor of `HEAD`) it pushes
+     `--force-with-lease` over the tracked sha and
+     the line says `with lease`, so never hand-type
+     the lease push; a remote that moved since the
+     fetch still refuses it (exit 1).
      GitHub's transient `commit_refs_rules`
      rejection, and only that, is retried once
      after a short pause; the line says so, so
