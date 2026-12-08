@@ -346,10 +346,10 @@ survey's empty list skips stage 2).
    Their comments on the issue come through the same zero-echo
    spill as at bootstrap (`linear_issue.py comments --out`), then
    a slice read, never the MCP comment list.
-   The order is **write, then snapshot, then diff**, so the diff is
-   only their edits. After folding, **one call** strips the answered
-   markers (each by its inline or index line), checks, snapshots and
-   replaces the spec section (below), never four by hand:
+   **Every agent write ends in `fold`**, the first outline's too (no
+   `--answered`), so the diff is only their edits. After folding, one
+   call strips the answered markers (by inline or index line), checks,
+   snapshots and replaces the spec section (below):
 
    ```sh
    python3 .claude/tools/spec_markers.py diff <spec>

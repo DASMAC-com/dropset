@@ -1481,6 +1481,50 @@ class Read(unittest.TestCase):
         with open(out, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "SECRET body")
 
+    def test_it_prints_the_parent_and_children_after_the_read_line(self):
+        seen = {}
+
+        def post(_key, query, variables):
+            seen.update(query=query, variables=variables)
+            return {
+                "issue": {
+                    "id": "u",
+                    "identifier": "ENG-7",
+                    "description": "SECRET body",
+                    "parent": {"identifier": "ENG-5", "title": "Design the feed"},
+                    "children": {
+                        "nodes": [
+                            {"identifier": "ENG-8", "title": "Part A"},
+                            {"identifier": "ENG-9", "title": "Part B"},
+                        ],
+                        "pageInfo": {"hasNextPage": True},
+                    },
+                }
+            }
+
+        li.linear_patch._post = post
+        lines = li.read_body("k", "ENG-7", os.path.join(self.tmp, "b.md")).split("\n")
+        self.assertTrue(lines[0].startswith("READ ENG-7 -> "))
+        self.assertEqual(
+            lines[1:],
+            [
+                "parent ENG-5 Design the feed",
+                "child ENG-8 Part A",
+                "child ENG-9 Part B",
+                f"child … more past the first {li.linear_patch.MAX_CHILDREN}",
+            ],
+        )
+        self.assertIn("parent {", seen["query"])
+        self.assertEqual(seen["variables"]["first"], li.linear_patch.MAX_CHILDREN)
+
+    def test_an_issue_with_no_tree_says_so_in_one_line(self):
+        li.linear_patch._post = lambda *_a: {
+            "issue": {"id": "u", "identifier": "ENG-7", "description": "b",
+                      "parent": None, "children": {"nodes": []}}
+        }  # fmt: skip
+        line = li.read_body("k", "ENG-7", os.path.join(self.tmp, "b.md"))
+        self.assertEqual(line.split("\n")[1:], ["tree: no parent, no children"])
+
     def test_a_reader_failure_surfaces_as_this_tools_error(self):
         li.linear_patch._post = lambda *_a: {"issue": None}
         with self.assertRaises(li.LinearIssueError):

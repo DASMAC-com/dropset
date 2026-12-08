@@ -82,6 +82,23 @@ query IssueBody($id: String!) {
 }
 """
 
+# The read's own query: the body plus the issue's place in its spec tree, so a
+# session finds its parent and siblings in the call that reads its spec. Three
+# hops to a parent, and four title searches to a spec tree, were the cost when
+# the read printed neither. A patch needs neither, so it keeps `_BODY_QUERY`.
+_READ_QUERY = """
+query IssueRead($id: String!, $first: Int!) {
+  issue(id: $id) {
+    id identifier description
+    parent { identifier title }
+    children(first: $first) { nodes { identifier title } pageInfo { hasNextPage } }
+  }
+}
+"""
+
+#: Children a read prints before it says "more". A spec tree is a handful.
+MAX_CHILDREN = 25
+
 _UPDATE_MUTATION = """
 mutation PatchIssue($id: String!, $description: String!) {
   issueUpdate(id: $id, input: { description: $description }) {
@@ -335,8 +352,32 @@ def _read_text(path: str) -> str:
         raise LinearPatchError(f"cannot read {path}: {exc}") from exc
 
 
+def tree_lines(issue: dict) -> list[str]:
+    """The issue's parent and children, one ``<role> <id> <title>`` line each.
+
+    Titles only, never a body: the tree locates the spec, a ``read`` of the
+    one wanted fetches it. An issue with neither says so in one line, so an
+    absent tree is never mistaken for a reader that does not print one.
+    """
+    lines = []
+    parent = issue.get("parent")
+    if parent:
+        lines.append(f"parent {parent.get('identifier')} {parent.get('title')}")
+    children = issue.get("children") or {}
+    for node in children.get("nodes") or []:
+        lines.append(f"child {node.get('identifier')} {node.get('title')}")
+    if (children.get("pageInfo") or {}).get("hasNextPage"):
+        lines.append(f"child … more past the first {MAX_CHILDREN}")
+    return lines or ["tree: no parent, no children"]
+
+
 def cmd_read(api_key: str, identifier: str, out: str) -> str:
-    issue = _fetch(api_key, identifier)
+    data = _post(api_key, _READ_QUERY, {"id": identifier, "first": MAX_CHILDREN})
+    issue = data.get("issue") or {}
+    if not issue.get("id"):
+        raise LinearPatchError(
+            f"{identifier} did not resolve — it may be archived, deleted, or misspelled"
+        )
     body = issue.get("description") or ""
     try:
         # 0o600, for the same reason `show_at_ref.py` and `tree_fingerprint.py`
@@ -352,7 +393,8 @@ def cmd_read(api_key: str, identifier: str, out: str) -> str:
         raise LinearPatchError(f"cannot write {out}: {exc}") from exc
     # Size only. Printing the body here would reintroduce exactly the echo this
     # tool exists to avoid — slice the file with read_result.py instead.
-    return f"READ {issue['identifier']} -> {out} ({len(body)} chars)"
+    head = f"READ {issue['identifier']} -> {out} ({len(body)} chars)"
+    return "\n".join([head, *tree_lines(issue)])
 
 
 def cmd_patch(api_key: str, identifier: str, ops_path: str, dry_run: bool) -> str:

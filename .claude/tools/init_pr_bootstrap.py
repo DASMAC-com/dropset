@@ -484,7 +484,10 @@ class Bootstrap:
         )  # fmt: skip
         if code != 0:
             return "failed", _tail(err or out) or f"exit {code}"
-        return "ok", _tail(out, 160)
+        # The READ line leads, then the issue's parent and children: keep the
+        # head, so a large spec tree cannot push the READ line out.
+        text = out.strip()
+        return "ok", text if len(text) <= 800 else text[:800] + "…"
 
     # -- driver -------------------------------------------------------------
 
