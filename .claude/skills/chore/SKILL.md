@@ -99,6 +99,10 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
         --issue ENG-<n> --dry-run
       ```
 
+      A `null` `brief` is an unpriced session: run `/session-metrics`
+      step 2 for the id and re-run the dry run with
+      `--session-id <uuid>`.
+
       Then, **in one turn**: print its `brief` verbatim, write the
       `Session account` block (`/session-metrics` step 3), and ask via
       `AskUserQuestion` — *"Everything on the checklist is done: mark
