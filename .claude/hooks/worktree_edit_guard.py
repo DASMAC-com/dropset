@@ -36,13 +36,15 @@ Two carve-outs let the legitimate base writes through:
 The guard fails *open*: any missing field or parse problem returns 0 rather
 than wedging the session.
 
-A `~`-prefixed path is **expanded before the absoluteness test**. It used
+A `~`-prefixed path is **expanded before the worktree-root join**. It used
 to fail `os.path.isabs` and so fell into the relative-path allowance, while
 the harness itself expands `~` and happily performs the edit — so a
 tilde-spelled base-repo path was both accepted by `Edit` and waved through
-by the guard, landing exactly the slip this exists to stop. Genuinely
-relative paths are still allowed: those resolve against the worktree cwd,
-so they cannot be a stray base edit.
+by the guard, landing exactly the slip this exists to stop. A relative
+path is then joined to the worktree root and classified like any other:
+allowed inside the worktree, blocked when it resolves into the base
+checkout (`../../../CLAUDE.md`). `..` resolves lexically, so a symlinked
+spelling still slips.
 
 Run the built-in cases with `--self-test` (no stdin needed).
 """
@@ -269,7 +271,7 @@ def _self_test():
         # Base settings files a firming write targets → allowed.
         (payload("Write", base + "/.claude/settings.local.json"), wt, {}, False),
         (payload("Write", base + "/.claude/settings.json"), wt, {}, False),
-        # Relative path (resolves against worktree cwd) → allowed.
+        # Relative path joined to the worktree root, stays inside → allowed.
         (payload("Edit", "program/src/lib.rs"), wt, {}, False),
         # Escape env set affirmatively → allowed even for a base path.
         (payload("Edit", base + "/a.rs"), wt, {ESCAPE_ENV: "1"}, False),
