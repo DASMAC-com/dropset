@@ -5,6 +5,7 @@ Run via the repo's ``make tools-tests`` (discovery adds ``.claude/tools`` as
 the top-level dir so the bare ``import close_session`` below resolves).
 """
 
+import importlib.util
 import io
 import json
 import os
@@ -219,6 +220,8 @@ class PrivateTargetTests(unittest.TestCase):
         self.assertGreater(out["bytes"], 0)
         self.assertTrue(any("removed (" in n for n in result["notes"]), result)
         self.assertTrue(result["removed"])
+        # The removal's tab signal runs from the first worktree-list entry.
+        self.assertEqual(result["main_checkout"], BASE)
 
     def test_a_kept_worktree_still_loses_it_on_done(self):
         rc, result, _ = self._close(ns(keep_worktree=True))
@@ -1666,6 +1669,91 @@ class SignalTabTests(unittest.TestCase):
 
         close_session.signal_tab(boom)  # never raises
 
+    # The machine-bound probes (the socket, iTerm's own Python, the caller's
+    # tty) are the only stubs, appended to each copy: the paths stay real.
+    STUBS = (
+        "\npreflight = lambda: None\n"
+        "bundled_interpreter = lambda: Path('/usr/bin/python3')\n"
+        "caller_tty = lambda: '/dev/ttys999'\n"
+    )
+
+    def _checkout(self, root: Path) -> Path:
+        """A stand-in checkout carrying the real iTerm tool and scripts."""
+        here = Path(close_session.__file__).resolve().parent.parent
+        for sub in ("tools", "scripts"):
+            shutil.copytree(
+                here / sub,
+                root / ".claude" / sub,
+                ignore=shutil.ignore_patterns("tests", "__pycache__"),
+            )
+        with open(root / ".claude/tools/iterm_api.py", "a", encoding="utf-8") as f:
+            f.write(self.STUBS)
+        return root
+
+    def test_a_removed_tree_signals_from_the_main_checkout(self):
+        # A removing Done close, end to end through main(): the iTerm module
+        # this tool imported came from the session's tree, which the removal
+        # deleted, yet the attend script and the driver file must resolve,
+        # and both run, under the main checkout.
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(os.chdir, os.getcwd())
+        tree = self._checkout(tmp / "tree")
+        main = self._checkout(tmp / "main")
+        path = tree / ".claude/tools/iterm_api.py"
+        spec = importlib.util.spec_from_file_location("iterm_api_tree", path)
+        stale = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stale)
+        # The tool runs inside the tree it removes: its own cwd goes too.
+        os.chdir(tree)
+        shutil.rmtree(tree)
+        calls: list[tuple[list[str], str]] = []
+
+        def run(argv, **_kw):
+            calls.append(([str(a) for a in argv], os.getcwd()))
+            out = '{"ok": true, "moved": true}' if "--_driver" in argv else ""
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        result = {
+            "dry_run": False,
+            "client_pid": None,
+            "end": True,
+            "removed": True,
+            "main_checkout": str(main),
+        }
+        err = io.StringIO()
+        env = {k: v for k, v in os.environ.items() if k != "DS_ITERM_DISABLED"}
+        with (
+            mock.patch.object(close_session, "close", return_value=(0, result)),
+            mock.patch.object(close_session, "parse_args"),
+            mock.patch.object(close_session, "iterm_api", stale),
+            mock.patch.object(subprocess, "run", run),
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(close_session.sys, "stdout", io.StringIO()),
+            mock.patch.object(close_session.sys, "stderr", err),
+        ):
+            self.assertEqual(close_session.main(), 0)
+        self.assertEqual(err.getvalue(), "")
+        commands = [argv for argv, _ in calls]
+        self.assertEqual(
+            commands,
+            [
+                [
+                    str(main / ".claude/scripts/iterm-attend.sh"),
+                    "--tty",
+                    "/dev/ttys999",
+                    "--mark",
+                    "--parked",
+                ],
+                [
+                    "/usr/bin/python3",
+                    str(main / ".claude/tools/iterm_api.py"),
+                    "--_driver",
+                ],
+            ],
+        )
+        self.assertEqual({cwd for _, cwd in calls}, {str(main)})
+
 
 class StillOursTests(unittest.TestCase):
     def test_a_live_ancestor_client(self):
@@ -1757,6 +1845,15 @@ class EndClientTests(unittest.TestCase):
         names = [c[0] for c in order.mock_calls]
         self.assertLess(names.index("out.flush"), names.index("signal"))
         self.assertLess(names.index("signal"), names.index("end"))
+
+    def test_main_signals_a_removal_from_the_main_checkout(self):
+        base = {"dry_run": False, "client_pid": 4242, "main_checkout": "/m"}
+        order, _ = self._main(0, {**base, "end": True, "removed": True})
+        order.signal.assert_called_once_with(main_checkout="/m")
+        # A kept tree — a park, --keep-worktree, --end — signals as before.
+        for kept in ({"park": True}, {"end": True}, {"end": True, "removed": False}):
+            order, _ = self._main(0, {**base, **kept})
+            order.signal.assert_called_once_with(main_checkout=None)
 
     def _closing(self, misses, ours=True):
         order = mock.MagicMock()
