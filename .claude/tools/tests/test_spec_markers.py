@@ -855,8 +855,10 @@ class TickTests(unittest.TestCase):
         return code, out.getvalue()
 
     def test_only_unticked_boxes_count(self):
+        # A box glued to its text is no GFM task item.
         text = boxes(2, 3) + "- [X] upper-case\n* [ ] star\n1. [ ] numbered\n"
-        self.assertEqual(len(sm.unticked_boxes(text)), 5)
+        text += "- [ ]glued\n- [ ]\n"
+        self.assertEqual(len(sm.unticked_boxes(text)), 6)
 
     def test_fenced_and_indexed_boxes_do_not_count(self):
         fenced = boxes(0, 1) + "\n```\n- [ ] an example\n```\n"

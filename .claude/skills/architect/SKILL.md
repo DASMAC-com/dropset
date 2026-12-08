@@ -449,7 +449,8 @@ meaning "I changed this" hid the ones meaning "I need you here".
 A round asks two kinds of thing, each capped for **one round**, never
 the whole spec: **questions**, the inline markers
 (`DROPSET_SPEC_MAX_OPEN_ITEMS`, or its `DS_` name), and **ticks**, the
-unticked `- [ ]` boxes outside fences (`DROPSET_SPEC_MAX_TICKS`); a
+unticked `- [ ]` boxes outside fences and the index
+(`DROPSET_SPEC_MAX_TICKS`); a
 ticked box asks nothing. Over either cap the check fails, naming the
 count and the cap; at the cap is clear.
 
@@ -495,7 +496,8 @@ leaves behind. On the operator's yes, cut each to that
 paragraph, make its full text a child design's brief in the
 task list, snapshot, and reset the count. On a no, record one
 line in the spec (declined, date, counts) and propose again only
-when a different knob trips. The limits bind every level.
+when a different knob trips. Every limit applies at every level of the
+tree.
 
 **Reading down.** A child (or a task built from the parent)
 reads the parent's `# Design spec` section, then every findings

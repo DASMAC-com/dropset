@@ -91,9 +91,10 @@ falling back to ``DS_SPEC_MAX_OPEN_ITEMS`` while the manifest row carries that
 name and its successor). ``ticks`` counts the unticked task-list boxes
 (``- [ ]``) outside fences and the index (``DROPSET_SPEC_MAX_TICKS``); a
 ticked one asks nothing. Over either cap is a failure naming the count and the
-cap; at the cap is clear. So is a section — a line's nearest heading above it
-— holding an open marker and an unticked box both: its boxes wait for the round
-after its questions are answered, and the failure names it and their lines.
+cap; at the cap is clear. A section (a line's nearest heading above it) that
+holds an open marker and an unticked box both fails too: its boxes wait for
+the round after its questions are answered, and the failure names it and their
+lines.
 
 Two are **advisory**: a spec that keeps growing is due to be broken down.
 ``lines`` counts the spec file's lines (``DS_SPEC_MAX_LINES``) and ``rounds``
@@ -200,7 +201,7 @@ SUBCOMMANDS = ("snapshot", "diff", "reset-rounds")
 
 #: A task-list checkbox on a list item, in a blockquote or not: its mark is
 #: a space when unticked, ``x`` or ``X`` when ticked.
-TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\]")
+TASK_BOX = re.compile(r"^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([ xX])\](?=\s|$)")
 
 #: Each count's label and the knob holding its limit. The limits themselves
 #: live in the manifest's rows, never here.
@@ -806,8 +807,7 @@ def resolve_limits(
                 limits[name] = limit
                 break
             notes.append(
-                f"{read} is {raw!r}, not a positive whole number — ignoring "
-                "it for the next name or the manifest default"
+                f"{read} is {raw!r}, not a positive whole number — ignoring it"
             )
         else:
             limits[name] = positive(defaults.get(name, ""))
