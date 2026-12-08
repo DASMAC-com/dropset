@@ -10,5 +10,13 @@
   {
     "ParameterKey": "ProdClusterResourceId",
     "ParameterValue": ""
+  },
+  {
+    "ParameterKey": "ProdSyncEnabled",
+    "ParameterValue": "false"
+  },
+  {
+    "ParameterKey": "StagingSyncEnabled",
+    "ParameterValue": "false"
   }
 ]

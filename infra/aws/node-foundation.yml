@@ -1,13 +1,24 @@
 ---
 AWSTemplateFormatVersion: '2010-09-09'
+Conditions:
+  AnySyncEnabled: !Or
+  - !Condition 'ProdSyncEnabledSet'
+  - !Condition 'StagingSyncEnabledSet'
+  ProdSyncEnabledSet: !Equals
+  - !Ref 'ProdSyncEnabled'
+  - 'true'
+  StagingSyncEnabledSet: !Equals
+  - !Ref 'StagingSyncEnabled'
+  - 'true'
 Description: >-
   Dropset node foundation: the Docker Hub pull-through cache and the node's
-  cache repository, the node's secrets (created empty), and the task execution
-  role and task role for each environment (prod and staging). The only node
-  stack that creates IAM; deployed from the admin login.
-# ConnectionArn and ProdClusterResourceId are declared ahead of their readers:
-# the deploy watcher's resources and the task role's database statement, each
-# added by its own later change. Drop this ignore once both are read.
+  cache repository, the node's secrets (created empty), the task execution
+  role and task role for each environment (prod and staging), and the deploy
+  watcher: the Git sync link, sync configurations and roles, and the agent's
+  deploy read policy. The only node stack that creates IAM; deployed from the
+  admin login.
+# ProdClusterResourceId is declared ahead of its reader, the task role's
+# database statement, which the database task adds. Drop this ignore then.
 Metadata:
   cfn-lint:
     config:
@@ -24,6 +35,11 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-prod-evm-rpc-urls-secret-arn'
     Value: !Ref 'ProdEvmRpcUrlsSecret'
+  ProdServiceStackRoleArn:
+    Description: 'Prod service stack role (what CloudFormation runs it as).'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-service-stack-role-arn'
+    Value: !GetAtt 'ProdServiceStackRole.Arn'
   ProdSolanaRpcUrlSecretArn:
     Description: 'Prod SOLANA_RPC_URL secret.'
     Export:
@@ -44,6 +60,11 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-staging-evm-rpc-urls-secret-arn'
     Value: !Ref 'StagingEvmRpcUrlsSecret'
+  StagingServiceStackRoleArn:
+    Description: 'Staging service stack role.'
+    Export:
+      Name: !Sub '${EnvironmentName}-staging-service-stack-role-arn'
+    Value: !GetAtt 'StagingServiceStackRole.Arn'
   StagingSolanaRpcUrlSecretArn:
     Description: 'Staging SOLANA_RPC_URL secret.'
     Export:
@@ -63,10 +84,10 @@ Parameters:
   ConnectionArn:
     AllowedPattern: >-
       ^(arn:aws[a-z-]*:codeconnections:[a-z0-9-]+:[0-9]{12}:connection/.+)?$
-    Default: ''
     Description: >-
       ARN of the GitHub connection, the output of the dropset-node-connection
-      stack. Read by the deploy watcher's resources once they are added here.
+      stack. Required once either sync switch is true; the repository link
+      and the sync role's trust read it.
     Type: 'String'
   EnvironmentName:
     Default: 'dropset-node'
@@ -80,7 +101,92 @@ Parameters:
       Resource id of the prod Aurora cluster: empty until the cluster exists.
       Read by the task role's database statement once that is added.
     Type: 'String'
+  ProdSyncEnabled:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: >-
+      true once the prod service stack and the prod branch both exist: adds
+      the prod sync configuration (and the repository link and sync role,
+      shared with staging).
+    Type: 'String'
+  StagingSyncEnabled:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
+    Description: >-
+      true once the staging service stack and the staging branch both exist:
+      adds the staging sync configuration.
+    Type: 'String'
 Resources:
+  # I10. The agent's read of a deploy: the service stacks and their events,
+  # the services and their tasks, the sync status, the node's logs and its
+  # security groups. No write, and no read of a secret or a parameter.
+  DeployReadPolicy:
+    Properties:
+      Description: 'Read-only view of the node deploy, for the agent user.'
+      ManagedPolicyName: !Sub '${EnvironmentName}-deploy-read'
+      PolicyDocument:
+        Statement:
+        - Action:
+          - 'cloudformation:DescribeStackEvents'
+          - 'cloudformation:DescribeStacks'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-prod-service/*
+          - !Sub >-
+                   arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-staging-service/*
+        - Action: 'ecs:DescribeServices'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-prod-cluster/${EnvironmentName}-prod-node
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-staging-cluster/${EnvironmentName}-staging-node
+        - Action: 'ecs:DescribeTasks'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${EnvironmentName}-prod-cluster/*
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${EnvironmentName}-staging-cluster/*
+        # ListTasks is keyed on container instances, which Fargate has none
+        # of, so it is scoped by the cluster condition instead.
+        - Action: 'ecs:ListTasks'
+          Condition:
+            ArnEquals:
+              ecs:cluster:
+              - !Sub >-
+                       arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-prod-cluster
+              - !Sub >-
+                       arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-staging-cluster
+          Effect: 'Allow'
+          Resource: '*'
+        - Action:
+          - 'logs:DescribeLogStreams'
+          - 'logs:FilterLogEvents'
+          - 'logs:GetLogEvents'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-prod:*
+          - !Sub >-
+                   arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging:*
+        # These define no resource type, so AWS accepts only "*" here: the
+        # sync status read (both service prefixes) and the group describe.
+        - Action:
+          - 'codeconnections:GetResourceSyncStatus'
+          - 'codestar-connections:GetResourceSyncStatus'
+          - 'ec2:DescribeSecurityGroups'
+          Effect: 'Allow'
+          Resource: '*'
+        Version: '2012-10-17'
+      Users:
+      - 'dropset-bedrock-agent'
+    Type: 'AWS::IAM::ManagedPolicy'
   # R2. AWS fixes the ecr-pullthroughcache/ prefix. Created empty; a read-only
   # Docker Hub access token is put in it by hand, in the first stack chore.
   DockerHubCredentialSecret:
@@ -99,6 +205,65 @@ Resources:
       UpstreamRegistry: 'docker-hub'
       UpstreamRegistryUrl: 'registry-1.docker.io'
     Type: 'AWS::ECR::PullThroughCacheRule'
+  # I10. What Git sync runs as: it opens and runs change sets on the two
+  # service stacks only. No iam:PassRole: the Git sync probe proved a synced
+  # update runs under the stack's own role.
+  GitSyncRole:
+    Condition: 'AnySyncEnabled'
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Condition:
+            StringEquals:
+              aws:SourceAccount: !Ref 'AWS::AccountId'
+              aws:SourceArn: !Ref 'ConnectionArn'
+          Effect: 'Allow'
+          Principal:
+            Service: 'cloudformation.sync.codeconnections.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Git sync role: change sets on the node service stacks.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action:
+            - 'cloudformation:CreateChangeSet'
+            - 'cloudformation:DeleteChangeSet'
+            - 'cloudformation:DescribeChangeSet'
+            - 'cloudformation:DescribeStackEvents'
+            - 'cloudformation:DescribeStacks'
+            - 'cloudformation:ExecuteChangeSet'
+            - 'cloudformation:GetTemplate'
+            - 'cloudformation:ListChangeSets'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-prod-service/*
+            - !Sub >-
+                     arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-staging-service/*
+          # AWS defines these on all resources, so only "*" is accepted.
+          - Action:
+            - 'cloudformation:ListStacks'
+            - 'cloudformation:ValidateTemplate'
+            - 'events:DescribeRule'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action:
+            - 'events:PutRule'
+            - 'events:PutTargets'
+            Condition:
+              StringEquals:
+                events:ManagedBy: >-
+                  cloudformation.sync.codeconnections.amazonaws.com
+            Effect: 'Allow'
+            Resource: '*'
+          Version: '2012-10-17'
+        PolicyName: 'git-sync'
+      RoleName: !Sub '${EnvironmentName}-git-sync'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
   # R3. Created ahead of the first pull so that it carries the lifecycle and
   # the immutable setting, and so the task needs no CreateRepository.
   NodeImageRepository:
@@ -126,6 +291,118 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  # I10, prod: what CloudFormation runs the prod service stack as, passed at
+  # its creation. Each action is a handler permission of a resource in
+  # node-service.yml (the cluster, the log group, the task definition and the
+  # service), and every resource is the prod one by name. PassRole on the prod
+  # task roles alone is what keeps a prod stack off the staging roles.
+  ProdServiceStackRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'cloudformation.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Prod node service stack role: cluster, logs, service.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action:
+            - 'ecs:CreateCluster'
+            - 'ecs:DeleteCluster'
+            - 'ecs:DescribeClusters'
+            - 'ecs:UpdateCluster'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-prod-cluster
+          - Action:
+            - 'ecs:CreateService'
+            - 'ecs:DeleteService'
+            - 'ecs:DescribeServiceDeployments'
+            - 'ecs:DescribeServices'
+            - 'ecs:ListServiceDeployments'
+            - 'ecs:StopServiceDeployment'
+            - 'ecs:UpdateService'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-prod-cluster/${EnvironmentName}-prod-node
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service-deployment/${EnvironmentName}-prod-cluster/${EnvironmentName}-prod-node/*
+          - Action: 'ecs:RegisterTaskDefinition'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-prod-node:*
+          - Action:
+            - 'ecs:ListTagsForResource'
+            - 'ecs:TagResource'
+            - 'ecs:UntagResource'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-prod-cluster
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-prod-cluster/${EnvironmentName}-prod-node
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-prod-node:*
+          - Action:
+            - 'logs:CreateLogGroup'
+            - 'logs:DeleteLogGroup'
+            - 'logs:DeleteRetentionPolicy'
+            - 'logs:GetDataProtectionPolicy'
+            - 'logs:ListTagsForResource'
+            - 'logs:PutRetentionPolicy'
+            - 'logs:TagResource'
+            - 'logs:UntagResource'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-prod
+            - !Sub >-
+                     arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-prod:*
+          # These define no resource type, so AWS accepts only "*": the task
+          # definition's describe and deregister, and the log group handler's
+          # account-wide describes.
+          - Action:
+            - 'ecs:DeregisterTaskDefinition'
+            - 'ecs:DescribeTaskDefinition'
+            - 'logs:DescribeIndexPolicies'
+            - 'logs:DescribeLogGroups'
+            - 'logs:DescribeResourcePolicies'
+            Effect: 'Allow'
+            Resource: '*'
+          # The task definition's handler reads and passes the two roles.
+          - Action: 'iam:GetRole'
+            Effect: 'Allow'
+            Resource:
+            - !GetAtt 'ProdTaskExecutionRole.Arn'
+            - !GetAtt 'ProdTaskRole.Arn'
+          - Action: 'iam:PassRole'
+            Condition:
+              StringEquals:
+                iam:PassedToService: 'ecs-tasks.amazonaws.com'
+            Effect: 'Allow'
+            Resource:
+            - !GetAtt 'ProdTaskExecutionRole.Arn'
+            - !GetAtt 'ProdTaskRole.Arn'
+          # CreateCluster makes the ECS service-linked role if the account
+          # lacks it.
+          - Action: 'iam:CreateServiceLinkedRole'
+            Condition:
+              StringEquals:
+                iam:AWSServiceName: 'ecs.amazonaws.com'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS
+          Version: '2012-10-17'
+        PolicyName: 'service-stack'
+      RoleName: !Sub '${EnvironmentName}-prod-service-stack'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
   ProdSolanaRpcUrlSecret:
     Properties:
       Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
@@ -134,6 +411,20 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  # I10, prod: Git sync watches the prod branch and updates the prod service
+  # stack from its deployment file.
+  ProdSyncConfiguration:
+    Condition: 'ProdSyncEnabledSet'
+    Properties:
+      Branch: 'prod'
+      ConfigFile: 'infra/aws/deploy/node-prod.yml'
+      PublishDeploymentStatus: 'DISABLED'
+      RepositoryLinkId: !GetAtt 'RepositoryLink.RepositoryLinkId'
+      ResourceName: !Sub '${EnvironmentName}-prod-service'
+      RoleArn: !GetAtt 'GitSyncRole.Arn'
+      SyncType: 'CFN_STACK_SYNC'
+      TriggerResourceUpdateOn: 'ANY_CHANGE'
+    Type: 'AWS::CodeStarConnections::SyncConfiguration'
   # I4, prod: what ECS itself uses to start the container. Its trust carries
   # no source condition: AWS documents those keys for the task role's trust,
   # not this one's, and a key ECS does not send would stop ECS from assuming
@@ -224,6 +515,17 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
+  # I10. The repository Git sync watches, through the GitHub connection.
+  RepositoryLink:
+    Condition: 'AnySyncEnabled'
+    Properties:
+      ConnectionArn: !Ref 'ConnectionArn'
+      OwnerId: 'DASMAC-com'
+      RepositoryName: 'dropset'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::CodeStarConnections::RepositoryLink'
   StagingEvmRpcUrlsSecret:
     Properties:
       Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
@@ -232,6 +534,109 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  # I10, staging: as prod, for the staging resources and roles. Its database
+  # statements belong to the staging design.
+  StagingServiceStackRole:
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+        - Action: 'sts:AssumeRole'
+          Effect: 'Allow'
+          Principal:
+            Service: 'cloudformation.amazonaws.com'
+        Version: '2012-10-17'
+      Description: 'Staging node service stack role: cluster, logs, service.'
+      Policies:
+      - PolicyDocument:
+          Statement:
+          - Action:
+            - 'ecs:CreateCluster'
+            - 'ecs:DeleteCluster'
+            - 'ecs:DescribeClusters'
+            - 'ecs:UpdateCluster'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-staging-cluster
+          - Action:
+            - 'ecs:CreateService'
+            - 'ecs:DeleteService'
+            - 'ecs:DescribeServiceDeployments'
+            - 'ecs:DescribeServices'
+            - 'ecs:ListServiceDeployments'
+            - 'ecs:StopServiceDeployment'
+            - 'ecs:UpdateService'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-staging-cluster/${EnvironmentName}-staging-node
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service-deployment/${EnvironmentName}-staging-cluster/${EnvironmentName}-staging-node/*
+          - Action: 'ecs:RegisterTaskDefinition'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-staging-node:*
+          - Action:
+            - 'ecs:ListTagsForResource'
+            - 'ecs:TagResource'
+            - 'ecs:UntagResource'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-staging-cluster
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${EnvironmentName}-staging-cluster/${EnvironmentName}-staging-node
+            - !Sub >-
+                     arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${EnvironmentName}-staging-node:*
+          - Action:
+            - 'logs:CreateLogGroup'
+            - 'logs:DeleteLogGroup'
+            - 'logs:DeleteRetentionPolicy'
+            - 'logs:GetDataProtectionPolicy'
+            - 'logs:ListTagsForResource'
+            - 'logs:PutRetentionPolicy'
+            - 'logs:TagResource'
+            - 'logs:UntagResource'
+            Effect: 'Allow'
+            Resource:
+            - !Sub >-
+                     arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging
+            - !Sub >-
+                     arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging:*
+          - Action:
+            - 'ecs:DeregisterTaskDefinition'
+            - 'ecs:DescribeTaskDefinition'
+            - 'logs:DescribeIndexPolicies'
+            - 'logs:DescribeLogGroups'
+            - 'logs:DescribeResourcePolicies'
+            Effect: 'Allow'
+            Resource: '*'
+          - Action: 'iam:GetRole'
+            Effect: 'Allow'
+            Resource:
+            - !GetAtt 'StagingTaskExecutionRole.Arn'
+            - !GetAtt 'StagingTaskRole.Arn'
+          - Action: 'iam:PassRole'
+            Condition:
+              StringEquals:
+                iam:PassedToService: 'ecs-tasks.amazonaws.com'
+            Effect: 'Allow'
+            Resource:
+            - !GetAtt 'StagingTaskExecutionRole.Arn'
+            - !GetAtt 'StagingTaskRole.Arn'
+          - Action: 'iam:CreateServiceLinkedRole'
+            Condition:
+              StringEquals:
+                iam:AWSServiceName: 'ecs.amazonaws.com'
+            Effect: 'Allow'
+            Resource: !Sub >-
+              arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS
+          Version: '2012-10-17'
+        PolicyName: 'service-stack'
+      RoleName: !Sub '${EnvironmentName}-staging-service-stack'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::IAM::Role'
   StagingSolanaRpcUrlSecret:
     Properties:
       Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
@@ -240,6 +645,19 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  # I10, staging: the staging branch and service stack.
+  StagingSyncConfiguration:
+    Condition: 'StagingSyncEnabledSet'
+    Properties:
+      Branch: 'staging'
+      ConfigFile: 'infra/aws/deploy/node-staging.yml'
+      PublishDeploymentStatus: 'DISABLED'
+      RepositoryLinkId: !GetAtt 'RepositoryLink.RepositoryLinkId'
+      ResourceName: !Sub '${EnvironmentName}-staging-service'
+      RoleArn: !GetAtt 'GitSyncRole.Arn'
+      SyncType: 'CFN_STACK_SYNC'
+      TriggerResourceUpdateOn: 'ANY_CHANGE'
+    Type: 'AWS::CodeStarConnections::SyncConfiguration'
   # I4, staging: as prod, for the staging log group, secrets and parameters.
   StagingTaskExecutionRole:
     Properties:
@@ -323,4 +741,19 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
+Rules:
+  SyncNeedsConnection:
+    Assertions:
+    - Assert: !Not
+      - !Equals
+        - !Ref 'ConnectionArn'
+        - ''
+      AssertDescription: 'A sync switch set to true needs ConnectionArn.'
+    RuleCondition: !Or
+    - !Equals
+      - !Ref 'ProdSyncEnabled'
+      - 'true'
+    - !Equals
+      - !Ref 'StagingSyncEnabled'
+      - 'true'
 ...

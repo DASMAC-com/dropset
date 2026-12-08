@@ -222,13 +222,31 @@ What each holds:
   `<env>/evm/rpc-urls`, for prod and staging. A task execution role and a
   task role per environment: the first pulls the image, writes the
   environment's log group (`/dropset-node/<env>`) and reads its secrets
-  and parameters; the second carries the ECS Exec channel. Two
-  parameters wait for readers a later change adds: `ConnectionArn` (the
-  GitHub connection, output by its own `dropset-node-connection` stack,
-  also still to come) and `ProdClusterResourceId` (empty until the prod
-  database exists). Three names carry no `dropset-node` prefix: AWS
-  fixes the `ecr-pullthroughcache/` secret prefix, and the cache rule's
-  `docker-hub` prefix and the repository name follow the Docker Hub path.
+  and parameters; the second carries the ECS Exec channel. A service
+  stack role per environment (`dropset-node-<env>-service-stack`,
+  trusted by CloudFormation only), described with the service stacks
+  below. The deploy watcher, behind two switches, `ProdSyncEnabled` and
+  `StagingSyncEnabled`, both `false` by default: the repository link to
+  `DASMAC-com/dropset` exists when either is `true`, and each
+  environment's sync configuration only when its own is. The link reads
+  `ConnectionArn` (the GitHub connection, output by its own
+  `dropset-node-connection` stack), which every deploy passes, empty
+  until the connection exists; a rule refuses a `true` switch while it
+  is empty. The Git sync role `dropset-node-git-sync` exists with the
+  link, trusted by the Git sync service for that connection only, and
+  may only open and run change sets on the two service stacks; it holds
+  no `iam:PassRole`, since a synced update runs as the stack's own role.
+  The managed policy `dropset-node-deploy-read`, attached to the agent
+  user `dropset-bedrock-agent`, reads the deploy and nothing else: the
+  two service stacks and their events, the two services and their tasks,
+  the sync status, the two log groups and the security groups. It
+  carries no write and no read of a secret or a parameter.
+  `ProdClusterResourceId` still waits for its reader, the task role's
+  database statement (empty until the prod database exists). Three
+  names carry no `dropset-node` prefix: AWS fixes the
+  `ecr-pullthroughcache/` secret prefix, and the cache rule's
+  `docker-hub` prefix and the repository name follow the Docker Hub
+  path.
 - **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
   in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
   private route table has no default route, so the database subnets
@@ -274,6 +292,19 @@ admin login with `params/node-service.prod.json`, which runs no task. Nothing in
 it creates IAM or a security group: the task roles come from the foundation's
 exports and the node's group, subnet and public-address setting from the
 network's.
+
+**Each service stack runs as its own role**, the foundation's
+`dropset-node-<env>-service-stack` (exported as
+`dropset-node-<env>-service-stack-role-arn`), passed with `--role-arn` when the
+stack is created; every later update, a synced one included, runs as it. The
+role holds what CloudFormation needs to create, update and delete the stack's
+four resources, each by its `<env>` name: the cluster, the log group, the task
+definition and the service. Its `iam:PassRole` names only that environment's
+task role and execution role, passed to ECS tasks only, which is what keeps a
+prod stack off the staging roles. Five actions that AWS defines on no resource
+type are on `*`: the task definition's describe and deregister, and three
+read-only log group listings. Once the stack and its branch exist, set the
+environment's sync switch on the foundation to `true`.
 
 **With `ImageTag` empty the stack holds only the log group**
 (`/dropset-node/<env>`, 30-day retention). A set tag adds the cluster

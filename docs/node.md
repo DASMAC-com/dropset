@@ -217,8 +217,11 @@ target builds or runs it.
 The node's image is named by the node's version, so the crate states its
 own `version` in `node/Cargo.toml` rather than the workspace's. The prod
 stack reads the image to run from `infra/aws/deploy/node-prod.yml`, the
-Git sync deployment file for the prod service stack. The tag rule: its
-`ImageTag` parameter equals that version, always.
+Git sync deployment file for the prod service stack: once the prod sync
+switch on the node foundation stack is on, a push to the `prod` branch
+updates the stack from that file (`infra/aws/README.md`, "The node's
+service stacks"). The tag rule: its `ImageTag` parameter equals that
+version, always.
 
 The bump rule: a change to a node code path must raise the version.
 The node code paths are `node/**`, `Cargo.lock`, the root `Cargo.toml`
