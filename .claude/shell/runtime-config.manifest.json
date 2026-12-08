@@ -19,6 +19,18 @@
       ]
     },
     {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
+      "default": "1",
+      "kind": "toggle",
+      "name": "DROPSET_DAILY_TABS_RIGHTMOST",
+      "required": false,
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
       "default": null,
       "kind": "knob",
@@ -110,6 +122,17 @@
       "required": false,
       "verbs": [
         "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
+      "default": null,
+      "kind": "knob",
+      "name": "DROPSET_TAB_PROMOTE_MINUTES",
+      "required": false,
+      "verbs": [
+        "issue",
+        "analyze"
       ]
     },
     {
@@ -513,18 +536,6 @@
       "verbs": [
         "schedule",
         "curate",
-        "analyze"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "default": "1",
-      "kind": "toggle",
-      "name": "DS_PLAN_TAB_RIGHTMOST",
-      "required": false,
-      "successor": "DROPSET_PLAN_TAB_RIGHTMOST",
-      "verbs": [
-        "schedule",
         "analyze"
       ]
     },

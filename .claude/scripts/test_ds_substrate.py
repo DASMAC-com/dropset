@@ -1318,6 +1318,45 @@ class SharedVariableRoundTrip(SubstrateHarness):
 
 
 @unittest.skipUnless(shutil.which("zsh"), _NEEDS_ZSH)
+class IssueKindMarker(SubstrateHarness):
+    """`issue <n>` marks its tab with the role it resolved and the promotion
+    cap, for `iterm-reorder.py`, and clears both however the launch ends."""
+
+    # Stub the title read, the start and the iTerm write: only the marker's
+    # order around the launch is under test.
+    _STUBS = (
+        "_ds_iterm_var() { print -r -- \"VAR $1=$2\" }; "
+        "_ds_handoff_take() { :; }; _ds_op_signout() { :; }; "
+        "_ds_issue_line() { REPLY='chore bedrock' }; "
+    )
+
+    def test_a_fresh_launch_sets_then_clears_the_kind_and_cap(self):
+        result = self._zsh(
+            self._STUBS + "_ds_chore_start() { print -r -- START; return 3 }; "
+            'issue 12; print -r -- "rc=$?"',
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+        lines = [line for line in result.stdout.splitlines() if not line.startswith("12:")]
+        self.assertEqual(
+            lines,
+            [
+                "VAR ds_role=chore",
+                "VAR ds_promote_min=7",
+                "START",
+                "VAR ds_role=",
+                "VAR ds_promote_min=",
+                "rc=3",
+            ],
+        )
+
+    def test_an_unset_knob_passes_an_empty_cap(self):
+        result = self._zsh(
+            self._STUBS + "_ds_chore_start() { :; }; issue 12",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": ""},
+        )
+        self.assertIn("VAR ds_promote_min=", result.stdout.splitlines())
+
+
 class LauncherResolvedToken(SubstrateHarness):
     """The 1Password path — the one an actual operator launch takes.
 
