@@ -82,7 +82,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   `-n <tag>` names the session in the prompt box, the `/resume` picker
   and the terminal title, and it is **load-bearing for `fleet`**, whose
   already-open check matches that name (see `fleet-and-cargo-pool.md` →
-  "The fleet verbs").
+  "It skips an issue whose session is already open").
   A task reopen finds the session through `resolve_session.py` — the
   tag's worktree, then the transcript whose cwd stamps point into it —
   never by the name. `/init-pr` runs the bootstrap without being
@@ -90,7 +90,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
   A `[Task/Anthropic]` token launches it on the **subscription**, for
   work that needs web search or deep research. With no substrate word
-  (`session-helpers.md`), a new launch with Linear unreachable refuses.
+  (`session-helpers.md` → "`issue <n>` is the one issue verb"), a new
+  launch with Linear unreachable refuses.
 
 - **A task reopen** — `issue <n>` on a recorded task resolves the
   number to the `<n>` worktree (or a pre-rename
@@ -142,7 +143,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   Claude Code on the advisor tier with `/schedule` as the initial prompt, on
   Bedrock. The optional word is the substrate override — `schedule anthropic`
   for the subscription; a reopen keeps the substrate its session recorded. See
-  `session-helpers.md` → "Model tiers" for the retention line.
+  `session-helpers.md` → "The substrate override" for the retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
@@ -182,14 +183,14 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   worktrees (a dry run unless the runtime config exports `DS_UPKEEP_ARMED=1`),
   the dismissal of every merged or closed PR's notifications (always armed — it
   destroys nothing), the cargo-lane report and wipe (always armed — a cache
-  clean; see `fleet-and-cargo-pool.md` → "The cargo pool"), the settings checks
-  and the purge dry-run. The pass prints a line to stderr as each step starts
-  (its name, what it does, the timeout bounding its slowest call) and ends (the
-  elapsed seconds, or `crashed`), then a total, so a hung step names itself;
-  Ctrl-C there skips the pass rather than the launch. It then writes the day's
-  marker — holding the scheduler verb, `schedule` or `schedule anthropic` — and
-  opens **two tabs in one `session_dispatch.py curate + analyze` batch**, in
-  parallel: the curator bootstraps the day and writes the state of play while
+  clean; see `fleet-and-cargo-pool.md` → "There are two wipes"), the settings
+  checks and the purge dry-run. The pass prints a line to stderr as each step
+  starts (its name, what it does, the timeout bounding its slowest call) and
+  ends (the elapsed seconds, or `crashed`), then a total, so a hung step names
+  itself; Ctrl-C there skips the pass rather than the launch. It then writes the
+  day's marker — holding the scheduler verb, `schedule` or `schedule anthropic`
+  — and opens **two tabs in one `session_dispatch.py curate + analyze` batch**,
+  in parallel: the curator bootstraps the day and writes the state of play while
   the analyst folds the levers. The **scheduler opens last**: on the curator's
   `state of play written` the analyst dispatches the verb `DS_ANALYZE_SCHEDULER`
   names, which the `analyze` helper reads from the marker. The pass's report is

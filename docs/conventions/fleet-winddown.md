@@ -220,8 +220,8 @@ build probe decides, not the scheduler.
 
 The morning wipe in the upkeep pass stays as the **backstop**. It
 covers a day with no close-out, a lane the wind-down held, and
-anything built by hand overnight (`fleet-and-cargo-pool.md` → "The
-cargo pool").
+anything built by hand overnight (`fleet-and-cargo-pool.md` → "There
+are two wipes").
 
 ## The day report
 

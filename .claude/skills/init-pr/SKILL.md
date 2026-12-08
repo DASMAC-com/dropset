@@ -168,7 +168,8 @@ sensible default **first**, labeled "(Recommended)". This mirrors
 
 Reach the first safe point, push a checkpoint, append the next step
 as a resume brief, then park (`close_session.py --park`, no PR
-needed): `docs/conventions/fleet-winddown.md`.
+needed): `docs/conventions/fleet-winddown.md` → "The stand-down
+(read this when messaged)".
 
 ## The implement phase: context discipline
 
@@ -361,7 +362,8 @@ The reminders neither states:
   first.** When `RUSTC_WORKSPACE_WRAPPER` does not name this
   worktree's own wrapper, rebuild under the right key, never a clean:
   `cargo clean -p` wipes that crate for every checkout on the lane
-  (`docs/conventions/fleet-and-cargo-pool.md` → "The cargo pool").
+  (`docs/conventions/fleet-and-cargo-pool.md` → "A false error on
+  code you just wrote").
 
 - **`replace_all` is safe only when search and replacement are
   disjoint.** A replacement that contains the search string rewrites

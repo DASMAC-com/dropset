@@ -256,7 +256,7 @@ current lane.
 A worktree's own `target/` is dead weight once its session runs pooled;
 delete it with `make clean` in that worktree. A session launched before
 an init change does not see the new variables (see the shell-snapshot
-note under `session-secrets.md` → "Session secrets").
+note under `session-secrets.md` → "Editing the profile").
 
 **A false error on code you just wrote** (a `no method named …`, an
 E0432 / E0609 on a field or item another branch renames, or test binaries
@@ -294,10 +294,10 @@ slot is held; a run nested in a holder inherits its slot through
 ## The fleet verbs
 
 - **`fleet down`** — the evening's wind-down listing
-  (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes,
-  everything else pauses, each live PR's mergeability and queue entry
-  beside it, then the two message texts the scheduler sends. The
-  protocol is `fleet-winddown.md`.
+  (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes, everything
+  else pauses, each live PR's mergeability and queue entry beside it, then the
+  two message texts the scheduler sends. The protocol starts at
+  `fleet-winddown.md` → "The listing".
 
 - **`fleet [go]`** — resume the whole **fleet**: one iTerm tab per
   in-flight Linear issue, each with `issue <n>` typed **and Enter
