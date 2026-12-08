@@ -24,7 +24,11 @@ first step that fails::
    the signed attempt when the session already knows the signer is locked.
 4. **Push** — ``git push`` to an ``origin/<branch>`` upstream, else
    ``git push -u origin <branch>``. Only after the commit returned success, so a failed commit can
-   never push the tree without the change. GitHub's transient
+   never push the tree without the change. A **rebased** branch — one whose
+   ``origin/<branch>`` is not an ancestor of ``HEAD`` but was once its own
+   tip — pushes with ``--force-with-lease=<branch>:<tracked sha>``
+   (:func:`lease`), so a rebase costs no refused push and no hand-typed
+   lease; a fetched commit from elsewhere is never leased over. GitHub's transient
    ``commit_refs_rules`` rejection, and only that, is retried once after a
    short pause, and the line says it retried.
 5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
@@ -65,6 +69,11 @@ TERM_GRACE_S = 10
 #: rejection (a non-fast-forward, a real ruleset refusal) stops at once.
 TRANSIENT_PUSH_ERROR = "commit_refs_rules"
 
+#: A refusal because the remote holds work ``HEAD`` lacks: a plain push's
+#: non-fast-forward, or a lease the remote's move made stale. Re-running the
+#: push cannot land it, and forcing it drops that work.
+DIVERGED_PUSH_ERRORS = ("non-fast-forward", "fetch first", "stale info")
+
 #: Seconds to wait before the one retry of a transient rejection.
 PUSH_RETRY_PAUSE_S = 5
 
@@ -87,6 +96,8 @@ class Stop(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code = code
+        #: A push the remote refused because it holds work ``HEAD`` lacks.
+        self.diverged = False
 
 
 def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -246,22 +257,59 @@ def retry_transient(
     return attempt(), RETRIED_NOTE
 
 
+def lease(branch: str) -> str | None:
+    """The ``--force-with-lease`` argument a rebased branch's push needs.
+
+    ``None`` when ``origin/<branch>`` is absent (a first push) or is an
+    ancestor of ``HEAD`` (a fast-forward). Otherwise the branch diverged, and
+    it leases only when the tracked sha was once this branch's own tip (an
+    entry in its reflog): a rebase onto main or a re-sign rewrote what this
+    checkout pushed. A fetched commit pushed from elsewhere (an MCP file
+    commit, a branch update, another clone) was never a local tip, so it
+    takes no lease and the plain push refuses as a non-fast-forward rather
+    than dropping it. The lease names the tracked sha, so a remote that moved
+    since the last fetch still refuses the overwrite.
+    """
+    tracked = _git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
+    sha = tracked.stdout.strip()
+    if tracked.returncode != 0 or not sha:
+        return None
+    if _git("merge-base", "--is-ancestor", sha, "HEAD").returncode == 0:
+        return None
+    # The re-sign's own guard, so the two cannot drift: past the ancestor
+    # check above, it is true only for a tip in the branch's reflog.
+    import resign_branch
+
+    if not resign_branch._was_branch_tip(branch, sha, "HEAD"):
+        return None
+    return f"--force-with-lease={branch}:{sha}"
+
+
 def push(branch: str) -> str:
     upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     where = upstream.stdout.strip() if upstream.returncode == 0 else ""
+    leased = lease(branch)
     # A bare push only to the branch's own namesake: a worktree branch cut
     # from `origin/main` with auto-tracking would otherwise push to main.
-    if where == f"origin/{branch}":
-        argv = ("push", "-q")
-    else:
-        argv = ("push", "-q", "-u", "origin", branch)
+    argv = ["push", "-q"]
+    if leased:
+        argv += [leased]
+    if where != f"origin/{branch}":
+        argv += ["-u", "origin", branch]
         where = f"origin/{branch} (upstream set)"
+    elif leased:
+        argv += ["origin", branch]
+    if leased:
+        where += f" (with lease over {leased.rsplit(':', 1)[1][:12]})"
     done, retried = retry_transient(
         lambda: _git(*argv),
         lambda d: (d.stderr + d.stdout) if d.returncode != 0 else None,
     )
     if done.returncode != 0:
-        raise Stop(1, f"push failed{retried} ({_tail(done)})")
+        output = done.stderr + done.stdout
+        stop = Stop(1, f"push failed{retried} ({_tail(done)})")
+        stop.diverged = any(s in output for s in DIVERGED_PUSH_ERRORS)
+        raise stop
     return f"pushed {where}{retried}"
 
 
@@ -301,7 +349,13 @@ def checkpoint(
     try:
         pushed = push(branch)
     except Stop as exc:
-        raise Stop(1, f"{done} | {exc} — UNPUSHED; re-run `git push`") from exc
+        then = (
+            "the remote holds work this branch lacks: fetch and reconcile by "
+            "hand, never force"
+            if exc.diverged
+            else "re-run `git push`"
+        )
+        raise Stop(1, f"{done} | {exc} — UNPUSHED; {then}") from exc
     try:
         cancelled = cancel(branch, head)
     except Exception as exc:  # best-effort: the push has landed

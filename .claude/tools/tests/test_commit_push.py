@@ -109,7 +109,7 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(cp.Stop) as caught:
             self.run_checkpoint("a.txt")
         self.assertEqual(caught.exception.code, 1)
-        self.assertIn("UNPUSHED", str(caught.exception))
+        self.assertIn("UNPUSHED; re-run `git push`", str(caught.exception))
         head = self.git("rev-parse", "HEAD").strip()
         self.assertIn(head[:12], str(caught.exception))
         # Nothing landed, so nothing it superseded is cancelled.
@@ -288,6 +288,67 @@ class CheckpointTests(unittest.TestCase):
         self.assertNotEqual(
             self.git("rev-parse", "origin/main"), self.git("rev-parse", "origin/eng-2")
         )
+
+    def rebased(self):
+        """Push one commit, then rewrite it locally as a rebase would."""
+        self.run_checkpoint("a.txt")
+        old = self.git("rev-parse", "HEAD").strip()
+        (self.repo / "a.txt").write_text("rebased\n", encoding="utf-8")
+        self.git("commit", "-q", "--amend", "-a", "-m", "feat: Add a, rebased")
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        return old
+
+    def test_a_rebased_branch_pushes_with_a_lease_over_the_tracked_sha(self):
+        old = self.rebased()
+        line = self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
+        self.assertIn(f"| pushed origin/eng-1 (with lease over {old[:12]}) |", line)
+        self.assertEqual(
+            self.git("rev-parse", "HEAD"), self.git("rev-parse", "origin/eng-1")
+        )
+
+    def test_a_lease_refuses_a_remote_that_moved_since_the_fetch(self):
+        self.rebased()
+        # Another clone pushes; this checkout's tracking ref is now stale.
+        other = self.repo.parent / "other"
+        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
+        (other / "c.txt").write_text("c\n", encoding="utf-8")
+        self.git("add", "c.txt", cwd=other)
+        self.git("config", "user.name", "O", cwd=other)
+        self.git("config", "user.email", "o@example.com", cwd=other)
+        self.git("commit", "-q", "-m", "feat: Add c", cwd=other)
+        self.git("push", "-q", cwd=other)
+        theirs = self.git("rev-parse", "HEAD", cwd=other)
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
+        self.assertEqual(caught.exception.code, 1)
+        self.assertIn("UNPUSHED", str(caught.exception))
+        self.assertIn("reconcile by hand, never force", str(caught.exception))
+        self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
+
+    def test_a_fetched_foreign_commit_is_never_leased_over(self):
+        self.run_checkpoint("a.txt")
+        other = self.repo.parent / "other"
+        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
+        self.git("config", "user.name", "O", cwd=other)
+        self.git("config", "user.email", "o@example.com", cwd=other)
+        (other / "c.txt").write_text("c\n", encoding="utf-8")
+        self.git("add", "c.txt", cwd=other)
+        self.git("commit", "-q", "-m", "feat: Add c", cwd=other)
+        self.git("push", "-q", cwd=other)
+        theirs = self.git("rev-parse", "HEAD", cwd=other)
+        self.git("fetch", "-q", "origin")  # the tracking ref now holds theirs
+        self.assertIsNone(cp.lease("eng-1"))
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
+        self.assertEqual(caught.exception.code, 1)
+        self.assertIn("reconcile by hand, never force", str(caught.exception))
+        self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
+
+    def test_a_fast_forward_takes_no_lease(self):
+        self.run_checkpoint("a.txt")
+        self.assertIsNone(cp.lease("eng-1"))
+        self.assertIsNone(cp.lease("eng-9"))
 
     def test_main_exits_2_on_a_missing_message(self):
         err = io.StringIO()

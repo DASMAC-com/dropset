@@ -1364,6 +1364,57 @@ class Comments(_Stubbed):
         self.assertIn("bad --grep pattern", str(caught.exception))
         self.assertFalse(os.path.exists(self.out))
 
+    OUTLINED = [
+        {
+            "body": "# Spec\n\nintro\n\n## Part A\n\na body\n\n```md\n# fenced\n```",
+            "createdAt": "2026-11-01",
+            "quotedText": "anchor",
+            "user": {"name": "A"},
+        },
+        {"body": "plain reply", "createdAt": "2026-11-02", "user": {"name": "B"}},
+    ]
+
+    def test_headings_maps_the_spill_by_file_line_without_bodies(self):
+        self.install([self.page(self.OUTLINED)])
+        out = li.spill_comments("k", "ENG-1", self.out, headings=True)
+        rows = out.splitlines()[1:]
+        self.assertNotIn("a body", out)
+        with open(self.out, encoding="utf-8") as fh:
+            spilled = fh.read().split("\n")
+        titles = []
+        for row in rows:
+            number, rest = row.split(":", 1)
+            title = rest.rsplit(" | ", 1)[0].strip()
+            titles.append(title)
+            self.assertEqual(spilled[int(number) - 1].lstrip("#").strip(), title)
+        self.assertEqual(
+            titles,
+            [
+                "Comment 1 — A, 2026-11-01",
+                "Spec",
+                "Part A",
+                "Comment 2 — B, 2026-11-02",
+            ],
+        )
+        self.assertNotIn("fenced", out)
+
+    def test_a_body_heading_is_bounded_by_its_comment(self):
+        blocks = li.comment_blocks(self.OUTLINED)
+        rows = li.comment_outline(blocks)
+        spec = next(r for r in rows if r.split(":", 1)[1].strip().startswith("Spec"))
+        size = int(spec.rsplit(" | ", 1)[1].removesuffix(" B"))
+        first = blocks[0].split("\n")
+        start = first.index("# Spec")
+        self.assertEqual(size, sum(len(x.encode()) + 1 for x in first[start:]))
+        self.assertTrue(spec.split(":", 1)[1].startswith("  Spec"))
+        self.assertTrue(rows[2].split(":", 1)[1].startswith("    Part A"))
+
+    def test_headings_and_grep_are_exclusive(self):
+        argv = ["prog", "comments", "--out", "x", "--grep", "a", "--headings", "E-1"]
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            li._parse_args(argv)
+        self.assertTrue(li._parse_args([*argv[:4], *argv[6:]]).headings)
+
 
 class State(_Stubbed):
     @staticmethod

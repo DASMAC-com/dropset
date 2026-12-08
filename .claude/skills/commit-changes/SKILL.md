@@ -231,6 +231,15 @@ changes here belong to this session.
      succeeded (so a failed commit can never push
      the tree without its change), with
      `-u origin <branch>` when no upstream is set.
+     After a rebase (`origin/<branch>` not an
+     ancestor of `HEAD`, but once its own tip) it
+     pushes `--force-with-lease` over the tracked
+     sha and the line says `with lease`, so a
+     checkpoint never hand-types the lease push. A
+     fetched commit pushed from elsewhere is never
+     leased over, and a remote that moved since the
+     fetch refuses the lease: both exit 1, the line
+     saying to reconcile by hand, never force.
      GitHub's transient `commit_refs_rules`
      rejection, and only that, is retried once
      after a short pause; the line says so, so

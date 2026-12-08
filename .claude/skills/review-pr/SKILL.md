@@ -79,8 +79,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    a conflict `git merge-tree` predicts, nothing moved: run its `next` command
    into the conflicts below; exit 4 stopped mid-rebase; exit 5 rebased, but an
    overlap file's merge lost a line one side added (`completeness`): read it.
-   "Commit signed" below is `commit_push.py`. State the unsigned count at every
-   gate (here, step 12, the CI wait, the handoff):
+   "Commit signed" below is `commit_push.py`, which leases a rebased push. State
+   the unsigned count at every gate (here, step 12, the CI wait, the handoff):
    `resign_branch.py count --base <base>`.
 
    - **Resolve conflicts here; the operator never rebases.**
