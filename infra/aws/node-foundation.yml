@@ -117,8 +117,9 @@ Parameters:
     - 'false'
     Default: 'false'
     Description: >-
-      true once the staging service stack and the staging branch both exist:
-      adds the staging sync configuration.
+      true once the staging service stack exists and the staging branch
+      carries infra/aws/deploy/node-staging.yml: adds the staging sync
+      configuration.
     Type: 'String'
 Resources:
   # I10. The agent's read of a deploy: the service stacks and their events,
@@ -207,7 +208,9 @@ Resources:
     Type: 'AWS::ECR::PullThroughCacheRule'
   # I10. What Git sync runs as: it opens and runs change sets on the two
   # service stacks only. No iam:PassRole: the Git sync probe proved a synced
-  # update runs under the stack's own role.
+  # update runs under the stack's own role. The trust's source keys are the
+  # ones AWS's Git sync prerequisites page documents: the account and the
+  # connection's ARN.
   GitSyncRole:
     Condition: 'AnySyncEnabled'
     Properties:
@@ -241,7 +244,9 @@ Resources:
                      arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-prod-service/*
             - !Sub >-
                      arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${EnvironmentName}-staging-service/*
-          # AWS defines these on all resources, so only "*" is accepted.
+          # The two CloudFormation actions define no resource type, so only
+          # "*" is accepted; DescribeRule is read-only and on "*" as in AWS's
+          # Git sync role policy, since the rule's name is the service's.
           - Action:
             - 'cloudformation:ListStacks'
             - 'cloudformation:ValidateTemplate'

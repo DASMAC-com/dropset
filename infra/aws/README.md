@@ -237,10 +237,11 @@ What each holds:
   may only open and run change sets on the two service stacks; it holds
   no `iam:PassRole`, since a synced update runs as the stack's own role.
   The managed policy `dropset-node-deploy-read`, attached to the agent
-  user `dropset-bedrock-agent`, reads the deploy and nothing else: the
-  two service stacks and their events, the two services and their tasks,
-  the sync status, the two log groups and the security groups. It
-  carries no write and no read of a secret or a parameter.
+  user `dropset-bedrock-agent`, reads the deploy: the two service stacks
+  and their events, the two services and their tasks, and the two log
+  groups, each by name; the sync status and the security groups are
+  account-wide, since those reads define no resource type. It carries no
+  write and no read of a secret or a parameter.
   `ProdClusterResourceId` still waits for its reader, the task role's
   database statement (empty until the prod database exists). Three
   names carry no `dropset-node` prefix: AWS fixes the
