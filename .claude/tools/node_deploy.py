@@ -150,9 +150,10 @@ class ReadFailed(Exception):
 def parse_start_line(message: str) -> dict | None:
     """The version and commit from a node start line, or None.
 
-    Two forms are read: the JSON object the deploy design names (``msg``
-    ``started``, beside ``ts`` and ``level``) and the plain line the node
-    prints today (``dropset-node <version> <build> started``).
+    Two forms are read, so a task of any node release reads: the JSON
+    object (``msg`` ``started``, with ``version`` and ``build`` fields,
+    beside ``ts`` and ``level``) and the plain line
+    (``dropset-node <version> <build> started``).
     """
     text = message.strip()
     if text.startswith("{"):

@@ -26,10 +26,10 @@ in full instead.
 | `door`    | The count of inbound rules on the node's security groups, which must be zero                                    |
 | `verdict` | `AGREE`, `DISAGREE` naming the first pair that differs, or `UNKNOWN` naming a read that was denied or failed    |
 
-The start line is read in either form: the plain
-`dropset-node <version> <build> started` the node prints today
-([`node.md`](node.md), "What it prints"), or a JSON object whose `msg`
-is `started`.
+The start line is read in either form, so a task of any node release
+reads ([`node.md`](node.md), "What it prints"): a JSON object whose
+`msg` is `started`, its `version` and `build` fields, or the plain
+`dropset-node <version> <build> started`.
 
 **Who may run it.** `status` needs only the read policy
 `dropset-node-deploy-read` ([`infra/aws/README.md`](../infra/aws/README.md)),
