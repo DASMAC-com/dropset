@@ -200,9 +200,9 @@ Resources:
           - !If
             - 'IsStaging'
             - !ImportValue
-              Fn::Sub: '${SharedStackName}-node-staging-sg-id'
+              Fn::Sub: '${SharedStackName}-staging-sg-id'
             - !ImportValue
-              Fn::Sub: '${SharedStackName}-node-sg-id'
+              Fn::Sub: '${SharedStackName}-prod-sg-id'
           Subnets:
           - !ImportValue
             Fn::Sub: '${SharedStackName}-node-subnet-id'
