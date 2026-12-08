@@ -242,7 +242,11 @@ What each holds:
   and their events, the two services and their tasks, and the two log
   groups, each by name; the sync status and the security groups are
   account-wide, since those reads define no resource type. It carries no
-  write and no read of a secret or a parameter.
+  write and no read of a secret or a parameter. A second managed policy,
+  `dropset-node-staging-exec`, gives the same user ECS Exec
+  (`ecs:ExecuteCommand`) on the staging cluster and its tasks only, the
+  grant ECS Exec documents beside the `ecs:DescribeTasks` the read
+  policy holds; nothing for prod.
   `ProdClusterResourceId` (empty until the prod database exists) adds
   the prod task role's `database` policy once set: `rds-db:connect` as
   the database user `node`, on that cluster only
@@ -343,11 +347,13 @@ until another is created (the template creates none).
 `dropset-node-prod-service` and `dropset-node-staging-service`. Git sync deploys
 the prod stack from `deploy/node-prod.yml` on the `prod` branch, which only the
 `Node image` workflow moves, on the operator's approval (`docs/ci.md`, "11. The
-node image"); staging's deployment file is still to come. The prod stack is
-first created from the admin login with `params/node-service.prod.json`, which
-runs no task. Nothing in it creates IAM or a security group: the task roles come
-from the foundation's exports and the node's group, subnet and public-address
-setting from the network's.
+node image"), and the staging stack from `deploy/node-staging.yml` on the
+`staging` pointer branch, which the `Node staging` workflow moves
+(`docs/node.md`, "Staging"). The prod stack is first created from the admin
+login with `params/node-service.prod.json`, which runs no task. Nothing in it
+creates IAM or a security group: the task roles come from the foundation's
+exports and the node's group, subnet and public-address setting from the
+network's.
 
 **Each service stack runs as its own role**, the foundation's
 `<env>-service-stack` (exported as `<env>-service-stack-role-arn`), passed with
@@ -377,7 +383,7 @@ process, and logs through `awslogs` in non-blocking mode.
 | Parameter         | Default                | Meaning                                                                 |
 | ----------------- | ---------------------- | ----------------------------------------------------------------------- |
 | `EnvironmentName` | `dropset-node-staging` | `dropset-node-prod` or `dropset-node-staging`: every name's prefix      |
-| `ImageTag`        | empty                  | the node's version; empty means no cluster, task definition or service  |
+| `ImageTag`        | empty                  | the node's version (`-rc.N` on staging); empty: no cluster or service   |
 | `DesiredCount`    | `0`                    | 0 or 1 tasks; the prod deployment file sets 1                           |
 | `Cpu`, `Memory`   | `256`, `512`           | the task's size                                                         |
 | `DatabaseMode`    | `none`                 | `none`, `prod` (prod only) or `clone` (staging only, resources to come) |

@@ -314,3 +314,40 @@ suffix, and greater than the version at the base.
 The `Dropset node version` check holds the tag rule and the bump rule
 on every pull request and in the merge queue (`docs/ci.md`, "The node
 version check").
+
+## Staging
+
+The staging service stack deploys from `infra/aws/deploy/node-staging.yml`
+on the `staging` branch, a pointer branch: nothing is committed to it, it is
+only moved, and Git sync applies the staging file at its tip. Staging is
+**held** when that tip is not a commit on main and **free** when it is. On
+main the file's `ImageTag` is empty, so the service runs no task. The
+session rules for taking a turn are `docs/conventions/node-staging.md`'s.
+
+**The lease.** A PR takes staging by committing a **candidate tag** to the
+staging file, the crate's version at its head plus `-rc.N` (`0.2.0-rc.1`),
+and carrying the `staging` label. The `Node staging` workflow
+(`node-staging.yml`, `docs/ci.md`, "12. Node staging") then builds
+`dasmac/dropset-node:<candidate tag>`, points `staging` at the PR's head and
+writes the **holder record**: a deployment in the `staging` environment with
+the commit, the PR number, the candidate tag and the time. Before it stages
+it checks that the tag is `<version>-rc.N` with N a positive integer, that
+Docker Hub has no image at that tag, and that the head contains the commit
+`prod` points at. A tag is written once, so each new candidate raises N.
+Another PR asking while staging is held is refused, naming the holder and
+since when; a holder whose PR is closed or unlabelled is released first.
+
+**The release.** Staging goes back to main's tip, and the record is marked
+inactive, when the holder empties the tag, removes the label or closes the
+PR. A force-release, a hand dispatch of the workflow, does the same
+whoever holds staging; it is also the remedy when the branch and the
+record disagree, which the workflow refuses to act on. The order before a
+staged PR merges:
+
+1. empty the candidate tag and push;
+1. wait for the release run to end green;
+1. enqueue.
+
+The `Dropset node version` check holds the tag empty on every PR and in the
+merge queue, and in the queue it also refuses the PR the holder record
+names while staging is still held, so a PR cannot merge holding staging.
