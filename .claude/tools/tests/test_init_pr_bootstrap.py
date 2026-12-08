@@ -146,6 +146,10 @@ class HappyPathTests(unittest.TestCase):
         self.assertTrue(detail.startswith("READ ENG-42 -> s"))
         self.assertTrue(detail.endswith("…"))
 
+    def test_a_short_read_is_reported_whole(self):
+        result = bootstrap(FakeRunner(), spec_out="/tmp/spec.md").execute()
+        self.assertEqual(statuses_detail(result, "spec"), "WROTE 1234 bytes")
+
     def test_a_clean_run_completes_every_step(self):
         runner = FakeRunner()
         result = bootstrap(runner, spec_out="/tmp/spec.md").execute()

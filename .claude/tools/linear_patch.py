@@ -359,25 +359,48 @@ def tree_lines(issue: dict) -> list[str]:
     one wanted fetches it. An issue with neither says so in one line, so an
     absent tree is never mistaken for a reader that does not print one.
     """
+    if issue.get("tree_error"):
+        return [f"tree: unavailable ({issue['tree_error']})"]
+
+    def row(role: str, node: dict) -> str:
+        # One line per entry: a title's stray newline would orphan its tail.
+        title = " ".join(str(node.get("title") or "").split())
+        return f"{role} {node.get('identifier')} {title}"
+
     lines = []
     parent = issue.get("parent")
     if parent:
-        lines.append(f"parent {parent.get('identifier')} {parent.get('title')}")
+        lines.append(row("parent", parent))
     children = issue.get("children") or {}
     for node in children.get("nodes") or []:
-        lines.append(f"child {node.get('identifier')} {node.get('title')}")
+        lines.append(row("child", node))
     if (children.get("pageInfo") or {}).get("hasNextPage"):
         lines.append(f"child … more past the first {MAX_CHILDREN}")
     return lines or ["tree: no parent, no children"]
 
 
-def cmd_read(api_key: str, identifier: str, out: str) -> str:
-    data = _post(api_key, _READ_QUERY, {"id": identifier, "first": MAX_CHILDREN})
-    issue = data.get("issue") or {}
+def _fetch_for_read(api_key: str, identifier: str) -> dict:
+    """The body with its tree; on a failed tree query, the body alone.
+
+    The tree is a convenience the body must never depend on: a parent or
+    child the key cannot see can fail the nested query, and the init-pr
+    bootstrap's spec step reads through here. So a failure retries the plain
+    body query, and the tree reports itself unavailable.
+    """
+    variables = {"id": identifier, "first": MAX_CHILDREN}
+    try:
+        issue = _post(api_key, _READ_QUERY, variables).get("issue") or {}
+    except LinearPatchError as exc:
+        issue = {**_fetch(api_key, identifier), "tree_error": str(exc)[:120]}
     if not issue.get("id"):
         raise LinearPatchError(
             f"{identifier} did not resolve — it may be archived, deleted, or misspelled"
         )
+    return issue
+
+
+def cmd_read(api_key: str, identifier: str, out: str) -> str:
+    issue = _fetch_for_read(api_key, identifier)
     body = issue.get("description") or ""
     try:
         # 0o600, for the same reason `show_at_ref.py` and `tree_fingerprint.py`

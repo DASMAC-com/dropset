@@ -1515,7 +1515,31 @@ class Read(unittest.TestCase):
             ],
         )
         self.assertIn("parent {", seen["query"])
+        self.assertIn("children(first: $first)", seen["query"])
         self.assertEqual(seen["variables"]["first"], li.linear_patch.MAX_CHILDREN)
+
+    def test_a_failed_tree_query_still_reads_the_body(self):
+        # A parent the key cannot see can fail the nested query; the body,
+        # which the init-pr bootstrap's spec step needs, must still land.
+        def post(_key, query, _variables):
+            if "children(" in query:
+                raise li.linear_patch.LinearPatchError("Entity not found: Issue")
+            return {"issue": {"id": "u", "identifier": "ENG-7", "description": "b\nx"}}
+
+        li.linear_patch._post = post
+        out = os.path.join(self.tmp, "b.md")
+        lines = li.read_body("k", "ENG-7", out).split("\n")
+        self.assertEqual(lines[1:], ["tree: unavailable (Entity not found: Issue)"])
+        with open(out, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "b\nx")
+
+    def test_a_title_newline_stays_on_its_row(self):
+        li.linear_patch._post = lambda *_a: {
+            "issue": {"id": "u", "identifier": "ENG-7", "description": "b",
+                      "parent": {"identifier": "ENG-5", "title": "Two\nlines"}}
+        }  # fmt: skip
+        line = li.read_body("k", "ENG-7", os.path.join(self.tmp, "b.md"))
+        self.assertEqual(line.split("\n")[1:], ["parent ENG-5 Two lines"])
 
     def test_an_issue_with_no_tree_says_so_in_one_line(self):
         li.linear_patch._post = lambda *_a: {
