@@ -15,22 +15,28 @@
 # wait. The `point` job waits in the `node-prod` environment for the approval,
 # then moves `prod` with .github/scripts/move_branch.py: a merge's move is a
 # fast-forward, refused for a commit `prod` is already at or past; a
-# rollback's is forced, under a lease on the tip `target` read before the
-# wait. Either way `prod` only names a commit main reaches.
+# rollback's is forced. Every move is leased on the `prod` tip `target` read
+# before the wait, so a run approved after any other move (a rollback
+# included) is refused. Either way `prod` only names a commit main reaches.
+#
+# These checks guard against a bad input, not a writer: the dispatcher picks
+# the ref the workflow runs from. What protects `prod` is the `node-prod`
+# environment (required reviewers, deployments from `main` only) and a ruleset
+# on `prod`. A job naming an environment that does not exist creates it
+# unprotected, so `node-prod` must exist with its reviewers before a run.
 #
 # The paths are the node code paths of docs/node.md ("The version"), the
 # service template and the deployment files, plus the two workflow files
 # (held to the version check's list by
 # .github/scripts/test_node_version_check.py). Only the build job holds a
 # secret, the two Docker Hub ones; `point` holds `contents: write` and no
-# secret, and the ordinary workflow token makes the move. It holds no AWS
-# secret, variable or identity, is not a required check and runs on no pull
-# request.
+# secret, and the ordinary workflow token makes the move. The workflow holds
+# no AWS secret, variable or identity, is not a required check and runs on no
+# pull request.
 #
-# No concurrency block here: each run waits for its own approval, and an
-# older run approved late is refused by the move, since `prod` is already
-# past its commit. The build job serializes per tag itself (docs/ci.md,
-# "11. The node image").
+# No concurrency block here: each run waits for its own approval, and the
+# lease refuses one approved after another run moved `prod`. The build job
+# serializes per tag itself (docs/ci.md, "11. The node image").
 jobs:
   build:
     if: 'needs.target.outputs.build == ''true'''
@@ -77,28 +83,25 @@ jobs:
         echo "| \`${COMMIT}\` | \`${IMAGE}\` | \`${DIGEST}\` |"
         } >>"$GITHUB_STEP_SUMMARY"
     # The inputs reach the script through env, never interpolated into the
-    # shell line. A rollback's lease is the `prod` tip read before the wait,
-    # so a move made meanwhile refuses it. If GitHub refuses a workflow-token
-    # push whose commits change .github/workflows/, the script reports a
-    # refused push.
+    # shell line. The lease is the `prod` tip read before the wait (empty:
+    # absent), so a move made meanwhile refuses this one. The full ref keeps
+    # a tag named `origin/main` from standing in for main. If GitHub refuses
+    # a workflow-token push whose commits change .github/workflows/, the
+    # script reports a refused push.
     - env:
         ALLOWED_BRANCHES: 'prod'
         COMMIT: '${{ needs.target.outputs.commit }}'
         LEASE: '${{ needs.target.outputs.prod_tip }}'
         ROLLBACK: '${{ github.event_name == ''workflow_dispatch'' }}'
       name: 'Move prod'
-      run: |
-        lease=()
-        if [ "$ROLLBACK" = true ]; then
-        lease=(--lease "$LEASE")
-        fi
-        python3 .github/scripts/move_branch.py \
-        --branch prod \
-        --commit "$COMMIT" \
-        --allowed "$ALLOWED_BRANCHES" \
-        --reachable-from origin/main \
-        --force "$ROLLBACK" \
-        "${lease[@]}" \
+      run: >-
+        python3 .github/scripts/move_branch.py
+        --branch prod
+        --commit "$COMMIT"
+        --allowed "$ALLOWED_BRANCHES"
+        --reachable-from refs/remotes/origin/main
+        --force "$ROLLBACK"
+        --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
   target:
     name: 'Read the target'

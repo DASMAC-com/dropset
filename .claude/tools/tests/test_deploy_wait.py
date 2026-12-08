@@ -80,7 +80,7 @@ def run_list(*ids: int) -> str:
 RUN_ARGS = [
     "run",
     "--workflow", "node-image.yml",
-    "--field", "branch=prod",
+    "--branch", "prod",
     "--field", f"commit={NEW_SHA}",
     "--stack", "dropset-node-prod",
     "--interval", "10",

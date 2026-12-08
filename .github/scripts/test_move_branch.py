@@ -22,6 +22,7 @@ from move_branch import Git, Refused, move
 
 BRANCH = "prod"
 ALLOWED = {BRANCH}
+MAIN = "refs/remotes/origin/main"
 
 
 class Repo:
@@ -123,31 +124,42 @@ class MoveTests(unittest.TestCase):
     def test_a_move_to_a_commit_the_branch_is_past_is_refused(self):
         child = self.repo.commit("child", parent=self.base)
         self.repo.push(child, BRANCH)
-        with self.assertRaisesRegex(Refused, "needs the force input"):
+        with self.assertRaisesRegex(Refused, "is already past"):
             move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
         self.assertEqual(self.repo.tip(BRANCH), child)
 
     def test_a_commit_main_cannot_reach_is_refused(self):
         side = self.repo.commit("side", parent=self.base)
-        with self.assertRaisesRegex(Refused, "not reachable from `origin/main`"):
-            move(
-                self.repo.git,
-                BRANCH,
-                side,
-                allowed=ALLOWED,
-                reachable_from="origin/main",
-            )
+        with self.assertRaisesRegex(Refused, f"not reachable from `{MAIN}`"):
+            move(self.repo.git, BRANCH, side, allowed=ALLOWED, reachable_from=MAIN)
         self.assertIsNone(self.repo.tip(BRANCH))
+
+    def test_a_tag_named_like_main_does_not_widen_the_check(self):
+        # A tag `origin/main` would shadow the short name, not the full ref.
+        side = self.repo.commit("side", parent=self.base)
+        self.repo.run("tag", "origin/main", side)
+        with self.assertRaisesRegex(Refused, "not reachable"):
+            move(self.repo.git, BRANCH, side, allowed=ALLOWED, reachable_from=MAIN)
 
     def test_a_commit_main_reaches_moves(self):
         result = move(
-            self.repo.git,
-            BRANCH,
-            self.base,
-            allowed=ALLOWED,
-            reachable_from="origin/main",
+            self.repo.git, BRANCH, self.base, allowed=ALLOWED, reachable_from=MAIN
         )
         self.assertEqual(result.outcome, "created")
+
+    def test_a_merge_approved_after_a_rollback_is_refused(self):
+        # The merge run read `child` before its wait; a rollback then moved
+        # `prod` back to `base`. Fast-forwarding to `child` would undo it.
+        child = self.repo.commit("child", parent=self.base)
+        self.repo.push(self.base, BRANCH)
+        with self.assertRaisesRegex(Refused, "moved since the run read it"):
+            move(self.repo.git, BRANCH, child, allowed=ALLOWED, lease=child)
+        self.assertEqual(self.repo.tip(BRANCH), self.base)
+
+    def test_an_empty_lease_creates_an_absent_branch(self):
+        result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, lease="")
+        self.assertEqual(result.outcome, "created")
+        self.assertEqual(self.repo.tip(BRANCH), self.base)
 
     def test_a_forced_move_with_a_stale_lease_is_refused(self):
         # The run read `side` before its approval wait; `prod` moved since.
@@ -165,7 +177,7 @@ class MoveTests(unittest.TestCase):
             )
         self.assertEqual(self.repo.tip(BRANCH), later)
 
-    def test_a_forced_move_with_a_current_lease(self):
+    def test_a_forced_move_with_a_current_lease_moves(self):
         child = self.repo.commit("child", parent=self.base)
         self.repo.push(child, BRANCH)
         result = move(

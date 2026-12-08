@@ -707,7 +707,7 @@ stops the remote run early, nothing more.
   newer publish supersedes a pending one. `node-image-build.yml`'s
   build job's group is tag-keyed, so one tag's pushes are serialized,
   and `node-image.yml` has no group at all: each run waits for its own
-  approval, and the move refuses an older one (section 11).
+  approval, and the move's lease refuses a stale one (section 11).
 
 Why the skip sits at the trigger and never in a job: a job skipped by an
 `if:` reports success and satisfies a required check, so a job-level
@@ -918,19 +918,24 @@ operator's approval and moves the `prod` branch, the one the prod
 stack's Git sync watches, to the commit, through
 `.github/scripts/move_branch.py` with `prod` its only allowed branch. A
 merge's move is a fast-forward, creating `prod` when it is absent; a
-commit `prod` is already at or past is refused and the run ends red,
-which also makes an older run approved late harmless. The run summary
-states the commit, the tag and the image digest. The `node-prod`
-environment is created with the node's stacks, not by this workflow;
-until it exists the `point` job cannot run.
+commit `prod` is already at or past is refused and the run ends red.
+Every move is leased on the `prod` tip `target` read before the wait, so
+a run approved after another run moved `prod`, a rollback included, is
+refused rather than undoing it. The run summary states the commit, the
+tag and the image digest. The `node-prod` environment, with its required
+reviewers and deployments from `main` only, is created with the node's
+stacks, not by this workflow. GitHub creates a missing environment
+unprotected when a job names it, so it must exist before a run reaches
+`point`; it, and a ruleset on `prod`, are what protect the branch, since
+the dispatcher picks the ref a run executes.
 
 A rollback is the same workflow run by hand with a `commit` input.
 Before the wait, `target` checks that main's tip reaches the commit and
 that the tag the deployment file names there already has an image; it
 rebuilds nothing. After the same approval, `point` makes a forced move
-under a lease on the `prod` tip `target` read, so a move made during the
-wait refuses it. Either way `prod` only names a commit main reaches: the
-move checks it again. `point` holds `contents: write` and no secret, and
+under the same lease. Either way `prod` only names a commit main
+reaches: the move checks it again, against the full
+`refs/remotes/origin/main`. `point` holds `contents: write` and no secret, and
 the ordinary workflow token pushes; only the build job holds the two
 Docker Hub secrets. `deploy_wait.py run --workflow node-image.yml`
 dispatches a rollback and waits for its sync

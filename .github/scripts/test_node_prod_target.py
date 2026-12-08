@@ -55,7 +55,8 @@ PUBLISHED = stub_hub(200, f'{{"digest": "{DIGEST}"}}')
 class RollbackTests(unittest.TestCase):
     def test_a_commit_main_cannot_reach_is_refused_before_docker_hub(self):
         fetch = stub_hub(200)
-        with self.assertRaisesRegex(Refused, "not an ancestor of `origin/main`"):
+        main = "refs/remotes/origin/main"
+        with self.assertRaisesRegex(Refused, f"not reachable from `{main}`"):
             target(stub_git(reachable=False), fetch, "x", rollback=True)
         self.assertEqual(fetch.urls, [])
 
@@ -69,7 +70,10 @@ class RollbackTests(unittest.TestCase):
         self.assertEqual((found.commit, found.tag), (SHA, "0.1.2"))
         self.assertFalse(found.build)
         self.assertEqual((found.digest, found.prod_tip), (DIGEST, TIP))
-        self.assertIn(("merge-base", "--is-ancestor", SHA, "origin/main"), git.calls)
+        self.assertIn(
+            ("merge-base", "--is-ancestor", SHA, "refs/remotes/origin/main"),
+            git.calls,
+        )
         self.assertIn(("show", f"{SHA}:infra/aws/deploy/node-prod.yml"), git.calls)
 
 
@@ -102,6 +106,11 @@ class TagAndHubTests(unittest.TestCase):
     def test_a_present_tag_without_a_digest_is_refused(self):
         with self.assertRaisesRegex(Refused, "digest could not be read"):
             target(stub_git(), stub_hub(200, "{}"), "x", rollback=False)
+
+    def test_a_digest_that_could_inject_an_output_line_is_refused(self):
+        body = '{"digest": "sha256:x\\ncommit=evil"}'
+        with self.assertRaisesRegex(Refused, "digest could not be read"):
+            target(stub_git(), stub_hub(200, body), "x", rollback=False)
 
     def test_a_tag_off_the_release_shape_is_refused(self):
         git = stub_git(deploy="parameters:\n  ImageTag: 'latest'\n")

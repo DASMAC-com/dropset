@@ -4,7 +4,7 @@
 The `target` job of `.github/workflows/node-image.yml` runs this before the
 `node-prod` approval, so a bad target fails the run before anyone is asked.
 
-    node_prod_target.py --commit <rev> [--rollback true] [--main origin/main] \
+    node_prod_target.py --commit <rev> [--rollback true] [--main <ref>] \
         [--output <path>] [--summary <path>]
 
 - `--commit` (any revision) is resolved to a full commit id.
@@ -12,13 +12,14 @@ The `target` job of `.github/workflows/node-image.yml` runs this before the
   read with the version check's own parser; it must be `MAJOR.MINOR.PATCH`.
 - Docker Hub's tag API, anonymously, says whether
   `dasmac/dropset-node:<tag>` has an image: only a 200 with a digest is
-  present and only a 404 absent, anything else refuses (fails closed).
+  present (the digest must be `sha256:` and 64 hex digits) and only a 404
+  absent; anything else refuses (fails closed).
 - A merge (`--rollback false`): an absent image sets `build=true`; a present one
   builds nothing and reports its digest.
 - `--rollback true`: the commit must be reachable from `--main`, and its image
   must already exist; there is no rebuild.
 
-It also reads the `prod` tip once, which a rollback's forced move takes as
+It also reads the `prod` tip once, before the wait, which the move takes as
 its lease. The outputs (`commit`, `tag`, `build`, `digest`, `prod_tip`) go to
 `--output` as `key=value` lines (the workflow points it at
 `$GITHUB_OUTPUT`), the report to stdout and `--summary`. Exit 0 on a target,
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -44,10 +46,14 @@ from move_branch import Git, GitRunner, Refused, reachable, remote_tip, resolve
 from node_version_check import DEPLOY_FILE, image_tag, parse_release
 
 IMAGE = "dasmac/dropset-node"
-TAGS_URL = "https://hub.docker.com/v2/repositories/dasmac/dropset-node/tags/{tag}"
+TAGS_URL = f"https://hub.docker.com/v2/repositories/{IMAGE}/tags/{{tag}}"
 BRANCH = "prod"
+#: The full remote-tracking ref, so a tag named `origin/main` cannot shadow it.
+MAIN = "refs/remotes/origin/main"
+#: An image digest; checked before it reaches `$GITHUB_OUTPUT`.
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
-#: Fetches a URL: (HTTP status, body). `hub_lookup` in the workflow.
+#: Fetches a URL: (HTTP status, body). `hub_lookup` outside tests.
 Fetch = Callable[[str], "tuple[int, str]"]
 
 
@@ -67,7 +73,7 @@ def hub_lookup(url: str) -> tuple[int, str]:
             return reply.status, reply.read().decode()
     except urllib.error.HTTPError as err:
         return err.code, ""
-    except (urllib.error.URLError, TimeoutError) as err:
+    except OSError as err:  # URLError, a timeout, a dropped connection
         raise Refused(f"Docker Hub could not be reached: {err}") from err
 
 
@@ -83,7 +89,7 @@ def published_digest(fetch: Fetch, tag: str) -> str | None:
         digest = json.loads(body).get("digest")
     except (ValueError, AttributeError):
         digest = None
-    if not isinstance(digest, str) or not digest:
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise Refused(f"{image} exists but its digest could not be read")
     return digest
 
@@ -106,12 +112,12 @@ def target(
     commit: str,
     *,
     rollback: bool,
-    main: str = "origin/main",
+    main: str = MAIN,
     remote: str = "origin",
 ) -> Target:
     sha = resolve(git, commit)
     if rollback and not reachable(git, sha, main):
-        raise Refused(f"{sha} is not an ancestor of `{main}`")
+        raise Refused(f"{sha} is not reachable from `{main}`")
     tag = read_tag(git, sha)
     digest = published_digest(fetch, tag)
     if rollback and digest is None:
@@ -134,7 +140,7 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--commit", required=True)
     parser.add_argument("--rollback", choices=("true", "false"), default="false")
-    parser.add_argument("--main", default="origin/main")
+    parser.add_argument("--main", default=MAIN)
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path)

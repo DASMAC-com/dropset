@@ -2,13 +2,13 @@
 """Move a branch that CloudFormation Git sync watches to a named commit.
 
 This is the core of the `point` job in `.github/workflows/node-image.yml`,
-which moves `prod`, kept as a tested script rather than inline shell. It
-needs nothing beyond stdlib and `git`. The ordinary workflow token, persisted
-by `actions/checkout`, authenticates the push.
+which moves `prod`. It is kept as a tested script rather than inline shell,
+and needs nothing beyond stdlib and `git`. The ordinary workflow token,
+persisted by `actions/checkout`, authenticates the push.
 
     move_branch.py --branch prod --commit <rev> --allowed prod \
-        [--reachable-from origin/main] [--force true] [--lease <sha>] \
-        [--summary <path>]
+        [--reachable-from refs/remotes/origin/main] [--force true] \
+        [--lease <sha>] [--summary <path>]
 
 The rules:
 
@@ -22,9 +22,9 @@ The rules:
   it is still absent. `--lease` names the tip the caller read earlier (empty:
   absent), and a branch that has moved off it since is refused.
 - A move to the branch's current tip is refused: there is nothing to move.
-- A plain move is a fast-forward push. A move that is not a fast-forward,
-  a commit the branch is already past among them, is refused without
-  `--force true`.
+- A plain move is a fast-forward push. Without `--force true`, a move that
+  is not a fast-forward is refused (a commit the branch is already past is
+  refused as such).
 - A forced move is pushed with `--force-with-lease` against the tip read at
   the start. If anything moved the branch since then, the push is refused and
   the run fails cleanly.
@@ -182,6 +182,8 @@ def move(
             # the reported old tip exact if the branch moved meanwhile.
             push(git, remote, branch, new, lease=old)
             return Result(branch, old, new, False, "fast-forwarded")
+        if not force and is_ancestor(git, remote, branch, new, old):
+            raise Refused(f"`{branch}` at {old} is already past {new}")
         if not force:
             raise Refused(
                 f"`{branch}` at {old} is not an ancestor of {new}; "
@@ -238,7 +240,7 @@ def main(argv: list[str] | None = None, git: GitRunner | None = None) -> int:
     )
     parser.add_argument(
         "--reachable-from",
-        help="a ref that must reach the commit, such as origin/main",
+        help="a ref that must reach the commit, such as refs/remotes/origin/main",
     )
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--summary", type=Path)
