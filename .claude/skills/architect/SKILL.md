@@ -144,11 +144,11 @@ payload lands in context and is replayed every later turn
 thread). Spill them, then slice-read only what the work needs:
 
 ```sh
-python3 .claude/tools/linear_issue.py comments --out <file> ENG-<n>
+python3 .claude/tools/linear_issue.py comments --headings --out <file> ENG-<n>
 ```
 
-It prints the count and size alone; read the file only when the
-count is non-zero, and then by `Grep` plus a slice.
+It prints the count, size and heading map; at zero read nothing,
+else slice by the map's line numbers.
 
 That is the whole bootstrap, plus a child design's read of its parent's spec
 section (see "Spec trees"). **No Backlog read, no parked counts, no folds, no

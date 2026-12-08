@@ -46,6 +46,7 @@ Subcommands::
     linear_issue.py read   --out body.md ENG-123   # linear_patch.py's reader
     linear_issue.py comments --out comments.md ENG-123   # count + size only
     linear_issue.py comments --out c.md --grep 'scope' ENG-123   # + matches
+    linear_issue.py comments --out c.md --headings ENG-123   # + heading map
     linear_issue.py state  ENG-123 ENG-124   # state, type, milestone; no body
     linear_issue.py append --id ENG-123 --file notes.md
     linear_issue.py spec   --id ENG-123 --file spec.md   # one section, replaced
@@ -674,13 +675,19 @@ def comment_blocks(nodes: list) -> list[str]:
 
 
 def spill_comments(
-    api_key: str, identifier: str, out: str, grep: str | None = None
+    api_key: str,
+    identifier: str,
+    out: str,
+    grep: str | None = None,
+    headings: bool = False,
 ) -> str:
     """Write an issue's comments to ``out``; return a count-and-size line.
 
     With ``grep``, the line is followed by the paragraphs matching it (see
     `grep_paragraphs`), so a session after one scope line of a long thread
-    reads that line and never the file.
+    reads that line and never the file. With ``headings``, it is followed by
+    the file's heading map instead (`comment_outline`), the start for a
+    large spill whose sections a broad ``--grep`` would flood.
 
     The MCP ``list_comments`` returns every comment object whole, and it lands
     early in a session (at ``init-pr``), so it is replayed on every later turn
@@ -717,6 +724,8 @@ def spill_comments(
         f"COMMENTS {issue['identifier']} -> {out}: "
         f"{len(nodes)} comment(s), {size} bytes{more}"
     )
+    if headings:
+        return "\n".join([line, *comment_outline(comment_blocks(nodes))])
     if grep is None:
         return line
     hits = grep_paragraphs(comment_blocks(nodes), grep)
@@ -728,6 +737,40 @@ def spill_comments(
     )
     head = f"{line}; {len(hits)} paragraph(s) match {grep!r}"
     return "\n\n".join([head, *shown, *tail])
+
+
+def comment_outline(blocks: list[str]) -> list[str]:
+    """The spill file's heading map: ``<line>:<indent><heading> | <size> B``.
+
+    ``blocks`` is `comment_blocks`' output, and the line numbers are the
+    spill file's, so a reader slices it with ``Read`` offset/limit from here
+    rather than hand-grepping a 60 KB thread for its sections. Each
+    ``Comment N`` line is placed from the block's position, never re-parsed,
+    and a heading inside a body is bounded by its own comment: a body's
+    ``# Spec`` never swallows the comments after it. Sizes follow
+    ``planning_doc.py --headings`` (UTF-8 bytes, newlines counted, a parent
+    holding its subsections).
+    """
+    import read_result
+
+    out: list[str] = []
+    start = 0
+    for block in blocks:
+        lines = block.split("\n")
+        out.append(f"{start + 1}:{lines[0].lstrip('#').strip()} | {_size(lines)} B")
+        body = lines[1:]
+        heads = list(read_result.iter_headings(body))
+        top = min((d for _, d, _ in heads), default=1)
+        for n, (i, depth, text) in enumerate(heads):
+            end = next((j for j, d, _ in heads[n + 1 :] if d <= depth), len(body))
+            indent = "  " * (depth - top + 1)
+            out.append(f"{start + i + 2}:{indent}{text} | {_size(body[i:end])} B")
+        start += len(lines) + 1  # the blank line `render_comments` joins with
+    return out
+
+
+def _size(lines: list[str]) -> int:
+    return sum(len(line.encode("utf-8")) + 1 for line in lines)
 
 
 #: Cap on the paragraphs ``comments --grep`` prints. A pattern loose enough to
@@ -1287,11 +1330,18 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     comments_cmd.add_argument(
         "--out", required=True, help="file to write the comments into"
     )
-    comments_cmd.add_argument(
+    comments_mode = comments_cmd.add_mutually_exclusive_group()
+    comments_mode.add_argument(
         "--grep",
         default=None,
         metavar="PATTERN",
         help="also print the paragraphs matching PATTERN (a regex, any case)",
+    )
+    comments_mode.add_argument(
+        "--headings",
+        action="store_true",
+        help="also print the spill file's heading map, line and size per "
+        "heading, to slice from",
     )
 
     state_cmd = subs.add_parser(
@@ -1407,7 +1457,9 @@ def run(argv: list[str]) -> int:
         return 0
 
     if args.command == "comments":
-        print(spill_comments(api_key, args.identifier, args.out, args.grep))
+        print(
+            spill_comments(api_key, args.identifier, args.out, args.grep, args.headings)
+        )
         return 0
 
     if args.command == "state":
