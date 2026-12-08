@@ -125,8 +125,8 @@ the one change guaranteed to cost a full cold rebuild across every job.
 ## 3. What the caches are expected to do
 
 Rust work is cached in up to four layers, each expected to hit in the jobs
-that use it. `test-postgres` builds nothing while its crate list is empty, so
-it uses none of them:
+that use it. `test-postgres` uses only the first, restoring the `test` job's
+entry:
 
 - **`Swatinem/rust-cache`**, scoped per `shared-key` — the registry plus
   dependency build artifacts. Workspace crates are deliberately pruned.
@@ -244,16 +244,17 @@ a single PR ref there were four entries with identical dependency hashes —
 per-repo limit, so entries were being evicted continuously, which is the real
 explanation for the `pre-commit` cache's roughly even hit/miss split.
 
-`test-postgres` no longer keeps a cache at all. Its crate list is empty, so
-it builds nothing (section 6, "Tests (Postgres)"), and its old
-`rust-postgres` entry is no longer saved.
+`test-postgres` keeps no cache of its own. It shares the `rust-test` key
+(section 6, "Tests (Postgres)"), and its old `rust-postgres` entry is no
+longer saved.
 
 ### The visibility guard
 
 Every Rust test job that compiles ends with a `Cache effectiveness summary`
 step writing `sccache --show-stats` into the run summary, fenced so the
 column-aligned table survives Markdown rendering. All three also report their
-SBF cache hit flag. `test-postgres` compiles nothing, so it has no such step.
+SBF cache hit flag. `test-postgres` runs without sccache, so it has no such
+step.
 The step runs on failure but not on cancellation, and it is
 `continue-on-error` — a visibility guard must never be the thing that reds
 an otherwise-green job. The point is that a regression to cold compiles
@@ -389,25 +390,20 @@ by a path built at runtime is one example; a crate that starts loading the
 
 ### Tests (Postgres)
 
-The `Tests (Postgres)` job is the slot for tests that need a running
-Postgres, and today it holds none. Those tests are `#[ignore]`d, because each
-starts its own database in a Docker container, so the default suite skips
-them. The job runs `make test-postgres`, which runs only the crates its
-`POSTGRES_TEST_CRATES` variable names. `postgres_ci_wiring.py`, the
-`postgres-ci-wiring` lint hook, fails when a crate gains such a test without
-being named there.
+The `Tests (Postgres)` job runs the tests that need a running Postgres. Those
+tests are `#[ignore]`d, because each starts its own database in a Docker
+container, so the default suite skips them. The job runs `make
+test-postgres`, which runs only the crates its `POSTGRES_TEST_CRATES`
+variable names: today the node (`dropset-node`), whose database test runs
+PostgreSQL 18. `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook,
+fails when a crate gains such a test without being named there.
 
 The Postgres-backed tests in feeds, indexer, market-data and the schema crate
 were deleted; their code stays, so a change that breaks that database code
-shows up only on `make demo`. The variable is empty, so the target prints a
-line and succeeds. The job keeps its required-check name, so the ruleset was
-not edited. With nothing to build, the job is just a checkout and that one
-step: no toolchain, no nextest and no Rust cache. The `rust-postgres` cache
-entry is no longer saved.
-
-A crate added to the variable needs the Rust toolchain, nextest and a
-rust-cache step put back into the job in the same change, since the empty
-target needs none of them. The target runs with `--run-ignored all`, so it also
+shows up only on `make demo`. The job installs the Rust toolchain and nextest
+and restores the `rust-test` cache entry; it needs no Solana toolchain and no
+sccache. An empty variable makes the target print a line and succeed, without
+calling nextest. The target runs with `--run-ignored all`, so it also
 runs every `#[ignore]`d test a listed crate has. A crate with an ignored test
 that needs a network or a credential, such as market-data's `oanda_direction`
 or feeds' `tls_distrust`, needs that binary filtered out with

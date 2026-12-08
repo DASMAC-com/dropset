@@ -19,12 +19,11 @@ use secrecy::SecretString;
 use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
 
 pub use error::{SettingsError, LINE_PREFIX};
+pub use load::db_from_env;
 // Each `expect` below marks scaffolding the spec requires now: once its
 // consumer uses the item, the expectation goes unmet, the build fails, and
 // the attribute must be deleted. Items the tests already use expect only
 // outside a test build.
-#[expect(unused_imports, reason = "called by the manifest command")]
-pub use load::db_from_env;
 
 pub(crate) const ENABLE: &str = "DROPSET_NODE_ENABLE";
 pub(crate) const QUEUE_MB: &str = "DROPSET_NODE_QUEUE_MB";
@@ -83,7 +82,6 @@ pub enum DbAuth {
     Iam { region: String },
     /// A password, for local runs and tests only; `SecretString` prints as
     /// redacted.
-    #[expect(dead_code, reason = "read by the database client")]
     Password(SecretString),
 }
 
@@ -95,6 +93,28 @@ pub struct Db {
     name: String,
     user: String,
     auth: DbAuth,
+}
+
+impl Db {
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn user(&self) -> &str {
+        &self.user
+    }
+
+    pub fn auth(&self) -> &DbAuth {
+        &self.auth
+    }
 }
 
 /// Everything the rest of the node is told about its configuration. Built

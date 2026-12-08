@@ -197,12 +197,11 @@ jobs:
     # build artifacts in target/ (workspace crates are pruned), and re-saves
     # whenever the lockfile/toolchain change — so the cache never freezes at a
     # first-run snapshot and the restored target/ stays small. This key is
-    # shared by five jobs — the three here plus lint and sdk — because their
+    # shared by six jobs — the four here plus lint and sdk — because their
     # dependency builds are near-identical, so they hold one dep-artifact
     # entry between them instead of each saving a full multi-GB target/. Only
     # the first job to finish saves it; the rest restore and rebuild whatever
-    # their own feature set adds. `test-postgres` restores no cache at all:
-    # while its crate list is empty it builds nothing.
+    # their own feature set adds.
     #
     # Only a push to main saves. A cache entry is scoped to the ref that saved
     # it, and a run can restore only its own ref's entries or main's — so a
@@ -568,12 +567,10 @@ jobs:
         echo "SBF cache hit: ${H:-unknown}" >>"$S"
         sccache --show-stats >>"$S"
         echo '```' >>"$S"
-  # The slot for the tests that need a running Postgres, kept under its
-  # required-check name. While `make test-postgres` selects no crate it
-  # succeeds without building anything, so this job installs no toolchain and
-  # restores or saves no Rust cache. A crate added to the list needs the
-  # toolchain, nextest and cache steps back here in the same change
-  # (docs/ci.md, "Tests (Postgres)").
+  # The tests that need a running Postgres, each starting its own in a Docker
+  # container (the runner's Docker daemon). The listed crates need no Solana
+  # toolchain, so this job installs only Rust and nextest (docs/ci.md, "Tests
+  # (Postgres)").
   test-postgres:
     name: 'Tests (Postgres)'
     needs: 'changes'
@@ -584,6 +581,34 @@ jobs:
     steps:
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+    # Compiler version from the workspace `rust-toolchain.toml`; see the note
+    # in lint.yml for the action choice and the neutralized defaults.
+    - if: |
+        needs.changes.outputs.code == 'true'
+      uses: >- # v1.17.0
+        actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
+      with:
+        cache: false
+        rustflags: ''
+    # Restores the `test` job's dependency cache, which already holds the
+    # listed crates' dependencies, since that job builds the whole workspace.
+    # Saves only on a push to main; see the `test` job's rust-cache step.
+    - if: |
+        needs.changes.outputs.code == 'true'
+      uses: >- # v2.9.3
+        Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        cache-on-failure: true
+        save-if: >-
+          ${{ github.event_name == 'push'
+          && github.ref == 'refs/heads/main' }}
+        shared-key: 'rust-test-${{ runner.os }}'
+    - if: |
+        needs.changes.outputs.code == 'true'
+      uses: >- # v2.88.0
+        taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32
+      with:
+        tool: 'cargo-nextest@0.9.143'
     # The crate selection is the Makefile's `POSTGRES_TEST_CRATES`, the one
     # owner a local run and review-pr also use; `postgres_ci_wiring.py` fails
     # lint when a crate gains a Docker-gated test the list does not name, or

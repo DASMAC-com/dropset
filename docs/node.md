@@ -4,7 +4,8 @@
 process. Today it does nothing useful on purpose. It exists so that the
 deploy path, the logs and the stop signal can be proven on a program
 that cannot fail for its own reasons. It reads its settings and refuses
-a bad one, but it opens no connection yet.
+a bad one. Its database code ("The database") exists, but the node
+does not call it when it starts yet.
 
 Whether a deploy of it landed, and how to run a node command on the
 deployed task, is in [`node-deploy.md`](node-deploy.md).
@@ -367,6 +368,57 @@ exit code 101, the code Rust exits with when `main` panics. A panic
 inside the hook aborts the node with Rust's own message on standard
 error; a second panic while one unwinds reaches the hook first, then
 aborts.
+
+## The database
+
+`node/src/db/` opens the node's PostgreSQL database and migrates it.
+Starting the node does not call it yet; that belongs to the runtime.
+
+- **Opening.** The connect options are built field by field from the
+  database settings; no connection URL is ever assembled. With a
+  password set, the node logs in with it and uses TLS if the server
+  offers it, without demanding it, since a local container offers none.
+  With no password (always, on AWS) it logs in with a fresh IAM token
+  per connection, from the AWS RDS crate's token generator, and TLS is
+  required. The server's certificate is not verified and no certificate
+  file is carried, so an attacker already inside the private network
+  could pose as the database and capture a token, which works as a
+  password for 15 minutes. The connect, token included, has 10 seconds;
+  each statement has 10 seconds. The connection names itself
+  `dropset-node`.
+- **Secrets.** The token comes back as a secret and prints as
+  redacted. Nothing in the module logs a token, a password or an AWS
+  credential, and no database error's text names one; a test proves it
+  for every error.
+- **Migrations.** Each migration is a pair under `node/migrations/`,
+  `NNNN_name.up.sql` and `NNNN_name.down.sql`, compiled into the
+  binary. Migrating applies what is missing over one connection, each
+  migration in its own transaction, with 60 seconds per statement. Two
+  nodes migrating at once take turns; the second finds nothing to do.
+- **Refusals.** Migrating refuses, applying nothing, when an applied
+  migration's file has changed, or when the database holds a migration
+  the binary does not know. The second names both versions and the
+  line to run: "the database is at 7, this binary knows up to 6; run
+  `dropset-node db revert --to 6` from the newer image".
+- **`dropset-node db revert --to <version>`** runs the down file of
+  every applied migration above that version, newest first, each in its
+  own transaction, prints one line per file it ran, and exits; it never
+  starts the node. It reads only the database variables, and refuses
+  like migrating does. A down file deletes whatever its up file added:
+  reverting migration 1 drops the manifest. Exit status: 0 on success,
+  2 for bad settings, 3 for a command line it does not know, 1 for a
+  database failure.
+- **No AWS rollback procedure exists yet.** The revert works locally
+  and in a test. On AWS, nothing yet runs it, so a deploy that migrates
+  and then fails leaves the node down until someone runs the revert by
+  hand.
+
+Migration 1 creates the eight `manifest_` tables and their checks. The
+SQL lint covers `node/migrations/` with one rule off there only: a
+keyword used as a column name (`name`, `quote`, `at` and the like),
+which PostgreSQL accepts unquoted. The database test (`node/src/db/tests/`)
+runs on PostgreSQL 18 in a Docker container under `make test-postgres`
+(`docs/ci.md`, "Tests (Postgres)").
 
 ## The image
 
