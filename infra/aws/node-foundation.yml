@@ -15,7 +15,7 @@ Metadata:
       - 'W2001'
 Outputs:
   NodeImageRepositoryUri:
-    Description: 'The pull-through cache repository the node image runs from.'
+    Description: 'The cache repository the node image is pulled from.'
     Export:
       Name: !Sub '${EnvironmentName}-image-repository-uri'
     Value: !GetAtt 'NodeImageRepository.RepositoryUri'
@@ -35,7 +35,7 @@ Outputs:
       Name: !Sub '${EnvironmentName}-prod-task-execution-role-arn'
     Value: !GetAtt 'ProdTaskExecutionRole.Arn'
   ProdTaskRoleArn:
-    Description: 'Prod task role (the node own identity).'
+    Description: 'Prod task role (the node''s own identity).'
     Export:
       Name: !Sub '${EnvironmentName}-prod-task-role-arn'
     Value: !GetAtt 'ProdTaskRole.Arn'
@@ -62,24 +62,23 @@ Outputs:
 Parameters:
   ConnectionArn:
     AllowedPattern: >-
-      ^(arn:aws:codeconnections:[a-z0-9-]+:[0-9]{12}:connection/.+)?$
+      ^(arn:aws[a-z-]*:codeconnections:[a-z0-9-]+:[0-9]{12}:connection/.+)?$
     Default: ''
     Description: >-
       ARN of the GitHub connection, the output of the dropset-node-connection
-      stack. The deploy watcher's resources in this template consume it.
+      stack. Read by the deploy watcher's resources once they are added here.
     Type: 'String'
   EnvironmentName:
     Default: 'dropset-node'
     Description: >-
-      Name prefix for the shared node stacks. The per-environment resources
+      Name prefix for the shared node stacks; the per-environment resources
       append -prod or -staging.
     Type: 'String'
   ProdClusterResourceId:
     Default: ''
     Description: >-
-      Resource id of the prod Aurora cluster: empty until the cluster exists
-      (the hello-world has no database). The task role's database statement
-      reads it.
+      Resource id of the prod Aurora cluster: empty until the cluster exists.
+      Read by the task role's database statement once that is added.
     Type: 'String'
 Resources:
   # R2. AWS fixes the ecr-pullthroughcache/ prefix. Created empty; a read-only
@@ -135,18 +134,15 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
-  # I4, prod: what ECS itself uses to start the container.
+  # I4, prod: what ECS itself uses to start the container. Its trust carries
+  # no source condition: AWS documents those keys for the task role's trust,
+  # not this one's, and a key ECS does not send would stop ECS from assuming
+  # the role.
   ProdTaskExecutionRole:
     Properties:
       AssumeRolePolicyDocument:
         Statement:
         - Action: 'sts:AssumeRole'
-          Condition:
-            ArnLike:
-              aws:SourceArn: !Sub >-
-                arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
-            StringEquals:
-              aws:SourceAccount: !Ref 'AWS::AccountId'
           Effect: 'Allow'
           Principal:
             Service: 'ecs-tasks.amazonaws.com'
@@ -250,12 +246,6 @@ Resources:
       AssumeRolePolicyDocument:
         Statement:
         - Action: 'sts:AssumeRole'
-          Condition:
-            ArnLike:
-              aws:SourceArn: !Sub >-
-                arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:*
-            StringEquals:
-              aws:SourceAccount: !Ref 'AWS::AccountId'
           Effect: 'Allow'
           Principal:
             Service: 'ecs-tasks.amazonaws.com'
