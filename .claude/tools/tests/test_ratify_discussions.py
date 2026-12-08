@@ -176,7 +176,9 @@ class ListingTests(_Base):
     def test_no_discussion_filed_lists_none_and_writes_nothing(self):
         fake = FakeTalk([_inbox(1)])
         code, out = self._run(fake, ["discussions"])
-        self.assertEqual((code, out.strip()), (0, "none open — no discussion is in Backlog"))
+        self.assertEqual(
+            (code, out.strip()), (0, "none open — no discussion is in Backlog")
+        )
         self.assertEqual((fake.calls, fake.writes), ([], []))
 
     def test_a_fresh_curator_sees_read_and_unread_by_title(self):
@@ -222,7 +224,9 @@ class SharedFetchTests(_Base):
             [_inbox(1), self.talk()],
             comments={"ENG-9": [_thread("t-9", "Why is the node held?")]},
         )
-        code, out = self._run(fake, ["review", "--pool", "inbox", "--ids", "ENG-1,ENG-9"])
+        code, out = self._run(
+            fake, ["review", "--pool", "inbox", "--ids", "ENG-1,ENG-9"]
+        )
         self.assertEqual(code, 0)
         self.assertIn("APPROVED ENG-1", out)
         self.assertIn("DISCUSSION ENG-9 | 1 open thread(s)", out)
@@ -255,7 +259,9 @@ class FlaggedItemTests(_Base):
         (question,) = json.loads(out)["calls"][0]["questions"]
         self.assertEqual(question["header"], rs.ASK_HEADER)
         self.assertEqual([o["label"] for o in question["options"]], ["ENG-1", "ENG-9"])
-        self.assertTrue(question["options"][1]["description"].startswith("Discussion · "))
+        self.assertTrue(
+            question["options"][1]["description"].startswith("Discussion · ")
+        )
 
     def test_a_tick_on_it_approves_nothing(self):
         fake = FakeTalk([self.talk()])
@@ -272,13 +278,17 @@ class FlaggedItemTests(_Base):
         _, out = self._run(fake, ["ask", "--pool", "inbox"])
         (question,) = json.loads(out)["calls"][0]["questions"]
         self.assertEqual(question["header"], rs.DISCUSSION_HEADER)
-        self.assertEqual([o["label"] for o in question["options"]], ["ENG-9", "Not yet"])
+        self.assertEqual(
+            [o["label"] for o in question["options"]], ["ENG-9", "Not yet"]
+        )
 
     def test_no_reply_since_the_last_ask_carries_no_item(self):
         fake = FakeTalk([_inbox(1), self.talk()])
         _, out = self._run(fake, ["ask", "--pool", "inbox", "--ids", "ENG-1,ENG-9"])
         payload = json.loads(out)
-        labels = [o["label"] for q in payload["calls"][0]["questions"] for o in q["options"]]
+        labels = [
+            o["label"] for q in payload["calls"][0]["questions"] for o in q["options"]
+        ]
         self.assertNotIn("ENG-9", labels)
         # The discussion id passed as a task is skipped and named.
         self.assertEqual(payload["skipped"], ["ENG-9"])
@@ -333,7 +343,12 @@ class CloseTests(_Base):
 
     def _close(self, fake, ident="ENG-9", topics="node hold, frontend rate limits"):
         argv = ["close-discussion", "--id", ident, "--topics", topics]
-        argv += ["--ledger-file", self.write_file("- Closed the day"), "--date", "2026-12-07"]
+        argv += [
+            "--ledger-file",
+            self.write_file("- Closed the day"),
+            "--date",
+            "2026-12-07",
+        ]
         return self._run(fake, argv)
 
     def test_the_close_appends_renames_and_moves_done(self):
@@ -345,7 +360,8 @@ class CloseTests(_Base):
         self.assertEqual(fake.bodies["ENG-9"], "- Closed the day\n")
         (write,) = fake.writes
         self.assertEqual(
-            write[1]["title"], "[Discussion] 2026-12-07: node hold, frontend rate limits"
+            write[1]["title"],
+            "[Discussion] 2026-12-07: node hold, frontend rate limits",
         )
         self.assertEqual(write[1]["stateId"], "s-Done")
         # Both the moved notes and the later comment are open: the carry's links.

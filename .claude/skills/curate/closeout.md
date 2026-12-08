@@ -13,6 +13,16 @@ writes.
 1. Take **no new batch**; finish a batch that is mid-tick — its
    writes and its message to the scheduler.
 
+1. **Close every read discussion**, one call each, then file the one
+   carry its `OPEN` lines call for (`linear-curator.md` → "The day's
+   discussion"):
+
+   ```sh
+   python3 .claude/tools/ratify_staged.py close-discussion --id <n> \
+     --topics <topics> --ledger-file <scratchpad>/ledger.md \
+     --date <bootstrap date>
+   ```
+
 1. **The close sweep**: clear every remaining `Curator pending`
    mark, so a count left on the board means a curator stopped
    without closing:

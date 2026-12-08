@@ -152,6 +152,33 @@ names it. ``--cancel`` and ``--allow`` take ``ENG-###`` or a bare number. A pare
 ``CLEAR``, and ``--parent`` is refused on every pool but ``staged``: the
 inbox and operator pools approve by id.
 
+**The discussion.** A ``[Discussion]`` title (``verb_check.is_discussion``)
+is the operator's thread with the curator, in no pool: ``ask`` skips and
+names it, ``approve`` (``--cancel`` and ``--chore`` too), ``retoken`` and a
+kill or merge proposal refuse it, and ``list --pool inbox`` marks it
+``[discussion]``. Its state lives in a store beside the ask records (moved
+or not, the ledger's hash, the last read, the replies not yet shown):
+
+* ``discussions`` — each open one, ``READ`` or ``UNREAD``, with its new
+  comments since the last read, its open threads, and whether the body
+  holds text the ledger did not write. ``--begin <id>`` is the move: post
+  the body as a top-level comment, confirm it, clear the body; a re-run
+  finds the post and only clears, and a body changed mid-move is refused.
+* ``ledger --id --file`` — append ledger lines, keeping the hash; operator
+  text found in the body is flagged and kept.
+* ``close-discussion --id --topics --ledger-file [--date]`` — the last
+  ledger lines, the rename ``[Discussion] <date>: <topics>``, Done; its
+  ``OPEN`` lines (thread, link, first words) are the carry's points.
+* ``review --pool inbox`` is the shared fetch: a discussion id beside the
+  ticked tasks prints its open threads under a ``DISCUSSION`` line.
+  ``resolve`` on a discussion's thread keeps the reply; ``mark`` adds each
+  discussion holding one and ``ask`` carries it as a flagged review item
+  (its own question when the checklist is full, alone with no task);
+  ``unmark`` on it clears the replies shown.
+
+``resolve`` keeps a reply whose resolve failed, so the re-run resolves by it
+and never replies twice.
+
 **The write is the operator's, executed.** ``approve`` runs only on the
 operator's final answer in the session's own tab; it never decides that a task
 is ratified. A tick with no comment is the approval, an open thread is the
@@ -190,6 +217,11 @@ Usage:
     python3 .claude/tools/ratify_staged.py retoken --ids ENG-1 ENG-2 \\
         --verb architect
     python3 .claude/tools/ratify_staged.py resolve --pairs folds.json
+    python3 .claude/tools/ratify_staged.py discussions
+    python3 .claude/tools/ratify_staged.py discussions --begin ENG-9
+    python3 .claude/tools/ratify_staged.py ledger --id ENG-9 --file ledger.md
+    python3 .claude/tools/ratify_staged.py close-discussion --id ENG-9 \\
+        --topics "node hold" --ledger-file ledger.md --date 2026-12-07
 """
 
 from __future__ import annotations
@@ -619,7 +651,7 @@ def plan_retoken(issues: list[dict], change: dict) -> tuple[dict[str, dict], lis
         ident = issue["identifier"]
         state = issue.get("state") or {}
         if is_discussion(issue.get("title") or ""):
-            problems.append(f"{ident} is a discussion, never retokened")
+            problems.append(f"{ident} is a discussion, whose token never changes")
             continue
         if state.get("type") in RETOKEN_REFUSED_TYPES:
             problems.append(f"{ident} is {state.get('name') or state.get('type')}")
@@ -1486,7 +1518,10 @@ def discussion_options(issues: list[dict]) -> list[dict]:
             continue
         said = "; ".join(f"on “{r['on']}”: {r['reply']}" for r in replies)
         options.append(
-            {"label": issue["identifier"], "description": f"Discussion · answered {said}"}
+            {
+                "label": issue["identifier"],
+                "description": f"Discussion · answered {said}",
+            }
         )
     return options
 
@@ -1500,7 +1535,9 @@ def fetch_discussion(api_key: str, ident: str) -> dict:
     if not isinstance(issue, dict) or not issue.get("id"):
         raise RatifyError(f"{ident}: no such issue")
     if not is_discussion(issue.get("title") or ""):
-        raise RatifyError(f"{ident} is not a discussion — its title has no [Discussion]")
+        raise RatifyError(
+            f"{ident} is not a discussion — its title has no [Discussion]"
+        )
     comments = issue.get("comments") or {}
     if (comments.get("pageInfo") or {}).get("hasNextPage"):
         raise RatifyError(f"{ident}: more than {COMMENTS_PAGE} comments")
@@ -1542,7 +1579,9 @@ def discussion_line(issue: dict, entry: dict) -> str:
         body = "notes waiting" if text else "no notes yet"
         return f"UNREAD {ident} | {body} | {len(threads)} open thread(s) | {issue['title']}"
     since = entry.get("read_at") or ""
-    new = [c for c in comments if not c.get("parentId") and c.get("createdAt", "") > since]
+    new = [
+        c for c in comments if not c.get("parentId") and c.get("createdAt", "") > since
+    ]
     body = (
         "ledger clean"
         if _digest(text) == entry.get("ledger")
@@ -1555,7 +1594,8 @@ def discussion_line(issue: dict, entry: dict) -> str:
 
 
 def now_iso() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now.replace(microsecond=0).isoformat()
 
 
 def begin_move(api_key: str, ident: str, *, dry_run: bool = False) -> list[str]:
@@ -1605,7 +1645,11 @@ def begin_move(api_key: str, ident: str, *, dry_run: bool = False) -> list[str]:
         )
     if text:
         _set_body(api_key, issue, "")
-    store[ident] = {"moved_at": today_local(), "ledger": _digest(""), "read_at": now_iso()}
+    store[ident] = {
+        "moved_at": today_local(),
+        "ledger": _digest(""),
+        "read_at": now_iso(),
+    }
     write_json_store(DISCUSSION_STORE, store)
     lines.append(f"CLEARED {ident} | read; the body is now the ledger")
     return lines
@@ -1824,7 +1868,11 @@ def run_discussion(args: argparse.Namespace, key: str, project: str) -> int:
     """``discussions``, ``ledger`` and ``close-discussion``."""
     if args.cmd == "ledger":
         (ident,) = parse_ids([args.id])
-        print(append_ledger(key, ident, _read_file(args.file, "--file"), dry_run=args.dry_run))
+        print(
+            append_ledger(
+                key, ident, _read_file(args.file, "--file"), dry_run=args.dry_run
+            )
+        )
         return 0
     if args.cmd == "close-discussion":
         (ident,) = parse_ids([args.id])
@@ -2011,7 +2059,9 @@ def run(argv: list[str]) -> int:
             issues = resolve_all(key, project, ids) if ids else []
         staged = [i for i in issues if in_pool(i, pool)]
         skipped = [i["identifier"] for i in issues if not in_pool(i, pool)]
-        flagged = discussion_options(resolve_all(key, project, replied)) if replied else []
+        flagged = (
+            discussion_options(resolve_all(key, project, replied)) if replied else []
+        )
         if ids and not staged and not flagged:
             raise RatifyError(f"none of these is {POOL_WHERE[pool]}")
         operator_ids = parse_ids([args.operator]) if args.operator else []

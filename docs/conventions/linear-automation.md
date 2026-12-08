@@ -395,6 +395,14 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   when a session can do the surrounding
   work, which runs to In Review like any chore. There is no third
   path — nothing recites an operator-actions list.
+- **`[Discussion]` takes no substrate either.** It marks the operator's
+  thread with the curator: never a launch line (the title guard refuses it
+  wherever it sits among the leading brackets, "a discussion has no agent;
+  reply on the issue"), kept verbatim by the filer, ahead of `Claude:`. It
+  lives in Backlog with no milestone and no edge, the curator's
+  `Curator pending` mark aside, and goes from Backlog to Done at the
+  close, never through Todo, In Progress, In Review or Canceled. The loop
+  is `linear-curator.md` → "The day's discussion".
 - **A close never recites a captured operator action.** An operator
   action already held by an `[Operator]` task, a chore, or a ticked
   ask is never restated at close; one not yet captured is filed first
