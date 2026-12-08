@@ -27,9 +27,7 @@ describe("external API endpoints", () => {
     });
     expect(env.DFLOW_QUOTE_URL).toBe("https://dev-quote-api.dflow.net/quote");
     expect(env.DFLOW_ORDER_URL).toBe("https://dev-quote-api.dflow.net/order");
-    expect(env.JUPITER_SEARCH_URL).toBe(
-      "https://lite-api.jup.ag/tokens/v2/search",
-    );
+    expect(env.JUPITER_SEARCH_URL).toBe("https://api.jup.ag/tokens/v2/search");
   });
 
   it("routes the browser through the app's handlers when flagged", async () => {
@@ -74,5 +72,16 @@ describe("external API endpoints", () => {
       NEXT_PUBLIC_JUPITER_SEARCH_URL: "https://staging.test/search",
     });
     expect(env.JUPITER_SEARCH_URL).toBe("https://staging.test/search");
+  });
+
+  it("refuses Jupiter's override on a keyed mainnet production build", async () => {
+    await expect(
+      load({
+        NODE_ENV: "production",
+        NEXT_PUBLIC_CLUSTER: "mainnet",
+        NEXT_PUBLIC_JUPITER_PROXY: "1",
+        NEXT_PUBLIC_JUPITER_SEARCH_URL: "https://staging.test/search",
+      }),
+    ).rejects.toThrow(/NEXT_PUBLIC_JUPITER_SEARCH_URL/);
   });
 });

@@ -16,6 +16,8 @@ import { TOKEN_2022_PROGRAM_ADDRESS } from "@solana-program/token-2022";
 import {
   DFLOW_PROXY_ORDER_LIMIT,
   DFLOW_PROXY_QUOTE_LIMIT,
+  JUPITER_PROXY_SEARCH_LIMIT,
+  JUPITER_SEARCH_CACHE_CONTROL,
 } from "../data/timings";
 import {
   DFLOW_ORDER_UPSTREAM,
@@ -179,8 +181,9 @@ export const dflowOrderQuery = dflowQuery({
   dynamicComputeUnitLimit: fixed("true"),
 });
 
-// Each DFlow route holds its own buckets; Jupiter's search is unlimited, as
-// its one caller batches mints and refreshes on a slow cadence.
+// Each route holds its own buckets. Jupiter's search answers a 200 the
+// platform's cache may share across callers: its body depends only on the
+// query, and no API route sets a cookie (proxy.ts).
 export const DFLOW_QUOTE_ROUTE: ProxyRoute = {
   upstream: DFLOW_QUOTE_UPSTREAM,
   validate: dflowQuoteQuery,
@@ -194,4 +197,6 @@ export const DFLOW_ORDER_ROUTE: ProxyRoute = {
 export const JUPITER_SEARCH_ROUTE: ProxyRoute = {
   upstream: JUPITER_SEARCH_UPSTREAM,
   validate: jupiterSearchQuery,
+  limiter: clientLimiter(JUPITER_PROXY_SEARCH_LIMIT),
+  cacheControl: JUPITER_SEARCH_CACHE_CONTROL,
 };

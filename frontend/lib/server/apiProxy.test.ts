@@ -336,11 +336,70 @@ describe("forward", () => {
     expect((await forward(route, from("2.2.2.2"), env)).status).toBe(200);
   });
 
-  it("limits each DFlow route and leaves Jupiter's search unlimited", () => {
-    expect(DFLOW_QUOTE_ROUTE.limiter).toBeDefined();
-    expect(DFLOW_ORDER_ROUTE.limiter).toBeDefined();
-    expect(DFLOW_QUOTE_ROUTE.limiter).not.toBe(DFLOW_ORDER_ROUTE.limiter);
-    expect(JUPITER_SEARCH_ROUTE.limiter).toBeUndefined();
+  it("gives each keyed route its own limiter", () => {
+    const limiters = [
+      DFLOW_QUOTE_ROUTE,
+      DFLOW_ORDER_ROUTE,
+      JUPITER_SEARCH_ROUTE,
+    ].map((route) => route.limiter);
+    for (const limiter of limiters) expect(limiter).toBeDefined();
+    expect(new Set(limiters).size).toBe(limiters.length);
+  });
+
+  it("holds a Jupiter caller to 10 back to back, then one per 2 s", () => {
+    const limiter = JUPITER_SEARCH_ROUTE.limiter;
+    const caller = new Request("https://app.test/api/route", {
+      headers: { "x-real-ip": "3.3.3.3" },
+    });
+    for (let i = 0; i < 10; i++) expect(limiter?.take(caller, 0)).toBeNull();
+    expect(limiter?.take(caller, 0)).toBe(2);
+    expect(limiter?.take(caller, 2000)).toBeNull();
+  });
+
+  it("marks only a JSON 200 shareable, and sets no cookie", async () => {
+    const cached: ProxyRoute = {
+      ...passThrough(JUPITER_SEARCH_UPSTREAM),
+      cacheControl: "public, s-maxage=10",
+    };
+    stubUpstream(ok);
+    const hit = await forward(cached, request("query=M"), {});
+    expect(hit.headers.get("cache-control")).toBe("public, s-maxage=10");
+    expect(hit.headers.get("set-cookie")).toBeNull();
+
+    for (const reply of [
+      () => Response.json({ msg: "slow down" }, { status: 429 }),
+      () => Response.json([], { status: 203 }),
+      () =>
+        new Response("<html>", { headers: { "content-type": "text/html" } }),
+    ]) {
+      stubUpstream(reply);
+      const res = await forward(cached, request("query=M"), {});
+      expect(res.headers.get("cache-control")).toBeNull();
+    }
+    // A refusal of the proxy's own is never marked either.
+    const refused = await forward(
+      { ...cached, validate: async () => ({ ok: false, msg: "no" }) },
+      request("query=M"),
+      {},
+    );
+    expect(refused.headers.get("cache-control")).toBeNull();
+  });
+
+  it("marks the real Jupiter route's 200 for the shared cache", async () => {
+    stubUpstream(() => Response.json([]));
+    // Its own address, so the route's module-level buckets stay apart from
+    // every other test's.
+    const res = await forward(
+      JUPITER_SEARCH_ROUTE,
+      new Request(
+        "https://app.test/api/route?query=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        { headers: { "x-real-ip": "4.4.4.4" } },
+      ),
+      {},
+    );
+    expect(res.headers.get("cache-control")).toBe(
+      "public, s-maxage=10, stale-while-revalidate=20",
+    );
   });
 
   it("answers a network failure with a 502 naming the host only", async () => {
@@ -530,6 +589,26 @@ describe("proxyFlags", () => {
     expect(() => proxyFlags({ NODE_ENV: "production" })).toThrow(
       /DFLOW_ENDPOINT/,
     );
+  });
+
+  it("refuses Jupiter's override on a keyed mainnet production build", () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const build = {
+      NODE_ENV: "production",
+      DFLOW_ENDPOINT: "dev",
+      NEXT_PUBLIC_JUPITER_SEARCH_URL: "https://staging.test/search",
+    };
+    expect(() => proxyFlags({ ...build, JUPITER_API_KEY: KEY })).toThrow(
+      /NEXT_PUBLIC_JUPITER_SEARCH_URL/,
+    );
+    // Kept without the key, on localnet, and in a dev build.
+    expect(proxyFlags(build).NEXT_PUBLIC_JUPITER_PROXY).toBe("");
+    for (const env of [
+      { ...build, JUPITER_API_KEY: KEY, NEXT_PUBLIC_CLUSTER: "localnet" },
+      { ...build, JUPITER_API_KEY: KEY, NODE_ENV: "development" },
+    ]) {
+      expect(proxyFlags(env).NEXT_PUBLIC_JUPITER_PROXY).toBe("1");
+    }
   });
 
   it("logs hostnames, never the key", () => {

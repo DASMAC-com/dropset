@@ -61,10 +61,10 @@ export const IS_LOCALNET = CLUSTER === "localnet";
 // when DFLOW_ENDPOINT=production, Jupiter's when JUPITER_API_KEY is set.
 // Without the flag the browser calls the keyless public endpoint directly. An
 // explicit URL override wins over the keyless endpoint, for a staging server
-// or an alternative provider; DFlow's production endpoint refuses one, since
-// it would bypass the key (next.config.ts refuses it first, at build time). A
-// route is relative: resolve it with `absoluteUrl` before handing it to
-// `new URL`.
+// or an alternative provider; DFlow's production endpoint and a keyed mainnet
+// Jupiter build refuse one, since it would bypass the key (next.config.ts
+// refuses it first, at build time). A route is relative: resolve it with
+// `absoluteUrl` before handing it to `new URL`.
 const DFLOW_PROXY = process.env.NEXT_PUBLIC_DFLOW_PROXY === "1";
 const JUPITER_PROXY = process.env.NEXT_PUBLIC_JUPITER_PROXY === "1";
 const dflowUrl = (
@@ -95,8 +95,22 @@ export const DFLOW_ORDER_URL = dflowUrl(
   "/api/dflow/order",
   DFLOW_ORDER_URLS.keyless,
 );
+// Jupiter's override is kept for local and staging builds, and refused on a
+// mainnet production build with the key, which must use the keyed route
+// (next.config.ts refuses it first, at build time).
+const jupiterOverride = process.env.NEXT_PUBLIC_JUPITER_SEARCH_URL?.trim();
+if (
+  jupiterOverride &&
+  JUPITER_PROXY &&
+  process.env.NODE_ENV === "production" &&
+  !IS_LOCALNET
+) {
+  throw new Error(
+    "NEXT_PUBLIC_JUPITER_SEARCH_URL is refused on a mainnet production build with JUPITER_API_KEY; unset it",
+  );
+}
 export const JUPITER_SEARCH_URL =
-  process.env.NEXT_PUBLIC_JUPITER_SEARCH_URL?.trim() ||
+  jupiterOverride ||
   (JUPITER_PROXY ? "/api/jupiter/search" : JUPITER_SEARCH_URLS.keyless);
 
 // Browser-only: an endpoint above as an absolute URL, against the page's own

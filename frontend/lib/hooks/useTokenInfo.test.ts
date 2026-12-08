@@ -13,6 +13,8 @@ vi.mock("../env", () => ({
 // no Jupiter consumer, so it has no sequence to replay.
 
 const [FROM = "", TO = ""] = ALL_STABLECOIN_MINTS;
+// The pair as every call sends it: sorted.
+const PAIR = [FROM, TO].sort();
 
 // The module caches at module scope, so each case imports a fresh copy.
 const load = async () => {
@@ -53,7 +55,21 @@ describe("Jupiter requests per page", () => {
       m.requestTokenInfo(FROM),
     ];
     await Promise.all([...reads, m.prefetchAllTokenInfo([FROM, TO])]);
-    expect(queried(fetchMock)).toEqual([[FROM, TO]]);
+    expect(queried(fetchMock)).toEqual([PAIR]);
+  });
+
+  it("builds the same URL whatever order the mints were asked in", async () => {
+    const urls: unknown[] = [];
+    for (const order of [
+      [FROM, TO],
+      [TO, FROM],
+    ]) {
+      const m = await load();
+      fetchMock.mockClear();
+      await m.prefetchAllTokenInfo(order);
+      urls.push(fetchMock.mock.calls[0]?.[0]);
+    }
+    expect(urls[0]).toBe(urls[1]);
   });
 
   it("fetches the catalogue in one call per 100 mints on /currencies", async () => {
@@ -78,10 +94,7 @@ describe("Jupiter requests per page", () => {
     await m.prefetchAllTokenInfo([FROM, TO]);
     now += TOKEN_INFO_TICK_MAX_AGE_MS;
     await m.prefetchAllTokenInfo([FROM, TO], TOKEN_INFO_TICK_MAX_AGE_MS);
-    expect(queried(fetchMock)).toEqual([
-      [FROM, TO],
-      [FROM, TO],
-    ]);
+    expect(queried(fetchMock)).toEqual([PAIR, PAIR]);
   });
 
   it("splits more than 100 mints into one call per 100, resolving each", async () => {
