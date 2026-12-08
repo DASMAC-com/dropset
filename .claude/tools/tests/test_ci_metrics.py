@@ -234,6 +234,37 @@ class MarginalSavingTests(unittest.TestCase):
     def test_a_job_alone_on_the_path_saves_the_gap_to_the_next(self):
         self.assertEqual(self.rows["2"]["savings"], {"Tests": 12.0, "SDK": 0.0})
 
+    def test_the_earliest_starter_is_not_credited_with_the_start(self):
+        # Lint starts 3m before Tests but ends 15m before it: a skip moves
+        # neither Tests' start nor the entry's end, so Lint saves nothing.
+        def span(name, start, end):
+            return (
+                cm.parse_ts(f"2026-10-20T{start}:00Z"),
+                cm.parse_ts(f"2026-10-20T{end}:00Z"),
+                name,
+            )
+
+        savings = cm.marginal_savings(
+            [span("Lint", "10:00", "10:05"), span("Tests", "10:03", "10:20")]
+        )
+        self.assertEqual(savings, {"Lint": 0.0, "Tests": 15.0})
+
+    def test_a_name_in_two_runs_is_left_out_together(self):
+        # SDK runs in two workflows of one entry; leaving out only one copy
+        # would save nothing, leaving out both saves the gap to Lint.
+        payload = {
+            "runs": [
+                {"id": 1, "head_branch": f"{Q}1-aaa", "conclusion": "success"},
+                {"id": 2, "head_branch": f"{Q}1-aaa", "conclusion": "success"},
+            ],
+            "jobs": {
+                "1": [job("SDK", "10:00", "10:20"), job("Lint", "10:00", "10:12")],
+                "2": [job("SDK", "10:00", "10:20")],
+            },
+        }
+        row = cm.analyse(payload)["rows"][0]
+        self.assertEqual(row["savings"], {"SDK": 8.0, "Lint": 0.0})
+
     def test_the_table_leaves_out_the_entry_in_flight(self):
         out = cm.render(MARGINAL, full=False)
         i = next(n for n, line in enumerate(out) if line.startswith("marginal saving"))
@@ -560,8 +591,8 @@ class DayReportTests(unittest.TestCase):
             text,
         )
         self.assertIn(
-            "**Marginal saving** (sum; per-entry median): Lint 38.0m; 9.0m, "
-            "SDK 0.0m; 0.0m",
+            "**Marginal saving** (sum over entries): Lint 38.0m (median 9.0m), "
+            "SDK 0.0m (median 0.0m)",
             text,
         )
         self.assertIn("behind pr-630", text)

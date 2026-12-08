@@ -152,8 +152,8 @@ jobs:
               }}-${{ hashFiles(env.CONFIG_PATH) }}'
         path: '~/.cache/pre-commit'
   # The two cargo-backed hooks, one job each, beside `lint` rather than inside
-  # it: run serially there they set the merge queue's critical path. Each is
-  # its own required check, `Lint (clippy)` and `Lint (rustdoc)`
+  # it: run serially there, they once set the merge queue's critical path.
+  # Each is its own required check, `Lint (clippy)` and `Lint (rustdoc)`
   # (docs/conventions/github-mcp.md). Both hooks are
   # `language: system`, so `pre-commit run <hook>` installs no hook
   # environment and this job needs neither Node nor the hook cache; Python is

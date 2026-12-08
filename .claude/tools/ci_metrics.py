@@ -317,17 +317,18 @@ def marginal_savings(spans: list[tuple[datetime, datetime, str]]) -> dict[str, f
     """Per job name, the entry's critical path minus the path without it.
 
     The slowest job is not the saving: a job that is not last to finish saves
-    nothing, and one tied with another saves only the gap between them. Every
-    job of the name is left out together (a name can recur across workflows).
+    nothing, and one finishing just ahead of the next saves only the gap to it.
+    The path keeps its start, since a skipped job starts no other job sooner,
+    so the saving is the latest end less the latest end of the rest (the whole
+    path when no other job ran). Every job of the name is left out together (a
+    name can recur across workflows).
     """
-    wall = minutes(max(e for _, e, _ in spans) - min(s for s, _, _ in spans))
+    start = min(s for s, _, _ in spans)
+    end = max(e for _, e, _ in spans)
     out = {}
     for name in {n for _, _, n in spans}:
-        rest = [(s, e) for s, e, n in spans if n != name]
-        without = 0.0
-        if rest:
-            without = minutes(max(e for _, e in rest) - min(s for s, _ in rest))
-        out[name] = wall - without
+        rest = [e for _, e, n in spans if n != name]
+        out[name] = minutes(end - (max(rest) if rest else start))
     return out
 
 
@@ -674,9 +675,9 @@ def day_lines(report: dict) -> tuple[list[str], list[str]]:
         )
     if report.get("marginal_saving"):
         out.append(
-            "- **Marginal saving** (sum; per-entry median): "
+            "- **Marginal saving** (sum over entries): "
             + ", ".join(
-                f"{t['name']} {_m(t['sum_min'])}; {_m(t['median_min'])}"
+                f"{t['name']} {_m(t['sum_min'])} (median {_m(t['median_min'])})"
                 for t in report["marginal_saving"]
             )
         )
