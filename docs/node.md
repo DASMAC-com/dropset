@@ -407,14 +407,13 @@ Starting the node does not call it yet; that belongs to the runtime.
   anything runs. The last names both versions and the line to run: "the
   database is at 7, this binary knows up to 6; run
   `dropset-node db revert --to 6` from the newer image".
-- **`dropset-node db revert --to <version>`** runs the down file of
-  every applied migration above that version, newest first, each in its
-  own transaction, prints one plain-text line per file it ran, and
-  exits; it never starts the node. It reads only the database variables, and refuses
-  like migrating does. A down file deletes whatever its up file added:
-  reverting migration 1 drops the manifest. Exit status: 0 on success,
-  2 for bad settings, 3 for a command line it does not know, 1 for a
-  database failure.
+- **`dropset-node db revert --to <version>`** runs the down file of every
+  applied migration above that version, newest first, each in its own
+  transaction, prints one plain-text line per file it ran, and exits; it never
+  starts the node. It reads only the database variables, and refuses like
+  migrating does. A down file deletes whatever its up file added: reverting
+  migration 1 drops the manifest. Exit status: 0 on success, 2 for bad settings,
+  3 for a command line it does not know, 1 for a database failure.
 - **No AWS rollback procedure exists yet.** The revert works locally
   and in a test. On AWS, nothing yet runs it, so a deploy that migrates
   and then fails leaves the node down until someone runs the revert by
