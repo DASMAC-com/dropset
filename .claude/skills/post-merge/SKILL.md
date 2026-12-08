@@ -117,24 +117,21 @@ chose; an unasked one is a dropped step.
      --leftovers-file <scratchpad>/leftovers.json --dry-run
    ```
 
-   The ask's turn carries its `brief` verbatim, then the
-   `Session account` block (`/session-metrics` step 3), unprompted — no
-   approval, no question — then the close summary: the cost line, what
-   landed (PR, merge time, the issue's checklist state), the held
-   notifications and the leftovers with their dispositions. A `null`
-   `brief` is an unpriced session: run `/session-metrics` step 2 for
-   the id and re-run the dry run with `--session-id <uuid>`.
-
-   The session id defaults to `CLAUDE_SESSION_ID`, so there is no
-   `printenv` turn; pass `--session-id <uuid>` only when
-   `session-metrics` had to derive it.
-
    A `refused` line is an item: fix it, then re-run; print nothing
-   until it passes. Then print the brief, the account and the summary
-   **in the same turn as the ask**, so the operator answers with the
-   figure in front of them; the figure excludes that turn and the close
-   call after it, which the close's cost line and the exit estimate
-   count. Ask via
+   until it passes. A `null` `brief` is an unpriced session: run
+   `/session-metrics` step 2 for the id and re-run the dry run with
+   `--session-id <uuid>`. The session id defaults to
+   `CLAUDE_SESSION_ID`, so there is no `printenv` turn; pass
+   `--session-id <uuid>` only when `session-metrics` had to derive it.
+
+   Then, **in the same turn as the ask**, so the operator answers with
+   the figure in front of them: its `brief` verbatim, the close summary
+   (the cost line, what landed — PR, merge time, the issue's checklist
+   state — the held notifications and the leftovers with their
+   dispositions), and last the `Session account` block
+   (`/session-metrics` step 3), written unprompted. The figure excludes
+   that turn and the close call after it, which the close's cost line
+   and the exit estimate count. Ask via
    `AskUserQuestion` — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing
    the worktree also ends its shell."* — with **"Mark Done and remove the

@@ -89,7 +89,7 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
    1. **Ask once, carrying the metrics.** Ask only when every
       checklist item is done and nothing is left open; an open
       follow-up or an unticked item skips the ask and leaves In
-      Review, naming why, after `/session-metrics` steps 1 and 3 (the
+      Review, naming why, after the `/session-metrics` steps (the
       cost block is already on the issue). Otherwise
       dry-run the end, which re-checks its gates and carries the
       `brief`, so there is no separate `session_metrics.py` call:
@@ -99,9 +99,10 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
         --issue ENG-<n> --dry-run
       ```
 
-      A `null` `brief` is an unpriced session: run `/session-metrics`
-      step 2 for the id and re-run the dry run with
-      `--session-id <uuid>`.
+      A `refused` line is an item: fix it and re-run, or leave In
+      Review naming why, after the tail as above. A `null` `brief` is
+      an unpriced session: run `/session-metrics` step 2 for the id and
+      re-run the dry run with `--session-id <uuid>`.
 
       Then, **in one turn**: print its `brief` verbatim, write the
       `Session account` block (`/session-metrics` step 3), and ask via

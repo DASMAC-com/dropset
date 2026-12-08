@@ -34,7 +34,8 @@ minutes, the running session's own, and names it
 **A close through `close_session.py` skips this call**: its result
 carries the same paragraph as `brief`, and the `post-merge` and
 `chore` dry runs print that field instead, then go to step 3, in the
-turn of the Done ask; a `null` field takes step 2 first.
+turn of the Done ask; a `null` field takes step 2 first, and a second
+`null` prints `session id: unresolved`.
 
 **2. Only on its `no session id` refusal** (the variable is empty and
 the fallback found no fresh transcript, or more than one), derive the id by
