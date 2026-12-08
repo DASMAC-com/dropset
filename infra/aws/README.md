@@ -267,13 +267,13 @@ service stacks back at them.
 ### The node's service stacks
 
 `node-service.yml` is the one template for both environments:
-`dropset-node-prod-service` and `dropset-node-staging-service`. Git sync
-deploys each from its file under `deploy/` (`node-prod.yml` on the
-`prod` branch); the prod stack is first created from the admin login
-with `params/node-service.prod.json`, which runs no task. Nothing in it
-creates IAM or a security group: the task roles come from the
-foundation's exports and the node's group, subnet and public-address
-setting from the network's.
+`dropset-node-prod-service` and `dropset-node-staging-service`. Git sync deploys
+the prod stack from `deploy/node-prod.yml` on the `prod` branch (staging's
+deployment file is still to come); the prod stack is first created from the
+admin login with `params/node-service.prod.json`, which runs no task. Nothing in
+it creates IAM or a security group: the task roles come from the foundation's
+exports and the node's group, subnet and public-address setting from the
+network's.
 
 **With `ImageTag` empty the stack holds only the log group**
 (`/dropset-node/<env>`, 30-day retention). A set tag adds the cluster
@@ -291,7 +291,7 @@ process, and logs through `awslogs` in non-blocking mode.
 | ----------------- | ---------------------- | ----------------------------------------------------------------------- |
 | `EnvironmentName` | `dropset-node-staging` | `dropset-node-prod` or `dropset-node-staging`: every name's prefix      |
 | `ImageTag`        | empty                  | the node's version; empty means no cluster, task definition or service  |
-| `DesiredCount`    | `0`                    | 0 or 1 tasks; the deployment files set 1                                |
+| `DesiredCount`    | `0`                    | 0 or 1 tasks; the prod deployment file sets 1                           |
 | `Cpu`, `Memory`   | `256`, `512`           | the task's size                                                         |
 | `DatabaseMode`    | `none`                 | `none`, `prod` (prod only) or `clone` (staging only, resources to come) |
 | `DatabaseHost`    | empty                  | `DROPSET_NODE_DB_HOST` in `prod` mode, required there                   |

@@ -103,9 +103,9 @@ Parameters:
     - 'dropset-node-staging'
     Default: 'dropset-node-staging'
     Description: >-
-      The environment's name prefix. The service-stack roles reach only
-      resources under it, and the foundation's roles, secrets and parameters
-      are keyed on it.
+      The environment's name prefix. The foundation's roles, secrets,
+      parameters and log-group grant are keyed on it, and the service-stack
+      roles (still to come) are to reach only resources under it.
     Type: 'String'
   EthereumRpcSecret:
     AllowedValues:
@@ -141,10 +141,14 @@ Parameters:
     Description: 'Task memory in MiB; must be valid for the chosen Cpu.'
     Type: 'String'
   SharedStackName:
+    AllowedValues:
+    - 'dropset-node'
     Default: 'dropset-node'
     Description: >-
       EnvironmentName of the shared foundation and network stacks, whose
-      exports this stack imports.
+      exports this stack imports. Pinned, so a synced change cannot point the
+      node at another stack's network or image; the role imports assume it,
+      since EnvironmentName is this plus -prod or -staging.
     Type: 'String'
   SolanaRpcSecret:
     AllowedValues:
