@@ -90,9 +90,11 @@ class Harness:
         timeout=600,
         dirty=lambda: False,
         interval=30,
+        bound=0,
     ):
         self.dirty = dirty
         self.interval = interval
+        self.bound = bound
         self.tmp = Path(tempfile.mkdtemp())
         self.specs = stages  # name -> (ticks, code, log text)
         self.started: dict[str, FakeStage] = {}
@@ -129,6 +131,7 @@ class Harness:
             sleep=self.clock.sleep,
             interval=self.interval,
             timeout=self.timeout,
+            bound=self.bound,
         )
 
 
@@ -820,7 +823,7 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
             redirect_stdout(out):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 0)
-        hold.assert_called_once_with()
+        hold.assert_called_once_with(abandon=None)
         self.assertEqual(raced["order"], ["lint", "tools-tests"])
         lines = out.getvalue().splitlines()
         self.assertEqual(
@@ -836,6 +839,70 @@ class FullModeTest(unittest.TestCase):
             ],
         )
         self.assertIn(" skipped=test,test-postgres,lint:clippy,lint:tsc ", lines[4])
+
+    def remote_started(self, hold, race, states=None):
+        """``main --full --remote-started`` with the slot and CI stubbed."""
+        out = io.StringIO()
+        green = {"lint": ("green", "Lint"), "tools-tests": ("green", "T")}
+        with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
+            mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
+            mock.patch.object(ci_reach.cargo_scope, "test_seeds", return_value=[]), \
+            mock.patch.object(
+                vh, "diff_files", return_value=[".claude/tools/x.py"]
+            ), \
+            mock.patch.object(vh, "race", side_effect=race), \
+            mock.patch.object(vh, "read_head", return_value=SHA), \
+            mock.patch.object(vh, "read_ci", return_value=states or green), \
+            mock.patch.object(vh, "local_only_reason", return_value=""), \
+            mock.patch.object(vh, "sample_fleet"), \
+            mock.patch.object(vh, "_git", return_value="dirty"), \
+            mock.patch.object(vh.gate_slots, "hold", hold), \
+            mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
+            mock.patch.object(signal, "signal"), \
+            redirect_stdout(out):  # fmt: skip
+            code = vh.main(["--full", "--remote-started"])
+        return code, out.getvalue().splitlines()[-1]
+
+    def test_remote_started_races_with_the_no_checks_bound(self):
+        raced = {}
+
+        def race(sha, *_a, order, mode, bound, **_k):
+            raced["bound"] = bound
+            return vh.Race(sha=sha, outcome="GREEN", ci_note="consulted", order=[])
+
+        hold = mock.MagicMock(return_value=contextlib.nullcontext())
+        code, _ = self.remote_started(hold, race)
+        self.assertEqual(code, 0)
+        self.assertEqual(raced["bound"], vh.NO_CHECKS_READS)
+        self.assertIsInstance(hold.call_args.kwargs["abandon"], vh.RemoteWatch)
+
+    def test_a_remote_settled_during_the_slot_wait_runs_nothing_locally(self):
+        def hold(abandon):
+            # The wait misses, asks the watch, and the remote is all green.
+            self.assertTrue(abandon())
+            raise vh.gate_slots.SlotAbandoned()
+
+        code, line = self.remote_started(
+            mock.MagicMock(side_effect=hold), AssertionError("raced")
+        )
+        self.assertEqual(code, 0)
+        self.assertTrue(line.startswith("verify-head: GREEN"), line)
+        self.assertIn("lint=ci:green[Lint]", line)
+        self.assertIn("killed=-", line)
+
+    def test_a_remote_red_during_the_slot_wait_is_red_with_nothing_run(self):
+        def hold(abandon):
+            self.assertTrue(abandon())
+            raise vh.gate_slots.SlotAbandoned()
+
+        code, line = self.remote_started(
+            mock.MagicMock(side_effect=hold),
+            AssertionError("raced"),
+            {"lint": ("red", "Lint"), "tools-tests": ("pending", "")},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("lint=ci:red[Lint]", line)
+        self.assertIn("tools-tests=-:unsettled", line)
 
     def test_the_committed_manifest_loads_into_a_plan(self):
         stages, buckets = vh.full_plan(ci_mirror.load())
@@ -891,6 +958,92 @@ class ReadCiTest(unittest.TestCase):
             self.stub(code, out)
             with self.assertRaises(wfc.WaitForChecksError):
                 vh.read_ci(SHA, "7", "o/r")
+
+    def test_a_head_with_no_check_yet_is_empty(self):
+        self.stub(0, '{"number": 7, "headRefOid": "%s"}' % SHA, [])
+        self.assertEqual(vh.read_ci(SHA, "7", "o/r"), {})
+
+
+class NoChecksWindowTest(unittest.TestCase):
+    """The first seconds after the trigger push: no check yet is not started."""
+
+    STAGES = {"lint": (None, 0, ""), "test": (None, 0, "")}
+
+    def test_no_checks_is_never_green_or_red(self):
+        h = Harness(self.STAGES, [{}, None, {}], interval=1, timeout=10)
+        r = h.run()
+        self.assertEqual(r.outcome, "TIMEOUT")  # unbounded: waits the timeout
+        self.assertEqual(r.settled, {})
+
+    def test_the_bound_refuses_a_head_that_never_registers(self):
+        h = Harness(self.STAGES, [{}, None, {}, {}], interval=1, bound=3)
+        r = h.run()
+        self.assertEqual(r.outcome, vh.NO_CHECKS)
+        self.assertEqual(h.ci_reads, 3)
+        self.assertEqual(r.killed, ["lint"])
+        self.assertEqual(r.settled, {})
+
+    def test_checks_that_register_inside_the_bound_race_as_usual(self):
+        h = Harness(
+            {"lint": (None, 0, ""), "test": (2, 0, "")},
+            [{}, {}, ci(lint=GREEN_LINT), None, None, None, None],
+            interval=1,
+            bound=3,
+        )
+        r = h.run()
+        # Once a check is seen, later empty reads count toward no bound.
+        self.assertEqual(r.outcome, "GREEN")
+        self.assertEqual(r.settled["lint"].side, "ci")
+
+    def test_the_bound_is_the_ci_waits_own(self):
+        self.assertEqual(vh.NO_CHECKS_READS, wfc.MAX_NONE_ROUNDS)
+
+
+class RemoteWatchTest(unittest.TestCase):
+    """The slot wait's give-up: CI settled every raced check, or one red."""
+
+    def watch(self, *reads):
+        clock = Clock()
+        script = list(reads)
+
+        def read():
+            entry = script.pop(0)
+            if isinstance(entry, Exception):
+                raise entry
+            return entry
+
+        return vh.RemoteWatch(read, 20, clock=clock), clock
+
+    def test_reads_ci_at_most_every_interval(self):
+        w, clock = self.watch(ci(), ci(lint=GREEN_LINT, test=GREEN_TEST))
+        self.assertFalse(w())
+        clock.sleep(2)
+        self.assertFalse(w())  # inside the interval: no read
+        clock.sleep(20)
+        self.assertTrue(w())
+
+    def test_pending_no_checks_and_failed_reads_do_not_settle(self):
+        w, clock = self.watch(
+            ci(lint=GREEN_LINT), {}, None, wfc.WaitForChecksError("x")
+        )
+        for _ in range(4):
+            self.assertFalse(w())
+            clock.sleep(20)
+
+    def test_one_red_settles(self):
+        w, _ = self.watch(ci(test=("red", "Tests")))
+        self.assertTrue(w())
+        self.assertEqual(w.states["test"], ("red", "Tests"))
+
+    def test_remote_ended_runs_nothing_and_names_ci(self):
+        green = vh.remote_ended(SHA, ["lint", "test"], ci(GREEN_LINT, GREEN_TEST))
+        self.assertEqual(green.outcome, "GREEN")
+        self.assertEqual({s.side for s in green.settled.values()}, {"ci"})
+        self.assertEqual(green.killed, [])
+        red = vh.remote_ended(SHA, ["lint", "test"], ci(test=("red", "Tests")))
+        self.assertEqual(red.outcome, "RED")
+        self.assertNotIn("lint", red.settled)
+        self.assertIn("test=ci:red[Tests]", vh.render(red, 3))
 
 
 class VerdictLineTest(unittest.TestCase):

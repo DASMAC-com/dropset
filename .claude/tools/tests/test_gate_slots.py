@@ -108,6 +108,22 @@ class InProcess(unittest.TestCase):
         )
         self.assertTrue(all("held by 2701 (pid 9)" in line for line in lines))
 
+    def test_an_abandoned_wait_holds_nothing_and_raises(self):
+        directory = self.state / gs.SUBDIR
+        directory.mkdir(parents=True)
+        blocker = gs._try(gs.slot_path(directory, 0))
+        self.addCleanup(os.close, blocker)
+        asks = iter([False, True])
+        sleeps = []
+        env = {gs.SLOTS_ENV: "1"}
+        with self.assertRaises(gs.SlotAbandoned):
+            with gs.hold(env, self.state, out=io.StringIO(), sleep=sleeps.append,
+                         abandon=lambda: next(asks)):  # fmt: skip
+                self.fail("the body ran without a slot")
+        # Asked after each miss: once before the one sleep, then given up.
+        self.assertEqual(sleeps, [gs.POLL_S])
+        self.assertNotIn(gs.HELD_ENV, env)
+
     def test_off_takes_no_slot(self):
         with gs.hold({gs.SLOTS_ENV: "off"}, self.state) as path:
             self.assertIsNone(path)

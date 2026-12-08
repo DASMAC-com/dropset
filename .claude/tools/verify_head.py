@@ -93,6 +93,14 @@ whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; t
 wait precedes the race's clock, so it counts toward no ``--timeout``, and the
 stages inherit the slot, so the ``tools-tests`` stage never waits on it.
 
+**``--remote-started``** is the gate's race (``ci_runs.py gate``): HEAD is
+the trigger commit, whose remote run is already going. A read finding no
+check on it is not started, never green or red, and :data:`NO_CHECKS_READS`
+such reads in a row end the race ``NO-CHECKS``, a refusal. While the run
+waits for a slot, CI is read every ``--interval``: a raced check red, or
+every one green, gives up the wait and settles the verdict from CI with
+nothing run locally. The red rule's cancel of the remote run is the gate's.
+
 **A head carrying ``skip-checks: true``** started no remote run, so CI is
 not polled and ``ci=`` reads ``not-consulted(skipped-by-trailer)``: a race on
 an intermediate head settles locally rather than waiting out the timeout.
@@ -106,7 +114,8 @@ lint=ci:green[Lint,Lint (clippy),Lint (rustdoc),Lint (tools-tests)] \
 test=local:green[/…/verify-head-0123456789ab-test.log] wall=212s \
 killed=lint ci=consulted
 
-``outcome`` is ``GREEN`` / ``RED`` / ``HEAD-MOVED`` / ``TIMEOUT``; each check
+``outcome`` is ``GREEN`` / ``RED`` / ``HEAD-MOVED`` / ``TIMEOUT`` /
+``NO-CHECKS``; each check
 is ``<side>:<state>[<detail>]``, ``side`` ``ci`` / ``local`` / ``-`` (never
 settled), detail the job name or the log path (``path:line: text`` on a
 local red). ``ci`` is ``consulted`` or ``not-consulted(<why>)``: on
@@ -168,6 +177,13 @@ DEFAULT_TIMEOUT = 3600
 
 #: Consecutive failed CI reads before the race stops consulting CI.
 MAX_CI_ERRORS = 3
+
+#: The outcome of a ``--remote-started`` race whose head still had no check
+#: after :data:`NO_CHECKS_READS` reads in a row: a refusal, never a pass.
+NO_CHECKS = "NO-CHECKS"
+
+#: Those reads: the CI wait's own bound on a no-checks read.
+NO_CHECKS_READS = wfc.MAX_NONE_ROUNDS
 
 #: Seconds between local-process polls; CI is polled every ``interval``.
 TICK = 1.0
@@ -648,6 +664,8 @@ def read_ci(
 ) -> dict[str, tuple[str, str]] | None:
     """Each stage's CI state for ``sha``, or ``None`` while CI is on another head.
 
+    ``{}`` when the head has no check at all yet: the first seconds after a
+    push, which the race reads as not started, never green or red.
     Raises :class:`wfc.WaitForChecksError` when either read fails.
     """
     # `gh pr view --repo` needs an argument, so with no PR name the branch.
@@ -662,6 +680,8 @@ def read_ci(
     if head.get("headRefOid") != sha:
         return None
     checks = wfc.read_checks(int(head["number"]), repo)
+    if not checks:
+        return {}
     return {
         name: bucket_state(checks, pattern, expected)
         for name, (pattern, expected) in buckets.items()
@@ -682,6 +702,7 @@ def race(
     timeout: float,
     order: list[str] | None = None,
     mode: str = "",
+    bound: int = 0,
 ) -> Race:
     """The race itself, with every side effect injected (see the tests).
 
@@ -690,6 +711,9 @@ def race(
     re-asked after each local stage: a hook that rewrote files leaves a tree
     CI's commit no longer matches, and CI stops being believed from then on.
     ``order`` is the stage names in run order (default: :data:`STAGES`'s).
+    ``bound`` (``--remote-started``) is the CI reads in a row that may find
+    no check on the head before the race ends :data:`NO_CHECKS`; ``0`` waits
+    as long as the timeout.
     """
     r = Race(sha=sha, ci_note=local_only or "consulted", mode=mode)
     if order is not None:
@@ -697,6 +721,7 @@ def race(
     order = r.order
     polling = not local_only
     errors = 0
+    unseen = 0  # CI reads in a row that found no check on the head
     began = clock()
     next_ci = began
     current = None  # (name, Stage)
@@ -730,6 +755,16 @@ def race(
                 if errors >= MAX_CI_ERRORS:
                     polling = False
                     r.ci_note = UNREACHABLE
+            else:
+                # No check yet (or the PR still on the old head) is not
+                # started: never green, never red, until the bound refuses.
+                # Once a check is seen (-1) the count stops for good.
+                if unseen >= 0:
+                    unseen = unseen + 1 if not states else -1
+                if bound and unseen >= bound:
+                    stop_local()
+                    r.outcome = NO_CHECKS
+                    return r
             for name, (state, jobs) in (states or {}).items():
                 if name in r.settled or state == "pending":
                     continue
@@ -839,6 +874,12 @@ def main(argv: list[str] | None = None) -> int:
         "remembered passes",
     )
     parser.add_argument(
+        "--remote-started",
+        action="store_true",
+        help="with --full: HEAD is the trigger commit (the gate's race); a head "
+        "with no check is refused, and the slot wait ends when CI settles first",
+    )
+    parser.add_argument(
         "--print-doctest-retry",
         metavar="LOG",
         type=Path,
@@ -850,8 +891,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if opts.interval < 1 or opts.timeout < 1:
         parser.error("--interval and --timeout must be positive")
-    if opts.force and not opts.full:
-        parser.error("--force needs --full")
+    if (opts.force or opts.remote_started) and not opts.full:
+        parser.error("--force and --remote-started need --full")
 
     sha = read_head()
     if not sha:
@@ -883,15 +924,76 @@ def main(argv: list[str] | None = None) -> int:
     except gate_slots.SlotConfigError as exc:
         print(f"verify-head: {exc}", file=sys.stderr)
         return 2
-    with gate_slots.hold():
-        # Fingerprinted inside the slot, so an edit made during the wait for
-        # one cannot leave a stale skip.
-        memory = GateMemory.open(rows, stages, root, opts.force)
-        for line in memory.lines:
-            print(line, flush=True)
-        stages = tuple(s for s in stages if s[0] not in memory.hits)
-        buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
-        return _verify(opts, sha, stages, buckets, "full", plan.verdict, memory)
+    # The gate's race triggered first, so the remote can settle every check
+    # while the local side still waits for a slot: then nothing runs here.
+    watch = None
+    if opts.remote_started and not local_only_reason(sha):
+        watch = RemoteWatch(
+            lambda: read_ci(sha, opts.pr, opts.repo, buckets), opts.interval
+        )
+    bound = NO_CHECKS_READS if opts.remote_started else 0
+    try:
+        with gate_slots.hold(abandon=watch):
+            # Fingerprinted inside the slot, so an edit made during the wait
+            # for one cannot leave a stale skip.
+            memory = GateMemory.open(rows, stages, root, opts.force)
+            for line in memory.lines:
+                print(line, flush=True)
+            stages = tuple(s for s in stages if s[0] not in memory.hits)
+            buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
+            return _verify(
+                opts, sha, stages, buckets, "full", plan.verdict, memory, bound
+            )
+    except gate_slots.SlotAbandoned:
+        result = remote_ended(sha, [n for n, _ in stages], watch.states)
+        result.skipped = plan.verdict
+        print(render(result, watch.waited), flush=True)
+        return 0 if result.outcome == "GREEN" else 1
+
+
+class RemoteWatch:
+    """The slot wait's ``abandon``: reads CI at most every ``interval``
+    seconds and answers ``True`` once any raced check is red or every one is
+    green, keeping the states it read. No check yet, a failed read or the PR
+    on another head is not settled."""
+
+    def __init__(self, read, interval: float, clock=time.monotonic):
+        self.read, self.interval, self.clock = read, interval, clock
+        self.began = clock()
+        self.next = self.began
+        self.states: dict[str, tuple[str, str]] = {}
+
+    @property
+    def waited(self) -> float:
+        return self.clock() - self.began
+
+    def __call__(self) -> bool:
+        if self.clock() < self.next:
+            return False
+        self.next = self.clock() + self.interval
+        try:
+            states = self.read()
+        except (wfc.WaitForChecksError, ValueError, KeyError):
+            return False
+        if not states:
+            return False
+        kinds = {state for state, _ in states.values()}
+        if "red" in kinds or kinds == {"green"}:
+            self.states = states
+            return True
+        return False
+
+
+def remote_ended(sha: str, order: list[str], states) -> Race:
+    """The verdict when the remote settled the race before the local side
+    held a slot: every check CI's, nothing run or killed here."""
+    r = Race(sha=sha, ci_note="consulted", mode="full", order=list(order))
+    for name, (state, jobs) in states.items():
+        if state != "pending":
+            r.settled[name] = Settled("ci", state == "green", jobs)
+    red = any(not s.green for s in r.settled.values())
+    r.outcome = "RED" if red else "GREEN"
+    return r
 
 
 #: What fingerprinting the tree can raise; any of them leaves the memory inert.
@@ -991,6 +1093,7 @@ def _verify(
     mode: str,
     skipped: list[str],
     memory: GateMemory | None = None,
+    bound: int = 0,
 ) -> int:
     started: list[Stage] = []
     deferred: list[int] = []
@@ -1037,6 +1140,7 @@ def _verify(
             timeout=opts.timeout,
             order=[name for name, _ in stages],
             mode=mode,
+            bound=bound,
         )
         result.skipped = skipped
         result.remembered = memory.verdict if memory is not None else []
