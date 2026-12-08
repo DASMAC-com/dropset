@@ -152,14 +152,18 @@ EXPECTED_TOOLS = {
     "no_destructive_bash.py": frozenset({"Bash"}),
     "worktree_edit_guard.py": frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
     "no_private_key_access.py": frozenset({"Bash", "Edit", "Write", "MultiEdit"}),
+    # One GitHub MCP write stands for the family: a matcher selecting it
+    # (`mcp__github__.*`) selects every write the guard inspects.
+    "no_pointer_branch_access.py": frozenset({"Bash", "mcp__github__create_branch"}),
 }
 
 # Guards whose matchers must between them select EVERY expected tool, not just
 # one. The others inspect one family of tools, so "selects any" is the right
-# test; the private-key guard spans Bash and the edit tools, and wired under
-# only one of them (the shared `Bash` block is the likeliest paste) it reads
-# as wired while half of it never fires.
-REQUIRE_ALL_TOOLS = frozenset({"no_private_key_access.py"})
+# test; the private-key guard spans Bash and the edit tools, and the
+# pointer-branch guard Bash and the GitHub MCP. Wired under only one of them
+# (the shared `Bash` block is the likeliest paste) either reads as wired while
+# half of it never fires.
+REQUIRE_ALL_TOOLS = frozenset({"no_private_key_access.py", "no_pointer_branch_access.py"})
 
 # The `permissions.deny` rules the private-key guard's other layer needs. A
 # deny rule is evaluated ahead of every allow and is not consulted by the
