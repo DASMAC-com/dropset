@@ -107,7 +107,8 @@ pending forever and hang the queue (the hazard the `changes` job in
 
 **`Git sync branch move` is hand-run, never a check.**
 `gitsync-branch-move.yml` triggers only on `workflow_dispatch`, moving a
-branch CloudFormation Git sync watches to a named commit. It never runs
+branch CloudFormation Git sync watches to a named commit (refusing `main`
+and any branch off its allow-list). It never runs
 on a PR or in the queue, so it has no concurrency block
 (`test_ci_concurrency.py` requires one only of a `pull_request`
 workflow). Keep it out of the ruleset: a required context that only a

@@ -584,9 +584,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
        --reviewed-fingerprint <step-17 fingerprint> --then-watch
      ```
 
-     Its result is step 22's verdict, read there without a second
-     command; a `mode: enqueue` verdict never reached the watch, and
-     its branches are in [`queue-verdicts.md`](queue-verdicts.md). A
+     Once it reaches the watch, its result is step 22's verdict, read
+     there without a second command; a `mode: enqueue` verdict never
+     reached it (`queue-verdicts.md` → "Enqueue verdicts that never
+     reached the watch"). A
      denial takes the top's rule (both identifiers in the ask, after an
      asked handoff too; no MCP merge).
 
@@ -610,8 +611,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    merge-queue handoff"). Say once it is queued, then silent. Exit 0 is
    `merged`: its line is the first of `read_result.py <output> --tail 3`; a
    non-zero exit reads `--field conclusion`, never a grep. Without background
-   commands, take `queue-verdicts.md`'s cron fallback. Your own `MERGED` read
-   beats any older verdict; never re-read the merge ref.
+   commands, take `queue-verdicts.md` → "The cron fallback". Your own `MERGED`
+   read beats any older verdict; never re-read the merge ref.
 
    - **`merged`** → the issue stays In Review; enter `/post-merge`
      unasked with the merged line.

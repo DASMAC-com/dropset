@@ -404,21 +404,31 @@ wasm: check-wasm
 # to sdk/conformance/*.json (instead of stdout, avoiding a shell redirect),
 # so the generators stay the single source of truth.
 #
-# One build over the SDK test package set, then the binaries run directly
-# (each bakes its output path in at compile time). A `cargo run -p` per
-# crate resolved features for that crate alone, so syn, serde and bytemuck
-# were rebuilt per run and again by the SDK job's `cargo test`, which now
-# reuses this build.
-SDK_TEST_PACKAGES := -p dropset-math-core -p dropset-interface -p dropset-sdk
+# One build over the SDK test crates, then the binaries run directly (each
+# bakes its output path in at compile time). A `cargo run -p` per crate
+# resolved features for that crate alone, so syn, serde and bytemuck were
+# rebuilt per crate and again by the SDK job's `cargo test`, which now
+# reuses this build. The binaries are copied out first, as `tui-prebuild`'s
+# bots are: under the shared cargo pool another worktree's build can
+# overwrite the pool's copy, whose baked-in path is that worktree's.
+SDK_TEST_CRATES := dropset-math-core dropset-interface dropset-sdk
 CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
 	gen_simulate_swap
+CONFORMANCE_GEN_DIR := target/conformance-gen
+.PHONY: conformance-generators
+conformance-generators:
+	cargo build $(addprefix -p ,$(SDK_TEST_CRATES)) \
+		$(CONFORMANCE_GENERATORS:%=--example %)
+	mkdir -p $(CONFORMANCE_GEN_DIR)
+	cp $(CONFORMANCE_GENERATORS:%=$(CARGO_TARGET)/debug/examples/%) \
+		$(CONFORMANCE_GEN_DIR)/
+
 .PHONY: conformance-vectors
-conformance-vectors:
-	cargo build $(SDK_TEST_PACKAGES) $(CONFORMANCE_GENERATORS:%=--example %)
-	$(CARGO_TARGET)/debug/examples/gen_conformance --write
-	$(CARGO_TARGET)/debug/examples/gen_quoting --write
-	$(CARGO_TARGET)/debug/examples/gen_share --write
-	$(CARGO_TARGET)/debug/examples/gen_simulate_swap --write
+conformance-vectors: conformance-generators
+	$(CONFORMANCE_GEN_DIR)/gen_conformance --write
+	$(CONFORMANCE_GEN_DIR)/gen_quoting --write
+	$(CONFORMANCE_GEN_DIR)/gen_share --write
+	$(CONFORMANCE_GEN_DIR)/gen_simulate_swap --write
 
 # Freshness gate (CI): regenerate the vectors, then stage + diff against
 # HEAD so a hand-edited or stale vector — and an added or removed one —
@@ -434,7 +444,7 @@ check-conformance-vectors: conformance-vectors
 # the conformance vectors) and the TS conformance check.
 .PHONY: sdk-test
 sdk-test: check-pnpm
-	cargo test $(SDK_TEST_PACKAGES)
+	cargo test $(addprefix -p ,$(SDK_TEST_CRATES))
 	cd sdk/ts && pnpm test
 
 # === Dev servers & control plane ===

@@ -7,7 +7,7 @@
 # a setting someone can change by accident:
 #
 #   1. It is NOT in the repository ruleset's required-check set (see
-#      docs/conventions/github-actions.md → "Required status checks", whose nine
+#      docs/conventions/github-actions.md → "Required status checks", whose
 #      contexts this deliberately does not join).
 #   2. It does not trigger on `merge_group`, so it never runs as a
 #      merge-queue check at all and cannot dequeue anything.
