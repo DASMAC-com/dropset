@@ -294,10 +294,10 @@ slot is held; a run nested in a holder inherits its slot through
 ## The fleet verbs
 
 - **`fleet down`** — the evening's wind-down listing
-  (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes,
-  everything else pauses, each live PR's mergeability and queue entry
-  beside it, then the two message texts the scheduler sends. The
-  protocol is `fleet-winddown.md` → "The listing".
+  (`.claude/tools/fleet_winddown.py`, read-only): In Review finishes, everything
+  else pauses, each live PR's mergeability and queue entry beside it, then the
+  two message texts the scheduler sends. The protocol starts at
+  `fleet-winddown.md` → "The listing".
 
 - **`fleet [go]`** — resume the whole **fleet**: one iTerm tab per
   in-flight Linear issue, each with `issue <n>` typed **and Enter
