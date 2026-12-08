@@ -399,11 +399,11 @@ Starting the node does not call it yet; that belongs to the runtime.
   migration in its own transaction, with 60 seconds per statement. Two
   nodes migrating at once take turns on a lock: the second waits up to
   10 minutes, then finds nothing to do.
-- **Refusals.** Migrating refuses, applying nothing, when the database
-  is dirty, when an applied migration's file has changed, or when the
-  database holds a migration the binary does not know. Every applied
-  migration is checked before anything runs. The second names both versions and the
-  line to run: "the database is at 7, this binary knows up to 6; run
+- **Refusals.** Migrating refuses, applying nothing, when the database is dirty,
+  when an applied migration's file has changed, or when the database holds a
+  migration the binary does not know. Every applied migration is checked before
+  anything runs. The last names both versions and the line to run: "the
+  database is at 7, this binary knows up to 6; run
   `dropset-node db revert --to 6` from the newer image".
 - **`dropset-node db revert --to <version>`** runs the down file of
   every applied migration above that version, newest first, each in its

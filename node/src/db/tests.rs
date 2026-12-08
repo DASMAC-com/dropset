@@ -221,7 +221,11 @@ async fn a_silent_server_ends_in_the_connect_limit() {
         matches!(error, DbError::ConnectTimeout { secs: 10, .. }),
         "{error}"
     );
-    assert!(started.elapsed() >= CONNECT_TIMEOUT, "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() >= CONNECT_TIMEOUT,
+        "{:?}",
+        started.elapsed()
+    );
     drop(listener);
 }
 

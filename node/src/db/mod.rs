@@ -1,4 +1,5 @@
 // cspell:word pgpass
+// cspell:word PGOPTIONS
 
 //! The node's database: the opener, the IAM token, and the migration runner
 //! and its revert. See `docs/node.md`, "The database".
