@@ -265,8 +265,11 @@ later from a complaint that CI feels slow.
 `make ci-metrics` (`.claude/tools/ci_metrics.py`) is the way to re-measure.
 It groups the last `--days` of `merge_group` runs by queue entry and reports
 each entry's critical path (earliest job start to latest job completion
-across every workflow), per-job duration percentiles, which job was slowest
-per entry, and the entries that were not all-green with their failed jobs.
+across every workflow), per-job duration percentiles, each job's marginal
+saving, which job was slowest per entry, and the entries that were not
+all-green with their failed jobs.
+A job's marginal saving is the figure to cite for a skip; the slowest-job
+count is not a saving (section 9, "The queue's Rust legs stay unscoped").
 An entry with a run still going is in flight: it is left out of the
 per-entry statistics and named on a line of its own, though its completed
 jobs still count toward the per-job durations.
@@ -772,7 +775,8 @@ builds neither Rust nor the frontend. The audit ignore files and
 
 The decks are rarely edited, and their build was about 0.4 minutes of
 `Lint`, the queue's slowest job on 42 of 80 entries (2026-12-02 to
-2026-12-04). So the decks build is the one decided exception to the
+2026-12-04); that time is an upper bound on the saving, not a measured
+marginal saving. So the decks build is the one decided exception to the
 queue running everything: it runs only when the diff touches the
 `decks` queue class, on `pull_request` and `merge_group` alike. A `push`
 to main skips it regardless.
@@ -802,6 +806,28 @@ to main skips it regardless.
   most of the saving. Locally nothing changes: the merge gate's
   `frontend` class already runs `decks-build` only when its sources are
   reached.
+
+### The queue's Rust legs stay unscoped
+
+The Rust lint legs (`Lint (clippy)`, `Lint (rustdoc)`) and `SDK` run in
+full in the queue, and no queue-path skip is built for them. The queue's
+full run is the backstop for what a pull request's scoped run skipped
+wrongly.
+
+- **The measurement.** Over 80 settled entries (2026-12-04 to 2026-12-07)
+  the entry critical path had a 2.6 minute median. The per-job medians, in
+  minutes, were `SDK` 2.5, `Lint (rustdoc)` 2.5, `Tests` 2.1,
+  `Lint (clippy)` 2.0, `Lint (tools-tests)` 1.9 and `Lint` 1.9. The slowest
+  job is not the saving: leaving out `Lint (rustdoc)` would have saved about
+  0.1 minutes an entry, because `SDK` then sets the path. The figure for a
+  job is its marginal saving: the entry's latest finish minus the latest
+  finish of the other jobs, since a skip starts no other job sooner
+  (`make ci-metrics`, section 4).
+- **The saving was too small.** A skip would have saved at most about 0.5
+  minutes an entry, and only with the lint legs and `SDK` gated together.
+- **A path filter cannot see every input.** A non-Rust file a crate
+  compiles in (`include_str!` and kin) changes the build without matching a
+  Rust glob, and only the queue's unscoped run catches it.
 
 ## 10. The node version check
 
