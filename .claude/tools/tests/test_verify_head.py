@@ -1234,6 +1234,14 @@ class DoctestRaceTest(unittest.TestCase):
             "lane:/pool/lane-0,key:/repo/.claude/worktrees/2382/wrap,crate:dropset_sdk",
         )
 
+    def test_the_build_dir_beats_a_set_target_dir(self):
+        env = {"CARGO_BUILD_BUILD_DIR": "/pool/lane-0", "CARGO_TARGET_DIR": "/t"}
+        self.assertTrue(
+            vh.race_attribution(self.log(CRATE_COMPILE_LOG), env).startswith(
+                "lane:/pool/lane-0,"
+            )
+        )
+
     def test_a_pre_split_session_s_lane_is_its_target_dir(self):
         env = {"CARGO_TARGET_DIR": "/pool/lane-1"}
         self.assertTrue(

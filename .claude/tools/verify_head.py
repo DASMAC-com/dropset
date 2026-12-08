@@ -356,8 +356,8 @@ def is_doctest_race(log: Path) -> bool:
 def race_attribution(log: Path, env=None) -> str:
     """The ``race=`` field naming what the E0463 race ran under.
 
-    ``lane`` is the session's ``CARGO_BUILD_BUILD_DIR`` (a pre-split
-    session's lane-shaped ``CARGO_TARGET_DIR`` when unset), ``key`` its
+    ``lane`` is the session's ``CARGO_BUILD_BUILD_DIR``, else any set
+    ``CARGO_TARGET_DIR`` (a pre-split session's lane), ``key`` its
     ``RUSTC_WORKSPACE_WRAPPER`` (``-`` when unset), and ``crate`` every crate
     rustdoc could not find in the doctest section, ``+``-joined. A key naming
     another checkout points at a shared key; one naming this checkout means

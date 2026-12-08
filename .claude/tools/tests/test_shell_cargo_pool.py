@@ -2,14 +2,15 @@
 # cspell:word nocapture
 """Tests for the cargo pool's per-checkout keys in ``.claude/shell/init.zsh``.
 
-Two halves. The launcher half sources a copy of the file placed in a throwaway
-base checkout (the file derives its repo root from its own location) with a
-stub ``claude`` that prints the keys it was handed, so it reads back what a
-real session would start under. The cargo half builds one tiny workspace from
-two checkouts into one shared target directory, the lane's shape, and shows a
-sibling's build is never reused under per-checkout wrappers — and is under a
-shared one, which is what makes the first assertion mean something. Skipped
-where ``zsh`` or ``cargo`` is absent.
+Three parts. The launcher part sources a copy of the file placed in a
+throwaway base checkout (the file derives its repo root from its own location)
+with a stub ``claude`` that prints the keys it was handed, so it reads back
+what a real session would start under. The cargo part builds one tiny
+workspace from two checkouts into one shared build directory, the lane's
+shape, and shows a sibling's build is never reused under per-checkout wrappers
+— and is under a shared one, which is what makes the first assertion mean
+something. The binary part repeats the build-lane binary race against the
+hook's own exports. Skipped where ``zsh`` or a cargo with build-dir is absent.
 """
 
 from __future__ import annotations
@@ -188,7 +189,23 @@ CRATE_A = "pub struct Level {\n    pub price: u64,\n}\n"
 CRATE_B = "pub fn price(l: &a::Level) -> u64 {\n    l.price\n}\n"
 
 
-@unittest.skipUnless(shutil.which("cargo"), "needs cargo")
+def _cargo_at_least(major: int, minor: int) -> bool:
+    try:
+        out = subprocess.run(
+            ["cargo", "--version"], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    hit = re.search(r"cargo (\d+)\.(\d+)", out)
+    return bool(hit) and (int(hit.group(1)), int(hit.group(2))) >= (major, minor)
+
+
+#: The build dir (`CARGO_BUILD_BUILD_DIR`) is stable from cargo 1.91; an older
+#: cargo ignores it, so the cargo halves would not build on a shared lane.
+HAS_BUILD_DIR = bool(shutil.which("cargo")) and _cargo_at_least(1, 91)
+
+
+@unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
 class TwoCheckoutsTest(unittest.TestCase):
     """Checkout B breaks crate `a` BEFORE A builds, so B's source is older than
     the shared slot's last build — the case mtime freshness gets wrong."""
@@ -250,7 +267,7 @@ class TwoCheckoutsTest(unittest.TestCase):
                 self.assertNotEqual(self.cargo("B", "B", *args), 0)
 
     def test_concurrent_builds_stay_isolated(self) -> None:
-        # Both at once on the one target dir: cargo's lock serializes the
+        # Both at once on the one build dir: cargo's lock serializes the
         # compiles and the keys give each its own slot, so neither reads the
         # other's artifact mid-build. (Doctests run after cargo drops the lock
         # and are not covered here.)
@@ -279,21 +296,8 @@ BIN_TEST = (
 )
 
 
-def _cargo_at_least(major: int, minor: int) -> bool:
-    try:
-        out = subprocess.run(
-            ["cargo", "--version"], capture_output=True, text=True, check=True
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    hit = re.search(r"cargo (\d+)\.(\d+)", out)
-    return bool(hit) and (int(hit.group(1)), int(hit.group(2))) >= (major, minor)
-
-
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
-@unittest.skipUnless(
-    shutil.which("cargo") and _cargo_at_least(1, 91), "needs cargo with build-dir"
-)
+@unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
 class OwnBinaryTest(unittest.TestCase):
     """The build-lane binary race, against the hook's own exports. Two
     worktrees of one fake base repo, on one lane, each hold package `binexe`
@@ -329,13 +333,11 @@ class OwnBinaryTest(unittest.TestCase):
     def hook_env(self, tag: str) -> dict[str, str]:
         """The pool variables the hook exports inside worktree `tag`, on one
         lane under a scratch cargo home (cargo itself keeps the real one)."""
-        names = (*KEYS, "CARGO_TARGET_DIR")
-        probe = "; ".join(f'print -r -- "{n}=${{{n}-}}"' for n in names)
         out = subprocess.run(
             [
                 "zsh",
                 "-fc",
-                f'source "$1" || exit 9; cd "$2" || exit 8; {probe}',
+                f'source "$1" || exit 9; cd "$2" || exit 8; {_PROBE}',
                 "zsh",
                 str(self.repo / ".claude" / "shell" / "init.zsh"),
                 str(self.wt(tag)),

@@ -382,7 +382,15 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                     self._dirs(self._wt("2261"), env=env), (self._lane(1), _UNSET)
                 )
 
-    def test_a_reload_unsets_the_old_hooks_owned_target_dir(self):
+    def test_a_pre_split_lane_target_dir_is_unset_on_leaving(self):
+        for env in (
+            {"CARGO_TARGET_DIR": self._lane(1)},
+            {"CARGO_TARGET_DIR": self._lane(1), "DS_CARGO_POOL": "0"},
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(self._dirs(self.outside, env=env), (_UNSET, _UNSET))
+
+    def test_a_reload_unsets_the_old_hook_s_owned_target_dir(self):
         old = (
             "_DS_CARGO_POOL_OWNED[CARGO_TARGET_DIR]=%s; "
             "export CARGO_TARGET_DIR=%s; _ds_cargo_pool; "

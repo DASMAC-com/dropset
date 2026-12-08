@@ -98,7 +98,7 @@ temporary worktree, no PR").
 One pool serializes every build through cargo's lock, and one build
 cannot fill the machine: its tail is serial (the last large crate, the
 link step; rustdoc runs one thread per crate), so one lane leaves the
-machine about half idle, while a target directory per worktree overloads
+machine about half idle, while a build directory per worktree overloads
 it. Lanes are the middle: **`DS_CARGO_LANES`** directories, a worktree on
 lane *its issue number modulo the count* (a directory named `<n>`, or a
 pre-rename `eng-<n>` / `ceo-<n>`), the base repo and any other name on

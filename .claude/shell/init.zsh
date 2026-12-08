@@ -192,13 +192,13 @@ _ds_cargo_pool() {
   # behavior, never another checkout's path. CLIPPY_CONF_DIR also moves
   # clippy's config lookup to the checkout root: harmless while no clippy.toml
   # exists, but a crate-local one would be ignored, so put any at the root.
-  # BUILD DIR, NOT TARGET DIR. The lane is cargo's build dir, its
-  # intermediates; the final artifacts cargo uplifts (the top-level binaries,
-  # examples, the program `.so`) land in each checkout's own `target/`. With
-  # the lane as the target dir those were last-build-wins, so a test that runs
-  # a binary through `CARGO_BIN_EXE_<name>` could run a sibling's. The build
-  # lock is on the build dir, so the lane stays serial. A lane-shaped target
-  # dir (the pre-split export) is unset; a hand pin survives.
+  #
+  # BUILD DIR, NOT TARGET DIR. The lane is cargo's build dir, its intermediates;
+  # the final artifacts land in each checkout's own `target/`. With the lane as
+  # the target dir those were last-build-wins, so a test that runs a binary
+  # through `CARGO_BIN_EXE_<name>` could run a sibling's. The build lock is on
+  # the build dir, so the lane stays serial. A lane-shaped target dir (the
+  # pre-split export) is unset; a hand pin survives.
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"
   [[ -x "$wrapper" ]] || checkout="" wrapper=""
   for var value in CARGO_BUILD_BUILD_DIR "$target" CARGO_TARGET_DIR "" \

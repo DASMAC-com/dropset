@@ -409,7 +409,8 @@ wasm: check-wasm
 # resolved features for that crate alone, so syn, serde and bytemuck were
 # rebuilt per crate and again by the SDK job's `cargo test`, which now
 # reuses this build. The binaries are copied out first, so a later build
-# relinking them cannot swap one under the run.
+# in this checkout (or under a set CARGO_TARGET_DIR) cannot relink one under
+# the run.
 SDK_TEST_CRATES := dropset-math-core dropset-interface dropset-sdk
 CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
 	gen_simulate_swap
