@@ -112,7 +112,8 @@ Two tests hold the rule:
 ## What it prints
 
 The node logs to standard output, one JSON object per line (the
-settings' start lines excepted, below), and writes nothing to a file.
+settings' start lines excepted, below), and writes no log line to a
+file; its one file is the pid file ("The pid file").
 Standard error carries only the settings errors of a bad environment,
 before any log line, with exit status 2, and, until the node installs
 its own panic hook, the default message of a panic.
