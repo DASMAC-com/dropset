@@ -107,30 +107,50 @@ Two tests hold the rule:
 
 ## What it prints
 
-One line to standard output per stage of its life, plus one per setting
-once it has started:
+The node logs to standard output, one JSON object per line, and writes
+nothing to a file. Standard error carries only the settings errors of a
+bad environment, before any log line, with exit status 2.
 
-| Stage    | Line                                                  |
-| -------- | ----------------------------------------------------- |
-| Start    | `dropset-node <version> <build> started`              |
-| Settings | `dropset-node setting <VAR> <value> <set or default>` |
-| Alive    | `dropset-node heartbeat <n>`, at the heartbeat period |
-| Shutdown | `dropset-node shutting down`                          |
+- The fields come in a fixed order: `ts`, the time of the event (UTC,
+  RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
+  (`info`, `warn` or `error`); `msg`, the line's name in lower-case
+  words; then the line's own fields as tabled below. A field added later
+  goes last, and a field with nothing to say is left out, never `null`.
+- Field names are lower-case with underscores, a number carrying its
+  unit in its name (`_ms`, `_secs`, `_bytes`). Values are strings, whole
+  numbers, booleans or lists of strings. Free text is cut to 1,000
+  characters and a list to 50 entries, ending in `…` when cut.
+- A line is written whole, so two never mix. A failed write loses that
+  line and the node runs on.
 
-- `<version>` is the crate version.
-- The setting lines follow the start line in name order. A secret's
-  line reads only `set` or `unset`, an RPC list's names each entry's two
-  hosts in order (`<http host>|<ws host>,…`, where two providers paired
-  by mistake show), and the region gets a line when the IAM login is
-  chosen.
-- `<build>` is the full git commit SHA the binary was built from, baked
-  in at compile time from the `DROPSET_NODE_BUILD` environment variable.
-  It reads `unknown` when that is absent or empty.
-- `<n>` counts the heartbeats from 1.
-- The shutdown line prints on the terminate signal or the interrupt
-  signal, at once rather than at the next heartbeat, and the process
-  then exits with success. Any other exit is a failure: the node exits
-  non-zero, without the shutdown line.
+| Line            | Level | Fields, in order               | When                                         |
+| --------------- | ----- | ------------------------------ | -------------------------------------------- |
+| `started`       | info  | `version`, `build`, `pid`      | once the settings and signal handlers are in |
+| `heartbeat`     | info  | `n`, the beats counted from 1  | at each heartbeat period                     |
+| `shutting down` | info  | `records_unwritten`, 0 for now | on the terminate or interrupt signal         |
+| `fatal`         | error | `error`, `exit_code`           | on a failure while running                   |
+
+- `version` is the crate version; `build` is the full git commit SHA the
+  binary was built from, baked in at compile time from the
+  `DROPSET_NODE_BUILD` environment variable, or `unknown` when that is
+  absent or empty; `pid` is the process id.
+- `shutting down` is written at once rather than at the next heartbeat,
+  and the process then exits with success. Any other exit is a failure:
+  the node exits non-zero, without `shutting down`.
+- `fatal` is the last line of a failed run, which exits with its
+  `exit_code`. Its `error` is the node's own wording naming the step
+  that failed, never a library's or the system's text.
+
+The table is held to the node's list of lines by a test. Every line also
+has a fixture under `node/src/logger/fixtures/`.
+
+The settings' start lines are still plain text, one per setting after
+`started`, until the event-lines design gives the `setting` line its
+fields: `dropset-node setting <VAR> <value> <set or default>`, in name
+order. A secret's line reads only `set` or `unset`, an RPC list's names
+each entry's two hosts in order (`<http host>|<ws host>,…`, where two
+providers paired by mistake show), and the region gets a line when the
+IAM login is chosen.
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:

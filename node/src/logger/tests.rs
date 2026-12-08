@@ -1,0 +1,270 @@
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use super::*;
+
+/// The fixed clock every fixture is written at: 2026-11-30T14:03:22.123456Z.
+fn fixed() -> SystemTime {
+    UNIX_EPOCH + Duration::new(1_796_047_402, 123_456_000)
+}
+
+/// Each `msg`'s sample lines with fixed values, and the fixture they must
+/// render to byte for byte. The match is exhaustive, so a line added to
+/// the list without a fixture here does not compile.
+fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
+    match msg {
+        Msg::Started => (
+            vec![Line::Started {
+                version: "0.1.0",
+                build: "abc1234",
+                pid: 4242,
+            }],
+            include_str!("fixtures/started.jsonl"),
+        ),
+        Msg::Heartbeat => (
+            vec![Line::Heartbeat { n: 1 }, Line::Heartbeat { n: 42 }],
+            include_str!("fixtures/heartbeat.jsonl"),
+        ),
+        Msg::ShuttingDown => (
+            vec![Line::ShuttingDown {
+                records_unwritten: 0,
+            }],
+            include_str!("fixtures/shutting_down.jsonl"),
+        ),
+        Msg::Fatal => (
+            vec![
+                Line::Fatal {
+                    error: FatalError::SignalHandler,
+                },
+                Line::Fatal {
+                    error: FatalError::SignalThreadEnded,
+                },
+            ],
+            include_str!("fixtures/fatal.jsonl"),
+        ),
+    }
+}
+
+#[test]
+fn every_line_matches_its_fixture() {
+    for msg in Msg::ALL {
+        let (lines, fixture) = sample(msg);
+        let rendered: String = lines.iter().map(|line| render(line, fixed())).collect();
+        assert_eq!(rendered, fixture, "the {:?} fixture", msg.as_str());
+        for line in &lines {
+            assert_eq!(
+                line.msg(),
+                msg,
+                "a {:?} sample is another line",
+                msg.as_str()
+            );
+        }
+    }
+}
+
+#[test]
+fn names_follow_the_format() {
+    let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
+    for msg in Msg::ALL {
+        let name = msg.as_str();
+        assert!(name.split(' ').all(word), "msg {name:?}");
+        for line in sample(msg).0 {
+            for (field, _) in line.fields() {
+                assert!(field.split('_').all(word), "field {field:?} of {name:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn msg_values_are_unique() {
+    for (i, a) in Msg::ALL.iter().enumerate() {
+        for b in &Msg::ALL[i + 1..] {
+            assert_ne!(a.as_str(), b.as_str());
+        }
+    }
+}
+
+/// The `msg` cell of each row of the table of lines in `docs/node.md`.
+fn docs_table_msgs(doc: &str) -> Vec<String> {
+    doc.lines()
+        .skip_while(|line| *line != "## What it prints")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|rest| rest.split_once('`'))
+        .map(|(msg, _)| msg.to_owned())
+        .collect()
+}
+
+#[test]
+fn the_docs_table_lists_exactly_the_lines() {
+    let doc = include_str!("../../../docs/node.md");
+    let tabled = docs_table_msgs(doc);
+    let listed: Vec<String> = Msg::ALL.iter().map(|m| m.as_str().to_owned()).collect();
+    assert_eq!(tabled, listed, "docs/node.md, \"What it prints\"");
+}
+
+#[test]
+fn the_docs_table_reader_sees_rows_only() {
+    let doc = "## What it prints\n\n| Line | Level |\n| --- | --- |\n\
+               | `a b` | info |\n| `c` | error |\n\n## Next\n\n| `d` | info |\n";
+    assert_eq!(docs_table_msgs(doc), ["a b", "c"]);
+}
+
+#[test]
+fn free_text_and_lists_are_cut() {
+    assert_eq!(cut_text("short", 10), "short");
+    assert_eq!(cut_text("abcdef", 4), "abc…");
+    // Characters, not bytes: a cut never splits one.
+    assert_eq!(cut_text("→→→→→", 3), "→→…");
+    let list: Vec<String> = (0..5).map(|i| i.to_string()).collect();
+    assert_eq!(cut_list(&list, 5), list);
+    assert_eq!(cut_list(&list, 3), ["0", "1", "…"]);
+
+    let long = "x".repeat(TEXT_LIMIT + 10);
+    let written = json_value(&Value::Text(long));
+    assert_eq!(
+        written.chars().count(),
+        TEXT_LIMIT + 2,
+        "the limit plus quotes"
+    );
+    assert!(written.ends_with("…\""));
+    let many: Vec<String> = (0..LIST_LIMIT + 5).map(|i| i.to_string()).collect();
+    let written: Vec<String> = serde_json::from_str(&json_value(&Value::List(many))).unwrap();
+    assert_eq!(written.len(), LIST_LIMIT);
+    assert_eq!(written.last().map(String::as_str), Some("…"));
+    assert_eq!(json_value(&Value::Bool(true)), "true");
+}
+
+#[test]
+fn a_value_is_escaped_inside_its_one_line() {
+    let line = render(
+        &Line::Started {
+            version: "1\n\"2\"",
+            build: "b",
+            pid: 1,
+        },
+        fixed(),
+    );
+    assert_eq!(line.matches('\n').count(), 1);
+    assert!(line.ends_with("}\n"));
+    let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(parsed["version"], "1\n\"2\"");
+}
+
+/// A sink the test can read back.
+#[derive(Clone, Default)]
+struct Shared(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Shared {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Shared {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// A sink whose reader has gone.
+struct Gone;
+
+impl io::Write for Gone {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from(io::ErrorKind::BrokenPipe))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::BrokenPipe))
+    }
+}
+
+#[test]
+fn the_logger_stamps_with_its_clock() {
+    let sink = Shared::default();
+    let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
+    logger.log(&Line::Heartbeat { n: 1 });
+    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 1 }, fixed()));
+}
+
+#[test]
+fn lines_from_many_threads_never_mix() {
+    let sink = Shared::default();
+    let logger = Arc::new(Logger::new(Box::new(fixed), Box::new(sink.clone())));
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let logger = Arc::clone(&logger);
+            thread::spawn(move || {
+                for n in 0..200 {
+                    logger.log(&Line::Heartbeat { n });
+                }
+            })
+        })
+        .collect();
+    for handle in threads {
+        handle.join().unwrap();
+    }
+    let text = sink.text();
+    assert_eq!(text.lines().count(), 8 * 200);
+    for line in text.lines() {
+        let parsed: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(parsed["msg"], "heartbeat");
+    }
+}
+
+#[test]
+fn a_failed_write_is_ignored() {
+    let logger = Logger::new(Box::new(fixed), Box::new(Gone));
+    logger.log(&Line::Heartbeat { n: 1 });
+    logger.log(&Line::Heartbeat { n: 2 });
+}
+
+#[test]
+fn a_panic_inside_the_logger_loses_one_line_only() {
+    let sink = Shared::default();
+    let calls = AtomicUsize::new(0);
+    let clock = move || {
+        assert!(
+            calls.fetch_add(1, Ordering::Relaxed) != 0,
+            "the first stamp fails"
+        );
+        fixed()
+    };
+    let logger = Logger::new(Box::new(clock), Box::new(sink.clone()));
+    logger.log(&Line::Heartbeat { n: 1 });
+    logger.log(&Line::Heartbeat { n: 2 });
+    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
+}
+
+/// A sink that panics on its first write, while the logger holds its lock.
+struct PanicsOnce(bool, Shared);
+
+impl io::Write for PanicsOnce {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if !self.0 {
+            self.0 = true;
+            panic!("the sink fails");
+        }
+        self.1.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_panic_under_the_lock_does_not_shut_it() {
+    let sink = Shared::default();
+    let logger = Logger::new(Box::new(fixed), Box::new(PanicsOnce(false, sink.clone())));
+    logger.log(&Line::Heartbeat { n: 1 });
+    logger.log(&Line::Heartbeat { n: 2 });
+    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
+}
