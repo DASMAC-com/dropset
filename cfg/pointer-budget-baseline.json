@@ -93,20 +93,20 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 95748,
+      "ceiling": 66594,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md#partial edits \u2014 the patch argument": {
       "ceiling": 37859,
       "issue": "ENG-2783"
     },
-    "docs/conventions/linear-automation.md#the curator owns review": {
-      "ceiling": 29207,
-      "issue": "ENG-2782"
-    },
     "docs/conventions/linear-backlog.md": {
       "ceiling": 11830,
       "issue": "ENG-2798"
+    },
+    "docs/conventions/linear-curator.md#the curator owns review": {
+      "ceiling": 29207,
+      "issue": "ENG-2782"
     },
     "docs/conventions/linear-filing.md": {
       "ceiling": 24080,

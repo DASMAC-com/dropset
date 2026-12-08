@@ -2,8 +2,8 @@
 
 Where an issue sits between filing and dispatch: the state-and-milestone
 table, the approval and dispatch rules, parking, and which milestones
-park. Split out of [`linear-automation.md`](linear-automation.md), which
-keeps the curator's review ("The curator owns review") and the rest.
+park. Split out of [`linear-automation.md`](linear-automation.md); the
+curator's review is in `linear-curator.md` → "The curator owns review".
 
 ## Backlog reviews, Todo pulls
 
@@ -21,7 +21,7 @@ The state and the milestone together say where an issue sits:
 **The operator's move from Backlog to Todo is the approval.** The
 scheduler never makes that move, nor does any session on its own
 judgment: the curator's one-at-a-time move executes the operator's
-tick in its tab (see `linear-automation.md` → "The curator owns
+tick in its tab (see `linear-curator.md` → "The curator owns
 review"), and an advisor
 session's `ratify-staged` batch executes the operator's final answer in
 its own. That single-writer rule is why "state is Todo" proves

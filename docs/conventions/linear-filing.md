@@ -6,9 +6,9 @@ What a filer writes onto an issue beyond its prose: the fingerprint
 field and the filing conventions, and the rule that no automated writer
 files a blocking edge. Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
-the destination, the access paths, the session state machine, the
-curator's review, the title tokens, the PR-body tag rule and the write paths
-(the write-mangle rules included).
+the destination, the access paths, the session state machine, the title
+tokens, the PR-body tag rule and the write paths (the write-mangle rules
+included).
 
 ## Structured filing fields
 
@@ -232,10 +232,10 @@ deciding one.
 edge on an issue already on the board — placed, re-pointed or removed —
 is the curator's write, on the operator's tick. Its one edge write with
 no tick is a mid-flight split's re-point to the chain's tail
-(`linear-automation.md` → "The curator's branch procedures"), which
+(`linear-curator.md` → "The curator's branch procedures"), which
 preserves the meaning of edges a human already placed.
 The scheduler writes no edge, save the pinch: it **proposes** one by
-message (`linear-automation.md` → "The scheduler's proposals").
+message (`linear-curator.md` → "The scheduler's proposals").
 
 **A dispatch hold is an edge too** (operator ruling, 2026-10-08). The
 operator's Next view means *dispatchable right now*, so an unblocked
