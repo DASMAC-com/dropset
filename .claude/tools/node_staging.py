@@ -61,7 +61,7 @@ def find_pr(run, branch, number=None):
     if code != 0:
         if (
             "no pull requests found" in err.lower()
-            or "could not resolve to a pullrequest" in err.lower()
+            or "could not resolve to a pull" in err.lower()
         ):
             raise Refused("no PR for %s" % (("#%s" % number) if number else branch))
         raise Failed("gh pr view failed: %s" % err.strip())

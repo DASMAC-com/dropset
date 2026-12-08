@@ -286,7 +286,9 @@ def mcp_reason(name, args):
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
         if _is_node_workflow(str(args.get("workflow_id", ""))):
             return "runs a node workflow by hand"
-    if op == "label_write" and LABEL in _labels([args.get("name"), args.get("new_name")]):
+    if op == "label_write" and LABEL in _labels(
+        [args.get("name"), args.get("new_name")]
+    ):
         return "creates, edits or deletes the `staging` label"
     if op == "issue_write" and args.get("labels") is not None:
         if args.get("method") != "create":
@@ -367,7 +369,11 @@ CASES = [
     ("Bash", "gh label create staging --color ff0000", True),
     ("Bash", "gh label edit bug --name staging", True),
     ("Bash", "gh repo sync --branch prod", True),
-    ("Bash", "gh api graphql -f query='mutation { approveDeployments(input: {}) }'", True),
+    (
+        "Bash",
+        "gh api graphql -f query='mutation { approveDeployments(input: {}) }'",
+        True,
+    ),
     ("Bash", "gh label create bug --color ff0000", False),
     ("Bash", "gh api graphql -f query='query { repository { name } }'", False),
     ("Bash", "gh api repos/o/r/issues/12/labels -f 'labels[]=staging'", True),
