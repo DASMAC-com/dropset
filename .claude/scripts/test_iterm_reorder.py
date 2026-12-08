@@ -8,15 +8,25 @@ ordering logic imports fine without the package installed.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _SPEC = importlib.util.spec_from_file_location(
     "iterm_reorder", Path(__file__).with_name("iterm-reorder.py")
 )
 ir = importlib.util.module_from_spec(_SPEC)
+# Registered before it runs, so its dataclasses can resolve their module.
+sys.modules[_SPEC.name] = ir
 _SPEC.loader.exec_module(ir)
+
+
+def view(tab_id, color="neutral", role=None, kind=None, closed=False, cap=None):
+    return ir.TabView(tab_id, color, role, kind, closed, cap)
 
 
 class LoadPalette(unittest.TestCase):
@@ -25,8 +35,6 @@ class LoadPalette(unittest.TestCase):
     recolor left the colors right and killed attention ordering outright."""
 
     def _write(self, body):
-        import tempfile
-
         tmp = tempfile.NamedTemporaryFile(
             "w", suffix=".sh", delete=False, encoding="utf-8"
         )
@@ -76,239 +84,244 @@ class LoadPalette(unittest.TestCase):
         self.assertEqual(ir._group_for_color(" 3A2C08\n"), "yellow")
 
 
-class PlanOrder(unittest.TestCase):
+class _QueueCase(unittest.TestCase):
     def setUp(self):
-        self.seq, self.last_group, self.counter = {}, {}, 0
+        self.queue = ir.Queue()
+        self.now = 1000.0
 
-    def step(self, entries):
-        order, self.counter = ir.plan_order(
-            entries, self.seq, self.last_group, self.counter
+    def step(self, views, advance=1.0):
+        self.now += advance
+        return [views[i].tab_id for i in self.queue.plan(views, self.now)]
+
+    def answer(self):
+        """The operator answers a prompt in some other tab."""
+        self.step([view("ZZ", "yellow")])
+        self.step([view("ZZ")])
+
+
+class TheOrder(_QueueCase):
+    """The groups, left to right, whatever the input order."""
+
+    def test_every_group_in_place(self):
+        tabs = [
+            view("curate", role=ir.CURATE_ROLE),
+            view("plan", role=ir.PLAN_ROLE),
+            view("analyze", role=ir.ANALYZE_ROLE),
+            view("rest", kind="task"),
+            view("design", "green", kind="architect"),
+            view("executor", "green", kind="task"),
+            view("chore", "green", kind="chore"),
+            view("closed", "green", kind="task", closed=True),
+            view("board", "green", role=ir.CURATE_ROLE),
+            view("yellow", "yellow", kind="architect"),
+        ]
+        self.assertEqual(
+            self.step(tabs),
+            [
+                "yellow",
+                "board",
+                "closed",
+                "chore",
+                "executor",
+                "design",
+                "rest",
+                "analyze",
+                "plan",
+                "curate",
+            ],
         )
-        ordered = [entries[i] for i in order]
-        return [t for t, _ in ordered], ordered
 
-    def test_groups_yellow_then_green_fifo(self):
-        ids, _ = self.step(
-            [("A", "yellow"), ("B", "yellow"), ("C", "green"), ("D", "green")]
-        )
-        self.assertEqual(ids, ["A", "B", "C", "D"])
+    def test_yellow_runs_board_chores_executors_designs(self):
+        tabs = [
+            view("design", "yellow", kind="architect"),
+            view("task", "yellow", kind="task"),
+            view("chore", "yellow", kind="chore"),
+            view("board", "yellow", role=ir.PLAN_ROLE),
+        ]
+        self.assertEqual(self.step(tabs), ["board", "chore", "task", "design"])
 
-    def test_new_yellow_goes_to_back_of_its_group(self):
-        _, ordered = self.step(
-            [("A", "yellow"), ("B", "yellow"), ("C", "green"), ("D", "green")]
-        )
-        # A fresh yellow lands after the yellows, before the greens.
-        ids, _ = self.step(ordered + [("E", "yellow")])
-        self.assertEqual(ids, ["A", "B", "E", "C", "D"])
+    def test_a_yellow_design_sits_left_of_a_green_board_tab(self):
+        tabs = [view("board", "green", role=ir.PLAN_ROLE)]
+        self.step(tabs)
+        tabs.append(view("design", "yellow", kind="architect"))
+        self.assertEqual(self.step(tabs), ["design", "board"])
 
-    def test_cleared_oldest_drops_out_and_next_slides_to_front(self):
-        _, ordered = self.step(
-            [("A", "yellow"), ("B", "yellow"), ("C", "green"), ("D", "green")]
-        )
-        ids, _ = self.step([(t, "neutral" if t == "A" else g) for t, g in ordered])
-        self.assertEqual(ids, ["B", "C", "D", "A"])
+    def test_a_waiting_analyst_queues_with_the_chores(self):
+        tabs = [
+            view("task", "green", kind="task"),
+            view("analyze", "green", role=ir.ANALYZE_ROLE),
+        ]
+        self.assertEqual(self.step(tabs), ["analyze", "task"])
 
-    def test_cleared_tab_sinks_below_all_attention(self):
-        # Clearing the front tab must put the next attention tab at position 1.
-        _, ordered = self.step([("A", "yellow"), ("C", "green"), ("D", "green")])
-        ids, _ = self.step([(t, "neutral" if t == "A" else g) for t, g in ordered])
-        self.assertEqual(ids[0], "C")  # next attention item leads
-        self.assertEqual(ids[-1], "A")  # cleared tab sank to the back
+    def test_an_unknown_kind_waits_as_an_executor(self):
+        # A tab opened before the marker, a plain client, the upkeep tab.
+        tabs = [
+            view("design", "green", kind="architect"),
+            view("unknown", "green"),
+            view("upkeep", "green", kind="upkeep"),
+            view("chore", "green", kind="chore"),
+        ]
+        self.assertEqual(self.step(tabs), ["chore", "unknown", "upkeep", "design"])
 
-    def test_reentering_attention_gets_a_fresh_back_slot(self):
-        self.step([("A", "yellow"), ("B", "yellow")])
-        self.step([("A", "neutral"), ("B", "yellow")])  # A cleared
-        # A re-enters yellow: it must queue behind B (which kept its slot).
-        ids, _ = self.step([("A", "yellow"), ("B", "yellow")])
+    def test_the_daily_role_switch_off_queues_a_board_tab_as_an_executor(self):
+        # With no role marker the scheduler's tab is just a waiting tab.
+        tabs = [
+            view("scheduler", "green"),
+            view("chore", "green", kind="chore"),
+        ]
+        self.assertEqual(self.step(tabs), ["chore", "scheduler"])
+
+    def test_the_daily_roles_rest_analyst_scheduler_curator(self):
+        tabs = [
+            view("curate", role=ir.CURATE_ROLE),
+            view("analyze", role=ir.ANALYZE_ROLE),
+            view("plan", role=ir.PLAN_ROLE),
+            view("a"),
+        ]
+        self.assertEqual(self.step(tabs), ["a", "analyze", "plan", "curate"])
+
+    def test_a_closed_board_tab_is_closed(self):
+        tabs = [
+            view("closed", "green", role=ir.PLAN_ROLE, closed=True),
+            view("board", "green", role=ir.CURATE_ROLE),
+        ]
+        self.assertEqual(self.step(tabs), ["board", "closed"])
+
+    def test_a_closed_tab_without_a_mark_is_still_closed(self):
+        # The sentinel, not the color, makes a tab closed.
+        tabs = [view("chore", "green", kind="chore"), view("closed", closed=True)]
+        self.assertEqual(self.step(tabs), ["closed", "chore"])
+
+
+class Seniority(_QueueCase):
+    def test_a_new_waiting_tab_goes_to_the_back_of_its_group(self):
+        tabs = [view("A", "green", kind="task"), view("B", "green", kind="task")]
+        self.step(tabs)
+        tabs.insert(0, view("C", "green", kind="task"))
+        self.assertEqual(self.step(tabs), ["A", "B", "C"])
+
+    def test_a_yellow_to_green_change_keeps_the_number(self):
+        self.step([view("A", "yellow", kind="task"), view("B", "green", kind="task")])
+        ids = self.step([view("B", "green", kind="task"), view("A", "green", kind="task")])
+        self.assertEqual(ids, ["A", "B"])
+
+    def test_a_board_tab_keeps_its_slot_across_a_color_change(self):
+        plan, curate = ir.PLAN_ROLE, ir.CURATE_ROLE
+        self.step([view("P", "green", role=plan), view("Q", "green", role=curate)])
+        self.step([view("P", "yellow", role=plan), view("Q", "green", role=curate)])
+        ids = self.step([view("Q", "green", role=curate), view("P", "green", role=plan)])
+        self.assertEqual(ids, ["P", "Q"])
+
+    def test_a_cleared_tab_re_entering_queues_behind(self):
+        self.step([view("A", "green"), view("B", "green")])
+        self.step([view("A"), view("B", "green")])
+        self.assertEqual(self.step([view("A", "green"), view("B", "green")]), ["B", "A"])
+
+    def test_a_closed_tab_is_numbered_by_when_it_closed(self):
+        self.step([view("A", "green"), view("B", "green")])  # A waited first
+        self.step([view("A", "green"), view("B", "green", closed=True)])
+        ids = self.step([view("A", "green", closed=True), view("B", "green", closed=True)])
         self.assertEqual(ids, ["B", "A"])
 
 
-class PlanningTab(unittest.TestCase):
-    """A resting planning tab sorts last, so Command-9 always reaches it; one
-    that needs attention heads the window, ahead of every waiting worker."""
+class Promotion(_QueueCase):
+    def test_a_green_tab_past_its_cap_is_promoted(self):
+        tabs = [view("A", "green", kind="architect", cap=60), view("B", "green", kind="chore")]
+        self.assertEqual(self.step(tabs), ["B", "A"])
+        self.answer()
+        self.assertEqual(self.step(tabs, advance=61), ["A", "B"])
 
-    def setUp(self):
-        self.seq, self.last_group, self.counter = {}, {}, 0
+    def test_no_cap_never_promotes(self):
+        tabs = [view("A", "green", kind="architect"), view("B", "green", kind="chore")]
+        self.step(tabs)
+        self.answer()
+        self.assertEqual(self.step(tabs, advance=100), ["B", "A"])
 
-    def step(self, tabs, plan_group):
-        # `tabs` is the non-planning tabs; P is the planning tab, listed first so
-        # every placement below is the reorderer's doing, not the input order.
-        entries = [("P", ir.effective_group(plan_group, ir.PLAN_ROLE))] + tabs
-        order, self.counter = ir.plan_order(
-            entries, self.seq, self.last_group, self.counter
-        )
-        return [entries[i][0] for i in order]
+    def test_the_clock_stands_while_the_operator_is_away(self):
+        tabs = [view("A", "green", kind="architect", cap=60), view("B", "green", kind="chore")]
+        self.step(tabs)
+        for _ in range(10):  # an hour, and nothing answered
+            self.step(tabs, advance=360)
+        self.assertEqual(self.step(tabs), ["B", "A"])
 
-    def test_resting_planning_tab_is_rightmost_alone(self):
-        ids = self.step([("A", "neutral"), ("B", "neutral")], "neutral")
-        self.assertEqual(ids, ["A", "B", "P"])
+    def test_the_clock_stops_two_minutes_after_the_last_answer(self):
+        tabs = [view("A", "green", kind="architect", cap=180), view("B", "green", kind="chore")]
+        self.step(tabs)
+        self.answer()
+        for _ in range(10):
+            ids = self.step(tabs, advance=30)
+        # Only the 120 s inside the window counted: still short of 180.
+        self.assertEqual(ids, ["B", "A"])
+        self.answer()
+        self.assertEqual(self.step(tabs, advance=60), ["A", "B"])
 
-    def test_resting_planning_tab_is_rightmost_behind_attention(self):
-        ids = self.step([("A", "neutral"), ("B", "green"), ("C", "yellow")], "neutral")
-        self.assertEqual(ids, ["C", "B", "A", "P"])
-
-    def test_a_planning_ask_surfaces_at_position_one(self):
-        ids = self.step([("A", "neutral"), ("B", "neutral")], "green")
-        self.assertEqual(ids[0], "P")
-
-    def test_a_planning_ask_jumps_older_worker_attention(self):
-        self.step([("A", "yellow"), ("B", "neutral")], "neutral")
-        ids = self.step([("A", "yellow"), ("B", "neutral")], "green")
-        self.assertEqual(ids, ["P", "A", "B"])
-
-    def test_a_cleared_planning_tab_returns_to_the_rightmost_slot(self):
-        tabs = [("A", "neutral"), ("B", "yellow")]
-        self.step(tabs, "yellow")
-        ids = self.step(tabs, "neutral")
-        self.assertEqual(ids, ["B", "A", "P"])
-
-    def test_the_role_is_found_on_any_pane_of_a_split_tab(self):
-        import asyncio
-
-        def session(role):
-            class Session:
-                async def async_get_variable(self, name):
-                    return role if name == ir.ROLE_VARIABLE else None
-
-            return Session()
-
-        split = type("Tab", (), {})()
-        split.sessions = [session(None), session(ir.PLAN_ROLE)]
-        plain = type("Tab", (), {})()
-        plain.sessions = [session(None), session("task")]
-        both = type("Tab", (), {})()
-        both.sessions = [session(ir.CURATE_ROLE), session(ir.PLAN_ROLE)]
-        self.assertEqual(asyncio.run(ir._tab_role(split)), ir.PLAN_ROLE)
-        self.assertIsNone(asyncio.run(ir._tab_role(plain)))
-        self.assertEqual(asyncio.run(ir._tab_role(both)), ir.PLAN_ROLE)
-
-    def test_only_the_marked_role_is_special(self):
-        self.assertEqual(ir.effective_group("neutral", None), "neutral")
-        self.assertEqual(ir.effective_group("neutral", ""), "neutral")
-        self.assertEqual(ir.effective_group("neutral", "task"), "neutral")
-        self.assertEqual(ir.effective_group("green", "task"), "green")
-        self.assertEqual(ir.effective_group("green", ir.PLAN_ROLE), "board")
-        self.assertEqual(ir.effective_group("yellow", ir.PLAN_ROLE), "board")
-        self.assertEqual(ir.effective_group("green", ir.CURATE_ROLE), "board")
-        # The analyst is a daily role but not a board session.
-        self.assertEqual(ir.effective_group("green", ir.ANALYZE_ROLE), "green")
-
-
-class CuratorTab(unittest.TestCase):
-    """A resting curator tab sorts just left of the scheduler's, which stays
-    outermost; one that needs attention queues in its group like any other."""
-
-    def setUp(self):
-        self.seq, self.last_group, self.counter = {}, {}, 0
-
-    def step(self, tabs, plan_group="neutral", curate_group="neutral"):
-        # The daily-role tabs are listed first, scheduler before curator, so every
-        # placement below is the reorderer's doing, not the input order.
-        entries = [
-            ("P", ir.effective_group(plan_group, ir.PLAN_ROLE)),
-            ("Q", ir.effective_group(curate_group, ir.CURATE_ROLE)),
-        ] + tabs
-        order, self.counter = ir.plan_order(
-            entries, self.seq, self.last_group, self.counter
-        )
-        return [entries[i][0] for i in order]
-
-    def test_both_daily_role_tabs_rest_at_the_right_scheduler_outermost(self):
-        ids = self.step([("A", "neutral"), ("B", "yellow")])
-        self.assertEqual(ids, ["B", "A", "Q", "P"])
-
-    def test_a_curator_ask_surfaces_at_position_one(self):
-        ids = self.step([("A", "neutral")], curate_group="green")
-        self.assertEqual(ids, ["Q", "A", "P"])
-
-    def test_a_lone_curator_tab_rests_rightmost(self):
-        entries = [
-            ("Q", ir.effective_group("neutral", ir.CURATE_ROLE)),
-            ("A", "neutral"),
+    def test_yellow_board_and_closed_tabs_are_never_promoted(self):
+        tabs = [
+            view("Y", "yellow", kind="task", cap=1),
+            view("P", "green", role=ir.PLAN_ROLE, cap=1),
+            view("X", "green", kind="task", closed=True, cap=1),
+            view("T", "green", kind="task", cap=1),
         ]
-        order, _ = ir.plan_order(entries, {}, {}, 0)
-        self.assertEqual([entries[i][0] for i in order], ["A", "Q"])
-
-    def test_a_resting_analyst_sorts_left_of_the_curator(self):
-        ids = self.step(
-            [("L", ir.effective_group("neutral", ir.ANALYZE_ROLE)), ("A", "neutral")]
+        self.step(tabs)
+        self.answer()
+        ids = self.step(tabs, advance=60)
+        self.assertEqual(ids, ["Y", "P", "X", "T"])
+        groups = {t.tab_id: self.queue.group(t, self.queue.held[t.tab_id])[0] for t in tabs}
+        self.assertEqual(
+            groups, {"Y": "yellow", "P": "board", "X": "closed", "T": "promoted"}
         )
-        self.assertEqual(ids, ["A", "L", "Q", "P"])
 
+    def test_promoted_tabs_run_oldest_first(self):
+        tabs = [view("A", "green", cap=60)]
+        self.step(tabs)
+        tabs = [view("B", "green", cap=60), view("A", "green", cap=60)]
+        self.step(tabs)
+        self.answer()
+        self.assertEqual(self.step(tabs, advance=61), ["A", "B"])
 
-class BoardTier(unittest.TestCase):
-    """A waiting curator or scheduler tab sits left of every waiting worker;
-    the two board tabs, and the workers, each keep FIFO among themselves."""
+    def test_closing_a_closed_tab_is_an_answer(self):
+        tabs = [view("A", "green", cap=60), view("X", "green", closed=True)]
+        self.step(tabs)
+        self.assertIsNone(self.queue.last_answer)
+        self.queue.forget({"A"}, self.now)
+        self.assertEqual(self.queue.last_answer, self.now)
+        self.assertEqual(self.step(tabs[:1], advance=61), ["A"])
+        self.assertEqual(self.queue.held["A"].waited, 61)
 
-    def setUp(self):
-        self.seq, self.last_group, self.counter = {}, {}, 0
+    def test_a_stopped_wait_resets_the_clock(self):
+        self.step([view("A", "green", cap=60)])
+        self.answer()
+        self.step([view("A", "green", cap=60)], advance=50)
+        self.step([view("A", cap=60)])
+        self.step([view("A", "green", cap=60)])
+        self.assertLess(self.queue.held["A"].waited, 60)
 
-    def step(self, tabs, plan_group="neutral", curate_group="neutral"):
-        # Board tabs listed LAST, so every front placement is the reorderer's.
-        entries = tabs + [
-            ("P", ir.effective_group(plan_group, ir.PLAN_ROLE)),
-            ("Q", ir.effective_group(curate_group, ir.CURATE_ROLE)),
-        ]
-        order, self.counter = ir.plan_order(
-            entries, self.seq, self.last_group, self.counter
-        )
-        return [entries[i][0] for i in order]
-
-    def test_a_waiting_board_tab_leads_every_waiting_worker(self):
-        workers = [("A", "yellow"), ("B", "green"), ("C", "neutral")]
-        self.step(workers)
-        ids = self.step(workers, curate_group="green")
-        self.assertEqual(ids, ["Q", "A", "B", "C", "P"])
-
-    def test_the_board_tab_that_waited_first_is_leftmost(self):
-        workers = [("A", "green")]
-        self.step(workers, plan_group="green")
-        ids = self.step(workers, plan_group="green", curate_group="yellow")
-        self.assertEqual(ids, ["P", "Q", "A"])
-
-    def test_a_color_change_keeps_a_board_tabs_slot(self):
-        self.step([], plan_group="green")
-        self.step([], plan_group="green", curate_group="green")
-        # P goes yellow: still waiting, so it keeps the older slot.
-        ids = self.step([], plan_group="yellow", curate_group="green")
-        self.assertEqual(ids, ["P", "Q"])
-
-    def test_workers_keep_fifo_behind_the_board_tier(self):
-        self.step([("A", "green")])
-        self.step([("A", "green"), ("B", "green")])
-        ids = self.step([("A", "green"), ("B", "green")], curate_group="yellow")
-        self.assertEqual(ids, ["Q", "A", "B", "P"])
-
-    def test_a_board_tab_that_stops_waiting_leaves_the_queue(self):
-        workers = [("A", "green"), ("B", "green")]
-        self.step(workers, plan_group="green", curate_group="green")
-        ids = self.step(workers, curate_group="green")
-        self.assertEqual(ids, ["Q", "A", "B", "P"])
-
-    def test_a_board_tab_waiting_again_queues_behind_the_other(self):
-        self.step([], plan_group="green", curate_group="green")
-        self.step([], curate_group="green")  # P cleared
-        ids = self.step([], plan_group="green", curate_group="green")
-        self.assertEqual(ids, ["Q", "P"])
+    def test_the_cap_is_read_from_minutes(self):
+        self.assertEqual(ir.promote_cap("2"), 120.0)
+        self.assertEqual(ir.promote_cap(" 1.5 "), 90.0)
+        for raw in (None, "", "0", "-3", "abc", "nan", "inf"):
+            self.assertIsNone(ir.promote_cap(raw), raw)
 
 
 class _FakeSession:
-    def __init__(self, tty, role=None):
+    def __init__(self, tty, role=None, cap=None):
         self.session_id = f"uuid-{tty}"
-        self._vars = {"tty": tty, ir.ROLE_VARIABLE: role}
+        self._vars = {"tty": tty, ir.ROLE_VARIABLE: role, ir.PROMOTE_VARIABLE: cap}
 
     async def async_get_variable(self, name):
         return self._vars.get(name)
 
 
 class _FakeTab:
-    def __init__(self, tab_id, tty, role=None):
+    def __init__(self, tab_id, tty, role=None, cap=None, panes=()):
         self.tab_id = tab_id
-        self.current_session = _FakeSession(tty, role)
-        self.sessions = [self.current_session]
+        self.current_session = _FakeSession(tty, role, cap)
+        self.sessions = [self.current_session, *(_FakeSession(tty, r) for r in panes)]
 
 
 class _FakeWindow:
+    """No select method: a reorder that tried to move focus would raise."""
+
     def __init__(self, tabs):
         self.tabs = tabs
         self.set_calls = []
@@ -318,42 +331,72 @@ class _FakeWindow:
         self.tabs = list(tabs)
 
 
+class TabMarkers(unittest.TestCase):
+    def markers(self, tab):
+        return asyncio.run(ir._tab_markers(tab))
+
+    def test_a_split_tab_takes_its_leftmost_worker_kind(self):
+        tab = _FakeTab("S", "/dev/ttys1", "architect", panes=("task", "chore"))
+        self.assertEqual(self.markers(tab), (None, "chore", None))
+
+    def test_a_daily_role_wins_over_a_worker_kind(self):
+        tab = _FakeTab("S", "/dev/ttys1", "chore", panes=(ir.PLAN_ROLE,))
+        role, kind, _ = self.markers(tab)
+        self.assertEqual(ir.worker_kind(role, kind), "board")
+
+    def test_two_daily_roles_read_as_the_curators(self):
+        tab = _FakeTab("S", "/dev/ttys1", ir.PLAN_ROLE, panes=(ir.CURATE_ROLE,))
+        self.assertEqual(asyncio.run(ir._tab_role(tab)), ir.CURATE_ROLE)
+
+    def test_the_cap_is_read_from_the_tab(self):
+        tab = _FakeTab("S", "/dev/ttys1", "task", cap="2")
+        self.assertEqual(self.markers(tab), (None, "task", 120.0))
+
+
 class ReorderWindow(unittest.TestCase):
-    """`_reorder_window` over a fake window: the role is read on waiting tabs
-    too, and the window is set only when the order changes."""
+    """`_reorder_window` over a fake window: markers and the closed state are
+    read on every tab, and the window is set only when the order changes."""
 
-    def run_window(self, window, groups, state):
-        import asyncio
-        from unittest import mock
+    def run_window(self, window, states, queue, now=1.0):
+        with mock.patch.object(ir, "_read_state", lambda tty, _uuid: states[tty]):
+            asyncio.run(ir._reorder_window(window, queue, now))
 
-        with mock.patch.object(ir, "_read_group", lambda tty, _uuid: groups[tty]):
-            state[2], _ = asyncio.run(ir._reorder_window(window, *state))
-
-    def test_a_waiting_curator_tab_moves_to_the_front(self):
+    def test_a_waiting_curator_tab_heads_the_greens(self):
         window = _FakeWindow(
             [
-                _FakeTab("A", "/dev/ttys1"),
-                _FakeTab("B", "/dev/ttys2"),
+                _FakeTab("A", "/dev/ttys1", "task"),
+                _FakeTab("B", "/dev/ttys2", "chore"),
                 _FakeTab("Q", "/dev/ttys3", ir.CURATE_ROLE),
             ]
         )
-        state = [{}, {}, 0]
-        groups = {"/dev/ttys1": "green", "/dev/ttys2": "yellow"}
-        groups["/dev/ttys3"] = "neutral"
-        self.run_window(window, groups, state)
+        queue = ir.Queue()
+        states = {
+            "/dev/ttys1": ("green", False),
+            "/dev/ttys2": ("yellow", False),
+            "/dev/ttys3": ("neutral", False),
+        }
+        self.run_window(window, states, queue)
         self.assertEqual([t.tab_id for t in window.tabs], ["B", "A", "Q"])
-        groups["/dev/ttys3"] = "green"
-        self.run_window(window, groups, state)
-        self.assertEqual([t.tab_id for t in window.tabs], ["Q", "B", "A"])
+        states["/dev/ttys3"] = ("green", False)
+        self.run_window(window, states, queue, now=2.0)
+        self.assertEqual([t.tab_id for t in window.tabs], ["B", "Q", "A"])
+
+    def test_a_parked_tab_takes_the_closed_group(self):
+        window = _FakeWindow(
+            [_FakeTab("A", "/dev/ttys1", "chore"), _FakeTab("X", "/dev/ttys2", "task")]
+        )
+        states = {"/dev/ttys1": ("green", False), "/dev/ttys2": ("green", True)}
+        self.run_window(window, states, ir.Queue())
+        self.assertEqual([t.tab_id for t in window.tabs], ["X", "A"])
 
     def test_a_settled_window_is_not_set_again(self):
         window = _FakeWindow(
             [_FakeTab("P", "/dev/ttys1", ir.PLAN_ROLE), _FakeTab("A", "/dev/ttys2")]
         )
-        state = [{}, {}, 0]
-        groups = {"/dev/ttys1": "yellow", "/dev/ttys2": "green"}
-        self.run_window(window, groups, state)
-        self.run_window(window, groups, state)
+        queue = ir.Queue()
+        states = {"/dev/ttys1": ("yellow", False), "/dev/ttys2": ("green", False)}
+        self.run_window(window, states, queue)
+        self.run_window(window, states, queue, now=2.0)
         self.assertEqual(window.set_calls, [])
 
 
@@ -384,14 +427,13 @@ class ParkedIsStale(unittest.TestCase):
         self.assertFalse(ir.parked_is_stale(self.UUID, None))
 
 
-class ReadGroupOnAReusedTty(unittest.TestCase):
-    """The read path deletes a stale parked mark and reads the tab neutral."""
+class ReadStateOnAReusedTty(unittest.TestCase):
+    """The read path deletes a stale parked mark, so a new tab on the tty is
+    neither green nor closed; the parked tab itself reads closed."""
 
     UUID = "5A1B2C3D-0000-4000-8000-00000000AAAA"
 
     def setUp(self):
-        import tempfile
-
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(setattr, ir, "STATE_PREFIX", ir.STATE_PREFIX)
@@ -402,13 +444,21 @@ class ReadGroupOnAReusedTty(unittest.TestCase):
         self.parked.write_text(f"{self.UUID}\n", encoding="utf-8")
 
     def test_a_new_tab_on_the_tty_reads_neutral_and_clears(self):
-        self.assertEqual(ir._read_group("/dev/ttys042", "NEW-UUID"), "neutral")
+        self.assertEqual(ir._read_state("/dev/ttys042", "NEW-UUID"), ("neutral", False))
         self.assertFalse(self.parked.exists())
         self.assertFalse(self.state.exists())
 
-    def test_the_parked_tab_stays_green(self):
-        self.assertEqual(ir._read_group("/dev/ttys042", self.UUID), "green")
+    def test_the_parked_tab_reads_green_and_closed(self):
+        self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), ("green", True))
         self.assertTrue(self.parked.exists())
+
+    def test_an_empty_sentinel_reads_closed(self):
+        self.parked.write_text("\n", encoding="utf-8")
+        self.assertEqual(ir._read_state("/dev/ttys042", "NEW-UUID"), ("green", True))
+
+    def test_no_sentinel_is_not_closed(self):
+        self.parked.unlink()
+        self.assertEqual(ir._read_state("/dev/ttys042", self.UUID), ("green", False))
 
 
 if __name__ == "__main__":
