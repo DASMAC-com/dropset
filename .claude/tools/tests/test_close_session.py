@@ -219,6 +219,8 @@ class PrivateTargetTests(unittest.TestCase):
         self.assertGreater(out["bytes"], 0)
         self.assertTrue(any("removed (" in n for n in result["notes"]), result)
         self.assertTrue(result["removed"])
+        # The removal's tab signal runs from the first worktree-list entry.
+        self.assertEqual(result["main_checkout"], BASE)
 
     def test_a_kept_worktree_still_loses_it_on_done(self):
         rc, result, _ = self._close(ns(keep_worktree=True))
@@ -1666,6 +1668,65 @@ class SignalTabTests(unittest.TestCase):
 
         close_session.signal_tab(boom)  # never raises
 
+    def _checkout(self, root: Path) -> Path:
+        """A stand-in checkout carrying the real iTerm tool and scripts."""
+        here = Path(close_session.__file__).resolve().parent.parent
+        for sub in ("tools", "scripts"):
+            shutil.copytree(
+                here / sub,
+                root / ".claude" / sub,
+                ignore=shutil.ignore_patterns("tests", "__pycache__"),
+            )
+        return root
+
+    def test_a_removed_tree_signals_from_the_main_checkout(self):
+        # The session's tree, whose iTerm module this tool imported, is
+        # deleted by the removal; the signal must still find a live attend
+        # script and driver file, under the main checkout.
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(os.chdir, os.getcwd())
+        tree = self._checkout(tmp / "tree")
+        main = self._checkout(tmp / "main")
+        stale = close_session.iterm_from(str(tree))
+        shutil.rmtree(tree)
+        calls: list[tuple[list[str], str]] = []
+
+        def run(argv, **_kw):
+            calls.append(([str(a) for a in argv], os.getcwd()))
+            out = '{"ok": true, "moved": true}' if "--_driver" in argv else ""
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        def load(root):
+            # The machine-bound probes (the socket, iTerm's own Python,
+            # the caller's tty) are the only stubs: the paths are real.
+            module = close_session.iterm_from(root)
+            module.preflight = lambda: None
+            module.bundled_interpreter = lambda: Path("/usr/bin/python3")
+            module.caller_tty = lambda: "/dev/ttys999"
+            loaded.append(module)
+            return module
+
+        loaded: list = []
+        err = io.StringIO()
+        env = {k: v for k, v in os.environ.items() if k != "DS_ITERM_DISABLED"}
+        with (
+            mock.patch.object(close_session, "iterm_api", stale),
+            mock.patch.object(subprocess, "run", run),
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(close_session.sys, "stderr", err),
+        ):
+            close_session.signal_tab(main_checkout=str(main), load=load)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(len(loaded), 1)
+        attend, driver = calls
+        self.assertEqual(attend[0][0], str(main / ".claude/scripts/iterm-attend.sh"))
+        self.assertIn("--parked", attend[0])
+        self.assertEqual(
+            driver[0][1:], [str(main / ".claude/tools/iterm_api.py"), "--_driver"]
+        )
+        self.assertEqual({attend[1], driver[1]}, {str(main)})
+
 
 class StillOursTests(unittest.TestCase):
     def test_a_live_ancestor_client(self):
@@ -1757,6 +1818,15 @@ class EndClientTests(unittest.TestCase):
         names = [c[0] for c in order.mock_calls]
         self.assertLess(names.index("out.flush"), names.index("signal"))
         self.assertLess(names.index("signal"), names.index("end"))
+
+    def test_main_signals_a_removal_from_the_main_checkout(self):
+        base = {"dry_run": False, "client_pid": 4242, "main_checkout": "/m"}
+        order, _ = self._main(0, {**base, "end": True, "removed": True})
+        order.signal.assert_called_once_with(main_checkout="/m")
+        # A kept tree — a park, --keep-worktree, --end — signals as before.
+        for kept in ({"park": True}, {"end": True}, {"end": True, "removed": False}):
+            order, _ = self._main(0, {**base, **kept})
+            order.signal.assert_called_once_with(main_checkout=None)
 
     def _closing(self, misses, ours=True):
         order = mock.MagicMock()

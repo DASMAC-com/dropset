@@ -534,6 +534,37 @@ class AParkedMarkOutlivesTheSession(Harness):
         self.assertEqual(self.read(self.state), STATE_MARK)
         self.assertEqual(self.read(self.parked), self.UUID)
 
+    def test_the_stop_hook_keeps_a_parked_mark_with_the_tree_gone(self):
+        # A Done close removes the ending session's tree before its client's
+        # SessionEnd hook fires. The deployed hook is a symlink into the main
+        # checkout, so only its working directory is gone: it must still mark.
+        self.attend("--mark", "--parked", ITERM_SESSION_ID=f"w0t1p0:{self.UUID}")
+        root = Path(self._tmp.name)
+        deployed = root / "deployed"
+        deployed.mkdir()
+        for name in ("iterm-stop.sh", "iterm-colors.sh"):
+            (deployed / name).symlink_to(SCRIPTS / name)
+        gone = root / "gone"
+        gone.mkdir()
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'cd "$1" && rmdir "$1" && exec bash "$2"',
+                "_",
+                str(gone),
+                str(deployed / "iterm-stop.sh"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self.env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(gone.exists())
+        self.assertEqual(self.read(self.state), STATE_MARK)
+        self.assertEqual(self.read(self.parked), self.UUID)
+
     def test_the_stop_hook_re_asserts_over_a_later_paint(self):
         self.attend("--mark", "--parked")
         self.state.write_text(STATE_NEUTRAL, encoding="utf-8")

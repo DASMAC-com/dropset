@@ -58,7 +58,10 @@ kill, a park gives its own tab the green
 attend mark and moves it to the leftmost position in its window
 (``iterm_api.signal_parked``), best-effort and silent on failure, so the
 operator sees one green tab at the left edge per parked session and closes
-it. No tool closes a tab.
+it. No tool closes a tab. A close that removed its worktree signals from the
+main checkout's copy of ``iterm_api`` with that checkout as its working
+directory, since the attend script and the driver file of the session's own
+tree went with it.
 
 A park then **ends its own client**, so the slot frees with no operator hand.
 The client is the pid in the harness's worktree lock, proven an ancestor as
@@ -179,10 +182,12 @@ any run, the dry run included, so the close needs no separate metrics call.
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
 reclaimed, private_target, removed, cost_line, brief, client_pid, end,
-close_tab, admitted, notes}`` (``client_pid``
+close_tab, main_checkout, admitted, notes}`` (``client_pid``
 the client a park, a Done close or ``--end`` ends, or on a dry run would;
 ``end`` whether a finished session's end signals the tab; ``close_tab``
-whether it closes the tab instead; ``admitted`` the untracked
+whether it closes the tab instead; ``main_checkout`` the first
+``git worktree list`` entry, which a removal's tab signal runs from
+(``None`` on ``--end`` or before the tree is located); ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
 was read; ``notifications`` the dismissal's one-line summary, ``None`` when no
@@ -203,6 +208,7 @@ Stdlib only; a Python skill-tool under ``.claude/tools/`` — deliberately
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -211,6 +217,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import Callable, Sequence
 
 import board_batch
@@ -1058,6 +1065,7 @@ def close(
         "client_pid": None,
         "end": False,
         "close_tab": False,
+        "main_checkout": None,
         "stale_lock": None,
         "admitted": [],
         "notes": [],
@@ -1070,6 +1078,10 @@ def close(
     try:
         worktree, branch, base, porcelain = locate(run)
         result.update(worktree=worktree, branch=branch)
+        # The first entry is always the main checkout: the tab signal after a
+        # removal runs from there, the session's own tree being gone.
+        first = prune_worktrees.parse_worktrees(porcelain)[0]["path"]
+        result["main_checkout"] = str(Path(first).resolve())
         result["issue"] = issue_for(branch, args.issue)
         closing = (args.state or "").strip().lower() in REMOVABLE_STATES
         if park:
@@ -1402,7 +1414,11 @@ def main() -> int:
             return rc
         _warn("tab not closed: " + "; ".join(misses))
     if live and (result.get("park") or result.get("end")):
-        signal_tab()
+        # A removal took this tool's own tree, and with it the attend script
+        # and the driver file the signal runs: those come from the main
+        # checkout instead. A kept tree signals from itself, as before.
+        removed = result.get("removed")
+        signal_tab(main_checkout=result.get("main_checkout") if removed else None)
     pid = result["client_pid"]
     if rc == 0 and not result["dry_run"] and pid is not None:
         if not still_ours(pid):
@@ -1415,13 +1431,39 @@ def main() -> int:
     return rc
 
 
-def signal_tab(signal_parked: Callable[[], list[str]] | None = None) -> None:
+def iterm_from(main_checkout: str) -> ModuleType:
+    """The main checkout's own ``iterm_api``, loaded from its file, so the
+    attend script (``ATTEND_SCRIPT``) and the driver (the module's own file,
+    run as ``--_driver``) both resolve under ``main_checkout``. The module
+    this tool imported resolves both from the session's tree, which a
+    removal has just deleted."""
+    path = Path(main_checkout) / ".claude" / "tools" / "iterm_api.py"
+    spec = importlib.util.spec_from_file_location("iterm_api_main_checkout", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def signal_tab(
+    signal_parked: Callable[[], list[str]] | None = None,
+    main_checkout: str | None = None,
+    load: Callable[[str], ModuleType] = iterm_from,
+) -> None:
     """Mark the parked session's own tab green and move it leftmost, so a
     park reads at a glance. Best-effort and silent: no iTerm, the integration
     disabled, or a refused call never blocks the park. Those expected
     failures come back from ``iterm_api`` as data; anything raised here is a
-    bug, so it is named on stderr — and the kill still follows."""
+    bug, so it is named on stderr — and the kill still follows.
+
+    ``main_checkout``, passed after a removal, runs the signal from that
+    checkout: its ``iterm_api`` (:func:`iterm_from`), with it as the working
+    directory both subprocesses inherit, since this tool's own is gone."""
     try:
+        if main_checkout is not None and signal_parked is None:
+            os.chdir(main_checkout)
+            signal_parked = load(main_checkout).signal_parked
         (signal_parked or iterm_api.signal_parked)()
     except Exception as e:  # noqa: BLE001 — the kill that frees the slot must follow
         try:
