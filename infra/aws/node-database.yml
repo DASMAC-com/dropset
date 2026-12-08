@@ -1,0 +1,119 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Dropset node database: the prod Aurora PostgreSQL Serverless v2 cluster, its
+  subnet group over the network's two private subnets, and one serverless
+  instance. The node logs in with its AWS identity (IAM database
+  authentication); the master password is generated and kept by RDS. Creates
+  no IAM.
+Outputs:
+  ProdClusterArn:
+    Description: 'The prod cluster ARN (the Data API''s resource).'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-database-cluster-arn'
+    Value: !GetAtt 'ProdCluster.DBClusterArn'
+  ProdClusterEndpoint:
+    Description: 'The prod cluster''s writer endpoint (DROPSET_NODE_DB_HOST).'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-database-endpoint'
+    Value: !GetAtt 'ProdCluster.Endpoint.Address'
+  ProdClusterResourceId:
+    Description: >-
+      The prod cluster's resource id: the foundation's ProdClusterResourceId,
+      which scopes the task role's database login.
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-database-resource-id'
+    Value: !GetAtt 'ProdCluster.DBClusterResourceId'
+  ProdMasterUserSecretArn:
+    Description: 'The master password''s secret, generated and kept by RDS.'
+    Export:
+      Name: !Sub '${EnvironmentName}-prod-database-master-secret-arn'
+    Value: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
+Parameters:
+  EngineVersion:
+    AllowedPattern: '^(16\.([3-9]|[1-9][0-9])|1[7-9]\.[0-9]+)$'
+    Default: '16.6'
+    Description: 'Aurora PostgreSQL engine version: 16.3 or later.'
+    Type: 'String'
+  EnvironmentName:
+    Default: 'dropset-node'
+    Description: >-
+      Name prefix for the shared node stacks, whose network exports are
+      imported; the cluster appends -prod.
+    Type: 'String'
+  MaxCapacity:
+    Default: 4
+    Description: 'Serverless v2 maximum capacity, in ACUs.'
+    MaxValue: 256
+    MinValue: 1
+    Type: 'Number'
+  MinCapacity:
+    Default: 0.5
+    Description: 'Serverless v2 minimum capacity, in ACUs.'
+    MaxValue: 256
+    MinValue: 0.5
+    Type: 'Number'
+Resources:
+  # D2. Snapshot on delete and on replacement, and deletion protection on, so
+  # neither a stack delete nor a replacing change loses the data.
+  ProdCluster:
+    DeletionPolicy: 'Snapshot'
+    Properties:
+      BackupRetentionPeriod: 7
+      CopyTagsToSnapshot: true
+      DBClusterIdentifier: !Sub '${EnvironmentName}-prod'
+      DBSubnetGroupName: !Ref 'ProdSubnetGroup'
+      DeletionProtection: true
+      # DP1. The Data API, for a console or CLI query with no network path.
+      EnableHttpEndpoint: true
+      EnableIAMDatabaseAuthentication: true
+      Engine: 'aurora-postgresql'
+      EngineVersion: !Ref 'EngineVersion'
+      # D4. RDS generates the master password and keeps it in its own secret.
+      ManageMasterUserPassword: true
+      MasterUsername: 'postgres'
+      Port: 5432
+      # D5. Capacity from 0.5 to 4 ACUs (the parameters' defaults).
+      ServerlessV2ScalingConfiguration:
+        MaxCapacity: !Ref 'MaxCapacity'
+        MinCapacity: !Ref 'MinCapacity'
+      StorageEncrypted: true
+      # Aurora Standard (not I/O-Optimized).
+      StorageType: 'aurora'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+      VpcSecurityGroupIds:
+      - !ImportValue
+        Fn::Sub: '${EnvironmentName}-database-sg-id'
+    Type: 'AWS::RDS::DBCluster'
+    UpdateReplacePolicy: 'Snapshot'
+  # D3. Performance Insights at the free retention (7 days).
+  ProdInstance:
+    Properties:
+      DBClusterIdentifier: !Ref 'ProdCluster'
+      DBInstanceClass: 'db.serverless'
+      DBInstanceIdentifier: !Sub '${EnvironmentName}-prod-1'
+      EnablePerformanceInsights: true
+      Engine: 'aurora-postgresql'
+      PerformanceInsightsRetentionPeriod: 7
+      PubliclyAccessible: false
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::RDS::DBInstance'
+  # D1. The network's two private subnets, which have no route out.
+  ProdSubnetGroup:
+    Properties:
+      DBSubnetGroupDescription: 'Prod node database: the two private subnets.'
+      DBSubnetGroupName: !Sub '${EnvironmentName}-prod'
+      SubnetIds:
+      - !ImportValue
+        Fn::Sub: '${EnvironmentName}-private-subnet-a-id'
+      - !ImportValue
+        Fn::Sub: '${EnvironmentName}-private-subnet-b-id'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::RDS::DBSubnetGroup'
+...

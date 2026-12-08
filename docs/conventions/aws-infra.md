@@ -65,8 +65,11 @@ are created and changed from the admin login, the foundation because it is the
 only node stack that creates IAM. The network's `NodeSubnetMode` is `public`
 (the node has a public address, no NAT gateway) or `private` (no public address,
 one NAT gateway); `infra/aws/README.md` → "The node's shared stacks" carries the
-resources and the two modes. The legacy `dropset-dev` stacks are left as they
-are.
+resources and the two modes. The database stack, `dropset-node-database`, also
+passes `dropset-node` and names its prod cluster `dropset-node-prod`; the node
+logs in to it with IAM database authentication, never a password
+(`infra/aws/README.md` → "The node's database"). The legacy `dropset-dev` stacks
+are left as they are.
 
 **`bedrock-agent.yml` deliberately passes a bare `dropset`**, so its
 resources are `dropset-bedrock-agent` and `dropset-bedrock-invoke` with

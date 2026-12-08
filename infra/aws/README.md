@@ -22,6 +22,8 @@ infra/aws/
                       repository, its secrets, its task roles (prod and
                       staging)
   node-network.yml    the node's VPC, subnets, routing, security groups
+  node-database.yml   the node's prod Aurora PostgreSQL Serverless v2
+                      cluster, its subnet group and instance
   node-service.yml    the node's service stack (prod or staging): log group,
                       and with an image tag the cluster, task definition
                       and service
@@ -244,8 +246,10 @@ What each holds:
   groups, each by name; the sync status and the security groups are
   account-wide, since those reads define no resource type. It carries no
   write and no read of a secret or a parameter.
-  `ProdClusterResourceId` still waits for its reader, the task role's
-  database statement (empty until the prod database exists). Three
+  `ProdClusterResourceId` (empty until the prod database exists) adds
+  the prod task role's `database` policy once set: `rds-db:connect` as
+  the database user `node`, on that cluster only
+  (`dbuser:<resource-id>/node`). Three
   names carry no `dropset-node` prefix: AWS fixes the
   `ecr-pullthroughcache/` secret prefix, and the cache rule's
   `docker-hub` prefix and the repository name follow the Docker Hub
@@ -287,6 +291,54 @@ CloudFormation refuses to change an export another stack imports, so
 switching the mode is a sequenced change: first stop the service stacks
 importing those two exports, then update the network, then point the
 service stacks back at them.
+
+### The node's database
+
+`node-database.yml` is the prod database, the stack
+`dropset-node-database` (`EnvironmentName` `dropset-node`), deployed after
+the network, whose private subnets and `database` group it imports, from
+the same admin login; it creates no IAM:
+
+```sh
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-database.yml \
+  --stack-name dropset-node-database \
+  --parameter-overrides file://infra/aws/params/node-database.prod.json
+```
+
+It holds the subnet group `dropset-node-prod` over private subnets A and
+B; the Aurora PostgreSQL cluster `dropset-node-prod` (engine version
+`EngineVersion`, 16.3 or later, default 16.6), encrypted, on Standard
+storage, with 7-day backups, deletion protection, the `database` group
+and IAM database authentication on; and one serverless instance
+`dropset-node-prod-1`, not public, with Performance Insights at the
+free 7-day retention. Capacity runs from `MinCapacity` 0.5 to
+`MaxCapacity` 4 ACUs. RDS generates the master password (user
+`postgres`) and keeps it in its own secret, exported as
+`dropset-node-prod-database-master-secret-arn`; the Data API is on,
+for a query from the console or the CLI with no network path to the
+cluster.
+
+**The data survives a delete.** Deletion protection refuses a stack
+delete until it is turned off, and the delete then snapshots the
+cluster first. A change that would replace the cluster fails instead,
+since the cluster is named. A major version upgrade (16 to 17) is a
+template change too: the cluster does not set `AllowMajorVersionUpgrade`,
+so a major `EngineVersion` alone fails the update. RDS applies minor
+upgrades itself, so the running version can be ahead of `EngineVersion`.
+
+**The node has no database password.** It logs in as the database user
+`node` with its task role: the foundation's `database` policy, present
+once `ProdClusterResourceId` is set. After the database's first deploy,
+create the `node` user (granted `rds_iam`), set `ProdClusterResourceId`
+to the export `dropset-node-prod-database-resource-id`, and redeploy the
+foundation. A login token lasts 15 minutes and is checked only when a
+connection opens, so the node's pool asks the AWS SDK for a fresh token
+for each new connection. The service stack's `DatabaseHost` is the
+writer endpoint, exported as `dropset-node-prod-database-endpoint`; its
+`DatabaseName` is the database the `node` user is set up in, `postgres`
+until another is created (the template creates none).
 
 ### The node's service stacks
 
