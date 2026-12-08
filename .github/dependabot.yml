@@ -1,0 +1,14 @@
+---
+# Dependabot's Docker updater for the node image's base images, weekly: it
+# moves each FROM line's tag and digest together (docs/node.md, "The image").
+# A base bump is a node code change, so its PR fails the `Dropset node
+# version` check until the node's version is raised in it.
+updates:
+- commit-message:
+    prefix: 'chore'
+  directory: '/node'
+  package-ecosystem: 'docker'
+  schedule:
+    interval: 'weekly'
+version: 2
+...

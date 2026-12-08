@@ -1,6 +1,5 @@
 ---
 # cspell:word buildx
-# cspell:word dockerhub
 # cspell:word qemu
 # Build the localnet explorer image and publish it, versioned + multi-arch, to
 # Docker Hub, so a cold localnet pulls a prebuilt image instead of building the

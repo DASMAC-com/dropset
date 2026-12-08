@@ -90,6 +90,7 @@ class ReachedTest(unittest.TestCase):
 #: as their first two path segments: lint and CI configuration and the client
 #: generator. A new entry is a decision: claim the tree, or add it here.
 UNCLAIMED = {
+    ".github/dependabot.yml",
     ".github/workflows",
     "cfg/cspell.yml",
     "cfg/doc-size-baseline.json",

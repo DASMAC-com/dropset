@@ -207,5 +207,41 @@ class Git(unittest.TestCase):
         self.assertTrue(line.startswith("ERROR:"), line)
 
 
+IMAGE_WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "node-image.yml"
+
+
+def push_paths(text: str) -> set[str]:
+    """The `on.push.paths` entries of a workflow, read line by line."""
+    paths, inside = set(), False
+    for line in text.splitlines():
+        if line.strip() == "paths:":
+            inside = True
+            continue
+        if inside:
+            if not line.lstrip().startswith("- "):
+                break
+            paths.add(line.split("- ", 1)[1].strip().strip("'\""))
+    return paths
+
+
+class ImageTrigger(unittest.TestCase):
+    """node-image.yml builds on exactly the paths the version check governs."""
+
+    def test_trigger_paths_match_the_version_check(self):
+        expected = set(nvc.NODE_CODE_FILES)
+        expected |= {f"{prefix}**" for prefix in nvc.NODE_CODE_PREFIXES}
+        expected |= {"infra/aws/node-service.yml", "infra/aws/deploy/**"}
+        expected |= {
+            ".github/workflows/node-image-build.yml",
+            ".github/workflows/node-image.yml",
+        }
+        self.assertTrue(nvc.DEPLOY_FILE.startswith("infra/aws/deploy/"))
+        self.assertEqual(push_paths(IMAGE_WORKFLOW.read_text()), expected)
+
+    def test_push_paths_reads_only_the_list(self):
+        text = "on:\n  push:\n    paths:\n    - 'a/**'\n    - \"b\"\nname: x\n"
+        self.assertEqual(push_paths(text), {"a/**", "b"})
+
+
 if __name__ == "__main__":
     unittest.main()
