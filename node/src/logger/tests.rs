@@ -50,7 +50,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
 
 #[test]
 fn every_line_matches_its_fixture() {
-    for msg in Msg::ALL {
+    for msg in Msg::all() {
         let (lines, fixture) = sample(msg);
         let rendered: String = lines.iter().map(|line| render(line, fixed())).collect();
         assert_eq!(rendered, fixture, "the {:?} fixture", msg.as_str());
@@ -68,7 +68,7 @@ fn every_line_matches_its_fixture() {
 #[test]
 fn names_follow_the_format() {
     let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
-    for msg in Msg::ALL {
+    for msg in Msg::all() {
         let name = msg.as_str();
         assert!(name.split(' ').all(word), "msg {name:?}");
         for line in sample(msg).0 {
@@ -81,8 +81,8 @@ fn names_follow_the_format() {
 
 #[test]
 fn msg_values_are_unique() {
-    for (i, a) in Msg::ALL.iter().enumerate() {
-        for b in &Msg::ALL[i + 1..] {
+    for (i, a) in Msg::all().iter().enumerate() {
+        for b in &Msg::all()[i + 1..] {
             assert_ne!(a.as_str(), b.as_str());
         }
     }
@@ -104,7 +104,7 @@ fn docs_table_msgs(doc: &str) -> Vec<String> {
 fn the_docs_table_lists_exactly_the_lines() {
     let doc = include_str!("../../../docs/node.md");
     let tabled = docs_table_msgs(doc);
-    let listed: Vec<String> = Msg::ALL.iter().map(|m| m.as_str().to_owned()).collect();
+    let listed: Vec<String> = Msg::all().iter().map(|m| m.as_str().to_owned()).collect();
     assert_eq!(tabled, listed, "docs/node.md, \"What it prints\"");
 }
 
@@ -195,6 +195,57 @@ fn the_logger_stamps_with_its_clock() {
     assert_eq!(sink.text(), render(&Line::Heartbeat { n: 1 }, fixed()));
 }
 
+/// A sink that keeps each write apart, and can stop the first one halfway.
+#[derive(Clone, Default)]
+struct Writes(Arc<Mutex<Vec<Vec<u8>>>>, bool);
+
+impl io::Write for Writes {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut writes = self.0.lock().unwrap();
+        if self.1 && writes.is_empty() {
+            writes.push(buf[..buf.len() / 2].to_vec());
+            return Err(io::Error::from(io::ErrorKind::WouldBlock));
+        }
+        writes.push(buf.to_vec());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn each_line_is_one_write() {
+    let sink = Writes::default();
+    let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
+    let lines = [Line::Heartbeat { n: 1 }, Line::Heartbeat { n: 2 }];
+    for line in &lines {
+        logger.log(line);
+    }
+    let writes = sink.0.lock().unwrap().clone();
+    let expected: Vec<Vec<u8>> = lines
+        .iter()
+        .map(|l| render(l, fixed()).into_bytes())
+        .collect();
+    assert_eq!(writes, expected);
+}
+
+#[test]
+fn a_line_after_a_torn_write_starts_on_its_own() {
+    let sink = Writes(Arc::default(), true);
+    let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
+    logger.log(&Line::Heartbeat { n: 1 });
+    logger.log(&Line::Heartbeat { n: 2 });
+    logger.log(&Line::Heartbeat { n: 3 });
+    let text = String::from_utf8(sink.0.lock().unwrap().concat()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    // The fragment of the first line, then the next two, each whole.
+    assert_eq!(lines.len(), 3, "{text:?}");
+    for (line, n) in lines[1..].iter().zip([2, 3]) {
+        assert_eq!(format!("{line}\n"), render(&Line::Heartbeat { n }, fixed()));
+    }
+}
+
 #[test]
 fn lines_from_many_threads_never_mix() {
     let sink = Shared::default();
@@ -266,5 +317,10 @@ fn a_panic_under_the_lock_does_not_shut_it() {
     let logger = Logger::new(Box::new(fixed), Box::new(PanicsOnce(false, sink.clone())));
     logger.log(&Line::Heartbeat { n: 1 });
     logger.log(&Line::Heartbeat { n: 2 });
-    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
+    // The panicking write may have stopped partway, so the next line is
+    // started on a line of its own.
+    assert_eq!(
+        sink.text(),
+        format!("\n{}", render(&Line::Heartbeat { n: 2 }, fixed()))
+    );
 }

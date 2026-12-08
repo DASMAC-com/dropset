@@ -107,9 +107,11 @@ Two tests hold the rule:
 
 ## What it prints
 
-The node logs to standard output, one JSON object per line, and writes
-nothing to a file. Standard error carries only the settings errors of a
-bad environment, before any log line, with exit status 2.
+The node logs to standard output, one JSON object per line (the
+settings' start lines excepted, below), and writes nothing to a file.
+Standard error carries only the settings errors of a bad environment,
+before any log line, with exit status 2, and, until the node installs
+its own panic hook, the default message of a panic.
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -120,8 +122,9 @@ bad environment, before any log line, with exit status 2.
   unit in its name (`_ms`, `_secs`, `_bytes`). Values are strings, whole
   numbers, booleans or lists of strings. Free text is cut to 1,000
   characters and a list to 50 entries, ending in `…` when cut.
-- A line is written whole, so two never mix. A failed write loses that
-  line and the node runs on.
+- A line is written whole, in one write, so two never mix. A failed
+  write loses that line and the node runs on; the next line starts on a
+  line of its own, after any fragment the failed one left.
 
 | Line            | Level | Fields, in order               | When                                         |
 | --------------- | ----- | ------------------------------ | -------------------------------------------- |

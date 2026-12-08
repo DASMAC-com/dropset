@@ -2,8 +2,9 @@
 //! signal (Ctrl-C), logs `shutting down` and exits with success, without
 //! waiting for the next heartbeat. Given a bad environment, it prints every
 //! error on standard error and exits with status 2 before any log line.
-//! Every line it writes to standard output is one JSON object, `ts`,
-//! `level` and `msg` first, its `msg` one in the table of lines.
+//! Every line it writes to standard output, bar the settings' plain-text
+//! block after `started`, is one JSON object, `ts`, `level` and `msg`
+//! first, its `msg` one in the table of lines.
 
 #![cfg(unix)]
 

@@ -1,10 +1,11 @@
 //! The Dropset node. It reads its settings from the environment once and
 //! refuses to start, exit status 2, if any is wrong. Then it logs one JSON
 //! line per stage of its life and nothing else: `started`, naming its
-//! version, build and pid, one line per setting, a `heartbeat` at the
-//! configured interval, and `shutting down` on the terminate or interrupt
-//! signal, after which it exits with success. A failure while running is
-//! one `fatal` line and the exit status it names. See `docs/node.md`.
+//! version, build and pid, then one plain-text line per setting, a
+//! `heartbeat` at the configured interval, and `shutting down` on the
+//! terminate or interrupt signal, after which it exits with success. A
+//! failure while running is one `fatal` line and the exit status it names.
+//! See `docs/node.md`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -127,6 +128,22 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fatal_exits_with_the_code_its_line_names() {
+        // The fixture holds `"exit_code":1` on both lines; this holds the
+        // process to the same status.
+        let quiet = || {
+            Logger::new(
+                Box::new(std::time::SystemTime::now),
+                Box::new(std::io::sink()),
+            )
+        };
+        for error in [FatalError::SignalHandler, FatalError::SignalThreadEnded] {
+            assert_eq!(error.exit_code(), 1);
+            assert_eq!(fatal(&quiet(), error), ExitCode::FAILURE);
+        }
+    }
 
     #[test]
     fn build_reads_unknown_when_absent_or_empty() {

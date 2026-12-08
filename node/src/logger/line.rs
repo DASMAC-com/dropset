@@ -8,7 +8,7 @@ use super::{Level, Value};
 #[derive(Clone, Debug)]
 pub enum Line {
     /// Once, after the settings have validated and the signal handlers are
-    /// in: the first line of every run.
+    /// in: the first line of every run that gets that far.
     Started {
         version: &'static str,
         build: &'static str,
@@ -66,7 +66,14 @@ pub enum Msg {
 impl Msg {
     /// Every `msg` in the list, in the order `docs/node.md` tables them.
     #[cfg(test)]
-    pub const ALL: [Msg; 4] = [Msg::Started, Msg::Heartbeat, Msg::ShuttingDown, Msg::Fatal];
+    pub fn all() -> [Msg; 4] {
+        // Exhaustive, so a new `msg` fails to compile here, beside the list
+        // it must also join.
+        let _ = |msg: Msg| match msg {
+            Msg::Started | Msg::Heartbeat | Msg::ShuttingDown | Msg::Fatal => (),
+        };
+        [Msg::Started, Msg::Heartbeat, Msg::ShuttingDown, Msg::Fatal]
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {

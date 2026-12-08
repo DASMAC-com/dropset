@@ -119,10 +119,16 @@ pub fn render(line: &Line, at: SystemTime) -> String {
 /// the node, a fixed one in a test.
 type Clock = Box<dyn Fn() -> SystemTime + Send + Sync>;
 
+/// The sink, and whether the last write to it may have stopped partway.
+struct Sink {
+    out: Box<dyn Write + Send>,
+    torn: bool,
+}
+
 /// Writes lines to one sink, whole and in turn.
 pub struct Logger {
     clock: Clock,
-    sink: Mutex<Box<dyn Write + Send>>,
+    sink: Mutex<Sink>,
 }
 
 impl Logger {
@@ -131,24 +137,32 @@ impl Logger {
         Logger::new(Box::new(SystemTime::now), Box::new(io::stdout()))
     }
 
-    pub fn new(clock: Clock, sink: Box<dyn Write + Send>) -> Logger {
+    pub fn new(clock: Clock, out: Box<dyn Write + Send>) -> Logger {
         Logger {
             clock,
-            sink: Mutex::new(sink),
+            sink: Mutex::new(Sink { out, torn: false }),
         }
     }
 
-    /// Writes `line`, stamped with the time of the call. A failure anywhere
-    /// in here loses this one line and nothing else.
+    /// Writes `line`, stamped with the time of the call, in one write. A
+    /// failure anywhere in here loses this one line and nothing else.
     pub fn log(&self, line: &Line) {
         let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-            let text = render(line, (self.clock)());
+            let mut text = render(line, (self.clock)());
             // A panic while the lock was held does not leave it shut: the
             // sink is still a sink, and the next line is written whole.
             let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+            // A write that stopped partway left a fragment with no newline;
+            // ending it first keeps this line from joining onto it.
+            if sink.torn {
+                text.insert(0, '\n');
+            }
+            sink.torn = true;
             // The reader having gone is not the node's failure: ignored.
-            let _ = sink.write_all(text.as_bytes());
-            let _ = sink.flush();
+            if sink.out.write_all(text.as_bytes()).is_ok() {
+                sink.torn = false;
+            }
+            let _ = sink.out.flush();
         }));
     }
 }
