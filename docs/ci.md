@@ -780,7 +780,8 @@ wrongly.
   `Lint (clippy)` 2.0, `Lint (tools-tests)` 1.9 and `Lint` 1.9. The slowest
   job is not the saving: leaving out `Lint (rustdoc)` would have saved about
   0.1 minutes an entry, because `SDK` then sets the path. The figure for a
-  job is its marginal saving, the critical path minus the path without it
+  job is its marginal saving: the entry's latest finish minus the latest
+  finish of the other jobs, since a skip starts no other job sooner
   (`make ci-metrics`, section 4).
 - **The saving was too small.** A skip would have saved at most about 0.5
   minutes an entry, and only with the lint legs and `SDK` gated together.

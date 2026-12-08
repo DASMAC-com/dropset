@@ -10,10 +10,10 @@ The default mode lists every ``merge_group`` workflow run created in the last
 wall-clock critical path: the span from the earliest job start to the latest
 job completion across every workflow the entry triggered. Per-job durations
 (``completed_at - started_at``) are summarized by job name so a drift in one
-job is visible, along with each job's marginal saving (the critical path
-minus the path recomputed without it, the figure a skip would buy), which job
-was the slowest on each entry (a count, not a saving) and which entries were
-not all-green.
+job is visible, along with each job's marginal saving (the latest finish
+minus the latest finish of the other jobs, start kept: the figure a skip would
+buy), which job was the slowest on each entry (a count, not a saving) and
+which entries were not all-green.
 
 Output is a ranked summary; ``--full`` adds every entry. ``--steps JOB`` adds
 per-step durations inside one job name. ``--cache FILE`` stores the raw API
@@ -317,7 +317,7 @@ def marginal_savings(spans: list[tuple[datetime, datetime, str]]) -> dict[str, f
     """Per job name, the entry's critical path minus the path without it.
 
     The slowest job is not the saving: a job that is not last to finish saves
-    nothing, and one finishing just ahead of the next saves only the gap to it.
+    nothing, and one finishing last saves only the gap to the next-latest finish.
     The path keeps its start, since a skipped job starts no other job sooner,
     so the saving is the latest end less the latest end of the rest (the whole
     path when no other job ran). Every job of the name is left out together (a
@@ -769,7 +769,7 @@ def render(payload: dict, full: bool, steps_for: str | None = None) -> list[str]
         out.append(f"  {name:28s} {stats(ok)}")
     out += [
         "",
-        "marginal saving per job (critical path minus the path without it), "
+        "marginal saving per job (latest finish minus the rest's, start kept), "
         "settled entries, ranked by sum:",
     ]
     for t in marginal_table(rows):
