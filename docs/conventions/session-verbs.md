@@ -313,11 +313,11 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   the 1Password sign-in gate (`architect-sessions-and-gates.md` → "The 1Password
   sign-in gate") but **no AWS gate** (it reads no cost data) and **no upkeep
   pass** (that is the `schedule` pre-launch's). Its tab carries `ds_role=curate`
-  around the loop, cleared on every way out: `iterm-reorder.py` rests it just
-  left of the scheduler's tab, which stays outermost, and `session_dispatch.py`
-  opens worker tabs left of both. Sourcing the init warns once if a `curate`
-  command on `PATH` is shadowed. `fleet` and `issue <n>` leave it alone — it
-  names no issue.
+  around the loop, cleared on every way out: `iterm-reorder.py` rests it
+  outermost, just right of the scheduler's tab, so `Cmd-9` lands on it, and
+  `session_dispatch.py` opens worker tabs left of both. Sourcing the init warns
+  once if a `curate` command on `PATH` is shadowed. `fleet` and `issue <n>`
+  leave it alone — it names no issue.
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
@@ -330,7 +330,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   daily-role verb, whose reopen refuses while a live client holds it, as
   `schedule`'s does. It runs the 1Password sign-in gate but no AWS gate and no
   upkeep pass (the pre-launch ran both). Its tab carries `ds_role=analyze`:
-  `iterm-reorder.py` rests it left of the curator's, and `session_dispatch.py`
+  `iterm-reorder.py` rests it left of the scheduler's, and `session_dispatch.py`
   opens worker tabs left of it. What the session does is the `analyze` skill's:
   the day's lever fold in this visible tab (its stamp,
   `.claude/.fold-last-run.json`, written by `upkeep.py fold-stamp` and said by

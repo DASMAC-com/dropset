@@ -1325,7 +1325,7 @@ class IssueKindMarker(SubstrateHarness):
     # Stub the title read, the start and the iTerm write: only the marker's
     # order around the launch is under test.
     _STUBS = (
-        "_ds_iterm_var() { print -r -- \"VAR $1=$2\" }; "
+        '_ds_iterm_var() { print -r -- "VAR $1=$2" }; '
         "_ds_handoff_take() { :; }; _ds_op_signout() { :; }; "
         "_ds_issue_line() { REPLY='chore bedrock' }; "
     )
@@ -1336,7 +1336,9 @@ class IssueKindMarker(SubstrateHarness):
             'issue 12; print -r -- "rc=$?"',
             env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
         )
-        lines = [line for line in result.stdout.splitlines() if not line.startswith("12:")]
+        lines = [
+            line for line in result.stdout.splitlines() if not line.startswith("12:")
+        ]
         self.assertEqual(
             lines,
             [

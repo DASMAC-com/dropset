@@ -202,31 +202,42 @@ class Seniority(_QueueCase):
 
     def test_a_yellow_to_green_change_keeps_the_number(self):
         self.step([view("A", "yellow", kind="task"), view("B", "green", kind="task")])
-        ids = self.step([view("B", "green", kind="task"), view("A", "green", kind="task")])
+        ids = self.step(
+            [view("B", "green", kind="task"), view("A", "green", kind="task")]
+        )
         self.assertEqual(ids, ["A", "B"])
 
     def test_a_board_tab_keeps_its_slot_across_a_color_change(self):
         plan, curate = ir.PLAN_ROLE, ir.CURATE_ROLE
         self.step([view("P", "green", role=plan), view("Q", "green", role=curate)])
         self.step([view("P", "yellow", role=plan), view("Q", "green", role=curate)])
-        ids = self.step([view("Q", "green", role=curate), view("P", "green", role=plan)])
+        ids = self.step(
+            [view("Q", "green", role=curate), view("P", "green", role=plan)]
+        )
         self.assertEqual(ids, ["P", "Q"])
 
     def test_a_cleared_tab_re_entering_queues_behind(self):
         self.step([view("A", "green"), view("B", "green")])
         self.step([view("A"), view("B", "green")])
-        self.assertEqual(self.step([view("A", "green"), view("B", "green")]), ["B", "A"])
+        self.assertEqual(
+            self.step([view("A", "green"), view("B", "green")]), ["B", "A"]
+        )
 
     def test_a_closed_tab_is_numbered_by_when_it_closed(self):
         self.step([view("A", "green"), view("B", "green")])  # A waited first
         self.step([view("A", "green"), view("B", "green", closed=True)])
-        ids = self.step([view("A", "green", closed=True), view("B", "green", closed=True)])
+        ids = self.step(
+            [view("A", "green", closed=True), view("B", "green", closed=True)]
+        )
         self.assertEqual(ids, ["B", "A"])
 
 
 class Promotion(_QueueCase):
     def test_a_green_tab_past_its_cap_is_promoted(self):
-        tabs = [view("A", "green", kind="architect", cap=60), view("B", "green", kind="chore")]
+        tabs = [
+            view("A", "green", kind="architect", cap=60),
+            view("B", "green", kind="chore"),
+        ]
         self.assertEqual(self.step(tabs), ["B", "A"])
         self.answer()
         self.assertEqual(self.step(tabs, advance=61), ["A", "B"])
@@ -238,14 +249,20 @@ class Promotion(_QueueCase):
         self.assertEqual(self.step(tabs, advance=100), ["B", "A"])
 
     def test_the_clock_stands_while_the_operator_is_away(self):
-        tabs = [view("A", "green", kind="architect", cap=60), view("B", "green", kind="chore")]
+        tabs = [
+            view("A", "green", kind="architect", cap=60),
+            view("B", "green", kind="chore"),
+        ]
         self.step(tabs)
         for _ in range(10):  # an hour, and nothing answered
             self.step(tabs, advance=360)
         self.assertEqual(self.step(tabs), ["B", "A"])
 
     def test_the_clock_stops_two_minutes_after_the_last_answer(self):
-        tabs = [view("A", "green", kind="architect", cap=180), view("B", "green", kind="chore")]
+        tabs = [
+            view("A", "green", kind="architect", cap=180),
+            view("B", "green", kind="chore"),
+        ]
         self.step(tabs)
         self.answer()
         for _ in range(10):
@@ -266,7 +283,9 @@ class Promotion(_QueueCase):
         self.answer()
         ids = self.step(tabs, advance=60)
         self.assertEqual(ids, ["Y", "P", "X", "T"])
-        groups = {t.tab_id: self.queue.group(t, self.queue.held[t.tab_id])[0] for t in tabs}
+        groups = {
+            t.tab_id: self.queue.group(t, self.queue.held[t.tab_id])[0] for t in tabs
+        }
         self.assertEqual(
             groups, {"Y": "yellow", "P": "board", "X": "closed", "T": "promoted"}
         )

@@ -326,7 +326,9 @@ class Queue:
 
     def present(self, now: float) -> bool:
         """Whether the operator answered something within `PRESENT_SECONDS`."""
-        return self.last_answer is not None and now - self.last_answer <= PRESENT_SECONDS
+        return (
+            self.last_answer is not None and now - self.last_answer <= PRESENT_SECONDS
+        )
 
     def _tick(self, now: float) -> None:
         # Every waiting tab's clock runs for the interval since the last call,

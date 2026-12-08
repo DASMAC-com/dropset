@@ -435,9 +435,9 @@ slot is held; a run nested in a holder inherits its slot through
   would any future one.
 
   **New tabs land just left of the daily-role tabs resting at the right
-  edge** (the scheduler's outermost, the curator's beside it), by
+  edge** (the curator's outermost, the scheduler's beside it), by
   creation index (`async_create_tab(index=…)`) rather than a later
-  reorder, so the planning tab stays where `Cmd-9` reaches it. iTerm
+  reorder, so the curator tab stays where `Cmd-9` reaches it. iTerm
   has no tab pin or fixed-index facility to use instead. While the
   reorderer runs, a daily-role tab that is not at the edge is in an attention
   group, and the default append is then already the resting order.
