@@ -444,6 +444,32 @@ python3 .claude/tools/spec_markers.py <spec-file>
 a first read-back once tagged edited regions, and a marker
 meaning "I changed this" hid the ones meaning "I need you here".
 
+### One round's asks: questions first, then ticks
+
+A round asks two kinds of thing, each capped for **one round**, never
+the whole spec: **questions**, the inline markers
+(`DROPSET_SPEC_MAX_OPEN_ITEMS`, or its `DS_` name), and **ticks**, the
+unticked `- [ ]` boxes outside fences (`DROPSET_SPEC_MAX_TICKS`); a
+ticked box asks nothing. Over either cap the check fails, naming the
+count and the cap; at the cap is clear.
+
+- **Questions first.** A design's early rounds are its questions; a
+  section's boxes appear the round after its questions are answered.
+  The check fails a section holding a marker and an unticked box both.
+- **What earns a tick**: one box per concrete detail the operator could
+  overrule alone (a type's shape, one enum variant, one method's
+  contract). Boxes are never merged to pass the count, and a decision is
+  never demoted to unboxed prose to pass it; only a restated consequence
+  of a ticked item goes unboxed.
+- **Over the cap, hold sections back.** The round carries boxes for as
+  many sections as fit, in dependency order. Each held section keeps its
+  decision paragraph and the line `Ticks: a later round`; a section
+  larger than the cap splits at a sub-heading. Nothing is cut.
+- **A ticked box the session later changes** is unticked again and named
+  in the announcement.
+- **A design with any box uses a spec file**, never the issue body
+  alone, since the check reads only a file.
+
 ### Spec trees: outline first, break down when due
 
 **Round zero.** A design's first round is an **outline, not a spec**: its
@@ -457,8 +483,11 @@ is answered the same file becomes the spec and the count starts
 never assumed. An overview stays at decision level, its task list mostly child
 designs. A survey is unchanged.
 
-**Break-down.** The marker check reports lines, open items and
-rounds against three runtime knobs (`DS_SPEC_MAX_*`). On
+**Break-down.** The marker check reports four counts against four
+runtime knobs: open items and ticks cap one round (above), while lines
+and rounds (`DS_SPEC_MAX_LINES`, `DS_SPEC_MAX_ROUNDS`) only advise.
+Child designs are proposed on total size only, lines or rounds, never
+on a round's asks, and the operator may decline. On
 `BREAK-DOWN DUE`, the next announcement leads with a
 `NEEDS-CONFIRM` break-down proposal atop the spec: which
 sections become child designs, and the decision paragraph each
