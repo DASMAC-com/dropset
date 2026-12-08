@@ -19,6 +19,7 @@ title                                       outcome
 a launch token                              print its ``<verb> <substrate>``
 no token                                    refuse: add one (``[Task/Bedrock]``)
 ``[Operator]`` among the leading brackets   refuse: no agent
+``[Discussion]`` among them                 refuse: reply on the issue
 a bracket token that is not a launch token  refuse: fix the title
 Linear unreachable, or no key               refuse: launch again once it answers
 a name rather than a number                 usage error
@@ -53,6 +54,10 @@ _TOKEN = re.compile(r"\A\s*\[([A-Za-z]+)(?:/([A-Za-z]+))?\]")
 #: launch.
 _OPERATOR = re.compile(r"\A(?:\s*\[[^\]]*\])*?\s*\[operator\]", re.IGNORECASE)
 
+#: A ``[Discussion]`` mark among the leading bracket tokens: the operator's
+#: thread with the curator, never a launch, whatever token rides beside it.
+DISCUSSION = re.compile(r"\A(?:\s*\[[^\]]*\])*?\s*\[discussion\]", re.IGNORECASE)
+
 _TITLE_QUERY = """
 query IssueTitle($id: String!) {
   issue(id: $id) { title }
@@ -63,6 +68,12 @@ _NO_AGENT = (
     "this item has no agent; see docs/conventions/linear-automation.md"
     ' → "The issue token"'
 )
+_DISCUSSION = "a discussion has no agent; reply on the issue"
+
+
+def is_discussion(title: str) -> bool:
+    """Does ``title`` carry the ``[Discussion]`` mark among its leading brackets?"""
+    return DISCUSSION.match(title or "") is not None
 
 
 class VerbCheckError(Exception):
@@ -74,8 +85,11 @@ def token(title: str) -> tuple[str, str, str] | str | None:
 
     ``None`` when the title carries no token, or the one-line reason to
     refuse when it leads with a bracket that is not a launch token or
-    carries an ``[Operator]`` mark among its leading brackets.
+    carries an ``[Operator]`` or ``[Discussion]`` mark among its leading
+    brackets (the discussion's reason winning, wherever the mark sits).
     """
+    if is_discussion(title):
+        return _DISCUSSION
     if _OPERATOR.match(title):
         return _NO_AGENT
     match = _TOKEN.match(title)

@@ -29,6 +29,10 @@ TITLES = {
     "operator_after_token": "[Chore/Anthropic] [Operator] Rotate the signer",
     # The mark only counts among the leading brackets, never in the prose.
     "operator_in_prose": "[Chore/Anthropic] Fix the [Operator] view",
+    "discussion": "[Discussion] node hold, frontend rate limits",
+    # A launch token beside the mark: the mark wins wherever it sits.
+    "discussion_after_token": "[Task/Bedrock] [Discussion] today",
+    "discussion_before_token": "[Discussion] [Chore/Anthropic] today",
     "half": "[Chore] Rotate the deploy key",
     "foreign": "[WIP] Something",
 }
@@ -82,6 +86,9 @@ class IssueMode(unittest.TestCase):
         for title, why in (
             ("operator", "no agent"),
             ("operator_after_token", "no agent"),
+            ("discussion", "a discussion has no agent; reply on the issue"),
+            ("discussion_after_token", "a discussion has no agent"),
+            ("discussion_before_token", "a discussion has no agent"),
             ("half", "not a launch token"),
             ("foreign", "not a launch token"),
             ("explore_bedrock", "not a launch token"),
@@ -157,6 +164,7 @@ class Resolve(unittest.TestCase):
         for kwargs, why in (
             ({"title": TITLES["plain"]}, "no issue token"),
             ({"title": TITLES["operator"]}, "no agent"),
+            ({"title": TITLES["discussion_after_token"]}, "reply on the issue"),
             ({"error": "timed out"}, "title not read (timed out)"),
             ({"key": ""}, "LINEAR_API_KEY is unset"),
         ):

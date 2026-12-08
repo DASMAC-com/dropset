@@ -1773,10 +1773,22 @@ class ResolveThreadsTests(_RunBase):
         self.assertEqual(fake.calls, [])
         self.assertEqual(out.count("WOULD RESOLVE"), 2)
 
-    def test_a_failed_resolve_names_the_finishing_command(self):
+    def test_a_failed_resolve_re_runs_without_replying_twice(self):
         fake = FakeThreads({"c-1": self.OPEN, "c-2": self.OPEN}, resolve_ok=False)
-        with self.assertRaisesRegex(RatifyError, "linear_gate.py resolve c-1 r-c-1"):
+        with self.assertRaisesRegex(RatifyError, "re-run the same pairs"):
             self._resolve(fake)
+        fake.resolve_ok, fake.calls = True, []
+        code, _ = self._resolve(fake)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            fake.calls,
+            [
+                ("resolve", "c-1", "r-c-1"),
+                ("reply", "c-2", self.PAIRS[1]["reply"]),
+                ("resolve", "c-2", "r-c-2"),
+            ],
+        )
+        self.assertEqual(rs.read_json_store(rs.PENDING_STORE), {})
 
     def test_a_failed_reply_stops_before_its_resolve(self):
         fake = FakeThreads({"c-1": self.OPEN, "c-2": self.OPEN}, reply_ok=False)

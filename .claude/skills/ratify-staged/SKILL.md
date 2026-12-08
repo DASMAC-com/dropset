@@ -271,8 +271,9 @@ python3 .claude/tools/ratify_staged.py resolve \
 Every thread is checked before any write, a thread already resolved
 reports `ALREADY` and is skipped, and the replies are never echoed.
 A fold whose reply fails leaves the thread **open**; a resolve that
-fails after its reply names the `linear_gate.py resolve` that
-finishes it. A comment asking to drop a task marks it a **reject**.
+fails after its reply is finished by re-running the same pairs (the
+reply is kept, never posted twice). A comment asking to drop a task
+marks it a **reject**.
 
 Then ask again over the **held and unticked alone**. Repeat until no
 task is held. An unticked task, or silence with no ask answered,
@@ -297,10 +298,9 @@ whole batch, writing nothing, while
 an approved task still holds an open thread or a reject holds one
 with no `--reply-file`. A write
 that fails partway is re-run with the same ids: tasks it already
-moved report `ALREADY` and are skipped. The one exception is a
-reply that landed and a resolve that failed: finish that thread
-with the `linear_gate.py resolve` line the error prints, then
-re-run, or the reply posts twice.
+moved report `ALREADY` and are skipped, and a reply that landed
+before its resolve failed is resolved by the kept reply, never
+posted twice.
 
 ## 5. The close gate
 

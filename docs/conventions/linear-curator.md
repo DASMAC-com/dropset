@@ -170,7 +170,10 @@ sweep (`unmark --all`), and the next curator's bootstrap clears any
 leftover the same way. So the operator's view shows what is under
 review, and a count with no live curator means the curator stopped
 mid-day. Only the curator writes this milestone, and the scheduler
-never promotes it.
+never promotes it. A discussion holding a reply the operator has not read
+rides the same `mark` (the tool adds it) and the next ask as one flagged
+review item, which the ask builder adds: never one without the other, and
+an empty inbox asks the item alone ("The day's discussion" below).
 
 The curator writes nothing else on its own: no edge, kill or merge the operator
 did not tick (see `linear-filing.md` → "Blocking relations"), bar a mid-flight
@@ -188,22 +191,21 @@ through the dispatcher when absent (`session_dispatch.py curate`, the
 pre-launch's own act). The fleet wind-down never stands it down: it is
 the **last session of the day**.
 
-**The close** (2026-12-02). On the operator's close-out yes the
-scheduler winds the fleet down, runs its metrics tail and lands its last
-checkpoint under `In-session notes` — the day report's figures (PRs
-merged, spend) and any proposal still unanswered. Once every session but
-the curator has stood down it messages the curator "closed out, notes
-written"; the brief is that notes section, not the message, so it
-survives either session dying. The curator takes no new batch, finishes
-one mid-tick, sweeps its `Curator pending` marks, rewrites the document
-to the close-out shape from the notes and the board, states the inbox
-remaining (count and ids), runs its session-metrics tail with its cost,
-and prints `CLEAR TO CLOSE — close this window`, so its tab goes yellow
-once (`curate` → `closeout.md`). With no curator live at the close the
-notes stand, and the morning bootstrap's rewrite consolidates them. (The
-order before 2026-12-02 ran the other way: the scheduler sent "closing
-for the day", the curator stopped, and the scheduler wrote the close-out
-rewrite and the day report.)
+**The close** (2026-12-02). On the operator's close-out yes the scheduler winds
+the fleet down, runs its metrics tail and lands its last checkpoint under
+`In-session notes` — the day report's figures (PRs merged, spend) and any
+proposal still unanswered. Once every session but the curator has stood down it
+messages the curator "closed out, notes written"; the brief is that notes
+section, not the message, so it survives either session dying. The curator takes
+no new batch, finishes one mid-tick, closes each read discussion, sweeps its
+`Curator pending` marks, rewrites the document to the close-out shape from the
+notes and the board, states the inbox remaining (count and ids), runs its
+session-metrics tail with its cost, and prints
+`CLEAR TO CLOSE — close this window`, so its tab goes yellow once (`curate` →
+`closeout.md`). With no curator live at the close the notes stand, and the
+morning bootstrap's rewrite consolidates them. (The order before 2026-12-02 ran
+the other way: the scheduler sent "closing for the day", the curator stopped,
+and the scheduler wrote the close-out rewrite and the day report.)
 
 ### Where a ruling or finding goes
 
@@ -466,3 +468,61 @@ stated priority (`ratify-staged` step 2). The curator writes Urgent on one that
 reaches Todo below it; no edge follows, save the scheduler's overlap edge. The
 review ask shows each task's filed priority: an inflated one is a tick and a
 comment from correction.
+
+## The day's discussion
+
+One of the curator's branch procedures, kept in its own section. The operator
+files the discussion (`[Discussion]` and any title) and writes the first notes
+into its body; more than one may be open. The curator is its only writer and
+files none but the carry. Every verb is `ratify_staged.py`'s.
+
+1. **Readiness, the day's first question.** `discussions` lists each
+   open one, `READ` or `UNREAD`, reading none aloud. Per unread one:
+   "Are you ready for me to read the discussion `<n>`?" — ready, or not
+   yet (asked again before the next batch). With none open: is one
+   coming — none today, or ask again.
+1. **The move, on the yes.** `discussions --begin <n>`: posts the body
+   verbatim as a top-level comment, confirms it, then clears the body. A
+   re-run after a failure only clears; a body typed into during the move
+   is refused, and the re-run posts the rest.
+1. **After the yes** everything the operator says is a comment, and the
+   body is the curator's ledger. Operator text found there is flagged
+   (`discussions`, `ledger`), kept, asked for as a comment and never
+   acted on.
+1. **The read is the shared fetch.** After each batch answer, the
+   `review --pool inbox` of the ticked tasks takes the open discussions'
+   ids in the same call and prints each one's open threads under a
+   `DISCUSSION` line: no second call, and no read between asks. Typing
+   `discussion` in the tab forces one.
+1. **Answering, at once.** Each open thread gets one reply and is resolved
+   (`resolve --pairs`); a thread it cannot finish gets a reply saying what is
+   pending and stays open (`reply --pairs`). A reply reads as a short document:
+   a one-line answer, then one item per point in the comment's order, each
+   leading with a bold label of a few words and naming what was decided or done,
+   issue numbers included. A comment directs any write the curator makes,
+   executed and named; a kill or merge it names rides the next ask as a
+   proposal. Every other top-level comment is the operator's (the tools write
+   under the operator's key, so this rule carries the authority). The tab says
+   one line: responses added on the issue.
+1. **The ledger.** `ledger --id <n> --file <f>` appends one line per write
+   (tasks filed, Todo moves, priorities, edges, relays, each numbered),
+   never a copy of the replies.
+1. **The flagged item.** A reply is kept for the next ask, which carries the
+   discussion as a review item (label the number, description `Discussion ·` and
+   what was answered), its own question when the checklist is full. Once a reply
+   is recorded, `mark` (it adds the discussion) then the ask run in the same
+   turn, an operator-only ask included, and with both pools empty the ask is the
+   item alone. A tick means read and writes nothing: drop its id before
+   `approve`, which refuses a discussion. On a tick with no new comment,
+   `unmark --ids <n>` clears the mark and the replies shown.
+1. **The close**, on the scheduler's `closed out, notes written` and before
+   the rewrite: `close-discussion` per read discussion, its `--date` the
+   bootstrap's, appends the last ledger lines, renames it
+   `[Discussion] <date>: <topics>` (`nothing raised` when none) and moves
+   it Done; no closing comment. Run each `--dry-run` first: its `OPEN`
+   lines are the carry, one `[Discussion] carried from <date>` for the day
+   (Backlog, no milestone), a line per open point with its comment link,
+   filed before the real closes so its number rides their ledger lines
+   and the tab. Nothing open, no carry. A read one left open from an
+   earlier day is closed at the bootstrap; an unread one is the first
+   readiness question.
