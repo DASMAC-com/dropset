@@ -11,6 +11,18 @@ use std::process::{Child, Command};
 
 use serde_json::Value;
 
+/// The binary under test. Under the shared cargo pool this is the lane's
+/// top-level binary, which the lane's last build overwrites.
+pub const NODE: &str = env!("CARGO_BIN_EXE_dropset-node");
+
+/// Appended to the checks on what the node prints: it names the one known
+/// way the node prints another branch's lines.
+pub const SIBLING_BINARY: &str = "if this is another branch's output, another \
+    checkout on this cargo lane replaced the binary between this test's \
+    build and its run; re-run the test, and if it recurs, run it under a \
+    private CARGO_TARGET_DIR (docs/conventions/fleet-and-cargo-pool.md → \
+    \"A binary an integration test runs\")";
+
 /// The settings' plain-text start lines, which the line check skips until
 /// the event-lines design gives the `setting` line its fields.
 pub const SETTING_PREFIX: &str = "dropset-node setting ";
@@ -32,26 +44,27 @@ pub fn tabled_msgs() -> Vec<String> {
 /// `line` as a log line: one JSON object whose first three fields are
 /// `ts`, `level` and `msg`, in that order, its `msg` in the table.
 pub fn log_line(line: &str, msgs: &[String]) -> Value {
-    let parsed: Value = serde_json::from_str(line)
-        .unwrap_or_else(|err| panic!("not a JSON line ({err}): {line:?}"));
+    let parsed: Value = serde_json::from_str(line).unwrap_or_else(|err| {
+        panic!("not a JSON line ({err}): {line:?} from {NODE}: {SIBLING_BINARY}")
+    });
     let object = parsed
         .as_object()
-        .unwrap_or_else(|| panic!("not an object: {line:?}"));
+        .unwrap_or_else(|| panic!("not an object: {line:?}: {SIBLING_BINARY}"));
     let field = |name: &str| {
         object
             .get(name)
             .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("no {name}: {line:?}"))
+            .unwrap_or_else(|| panic!("no {name}: {line:?}: {SIBLING_BINARY}"))
     };
     let (ts, level, msg) = (field("ts"), field("level"), field("msg"));
     let head = format!("{{\"ts\":\"{ts}\",\"level\":\"{level}\",\"msg\":\"{msg}\"");
     assert!(
         line.starts_with(&head),
-        "ts, level, msg not first: {line:?}"
+        "ts, level, msg not first: {line:?}: {SIBLING_BINARY}"
     );
     assert!(
         msgs.iter().any(|m| m == msg),
-        "msg not in the table: {line:?}"
+        "msg not in the table: {line:?}: {SIBLING_BINARY}"
     );
     parsed
 }
@@ -66,7 +79,7 @@ pub const VALID: [(&str, &str); 3] = [
 /// The node with only `vars` in its environment, so nothing inherited
 /// from the shell running the tests can change what it reads.
 pub fn node(vars: &[(&str, &str)]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_dropset-node"));
+    let mut command = Command::new(NODE);
     command.env_clear().envs(vars.iter().copied());
     command
 }
