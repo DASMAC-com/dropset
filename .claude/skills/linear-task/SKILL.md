@@ -78,8 +78,8 @@ what to file.
      period (e.g. "Harden vault swap against
      partial fills"). If the to-do is **meta-work** —
      every path the fix will edit sits under
-     `.claude/**`, `CLAUDE.md`, or `docs/conventions/**` —
-     prepend the **`Claude:`** prefix (e.g. "Claude:
+     `.claude/**`, `CLAUDE.md`, `docs/conventions/**`,
+     or `cfg/**` — prepend the **`Claude:`** prefix (e.g. "Claude:
      Harden the filing dedup key"), per `CLAUDE.md` →
      "Claude: meta-work prefix". Anything also touching
      product / on-chain / SDK / frontend code gets no
