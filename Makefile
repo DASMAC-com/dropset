@@ -187,12 +187,12 @@ check-nextest:
 # that read the file — see keypair == declare_id!. keys/AAAA.json is the
 # single committed source; target/deploy/ is a pure build artifact.
 #
-# Under the shared cargo pool (CARGO_TARGET_DIR, exported by the shell init;
-# docs/conventions/fleet-and-cargo-pool.md → "the Anchor build and the
-# TUI's bots") anchor looks for the keypair in the POOL's deploy/, a path no
-# flag overrides, so the localnet key is staged there too. Every worktree
-# stages the same committed file, so sharing it is harmless; without the pool
-# both paths are one.
+# Anchor looks for the keypair in the target dir's deploy/, a path no flag
+# overrides. The cargo pool shares only the build dir
+# (docs/conventions/fleet-and-cargo-pool.md → "the Anchor build and the
+# TUI's bots"), so both paths are normally one; a set CARGO_TARGET_DIR (a
+# hand pin, or a session launched before the build-dir split, whose lane it
+# names) gets the key too.
 CARGO_TARGET := $(abspath $(or $(CARGO_TARGET_DIR),$(CURDIR)/target))
 .PHONY: program-keypair
 program-keypair:
@@ -201,10 +201,9 @@ program-keypair:
 	cp keys/AAAA.json $(CARGO_TARGET)/deploy/dropset-keypair.json
 
 # Every `anchor build` writes its OUTPUTS into this worktree's target/,
-# whatever the pool: the `.so` (cargo build-sbf reads SBF_OUT_PATH), the IDL
-# and its TS types. The pool's deploy/ is shared by every branch with no
-# fingerprint, so leaving them there would let one worktree's build overwrite
-# another's, and the litesvm tests and the TUI read them from here. The `.so`
+# whatever the target dir: the `.so` (cargo build-sbf reads SBF_OUT_PATH),
+# the IDL and its TS types. The litesvm tests and the TUI read them from
+# here, so a target dir set elsewhere must not take them. The `.so`
 # path is an env var, not a trailing `-- --sbf-out-dir`, because anchor
 # forwards trailing args to the IDL build's `cargo test` too, which rejects
 # it. Absolute, because anchor runs the build from the program's directory.
@@ -409,9 +408,8 @@ wasm: check-wasm
 # bakes its output path in at compile time). A `cargo run -p` per crate
 # resolved features for that crate alone, so syn, serde and bytemuck were
 # rebuilt per crate and again by the SDK job's `cargo test`, which now
-# reuses this build. The binaries are copied out first, as `tui-prebuild`'s
-# bots are: under the shared cargo pool another worktree's build can
-# overwrite the pool's copy, whose baked-in path is that worktree's.
+# reuses this build. The binaries are copied out first, so a later build
+# relinking them cannot swap one under the run.
 SDK_TEST_CRATES := dropset-math-core dropset-interface dropset-sdk
 CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
 	gen_simulate_swap
@@ -467,9 +465,9 @@ sdk-test: check-pnpm
 # warms the explorer's Docker image too, so after `make clean && make tui`
 # every in-TUI command runs without building.
 #
-# Under the shared cargo pool the bots land in the pool's debug/, which every
-# worktree's build overwrites, so they are copied into this worktree's
-# target/debug/, where the TUI execs them; without the pool they are there.
+# The bots land in the target dir's debug/, normally this worktree's own
+# target/debug/, where the TUI execs them; under a set CARGO_TARGET_DIR (see
+# `program-keypair`) they are copied there.
 TUI_BOTS := dropset-maker-bot dropset-taker-bot
 .PHONY: tui-prebuild
 tui-prebuild: check-toolchain program-keypair tui-prebuild-explorer

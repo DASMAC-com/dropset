@@ -1153,7 +1153,7 @@ error: doctest failed, to rerun pass `-p dropset-indexer --doc`
 """
 
 LANE_ENV = {
-    "CARGO_TARGET_DIR": "/pool/lane-0",
+    "CARGO_BUILD_BUILD_DIR": "/pool/lane-0",
     "RUSTC_WORKSPACE_WRAPPER": "/repo/.claude/worktrees/2382/wrap",
 }
 
@@ -1232,6 +1232,14 @@ class DoctestRaceTest(unittest.TestCase):
         self.assertEqual(
             vh.race_attribution(self.log(CRATE_COMPILE_LOG), LANE_ENV),
             "lane:/pool/lane-0,key:/repo/.claude/worktrees/2382/wrap,crate:dropset_sdk",
+        )
+
+    def test_a_pre_split_session_s_lane_is_its_target_dir(self):
+        env = {"CARGO_TARGET_DIR": "/pool/lane-1"}
+        self.assertTrue(
+            vh.race_attribution(self.log(CRATE_COMPILE_LOG), env).startswith(
+                "lane:/pool/lane-1,key:-,"
+            )
         )
 
     def test_the_attribution_marks_an_unset_variable(self):

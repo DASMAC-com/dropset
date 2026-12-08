@@ -12,6 +12,7 @@ where ``zsh`` or ``cargo`` is absent.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -24,9 +25,12 @@ from pathlib import Path
 SHELL = Path(__file__).resolve().parents[2] / "shell"
 INIT = SHELL / "init.zsh"
 WRAPPER = SHELL / "rustc-workspace-wrapper"
-KEYS = ("CARGO_TARGET_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
+KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
+#: What a launch is probed for: the keys, and the target dir the hook must not
+#: export (the lane is the build dir, so final artifacts stay per checkout).
+PROBED = (*KEYS, "CARGO_TARGET_DIR")
 
-_PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in KEYS)
+_PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
 #: Every step of `_ds_task_start` that reaches outside the shell is stubbed,
 #: so only the launch's own keying runs.
 SCRIPT = f"""
@@ -99,9 +103,10 @@ class LaunchKeysTest(unittest.TestCase):
 
     def keys_of(self, root: Path, lane: str) -> dict[str, str]:
         return {
-            "CARGO_TARGET_DIR": f"{self.tmp.name}/.cargo/target/dropset{lane}",
+            "CARGO_BUILD_BUILD_DIR": f"{self.tmp.name}/.cargo/target/dropset{lane}",
             "RUSTC_WORKSPACE_WRAPPER": str(root / ".claude" / "shell" / WRAPPER.name),
             "CLIPPY_CONF_DIR": str(root),
+            "CARGO_TARGET_DIR": "",
         }
 
     def test_a_task_launch_hands_its_session_the_worktree_s_keys(self) -> None:
@@ -222,9 +227,10 @@ class TwoCheckoutsTest(unittest.TestCase):
             for k, v in os.environ.items()
             # A host RUSTC_WRAPPER (sccache) could serve a cached artifact
             # across the two checkouts and mask the key.
-            if k not in (*KEYS, "RUSTC_WRAPPER") and not k.startswith("CARGO_BUILD")
+            if k not in (*PROBED, "RUSTC_WRAPPER") and not k.startswith("CARGO_BUILD")
         }
-        env["CARGO_TARGET_DIR"] = str(self.root / "target")
+        # The lane's shape: a shared build dir, each checkout's own target/.
+        env["CARGO_BUILD_BUILD_DIR"] = str(self.root / "lane")
         env["RUSTC_WORKSPACE_WRAPPER"] = str(self.root / wrapper_of / WRAPPER.name)
         return subprocess.Popen(
             ["cargo", *args, "--quiet"],
@@ -260,6 +266,140 @@ class TwoCheckoutsTest(unittest.TestCase):
         # compiled its own broken source — the false green the key prevents.
         self.assertEqual(self.cargo("A", "A", "check"), 0)
         self.assertEqual(self.cargo("B", "A", "check"), 0)
+
+
+BIN_MAIN = 'fn main() {{\n    println!("{name}");\n}}\n'
+BIN_TEST = (
+    "#[test]\nfn which() {\n"
+    '    let out = std::process::Command::new(env!("CARGO_BIN_EXE_binexe"))\n'
+    "        .output()\n        .unwrap();\n"
+    "    print!(\"{}\", String::from_utf8_lossy(&out.stdout));\n}\n"
+)
+
+
+def _cargo_at_least(major: int, minor: int) -> bool:
+    try:
+        out = subprocess.run(
+            ["cargo", "--version"], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    hit = re.search(r"cargo (\d+)\.(\d+)", out)
+    return bool(hit) and (int(hit.group(1)), int(hit.group(2))) >= (major, minor)
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+@unittest.skipUnless(
+    shutil.which("cargo") and _cargo_at_least(1, 91), "needs cargo with build-dir"
+)
+class OwnBinaryTest(unittest.TestCase):
+    """The build-lane binary race, against the hook's own exports. Two
+    worktrees of one fake base repo, on one lane, each hold package `binexe`
+    whose binary prints the worktree's tag. Worktree 2 compiles its test
+    without running it, worktree 3 builds its binary, then 2's test runs: its
+    `CARGO_BIN_EXE_binexe` must name 2's own binary. The control shares the
+    lane as the target dir, the pre-split shape, and runs 3's binary."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name).resolve() / "repo"
+        (self.repo / ".claude" / "shell").mkdir(parents=True)
+        shutil.copy(INIT, self.repo / ".claude" / "shell" / "init.zsh")
+        for tag in ("2", "3"):
+            wt = self.repo / ".claude" / "worktrees" / tag
+            (wt / ".claude" / "shell").mkdir(parents=True)
+            shutil.copy(WRAPPER, wt / ".claude" / "shell" / WRAPPER.name)
+            (wt / "src").mkdir()
+            (wt / "tests").mkdir()
+            (wt / "Cargo.toml").write_text(
+                '[package]\nname = "binexe"\nversion = "0.1.0"\n'
+                'edition = "2021"\n\n[workspace]\n'
+            )
+            (wt / "src" / "main.rs").write_text(BIN_MAIN.format(name=f"wt-{tag}"))
+            (wt / "tests" / "which.rs").write_text(BIN_TEST)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def wt(self, tag: str) -> Path:
+        return self.repo / ".claude" / "worktrees" / tag
+
+    def hook_env(self, tag: str) -> dict[str, str]:
+        """The pool variables the hook exports inside worktree `tag`, on one
+        lane under a scratch cargo home (cargo itself keeps the real one)."""
+        names = (*KEYS, "CARGO_TARGET_DIR")
+        probe = "; ".join(f'print -r -- "{n}=${{{n}-}}"' for n in names)
+        out = subprocess.run(
+            ["zsh", "-fc", f'source "$1" || exit 9; cd "$2" || exit 8; {probe}',
+             "zsh", str(self.repo / ".claude" / "shell" / "init.zsh"),
+             str(self.wt(tag))],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={
+                "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+                "HOME": self.tmp.name,
+                "CARGO_HOME": f"{self.tmp.name}/.cargo",
+                "DS_CARGO_LANES": "1",
+            },
+        ).stdout
+        pairs = dict(line.partition("=")[::2] for line in out.splitlines())
+        return {k: v for k, v in pairs.items() if v}
+
+    def cargo(self, tag: str, pool: dict[str, str], *args: str) -> str:
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in (*PROBED, "RUSTC_WRAPPER") and not k.startswith("CARGO_BUILD")
+        }
+        env.update(pool)
+        return subprocess.run(
+            ["cargo", *args, "--quiet"],
+            cwd=self.wt(tag),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    def race(self, pools: dict[str, dict[str, str]]) -> str:
+        """Run the sequence and return what worktree 2's test printed."""
+        built = self.cargo("2", pools["2"], "test", "--no-run",
+                           "--message-format=json")
+        exe = next(
+            msg["executable"]
+            for msg in map(json.loads, built.splitlines())
+            if msg.get("reason") == "compiler-artifact"
+            and msg.get("executable")
+            and msg["target"]["kind"] == ["test"]
+        )
+        self.cargo("3", pools["3"], "build")
+        # Run the test binary directly: a fresh `cargo test` would re-copy 2's
+        # binary over the top-level path first and hide the race.
+        return subprocess.run(
+            [exe, "--nocapture", "--quiet"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    def test_a_checkout_s_test_runs_its_own_binary(self) -> None:
+        pools = {tag: self.hook_env(tag) for tag in ("2", "3")}
+        # Both on the one lane, as the build dir, and no target dir exported.
+        self.assertEqual(
+            pools["2"]["CARGO_BUILD_BUILD_DIR"], pools["3"]["CARGO_BUILD_BUILD_DIR"]
+        )
+        self.assertNotIn("CARGO_TARGET_DIR", pools["2"])
+        self.assertIn("wt-2", self.race(pools))
+
+    def test_the_lane_as_target_dir_runs_the_sibling_s_binary(self) -> None:
+        # The control: the pre-split shape, the lane as the target dir.
+        pools = {}
+        for tag in ("2", "3"):
+            pool = self.hook_env(tag)
+            pool["CARGO_TARGET_DIR"] = pool.pop("CARGO_BUILD_BUILD_DIR")
+            pools[tag] = pool
+        self.assertIn("wt-3", self.race(pools))
 
 
 if __name__ == "__main__":

@@ -70,6 +70,17 @@ class LaneNaming(unittest.TestCase):
 class Attribution(unittest.TestCase):
     root = Path("/c/target")
 
+    def test_the_build_dir_is_the_lane_a_build_holds(self):
+        # The pool's lane is the build dir; the target dir is the checkout's.
+        line = (
+            "cargo test CARGO_BUILD_BUILD_DIR=/c/target/dropset-1 "
+            "CARGO_TARGET_DIR=/w/target HOME=/h"
+        )
+        self.assertEqual(cl.target_of(line), "/c/target/dropset-1")
+        self.assertEqual(
+            cl.target_of("cargo t --target-dir /x CARGO_BUILD_BUILD_DIR=/c/b"), "/c/b"
+        )
+
     def test_an_argument_beats_the_environment(self):
         line = "cargo build --target-dir /x CARGO_TARGET_DIR=/c/target/dropset"
         self.assertEqual(cl.target_of(line), "/x")
