@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -35,8 +36,11 @@ class FakeTalk(FakeLinear):
         super().__init__(issues, comments=comments)
         self.bodies = dict(bodies or {})
         self.calls = []
-        self.typed = None  # text the operator types right after the post
+        self.typed = []  # text the operator types right after each post
         self.body_fails = 0
+        # Linear stores an issue number as a mention: the body read back
+        # differs from the body sent.
+        self.rewrite = False
 
     def _ident(self, uuid):
         return f"ENG-{uuid.removeprefix('uuid-')}"
@@ -54,15 +58,20 @@ class FakeTalk(FakeLinear):
             if self.body_fails:
                 self.body_fails -= 1
                 return {"issueUpdate": {"success": False}}
-            self.bodies[ident] = variables["input"]["description"]
-            self.calls.append(("body", ident, self.bodies[ident]))
+            body = variables["input"]["description"]
+            self.bodies[ident] = body.replace("ENG-", "@ENG-") if self.rewrite else body
+            self.calls.append(("body", ident, body))
             return {"issueUpdate": {"success": True}}
         if query == rs._REPLY_MUTATION:
             ident = self._ident(variables["issueId"])
             nodes = self.comments.setdefault(ident, [])
             node = {
                 "id": f"c-{ident}-{len(nodes)}",
-                "body": variables["body"],
+                "body": (
+                    variables["body"].replace("ENG-", "@ENG-")
+                    if self.rewrite
+                    else variables["body"]
+                ),
                 "parentId": variables["parentId"],
                 "resolvedAt": None,
                 "createdAt": "2026-12-07T12:00:00+00:00",
@@ -71,8 +80,7 @@ class FakeTalk(FakeLinear):
             nodes.append(node)
             self.calls.append(("comment", ident, variables["parentId"]))
             if self.typed:
-                self.bodies[ident] += self.typed
-                self.typed = None
+                self.bodies[ident] += self.typed.pop(0)
             return {"commentCreate": {"success": True, "comment": {"id": node["id"]}}}
         if query == rs._THREAD_QUERY:
             for ident, nodes in self.comments.items():
@@ -148,7 +156,7 @@ class MoveTests(_Base):
 
     def test_a_body_changed_during_the_move_refuses_the_clear(self):
         fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
-        fake.typed = "\n\nAnd the indexer lag."
+        fake.typed = ["\n\nAnd the indexer lag."]
         with self.assertRaisesRegex(RatifyError, "changed during the move"):
             self._run(fake, ["discussions", "--begin", "ENG-9"])
         self.assertTrue(fake.bodies["ENG-9"].startswith(NOTES))
@@ -242,7 +250,13 @@ class SharedFetchTests(_Base):
         self._run(fake, ["resolve", "--pairs", pairs])
         self.assertEqual(
             self.stored()["replies"],
-            [{"on": "Why is the node held?", "reply": "Held until the fix lands."}],
+            [
+                {
+                    "id": "c-ENG-9-1",
+                    "on": "Why is the node held?",
+                    "reply": "Held until the fix lands.",
+                }
+            ],
         )
 
 
@@ -305,7 +319,7 @@ class FlaggedItemTests(_Base):
         )
         fake.issues[9]["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
         self._run(fake, ["unmark", "--ids", "ENG-9"])
-        self.assertNotIn("replies", self.stored())
+        self.assertFalse(self.stored().get("replies"))
 
     def test_a_full_checklist_puts_the_item_in_a_second_question(self):
         tasks = [_inbox(n) for n in (1, 2, 3, 4)]
@@ -387,6 +401,159 @@ class CloseTests(_Base):
         with self.assertRaisesRegex(RatifyError, "never read"):
             self._close(fake)
         self.assertEqual(fake.writes, [])
+
+
+class ReviewFixTests(_Base):
+    """The adversarial pass's findings, each pinned."""
+
+    def _reply(self, fake, cid="t-9", body="Why is the node held?", text="Held."):
+        fake.comments.setdefault("ENG-9", []).append(_thread(cid, body))
+        pairs = json.dumps([{"thread": cid, "reply": text}])
+        return self._run(fake, ["resolve", "--pairs", pairs])
+
+    def test_a_mention_rewrite_neither_re_posts_nor_flags_the_ledger(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": "Hold ENG-12 for now."})
+        fake.rewrite, fake.body_fails = True, 1
+        with self.assertRaisesRegex(RatifyError, "body write failed"):
+            self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self.assertEqual(len(fake.comments["ENG-9"]), 1)
+        ledger = self.write_file("- Filed ENG-13 (node hold)")
+        _, out = self._run(fake, ["ledger", "--id", "ENG-9", "--file", ledger])
+        self.assertNotIn("FLAGGED", out)
+        _, out = self._run(fake, ["discussions"])
+        self.assertIn("ledger clean", out)
+
+    def test_two_partial_posts_then_a_failed_clear_post_nothing_twice(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
+        fake.typed = [" More.", " Still more."]
+        for _ in range(2):
+            with self.assertRaisesRegex(RatifyError, "changed during the move"):
+                self._run(fake, ["discussions", "--begin", "ENG-9"])
+        fake.body_fails = 1
+        with self.assertRaisesRegex(RatifyError, "body write failed"):
+            self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        bodies = [c["body"] for c in fake.comments["ENG-9"]]
+        self.assertEqual(bodies, [NOTES, "More.", "Still more."])
+        self.assertEqual(fake.bodies["ENG-9"], "")
+
+    def test_an_edit_inside_the_posted_part_is_refused_not_re_posted(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
+        fake.typed = [" More."]
+        with self.assertRaises(RatifyError):
+            self._run(fake, ["discussions", "--begin", "ENG-9"])
+        fake.bodies["ENG-9"] = "Rewritten from the top."
+        with self.assertRaisesRegex(RatifyError, "inside the part already posted"):
+            self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self.assertEqual(len(fake.comments["ENG-9"]), 1)
+
+    def test_a_discussion_parked_under_another_milestone_is_not_moved(self):
+        talk = _inbox(9, title=TALK)
+        talk["projectMilestone"] = {"name": "Session pending"}
+        fake = FakeTalk([talk], bodies={"ENG-9": NOTES})
+        with self.assertRaisesRegex(RatifyError, "not an open discussion"):
+            self._run(fake, ["discussions", "--begin", "ENG-9"])
+
+    def test_mark_skips_a_discussion_with_no_reply(self):
+        fake = FakeTalk([self.talk()])
+        _, out = self._run(fake, ["mark", "--ids", "ENG-9"])
+        self.assertIn("SKIPPED ENG-9", out)
+        self.assertEqual(fake.writes, [])
+
+    def test_the_unmark_sweep_keeps_unread_replies(self):
+        fake = FakeTalk([self.talk()])
+        self._reply(fake)
+        fake.issues[9]["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
+        self._run(fake, ["unmark", "--all"])
+        self.assertTrue(self.stored()["replies"])
+
+    def test_a_reply_after_the_ask_survives_the_tick(self):
+        fake = FakeTalk([self.talk()])
+        self._reply(fake)
+        self._run(fake, ["ask", "--pool", "inbox"])
+        self._reply(fake, cid="t-10", body="And the indexer?", text="Looking.")
+        self._run(fake, ["unmark", "--ids", "ENG-9"])
+        self.assertEqual(
+            [r["on"] for r in self.stored()["replies"]], ["And the indexer?"]
+        )
+
+    def test_reply_leaves_the_thread_open_flags_it_and_never_replies_twice(self):
+        fake = FakeTalk([self.talk()])
+        fake.comments["ENG-9"] = [_thread("t-9", "Can the node ship?")]
+        pairs = json.dumps([{"thread": "t-9", "reply": "Pending the audit."}])
+        _, out = self._run(fake, ["reply", "--pairs", pairs])
+        self.assertIn("REPLIED ENG-9 thread t-9 | left open", out)
+        _, out = self._run(fake, ["reply", "--pairs", pairs])
+        self.assertIn("ALREADY REPLIED", out)
+        self.assertEqual([c for c in fake.calls if c[0] == "resolve"], [])
+        self.assertEqual(len(fake.comments["ENG-9"]), 2)
+        self.assertEqual(len(self.stored()["replies"]), 1)
+
+    def test_a_different_reply_into_a_pending_thread_is_posted(self):
+        fake = FakeTalk([self.talk()])
+        fake.comments["ENG-9"] = [_thread("t-9", "Can the node ship?")]
+        first = json.dumps([{"thread": "t-9", "reply": "Pending the audit."}])
+        self._run(fake, ["reply", "--pairs", first])
+        then = json.dumps([{"thread": "t-9", "reply": "The audit passed; ship it."}])
+        _, out = self._run(fake, ["resolve", "--pairs", then])
+        self.assertIn("RESOLVED ENG-9", out)
+        self.assertEqual(len(fake.comments["ENG-9"]), 3)
+
+    def test_a_stale_reply_on_a_closed_discussion_asks_nothing(self):
+        fake = FakeTalk([self.talk()])
+        self._reply(fake)
+        fake.issues[9]["state"] = {"name": "Done", "type": "completed"}
+        with self.assertRaisesRegex(RatifyError, "nothing to ask"):
+            self._run(fake, ["ask", "--pool", "inbox"])
+        self.assertEqual(self.stored(), {})
+
+    def test_approve_with_a_task_beside_a_discussion_writes_nothing(self):
+        fake = FakeTalk([_inbox(1), self.talk()])
+        with self.assertRaisesRegex(RatifyError, "never approved"):
+            self._run(
+                fake,
+                ["approve", "--pool", "inbox", "--ids", "ENG-1", "--cancel", "ENG-9"],
+            )
+        with self.assertRaisesRegex(RatifyError, "nor an inbox"):
+            self._run(fake, ["approve", "--chore", "ENG-9"])
+        self.assertEqual(fake.writes, [])
+
+    def test_a_close_re_run_after_a_failed_move_appends_the_ledger_once(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
+        fake.rewrite = True
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        argv = ["close-discussion", "--id", "ENG-9", "--topics", "x", "--date"]
+        argv += ["2026-12-07", "--ledger-file", self.write_file("- Filed ENG-13")]
+        with mock.patch.object(
+            rs.board_batch, "apply_fields", side_effect=RatifyError("down")
+        ):
+            with self.assertRaisesRegex(RatifyError, "down"):
+                self._run(fake, argv)
+        self._run(fake, argv)
+        self.assertEqual(fake.bodies["ENG-9"].count("Filed"), 1)
+        self.assertEqual(fake.writes[-1][1]["stateId"], "s-Done")
+
+    def test_a_canceled_discussion_is_not_closed(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        fake.issues[9]["state"] = {"name": "Canceled", "type": "canceled"}
+        argv = ["close-discussion", "--id", "ENG-9", "--topics", "x"]
+        argv += ["--ledger-file", self.write_file("- x")]
+        with self.assertRaisesRegex(RatifyError, "not an open discussion"):
+            self._run(fake, argv)
+
+    def test_a_linear_z_timestamp_in_the_read_second_is_not_new(self):
+        entry = {"moved_at": "2026-12-07", "ledger": rs._digest(""), "read_at": STAMP}
+        issue = {
+            "identifier": "ENG-9",
+            "title": TALK,
+            "description": "",
+            "comments": [_thread("t-1", "old", created="2026-12-07T09:00:00.500Z")],
+        }
+        self.assertIn("1 new comment(s)", rs.discussion_line(issue, entry))
+        issue["comments"][0]["createdAt"] = "2026-12-07T08:59:59.900Z"
+        self.assertIn("0 new comment(s)", rs.discussion_line(issue, entry))
 
 
 if __name__ == "__main__":

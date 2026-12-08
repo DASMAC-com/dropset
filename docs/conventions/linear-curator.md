@@ -494,33 +494,35 @@ files none but the carry. Every verb is `ratify_staged.py`'s.
    ids in the same call and prints each one's open threads under a
    `DISCUSSION` line: no second call, and no read between asks. Typing
    `discussion` in the tab forces one.
-1. **Answering, at once.** Each open thread gets one reply and is
-   resolved (`resolve --pairs`); a thread it cannot finish gets a reply
-   saying what is pending and stays open. A reply reads as a short
-   document: a one-line answer, then one item per point in the comment's
-   order, each leading with a bold label of a few words and naming what
-   was decided or done, issue numbers included. A comment directs any
-   write the curator makes, executed and named; a kill or merge it names
-   rides the next ask as a proposal. Every other top-level comment is
-   the operator's (the tools write under the operator's key, so this
-   rule carries the authority). The tab says one line: responses added
-   on the issue.
+1. **Answering, at once.** Each open thread gets one reply and is resolved
+   (`resolve --pairs`); a thread it cannot finish gets a reply saying what is
+   pending and stays open (`reply --pairs`). A reply reads as a short document:
+   a one-line answer, then one item per point in the comment's order, each
+   leading with a bold label of a few words and naming what was decided or done,
+   issue numbers included. A comment directs any write the curator makes,
+   executed and named; a kill or merge it names rides the next ask as a
+   proposal. Every other top-level comment is the operator's (the tools write
+   under the operator's key, so this rule carries the authority). The tab says
+   one line: responses added on the issue.
 1. **The ledger.** `ledger --id <n> --file <f>` appends one line per write
    (tasks filed, Todo moves, priorities, edges, relays, each numbered),
    never a copy of the replies.
-1. **The flagged item.** A reply is kept for the next ask, which carries
-   the discussion as a review item (label the number, description
-   `Discussion ·` and what was answered), its own question when the
-   checklist is full. A tick means read and writes nothing; on a tick
-   with no new comment, `unmark --ids <n>` clears the mark and the
-   replies shown.
+1. **The flagged item.** A reply is kept for the next ask, which carries the
+   discussion as a review item (label the number, description `Discussion ·` and
+   what was answered), its own question when the checklist is full. Once a reply
+   is recorded, `mark` (it adds the discussion) then the ask run in the same
+   turn, an operator-only ask included, and with both pools empty the ask is the
+   item alone. A tick means read and writes nothing: drop its id before
+   `approve`, which refuses a discussion. On a tick with no new comment,
+   `unmark --ids <n>` clears the mark and the replies shown.
 1. **The close**, on the scheduler's `closed out, notes written` and before
    the rewrite: `close-discussion` per read discussion, its `--date` the
    bootstrap's, appends the last ledger lines, renames it
    `[Discussion] <date>: <topics>` (`nothing raised` when none) and moves
-   it Done; no closing comment. Its `OPEN` lines are the carry: one
-   `[Discussion] carried from <date>` for the day (Backlog, no milestone),
-   a line per open point with its comment link, its number in the ledger
+   it Done; no closing comment. Run each `--dry-run` first: its `OPEN`
+   lines are the carry, one `[Discussion] carried from <date>` for the day
+   (Backlog, no milestone), a line per open point with its comment link,
+   filed before the real closes so its number rides their ledger lines
    and the tab. Nothing open, no carry. A read one left open from an
    earlier day is closed at the bootstrap; an unread one is the first
    readiness question.
