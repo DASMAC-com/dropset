@@ -30,9 +30,6 @@ infra/aws/
   deploy/             Git sync deployment files (node-prod.yml, the node's
                       prod service stack)
   params/             per-stack example parameter files (<stack>.<env>.json)
-  probe/              throwaway CloudFormation Git sync probe: a two-bucket
-                      template and its deployment file (*.deploy.yml),
-                      removed when the probe is done
 ```
 
 ## Conventions
@@ -344,12 +341,13 @@ until another is created (the template creates none).
 
 `node-service.yml` is the one template for both environments:
 `dropset-node-prod-service` and `dropset-node-staging-service`. Git sync deploys
-the prod stack from `deploy/node-prod.yml` on the `prod` branch (staging's
-deployment file is still to come); the prod stack is first created from the
-admin login with `params/node-service.prod.json`, which runs no task. Nothing in
-it creates IAM or a security group: the task roles come from the foundation's
-exports and the node's group, subnet and public-address setting from the
-network's.
+the prod stack from `deploy/node-prod.yml` on the `prod` branch, which only the
+`Node image` workflow moves, on the operator's approval (`docs/ci.md`, "11. The
+node image"); staging's deployment file is still to come. The prod stack is
+first created from the admin login with `params/node-service.prod.json`, which
+runs no task. Nothing in it creates IAM or a security group: the task roles come
+from the foundation's exports and the node's group, subnet and public-address
+setting from the network's.
 
 **Each service stack runs as its own role**, the foundation's
 `<env>-service-stack` (exported as `<env>-service-stack-role-arn`), passed with
