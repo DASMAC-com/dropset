@@ -6,7 +6,7 @@ GitHub holds no AWS identity, so it cannot see whether a move of the
 also runs a node command on the deployed task. It holds no credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
-optional `DS_AWS_PROFILE`.
+optional `DS_AWS_PROFILE`; `--region` overrides the profile's region.
 
 ## `status`
 
@@ -40,17 +40,21 @@ which the agent identity holds, so a session may run it.
 The pairs are checked in the order a deploy moves through them, and the
 first that differs is named:
 
-| Verdict                | Meaning                                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DISAGREE branch/sync` | The latest sync is not a success at the branch's commit: still running, failed, or never started (a move that changed no watched file)     |
-| `DISAGREE sync/stack`  | The sync succeeded, but the stack is not settled (`CREATE_COMPLETE` or `UPDATE_COMPLETE`), or its `ImageTag` is not the one the file names |
-| `DISAGREE stack/task`  | No task is running, or the task's image or its start line's version is not the stack's `ImageTag`: the service has not rolled yet          |
-| `DISAGREE door`        | A security group of the node has an inbound rule. The node takes none, so one was added by hand                                            |
+| Verdict                | Meaning                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DISAGREE branch/sync` | The latest sync is still running or failed, or a watched file (the deploy file or the template it names) changed since the commit it synced |
+| `DISAGREE sync/stack`  | The sync succeeded, but the stack is not settled (`CREATE_COMPLETE` or `UPDATE_COMPLETE`), or its `ImageTag` is not the one the file names  |
+| `DISAGREE stack/task`  | No task is running, two are (the service is still rolling), it is not `RUNNING` or is `UNHEALTHY`, or its image or version is not the tag   |
+| `DISAGREE door`        | A security group of the node has an inbound rule. The node takes none, so one was added by hand                                             |
+
+Git sync starts a sync only when a watched file changes, so a branch
+moved over other commits leaves the latest sync at an older commit. That
+agrees as long as both watched files read the same at both commits.
 
 A pair whose read is missing is a disagreement too: `staging` has no
 deploy file until the staging branch carries one. A pair whose read was
-denied or failed is `UNKNOWN` rather than `DISAGREE`, since the chain was
-not seen.
+denied or failed, an AWS login that needs renewing included, is
+`UNKNOWN` rather than `DISAGREE`, since the chain was not seen.
 
 ## `exec`
 
@@ -72,6 +76,8 @@ node; a leading `dropset-node` may be written or left out.
   run `exec` before the node release that adds them.
 - It needs AWS's Session Manager plugin installed locally, and says so
   when it is missing.
+- Its exit is the session's, not the node command's: read the output to
+  learn whether the command succeeded.
 - The node knows nothing of AWS. The tool is only the way to reach this
   deployment; the subcommands run the same on any machine.
 
@@ -83,10 +89,10 @@ node.
 
 ## Exit codes
 
-| Exit | Meaning                                   |
-| ---- | ----------------------------------------- |
-| 0    | `AGREE`, or the exec succeeded            |
-| 1    | `DISAGREE`, or no task to exec into       |
-| 2    | The exec command was refused              |
-| 3    | A read, a tool or the plugin check failed |
-| 4    | AWS denied a call                         |
+| Exit | Meaning                                                  |
+| ---- | -------------------------------------------------------- |
+| 0    | `AGREE`, or the exec session ran                         |
+| 1    | `DISAGREE`, or not exactly one task to exec into         |
+| 2    | The exec command was refused, or a usage error           |
+| 3    | A read, a tool, the login, the plugin or the exec failed |
+| 4    | AWS denied a call                                        |

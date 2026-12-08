@@ -98,7 +98,33 @@ class FakeShell:
                 "ec2": "sgs",
             }.get(argv[1], argv[2])
         reply = self.replies[key]
+        if callable(reply):
+            reply = reply(argv)
         return reply if isinstance(reply, tuple) else (0, reply, "")
+
+
+def encoded(text: str) -> str:
+    return base64.b64encode(text.encode()).decode() + "\n"
+
+
+def contents_by_ref(files: dict[tuple[str, str], str]):
+    """A `contents` reply keyed on (path, ref); an absent pair is a 404."""
+
+    def reply(argv: list[str]):
+        path, _, ref = argv[2].split("/contents/", 1)[1].partition("?ref=")
+        if (path, ref) in files:
+            return encoded(files[(path, ref)])
+        return (1, "", "gh: Not Found (HTTP 404)")
+
+    return reply
+
+
+def synced_behind(files: dict[tuple[str, str], str]) -> FakeShell:
+    """The latest sync succeeded at OTHER_SHA while the branch is at SHA."""
+    sync = json.dumps({"LatestSync": {
+        "Status": "SUCCEEDED", "TargetRevision": {"Sha": OTHER_SHA},
+    }})  # fmt: skip
+    return FakeShell(sync=sync, contents=contents_by_ref(files))
 
 
 def run_status(shell: FakeShell, *extra: str) -> tuple[int, str]:
@@ -122,10 +148,13 @@ class StatusTests(unittest.TestCase):
         self.assertIn(f"version {TAG}, commit {SHA[:12]}", out)
 
     def test_branch_against_sync(self) -> None:
-        sync = json.dumps({"LatestSync": {
-            "Status": "SUCCEEDED", "TargetRevision": {"Sha": OTHER_SHA},
-        }})  # fmt: skip
-        code, out = run_status(FakeShell(sync=sync))
+        # The tip bumps ImageTag; the last sync is at the commit before it.
+        deploy = nd.Names("prod").deploy_file
+        files = {
+            (deploy, SHA): DEPLOY_FILE,
+            (deploy, OTHER_SHA): DEPLOY_FILE.replace(TAG, "0.1.1"),
+        }
+        code, out = run_status(synced_behind(files))
         self.assertEqual(code, nd.EXIT_DISAGREE)
         self.assertTrue(verdict_line(out).startswith("verdict: DISAGREE branch/sync"))
 
@@ -200,6 +229,101 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_DISAGREE)
         self.assertIn("branch: MISSING", out)
 
+    def test_move_over_unwatched_commits_agrees(self) -> None:
+        template = "Resources: {}\n"
+        template_path = "infra/aws/node-service.yml"
+        files = {
+            (nd.Names("prod").deploy_file, SHA): DEPLOY_FILE,
+            (nd.Names("prod").deploy_file, OTHER_SHA): DEPLOY_FILE,
+            (template_path, SHA): template,
+            (template_path, OTHER_SHA): template,
+        }
+        code, out = run_status(synced_behind(files))
+        self.assertEqual(verdict_line(out), "verdict: AGREE")
+        self.assertEqual(code, nd.EXIT_OK)
+
+    def test_watched_change_since_sync_is_branch_against_sync(self) -> None:
+        template_path = "infra/aws/node-service.yml"
+        files = {
+            (nd.Names("prod").deploy_file, SHA): DEPLOY_FILE,
+            (nd.Names("prod").deploy_file, OTHER_SHA): DEPLOY_FILE,
+            (template_path, SHA): "Resources: {new: 1}\n",
+            (template_path, OTHER_SHA): "Resources: {}\n",
+        }
+        code, out = run_status(synced_behind(files))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertTrue(verdict_line(out).startswith("verdict: DISAGREE branch/sync"))
+
+    def test_missing_branch_is_missing(self) -> None:
+        commits = (1, "", "gh: No commit found for SHA: staging (HTTP 422)")
+        code, out = run_status(FakeShell(commits=commits))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("branch: MISSING", out)
+
+    def test_empty_image_tag_is_missing(self) -> None:
+        bare = DEPLOY_FILE.replace(f"  ImageTag: '{TAG}'\n", "")
+        code, out = run_status(FakeShell(contents=encoded(bare)))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("names no ImageTag", out)
+
+    def test_expired_login_is_unknown_not_missing(self) -> None:
+        sso = (255, "", "Error loading SSO Token: Token for https://x does not exist")
+        code, out = run_status(FakeShell(sync=sso))
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("login is not usable", verdict_line(out))
+
+    def test_failed_read_is_unknown(self) -> None:
+        code, out = run_status(FakeShell(sgs=(255, "", "Could not connect")))
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertTrue(
+            verdict_line(out).startswith("verdict: UNKNOWN: the door read failed")
+        )
+
+    def test_missing_binary_is_a_tool_failure(self) -> None:
+        def runner(argv):
+            return nd._run_command(["/nonexistent/aws-binary", *argv[1:]])
+
+        code, out = run_status(runner)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("cannot run", out)
+
+    def test_two_tasks_is_stack_against_task(self) -> None:
+        tasks = json.dumps({"taskArns": [TASK_ARN, TASK_ARN + "x"]})
+        code, out = run_status(FakeShell(**{"list-tasks": tasks}))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("task: 2 tasks running", out)
+        self.assertIn("still rolling", verdict_line(out))
+
+    def test_unhealthy_or_pending_task_is_stack_against_task(self) -> None:
+        for field, value in (("healthStatus", "UNHEALTHY"), ("lastStatus", "PENDING")):
+            reply = json.loads(healthy()["describe-tasks"])
+            reply["tasks"][0][field] = value
+            code, out = run_status(FakeShell(**{"describe-tasks": json.dumps(reply)}))
+            self.assertEqual(code, nd.EXIT_DISAGREE, value)
+            self.assertIn(value, verdict_line(out))
+
+    def test_no_sync_on_record(self) -> None:
+        code, out = run_status(FakeShell(sync=""))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("no sync on record", verdict_line(out))
+
+    def test_profile_defaults_to_the_environment(self) -> None:
+        shell = FakeShell()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+        old = os.environ.get("DS_AWS_PROFILE")
+        os.environ["DS_AWS_PROFILE"] = "from-env"
+        try:
+            with redirect_stdout(io.StringIO()):
+                nd.main(["status", "prod"], deploy=deploy)
+        finally:
+            if old is None:
+                del os.environ["DS_AWS_PROFILE"]
+            else:
+                os.environ["DS_AWS_PROFILE"] = old
+        aws_calls = [c for c in shell.calls if c[0] == "aws"]
+        self.assertTrue(aws_calls)
+        self.assertTrue(all(c[-2:] == ["--profile", "from-env"] for c in aws_calls))
+
     def test_json_gives_full_reads(self) -> None:
         code, out = run_status(FakeShell(), "--json")
         self.assertEqual(code, nd.EXIT_OK)
@@ -265,6 +389,14 @@ class ExecTests(unittest.TestCase):
         code, _, _, _ = self.run_exec(["dropset-node", "reload"])
         self.assertEqual(code, nd.EXIT_OK)
 
+    def test_no_running_task_is_not_an_exec(self) -> None:
+        code, _, err, shell = self.run_exec(
+            ["reload"], shell=FakeShell(**{"list-tasks": '{"taskArns": []}'})
+        )
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("0 running tasks", err)
+        self.assertFalse(any("execute-command" in c for c in shell.calls))
+
     def test_missing_plugin_says_so(self) -> None:
         code, _, err, shell = self.run_exec(["reload"], plugin=None)
         self.assertEqual(code, nd.EXIT_ERROR)
@@ -279,7 +411,7 @@ class ExecTests(unittest.TestCase):
         )
         self.assertEqual(code, nd.EXIT_DENIED)
         self.assertIn("DENIED", err)
-        self.assertIn("ask", err)
+        self.assertIn("Ask the operator", err)
 
 
 if __name__ == "__main__":

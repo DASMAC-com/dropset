@@ -28,11 +28,15 @@ Subcommands:
   output. Only the names in ``NODE_SUBCOMMANDS`` pass: this is the manifest
   and reload path, not a shell. The guard is the tool's, not a security
   boundary, since AWS cannot limit which command an exec runs. It needs the
-  Session Manager plugin installed locally.
+  Session Manager plugin installed locally. A node binary that does not take
+  these subcommands ignores its arguments and starts a second node in the
+  task: run ``exec`` only against a node release that has them.
 
-Exit 0 on AGREE or a successful exec, 1 on DISAGREE or no task to exec into,
-2 on a refused command, 3 when a read, a tool or the exec failed, 4 when AWS
-denied a call: a denial is reported as such, never as a failure of the node.
+Exit 0 on AGREE or a successful exec session, 1 on DISAGREE or no task to exec
+into, 2 on a refused command, 3 when a read, a tool, the login or the exec
+failed, 4 when AWS denied a call: a denial is reported as such, never as a
+failure of the node. An exec's exit is the session's, not the node command's,
+so read its output.
 
 The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and ``--region``.
 See ``docs/node-deploy.md``.
@@ -73,11 +77,22 @@ _DENIED = re.compile(
     r"explicit deny",
     re.IGNORECASE,
 )
+# Checked before `_MISSING`: an absent SSO token reads "Token ... does not
+# exist", which is a login to renew, not a missing resource.
+_LOGIN = re.compile(
+    r"SSO Token|ExpiredToken|Unable to locate credentials|"
+    r"session has expired|sso login",
+    re.IGNORECASE,
+)
 _MISSING = re.compile(
-    r"does not exist|NotFound|ResourceNotFound|HTTP 404|Not Found",
+    r"does not exist|NotFound|ResourceNotFound|HTTP 404|Not Found|"
+    r"No commit found",
     re.IGNORECASE,
 )
 _IMAGE_TAG = re.compile(r"^\s*ImageTag:\s*['\"]?([^'\"\s]*)['\"]?\s*$", re.M)
+_TEMPLATE_PATH = re.compile(
+    r"^\s*template-file-path:\s*['\"]?([^'\"\s]*)['\"]?\s*$", re.M
+)
 _PLAIN_START = re.compile(rf"^{BINARY} (\S+) (\S+) started$")
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9._=:,/@+-]+$")
 
@@ -85,7 +100,12 @@ Runner = Callable[[list[str]], "tuple[int, str, str]"]
 
 
 def _run_command(argv: list[str]) -> tuple[int, str, str]:
-    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        # A missing `aws` or `gh` is a tool failure (exit 3), never the
+        # traceback whose exit 1 would read as DISAGREE.
+        return 127, "", f"cannot run {argv[0]}: {exc}"
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -207,6 +227,10 @@ class Deploy:
         message = _last_line(err or out)
         if _DENIED.search(err or out):
             raise ReadFailed("denied", f"{what} denied: {message}")
+        if _LOGIN.search(err or out):
+            raise ReadFailed(
+                "error", f"{what}: the AWS login is not usable, renew it: {message}"
+            )
         if _MISSING.search(err or out):
             raise ReadFailed("missing", f"{what}: {message}")
         raise ReadFailed("error", f"{what} failed (exit {code}): {message}")
@@ -227,25 +251,57 @@ class Deploy:
 
     # --- the reads ---------------------------------------------------------
 
+    def file_at(self, path: str, ref: str) -> str | None:
+        """``path``'s text at ``ref``, or None when it is absent there."""
+        try:
+            content = self._call(
+                ["gh", "api", f"repos/{REPO}/contents/{path}?ref={ref}",
+                 "--jq", ".content"],
+                f"{path} at {ref[:12]}",
+            )  # fmt: skip
+        except ReadFailed as exc:
+            if exc.state == "missing":
+                return None
+            raise
+        try:
+            return base64.b64decode(content).decode()
+        except ValueError:
+            raise ReadFailed("error", f"{path} at {ref[:12]} is not base64") from None
+
     def read_branch(self) -> Fact:
         n = self.names
         sha = self._call(
             ["gh", "api", f"repos/{REPO}/commits/{n.branch}", "--jq", ".sha"],
             f"the {n.branch} branch read",
         ).strip()
-        content = self._call(
-            ["gh", "api", f"repos/{REPO}/contents/{n.deploy_file}?ref={sha}",
-             "--jq", ".content"],
-            f"{n.deploy_file} at {sha[:12]}",
-        )  # fmt: skip
-        try:
-            text = base64.b64decode(content).decode()
-        except ValueError:
-            raise ReadFailed("error", f"{n.deploy_file} is not base64") from None
+        text = self.file_at(n.deploy_file, sha)
+        if text is None:
+            return Fact("missing", f"no {n.deploy_file} at {sha[:12]}")
         match = _IMAGE_TAG.search(text)
         tag = match.group(1) if match else ""
-        return Fact(values={"sha": sha, "image_tag": tag},
-                    raw={"sha": sha, "file": text})  # fmt: skip
+        if not tag:
+            return Fact(
+                "missing", f"{n.deploy_file} names no ImageTag", raw={"file": text}
+            )
+        template = _TEMPLATE_PATH.search(text)
+        return Fact(
+            values={"sha": sha, "image_tag": tag,
+                    "template": template.group(1) if template else ""},
+            raw={"sha": sha, "file": text},
+        )  # fmt: skip
+
+    def watched_unchanged(self, branch: Fact, synced: str) -> bool:
+        """Whether every file the sync watches reads the same at ``synced`` as
+        at the branch tip. Git sync starts a sync only when one changes, so a
+        move over other commits leaves the latest sync behind the tip while
+        the deploy has fully landed."""
+        tip = branch.values["sha"]
+        if self.file_at(self.names.deploy_file, synced) != branch.raw["file"]:
+            return False
+        template = branch.values["template"]
+        return not template or self.file_at(template, synced) == self.file_at(
+            template, tip
+        )
 
     def read_sync(self) -> Fact:
         reply = self._aws(
@@ -284,22 +340,27 @@ class Deploy:
             raw=reply,
         )
 
-    def running_task(self) -> str | None:
-        """The running task's ARN, or None when none runs."""
+    def running_tasks(self) -> list[str]:
+        """The ARNs of the service's tasks whose desired status is RUNNING."""
         n = self.names
         reply = self._aws(
             ["ecs", "list-tasks", "--cluster", n.cluster, "--service-name",
              n.service, "--desired-status", "RUNNING"],
             "the task listing",
         )  # fmt: skip
-        arns = reply.get("taskArns") or []
-        return arns[0] if arns else None
+        return list(reply.get("taskArns") or [])
 
     def read_task(self) -> Fact:
         n = self.names
-        arn = self.running_task()
-        if not arn:
+        arns = self.running_tasks()
+        if not arns:
             return Fact("missing", f"no running task in {n.service}")
+        # The service runs one task. Two mean a deploy is still replacing the
+        # old one, and which reads first is not ordered, so the count is a
+        # fact the verdict refuses rather than a task picked at random.
+        if len(arns) > 1:
+            return Fact(values={"count": len(arns)}, raw={"arns": arns})
+        arn = arns[0]
         reply = self._aws(
             ["ecs", "describe-tasks", "--cluster", n.cluster, "--tasks", arn],
             "the task read",
@@ -379,6 +440,19 @@ class Deploy:
                 facts[name] = read()
             except ReadFailed as exc:
                 facts[name] = Fact(exc.state, str(exc))
+        branch, sync = facts["branch"], facts["sync"]
+        if (
+            branch.state == sync.state == "ok"
+            and sync.values["status"] == "SUCCEEDED"
+            and sync.values["sha"]
+            and sync.values["sha"] != branch.values["sha"]
+        ):
+            try:
+                sync.values["watched_unchanged"] = self.watched_unchanged(
+                    branch, sync.values["sha"]
+                )
+            except ReadFailed as exc:
+                facts["sync"] = Fact(exc.state, f"the watched-file compare: {exc}")
         return facts
 
     # --- exec --------------------------------------------------------------
@@ -394,11 +468,13 @@ class Deploy:
             )
         command = shlex.join(node_argv)
         try:
-            arn = self.running_task()
-            if not arn:
-                return EXIT_DISAGREE, f"no running task in {n.service}"
+            arns = self.running_tasks()
+            if len(arns) != 1:
+                return EXIT_DISAGREE, (
+                    f"{len(arns)} running tasks in {n.service}; exec needs exactly one"
+                )
             argv = ["aws", "ecs", "execute-command", "--cluster", n.cluster,
-                    "--task", arn, "--container", CONTAINER, "--interactive",
+                    "--task", arns[0], "--container", CONTAINER, "--interactive",
                     "--command", command]  # fmt: skip
             if self.profile:
                 argv += ["--profile", self.profile]
@@ -409,8 +485,8 @@ class Deploy:
             if exc.state == "denied":
                 return EXIT_DENIED, (
                     f"DENIED: this identity may not run {command!r} on "
-                    f"{n.env} ({exc}). Exec on prod is the operator's: ask "
-                    "them to run it."
+                    f"{n.env} ({exc}). Ask the operator, whose login holds "
+                    "ecs:ExecuteCommand, to run it."
                 )
             return EXIT_ERROR, str(exc)
         return EXIT_OK, out.rstrip("\n")
@@ -444,7 +520,8 @@ def verdict(facts: dict[str, Fact]) -> tuple[str, int]:
         return disagree("branch/sync", branch.detail)
     if sync.state == "missing":
         return disagree("branch/sync", sync.detail)
-    if s["sha"] != b["sha"] or s["status"] != "SUCCEEDED":
+    synced = s["sha"] == b["sha"] or s.get("watched_unchanged", False)
+    if not synced or s["status"] != "SUCCEEDED":
         return disagree(
             "branch/sync",
             f"branch at {b['sha'][:12]}, latest sync {s['status']} at "
@@ -460,6 +537,15 @@ def verdict(facts: dict[str, Fact]) -> tuple[str, int]:
         )
     if task.state == "missing":
         return disagree("stack/task", task.detail)
+    if "count" in t:
+        return disagree(
+            "stack/task", f"{t['count']} tasks running: the service is still rolling"
+        )
+    if t["status"] != "RUNNING":
+        return disagree("stack/task", f"the task is {t['status']}, not RUNNING")
+    # UNKNOWN health is a task with no health check, which is not a failure.
+    if t["health"] == "UNHEALTHY":
+        return disagree("stack/task", "the task is UNHEALTHY")
     tag = k["image_tag"]
     if not t["image"].endswith(f":{tag}"):
         return disagree(
@@ -493,7 +579,8 @@ def summary_lines(names: Names, facts: dict[str, Fact]) -> list[str]:
              f"started {v['started'] or '(unknown)'}"),
         line("stack", lambda v: f"{names.stack} {v['status']}, "
              f"ImageTag {v['image_tag'] or '(none)'}"),
-        line("task", lambda v: f"{v['status']}, health {v['health']}, "
+        line("task", lambda v: f"{v['count']} tasks running" if "count" in v
+             else f"{v['status']}, health {v['health']}, "
              f"digest {v['digest'][:19] or '(none)'}, version "
              f"{v['version'] or '(no start line)'}, commit "
              f"{v['commit'][:12] or '(no start line)'}"),
