@@ -581,19 +581,22 @@ skips a target whose inputs are unchanged since then:
   or `program` target, every Rust test fixture. `lint` is `always`, so it
   takes the whole tree; after a docs-only commit no cargo target runs, and
   after a Rust edit the Rust targets do. A target's key is
-  `tree_fingerprint.py`'s content fingerprint of those files (one read of
-  each file for every set) together with the command it runs, so `lint`
-  under another `SKIP` set is another key.
-- **A remembered target** prints
-  `verify-head: remembered <target> (inputs unchanged since it passed on <sha>)`
-  and the verdict carries `remembered=<target>@<sha>`. The rest race as
-  usual.
+  `tree_fingerprint.py`'s content fingerprint of those files (each file
+  read once across all the sets) together with the command it runs, so
+  `lint` under another `SKIP` set is another key.
+- **A remembered target** prints one line, `verify-head: remembered <target>`
+  followed by `(inputs unchanged since it passed on <sha12>)`, and the
+  verdict carries `remembered=<target>@<sha12>`. The rest race as
+  usual. The keys are read inside the gate slot, and again after the race:
+  a remembered target whose inputs moved meanwhile is forgotten and the
+  verdict reads `HEAD-MOVED`, not `GREEN`.
 - **The record** is `gate-memory.json` in the worktree's git-ignored
-  `.claude/scratch/`, never read from another worktree. Only a local green
-  whose key held across the race is recorded, and a local red forgets the
-  target. The whole record is dropped when the manifest, `verify_head.py`,
-  `gate_memory.py`, `tree_fingerprint.py`, `rust-toolchain.toml` or a
-  lockfile changes; the gate prints one line saying so.
+  `.claude/scratch/`, never read from another worktree. Only a local green whose
+  key held across the race is recorded, and a local red forgets the target. A
+  pass on a dirty tree names HEAD as its commit; only the content key decides a
+  match. The whole record is dropped when the manifest, `verify_head.py`,
+  `gate_memory.py`, `tree_fingerprint.py`, `rust-toolchain.toml` or a lockfile
+  changes; the gate prints one line saying so.
 - **`--force`** runs every manifest target, ignoring both the reach classes
   and the record (and still records what passes).
 - **CI is untouched.** A CI green is never recorded, and a remembered pass

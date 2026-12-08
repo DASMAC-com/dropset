@@ -161,13 +161,34 @@ class TreeKeysTest(unittest.TestCase):
         _, after = self.keys()
         self.assertNotEqual(before["test"], after["test"])
 
-    def test_a_manifest_or_lockfile_edit_moves_the_epoch(self):
-        epoch, _ = self.keys()
-        self.write("cfg/ci-mirror.json", '{"edited": true}\n')
-        moved, _ = self.keys()
-        self.assertNotEqual(epoch, moved)
-        self.write("Cargo.lock", "# lock, bumped\n")
-        self.assertNotEqual(moved, self.keys()[0])
+    def test_a_docs_fixture_of_an_untracked_rust_test_is_a_cargo_input(self):
+        # Written after `git add`: the reader is untracked, and the fixture is
+        # a path only `always` claims, so the scan alone puts it in the set.
+        self.write(
+            "programs/dropset/tests/new.rs",
+            'const F: &str = include_str!("../../../docs/fixture.md");\n',
+        )
+        self.write("docs/fixture.md", "v1\n")
+        _, before = self.keys()
+        self.write("docs/fixture.md", "v2\n")
+        _, after = self.keys()
+        self.assertNotEqual(before["test"], after["test"])
+        self.assertEqual(before["tools-tests"], after["tools-tests"])
+
+    def test_a_manifest_tool_pin_or_lock_file_edit_moves_the_epoch(self):
+        seen = [self.keys()[0]]
+        for rel in (
+            "cfg/ci-mirror.json",
+            ".claude/tools/verify_head.py",
+            "rust-toolchain.toml",
+            "Cargo.lock",
+            "pnpm-lock.yaml",
+        ):
+            self.write(rel, f"# {rel}, edited\n")
+            seen.append(self.keys()[0])
+            self.assertNotEqual(seen[-2], seen[-1], rel)
+        self.write("docs/guide.md", "guide, edited\n")
+        self.assertEqual(seen[-1], self.keys()[0])
 
 
 if __name__ == "__main__":

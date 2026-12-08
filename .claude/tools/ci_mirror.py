@@ -11,9 +11,10 @@ ruleset::
 ``ci`` names the ``make`` targets the context's CI job runs; ``local`` names
 the targets that mirror it on a workstation, run in order. Either may be
 empty: ``Semantic PR`` and ``Detect changes`` run no target and have no
-mirror. ``verify_head.py --full`` runs :func:`local_targets` as its stages,
-so a CI job gains a local mirror by gaining a row here, never by an edit to
-the tool.
+mirror. ``verify_head.py --full`` runs :func:`local_targets` as its stages
+(less those out of reach and those ``gate_memory.py`` remembers), so a CI
+job gains a local mirror by gaining a row here, never by an edit to the
+tool.
 
 ``reach`` tags each ``local`` target with the :data:`CLASSES` that make the
 gate run it (``ci_reach.py`` resolves a branch's files to classes); its keys

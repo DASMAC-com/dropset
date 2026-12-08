@@ -82,9 +82,11 @@ they were at its last local pass is not run, prints one
 ``verify-head: remembered <target> …`` line naming that pass's commit, and
 the verdict carries ``remembered=<target>@<sha12>``. The record lives in the
 worktree's scratch directory and is dropped whole when the manifest, the
-gate's tools, the toolchain pin or a lockfile changes. A remembered pass
-settles no remote check. **``--force``** runs every manifest target, ignoring
-the reach classes and the record.
+gate's tools, the toolchain pin or a lockfile changes. The keys are read
+inside the gate slot and again after the race; a remembered target whose
+inputs moved meanwhile is forgotten and the verdict reads ``HEAD-MOVED``. A
+remembered pass settles no remote check. **``--force``** runs every manifest
+target, ignoring the reach classes and the record.
 
 **``--full`` holds a machine-wide gate slot** (``gate_slots.py``) for its
 whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; the
@@ -874,11 +876,6 @@ def main(argv: list[str] | None = None) -> int:
     stages, buckets = full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
     for line in plan.lines:
         print(line, flush=True)
-    memory = GateMemory.open(rows, stages, root, opts.force)
-    for line in memory.lines:
-        print(line, flush=True)
-    stages = tuple(s for s in stages if s[0] not in memory.hits)
-    buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
     # The full gate holds a machine-wide slot for its whole run; the wait
     # comes before `began`, so it counts toward no timeout of the race's.
     try:
@@ -887,6 +884,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"verify-head: {exc}", file=sys.stderr)
         return 2
     with gate_slots.hold():
+        # Fingerprinted inside the slot, so an edit made during the wait for
+        # one cannot leave a stale skip.
+        memory = GateMemory.open(rows, stages, root, opts.force)
+        for line in memory.lines:
+            print(line, flush=True)
+        stages = tuple(s for s in stages if s[0] not in memory.hits)
+        buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
         return _verify(opts, sha, stages, buckets, "full", plan.verdict, memory)
 
 
@@ -912,6 +916,7 @@ class GateMemory:
     keys: dict[str, str] = field(default_factory=dict)
     hits: dict[str, str] = field(default_factory=dict)  # target -> its pass's SHA
     lines: list[str] = field(default_factory=list)
+    after: dict[str, str] | None = None  # the keys :meth:`settle` re-read
 
     @classmethod
     def open(cls, rows, stages, root: str, force: bool) -> GateMemory:
@@ -928,7 +933,7 @@ class GateMemory:
         if gate.memory.forgot:
             gate.lines.append(
                 "verify-head: forgot remembered passes (the manifest, the gate's "
-                "tools, the toolchain pin or a lockfile changed)"
+                "tools, the toolchain pin or a lock file changed)"
             )
         if force:
             return gate
@@ -945,18 +950,36 @@ class GateMemory:
         """The verdict's ``remembered=`` entries, ``<target>@<sha12>``."""
         return [f"{t}@{s[:12]}" for t, s in self.hits.items()]
 
-    def record(self, result: Race) -> None:
-        """Remember each local green whose inputs held across the race."""
+    def settle(self, result: Race) -> None:
+        """Re-key the tree after the race, before the verdict prints: a
+        remembered target whose inputs moved meanwhile was never run on
+        them, so its pass is forgotten and a GREEN reads ``HEAD-MOVED``
+        (call again), as a commit mid-race does."""
+        self.after = None
         if self.memory is None:
             return
-        local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
-        if not local:
-            return
         try:
-            _, after = gate_memory.tree_keys(self.rows, self.stages, self.root)
+            _, self.after = gate_memory.tree_keys(self.rows, self.stages, self.root)
         except _MEMORY_ERRORS:
             return
-        gate_memory.update(self.memory, self.keys, after, local, result.sha)
+        moved = [t for t in self.hits if self.after.get(t) != self.keys.get(t)]
+        for target in moved:
+            self.memory.passes.pop(target, None)
+            print(
+                f"verify-head: remembered {target}'s inputs moved during the race; "
+                "its pass is forgotten",
+                flush=True,
+            )
+        if moved and result.outcome == "GREEN":
+            result.outcome = "HEAD-MOVED"
+
+    def record(self, result: Race) -> None:
+        """Remember each local green whose inputs held across the race, and
+        write the record (an epoch change's empty one included)."""
+        if self.memory is None or self.after is None:
+            return
+        local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
+        gate_memory.update(self.memory, self.keys, self.after, local, result.sha)
         gate_memory.save(self.memory)
 
 
@@ -1027,6 +1050,8 @@ def _verify(
         for stage in started:
             stage.force()
         raise
+    if memory is not None:
+        memory.settle(result)
     print(render(result, time.monotonic() - began), flush=True)
     if memory is not None:
         memory.record(result)

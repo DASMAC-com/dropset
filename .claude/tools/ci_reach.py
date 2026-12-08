@@ -3,7 +3,8 @@
 
 The merge gate (``verify_head.py --full``) runs a manifest target only when a
 class it is tagged with is reached (``cfg/ci-mirror.json`` → ``reach``), so a
-docs-only branch builds no Rust and a Rust-only branch runs no tools tests:
+docs-only branch builds no Rust and a Rust-only branch runs no tools tests (a
+reached target can still be skipped as remembered: ``gate_memory.py``):
 
 ======== ============================================================
 Class    Reached by

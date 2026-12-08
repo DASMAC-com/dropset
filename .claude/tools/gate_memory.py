@@ -22,7 +22,9 @@ A target tagged ``always`` (``lint``) therefore takes the whole tree. Each
 target's key is the content fingerprint of its inputs
 (``tree_fingerprint.compute_sets``, the same framing as ``compute``) together
 with the argv it runs, so a ``lint`` with another pre-commit ``SKIP`` set is a
-different key.
+different key. The record keeps one pass per target, the latest, so runs
+alternating between two keys (a ``--force`` run's ``lint`` has no ``SKIP``)
+re-run that target each time: a wasted run, never a wrong skip.
 
 **The record** is ``gate-memory.json`` in this worktree's git-ignored scratch
 directory (``scratch_path.scratch_dir``), never read from another worktree. It
@@ -30,7 +32,10 @@ holds an **epoch**, the fingerprint of :data:`EPOCH_PATHS` (the manifest, the
 gate's tools, the toolchain pin and the lock files); a different epoch drops
 every pass at once. Only a **local** pass is recorded, and only when the
 target's key is unchanged after the race (a hook that rewrote a file voids
-it); a local red forgets the target. A CI green is never recorded, and a
+it); a local red forgets the target, and so does a remembered target whose
+inputs moved during the race (the gate then reads ``HEAD-MOVED``, not
+``GREEN``). A pass on a dirty tree names HEAD as its commit, though only the
+content key decides a match. A CI green is never recorded, and a
 remembered pass never settles a remote check: only CI marks a required
 context.
 
@@ -122,9 +127,13 @@ def tree_keys(
 ) -> tuple[str, dict[str, str]]:
     """The tree's epoch and each stage's key, from one walk of the tree."""
     paths = tree_fingerprint.tracked_paths()
-    readers = review_diff.rust_test_fixtures(
-        sorted(cargo_scope.tracked_rust_files(root)), Path(root)
-    )
+    # The scan reads every Rust file the input sets hold, an untracked one
+    # included (a new test's fixture is an input too), less any deleted from
+    # disk, which `tracked_rust_files` drops and the scan could not read.
+    rust = cargo_scope.tracked_rust_files(root) | {
+        p for p in paths if p.endswith(".rs") and os.path.isfile(os.path.join(root, p))
+    }
+    readers = review_diff.rust_test_fixtures(sorted(rust), Path(root))
     sets = input_sets(rows, [t for t, _ in stages], paths, frozenset(readers))
     digests = tree_fingerprint.compute_sets(sets, root)
     keys = {t: target_key(digests[t], cmd) for t, cmd in stages}
@@ -189,9 +198,12 @@ def update(
 
 
 def save(memory: Memory) -> None:
-    """Write the record owner-only; best-effort, like the scratch it lives in."""
+    """Write the record owner-only, through a temporary file renamed into
+    place so a concurrent reader never loads a half-written one. Best-effort,
+    like the scratch it lives in: a failed write costs a re-run next time."""
+    tmp = memory.path.with_name(f"{memory.path.name}.{os.getpid()}.tmp")
     try:
-        fd = os.open(memory.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(
                 {"epoch": memory.epoch, "passes": memory.passes},
@@ -200,8 +212,9 @@ def save(memory: Memory) -> None:
                 sort_keys=True,
             )
             handle.write("\n")
+        os.replace(tmp, memory.path)
     except OSError:
-        pass
+        tmp.unlink(missing_ok=True)
 
 
 def record_path() -> Path:
