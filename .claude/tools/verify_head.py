@@ -76,6 +76,16 @@ with no local mirror (``Frontend``, ``Detect changes``, ``Semantic PR``) is
 never read here: a GREEN covers the local mirrors only, and the CI wait
 gates the rest.
 
+**``--full`` remembers its local passes** (``gate_memory.py``): a target whose
+input files (those its reach classes claim) and command are byte-for-byte what
+they were at its last local pass is not run, prints one
+``verify-head: remembered <target> …`` line naming that pass's commit, and
+the verdict carries ``remembered=<target>@<sha12>``. The record lives in the
+worktree's scratch directory and is dropped whole when the manifest, the
+gate's tools, the toolchain pin or a lockfile changes. A remembered pass
+settles no remote check. **``--force``** runs every manifest target, ignoring
+the reach classes and the record.
+
 **``--full`` holds a machine-wide gate slot** (``gate_slots.py``) for its
 whole run, waiting asleep while ``DROPSET_GATE_SLOTS`` others are in progress; the
 wait precedes the race's clock, so it counts toward no ``--timeout``, and the
@@ -126,7 +136,9 @@ from typing import Callable
 import ci_mirror
 import ci_reach
 import ci_verdicts
+import gate_memory
 import gate_slots
+import tree_fingerprint
 import wait_for_checks as wfc
 
 #: The two checks, in local run order, and the make target each runs.
@@ -250,6 +262,7 @@ class Race:
     order: list[str] = field(default_factory=lambda: [n for n, _ in STAGES])
     mode: str = ""  # "" for the abridged pair, "full" under --full
     skipped: list[str] = field(default_factory=list)  # targets out of reach
+    remembered: list[str] = field(default_factory=list)  # "<target>@<sha12>"
 
 
 def log_path_for(sha: str, stage: str) -> Path:
@@ -781,6 +794,7 @@ def render(r: Race, wall: float) -> str:
             *([f"mode={r.mode}"] if r.mode else []),
             *(check(name) for name in r.order),
             *([f"skipped={','.join(r.skipped)}"] if r.skipped else []),
+            *([f"remembered={','.join(r.remembered)}"] if r.remembered else []),
             f"wall={round(wall)}s",
             f"killed={','.join(r.killed) or '-'}",
             *([f"recovered={r.recovered}"] if r.recovered else []),
@@ -817,6 +831,12 @@ def main(argv: list[str] | None = None) -> int:
         help="run the CI-mirror manifest's local targets, not the abridged pair",
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="with --full: run every manifest target, ignoring reach and "
+        "remembered passes",
+    )
+    parser.add_argument(
         "--print-doctest-retry",
         metavar="LOG",
         type=Path,
@@ -828,32 +848,37 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if opts.interval < 1 or opts.timeout < 1:
         parser.error("--interval and --timeout must be positive")
-
-    stages, buckets, mode, skipped = STAGES, ABRIDGED_BUCKETS, "", []
-    if opts.full:
-        try:
-            rows = ci_mirror.load()
-            hooks = ci_mirror.load_hooks()
-        except ci_mirror.ManifestError as exc:
-            print(f"verify-head: bad CI-mirror manifest: {exc}", file=sys.stderr)
-            return 2
-        # Run only what the branch reaches, so a docs-only diff pays no
-        # minutes of builds (or a pool race); the merge queue runs it all.
-        # No toplevel means the fixture scan cannot run: skip nothing.
-        root = _git(["rev-parse", "--show-toplevel"])
-        plan = reach_plan(rows, hooks, diff_files() if root else None, root or None)
-        skipped = plan.verdict
-        stages, buckets = full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
-        mode = "full"
-        for line in plan.lines:
-            print(line, flush=True)
+    if opts.force and not opts.full:
+        parser.error("--force needs --full")
 
     sha = read_head()
     if not sha:
         print("verify-head: cannot read HEAD", file=sys.stderr)
         return 2
     if not opts.full:
-        return _verify(opts, sha, stages, buckets, mode, skipped)
+        return _verify(opts, sha, STAGES, ABRIDGED_BUCKETS, "", [])
+    try:
+        rows = ci_mirror.load()
+        hooks = ci_mirror.load_hooks()
+    except ci_mirror.ManifestError as exc:
+        print(f"verify-head: bad CI-mirror manifest: {exc}", file=sys.stderr)
+        return 2
+    # Run only what the branch reaches, so a docs-only diff pays no
+    # minutes of builds (or a pool race); the merge queue runs it all.
+    # No toplevel means the fixture scan cannot run: skip nothing.
+    root = _git(["rev-parse", "--show-toplevel"])
+    if opts.force:
+        plan = ReachPlan([], [], [])
+    else:
+        plan = reach_plan(rows, hooks, diff_files() if root else None, root or None)
+    stages, buckets = full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
+    for line in plan.lines:
+        print(line, flush=True)
+    memory = GateMemory.open(rows, stages, root, opts.force)
+    for line in memory.lines:
+        print(line, flush=True)
+    stages = tuple(s for s in stages if s[0] not in memory.hits)
+    buckets = {t: b for t, b in buckets.items() if t not in memory.hits}
     # The full gate holds a machine-wide slot for its whole run; the wait
     # comes before `began`, so it counts toward no timeout of the race's.
     try:
@@ -862,7 +887,77 @@ def main(argv: list[str] | None = None) -> int:
         print(f"verify-head: {exc}", file=sys.stderr)
         return 2
     with gate_slots.hold():
-        return _verify(opts, sha, stages, buckets, mode, skipped)
+        return _verify(opts, sha, stages, buckets, "full", plan.verdict, memory)
+
+
+#: What fingerprinting the tree can raise; any of them leaves the memory inert.
+_MEMORY_ERRORS = (
+    tree_fingerprint.TreeFingerprintError,
+    OSError,
+    ValueError,
+    subprocess.SubprocessError,
+)
+
+
+@dataclass
+class GateMemory:
+    """``--full``'s remembered passes (``gate_memory.py``): each target's key
+    before the race, the targets it skips, and the lines it printed. Inert
+    (``keys`` empty) when the tree cannot be fingerprinted."""
+
+    rows: list[ci_mirror.Row]
+    stages: tuple[tuple[str, list[str]], ...]
+    root: str
+    memory: gate_memory.Memory | None = None
+    keys: dict[str, str] = field(default_factory=dict)
+    hits: dict[str, str] = field(default_factory=dict)  # target -> its pass's SHA
+    lines: list[str] = field(default_factory=list)
+
+    @classmethod
+    def open(cls, rows, stages, root: str, force: bool) -> GateMemory:
+        gate = cls(rows, stages, root)
+        try:
+            if not root:
+                raise OSError("no toplevel")
+            epoch, gate.keys = gate_memory.tree_keys(rows, stages, root)
+            gate.memory = gate_memory.load(gate_memory.record_path(), epoch)
+        except _MEMORY_ERRORS as exc:
+            gate.keys = {}
+            gate.lines.append(f"verify-head: no remembered passes ({exc})")
+            return gate
+        if gate.memory.forgot:
+            gate.lines.append(
+                "verify-head: forgot remembered passes (the manifest, the gate's "
+                "tools, the toolchain pin or a lockfile changed)"
+            )
+        if force:
+            return gate
+        gate.hits = gate_memory.remembered(gate.memory, gate.keys)
+        gate.lines += [
+            f"verify-head: remembered {t} (inputs unchanged since it passed "
+            f"on {s[:12]})"
+            for t, s in gate.hits.items()
+        ]
+        return gate
+
+    @property
+    def verdict(self) -> list[str]:
+        """The verdict's ``remembered=`` entries, ``<target>@<sha12>``."""
+        return [f"{t}@{s[:12]}" for t, s in self.hits.items()]
+
+    def record(self, result: Race) -> None:
+        """Remember each local green whose inputs held across the race."""
+        if self.memory is None:
+            return
+        local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
+        if not local:
+            return
+        try:
+            _, after = gate_memory.tree_keys(self.rows, self.stages, self.root)
+        except _MEMORY_ERRORS:
+            return
+        gate_memory.update(self.memory, self.keys, after, local, result.sha)
+        gate_memory.save(self.memory)
 
 
 def _verify(
@@ -872,6 +967,7 @@ def _verify(
     buckets: Buckets,
     mode: str,
     skipped: list[str],
+    memory: GateMemory | None = None,
 ) -> int:
     started: list[Stage] = []
     deferred: list[int] = []
@@ -920,6 +1016,7 @@ def _verify(
             mode=mode,
         )
         result.skipped = skipped
+        result.remembered = memory.verdict if memory is not None else []
     except BaseException:
         # An interrupt or a crash must not leave a stage holding the pool lock.
         # No second signal may cut this short, and a dead leader does not mean
@@ -931,6 +1028,8 @@ def _verify(
             stage.force()
         raise
     print(render(result, time.monotonic() - began), flush=True)
+    if memory is not None:
+        memory.record(result)
     # Keyed by the raced commit's tree, which the gate's re-sign and trigger
     # commit both keep, so the checks verdict that follows can pair with it.
     # A dirty tree raced content no commit holds, so it records nothing.

@@ -111,6 +111,7 @@ EVERY_CLASS_PATHS = (
     ".claude/tools/ci_mirror.py",
     ".claude/tools/ci_reach.py",
     ".claude/tools/verify_head.py",
+    ".claude/tools/gate_memory.py",
     ".claude/tools/cargo_scope.py",
     "Makefile",
 )

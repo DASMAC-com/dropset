@@ -446,6 +446,136 @@ MANIFEST = [
 ]
 HOOKS = {"clippy": "rust", "tsc": "frontend"}
 
+#: A gate memory that remembers nothing and records nothing, so a ``main``
+#: test never fingerprints the real tree or writes its scratch record.
+INERT = vh.GateMemory(MANIFEST, (), "")
+
+
+class GateMemoryTest(unittest.TestCase):
+    """``--full``'s remembered passes, around ``gate_memory.py``."""
+
+    STAGES = (("lint", ["make", "lint"]), ("test", ["make", "test"]))
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.record = Path(tmp.name) / "gate-memory.json"
+        self.keys = {"lint": "k-lint", "test": "k-test"}
+        for name, value in (
+            ("record_path", lambda: self.record),
+            ("tree_keys", lambda *_a: ("epoch", dict(self.keys))),
+        ):
+            patcher = mock.patch.object(vh.gate_memory, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def open(self, force=False):
+        return vh.GateMemory.open(MANIFEST, self.STAGES, "/repo", force)
+
+    def race(self, **settled):
+        r = vh.Race(sha=SHA, outcome="GREEN")
+        for name, (side, green) in settled.items():
+            r.settled[name] = vh.Settled(side, green, "")
+        return r
+
+    def test_a_local_pass_is_remembered_and_named_on_the_next_run(self):
+        self.open().record(self.race(lint=("local", True), test=("local", True)))
+        gate = self.open()
+        self.assertEqual(gate.hits, {"lint": SHA, "test": SHA})
+        self.assertEqual(
+            gate.lines[0],
+            "verify-head: remembered lint (inputs unchanged since it passed "
+            "on 0123456789ab)",
+        )
+        self.assertEqual(gate.verdict, ["lint@0123456789ab", "test@0123456789ab"])
+
+    def test_changed_inputs_run_again(self):
+        self.open().record(self.race(lint=("local", True), test=("local", True)))
+        self.keys["test"] = "k-test-2"
+        self.assertEqual(self.open().hits, {"lint": SHA})
+
+    def test_a_ci_green_is_never_remembered(self):
+        self.open().record(self.race(lint=("ci", True), test=("local", True)))
+        self.assertEqual(self.open().hits, {"test": SHA})
+
+    def test_the_force_flag_remembers_nothing_but_still_records(self):
+        self.open().record(self.race(lint=("local", True)))
+        gate = self.open(force=True)
+        self.assertEqual((gate.hits, gate.lines), ({}, []))
+        gate.record(self.race(test=("local", True)))
+        self.assertEqual(self.open().hits, {"lint": SHA, "test": SHA})
+
+    def test_an_unreadable_tree_leaves_the_memory_inert(self):
+        with mock.patch.object(
+            vh.gate_memory, "tree_keys", side_effect=OSError("boom")
+        ):
+            gate = self.open()
+        self.assertEqual(gate.hits, {})
+        self.assertEqual(gate.lines, ["verify-head: no remembered passes (boom)"])
+        gate.record(self.race(lint=("local", True)))
+        self.assertFalse(self.record.exists())
+
+    def test_main_races_only_what_is_not_remembered(self):
+        raced = {}
+
+        def race(sha, *_a, order, mode, **_k):
+            raced["order"] = order
+            return vh.Race(sha=sha, outcome="GREEN", ci_note="consulted", mode=mode)
+
+        gate = vh.GateMemory(
+            MANIFEST, (), "", hits={"lint": SHA}, lines=["verify-head: remembered lint"]
+        )
+        opened = mock.MagicMock(return_value=gate)
+        out = io.StringIO()
+        with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
+            mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
+            mock.patch.object(ci_reach.cargo_scope, "test_seeds", return_value=[]), \
+            mock.patch.object(vh, "diff_files", return_value=["Makefile"]), \
+            mock.patch.object(vh, "race", side_effect=race), \
+            mock.patch.object(vh, "read_head", return_value=SHA), \
+            mock.patch.object(vh, "local_only_reason", return_value=""), \
+            mock.patch.object(vh, "sample_fleet"), \
+            mock.patch.object(vh, "_git", return_value="dirty"), \
+            mock.patch.object(vh.gate_slots, "hold", return_value=contextlib.nullcontext()), \
+            mock.patch.object(vh.GateMemory, "open", opened), \
+            mock.patch.object(signal, "signal"), \
+            redirect_stdout(out):  # fmt: skip
+            self.assertEqual(vh.main(["--full"]), 0)
+        self.assertEqual(raced["order"], ["tools-tests", "test", "test-postgres"])
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "verify-head: remembered lint")
+        self.assertIn(" remembered=lint@0123456789ab ", lines[1])
+
+    def test_force_skips_no_target_out_of_reach(self):
+        raced = {}
+
+        def race(sha, *_a, order, mode, **_k):
+            raced["order"] = order
+            return vh.Race(sha=sha, outcome="GREEN", ci_note="consulted", mode=mode)
+
+        opened = mock.MagicMock(return_value=INERT)
+        with mock.patch.object(ci_mirror, "load", return_value=MANIFEST), \
+            mock.patch.object(ci_mirror, "load_hooks", return_value=HOOKS), \
+            mock.patch.object(vh, "diff_files", return_value=["a.md"]), \
+            mock.patch.object(vh, "race", side_effect=race), \
+            mock.patch.object(vh, "read_head", return_value=SHA), \
+            mock.patch.object(vh, "local_only_reason", return_value=""), \
+            mock.patch.object(vh, "sample_fleet"), \
+            mock.patch.object(vh, "_git", return_value="dirty"), \
+            mock.patch.object(vh.gate_slots, "hold", return_value=contextlib.nullcontext()), \
+            mock.patch.object(vh.GateMemory, "open", opened), \
+            mock.patch.object(signal, "signal"), \
+            redirect_stdout(io.StringIO()):  # fmt: skip
+            self.assertEqual(vh.main(["--full", "--force"]), 0)
+        self.assertEqual(
+            raced["order"], ["lint", "tools-tests", "test", "test-postgres"]
+        )
+        self.assertIs(opened.call_args.args[-1], True)
+
+    def test_force_needs_full(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            vh.main(["--force"])
+
 
 class FullModeTest(unittest.TestCase):
     def test_stages_are_the_manifest_targets_lint_first(self):
@@ -602,6 +732,7 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "diff_files", return_value=[]), \
             mock.patch.object(vh, "read_head", return_value=SHA), \
             mock.patch.object(vh, "race", side_effect=AssertionError("raced")), \
+            mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
             mock.patch.dict(os.environ, {"DROPSET_GATE_SLOTS": "0"}), \
             redirect_stdout(io.StringIO()), redirect_stderr(err):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 2)
@@ -636,6 +767,7 @@ class FullModeTest(unittest.TestCase):
             mock.patch.object(vh, "sample_fleet"), \
             mock.patch.object(vh, "_git", return_value="dirty"), \
             mock.patch.object(vh.gate_slots, "hold", hold), \
+            mock.patch.object(vh.GateMemory, "open", return_value=INERT), \
             redirect_stdout(out):  # fmt: skip
             self.assertEqual(vh.main(["--full"]), 0)
         hold.assert_called_once_with()

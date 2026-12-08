@@ -492,8 +492,9 @@ names (`clippy` and `rustdoc` under `rust`, the frontend checks under
 reached. Three rules keep a gap from skipping a check: a path no class
 claims (prose, the dictionary and `infra/aws/` are claimed by `always`)
 reaches every class, so does a change to the manifest, the `Makefile`,
-`verify_head.py`, `cargo_scope.py`, `ci_mirror.py` or `ci_reach.py`, and
-so does an empty diff or a git failure. The gate prints one line per
+`verify_head.py`, `gate_memory.py`, `cargo_scope.py`, `ci_mirror.py` or
+`ci_reach.py`, and so does an empty diff or a git failure. The gate prints
+one line per
 skipped target or hook with its class and the branch's, and the verdict
 carries `skipped=<targets>,lint:<hook>`. The convention docs and
 `CLAUDE.md` claim `tools` because the tools tests read them from the
@@ -566,6 +567,42 @@ ran 1,177 s at a mean of 1.5 cores, peak 7.4. The Rust gate's stages run in
 sequence and its compiles share the lane lock, so its mean is low and its
 length is the cost. The default of 4 is a starting guess against those
 peaks.
+
+### Remembered passes
+
+A branch moves after a gate run (a rebase onto main, one more commit), and
+most of its files are the bytes they were a minute before. So `--full`
+remembers each target's local pass (`.claude/tools/gate_memory.py`) and
+skips a target whose inputs are unchanged since then:
+
+- **A target's inputs** are the files whose reach classes meet its own:
+  the tracked and untracked-not-ignored files `ci_reach.py` claims for one
+  of the target's classes, every path no class claims, and, for a `rust`
+  or `program` target, every Rust test fixture. `lint` is `always`, so it
+  takes the whole tree; after a docs-only commit no cargo target runs, and
+  after a Rust edit the Rust targets do. A target's key is
+  `tree_fingerprint.py`'s content fingerprint of those files (one read of
+  each file for every set) together with the command it runs, so `lint`
+  under another `SKIP` set is another key.
+- **A remembered target** prints
+  `verify-head: remembered <target> (inputs unchanged since it passed on <sha>)`
+  and the verdict carries `remembered=<target>@<sha>`. The rest race as
+  usual.
+- **The record** is `gate-memory.json` in the worktree's git-ignored
+  `.claude/scratch/`, never read from another worktree. Only a local green
+  whose key held across the race is recorded, and a local red forgets the
+  target. The whole record is dropped when the manifest, `verify_head.py`,
+  `gate_memory.py`, `tree_fingerprint.py`, `rust-toolchain.toml` or a
+  lockfile changes; the gate prints one line saying so.
+- **`--force`** runs every manifest target, ignoring both the reach classes
+  and the record (and still records what passes).
+- **CI is untouched.** A CI green is never recorded, and a remembered pass
+  never settles a remote check: only CI marks a required context.
+
+The failure path: a target whose result depends on a file outside its
+inputs would be remembered wrongly. The merge queue runs everything, so the
+bound is one dequeue; the guard is the reach rule that an unclaimed path
+belongs to every class.
 
 ## 8. Local-first remote runs
 

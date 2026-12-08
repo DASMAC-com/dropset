@@ -41,6 +41,9 @@ Usage::
     # What is the tree's content fingerprint right now?
     python3 .claude/tools/tree_fingerprint.py compute
 
+    # ...or of a path set only (one repo-root-relative path per line).
+    python3 .claude/tools/tree_fingerprint.py compute --paths-file paths.txt
+
     # Record that a check passed against the current content.
     python3 .claude/tools/tree_fingerprint.py record --check lint
 
@@ -153,25 +156,42 @@ def compute(paths: list[str] | None = None) -> str:
     marker rather than skipped — skipping would make a deletion invisible,
     which is exactly the kind of change that should invalidate evidence.
     """
-    digest = hashlib.sha256()
+    return compute_sets({"": tracked_paths() if paths is None else paths})[""]
+
+
+def compute_sets(sets: dict[str, list[str]], root: str | None = None) -> dict[str, str]:
+    """:func:`compute` for each named path set, reading each file once.
+
+    Each set's digest equals ``compute(sorted(set))``: the union is walked in
+    sorted order and every file's framed path and bytes feed the digest of
+    each set holding it. The merge gate fingerprints one input set per target
+    (``gate_memory.py``), and the sets overlap heavily, so a per-set walk
+    would read the tree once per target.
+    """
     # `tracked_paths` returns REPO-ROOT-relative names, so they are opened
     # against the toplevel rather than the process cwd — otherwise the tool
     # works from the root and silently reads nothing from a subdirectory.
-    root = _toplevel()
-    for path in tracked_paths() if paths is None else paths:
+    root = _toplevel() if root is None else root
+    members = {name: set(paths) for name, paths in sets.items()}
+    digests = {name: hashlib.sha256() for name in sets}
+    for path in sorted(set().union(*members.values())):
+        holders = [digests[n] for n, held in members.items() if path in held]
         encoded = path.encode("utf-8", errors="surrogateescape")
-        digest.update(f"{len(encoded)}:".encode())
-        digest.update(encoded)
         try:
             with open(os.path.join(root, path), "rb") as handle:
                 data = handle.read()
         except (OSError, IsADirectoryError):
             # A submodule entry, a broken symlink, or a file removed mid-walk.
-            digest.update(b"0:<unreadable>")
-            continue
-        digest.update(f"{len(data)}:".encode())
-        digest.update(data)
-    return digest.hexdigest()
+            data = None
+        for digest in holders:
+            digest.update(f"{len(encoded)}:".encode())
+            digest.update(encoded)
+            if data is None:
+                digest.update(b"0:<unreadable>")
+                continue
+            digest.update(f"{len(data)}:".encode())
+            digest.update(data)
+    return {name: digest.hexdigest() for name, digest in digests.items()}
 
 
 def _ledger_path() -> Path:
@@ -220,7 +240,14 @@ def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tree_fingerprint.py")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("compute", help="print the working tree's content fingerprint")
+    compute_cmd = sub.add_parser(
+        "compute", help="print the working tree's content fingerprint"
+    )
+    compute_cmd.add_argument(
+        "--paths-file",
+        type=Path,
+        help="fingerprint only these repo-root-relative paths, one per line",
+    )
 
     record = sub.add_parser("record", help="record that a check passed")
     record.add_argument("--check", required=True, help="e.g. lint, tools-tests")
@@ -230,11 +257,21 @@ def run(argv: list[str]) -> int:
     check.add_argument("--check", required=True)
 
     args = parser.parse_args(argv[1:])
-    fingerprint = compute()
 
     if args.command == "compute":
-        print(fingerprint)
+        paths = None
+        if args.paths_file is not None:
+            try:
+                text = args.paths_file.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise TreeFingerprintError(
+                    f"cannot read {args.paths_file}: {exc}"
+                ) from exc
+            paths = [line for line in text.splitlines() if line]
+        print(compute(paths))
         return 0
+
+    fingerprint = compute()
 
     if args.command == "record":
         ledger = load_ledger()
