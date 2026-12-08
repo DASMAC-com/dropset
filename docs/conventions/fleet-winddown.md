@@ -32,9 +32,10 @@ message texts after the listing.
 An open tab is not a live client: a parked tab stays open until the
 operator closes it, and the listing cannot tell whether its client
 exited. **The roll-call is the stand-down messages**: the scheduler
-counts each `Standing down; ready to resume tomorrow.` against the
-sessions it messaged, and re-runs the listing when one arrives, for
-the doomed flags. Nothing polls.
+counts each `Standing down; ready to resume tomorrow.` (or a merged
+finisher's `Closed Done; nothing to resume.`) against the sessions it
+messaged, and re-runs the listing when one arrives, for the doomed
+flags. Nothing polls.
 
 ## The messages
 
@@ -51,12 +52,15 @@ into ten at another.
 A wind-down message names your verdict, **finish** or **pause**, and
 points here. Do this, in order, and start nothing new:
 
-1. **Finish** (you are In Review): proceed only while your path to
-   merge stays linear (the next section); the first event needing
-   local work or a retry stands you down at once. Once merged, run
-   `post-merge` up to its Done question, leave the issue In Review,
-   and stand down. An `architect` parent follows
-   [its own rule](#the-parents-finisher-rule) instead.
+1. **Finish** (you are In Review): proceed only while your path to merge stays
+   linear (the next section); the first event needing local work or a retry
+   stands you down at once. Once merged, run `post-merge` through the whole
+   close, its Done question included: on the operator's yes, send the scheduler
+   `Closed Done; nothing to resume.`, then run the close tool, which writes
+   Done, removes the worktree and ends the session, with no park. A no, or a
+   checklist that is not clear, leaves the issue In Review and stands you down
+   (step 3). An `architect` parent follows [its own
+   rule](#the-parents-finisher-rule) instead.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
@@ -84,10 +88,14 @@ The rebase and the second review are tomorrow's, in one pass: a
 rebase at wind-down buys a second review, unsupervised after the
 operator has left. A finisher mid-queue when the message arrives
 waits, since that path is linear, and a dequeue during the wait is a
-stand-down. A finisher that merges runs `post-merge` up to the
-Done question, leaves the issue In Review and stands down; tomorrow's
-`fleet go` reopens it to ask. Normal-hours behavior (`review-pr`'s
-queue watch) is unchanged.
+stand-down. A finisher that merges finishes the close that night:
+with `post-merge`'s checklist clear it asks the Done question, and a
+yes closes Done and removes the worktree rather than parking, since a
+parked, merged session is reopened on a cold cache only to ask it.
+Done stays the operator's yes, never self-marked; a no, or a checklist
+that is not clear, parks at In Review, and tomorrow's `fleet go`
+reopens it. Normal-hours behavior (`review-pr`'s queue watch) is
+unchanged.
 
 ## The parent's finisher rule
 
@@ -103,10 +111,10 @@ again and pauses. There is no time limit.
 
 The reason: such a session is normally a few turns from its end,
 and a parked one is reopened the next morning on a cold cache to
-spend those same turns. It differs from a PR finisher on purpose. A
-fold is done with the operator present in the tab, so it is not
-unattended work as a rebase is, and its Done is asked that night
-because that Done is what unblocks the children. The stand-down's
+spend those same turns. It differs from a PR finisher on purpose: it
+may still do work after the message, since a fold is done with the
+operator present in the tab, so it is not unattended work as a rebase
+is, and its Done is what unblocks the children. The stand-down's
 step 1 and the linear-path rule above are the PR finisher's and are
 unchanged by this one.
 
