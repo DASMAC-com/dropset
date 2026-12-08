@@ -31,6 +31,11 @@ class ClaimsTest(unittest.TestCase):
             ("Makefile", set(ci_reach.ALL)),
             ("docs/conventions/shell-commands.md", {"tools", "always"}),
             ("CLAUDE.md", {"tools", "always"}),
+            ("cfg/audit.toml", {"tools", "always"}),
+            ("cfg/pnpm-audit.toml", {"tools", "always"}),
+            ("frontend/package.json", {"frontend", "tools", "always"}),
+            (".gitignore", {"program", "tools", "always"}),
+            (".github/actions/reach/action.yml", {"program", "tools", "always"}),
             (".dockerignore", {"program", "always"}),
         ):
             with self.subTest(path=path):
@@ -86,11 +91,9 @@ class ReachedTest(unittest.TestCase):
 #: generator. A new entry is a decision: claim the tree, or add it here.
 UNCLAIMED = {
     ".github/workflows",
-    "cfg/audit.toml",
     "cfg/cspell.yml",
     "cfg/doc-size-baseline.json",
     "cfg/markdownlint.yml",
-    "cfg/pnpm-audit.toml",
     "cfg/pointer-budget-baseline.json",
     "cfg/pre-commit-lint.yml",
     "cfg/sqlfluff-dashboards.cfg",
