@@ -119,7 +119,9 @@ The node logs to standard output, one JSON object per line (the
 settings' start lines excepted, below), and writes no log line to a
 file; its one file is the pid file ("The pid file").
 Standard error carries only the settings errors of a bad environment,
-before any log line, with exit status 2.
+before any log line, with exit status 2. The `db revert` command is
+not the running node: it prints plain text, and writes its usage and
+database errors to standard error ("The database").
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -407,8 +409,8 @@ Starting the node does not call it yet; that belongs to the runtime.
   `dropset-node db revert --to 6` from the newer image".
 - **`dropset-node db revert --to <version>`** runs the down file of
   every applied migration above that version, newest first, each in its
-  own transaction, prints one line per file it ran, and exits; it never
-  starts the node. It reads only the database variables, and refuses
+  own transaction, prints one plain-text line per file it ran, and
+  exits; it never starts the node. It reads only the database variables, and refuses
   like migrating does. A down file deletes whatever its up file added:
   reverting migration 1 drops the manifest. Exit status: 0 on success,
   2 for bad settings, 3 for a command line it does not know, 1 for a
