@@ -160,7 +160,9 @@ repos:
 # words `f32` or `f64` anywhere in a node source line before a `//` comment.
 # A word joined to a letter or underscore before it (`as_secs_f64`) is a
 # different word; a digit before it (`1.5f64`) is a literal's suffix, and so
-# is an underscore after a number (`0.5_f64`).
+# is an underscore after a number (`0.5_f64`). It errs strict on a block
+# comment, a string or a hex literal (`0x1f64`), and misses a float type after
+# a `//` inside a string earlier on the same line.
 - hooks:
   - entry: '^(?:(?!//).)*(?<![A-Za-z_])(?:[0-9][0-9_.eE]*_)?f(?:32|64)\b'
     files: '^node/.*\.rs$'

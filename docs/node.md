@@ -356,7 +356,8 @@ integer arithmetic for the same reason.
 Inside the model a forgotten check fails lint: Clippy refuses integer
 arithmetic that could overflow and every `as` conversion, so a sum is a
 checked call and a conversion a `try_from`, and refuses `unwrap`,
-`expect`, indexing and `panic!`. A test module may allow them with a
+`expect`, indexing, `panic!`, `todo!`, `unimplemented!` and
+`unreachable!`. A test module may allow them with a
 written reason, since a test panics to fail. No model type is
 serialized.
 
