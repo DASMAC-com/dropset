@@ -221,7 +221,8 @@ The four rules specific to `init-pr`:
    Grep for the declaration first, then `Read` with `offset` /
    `limit`. Learning a sibling's *shape* — its trait seam, its
    constructor, a test helper — holds none of the four whole-read
-   licenses (`docs/conventions/context-economy-reading.md`).
+   licenses (`docs/conventions/context-economy-reading.md` →
+   "Four sufficient conditions").
    An early whole read is replayed on every later turn: five read in
    the first ~20 turns of a 201-turn session cost about 8M
    token-turns ([`history.md`](history.md) → "Exemplar whole reads").
@@ -305,7 +306,8 @@ The reminders neither states:
   `review_diff.py`'s `DIFF_EXCLUDES` names (lock files,
   `sdk/*/src/generated`, the IDL, `sdk/conformance`, the Grafana SQL
   mirror); their content is the generator's, owned by its gate where
-  it has one (`docs/conventions/context-economy-commands.md`).
+  it has one (`docs/conventions/context-economy-commands.md` →
+  "on a generated artifact").
 
 - **Probe in-flight overlap before building on a shared surface.**
   When the work reaches past the issue's own surface — the SDK, a
@@ -336,7 +338,8 @@ The reminders neither states:
   blocks — so take
   `run_quiet.py inspect <log> --grep '<re>' --max 3`, then slice one
   region; never a shell `grep`, least of all `-A` / `-B`
-  (`docs/conventions/context-economy-commands.md`).
+  (`docs/conventions/context-economy-commands.md` → "A compiler or
+  test log is a cascade").
 
 - **Write the issue body on the zero-echo path.** The bootstrap read
   it without an echo; keep it that way. A body **append** (a progress
@@ -428,14 +431,13 @@ The reminders neither states:
      identity, so a subject change found later costs a split, a
      retitle and a force-push.
 
-   - **Check the declared parts against the scope band** (4–5 parts,
-     300–800 lines, split at 1,000;
-     `docs/conventions/context-economy.md`). A **test-heavy or
-     prose-deletion** overage settles without asking: keep one PR,
-     since a split would ship inert code, and say so in passing. Any
-     other overage asks via `AskUserQuestion` before implementing:
-     message the live curator the split now (the scheduler copied),
-     or keep one PR. **Never a second PR on this issue** later
+   - **Check the declared parts against the scope band** (4–5 parts, 300–800
+     lines, split at 1,000; `docs/conventions/context-economy.md` → "The line
+     band"). A **test-heavy or prose-deletion** overage settles without asking:
+     keep one PR, since a split would ship inert code, and say so in passing.
+     Any other overage asks via `AskUserQuestion` before implementing: message
+     the live curator the split now (the scheduler copied), or keep one PR.
+     **Never a second PR on this issue** later
      (`docs/conventions/commits-and-prs.md`).
 
      **Size honestly, and from the parts.** Estimate new Rust at

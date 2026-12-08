@@ -3,11 +3,9 @@
 The command and output levers of
 [`context-economy.md`](context-economy.md) → "The levers": what a sweep,
 a listing, a log, a suite or a script hands back into the transcript.
-The search and read levers live in
-[`context-economy-reading.md`](context-economy-reading.md), the image
-levers in [`context-economy-images.md`](context-economy-images.md).
+The search, read and image levers are its siblings, indexed there.
 
-## Command and output levers
+## Sweeps, listings and searches
 
 - **Sweep for call sites before compiling, not by compiling.** When a
   change alters a signature, a public type, or a field shape, name the
@@ -140,6 +138,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   file; `grep -rl` or `search_source.py --files-only` answers "which
   files".
 
+## MCP reads and persisted results
+
 - **Query an indexing MCP before grepping a vendored dependency
   checkout — and never with a wide `-A` window.** Where an MCP indexes
   the dependency (`search_code_advanced`), it is the cheaper transport
@@ -186,7 +186,7 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   disk and shows a preview, which is a *saving*; reading that file back
   whole re-buys everything the spill saved, envelope and metadata
   included. This is the same "never re-fetch what's already in context"
-  rule as in [`context-economy-reading.md`](context-economy-reading.md),
+  rule as in `context-economy-reading.md` → "Ask for the narrowest",
   applied to a payload the *session itself* produced — which is why it
   gets missed.
 
@@ -210,6 +210,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   (`grep -n '^fn \|^impl '`, or `^#` for a doc) is cheap, but re-deriving
   it on every edit is not. When a file will be edited in more than two
   places, map it once up front and work from that map.
+
+## Logs, suites and builds
 
 - **Route verbose build logs away from context.** Prefer `-q` /
   `--quiet` so a `cargo` / `make` "Compiling …" cascade doesn't land
@@ -327,6 +329,8 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   every per-binary line. A lint log is **not** a cascade: its `Failed`
   lines are one per hook, so that grep stays uncapped.
 
+## Fan-outs, polls and log tails
+
 - **Scope a sub-agent fan-out.** Inlining the same large diff into N
   reviewers pays for N resident copies; scope each agent to its files,
   or have them read one shared file, rather than inlining N times.
@@ -383,21 +387,22 @@ levers in [`context-economy-images.md`](context-economy-images.md).
   invalidates every line the session holds for that file, so the next
   anchored `Edit` needs its exact text again — and the
   "before the third slice, sum what you have read" rule
-  ([`context-economy-reading.md`](context-economy-reading.md)) does not
+  (`context-economy-reading.md` → "Before the third slice") does not
   fire, because each re-read *feels* individually licensed: something
   just invalidated the previous one, so it reads as a fresh **first**
   read rather than a third slice. Cheaper still where possible: order
   the edits **before** the formatter runs, then let the hook reformat
   once at the end.
 
-- **A DRY RUN or expansion is verbose-on-success too.** The rule above
-  is stated by naming runners, and a reader checking `make -n` against
-  that list sees `make` and then reasons that `-n` exempts it. It does
-  not. The class by **shape** is *any command whose output is a
-  program's own text rather than its result* — `make -n`, `make -p`,
-  `git config --list`, `docker compose config` — and the follow-up is a
-  grep of the captured log for the one line in question, never a read of
-  the result.
+## Dry runs, scripts and checkers
+
+- **A DRY RUN or expansion is verbose-on-success too.** The build-log rule above
+  is stated by naming runners, and a reader checking `make -n` against that list
+  sees `make` and then reasons that `-n` exempts it. It does not. The class by
+  **shape** is *any command whose output is a program's own text rather than its
+  result* — `make -n`, `make -p`, `git config --list`, `docker compose config` —
+  and the follow-up is a grep of the captured log for the one line in question,
+  never a read of the result.
 
   Why it sticks: you are asking a **targeted** question of a
   **whole-program** dump, so the ratio of wanted to bought lines is

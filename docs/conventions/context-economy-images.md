@@ -2,12 +2,10 @@
 
 The image levers of [`context-economy.md`](context-economy.md) → "The
 levers": a screenshot taken, a screenshot handed over, and output a
-build renders. The search and read levers live in
-[`context-economy-reading.md`](context-economy-reading.md), the command
-and output levers in
-[`context-economy-commands.md`](context-economy-commands.md).
+build renders. The search, read, command and output levers are its
+siblings, indexed there.
 
-## Image levers
+## Screenshots you take
 
 - **Verifying a UI change: assert programmatically, screenshot CLIPPED.** A
   screenshot read back is a top-tier context sink: a 1280×800 capture read back
@@ -84,6 +82,8 @@ and output levers in
 
   This is the live-verification discipline (the `/verify` and `/run`
   flows); a proof needs two frames, not four full-res ones.
+
+## Supplied screenshots and rendered output
 
 - **Downscale a *supplied* screenshot before reading it, when the
   question is layout.** The rule above governs captures you take; a

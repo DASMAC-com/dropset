@@ -28,30 +28,6 @@
       "ceiling": 12052,
       "issue": "ENG-2798"
     },
-    "docs/conventions/context-economy-commands.md": {
-      "ceiling": 28221,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/context-economy-evidence.md": {
-      "ceiling": 27954,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/context-economy-images.md": {
-      "ceiling": 9452,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/context-economy-reading.md": {
-      "ceiling": 26477,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/context-economy.md": {
-      "ceiling": 32125,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/context-economy.md#session length is itself a cost lever": {
-      "ceiling": 20015,
-      "issue": "ENG-2798"
-    },
     "docs/conventions/docs-and-style.md": {
       "ceiling": 22009,
       "issue": "ENG-2798"

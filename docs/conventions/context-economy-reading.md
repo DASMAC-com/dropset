@@ -2,9 +2,8 @@
 
 The search and read levers of [`context-economy.md`](context-economy.md)
 → "The levers": how a search is shaped and scoped, and when a file is
-read by slice or whole. The command and output levers live in
-[`context-economy-commands.md`](context-economy-commands.md), the image
-levers in [`context-economy-images.md`](context-economy-images.md).
+read by slice or whole. The command, output and image levers are its
+siblings, indexed there.
 
 ## Search and read levers
 

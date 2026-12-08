@@ -83,7 +83,8 @@ and `skill-tooling.md` → "Stdlib only":
   default would be "print everything";
 - **summarize by default, gate detail behind a flag** — the
   tool is a tool-result generator, so it inherits that rule
-  from `docs/conventions/context-economy.md`;
+  from `docs/conventions/context-economy-commands.md` → "A
+  script you write is a tool-result generator";
 - a **non-zero exit** when the answer is "something is wrong",
   so the tool can be used as a gate rather than only read as a
   report.

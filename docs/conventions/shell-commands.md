@@ -248,7 +248,7 @@ Concrete rules:
   `Bash(python3 .claude/tools/*)` allow-rule. It propagates the child's
   exit code, so callers still see pass/fail. Reach for it only when a
   target has no quiet flag and its success output is pure noise — see
-  [context economy](context-economy.md).
+  `context-economy-commands.md` → "Route verbose build logs".
 
 - Inspect the base repo by path, not by `cd`. To read another branch
   or the base checkout from a worktree, run

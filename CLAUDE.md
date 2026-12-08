@@ -305,7 +305,7 @@ result with `.claude/tools/read_result.py` and a file at another ref
 with `.claude/tools/show_at_ref.py`, never whole. A **script you write
 is a tool-result generator** — default it to a ranked summary, the full
 series behind a flag. Track wasteful payloads for `/session-metrics`.
-Detail: `docs/conventions/context-economy.md`.
+Detail: `docs/conventions/context-economy.md` → "The levers".
 
 ## Shell commands
 

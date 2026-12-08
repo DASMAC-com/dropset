@@ -72,8 +72,8 @@ are written against it. `gh` survives in the cases enumerated below
   the one-shot `mergeable` / PR-lookup reads. These reads are
   **polled repeatedly**, and the MCP equivalents (`pull_request_read`
   `get` / `get_check_runs`) return the **full** PR object or check
-  array on every poll, a payload replayed on every later turn
-  ([context economy](context-economy.md)). The polls run inside the
+  array on every poll, a payload replayed on every later turn.
+  The polls run inside the
   tool and land in its log, never in context; `--json <fields>`
   selects only what the decision needs. `--json` / `--jq` are command
   **flags**, not shell pipes, so they reduce to `Bash(gh pr checks:*)`

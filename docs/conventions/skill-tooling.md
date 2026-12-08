@@ -81,7 +81,8 @@ operator-file symlinks `frontend/.env.local` and
 read-only),
 `run_quiet.py` (a generic quiet runner that captures a noisy command's
 output to a log and surfaces only a summary — see
-[context economy](context-economy.md)), `review_diff.py` (`review-pr`
+`context-economy-commands.md` → "Route verbose build logs"),
+`review_diff.py` (`review-pr`
 step 5's diff-and-freshness gate, which also **owns** the three path
 lists that decide the review's excludes and which CI-mirroring gates
 run), `board_batch.py` (the scheduler's
@@ -285,7 +286,7 @@ workflow is **established and repeated** — same calls, same shape,
 every run — it should move out of per-step MCP calls into a
 deterministic Python tool the skill drives.
 
-This is the same rationale as [context economy](context-economy.md): a
+This is the same rationale as `context-economy.md` → "Request less": a
 fat MCP result is replayed as input on every later turn, and a
 polled / repeated MCP call is paid per poll *and* per later turn; a
 tool that returns only the narrow answer pays once, and a tool that
