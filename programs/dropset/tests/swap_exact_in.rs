@@ -141,7 +141,10 @@ fn a_limit_price_that_stops_the_walk_errors() {
     let swap = swap.expect("swap fills up to the limit");
     assert_eq!(common::events::fills(&swap).len(), 1, "one level filled");
     let spent = before[1] - swap_state[1];
-    assert!(spent > 0 && spent < 700_000, "swap keeps the change, {spent}");
+    assert!(
+        spent > 0 && spent < 700_000,
+        "swap keeps the change, {spent}"
+    );
 
     // A limit that crosses every level: `swap` soft-reverts to a no-op.
     let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
@@ -196,12 +199,21 @@ fn a_taker_owned_non_associated_account_succeeds() {
     assert_ne!(quote, f.quote_ata(&taker.pubkey()));
     f.mint_leg(false, &quote, 100_000);
 
-    let ix =
-        f.swap_exact_in_ix_with(&taker.pubkey(), &base, &quote, BUY, 100_000, Price::INFINITY.as_u32());
+    let ix = f.swap_exact_in_ix_with(
+        &taker.pubkey(),
+        &base,
+        &quote,
+        BUY,
+        100_000,
+        Price::INFINITY.as_u32(),
+    );
     f.send_ix(&taker, ix)
         .expect("a plain token account owned by the taker is accepted");
     assert_eq!(f.token_balance(&quote), 0, "the whole input spent");
-    assert!(f.token_balance(&base) > 0, "output landed in the plain account");
+    assert!(
+        f.token_balance(&base) > 0,
+        "output landed in the plain account"
+    );
 }
 
 #[test]
@@ -220,7 +232,14 @@ fn a_token_account_owned_by_someone_else_or_on_the_wrong_mint_is_refused() {
     //
     // The quote account belongs to `other`: refused, though the taker signs.
     let foreign_quote = f.quote_ata(&other.pubkey());
-    let ix = f.swap_exact_in_ix_with(&taker.pubkey(), &own_base, &foreign_quote, BUY, 50_000, limit);
+    let ix = f.swap_exact_in_ix_with(
+        &taker.pubkey(),
+        &own_base,
+        &foreign_quote,
+        BUY,
+        50_000,
+        limit,
+    );
     let err = f.send_ix(&taker, ix).unwrap_err();
     assert_instruction_error(&err, "InvalidAccountData");
 
