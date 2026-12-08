@@ -1,3 +1,5 @@
+# cspell:word binexe
+# cspell:word nocapture
 """Tests for the cargo pool's per-checkout keys in ``.claude/shell/init.zsh``.
 
 Two halves. The launcher half sources a copy of the file placed in a throwaway
@@ -273,7 +275,7 @@ BIN_TEST = (
     "#[test]\nfn which() {\n"
     '    let out = std::process::Command::new(env!("CARGO_BIN_EXE_binexe"))\n'
     "        .output()\n        .unwrap();\n"
-    "    print!(\"{}\", String::from_utf8_lossy(&out.stdout));\n}\n"
+    '    print!("{}", String::from_utf8_lossy(&out.stdout));\n}\n'
 )
 
 
@@ -330,9 +332,14 @@ class OwnBinaryTest(unittest.TestCase):
         names = (*KEYS, "CARGO_TARGET_DIR")
         probe = "; ".join(f'print -r -- "{n}=${{{n}-}}"' for n in names)
         out = subprocess.run(
-            ["zsh", "-fc", f'source "$1" || exit 9; cd "$2" || exit 8; {probe}',
-             "zsh", str(self.repo / ".claude" / "shell" / "init.zsh"),
-             str(self.wt(tag))],
+            [
+                "zsh",
+                "-fc",
+                f'source "$1" || exit 9; cd "$2" || exit 8; {probe}',
+                "zsh",
+                str(self.repo / ".claude" / "shell" / "init.zsh"),
+                str(self.wt(tag)),
+            ],
             capture_output=True,
             text=True,
             check=True,
@@ -364,8 +371,7 @@ class OwnBinaryTest(unittest.TestCase):
 
     def race(self, pools: dict[str, dict[str, str]]) -> str:
         """Run the sequence and return what worktree 2's test printed."""
-        built = self.cargo("2", pools["2"], "test", "--no-run",
-                           "--message-format=json")
+        built = self.cargo("2", pools["2"], "test", "--no-run", "--message-format=json")
         exe = next(
             msg["executable"]
             for msg in map(json.loads, built.splitlines())

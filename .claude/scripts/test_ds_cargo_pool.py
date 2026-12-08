@@ -387,9 +387,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
             "_DS_CARGO_POOL_OWNED[CARGO_TARGET_DIR]=%s; "
             "export CARGO_TARGET_DIR=%s; _ds_cargo_pool; "
         ) % (self._lane(1), self._lane(1))
-        self.assertEqual(
-            self._dirs(self._wt("2261"), pin=old), (self._lane(1), _UNSET)
-        )
+        self.assertEqual(self._dirs(self._wt("2261"), pin=old), (self._lane(1), _UNSET))
 
     def test_a_hand_pinned_target_dir_survives_beside_the_lane(self):
         env = {"CARGO_TARGET_DIR": "/scratch/t"}
@@ -420,9 +418,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         """`_ds_session` launches from the base checkout; a stub `claude`
         prints the pool it inherited and fails, then the session's status and
         the tab's own pool are read back."""
-        probe = (
-            'print -r -- "$CARGO_BUILD_BUILD_DIR"; print -r -- "$RUSTC_WORKSPACE_WRAPPER"'
-        )
+        probe = 'print -r -- "$CARGO_BUILD_BUILD_DIR"; print -r -- "$RUSTC_WORKSPACE_WRAPPER"'
         stubs = "".join(
             "%s() { :; }; " % fn
             for fn in (

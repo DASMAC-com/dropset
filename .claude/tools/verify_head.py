@@ -370,9 +370,7 @@ def race_attribution(log: Path, env=None) -> str:
         hit = _MISSING_CRATE.search(text)
         if hit and hit.group(1) not in crates:
             crates.append(hit.group(1))
-    lane = (
-        env.get("CARGO_BUILD_BUILD_DIR") or env.get("CARGO_TARGET_DIR") or "-"
-    )
+    lane = env.get("CARGO_BUILD_BUILD_DIR") or env.get("CARGO_TARGET_DIR") or "-"
     key = env.get("RUSTC_WORKSPACE_WRAPPER") or "-"
     return f"lane:{lane},key:{key},crate:{'+'.join(crates) or '-'}"
 

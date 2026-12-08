@@ -11,17 +11,19 @@ environment, and every session verb `cd`s into the repo before launching,
 so the session — and every Bash command its agent runs — inherits the pool
 (the launcher re-points it at the session's worktree first; see below).
 
-- **`CARGO_TARGET_DIR`** is the checkout's **lane** (see "Lanes" below):
-  `$CARGO_HOME/target/dropset` for lane 0 and `…/dropset-<lane>` for the
-  others (Cargo home defaults to `~/.cargo`), beside the registry. A few
-  build directories for every worktree, so dependencies compile once per
-  lane instead of per worktree (20–30 GB each). Dependency artifacts from
-  different branches coexist, because
-  cargo keys each by its exact version and features; the final binaries it
-  copies to the top of `debug/` or `release/` are last-build-wins (see the
-  carve-outs and "A binary an integration test runs" below). Cargo locks
-  the directory for each compile's length, so two worktrees building at
-  once in one lane
+- **`CARGO_BUILD_BUILD_DIR`** is the checkout's **lane** (see "Lanes"
+  below): `$CARGO_HOME/target/dropset` for lane 0 and `…/dropset-<lane>`
+  for the others (Cargo home defaults to `~/.cargo`), beside the registry.
+  A few build directories for every worktree, so dependencies compile once
+  per lane instead of per worktree (20–30 GB each). Dependency artifacts
+  from different branches coexist, because cargo keys each by its exact
+  version and features. The lane is the **build dir only**: the final
+  artifacts cargo uplifts (the top-level binaries, examples, the program
+  `.so`) land in each checkout's own `target/`, so a test's
+  `CARGO_BIN_EXE_<name>` names this checkout's binary, never a sibling's.
+  The hook exports no `CARGO_TARGET_DIR`, and unsets one shaped like a
+  lane (a shell from before the split). Cargo locks the build dir for
+  each compile's length, so two worktrees building at once in one lane
   take turns at full width. The only visible change is cargo's one-line
   `Blocking waiting for file lock on …` message. **The lock covers
   compilation only**: `cargo test` releases it before running its
@@ -75,11 +77,9 @@ so the session — and every Bash command its agent runs — inherits the pool
 **Scoped to dropset checkouts, never machine-wide.** A `chpwd` hook
 re-evaluates on every directory change: inside the base repo or any
 worktree under it all four are exported, and leaving unsets the ones the hook
-set while they still hold its value (a value pinned by hand survives). In
-another Anchor repo the pool
-would be actively harmful: Anchor reads the program keypair from the
-target directory's `deploy/` and creates a random one when it is missing,
-so `anchor keys sync` would re-key that repo.
+set while they still hold its value (a value pinned by hand survives). The
+keys are dropset paths, and another repo's intermediates do not belong in a
+lane.
 
 **A launched session gets its worktree's values, not the base's.** Every verb
 launches from the base checkout and `claude -w` enters the worktree inside the
@@ -154,30 +154,23 @@ already exported wins over the default (for the lane and the two keys, a
 value not shaped like the hook's own; see above). CI never sources the
 init, so its builds are unchanged.
 
-**Two carve-outs: the Anchor build and the TUI's bots.** Anchor reads the
-program keypair from `<target dir>/deploy/` and no flag overrides that path, and
-by default it also writes the `.so` and IDL there. A lane's `deploy/` has
-no per-branch fingerprint. So `make program-keypair` (and the TUI's deploy
-action) stages `keys/AAAA.json` in the current lane's `deploy/` as well as
-the worktree's. That key is the same localnet file for every worktree, so
-sharing it is harmless, and each lane gets it on its first stage. Every
-`anchor build` the Makefile or the TUI runs also writes its outputs back
-into the worktree's own `target/` (the `.so` via `cargo build-sbf`'s
-`SBF_OUT_PATH`, the IDL via `--idl` / `--idl-ts`), where the litesvm tests
-and the TUI read them. `make tui-prebuild` likewise copies the maker and
-taker bots from the lane's `debug/`, which every build in that lane
-overwrites, into the worktree's `target/debug/`, where the TUI execs them.
-One narrow window remains in both: cargo releases the lock when the build
-exits, just before the copy, so a second worktree in the lane relinking
-the same artifact in that instant can hand this one its build. It is rare,
-since the other build must finish its own compile first; a rebuild clears
-it. **A hand-typed `anchor build` gets none of this.** Go through
-`make program`, or run it as `env -u CARGO_TARGET_DIR anchor build`.
+**The Anchor build and the TUI's bots need no carve-out.** Anchor reads
+the program keypair from `<target dir>/deploy/`, and `cargo build-sbf`
+honors the build dir (measured: the intermediates stay in the lane, the
+`.so` lands in the worktree), so both are the worktree's own. Two guards
+stay for a **set** `CARGO_TARGET_DIR`, a hand pin or a shell from before
+the split: `make program-keypair` (and the TUI's deploy action) stages the
+key in that target dir's `deploy/` too, and `make tui-prebuild` copies the
+bots from its `debug/` into the worktree's. Every `anchor build` the
+Makefile or the TUI runs writes its outputs into the worktree's `target/`
+whatever the target dir (the `.so` via `SBF_OUT_PATH`, the IDL via
+`--idl` / `--idl-ts`).
 
 **Cleaning.** `make clean` removes the worktree's own `target/` (plus its
 `node_modules` and `.next`), never the pool; `close_session.py` runs it before
-removing a worktree. Under the pool that `target/` holds the Anchor outputs, the
-copied bots and, until the editor joins, rust-analyzer's checks. **Never
+removing a worktree. Under the pool that `target/` holds the final artifacts
+(about 8 MB after `make program`, more with the bots and node binaries) and,
+until the editor joins, rust-analyzer's checks. **Never
 `cargo clean` the pool from a worktree.** A bare `cargo clean` wipes the current
 lane, the build of every worktree on it, and `cargo clean -p <crate>` is no
 narrower than it looks: it removes that crate's slots for **every** checkout on
@@ -190,10 +183,10 @@ disk accumulates, and the daily wipe below is what bounds them.
 A lane is a plain directory under the cargo home's `target/`:
 `$CARGO_HOME/target/dropset` for lane 0, `…/dropset-<i>` for lane `i`.
 Nothing creates it ahead of time. The directory-change hook exports
-`CARGO_TARGET_DIR` to the checkout's lane (its issue number modulo
+`CARGO_BUILD_BUILD_DIR` to the checkout's lane (its issue number modulo
 `DS_CARGO_LANES`, the base checkout on lane 0), and cargo creates the
 directory on the first build into it. A lane is **serial** because cargo
-locks its target directory for a build's length.
+locks its build directory for a build's length.
 
 A lane **grows without bound**. The workspace wrapper keys every
 workspace crate's artifacts by the checkout's path, so each worktree that
@@ -205,8 +198,8 @@ new, since cargo never removes what it no longer needs.
 (`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry under
 the target root, with its size and whether a cargo build is running on it right
 now. The build-queue read is the load probe's own, each cargo root attributed to
-the entry its `CARGO_TARGET_DIR` names. It removes every lane with no build
-running, and every non-lane entry but a private target directory (below): the
+the entry its `CARGO_BUILD_BUILD_DIR` names (else its target dir, for a
+pre-split shell). It removes every lane with no build running, and every non-lane entry but a private target directory (below): the
 stale two-hex-character directories of an older layout, a lane above the current
 count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
 running is skipped and the line says so. A session that opened before the
@@ -217,10 +210,7 @@ so `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process table
 missed fails and reruns; the lane is a cache. The `schedule` pre-launch runs
 upkeep, so a bare `schedule` triggers the wipe each development session. The
 first build on each lane that day pays a cold dependency build of about five
-minutes, and every later build is incremental. The localnet program keypair in
-the lane's `deploy/` is re-staged from the committed file by
-`make program-keypair`, which `make program`, `make idl`, `make tui-prebuild`
-and the other program targets run first.
+minutes, and every later build is incremental.
 
 **There are two wipes; the upkeep one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last
@@ -248,13 +238,17 @@ build cache, so the tool with `--apply` can be run at any time; it holds
 every private directory and costs one cold build per lane. Removing the
 target root itself while no cargo runs also clears it, but deletes live
 sessions' private directories too, so prefer the tool.
-`rm -rf "$CARGO_TARGET_DIR"` while no build runs still clears just the
+`rm -rf "$CARGO_BUILD_BUILD_DIR"` while no build runs still clears just the
 current lane.
 
-A worktree's own `target/` is dead weight once its session runs pooled;
-delete it with `make clean` in that worktree. A session launched before
-an init change does not see the new variables (see the shell-snapshot
-note under `session-secrets.md` → "Editing the profile").
+A session launched before an init change does not see the new variables
+(see the shell-snapshot note under `session-secrets.md` → "Editing the
+profile"). **A session launched before the build-dir split** still builds
+with the lane as its target dir, so the race on a test's
+`CARGO_BIN_EXE_<name>` stays open for it. It needs no action to keep
+building: rebasing changes nothing it runs. To close the race, relaunch
+the session (`issue <n>` resumes it) at a safe point; a plain tab picks
+the split up on its next `cd`.
 
 **A false error on code you just wrote** (a `no method named …`, an
 E0432 / E0609 on a field or item another branch renames, or test binaries
@@ -267,14 +261,14 @@ the remedy is a **rebuild under the right key**, never a clean: prefix the
 session's cargo and make commands with `RUSTC_WORKSPACE_WRAPPER=<w>` and
 `CLIPPY_CONF_DIR=<worktree>`, `<w>` being the worktree's wrapper path
 above, which compiles into this checkout's own slots. Failing that, give the
-session a private `CARGO_TARGET_DIR` (or `env -u CARGO_TARGET_DIR`, the
-worktree's own `target/`): one cold build, no sibling can reach it. Name it
-`$CARGO_HOME/target/dropset-<n>` for the issue number, the name the close
-and the upkeep prune know. Never delete it by hand: the close does it. Its
-existence is itself the signal that the pool misbehaved, so the session
-digest flags a session whose Bash commands set it (`CARGO_TARGET_DIR=`
-or `--target-dir`), and that flag outlives the directory. Set it that
-way, not through an inherited environment, so the digest sees it.
+session a private `CARGO_BUILD_BUILD_DIR`: one cold build, no sibling can
+reach it. Name it `$CARGO_HOME/target/dropset-<n>` for the issue number,
+the name the close and the upkeep prune know. Never delete it by hand: the
+close does it. Its existence is itself the signal that the pool misbehaved,
+so the session digest flags a session whose Bash commands set it
+(`CARGO_BUILD_BUILD_DIR=`, or a pre-split `CARGO_TARGET_DIR=` or
+`--target-dir`), and that flag outlives the directory. Set it that way,
+not through an inherited environment, so the digest sees it.
 
 **The editor is not in the pool.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer checks into each
