@@ -8,6 +8,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use super::panic_hook::{PanicLocation, PanicNote};
 use super::task::MarketId;
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
@@ -20,9 +21,11 @@ pub trait MarketExcluder: Send {
     fn exclude(&mut self, task: &TaskId, markets: &[MarketId]);
 }
 
-/// Writes the supervisor's `task …` lines.
+/// Writes the supervisor's `task …` lines, and the panic hook's `fatal`
+/// line.
 pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
+    fn fatal(&mut self, line: &FatalLine);
 }
 
 /// Sends one task-state record per transition.
@@ -41,6 +44,18 @@ pub struct TaskLine {
     pub error: Option<String>,
     /// The wait before the restart, on a failure line that schedules one.
     pub wait: Option<Duration>,
+    /// Where the task panicked and its kept message, as the hook noted
+    /// them. Only on a `task panicked` line, and only with the hook
+    /// installed.
+    pub panic: Option<PanicNote>,
+}
+
+/// The `fatal` line the panic hook writes for a panic outside every
+/// supervised task, where nobody will follow up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FatalLine {
+    pub location: Option<PanicLocation>,
+    pub exit_code: u8,
 }
 
 /// A change of a task's state, the market status record's twin for
@@ -84,6 +99,7 @@ pub(crate) mod fake {
         /// The markets the loop asked to exclude.
         Excluded(TaskId, Vec<MarketId>),
         Line(TaskLine),
+        Fatal(FatalLine),
         Record(TaskStateRecord),
     }
 
@@ -135,6 +151,10 @@ pub(crate) mod fake {
     impl TaskLog for Journal {
         fn write(&mut self, line: &TaskLine) {
             self.push(Seen::Line(line.clone()));
+        }
+
+        fn fatal(&mut self, line: &FatalLine) {
+            self.push(Seen::Fatal(line.clone()));
         }
     }
 

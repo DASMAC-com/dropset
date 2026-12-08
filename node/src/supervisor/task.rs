@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
+use super::panic_hook::NoteSlot;
 use super::{Runs, TaskError, TaskId, TaskKind};
 
 /// A market a task owns. A stand-in until the core types build lands its
@@ -117,19 +118,37 @@ impl Stop {
     }
 }
 
+/// The task-local value the loop sets around every run.
+struct CurrentTask {
+    id: TaskId,
+    /// Where the panic hook notes a panic of this run.
+    panic: NoteSlot,
+}
+
 tokio::task_local! {
-    static CURRENT_TASK: TaskId;
+    static CURRENT_TASK: CurrentTask;
 }
 
 /// The id of the task this code runs in, or `None` outside a supervised
-/// task. The panic hook and the log lines read it.
+/// task. The log lines will read it.
 pub fn current_task() -> Option<TaskId> {
-    CURRENT_TASK.try_with(TaskId::clone).ok()
+    CURRENT_TASK.try_with(|current| current.id.clone()).ok()
 }
 
-/// Runs `future` with `id` as the current task.
-pub(super) async fn with_current_task<F: Future>(id: TaskId, future: F) -> F::Output {
-    CURRENT_TASK.scope(id, future).await
+/// The current run's panic note slot, or `None` outside a supervised
+/// task: what the panic hook reads to know where it is.
+pub(super) fn current_note_slot() -> Option<NoteSlot> {
+    CURRENT_TASK.try_with(|current| current.panic.clone()).ok()
+}
+
+/// Runs `future` with `id` as the current task and `panic` as its run's
+/// panic note slot.
+pub(super) async fn with_current_task<F: Future>(
+    id: TaskId,
+    panic: NoteSlot,
+    future: F,
+) -> F::Output {
+    CURRENT_TASK.scope(CurrentTask { id, panic }, future).await
 }
 
 #[cfg(test)]
@@ -163,7 +182,8 @@ mod tests {
     async fn the_current_task_is_set_only_inside_its_scope() {
         assert_eq!(current_task(), None);
         let id = TaskId::new(TaskKind::Writer, None).unwrap();
-        let seen = with_current_task(id.clone(), async { current_task() }).await;
+        let current = async { current_task() };
+        let seen = with_current_task(id.clone(), NoteSlot::default(), current).await;
         assert_eq!(seen, Some(id));
     }
 

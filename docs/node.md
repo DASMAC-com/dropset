@@ -183,6 +183,19 @@ restarts are read without a lock. Excluding markets, writing the
 `task …` lines and sending one task-state record per transition go
 through traits; their real implementations are not yet written.
 
+A panic unwinds: the node crate fails to compile with
+`panic = "abort"`, since an abort would end the whole node where the
+supervisor restarts one task. The panic hook (`supervisor/panic_hook.rs`,
+not yet installed from `main`) replaces Rust's own and writes nothing to
+standard error. Inside a supervised task it notes the location (file,
+line, column) and the message, scrubbed and then cut to 300 characters,
+and the `task panicked` line carries both beside the failure count and
+the wait. Anywhere else it writes one `fatal` line with the location and
+exit code 101, the code Rust exits with when `main` panics. A panic
+inside the hook aborts the node with Rust's own message on standard
+error; a second panic while one unwinds reaches the hook first, then
+aborts.
+
 ## The image
 
 `node/Dockerfile` builds the image from the repo root as its context. It lives

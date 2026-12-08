@@ -9,6 +9,7 @@ use tokio::time::Instant;
 
 use super::*;
 use crate::supervisor::effects::fake::{Journal, Seen};
+use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::{current_task, MarketId};
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::{ErrorKind, Runs};
@@ -95,6 +96,7 @@ fn line(id: &TaskId, line: LogLine, error: Option<&str>, wait: Option<Duration>)
         line,
         error: error.map(str::to_owned),
         wait,
+        panic: None,
     })
 }
 
@@ -184,6 +186,51 @@ async fn a_panic_is_a_failure_and_the_supervisor_keeps_running() {
     assert_eq!(excluded.count(), 2);
     let runs = times(&journal, is_ran);
     assert_eq!(runs[2] - runs[1], 2 * SECOND, "the second wait doubles");
+}
+
+#[test]
+fn with_the_hook_a_panic_is_one_line_with_where_and_why() {
+    child::run(&child::name(module_path!(), "panic_line_child"));
+}
+
+#[tokio::test(start_paused = true)]
+#[ignore = "run in its own process by the test above"]
+async fn panic_line_child() {
+    if !child::is_child() {
+        return;
+    }
+    let journal = Journal::new();
+    let scrub = |text: &str| text.replace("future", "[scrubbed]");
+    panic_hook::install(Box::new(journal.clone()), scrub);
+    let id = ingest("kraken");
+    let acts = vec![Act::Panic, Act::UntilStop(Ok(()))];
+    start(&journal, vec![forever(&journal, &id, acts)]);
+    journal.until(2, is_ran).await;
+    // Rust's own hook again, so a failed assertion below says why.
+    drop(std::panic::take_hook());
+
+    let seen = effects(&journal);
+    assert!(
+        !seen.iter().any(|s| matches!(s, Seen::Fatal(_))),
+        "{seen:?}"
+    );
+    let panicked: Vec<&TaskLine> = seen
+        .iter()
+        .filter_map(|s| match s {
+            Seen::Line(line) if matches!(line.line, LogLine::Panicked { .. }) => Some(line),
+            _ => None,
+        })
+        .collect();
+    let [line] = panicked.as_slice() else {
+        panic!("not one panicked line: {seen:?}");
+    };
+    assert_eq!(line.line, LogLine::Panicked { failures: 1 });
+    assert_eq!(line.wait, Some(SECOND));
+    let note = line.panic.as_ref().unwrap();
+    assert_eq!(note.message, "panicked in the [scrubbed]");
+    let location = note.location.as_ref().unwrap();
+    assert_eq!(location.file, file!());
+    assert!(location.line > 0 && location.column > 0);
 }
 
 #[tokio::test(start_paused = true)]
