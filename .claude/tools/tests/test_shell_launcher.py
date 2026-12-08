@@ -957,6 +957,27 @@ class HandoffTakeTest(unittest.TestCase):
         # The refusal undid the launch: no token is left in the tab.
         self.assertIn("bedrock=\n", got.stdout)
 
+    def test_a_later_subscription_launch_in_the_tab_skips_the_bedrock_probe(
+        self,
+    ) -> None:
+        got, calls, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env && _ds_claude m; "
+            "_ds_subscription_guard x; _ds_claude m; "
+            'print -r -- "handed=${_ds_handed[*]}"',
+            env={
+                "LINEAR_API_KEY": "good_HANDED_STUB1",
+                "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+                "AWS_BEARER_TOKEN_BEDROCK": "good_HANDED_STUB3",
+            },
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(
+            calls, ["probe linear github bedrock", "claude", "probe", "claude"]
+        )
+        self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
+
     def test_a_bedrock_token_not_handed_over_is_not_probed(self) -> None:
         got, calls, _ = self.bedrock_launch(None)
         self.assertEqual(got.returncode, 0, got.stderr)

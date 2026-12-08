@@ -693,7 +693,10 @@ _ds_secrets_gate() {
   [[ "$DS_SECRETS_VERIFY" == 0 ]] && return 0
   local out svc var ref
   local -a reread probed=()
+  # Only on a Bedrock launch still holding the token: a later subscription
+  # launch in the same tab must not probe a token it no longer carries.
   (( ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
+    [[ -n "$CLAUDE_CODE_USE_BEDROCK" && -n "$AWS_BEARER_TOKEN_BEDROCK" ]] &&
     probed=(linear github bedrock)
   out="$(python3 "$_DS_REPO/.claude/tools/secrets_probe.py" "${probed[@]}")" &&
     return 0
@@ -2189,6 +2192,9 @@ _ds_substrate_unset() {
     fi
   fi
   if [[ "${AWS_BEARER_TOKEN_BEDROCK-}" == "$_DS_LAUNCHER_TOKEN" ]]; then
+    # The handed token leaves with the launch, so a later one reading its own
+    # is never taken for the dispatcher's by the secrets gate.
+    _ds_handed=("${(@)_ds_handed:#AWS_BEARER_TOKEN_BEDROCK}")
     if [[ -n "$_DS_PRIOR_TOKEN" ]]; then
       export AWS_BEARER_TOKEN_BEDROCK="$_DS_PRIOR_TOKEN"
     else
