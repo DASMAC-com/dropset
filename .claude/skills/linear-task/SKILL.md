@@ -83,7 +83,9 @@ what to file.
      Harden the filing dedup key"), per `CLAUDE.md` →
      "Claude: meta-work prefix". Anything also touching
      product / on-chain / SDK / frontend code gets no
-     prefix.
+     prefix, with one narrow allowance: an incidental
+     product-code comment fix naming agent material the
+     batch retires does not disqualify.
 
      **Every filing lands in the inbox** — state
      **Backlog, no milestone**, meta or not; the
