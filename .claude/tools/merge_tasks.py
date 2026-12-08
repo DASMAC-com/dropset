@@ -170,8 +170,8 @@ def is_meta_glob(glob: str) -> bool:
     product-code comment fix naming retired agent material — is judged on a
     change's content, which a glob does not carry. A product path is therefore
     never meta here: the error is a withheld ``Claude:`` prefix, never a
-    product change batched as agent-infra. The filer, who sees the change,
-    applies the allowance by hand."""
+    product change batched as agent-infra. Whoever files or folds the issue
+    sees the change and applies the allowance by hand."""
     g = glob.strip()
     while g.startswith("./"):
         g = g[2:]
