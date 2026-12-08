@@ -56,7 +56,8 @@ once either holds one, every target the deploy tool would link is checked.
 **This tool reports; it never writes.** Wiring a guard grants a hook the right
 to block tool calls, which is the operator's decision, not an agent's — the
 same posture as the rest of the local-integrations story. Output names the
-unwired scripts plainly rather than printing a settings diff.
+unwired scripts plainly rather than printing a settings diff. The write is
+``upkeep_fixes.py``'s, on the operator's tick in the analyst's one ask.
 
 Usage::
 

@@ -1215,5 +1215,37 @@ class SignalParked(unittest.TestCase):
         self.assertEqual(len(iterm_api.signal_parked()), 1)
 
 
+class CloseOwnTab(unittest.TestCase):
+    def _patch(self, call):
+        for name in ("_call", "caller_tty"):
+            self.addCleanup(setattr, iterm_api, name, getattr(iterm_api, name))
+        self.sent = []
+
+        def fake_call(request):
+            self.sent.append(request)
+            return call(request)
+
+        iterm_api._call = fake_call
+        iterm_api.caller_tty = lambda: "/dev/ttys-caller"
+
+    def test_a_closed_tab_reports_nothing_and_names_its_own_tty(self):
+        self._patch(lambda _r: {"ok": True, "closed": True})
+        self.assertEqual(iterm_api.close_own_tab(), [])
+        self.assertEqual(self.sent, [{"op": "close_tab", "tty": "/dev/ttys-caller"}])
+
+    def test_an_unavailable_driver_is_one_miss_never_a_raise(self):
+        def unavailable(_r):
+            raise iterm_api.ItermUnavailable("API disabled")
+
+        self._patch(unavailable)
+        misses = iterm_api.close_own_tab("/dev/ttys009")
+        self.assertEqual(misses, ["could not close /dev/ttys009: API disabled"])
+
+    def test_no_tty_makes_no_call(self):
+        self._patch(lambda _r: self.fail("should not have called"))
+        iterm_api.caller_tty = lambda: None
+        self.assertEqual(len(iterm_api.close_own_tab()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

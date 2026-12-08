@@ -371,7 +371,8 @@ of it is opt-in; `settings.local.json` is **one shared file resolved
 through worktrees to the main checkout**. A committed guard is **inert
 until wired**:
 `make hook-wiring` (also run by the daily upkeep pass) names every
-guard that cannot fire and writes nothing. The **session helpers**
+guard that cannot fire and writes nothing; the analyst's one ask
+applies a ticked wiring or deny-rule fix. The **session helpers**
 (`cdds`, `fleet` and the session verbs) *are* committed, at
 `.claude/shell/init.zsh`, sourced by one guarded shell-profile line;
 only the runtime config (model ids, 1Password coordinates, Linear ids,

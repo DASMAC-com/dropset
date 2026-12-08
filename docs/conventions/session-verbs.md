@@ -336,12 +336,13 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   the scheduler through `upkeep.py fold-today`), the fold's hand-off to the
   already-running curator, the scheduler's dispatch on the curator's
   `state of play written` message, and the morning's one destructive ask — the
-  transcript purge, the upkeep report's other destructive items (allowlist
-  cruft, permission-refresh candidates) and the judged memories, each applied
-  only where the operator ticks it. Two acts sit outside the ask: the unasked
-  prune and the daily memory judge, below. The session ends on a stand-down ask,
-  put only once the scheduler's tab is open; a yes ends it, tab green and client
-  gone (`close_session.py --end`); "Keep it open" leaves it.
+  transcript purge, the upkeep report's fixable items (allowlist cruft,
+  permission-refresh candidates, missing inline-code deny rules, guards that
+  cannot fire) and the judged memories, each applied only where the operator
+  ticks it. Two acts sit outside the ask: the unasked prune and the daily memory
+  judge, below. The session ends on a stand-down ask, put only once the
+  scheduler's tab is open; a yes closes its tab, client and all
+  (`close_session.py --end --close-tab`); "Keep it open" leaves it.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without

@@ -150,8 +150,9 @@ same way before its removal. A pauser with no PR parks on the brief alone, which
 must then be the issue body's last paragraph (there is no PR number to tie it
 to). Its last acts mark the tab green, move it to the leftmost position in its
 window (best-effort, silent on failure) and end the client, so the operator sees
-one green tab at the left edge per parked session and closes it. No tool closes
-a tab. The mark outlives the client: it is a parked mark
+one green tab at the left edge per parked session and closes it. No park closes
+its tab (the analyst's stand-down, `--end --close-tab`, is the one close a tool
+makes). The mark outlives the client: it is a parked mark
 (`iterm-attend.sh --mark --parked`), so the client's SessionEnd hook re-asserts
 it rather than clearing it, and a park with `--no-exit` or over a stale lock
 keeps it through that client's later exit. The attend shortcut or any plain

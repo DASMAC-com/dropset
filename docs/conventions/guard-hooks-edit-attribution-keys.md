@@ -383,7 +383,12 @@ it as its own `inline-deny` line beside `deny-rules`. Its rule table
 (`REQUIRED_INLINE_DENY_RULES` in `.claude/tools/hook_wiring.py`) and
 the block above are pinned equal by `test_hook_wiring.py`; change both
 together. As with the private-key rules, a rule in any settings scope
-counts.
+counts. The upkeep pass and `make hook-wiring` stay report-only; the
+analyst's one ask offers each missing inline-code rule, and each guard
+that cannot fire, as an item, and applies a ticked one through
+`.claude/tools/upkeep_fixes.py` (`deny` into the user-level file,
+`wire` into the file the report names), then re-scans. Nothing goes
+in unticked: the files are the operator's local configuration.
 
 The allow side is watched too: the daily upkeep pass runs
 `allowlist.py cruft` over the user-level settings file as well as the
@@ -392,6 +397,9 @@ text, exempt from the per-list cap (the report's overall length cap
 still applies, and these lines sit after every deny line), under
 `allowlist` and `allowlist-user`, so a returned wildcard reaches the
 analyst's one ask, which removes an approved rule from the file its
-line names. A user-level file that is missing, not a file,
+line names. An interpreter rule is offered for removal only once a
+narrow rule covers the calls it served in the week's replay
+(`upkeep_fixes.py plan`'s order guard); until then the item is the
+narrow rules' add. A user-level file that is missing, not a file,
 unreadable, or not a settings-shaped JSON object is a failed
 `allowlist-user` line naming that state, never a clean one.
