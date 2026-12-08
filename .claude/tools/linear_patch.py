@@ -29,7 +29,7 @@ fields, supersessions.
 Subcommands
 -----------
 
-``read``    fetch the body to a file; print its size only.
+``read``    fetch the body to a file; print its size, then parent and children.
 ``patch``   apply an ops file to the description, atomically.
 ``comment`` add a comment from a file; ``--reply-to`` posts it in a thread.
 ``state``   move the issue to a named state, with no body echo.
@@ -511,7 +511,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    read = sub.add_parser("read", help="fetch the body to a file; print its size only")
+    read = sub.add_parser(
+        "read", help="fetch the body to a file; print its size and spec tree"
+    )
     read.add_argument("identifier")
     read.add_argument("--out", required=True, help="file to write the body into")
 
