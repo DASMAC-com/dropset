@@ -376,6 +376,52 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
                 self.assertEqual(result["count"], 1)
                 self.assertEqual(result["dangling"][0]["kind"], "seam-anchor")
 
+    def test_a_curly_open_closed_by_the_literals_quote_is_refused(self):
+        """A double-quoted literal joining an anchor, its curly open inside
+        the literal, ends the anchor at the literal's own `"`: the capture
+        `The ` holds a word, has no edge quote, and resolves by substring.
+        The mismatched pair gives it away, either way round."""
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator's section\n", encoding="utf-8"
+        )
+        for source in (
+            'MSG = "see docs/conventions/thing.md → “The " + name + "”"\n',
+            '# see docs/conventions/thing.md → "The operator”\n',
+        ):
+            with self.subTest(source=source):
+                self._tool(source)
+                result = cr.scan(self.repo)
+                self.assertEqual((result["checked"], result["count"]), (1, 1))
+                self.assertEqual(result["dangling"][0]["kind"], "mismatched-quotes")
+
+    def test_a_curly_pair_in_a_code_citer_still_resolves(self):
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator's section\n", encoding="utf-8"
+        )
+        self._tool("# see docs/conventions/thing.md → “The operator”\n")
+        self.assertEqual(cr.scan(self.repo)["count"], 0)
+
+    def test_an_interior_join_reports_a_missing_anchor(self):
+        """The join that already fails safe: a plain-quoted anchor split
+        across joined literals captures the join text, which matches no
+        heading."""
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator section\n", encoding="utf-8"
+        )
+        self._tool(
+            "MSG = 'see docs/conventions/thing.md → \"The ' + 'operator section\"'\n"
+        )
+        result = cr.scan(self.repo)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["dangling"][0]["kind"], "missing-anchor")
+
+    def test_a_mismatched_pair_in_markdown_is_not_refused(self):
+        (self.repo / "docs" / "conventions" / "thing.md").write_text(
+            "# Thing\n\n## The operator section\n", encoding="utf-8"
+        )
+        self._skill('See `docs/conventions/thing.md` → “The operator section".\n')
+        self.assertEqual(cr.scan(self.repo)["count"], 0)
+
     def test_an_edge_quoted_anchor_in_markdown_still_resolves(self):
         (self.repo / "docs" / "conventions" / "thing.md").write_text(
             "# Thing\n\n## The 'quoted' term\n", encoding="utf-8"
@@ -570,7 +616,7 @@ class Pointers(unittest.TestCase):
             "intro\n"
             '`a.md` → "Head" and\n'
             "[`b.md`](b.md) →\n"
-            '"Bold lead"\n'
+            "“Bold lead”\n"
             "\n"
             "See `c.md` and `c.md` again, and d.md.\n"
         )
@@ -578,8 +624,8 @@ class Pointers(unittest.TestCase):
         self.assertEqual(
             got,
             [
-                cr.Pointer(2, "a.md", "Head"),
-                cr.Pointer(3, "b.md", "Bold lead"),
+                cr.Pointer(2, "a.md", "Head", '""'),
+                cr.Pointer(3, "b.md", "Bold lead", "“”"),
                 cr.Pointer(6, "c.md", None),
                 cr.Pointer(6, "d.md", None),
             ],

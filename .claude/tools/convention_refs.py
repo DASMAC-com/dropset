@@ -26,6 +26,16 @@ and ``hook_wiring.py`` rather than describing their checks in prose.
    comment), then an arrow and the quoted anchor — so the extractor needs the
    set, not one literal.
 
+**A code citer's string joins.** A citation built by joining string literals
+can fool the extractor at a seam between two literals (an anchor opening or
+closing on a borrowed ``'``, reported ``seam-anchor``) or at one literal's own
+closing quote (a curly open closed by a plain ``"``, reported
+``mismatched-quotes``). A third join already fails safe without a check: an
+*interior* join, a plain-quoted anchor split across joined single-quoted
+strings, captures the join and the second literal's text along with the
+anchor, which matches no heading, so it reports as ``missing-anchor`` rather
+than passing.
+
 **The pointer budget.** A citation in a file a session reads as instructions
 (``POINTER_CITER_GLOBS``) is a *pointer*, and following one costs its target
 extent: a heading's block, a bold lead-in's run to the next lead-in, or for a
@@ -107,8 +117,12 @@ CITATION_RE = re.compile(
     r"(?:\[[^\]]*\]\((?P<link>[A-Za-z0-9_./-]+\.md)\)"
     r"|(?:(?<!`)(?P<tick>`{1,2})|(?<![\w./`-]))"
     r"(?P<path>[A-Za-z0-9_./-]+\.md)(?(tick)(?P=tick)))"
-    r"\s*(?:→|->)\s*[\"“](?P<anchor>[^\"”]+)[\"”]"
+    r"\s*(?:→|->)\s*(?P<open>[\"“])(?P<anchor>[^\"”]+)(?P<close>[\"”])"
 )
+
+#: The two quote pairs an anchor may sit in. Any other pairing of the open and
+#: close characters is refused in a code citer (see ``scan``).
+QUOTE_PAIRS = frozenset({'""', "“”"})
 
 #: A markdown file named with no anchor: the third pointer form, which costs
 #: its whole target when followed. Matched only in a pointer citer, and only
@@ -373,12 +387,15 @@ def citations(text: str, *, comments: bool = False) -> list[tuple[str, str]]:
 class Pointer(NamedTuple):
     """One citation: its 1-based line, the path as written, and its anchor.
 
-    ``anchor`` is ``None`` for the whole-file form.
+    ``anchor`` is ``None`` for the whole-file form. ``quotes`` is the anchor's
+    opening and closing quote characters, joined (``'""'``, ``'“”'``, or a
+    mismatched pair such as ``'“"'``); ``""`` for the whole-file form.
     """
 
     line: int
     path: str
     anchor: str | None
+    quotes: str = ""
 
 
 def pointers(
@@ -400,7 +417,8 @@ def pointers(
             spans.append(match.span())
             path = match.group("link") or match.group("path")
             line = start + paragraph.count("\n", 0, match.start()) + 1
-            found.append(Pointer(line, path, match.group("anchor")))
+            quotes = match.group("open") + match.group("close")
+            found.append(Pointer(line, path, match.group("anchor"), quotes))
         if not whole_files:
             continue
         # A link's text is not a second pointer: only its target counts, so
@@ -679,7 +697,8 @@ def scan(repo: Path) -> dict:
             raise ConventionRefsError(f"could not read {citer}: {exc}") from exc
 
         comments = citer.suffix != ".md"
-        for cited, anchor in citations(text, comments=comments):
+        for pointer in pointers(text, comments=comments):
+            cited, anchor = pointer.path, pointer.anchor or ""
             checked += 1
             target = resolve_target(repo, cited, citer)
             rel = str(citer.relative_to(repo))
@@ -741,6 +760,24 @@ def scan(repo: Path) -> dict:
                     }
                 )
                 continue
+            # A different mechanism, with no quote borrowed: a double-quoted
+            # literal that joins strings into an anchor, with the curly opening
+            # quote inside it, ends at the literal's own closing `"`. The
+            # capture (`The ` from `"→ “The " + name`) holds a word, has no
+            # quote at its edge, and resolves by substring against any heading
+            # containing it. Its tell is the pair: a curly open closed by a
+            # plain quote, or the reverse. A code citer refuses any pair but
+            # `""` and `“”`.
+            if comments and pointer.quotes not in QUOTE_PAIRS:
+                dangling.append(
+                    {
+                        "citer": rel,
+                        "target": str(target.relative_to(repo)),
+                        "anchor": anchor,
+                        "kind": "mismatched-quotes",
+                    }
+                )
+                continue
             # Substring, not equality: a citation routinely shortens a long
             # heading, and demanding the whole thing would report drift that is
             # only abbreviation. The floor is that `wanted` is non-empty — a
@@ -767,7 +804,7 @@ def scan(repo: Path) -> dict:
 def render(result: dict) -> str:
     """The human report: one line per dangling citation, then a verdict."""
     lines = [
-        f'  {d["kind"]:<15} {d["citer"]} → {d["target"]} "{d["anchor"]}"'
+        f'  {d["kind"]:<17} {d["citer"]} → {d["target"]} "{d["anchor"]}"'
         for d in result["dangling"]
     ]
     if result["dangling"]:
