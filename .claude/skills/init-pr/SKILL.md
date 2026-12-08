@@ -100,15 +100,14 @@ at the gate. Add no agent probe (`ssh-add -l`, `ssh-keygen -Y sign`),
 which an external signer never consults, nor a `--show-signature`
 read, which tests verification, not signing.
 
-A `failed` step is best-effort and never stops the run: `mute` fails
-without the `notifications` scope (the note names the one-time
-`gh auth refresh -h github.com -s notifications`, and the upkeep
-pass's notification sweep catches the rest once the issue closes —
-armed, or by hand via `upkeep.py prune --apply`); `linear_state` —
-say so; `install` — re-run
-`python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install`
-by hand, since the `biome` and `tsc` hooks fail the first full
-`make lint` without it; `spec` — fall back to `get_issue`.
+A `failed` step is best-effort and never stops the run: `mute` fails without the
+`notifications` scope (the note names the refresh for every missing scope, which
+an attended upkeep pass runs; its notification sweep catches the rest once the
+issue closes — armed, or by hand via `upkeep.py prune --apply`); `linear_state`
+— say so; `install` — re-run
+`python3 .claude/tools/run_quiet.py -- pnpm --dir frontend install` by hand,
+since the `biome` and `tsc` hooks fail the first full `make lint` without it;
+`spec` — fall back to `get_issue`.
 
 **`facts.pnpm: absent`** means the binary is off PATH, and
 `facts.pnpm_command` holds the `npx --yes pnpm@<pin>` fallback (any

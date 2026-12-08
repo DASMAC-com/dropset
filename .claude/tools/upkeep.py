@@ -107,6 +107,15 @@ alone, each with a one-line reason, rather than hanging the pass on an
 interactive prompt; the report's ``auth`` line names the re-authentication
 once.
 
+The same ``gh`` output's token scopes are checked against the one needed set
+(`gh_scopes.py`, which the init-pr bootstrap reads too). Nothing missing adds
+no line. A missing scope on a terminal runs ``gh auth refresh`` with every
+missing scope, attached to the terminal for the browser step and bounded by
+``TIMEOUT_REFRESH``; with no terminal, or when the refresh fails, is abandoned
+or still leaves one missing, it is one NEEDS A LOOK line carrying the command,
+and the pass carries on. A fine-grained token reports no scopes, so the auth
+line calls them unknown, never missing.
+
 **Arming.** Step 6 runs as a dry run and touches nothing unless
 ``DS_UPKEEP_ARMED=1`` is exported from the untracked runtime config. Steps 7
 and 8 are always armed in ``run``: with the board gate gone, every PR's
@@ -169,6 +178,7 @@ from typing import Callable
 import board_batch
 import cargo_lanes
 import fleet_cost
+import gh_scopes
 import line_width
 import linear_api
 import planning_doc
@@ -241,6 +251,9 @@ TIMEOUT_GIT = 120
 # Short on purpose: the preflight exists so a signed-out `gh` costs seconds,
 # not a pass hung on a prompt.
 TIMEOUT_PREFLIGHT = 15
+# The attended scope refresh waits for the operator's browser step, but an
+# abandoned one must not hold the morning: past this it is the NEEDS A LOOK line.
+TIMEOUT_REFRESH = 300
 # A step past this many seconds draws the in-place bar on a tty, redrawn every
 # BAR_TICK seconds across BAR_CELLS cells.
 BAR_AFTER = 5.0
@@ -350,6 +363,10 @@ class Ctx:
     # Whether `run_pass` checks the credentials first — the CLI's, off under
     # test so a fake runner need not answer `gh auth status`.
     preflight: bool = False
+    # Runs the gh scope refresh attached to the operator's terminal, waiting
+    # for the browser step, and returns its exit code — set by the CLI only
+    # when stdin and stderr are ttys. None names the command and runs nothing.
+    refresh: Callable[[list[str]], int] | None = None
     # The environment the lanes step reads the cargo target root from (its
     # `CARGO_HOME`, `HOME`); None is the process's.
     cargo_env: dict[str, str] | None = None
@@ -1578,6 +1595,9 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
     found: dict[str, str | None] = {
         "gh": None if rc == 0 else _auth_reason(rc, out, err, "gh auth status")
     }
+    if rc == 0:
+        # The scope check reads the same output rather than probing again.
+        ctx.data["gh_status"] = f"{out}\n{err}"
     try:
         linear_api.env_var("LINEAR_API_KEY")
         found["linear"] = None
@@ -1595,6 +1615,65 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
             else _auth_reason(rc, out, err, "aws sts get-caller-identity")
         )
     return found
+
+
+def scope_check(ctx: Ctx, say: Callable[[str], None]) -> str | None:
+    """The gh token's scopes against `gh_scopes.NEEDED`: None when nothing is
+    missing (or gh is down, which the auth line already names), else the
+    one NEEDS A LOOK line carrying the refresh command. On a terminal a
+    missing scope runs the refresh and re-reads; a refresh that fails, is
+    abandoned or still leaves a scope missing is the line, never a stop."""
+    text = ctx.data.get("gh_status")
+    if text is None:
+        return None
+    verdict, lacking = gh_scopes.check(text)
+    ctx.data["gh_scopes"] = verdict
+    if verdict != "missing":
+        return None
+    command = gh_scopes.refresh_command(lacking)
+    if ctx.refresh is None:
+        return f"gh token lacks {', '.join(lacking)}; run: {command}"
+    say(f"upkeep: auth — gh token lacks {', '.join(lacking)}; running {command}")
+    rc = ctx.refresh(gh_scopes.refresh_argv(lacking))
+    if rc == 0:
+        rc2, out, err = ctx.run(
+            ["gh", "auth", "status", "--active"], TIMEOUT_PREFLIGHT, str(ctx.base)
+        )
+        if rc2 != 0:
+            return (
+                f"gh scope refresh ran, but the re-read failed (exit {rc2}); "
+                f"if still needed, run: {command}"
+            )
+        verdict, still = gh_scopes.check(f"{out}\n{err}")
+        ctx.data["gh_scopes"] = verdict
+        if verdict in ("present", "unknown"):
+            say("upkeep: auth — gh scopes refreshed")
+            return None
+        lacking = still or lacking
+        command = gh_scopes.refresh_command(lacking)
+        return (
+            f"gh token still lacks {', '.join(lacking)} after the refresh; "
+            f"run: {command}"
+        )
+    return (
+        f"gh token lacks {', '.join(lacking)}; the refresh exited {rc}; run: {command}"
+    )
+
+
+def interactive_refresh(argv: list[str]) -> int:
+    """Run ``argv`` on the inherited terminal, prompts enabled, and wait. An
+    interrupt or a missing binary is a non-zero exit, never a raise."""
+    env = {k: v for k, v in os.environ.items() if k != "GH_PROMPT_DISABLED"}
+    try:
+        return subprocess.run(
+            argv, env=env, timeout=TIMEOUT_REFRESH, check=False
+        ).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    except KeyboardInterrupt:
+        return 130
+    except OSError:
+        return 127
 
 
 def preflight_skips(auth: dict[str, str | None]) -> dict[str, str]:
@@ -1703,8 +1782,14 @@ def run_pass(ctx: Ctx, only: tuple[str, ...] | None = None) -> dict:
         auth = auth_preflight(ctx, aws=any(n == "cost" for n, _ in chosen))
         ctx.data["auth"] = auth
         line, ok = auth_line(auth)
+        scopes = scope_check(ctx, say)
+        if ctx.data.get("gh_scopes") == "unknown":
+            line += "; gh token scopes unknown (a fine-grained token reports none)"
         ctx.record("auth", line, ok)
         say(f"upkeep: auth — {line}")
+        if scopes:
+            ctx.record("gh_scopes", scopes, False)
+            say(f"upkeep: auth — {scopes}")
         skips = preflight_skips(auth)
     began = ctx.clock()
     crashes = 0
@@ -2221,6 +2306,9 @@ def wire_terminal(ctx: Ctx, base: Path) -> None:
     the last stamped pass's timings for the start lines to name."""
     ctx.preflight = True
     ctx.live = to_tty_line if sys.stderr.isatty() else None
+    # The refresh's browser step needs the operator: a terminal on both ends.
+    attended = sys.stdin.isatty() and sys.stderr.isatty()
+    ctx.refresh = interactive_refresh if attended else None
     durations, elapsed = previous_timing(stamp_path(base))
     ctx.data["previous_durations"] = durations
     ctx.data["previous_elapsed"] = elapsed

@@ -43,7 +43,11 @@ class FakeRunner:
         self.table = [
             (
                 ["gh", "auth", "status"],
-                (0, "Token scopes: 'notifications', 'repo'", ""),
+                (
+                    0,
+                    "Token scopes: 'notifications', 'read:org', 'repo', 'workflow'",
+                    "",
+                ),
             ),
             (["gh", "pr", "list"], (0, json.dumps(list(prs)), "")),
             (["init_pr_branch.py"], (0, helper_json, "")),
@@ -60,7 +64,7 @@ class FakeRunner:
             (["gh", "pr", "view"], (0, json.dumps({"id": "PR_node"}), "")),
             (
                 ["gh", "api", "graphql"],
-                (0, '{"viewerSubscription":"UNSUBSCRIBED"}', ""),
+                (0, '{"viewerSubscription":"IGNORED"}', ""),
             ),
             (["linear_patch.py", "state"], (0, "SET ENG-42", "")),
             (["linear_patch.py", "read"], (0, "WROTE 1234 bytes", "")),
@@ -279,6 +283,37 @@ class StopBeforeMutationTests(unittest.TestCase):
         result = bootstrap(runner).execute()
         self.assertIsNone(result["stopped_at"])
         self.assertTrue(any("notifications" in n for n in result["notes"]))
+
+    def test_the_note_names_every_missing_scope_from_the_shared_set(self):
+        runner = FakeRunner({("gh", "auth", "status"): (0, "Token scopes: 'repo'", "")})
+        result = bootstrap(runner).execute()
+        [note] = [n for n in result["notes"] if "scope" in n]
+        self.assertIn(
+            "gh auth refresh -h github.com -s read:org,workflow,notifications", note
+        )
+        self.assertIn("mute step will fail", note)
+
+    def test_a_note_without_notifications_missing_does_not_blame_the_mute(self):
+        scopes = "Token scopes: 'notifications', 'read:org', 'repo'"
+        runner = FakeRunner({("gh", "auth", "status"): (0, scopes, "")})
+        result = bootstrap(runner).execute()
+        [note] = [n for n in result["notes"] if "scope" in n]
+        self.assertIn("-s workflow", note)
+        self.assertNotIn("mute", note)
+
+    def test_every_needed_scope_present_adds_no_note(self):
+        result = bootstrap(FakeRunner()).execute()
+        self.assertFalse([n for n in result["notes"] if "scope" in n])
+
+    def test_a_fine_grained_token_adds_no_note(self):
+        runner = FakeRunner({("gh", "auth", "status"): (0, "Token: github_pat_**", "")})
+        result = bootstrap(runner).execute()
+        self.assertFalse([n for n in result["notes"] if "scope" in n])
+
+    def test_an_ignored_subscription_reads_as_a_muted_pr(self):
+        result = bootstrap(FakeRunner()).execute()
+        self.assertEqual(statuses(result)["mute"], "ok")
+        self.assertEqual(statuses_detail(result, "mute"), "IGNORED")
 
 
 class MidRunFailureTests(unittest.TestCase):

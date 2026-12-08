@@ -92,6 +92,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import gh_scopes
 from commit_message import with_skip_trailer
 from scratch_path import default_out
 from commit_push import retry_transient
@@ -216,14 +217,16 @@ class Bootstrap:
     # -- steps --------------------------------------------------------------
 
     def step_auth(self) -> tuple[str, str]:
-        code, out, err = self.run(["gh", "auth", "status"], 30)
-        text = out + err
+        code, out, err = self.run(["gh", "auth", "status", "--active"], 30)
+        text = f"{out}\n{err}"
         if code != 0:
             raise Stop(f"no valid gh credential; re-authenticate ({_tail(text)})")
-        if "notifications" not in text:
+        verdict, lacking = gh_scopes.check(text)
+        if verdict == "missing":
+            mute = ", so the mute step will fail" if "notifications" in lacking else ""
             self.notes.append(
-                "gh token lacks the `notifications` scope, so the mute step will "
-                "fail; one-time fix: gh auth refresh -h github.com -s notifications"
+                f"gh token lacks the {', '.join(lacking)} scope(s){mute}; "
+                f"one-time fix: {gh_scopes.refresh_command(lacking)}"
             )
         return "ok", "credential valid"
 
@@ -456,9 +459,11 @@ class Bootstrap:
             ["gh", "api", "graphql", "-F", f"id={node}", "-f", f"query={MUTE_QUERY}"],
             60,
         )
-        if code != 0 or "UNSUBSCRIBED" not in out:
+        # The mutation asks for IGNORED; an older reply read UNSUBSCRIBED.
+        state = next((s for s in ("IGNORED", "UNSUBSCRIBED") if s in out), None)
+        if code != 0 or state is None:
             return "failed", _tail(err or out) or f"exit {code}"
-        return "ok", "UNSUBSCRIBED"
+        return "ok", state
 
     def step_linear_state(self) -> tuple[str, str]:
         code, out, err = self.run(

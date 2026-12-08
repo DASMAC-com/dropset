@@ -2364,6 +2364,142 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(aws[-2:], ["--profile", "ops"])
 
 
+ALL_SCOPES = "  - Token scopes: 'gist', 'notifications', 'read:org', 'repo', 'workflow'"
+NO_NOTIFY = "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'"
+FINE_GRAINED = (
+    "  ✓ Logged in to github.com account a (keyring)\n  - Token: github_pat_**"
+)
+
+
+class ScopePreflightTests(unittest.TestCase):
+    """The gh token's scopes against the one needed set, with a fake runner
+    answering `gh auth status` in turn and a fake attended refresh."""
+
+    def pass_with(self, *statuses, refresh=None):
+        replies = list(statuses)
+        calls = []
+
+        def run(cmd, timeout, cwd=None):
+            calls.append(cmd)
+            if cmd[:3] == ["gh", "auth", "status"]:
+                return 0, replies.pop(0) if len(replies) > 1 else replies[0], ""
+            return 0, "", ""
+
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            ctx = make_ctx(run)
+            ctx.preflight = True
+            ctx.refresh = refresh
+            run_pass(ctx, ("pull",))
+        return ctx, calls
+
+    def looks(self, ctx):
+        return [s["line"] for s in ctx.steps if s["step"] == "gh_scopes"]
+
+    def test_every_needed_scope_present_adds_no_line_and_no_prompt(self):
+        refreshed = []
+        ctx, _ = self.pass_with(ALL_SCOPES, refresh=refreshed.append)
+        self.assertEqual(self.looks(ctx), [])
+        self.assertEqual(refreshed, [])
+        self.assertEqual(ctx.steps[0]["line"], "gh signed in, Linear key present")
+
+    def test_a_missing_scope_unattended_names_the_command_and_runs_nothing(self):
+        ctx, calls = self.pass_with(NO_NOTIFY)
+        [line] = self.looks(ctx)
+        self.assertIn("gh auth refresh -h github.com -s notifications", line)
+        rec = next(s for s in ctx.steps if s["step"] == "gh_scopes")
+        self.assertFalse(rec["ok"])
+        self.assertFalse([c for c in calls if c[:3] == ["gh", "auth", "refresh"]])
+
+    def test_every_missing_scope_is_in_the_one_command(self):
+        ctx, _ = self.pass_with("  - Token scopes: 'repo'")
+        [line] = self.looks(ctx)
+        self.assertIn("-s read:org,workflow,notifications", line)
+
+    def test_an_attended_missing_scope_runs_the_refresh_and_re_reads(self):
+        ran = []
+
+        def refresh(argv):
+            ran.append(argv)
+            return 0
+
+        ctx, _ = self.pass_with(NO_NOTIFY, ALL_SCOPES, refresh=refresh)
+        self.assertEqual(
+            ran, [["gh", "auth", "refresh", "-h", "github.com", "-s", "notifications"]]
+        )
+        self.assertEqual(self.looks(ctx), [])
+        self.assertEqual(ctx.data["gh_scopes"], "present")
+
+    def test_a_failed_refresh_is_the_line_and_the_pass_carries_on(self):
+        ctx, _ = self.pass_with(NO_NOTIFY, refresh=lambda argv: 130)
+        [line] = self.looks(ctx)
+        self.assertIn("exited 130", line)
+        self.assertIn("gh auth refresh -h github.com -s notifications", line)
+        self.assertIn("pull", [s["step"] for s in ctx.steps])
+
+    def test_a_refresh_that_leaves_a_scope_missing_is_the_line(self):
+        ctx, _ = self.pass_with(NO_NOTIFY, NO_NOTIFY, refresh=lambda argv: 0)
+        [line] = self.looks(ctx)
+        self.assertIn("still lacks notifications", line)
+
+    def test_a_failed_re_read_says_so_rather_than_still_lacking(self):
+        replies = [(0, NO_NOTIFY, ""), (124, "", "")]
+
+        def run(cmd, timeout, cwd=None):
+            if cmd[:3] == ["gh", "auth", "status"]:
+                return replies.pop(0)
+            return 0, "", ""
+
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            ctx = make_ctx(run)
+            ctx.preflight = True
+            ctx.refresh = lambda argv: 0
+            run_pass(ctx, ("pull",))
+        [line] = self.looks(ctx)
+        self.assertIn("re-read failed (exit 124)", line)
+        self.assertNotIn("still lacks", line)
+
+    def test_a_fine_grained_token_is_unknown_never_missing(self):
+        refreshed = []
+        ctx, _ = self.pass_with(FINE_GRAINED, refresh=refreshed.append)
+        self.assertEqual(self.looks(ctx), [])
+        self.assertEqual(refreshed, [])
+        self.assertIn("scopes unknown", ctx.steps[0]["line"])
+        self.assertTrue(ctx.steps[0]["ok"])
+
+    def test_a_signed_out_gh_checks_no_scopes(self):
+        def run(cmd, timeout, cwd=None):
+            return (1, "", "not logged in") if cmd[0] == "gh" else (0, "", "")
+
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            ctx = make_ctx(run)
+            ctx.preflight = True
+            run_pass(ctx, ("pull",))
+        self.assertEqual(self.looks(ctx), [])
+        self.assertNotIn("gh_scopes", ctx.data)
+
+
+class InteractiveRefreshTests(unittest.TestCase):
+    ARGV = ["gh", "auth", "refresh", "-h", "github.com", "-s", "notifications"]
+
+    def test_prompts_are_enabled_for_the_child(self):
+        done = mock.Mock(returncode=0)
+        with mock.patch.dict(os.environ, {"GH_PROMPT_DISABLED": "1"}):
+            with mock.patch.object(upkeep.subprocess, "run", return_value=done) as r:
+                self.assertEqual(upkeep.interactive_refresh(self.ARGV), 0)
+        self.assertNotIn("GH_PROMPT_DISABLED", r.call_args.kwargs["env"])
+        self.assertEqual(r.call_args.kwargs["timeout"], upkeep.TIMEOUT_REFRESH)
+
+    def test_each_failure_is_an_exit_code_never_a_raise(self):
+        cases = [
+            (upkeep.subprocess.TimeoutExpired(self.ARGV, 1), 124),
+            (KeyboardInterrupt(), 130),
+            (FileNotFoundError("gh"), 127),
+        ]
+        for exc, code in cases:
+            with mock.patch.object(upkeep.subprocess, "run", side_effect=exc):
+                self.assertEqual(upkeep.interactive_refresh(self.ARGV), code)
+
+
 class WriteReportTests(unittest.TestCase):
     def test_the_report_is_made_safe_spliced_and_written(self):
         posted = {}
