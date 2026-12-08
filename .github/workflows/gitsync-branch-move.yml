@@ -15,7 +15,7 @@
 #
 # Not a required check. It has no `pull_request` or `merge_group` trigger, so
 # it never runs on a PR or in the queue, and needs no concurrency backstop
-# (docs/conventions/github-mcp.md → "Required status checks"). Its job holds
+# (docs/conventions/github-actions.md → "Required status checks"). Its job holds
 # the one `contents: write` grant, the narrowest grant a branch push needs,
 # using the ordinary workflow token and no secret.
 #

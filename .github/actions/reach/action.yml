@@ -6,7 +6,7 @@
 # `steps.reach.outputs.hit == 'true'`, so on a pull_request run whose files
 # reach none of the job's classes the job still starts, skips its heavy steps
 # and reports success. A job-level `if:` or a trigger `paths` filter is ruled
-# out (docs/conventions/github-mcp.md, "Required status checks").
+# out (docs/conventions/github-actions.md, "Required status checks").
 #
 # A file reaches a class when it matches that class's filter, the `every`
 # filter, or no class at all (`unclaimed`): a path no class claims reaches

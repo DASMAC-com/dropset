@@ -403,12 +403,37 @@ wasm: check-wasm
 # The `--write` flag makes each example write its canonical JSON straight
 # to sdk/conformance/*.json (instead of stdout, avoiding a shell redirect),
 # so the generators stay the single source of truth.
+#
+# One build over the SDK test crates, then the binaries run directly (each
+# bakes its output path in at compile time). A `cargo run -p` per crate
+# resolved features for that crate alone, so syn, serde and bytemuck were
+# rebuilt per crate and again by the SDK job's `cargo test`, which now
+# reuses this build. The binaries are copied out first, as `tui-prebuild`'s
+# bots are: under the shared cargo pool another worktree's build can
+# overwrite the pool's copy, whose baked-in path is that worktree's.
+SDK_TEST_CRATES := dropset-math-core dropset-interface dropset-sdk
+CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
+	gen_simulate_swap
+# The copies are removed first so each lands on a fresh inode: a binary
+# rewritten in place keeps macOS's cached code signature and is killed.
+CONFORMANCE_GEN_DIR := target/conformance-gen
+CARGO_EXAMPLES := $(CARGO_TARGET)/debug/examples
+CONFORMANCE_GEN_BINS := \
+	$(addprefix $(CARGO_EXAMPLES)/,$(CONFORMANCE_GENERATORS))
+.PHONY: conformance-generators
+conformance-generators:
+	cargo build $(addprefix -p ,$(SDK_TEST_CRATES)) \
+		$(CONFORMANCE_GENERATORS:%=--example %)
+	rm -rf $(CONFORMANCE_GEN_DIR)
+	mkdir -p $(CONFORMANCE_GEN_DIR)
+	cp $(CONFORMANCE_GEN_BINS) $(CONFORMANCE_GEN_DIR)/
+
 .PHONY: conformance-vectors
-conformance-vectors:
-	cargo run -p dropset-math-core --example gen_conformance -- --write
-	cargo run -p dropset-math-core --example gen_quoting -- --write
-	cargo run -p dropset-math-core --example gen_share -- --write
-	cargo run -p dropset-interface --example gen_simulate_swap -- --write
+conformance-vectors: conformance-generators
+	$(CONFORMANCE_GEN_DIR)/gen_conformance --write
+	$(CONFORMANCE_GEN_DIR)/gen_quoting --write
+	$(CONFORMANCE_GEN_DIR)/gen_share --write
+	$(CONFORMANCE_GEN_DIR)/gen_simulate_swap --write
 
 # Freshness gate (CI): regenerate the vectors, then stage + diff against
 # HEAD so a hand-edited or stale vector — and an added or removed one —
@@ -424,7 +449,7 @@ check-conformance-vectors: conformance-vectors
 # the conformance vectors) and the TS conformance check.
 .PHONY: sdk-test
 sdk-test: check-pnpm
-	cargo test -p dropset-math-core -p dropset-interface -p dropset-sdk
+	cargo test $(addprefix -p ,$(SDK_TEST_CRATES))
 	cd sdk/ts && pnpm test
 
 # === Dev servers & control plane ===

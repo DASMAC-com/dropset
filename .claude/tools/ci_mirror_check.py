@@ -11,7 +11,7 @@ drifting. It fails, one line per finding, when:
   manifest row for that workflow lists in ``ci``, or runs ``make`` with an
   argument the walk cannot read as a target (an expansion, a quoted word);
 - a row's ``ci`` target is one its workflow no longer runs;
-- a required context in the ruleset mirror (``docs/conventions/github-mcp.md``
+- a required context in the ruleset mirror (``docs/conventions/github-actions.md``
   → "Required status checks") has no row, or a row names a context the mirror
   does not list;
 - a row names a workflow that does not gate the queue;
@@ -130,8 +130,8 @@ REMOTE_REACH: dict[str, tuple[str, ...]] = {
 REMOTE_PARTIAL = frozenset({"lint.yml:lint"})
 MANIFEST = Path("cfg") / "ci-mirror.json"
 MAKEFILE = Path("Makefile")
-RULESET_DOC = Path("docs") / "conventions" / "github-mcp.md"
-RULESET_HEADING = "### Required status checks"
+RULESET_DOC = Path("docs") / "conventions" / "github-actions.md"
+RULESET_HEADING = "## Required status checks"
 
 _TOP_KEY_RE = re.compile(r"""^(['"]?)([A-Za-z_][\w-]*)\1:\s*(.*)$""")
 _JOB_RE = re.compile(r"^  ([A-Za-z_][\w-]*):\s*(?:#.*)?$")

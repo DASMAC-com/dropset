@@ -6,7 +6,7 @@
 #
 # It runs on every pull request and every merge group with no path filter,
 # so the check always reports, which a required check needs
-# (docs/conventions/github-mcp.md → "Required status checks"). It is not
+# (docs/conventions/github-actions.md → "Required status checks"). It is not
 # required yet; the ruleset edit comes after it is on main.
 concurrency:
   # The backstop for a push that reaches GitHub without the trigger tool: a
