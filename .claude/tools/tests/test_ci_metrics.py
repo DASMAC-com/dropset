@@ -1,7 +1,8 @@
 """Stdlib ``unittest`` tests for the merge-queue CI-metrics reader.
 
 The ``gh`` reads are not exercised; these cover the pure reductions over an
-embedded fixture — the per-entry critical path, the slowest-job count, the
+embedded fixture — the per-entry critical path, each job's marginal saving,
+the slowest-job count, the
 failed-job listing, the page merge, the day mode's baseline, growth flags,
 queue waits and re-entries, the job cache — and the two log readers, including the
 colored result word, a skipped hook's postfix, and the seven-digit Actions
@@ -108,7 +109,7 @@ class AnalyseTests(unittest.TestCase):
     def test_slowest_job_count(self):
         self.assertEqual([self.rows[pr]["slowest_job"] for pr in "123"], ["Tests"] * 3)
         out = cm.render(PAYLOAD, full=False)
-        i = out.index("critical-path job per entry (slowest successful job):")
+        i = out.index("slowest successful job per entry (a count, not a saving):")
         self.assertEqual(out[i + 1].split(), ["Tests", "3"])
 
     def test_failed_job_listing(self):
@@ -198,6 +199,57 @@ class AnalyseTests(unittest.TestCase):
         out = "\n".join(cm.render(payload, full=False))
         self.assertIn("entry critical path (green): n=2 ", out)
         self.assertIn("entries not all-green: 1", out)
+
+
+# Marginal saving, over three entries:
+#   pr-1: SDK and Rustdoc tie at 20m beside a 5m Lint — each saves nothing.
+#   pr-2: Tests 30m alone on the path; SDK ends at 18m — Tests saves the 12m gap.
+#   pr-3: in flight, so its 50m Tests is left out.
+MARGINAL = {
+    "since": "2026-10-14T00:00:00Z",
+    "runs": [
+        {"id": 1, "head_branch": f"{Q}1-aaa", "conclusion": "success"},
+        {"id": 2, "head_branch": f"{Q}1-aaa", "conclusion": "success"},
+        {"id": 3, "head_branch": f"{Q}2-bbb", "conclusion": "success"},
+        {"id": 4, "head_branch": f"{Q}3-ccc", "conclusion": None},
+    ],
+    "jobs": {
+        "1": [job("SDK", "10:00", "10:20")],
+        "2": [job("Rustdoc", "10:00", "10:20"), job("Lint", "10:00", "10:05")],
+        "3": [job("Tests", "11:00", "11:30"), job("SDK", "11:00", "11:18")],
+        "4": [job("Tests", "12:00", "12:50")],
+    },
+}
+
+
+class MarginalSavingTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = {r["pr"]: r for r in cm.analyse(MARGINAL)["rows"]}
+
+    def test_tied_jobs_each_save_nothing(self):
+        self.assertEqual(
+            self.rows["1"]["savings"], {"SDK": 0.0, "Rustdoc": 0.0, "Lint": 0.0}
+        )
+
+    def test_a_job_alone_on_the_path_saves_the_gap_to_the_next(self):
+        self.assertEqual(self.rows["2"]["savings"], {"Tests": 12.0, "SDK": 0.0})
+
+    def test_the_table_leaves_out_the_entry_in_flight(self):
+        out = cm.render(MARGINAL, full=False)
+        i = next(n for n, line in enumerate(out) if line.startswith("marginal saving"))
+        table = [line.split() for line in out[i + 1 : i + 5]]
+        self.assertEqual(
+            table,
+            [
+                ["Tests", "sum=12.0m", "median=12.0m", "n=1"],
+                ["Lint", "sum=0.0m", "median=0.0m", "n=1"],
+                ["Rustdoc", "sum=0.0m", "median=0.0m", "n=1"],
+                ["SDK", "sum=0.0m", "median=0.0m", "n=2"],
+            ],
+        )
+        # The slowest-job count still credits the tie's winner with the path.
+        j = out.index("slowest successful job per entry (a count, not a saving):")
+        self.assertEqual(out[j + 1].split()[0], "SDK")
 
 
 class MergePagesTests(unittest.TestCase):
@@ -489,10 +541,29 @@ class DayReportTests(unittest.TestCase):
         # The failed build's critical path is its slowest successful job.
         self.assertEqual(self.r["critical_path"], [("Lint", 3), ("SDK", 1)])
 
+    def test_marginal_saving_is_in_the_json(self):
+        # pr-620's failed build: Lint 8m beside SDK 3m saves 5m; each other
+        # settled Lint is alone on its entry, so it saves the whole path.
+        self.assertEqual(
+            self.r["marginal_saving"],
+            [
+                {"name": "Lint", "n": 4, "sum_min": 38.0, "median_min": 9.0},
+                {"name": "SDK", "n": 1, "sum_min": 0.0, "median_min": 0.0},
+            ],
+        )
+
     def test_lines_flag_the_slow_the_failed_and_the_grown(self):
         lines, flags = cm.day_lines(self.r)
         text = "\n".join(lines)
-        self.assertIn("**Critical-path job**: Lint on 3 of 4, SDK on 1 of 4", text)
+        self.assertIn(
+            "**Slowest job** (a count, not a saving): Lint on 3 of 4, SDK on 1 of 4",
+            text,
+        )
+        self.assertIn(
+            "**Marginal saving** (sum; per-entry median): Lint 38.0m; 9.0m, "
+            "SDK 0.0m; 0.0m",
+            text,
+        )
         self.assertIn("behind pr-630", text)
         self.assertIn("re-entered 1x; dequeued failed_checks", text)
         self.assertEqual(len(flags), 3)

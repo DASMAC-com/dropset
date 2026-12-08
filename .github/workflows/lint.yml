@@ -152,9 +152,8 @@ jobs:
               }}-${{ hashFiles(env.CONFIG_PATH) }}'
         path: '~/.cache/pre-commit'
   # The two cargo-backed hooks, one job each, beside `lint` rather than inside
-  # it: run serially there they set the merge queue's critical path (clippy
-  # about 1.9 min and rustdoc about 1.4 min of a 6.6 min job). Each is its own
-  # required check, `Lint (clippy)` and `Lint (rustdoc)`
+  # it: run serially there they set the merge queue's critical path. Each is
+  # its own required check, `Lint (clippy)` and `Lint (rustdoc)`
   # (docs/conventions/github-mcp.md). Both hooks are
   # `language: system`, so `pre-commit run <hook>` installs no hook
   # environment and this job needs neither Node nor the hook cache; Python is
@@ -260,8 +259,8 @@ jobs:
         - 'clippy'
         - 'rustdoc'
   # The Python skill-tool unit tests (`make tools-tests`), split out of
-  # `lint` for the same reason as `lint-rust`: about 77 s run serially there,
-  # the longest step of the job that set the queue's critical path. Its own
+  # `lint` for the same reason as `lint-rust`: run serially there, it was the
+  # longest step of the job that set the queue's critical path. Its own
   # required check, `Lint (tools-tests)` (docs/conventions/github-mcp.md). A
   # `push` run skips it, having no hook cache to warm.
   #

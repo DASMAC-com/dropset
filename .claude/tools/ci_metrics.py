@@ -10,8 +10,10 @@ The default mode lists every ``merge_group`` workflow run created in the last
 wall-clock critical path: the span from the earliest job start to the latest
 job completion across every workflow the entry triggered. Per-job durations
 (``completed_at - started_at``) are summarized by job name so a drift in one
-job is visible, along with which job was the slowest on each entry and which
-entries were not all-green.
+job is visible, along with each job's marginal saving (the critical path
+minus the path recomputed without it, the figure a skip would buy), which job
+was the slowest on each entry (a count, not a saving) and which entries were
+not all-green.
 
 Output is a ranked summary; ``--full`` adds every entry. ``--steps JOB`` adds
 per-step durations inside one job name. ``--cache FILE`` stores the raw API
@@ -311,6 +313,43 @@ def stats(xs: list[float]) -> str:
     )
 
 
+def marginal_savings(spans: list[tuple[datetime, datetime, str]]) -> dict[str, float]:
+    """Per job name, the entry's critical path minus the path without it.
+
+    The slowest job is not the saving: a job that is not last to finish saves
+    nothing, and one tied with another saves only the gap between them. Every
+    job of the name is left out together (a name can recur across workflows).
+    """
+    wall = minutes(max(e for _, e, _ in spans) - min(s for s, _, _ in spans))
+    out = {}
+    for name in {n for _, _, n in spans}:
+        rest = [(s, e) for s, e, n in spans if n != name]
+        without = 0.0
+        if rest:
+            without = minutes(max(e for _, e in rest) - min(s for s, _ in rest))
+        out[name] = wall - without
+    return out
+
+
+def marginal_table(rows: list[dict]) -> list[dict]:
+    """Each job's marginal saving over settled ``rows``, ranked by the sum."""
+    per: dict[str, list[float]] = {}
+    for r in rows:
+        for name, saving in r["savings"].items():
+            per.setdefault(name, []).append(saving)
+    table = [
+        {
+            "name": name,
+            "n": len(xs),
+            "sum_min": round(sum(xs), 1),
+            "median_min": round(statistics.median(xs), 1),
+        }
+        for name, xs in per.items()
+    ]
+    table.sort(key=lambda t: (-t["sum_min"], t["name"]))
+    return table
+
+
 def analyse(payload: dict, steps_for: str | None = None) -> dict:
     """Reduce a raw payload to queue entries, job durations and step durations.
 
@@ -347,6 +386,7 @@ def analyse(payload: dict, steps_for: str | None = None) -> dict:
     spanless: list[dict] = []
     for ref, ref_runs in entries:
         starts, ends, failed_jobs = [], [], []
+        spans: list[tuple[datetime, datetime, str]] = []
         conclusions = set()
         best: tuple[float, str] | None = None
         for run in ref_runs:
@@ -369,6 +409,7 @@ def analyse(payload: dict, steps_for: str | None = None) -> dict:
                 e = parse_ts(job["completed_at"])
                 starts.append(s)
                 ends.append(e)
+                spans.append((s, e, job["name"]))
                 d = minutes(e - s)
                 job_durations.setdefault(job["name"], []).append((d, ref, conclusion))
                 if conclusion == "success" and (best is None or d > best[0]):
@@ -401,6 +442,7 @@ def analyse(payload: dict, steps_for: str | None = None) -> dict:
                 "conclusions": sorted(c or "none" for c in conclusions),
                 "failed_jobs": failed_jobs,
                 "slowest_job": best[1] if best else None,
+                "savings": marginal_savings(spans),
             }
         )
     rows.sort(key=lambda r: r["started"])
@@ -595,7 +637,9 @@ def day_report(payload: dict) -> dict:
         - len(settled)
         + sum("none" in s["conclusions"] for s in a["spanless"]),
         "jobs": jobs,
+        # The slowest-job count, which is not a saving; marginal_saving is.
         "critical_path": sorted(critical.items(), key=lambda kv: (-kv[1], kv[0])),
+        "marginal_saving": marginal_table(settled),
         "prs": pr_rows,
     }
 
@@ -623,9 +667,17 @@ def day_lines(report: dict) -> tuple[list[str], list[str]]:
     total = sum(n for _, n in report["critical_path"])
     if report["critical_path"]:
         out.append(
-            "- **Critical-path job**: "
+            "- **Slowest job** (a count, not a saving): "
             + ", ".join(
                 f"{name} on {n} of {total}" for name, n in report["critical_path"]
+            )
+        )
+    if report.get("marginal_saving"):
+        out.append(
+            "- **Marginal saving** (sum; per-entry median): "
+            + ", ".join(
+                f"{t['name']} {_m(t['sum_min'])}; {_m(t['median_min'])}"
+                for t in report["marginal_saving"]
             )
         )
     out.append("- **Entries** (critical path; enqueue to build; build to first job):")
@@ -714,7 +766,17 @@ def render(payload: dict, full: bool, steps_for: str | None = None) -> list[str]
             table.append((statistics.median(ok), name, ok))
     for _, name, ok in sorted(table, reverse=True):
         out.append(f"  {name:28s} {stats(ok)}")
-    out += ["", "critical-path job per entry (slowest successful job):"]
+    out += [
+        "",
+        "marginal saving per job (critical path minus the path without it), "
+        "settled entries, ranked by sum:",
+    ]
+    for t in marginal_table(rows):
+        out.append(
+            f"  {t['name']:28s} sum={t['sum_min']:.1f}m "
+            f"median={t['median_min']:.1f}m n={t['n']}"
+        )
+    out += ["", "slowest successful job per entry (a count, not a saving):"]
     slowest: dict[str, int] = {}
     for r in rows:
         if r["slowest_job"]:
