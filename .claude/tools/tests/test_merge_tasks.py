@@ -125,6 +125,14 @@ class TouchesTests(unittest.TestCase):
         # the relocated build script's home is product-adjacent, not meta-work
         self.assertFalse(is_meta_glob("brand-assets/**"))
 
+    def test_comment_fix_allowance_is_not_modeled_on_a_glob(self):
+        # A glob carries no content, so the incidental comment-fix allowance
+        # cannot be seen: a product path stays non-meta and a merge mixing it
+        # with meta globs withholds the prefix.
+        self.assertFalse(is_meta_glob("programs/dropset/src/state.rs"))
+        globs = [".claude/tools/x.py", "programs/dropset/src/state.rs"]
+        self.assertFalse(all(is_meta_glob(g) for g in globs))
+
     def test_strip_claude_prefix(self):
         self.assertEqual(strip_claude_prefix("Claude: Do x"), "Do x")
         self.assertEqual(strip_claude_prefix("Do x"), "Do x")

@@ -23,7 +23,8 @@ Three daily roles, three jobs:
 - the **curator** (`curate`) bootstraps the day and owns review —
   Backlog to Todo, kills and merges, rebase rulings;
 - the **scheduler** (`schedule`) warm-boots from the curator's write
-  and owns the live day and the Planning document after it;
+  and owns the live day, writing only its in-session notes to the
+  Planning document, which the curator owns morning and evening;
 - the **analyst** files the levers, hands the curator its
   candidates, opens the scheduler's tab, and asks the destructive
   question.

@@ -164,7 +164,14 @@ def plan(tokens: list[str], survivor_override: int | None) -> dict:
 
 
 def is_meta_glob(glob: str) -> bool:
-    """True when a path glob sits on the agent-infra meta surface."""
+    """True when a path glob sits on the agent-infra meta surface.
+
+    The convention's one allowance beyond the surface — an incidental
+    product-code comment fix naming retired agent material — is judged on a
+    change's content, which a glob does not carry. A product path is therefore
+    never meta here: the error is a withheld ``Claude:`` prefix, never a
+    product change batched as agent-infra. The filer, who sees the change,
+    applies the allowance by hand."""
     g = glob.strip()
     while g.startswith("./"):
         g = g[2:]
