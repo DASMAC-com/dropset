@@ -233,7 +233,7 @@ repos:
   repo: 'local'
 # The CI-mirror manifest is the record of what the local full suite runs per
 # required context, so it must track the queue workflows' `make` targets, the
-# ruleset mirror in docs/conventions/github-mcp.md and the Makefile. It also
+# ruleset mirror in docs/conventions/github-actions.md and the Makefile. It also
 # holds the reach action's filters to their class table, which reuses
 # review_diff.py's RUST_REACHABLE and the clippy hook entry's import closure,
 # so any tool module selects it. Scoped to those inputs; the Lint workflow's
@@ -247,7 +247,7 @@ repos:
       | \.claude/tools/[^/]+\.py
       | cfg/ci-mirror\.json
       | Makefile
-      | docs/conventions/github-mcp\.md
+      | docs/conventions/github-actions\.md
       )$
     id: 'ci-mirror-check'
     language: 'system'

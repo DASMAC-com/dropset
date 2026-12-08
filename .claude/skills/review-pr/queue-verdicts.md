@@ -2,7 +2,37 @@
 
 The dequeue and recovery branches of [`SKILL.md`](SKILL.md)'s
 queue watch (the last step). Read this file when
-`wait_for_checks.py --queue` ends on anything but `merged`.
+`wait_for_checks.py --queue` ends on anything but `merged`, the
+enqueue ends before the watch, a green PR is held behind another, or
+the session has no background commands.
+
+## Enqueue verdicts that never reached the watch
+
+A `--enqueue` verdict with `mode: enqueue`: `refused` → re-review
+`git range-diff <base> <step-17 head> HEAD` and pass its fingerprint;
+`not_queued` re-runs once; `enqueue_failed` (report `attempts`) and
+exit 2 hold. `queued`, `merged`, `auto_merge_pending` and
+`probe_failed` go on into the watch, so the result is the watch's
+verdict, the enqueue's nested under `enqueue`.
+
+## Parking a held PR
+
+A green PR held behind another (an overlap PR still in the queue) is
+parked, not watched: issue In Progress, PR pushed and green, a brief
+appended (`linear_issue.py append`: `Resume brief: PR #<N>`, the PR
+awaited, gates owed), then the last call,
+`close_session.py --park [--no-exit]`. Resume runs from step 2,
+re-running no lens unless the rebase overlaps.
+
+## The cron fallback
+
+Without background commands, a session cron runs the watch every ~12
+minutes with `--timeout 540` (`--since` left to its default), deleting
+itself on a terminal verdict, silent on a `timeout`. Its firing's
+result holds the stdout, so neither of the watch's reads applies. A
+denied cron goes to the operator, never the wait.
+
+## The watch's verdicts
 
 - **`closed`** → `/post-merge`'s closed-not-merged branch.
 - **`not_queued`**, once (a second holds) → with a `classification`,

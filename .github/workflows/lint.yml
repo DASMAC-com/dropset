@@ -154,7 +154,7 @@ jobs:
   # The two cargo-backed hooks, one job each, beside `lint` rather than inside
   # it: run serially there, they once set the merge queue's critical path.
   # Each is its own required check, `Lint (clippy)` and `Lint (rustdoc)`
-  # (docs/conventions/github-mcp.md). Both hooks are
+  # (docs/conventions/github-actions.md). Both hooks are
   # `language: system`, so `pre-commit run <hook>` installs no hook
   # environment and this job needs neither Node nor the hook cache; Python is
   # here only for pre-commit and the hooks' `cargo_scope.py` entry. A `push`
@@ -261,7 +261,7 @@ jobs:
   # The Python skill-tool unit tests (`make tools-tests`), split out of
   # `lint` for the same reason as `lint-rust`: run serially there, it was the
   # longest step of the job that set the queue's critical path. Its own
-  # required check, `Lint (tools-tests)` (docs/conventions/github-mcp.md). A
+  # required check, `Lint (tools-tests)` (docs/conventions/github-actions.md). A
   # `push` run skips it, having no hook cache to warm.
   #
   # The setup keeps what the suite had in `lint`, less the `pnpm install`:

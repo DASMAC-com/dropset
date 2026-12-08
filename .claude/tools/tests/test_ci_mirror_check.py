@@ -88,7 +88,7 @@ icon-audit:
 DOC = """\
 # GitHub via MCP
 
-### Required status checks
+## Required status checks
 
 These contexts gate `main`, via a ruleset:
 
@@ -237,7 +237,7 @@ class CheckTest(unittest.TestCase):
         # The row's context goes unmirrored, and its job's targets unlisted.
         problems = run(rows=ROWS[:2])
         self.assertIn(
-            "required context 'Tests' (docs/conventions/github-mcp.md) has no "
+            "required context 'Tests' (docs/conventions/github-actions.md) has no "
             "cfg/ci-mirror.json row",
             problems,
         )

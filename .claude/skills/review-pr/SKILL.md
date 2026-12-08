@@ -550,12 +550,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **`rerun.skill_size`** → `lint_paths.py --changed -- skill-size`
      on the rebased tree first.
 
-   A green PR held behind another is parked, not watched: issue In Progress,
-   PR pushed and green, a brief appended (`linear_issue.py append`:
-   `Resume brief: PR #<N>`, the PR awaited, gates owed), then the last call,
-   `close_session.py --park [--no-exit]`. Resume runs from step 2, re-running no
-   lens unless the rebase overlaps. A wind-down finishes only a path
-   needing no local work (`fleet-winddown.md` → "Linear-path rule").
+   A green PR held behind another is parked, not watched
+   (`queue-verdicts.md` → "Parking a held PR"). A wind-down finishes only a
+   path needing no local work (`fleet-winddown.md` → "Linear-path rule").
 
    Nothing is enqueued unsigned: after a `LOCKED` hold the ask is
    "unlock 1Password and I sign, trigger CI, wait for it and enqueue",
@@ -587,15 +584,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
        --reviewed-fingerprint <step-17 fingerprint> --then-watch
      ```
 
-     A verdict with `mode: enqueue` never reached the watch:
-     `refused` → re-review `git range-diff <base> <step-17 head> HEAD`
-     and pass its fingerprint; `not_queued` re-runs once;
-     `enqueue_failed` (report `attempts`) and exit 2 hold. `queued`,
-     `merged`, `auto_merge_pending` and `probe_failed` go on into the
-     watch, so the result is step 22's verdict (the enqueue's nested
-     under `enqueue`), read there without a second command. A denial
-     takes the top's rule (both identifiers in the ask, after an asked
-     handoff too; no MCP merge).
+     Its result is step 22's verdict, read there without a second
+     command; a `mode: enqueue` verdict never reached the watch, and
+     its branches are in [`queue-verdicts.md`](queue-verdicts.md). A
+     denial takes the top's rule (both identifiers in the ask, after an
+     asked handoff too; no MCP merge).
 
    - **On decline**, the PR stays ready, the issue In Review.
 
@@ -617,11 +610,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    merge-queue handoff"). Say once it is queued, then silent. Exit 0 is
    `merged`: its line is the first of `read_result.py <output> --tail 3`; a
    non-zero exit reads `--field conclusion`, never a grep. Without background
-   commands a session cron runs it every ~12 minutes with `--timeout 540`
-   (`--since` left to its default), deleting itself on a terminal verdict,
-   silent on a `timeout`; its firing's result holds the stdout, so neither read
-   applies. A denied cron goes to the operator, never the wait. Your own
-   `MERGED` read beats any older verdict; never re-read the merge ref.
+   commands, take `queue-verdicts.md`'s cron fallback. Your own `MERGED` read
+   beats any older verdict; never re-read the merge ref.
 
    - **`merged`** → the issue stays In Review; enter `/post-merge`
      unasked with the merged line.

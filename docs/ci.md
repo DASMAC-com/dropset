@@ -291,7 +291,7 @@ by an edit to this page or to the tool. The `ci-mirror-check` lint hook
 when a queue workflow (one with a `merge_group` trigger) runs a target no
 row lists or a `make` argument it cannot read, when a row lists a target
 its workflow no longer runs, when the ruleset mirror
-(`docs/conventions/github-mcp.md`) and the rows disagree on a context, when
+(`docs/conventions/github-actions.md`) and the rows disagree on a context, when
 a row names a workflow that does not gate the queue, when a row names a
 target the Makefile lacks, when a row's local target carries no reach
 class or an unknown one (section 7, "The merge gate's reach classes"), or
@@ -667,7 +667,7 @@ remote run, nothing more.
 Why the skip sits at the trigger and never in a job: a job skipped by an
 `if:` reports success and satisfies a required check, so a job-level
 gate would let a PR go green with no remote run at all
-(`docs/conventions/github-mcp.md` → "Required status checks"). The
+(`docs/conventions/github-actions.md` → "Required status checks"). The
 PR-head run cannot be dropped outright either: the queue
 admits a PR only once its head has passed the required checks.
 
@@ -744,7 +744,7 @@ builds neither Rust nor the frontend. The audit ignore files and
   have run; the queue catches what it misses.
 - **Step level only.** A job-level `if:` would report success with no run
   at all, and a trigger `paths` filter would leave a required check
-  pending (`docs/conventions/github-mcp.md` → "Required status checks").
+  pending (`docs/conventions/github-actions.md` → "Required status checks").
   No required check was added, renamed or removed, so the ruleset is
   untouched.
 - **The race reads these greens like the `code` filter's.** A gated job's
@@ -849,7 +849,7 @@ the verdict, the versions compared and the rule that failed.
 
 It is not a required check yet. It becomes one by a ruleset edit made
 after the workflow is on main, so neither the required-checks mirror
-(`docs/conventions/github-mcp.md` → "Required status checks") nor the
+(`docs/conventions/github-actions.md` → "Required status checks") nor the
 CI-mirror manifest lists it. It runs no `make` target, and carries the
 usual concurrency backstop (section 8).
 

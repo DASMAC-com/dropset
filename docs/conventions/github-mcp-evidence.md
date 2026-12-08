@@ -74,6 +74,9 @@ no rule lives here. Entries follow the order of the rules they support.
 
 ## Actions configuration
 
+The rules these support now live in
+[`github-actions.md`](github-actions.md).
+
 - The secret-versus-variable rule was first recorded only in a
   `frontend.yml` comment, and nothing governed Actions configuration
   before the section existed.
