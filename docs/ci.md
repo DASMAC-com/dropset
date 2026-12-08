@@ -614,10 +614,12 @@ remote run, nothing more.
   `refs/heads/main`, evict a queued main run. The group fires only
   when a new run starts, so on its own it is too late; it backs up the
   cancel, never replaces it. `test_ci_concurrency.py` renders each
-  block for the three events and holds the key and the flag. The one
-  exception is `explorer-image.yml`, whose ref-keyed group is
-  deliberate: its main run publishes the image tag and `latest`, so a
-  newer publish supersedes a pending one.
+  block for the three events and holds the key and the flag. The
+  exceptions are deliberate. `explorer-image.yml`'s group is
+  ref-keyed: its main run publishes the image tag and `latest`, so a
+  newer publish supersedes a pending one. `node-image-build.yml`'s
+  build job group is tag-keyed, so one tag's pushes are serialized
+  (section 11).
 
 Why the skip sits at the trigger and never in a job: a job skipped by an
 `if:` reports success and satisfies a required check, so a job-level
@@ -784,3 +786,40 @@ after the workflow is on main, so neither the required-checks mirror
 (`docs/conventions/github-mcp.md` → "Required status checks") nor the
 CI-mirror manifest lists it. It runs no `make` target, and carries the
 usual concurrency backstop (section 8).
+
+## 11. The node image
+
+`node-image.yml` runs on a push to main that touches a node code path or
+a node deployment path (`docs/node.md`, "The version") or either image
+workflow, and on nothing else: no pull request, no merge group. Its
+first job reads `ImageTag` from `infra/aws/deploy/node-prod.yml` at the
+pushed commit; its second calls the reusable `node-image-build.yml` with
+that commit and tag.
+
+The build job runs on GitHub's ARM runner (`ubuntu-24.04-arm`), so the
+`linux/arm64` compile is native. It checks the tag is a plain
+`MAJOR.MINOR.PATCH`, resolves the commit, then asks Docker Hub
+anonymously whether `dasmac/dropset-node:<tag>` exists. If it does, the
+job pushes nothing and reports that image's digest: a tag is written
+once, so a deployment-file change that keeps the version builds nothing.
+Otherwise it logs in with the two Docker Hub secrets, builds
+`node/Dockerfile` from the repo root with `BUILD_COMMIT` set to the full
+commit, and pushes the tag. Either way it prints the image, the commit,
+the digest and whether it pushed, and writes them to the run summary; the
+workflow's outputs carry the commit and digest for a caller. The layer
+cache is a GitHub Actions cache in the image's own scope.
+
+The build job's concurrency group is keyed on the tag, with cancellation
+off, and the existence check runs inside it. Two quick merges with
+different versions build side by side, since neither can touch the
+other's tag; two with one version run one after the other, and the
+second finds the first's image. A third arrival for that tag evicts the
+pending second, which would have pushed nothing anyway. It is the second
+exception to section 8's run-id rule, beside `explorer-image.yml`.
+
+It holds no AWS secret, variable or identity, moves no branch and
+deploys nothing. It is not a required check and is never added to the
+ruleset (`docs/conventions/github-mcp.md` → "Required status checks").
+Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
+image's base pins weekly; each such PR touches `node/**`, so it fails
+the node version check until its version is raised.

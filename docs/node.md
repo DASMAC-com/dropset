@@ -192,7 +192,11 @@ toolchain in its own early layer, cargo-chef so dependencies build once and
 cache apart from the source, and a slim Debian runtime with certificates only.
 
 - Both base images come from Docker Hub, pinned by the digest of their
-  multi-arch index, and the image is built for ARM (`linux/arm64`).
+  multi-arch index, and the image is built for ARM (`linux/arm64`). The
+  runtime base also names its exact dated release; the Rust base keeps
+  its major-only tag, since `rust-toolchain.toml` is the one compiler
+  pin. Dependabot's Docker updater moves both pins weekly, and cargo-chef
+  is pinned to an exact version.
 - The `BUILD_COMMIT` build argument, the full commit SHA, becomes the
   start line's `<build>`.
 - The node runs as the non-root `dropset` user (uid 10001), as the
@@ -200,9 +204,13 @@ cache apart from the source, and a slim Debian runtime with certificates only.
   directly.
 - Its build caches are its own (`node-reg`, `node-git`).
 
-The image is built by the AWS stack's workflow and first run on AWS. It
-is not part of the localnet compose project, and no make target builds
-or runs it.
+A merge to main that touches a node code or deployment path builds the
+image and pushes it to Docker Hub as `dasmac/dropset-node:<version>`,
+the `ImageTag` the prod deployment file names, unless that tag already
+has an image; the run prints the image's digest (`docs/ci.md`, "11. The
+node image"). The image is public, so it holds no secret or setting. It
+is run on AWS, is not part of the localnet compose project, and no make
+target builds or runs it.
 
 ## The version
 

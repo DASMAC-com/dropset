@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # cspell:word nologin
-# The Dropset node image (`dropset-node`, see docs/node.md). Built by the AWS
-# stack's workflow and first run on AWS; it is not part of the localnet
-# compose project and has no local make target, since `cargo run -p
-# dropset-node` is the local check.
+# The Dropset node image (`dropset-node`, see docs/node.md). Built by
+# `.github/workflows/node-image-build.yml` and run on AWS; it is not part
+# of the localnet compose project and has no local make target, since
+# `cargo run -p dropset-node` is the local check.
 #
 # Context is the repo root, so the root `.dockerignore` applies: the build
 # needs only the workspace manifests, `rust-toolchain.toml` and the member
@@ -12,7 +12,12 @@
 # Built for ARM: the workflow builds for `linux/arm64`. Each base below is
 # pinned by the digest of its multi-arch index, which carries a
 # `linux/arm64/v8` image, so the platform is chosen at build time. The
-# compile is native on an arm64 builder and emulated on any other.
+# compile is native on an arm64 builder and emulated on any other. The
+# runtime base names its exact dated release beside the digest; the Rust
+# base keeps its major-only tag, since `rust-toolchain.toml` is the one
+# compiler pin (`.claude/tools/dockerfile_stages.py` refuses a second), and
+# its digest fixes the rest. Dependabot moves tag and digest together, weekly
+# (`.github/dependabot.yml`).
 
 FROM rust:1-bookworm@sha256:1b9dc70890ec494e466c87f5ad41ad544bfb30ea6acc99a3e068c47a4ae3f23e AS chef
 WORKDIR /app
@@ -54,7 +59,7 @@ RUN --mount=type=cache,id=node-reg,target=$REG,sharing=locked \
     DROPSET_NODE_BUILD="$BUILD_COMMIT" \
     cargo build --release --locked --bin dropset-node
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 # ca-certificates only, for shell tooling run in the image. Intentionally
 # unpinned: a thin runtime base where pinning the Debian package version would
 # only rot. The user is created in the same layer, with a fixed numeric id so
