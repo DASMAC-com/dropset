@@ -130,7 +130,7 @@ tokio::task_local! {
 }
 
 /// The id of the task this code runs in, or `None` outside a supervised
-/// task. The log lines read it.
+/// task. The log lines will read it.
 pub fn current_task() -> Option<TaskId> {
     CURRENT_TASK.try_with(|current| current.id.clone()).ok()
 }

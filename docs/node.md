@@ -192,7 +192,9 @@ line, column) and the message, scrubbed and then cut to 300 characters,
 and the `task panicked` line carries both beside the failure count and
 the wait. Anywhere else it writes one `fatal` line with the location and
 exit code 101, the code Rust exits with when `main` panics. A panic
-during a panic aborts, with no line.
+inside the hook aborts the node with Rust's own message on standard
+error; a second panic while one unwinds reaches the hook first, then
+aborts.
 
 ## The image
 

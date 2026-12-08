@@ -8,8 +8,13 @@
 //! when it sees the task end, and its one `task panicked` line carries
 //! it beside the failure count and the wait. Anywhere else (the loop,
 //! `main`, a library's own thread) nobody will follow up, so the hook
-//! writes a `fatal` line itself. A panic during a panic aborts, by the
-//! language's own rule, and writes nothing.
+//! writes a `fatal` line itself.
+//!
+//! Two panics abort the whole node, by the language's own rule. A panic
+//! inside the hook itself never reaches it: Rust prints its own message
+//! to standard error and aborts. A panic while another unwinds (in a
+//! `Drop`) does reach the hook, which notes or writes as above, and then
+//! the process aborts.
 
 use std::any::Any;
 use std::panic::{self, PanicHookInfo};
@@ -61,8 +66,10 @@ impl NoteSlot {
 
 /// Replaces the panic hook. `log` takes the `fatal` lines, through the
 /// trait the loop writes its own lines with; `scrub` is the log's
-/// scrubber, run on every kept message. Installing it from `main` is
-/// the first deployable build's.
+/// scrubber, run on every kept message. Neither `scrub` nor the log's
+/// `fatal` may panic or take a lock the panicking thread may already
+/// hold: either is a panic inside the hook, which aborts the node.
+/// Installing it from `main` is the first deployable build's.
 pub fn install(log: Box<dyn TaskLog>, scrub: impl Fn(&str) -> String + Send + Sync + 'static) {
     let log = Mutex::new(log);
     panic::set_hook(Box::new(move |info| on_panic(info, &log, &scrub)));
