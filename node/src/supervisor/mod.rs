@@ -5,6 +5,7 @@
 
 pub mod backoff;
 pub mod effects;
+pub mod panic_hook;
 pub mod run_loop;
 pub mod task;
 pub mod transition;

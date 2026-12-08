@@ -218,7 +218,7 @@ fn stopped(task: &Task, from: TaskState, mut actions: Vec<Action>) -> Outcome {
 /// A running task's future ended: by an error, a panic or a return.
 fn ended(task: &Task, event: &Event) -> Outcome {
     // After a stop, however it ends means nothing: no failure line, no
-    // market excluded, no restart. A panic is still logged by the hook.
+    // market excluded, no restart. A panic's note goes unread.
     if task.stop_asked {
         return stopped(task, TaskState::Running, vec![]);
     }

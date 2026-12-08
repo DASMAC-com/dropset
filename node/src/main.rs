@@ -5,6 +5,17 @@
 //! interval, and a shutdown line on the terminate or interrupt signal,
 //! after which it exits with success. See `docs/node.md`.
 
+// The supervisor restarts a task that panicked only because the panic
+// unwinds into the task's join; aborting would end the whole node. A test
+// always unwinds, whatever the profile says, so only a compile error
+// guards the built binary.
+#[cfg(panic = "abort")]
+compile_error!(
+    "dropset-node must be built with panics unwinding: the supervisor \
+     catches a panicking task and restarts it, which `panic = \"abort\"` \
+     makes impossible"
+);
+
 mod secrets;
 mod settings;
 // Scaffolding: nothing calls the supervisor yet. The first deployable

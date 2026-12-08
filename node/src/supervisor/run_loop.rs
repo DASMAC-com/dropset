@@ -15,6 +15,7 @@ use tokio::time::{sleep_until, Instant};
 
 use super::backoff::{failures_after_run, wait, RestartTotal};
 use super::effects::{Effects, TaskLine, TaskStateRecord};
+use super::panic_hook::NoteSlot;
 use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskError, TaskId, TaskKind, TaskState};
@@ -152,6 +153,8 @@ struct Slot {
     started_at: Instant,
     restart_at: Option<Instant>,
     abort: Option<AbortHandle>,
+    /// Where the panic hook notes a panic of the current run.
+    panic: NoteSlot,
 }
 
 /// A stage call still waiting for its tasks to end.
@@ -232,6 +235,7 @@ impl Supervisor {
             started_at: Instant::now(),
             restart_at: None,
             abort: None,
+            panic: NoteSlot::default(),
         });
         Ok(())
     }
@@ -440,6 +444,11 @@ impl Supervisor {
             Event::Failed(error) => Some(error.text().to_owned()),
             _ => None,
         };
+        // After a stop the table writes no line, and the note is dropped.
+        let panic = match &event {
+            Event::Panicked => self.slots[index].panic.take(),
+            _ => None,
+        };
         for action in &outcome.actions {
             let slot = &self.slots[index];
             match *action {
@@ -452,6 +461,7 @@ impl Supervisor {
                     line,
                     error: error.clone(),
                     wait: restart_wait,
+                    panic: panic.clone(),
                 }),
                 Action::ScheduleRestart { .. } => {
                     let at = Instant::now() + restart_wait.unwrap_or_default();
@@ -489,8 +499,9 @@ impl Supervisor {
         }
     }
 
-    /// Calls the task's `run` inside a new spawned task, with its id as
-    /// the current task, so a panic in `run` is a panic of the task.
+    /// Calls the task's `run` inside a new spawned task, with its id and a
+    /// fresh panic note slot as the current task, so a panic in `run` is
+    /// a panic of the task and the hook notes it for this run alone.
     fn start(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         let context = TaskContext {
@@ -498,7 +509,10 @@ impl Supervisor {
             stop: slot.stop.clone(),
         };
         let run = Arc::clone(&slot.spec.run);
-        let future = with_current_task(slot.spec.id.clone(), async move { run(context).await });
+        slot.panic = NoteSlot::default();
+        let id = slot.spec.id.clone();
+        let panic = slot.panic.clone();
+        let future = with_current_task(id, panic, async move { run(context).await });
         slot.abort = Some(self.running.spawn(future));
         slot.started_at = Instant::now();
     }
