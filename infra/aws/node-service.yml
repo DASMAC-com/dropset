@@ -195,17 +195,17 @@ Resources:
       NetworkConfiguration:
         AwsvpcConfiguration:
           AssignPublicIp: !ImportValue
-            Fn::Sub: '${SharedStackName}-node-assign-public-ip'
+            Fn::Sub: '${SharedStackName}-container-assign-public-ip'
           SecurityGroups:
           - !If
             - 'IsStaging'
             - !ImportValue
-              Fn::Sub: '${SharedStackName}-node-staging-sg-id'
+              Fn::Sub: '${SharedStackName}-staging-sg-id'
             - !ImportValue
-              Fn::Sub: '${SharedStackName}-node-sg-id'
+              Fn::Sub: '${SharedStackName}-prod-sg-id'
           Subnets:
           - !ImportValue
-            Fn::Sub: '${SharedStackName}-node-subnet-id'
+            Fn::Sub: '${SharedStackName}-container-subnet-id'
       PlatformVersion: 'LATEST'
       PropagateTags: 'SERVICE'
       ServiceName: !Sub '${EnvironmentName}-node'

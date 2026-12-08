@@ -26,7 +26,7 @@ Outputs:
       The awsvpc AssignPublicIp value for the node's service: ENABLED in public
       mode, DISABLED in private mode.
     Export:
-      Name: !Sub '${EnvironmentName}-node-assign-public-ip'
+      Name: !Sub '${EnvironmentName}-container-assign-public-ip'
     Value: !If
     - 'PrivateNodeSubnet'
     - 'DISABLED'
@@ -34,19 +34,19 @@ Outputs:
   NodeSecurityGroupId:
     Description: 'Prod node group: no inbound rule, all outbound.'
     Export:
-      Name: !Sub '${EnvironmentName}-node-sg-id'
+      Name: !Sub '${EnvironmentName}-prod-sg-id'
     Value: !Ref 'NodeSecurityGroup'
   NodeStagingSecurityGroupId:
     Description: 'Staging node group: no inbound rule, all outbound.'
     Export:
-      Name: !Sub '${EnvironmentName}-node-staging-sg-id'
+      Name: !Sub '${EnvironmentName}-staging-sg-id'
     Value: !Ref 'NodeStagingSecurityGroup'
   NodeSubnetId:
     Description: >-
       The subnet the node's service runs in: public subnet A in public mode,
       private subnet C in private mode.
     Export:
-      Name: !Sub '${EnvironmentName}-node-subnet-id'
+      Name: !Sub '${EnvironmentName}-container-subnet-id'
     Value: !If
     - 'PrivateNodeSubnet'
     - !Ref 'PrivateNodeSubnetC'
@@ -202,7 +202,7 @@ Resources:
         IpProtocol: '-1'
       Tags:
       - Key: 'Name'
-        Value: !Sub '${EnvironmentName}-node'
+        Value: !Sub '${EnvironmentName}-prod'
       - Key: 'project'
         Value: 'dropset-node'
       VpcId: !Ref 'Vpc'
@@ -216,7 +216,7 @@ Resources:
         IpProtocol: '-1'
       Tags:
       - Key: 'Name'
-        Value: !Sub '${EnvironmentName}-node-staging'
+        Value: !Sub '${EnvironmentName}-staging'
       - Key: 'project'
         Value: 'dropset-node'
       VpcId: !Ref 'Vpc'

@@ -232,9 +232,11 @@ What each holds:
 - **Network.** VPC `10.20.0.0/16`; public subnet A and private subnet A
   in `HostZoneId` (`use1-az4`), private subnet B in `SecondZoneId`. The
   private route table has no default route, so the database subnets
-  cannot reach the internet. Security groups: `node` and `node-staging`
-  (no inbound rule, all outbound), and `database` and `database-staging`
-  (5432 from the matching node group only, no outbound).
+  cannot reach the internet. Security groups: `prod` and `staging`, the
+  node groups (no inbound rule, all outbound; exports
+  `dropset-node-prod-sg-id` and `dropset-node-staging-sg-id`), and
+  `database` and `database-staging` (5432 from the matching node group
+  only, no outbound).
 
 **Every secret is created empty.** After the foundation's first deploy,
 fill them by hand: the credential secret takes the JSON object
@@ -252,13 +254,14 @@ the tag the service stack names is one image for good.
 **`NodeSubnetMode` has two values.** `public`, the default and the
 setting in use, runs the node in public subnet A with a public address:
 no NAT gateway, no per-gigabyte processing charge on the market data it
-receives, and still nothing can connect in, because the `node` group has
+receives, and still nothing can connect in, because the node groups have
 no inbound rule. `private` adds private subnet C (`10.20.32.0/24`), one
 NAT gateway with a fixed address in public subnet A and a route to it,
 so the node has no public address and a fixed outbound one, at the NAT
 gateway's hourly and per-gigabyte charge. The network exports the
 subnet and the `AssignPublicIp` value for the mode it is set to
-(`dropset-node-node-subnet-id`, `dropset-node-node-assign-public-ip`).
+(`dropset-node-container-subnet-id`,
+`dropset-node-container-assign-public-ip`).
 CloudFormation refuses to change an export another stack imports, so
 switching the mode is a sequenced change: first stop the service stacks
 importing those two exports, then update the network, then point the
