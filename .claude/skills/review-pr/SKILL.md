@@ -463,9 +463,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
    step 18's wait). 2: a refusal, blocking. 3 (`LOCKED`): trigger held;
-   summary, then step 20's ask. 4: local not `GREEN`: fix, re-run. The
-   issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear state
-   tracks the session, not the PR"). On a blocker, stay draft, report.
+   summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
+   The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear
+   state tracks the session, not the PR"). On a blocker, stay draft.
 
 1. **Wait for GitHub CI to pass**; a later commit goes back through
    step 17. The standalone re-wait

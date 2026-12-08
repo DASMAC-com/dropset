@@ -504,6 +504,16 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("registered no check, refused", line)
         self.assertEqual(self.waited, [])
+        # A run queued with no check run yet is cancelled on the head too.
+        self.assertEqual(self.fake.cancelled(), ["1", "2"])
+
+    def test_a_failed_head_read_after_the_trigger_is_a_refusal(self):
+        rules = trigger_rules()
+        rules[5] = ("rev-parse HEAD", [(0, HEAD + "\n", ""), (1, "", "fatal: x")])
+        code, line = self.gate((0, "resign-branch | x"), fake=FakeRunner(rules))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read HEAD", line)
+        self.assertNotIn(("local", True), self.events)
 
     def test_a_timed_out_race_cancels_nothing_and_waits_on_nothing(self):
         code, line = self.gate((0, "resign-branch | x"), local=(1, TIMED_OUT))
@@ -620,6 +630,8 @@ class GateTest(unittest.TestCase):
         self.assertIn("held, signer locked", line)
         self.assertTrue(no_commit_or_push(self.fake))
         self.assertEqual(self.waited, [])
+        # The default flag: the local gate runs once, local first, never raced.
+        self.assertEqual(self.events, ["resign", ("local", False)])
 
     def test_a_resign_refusal_is_a_blocker(self):
         import resign_branch

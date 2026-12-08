@@ -496,12 +496,17 @@ def gate(
             return held(f"{signed} | {exc}")
         return 2, f"gate | {signed} | trigger refused | {exc}"
     if together:
-        head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
+        try:
+            head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
+        except Refused as exc:
+            return 2, f"gate | {signed} | {triggered} | cannot read HEAD | {exc}"
         code, verdict = local(repo, pr, True)
         raced = f"gate | {signed} | {triggered} | raced | {verdict}"
         word = outcome(verdict)
         if word == NO_CHECKS:
-            return 2, f"{raced} | the trigger commit registered no check, refused"
+            # A run queued with no check run yet is stopped too.
+            cancelled = cancel_head(runner, repo, pr, head)
+            return 2, f"{raced} | registered no check, refused | {cancelled}"
         if word == "RED":
             # Either side's red stops the other: the local side is already
             # down, so every unfinished run on the head goes too.
