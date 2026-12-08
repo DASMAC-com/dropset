@@ -153,6 +153,19 @@ class ApplyTests(Fixture):
         self.assertIn("worktree_edit_guard.py", after["wired"])
         self.assertNotIn("worktree_edit_guard.py", after["fail_closed"])
 
+    def test_an_unknown_deny_rule_is_refused_and_not_written(self):
+        result = upkeep_fixes.add_deny(self.repo, self.user, ["Bash(rm -rf:*)"])
+        self.assertEqual(result["refused"], ["Bash(rm -rf:*)"])
+        self.assertFalse(self.user.exists())
+
+    def test_a_guard_already_wired_is_a_success_not_a_refusal(self):
+        upkeep_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
+        result = upkeep_fixes.wire(self.repo, self.user, ["no_compound_bash.py"])
+        self.assertEqual(
+            (result["already_wired"], result["refused"]), (["no_compound_bash.py"], [])
+        )
+        self.assertEqual(len(self.read(self.shared)["hooks"]["PreToolUse"]), 1)
+
     def test_a_guard_asked_twice_is_wired_once(self):
         upkeep_fixes.wire(
             self.repo, self.user, ["no_compound_bash.py", "no_compound_bash.py"]

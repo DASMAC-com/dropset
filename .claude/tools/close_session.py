@@ -1394,6 +1394,11 @@ def main() -> int:
         # parked signal and the SIGTERM below, so nothing is left running.
         misses = close_tab()
         if not misses:
+            # A client that outlives its tab's SIGHUP would hold its slot
+            # with nothing on screen: SIGTERM it too, as the plain end does.
+            pid = result["client_pid"]
+            if pid is not None and still_ours(pid):
+                end_client(pid)
             return rc
         _warn("tab not closed: " + "; ".join(misses))
     if live and (result.get("park") or result.get("end")):

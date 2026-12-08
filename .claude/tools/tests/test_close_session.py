@@ -1758,7 +1758,7 @@ class EndClientTests(unittest.TestCase):
         self.assertLess(names.index("out.flush"), names.index("signal"))
         self.assertLess(names.index("signal"), names.index("end"))
 
-    def _closing(self, misses):
+    def _closing(self, misses, ours=True):
         order = mock.MagicMock()
         order.end.return_value = True
         order.close.return_value = misses
@@ -1770,19 +1770,27 @@ class EndClientTests(unittest.TestCase):
             mock.patch.object(close_session, "end_client", order.end),
             mock.patch.object(close_session, "signal_tab", order.signal),
             mock.patch.object(close_session.iterm_api, "close_own_tab", order.close),
-            mock.patch.object(close_session, "still_ours", return_value=True),
+            mock.patch.object(close_session, "still_ours", return_value=ours),
             mock.patch.object(close_session.sys, "stdout", order.out),
             mock.patch.object(close_session.sys, "stderr", err),
         ):
             self.assertEqual(close_session.main(), 0)
         return order, err.getvalue()
 
-    def test_main_closes_the_tab_after_printing_and_sends_no_sigterm(self):
-        order, _ = self._closing([])
+    def test_main_closes_the_tab_after_printing_with_no_signal(self):
+        # The client died with its tab: no longer ours, so no SIGTERM.
+        order, _ = self._closing([], ours=False)
         names = [c[0] for c in order.mock_calls]
         self.assertLess(names.index("out.flush"), names.index("close"))
         order.signal.assert_not_called()
         order.end.assert_not_called()
+
+    def test_a_client_that_outlives_its_closed_tab_is_ended(self):
+        order, _ = self._closing([], ours=True)
+        names = [c[0] for c in order.mock_calls]
+        self.assertLess(names.index("close"), names.index("end"))
+        order.signal.assert_not_called()
+        order.end.assert_called_once_with(4242)
 
     def test_a_failed_close_falls_back_to_the_signal_and_the_kill(self):
         order, err = self._closing(["could not close /dev/ttys001"])

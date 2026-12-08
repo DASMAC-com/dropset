@@ -317,7 +317,7 @@ spare. Apply only what is ticked:
 - **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
   and one `upkeep_fixes.py wire <script>...` over the ticked items;
   each parse-checks the file it wrote and re-scans, so a non-empty
-  `still_missing` or `still_inert` is said aloud.
+  `refused`, `still_missing` or `still_inert` is said aloud.
 - After any over-broad removal or `add-narrow` add, one more
   `upkeep_fixes.py plan`: a removed rule is gone from `over_broad`,
   and a held one now reads `offer: remove` (or says what still holds

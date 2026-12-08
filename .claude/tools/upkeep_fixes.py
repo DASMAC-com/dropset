@@ -28,8 +28,13 @@ just the items the operator ticked, the tick being the approval.
     rule by design (inline code, a temp-root script) never holds a removal:
     its prompt is the point.
 
-* ``deny RULE...`` — append each rule to the user-level ``permissions.deny``.
-* ``wire SCRIPT...`` — append each guard's entry to its ``plan`` file.
+* ``deny RULE...`` — append each inline-code rule to the user-level
+  ``permissions.deny``; any other rule is ``refused``, never written.
+* ``wire SCRIPT...`` — append each guard's entry to its ``plan`` file; one
+  that already fires is ``already_wired``, a success.
+
+The order guard weighs interpreter-led calls only, the spec's scope: a bare
+``Bash(*)`` that alone covers ``git`` or ``make`` calls is still offered.
 
 Both write atomically under the settings lock, then report ``parse_ok`` (the
 file re-read as JSON) and re-run the scan, so the reply names what is still
@@ -181,28 +186,41 @@ def _write(path: Path, mutate) -> bool:
 
 
 def add_deny(repo: Path, user: Path, rules: list[str]) -> dict:
+    """Only the inline-code rules the scan checks are written: a mistyped
+    rule is refused rather than written and reported fixed."""
+    known = set(hook_wiring.REQUIRED_INLINE_DENY_RULES)
+    refused = [r for r in rules if r not in known]
+    accepted = [r for r in rules if r in known]
+
     def mutate(settings):
         deny = settings.setdefault("permissions", {}).setdefault("deny", [])
-        for rule in rules:
+        for rule in accepted:
             if rule not in deny:
                 deny.append(rule)
 
-    parse_ok = _write(user, mutate)
+    parse_ok = _write(user, mutate) if accepted else True
     missing = set(hook_wiring.scan(repo, user)["inline_deny_missing"])
     return {
         "file": str(user),
         "parse_ok": parse_ok,
-        "still_missing": [r for r in rules if r in missing],
+        "refused": refused,
+        "still_missing": [r for r in accepted if r in missing],
     }
 
 
 def wire(repo: Path, user: Path, scripts: list[str]) -> dict:
     scripts = list(dict.fromkeys(scripts))  # one entry per guard, however asked
-    items = {i["script"]: i for i in guard_items(hook_wiring.scan(repo, user), repo)}
-    refused = [s for s in scripts if s not in items or items[s]["entry"] is None]
+    before = hook_wiring.scan(repo, user)
+    items = {i["script"]: i for i in guard_items(before, repo)}
+    already = [s for s in scripts if s not in items and s in before["wired"]]
+    refused = [
+        s
+        for s in scripts
+        if s not in already and (s not in items or items[s]["entry"] is None)
+    ]
     by_file: dict[str, list[dict]] = {}
     for script in scripts:
-        if script not in refused:
+        if script not in refused and script not in already:
             by_file.setdefault(items[script]["file"], []).append(items[script]["entry"])
     parsed = {}
     for file, entries in by_file.items():
@@ -217,6 +235,7 @@ def wire(repo: Path, user: Path, scripts: list[str]) -> dict:
     return {
         "files": sorted(by_file),
         "parse_ok": all(parsed.values()),
+        "already_wired": already,
         "refused": refused,
         "still_inert": [s for s in scripts if s in inert],
     }
@@ -248,7 +267,8 @@ def run(argv: list[str]) -> int:
         result, rc = plan(repo, user, _commands(args.days)), 0
     elif args.cmd == "deny":
         result = add_deny(repo, user, args.rules)
-        rc = 0 if result["parse_ok"] and not result["still_missing"] else 1
+        bad = result["refused"] or result["still_missing"]
+        rc = 0 if result["parse_ok"] and not bad else 1
     else:
         result = wire(repo, user, args.scripts)
         bad = result["refused"] or result["still_inert"]

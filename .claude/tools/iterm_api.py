@@ -410,7 +410,7 @@ def close_own_tab(tty: str | None = None) -> list[str]:
     a green tab to close by hand. Forced, so iTerm asks no confirmation for
     the running client. Best-effort like :func:`signal_parked`: returns what
     could not be done, ``[]`` on success; never raises. A caller falls back to
-    the parked signal on any miss, so the tab is never left unmarked.
+    the parked signal on any miss, which marks the tab where a tty is known.
     """
     tty = tty or caller_tty()
     if not tty:
