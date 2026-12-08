@@ -1,5 +1,5 @@
 # The Dropset node: an always-on process. Today it does nothing useful on
-# purpose. It prints a start line, a heartbeat once a minute and a shutdown
+# purpose. It logs a start line, a heartbeat at its interval and a shutdown
 # line, so the deploy path, the logs and the stop signal can be proven on a
 # program that cannot fail for its own reasons (docs/node.md).
 
@@ -17,6 +17,8 @@ rand = "0.8"
 reqwest = { version = "0.12", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
+# Escapes the log lines' values (docs/node.md, "What it prints").
+serde_json = "1"
 # Catches the stop signal until the node takes tokio's `signal` feature in
 # its place.
 signal-hook = "0.3"
@@ -45,7 +47,7 @@ publish = false
 # The node's own version, not the workspace's: it names the node's image, and
 # the prod deployment file's `ImageTag` must equal it. A change to a node code
 # path must raise it (docs/node.md, "The version").
-version = "0.1.2"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

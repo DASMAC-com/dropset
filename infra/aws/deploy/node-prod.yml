@@ -8,6 +8,6 @@
 parameters:
   DesiredCount: '1'
   EnvironmentName: 'dropset-node-prod'
-  ImageTag: '0.1.2'
+  ImageTag: '0.2.0'
 template-file-path: 'infra/aws/node-service.yml'
 ...
