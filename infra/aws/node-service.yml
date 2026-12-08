@@ -236,7 +236,8 @@ Resources:
             Value: !Ref 'DatabaseName'
           - !Ref 'AWS::NoValue'
         Essential: true
-        # H1. The node's own health subcommand, run directly.
+        # The deploy watcher design's H1: the node's own health subcommand,
+        # run directly.
         HealthCheck:
           Command:
           - 'CMD'
