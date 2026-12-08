@@ -46,10 +46,10 @@ export const DFLOW_PROXY_ORDER_LIMIT = withRoom({
 });
 
 // Per-person limit on the keyed /api/jupiter/search route. A tab makes one
-// call per TOKEN_INFO_REFRESH_MS (10 s), so a refill of one per 2 s is five
-// times its need, and the capacity carries a burst of page loads. A shared
-// cache hit (JUPITER_SEARCH_CACHE_CONTROL) never reaches the route, so it
-// spends no token.
+// call per 100 mints per TOKEN_INFO_REFRESH_MS (10 s), so a refill of one
+// per 2 s is five times a page's need, and the capacity carries a burst of
+// page loads. A shared cache hit (JUPITER_SEARCH_CACHE_CONTROL) never
+// reaches the route, so it spends no token.
 export const JUPITER_PROXY_SEARCH_LIMIT = withRoom({
   capacity: 10,
   refillPerSec: 0.5,

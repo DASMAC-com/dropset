@@ -387,9 +387,14 @@ describe("forward", () => {
 
   it("marks the real Jupiter route's 200 for the shared cache", async () => {
     stubUpstream(() => Response.json([]));
+    // Its own address, so the route's module-level buckets stay apart from
+    // every other test's.
     const res = await forward(
       JUPITER_SEARCH_ROUTE,
-      request("query=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+      new Request(
+        "https://app.test/api/route?query=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        { headers: { "x-real-ip": "4.4.4.4" } },
+      ),
       {},
     );
     expect(res.headers.get("cache-control")).toBe(

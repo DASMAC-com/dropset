@@ -16,9 +16,10 @@
 // instance: a deploy running several instances admits up to that many times
 // the limit from one caller. That still stops one client from draining the
 // pool in a burst, which is the failure being guarded against; a platform
-// firewall rule on the keyed routes (/api/dflow/* and /api/rpc) is the
-// stronger, deploy-wide complement. A request the platform's cache answers
-// (the Jupiter route's shared 200) never reaches a bucket.
+// firewall rule on the keyed routes (/api/dflow/*, /api/jupiter/search and
+// /api/rpc) is the stronger, deploy-wide complement. A request the
+// platform's cache answers (the Jupiter route's shared 200) never reaches
+// these in-memory buckets, though a firewall rule still counts it.
 
 import { sessionId } from "./sessionCookie";
 
