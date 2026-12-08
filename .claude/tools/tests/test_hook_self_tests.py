@@ -43,6 +43,7 @@ EXPECTED = (
     "no_compound_bash.py",
     "no_destructive_bash.py",
     "no_git_grep.py",
+    "no_pointer_branch_access.py",
     "no_private_key_access.py",
     "worktree_edit_guard.py",
 )

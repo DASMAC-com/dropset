@@ -261,6 +261,15 @@ credentials that resolve. The profile is an **optional**
 `docs/conventions/aws-infra.md` and
 `docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
+### Node staging
+
+A PR changing the node code paths is **staged before it merges**: the
+session agrees its turn with the scheduler, then asks and gives back only
+through `.claude/tools/node_staging.py`. Sessions never move `prod` or
+`staging`, approve a prod run or force-release; the guard
+`no_pointer_branch_access.py` (no escape marker) refuses those. Detail:
+`docs/conventions/node-staging.md`.
+
 ## Skill tooling
 
 A skill's deterministic helper is **Python under `.claude/tools/`**
@@ -355,6 +364,7 @@ does **not** commit: the compound-shell, **git-grep**, destructive-command
 and AI-attribution guards above; the **worktree
 edit-path guard** (blocks a file-mutating tool targeting a base-repo
 absolute path from a worktree session, and advises on a `Read` there);
+the **pointer-branch guard** (Node staging, above);
 and the **private-key guard**
 with its `permissions.deny` rules (no agent session or sub-agent
 touches the mainnet keys or runs a mainnet operation; no escape
@@ -370,8 +380,8 @@ including the **session secrets**, resolved from 1Password at launch
 (a dispatched tab is handed its dispatcher's over a one-shot pipe),
 never written to a config file. A 1Password SSH prompt for a private
 key from anything but the mainnet cockpit TUI is refused, commit
-signing excepted. Both settings files are git-ignored, so all
-of it is opt-in; `settings.local.json` is **one shared file resolved
+signing excepted. Both settings files are git-ignored, so all of it is opt-in;
+`settings.local.json` is **one shared file resolved
 through worktrees to the main checkout**. A committed guard is **inert
 until wired**:
 `make hook-wiring` (also run by the daily upkeep pass) names every

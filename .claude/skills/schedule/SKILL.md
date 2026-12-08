@@ -576,3 +576,9 @@ session that died mid-review — offer to resume it.
   placed or declined, Todo priority writes and hand-overs filed;
   re-plan around each, and around a rebase ruling that changes an
   in-flight issue's scope, like any re-scope (step 5).
+- **One node staging turn is out at a time.** A session asks by
+  message naming its PR; give the turn when none is out, record the
+  holder (session and PR) in the checkpoint notes, and give the next
+  on the holder's turn-over message or once `staging` is back on main.
+  It never force-releases or approves a prod run
+  (`docs/conventions/node-staging.md` → "Taking a turn").
