@@ -3,9 +3,8 @@
 - **Run `init-pr` first.** At the start of a worktree session,
   if the `init-pr` skill hasn't been run yet, suggest running it
   before other work — it opens the draft PR that every later tool
-  keys on. It does not warm CI: remote CI runs once per PR, after
-  the full local suite (`docs/ci.md` → "8. Local-first remote
-  runs").
+  keys on. It does not warm CI: remote CI runs once per PR, at the
+  merge gate (`docs/ci.md` → "8. Local-first remote runs").
 - **Commit as you go.** While working a PR, run `commit-changes`
   at each natural checkpoint — a coherent change, a green test —
   instead of queueing one big commit for the end. The skill is
@@ -108,11 +107,11 @@ the merge gate, so that is where the ask lands.
   which falls back to `--no-gpg-sign` itself) and `review-pr` do it for
   every later commit and rebase.
 - **At the gate**, `review-pr` runs `python3 .claude/tools/ci_runs.py gate`,
-  which folds the re-sign, the trigger, the ready flip (`--ready`) and the
-  checks wait into one call. It runs `resign_branch.py resign` after the full
-  local suite and **before** the CI trigger: one pass that replays the branch
-  onto its own merge base signing each commit, then force-pushes with a pinned
-  lease and cancels the runs still going on the old SHAs
+  which folds the re-sign, the trigger, the local race, the ready flip
+  (`--ready`) and the checks wait into one call. It runs
+  `resign_branch.py resign` **before** the CI trigger: one pass that replays the
+  branch onto its own merge base signing each commit, then force-pushes with a
+  pinned lease and cancels the runs still going on the old SHAs
   (`ci_runs.py cancel-stale`). Every replayed commit keeps its message, so a
   re-signed trailer head starts no run (an earlier trigger commit at the head
   runs again, and cancel-stale drops what it supersedes); `ci_runs.py trigger`

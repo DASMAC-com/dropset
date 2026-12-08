@@ -198,8 +198,14 @@ class CancelHeadTest(unittest.TestCase):
                 ("pulls/7", [pr_reply(HEAD)]),
                 (
                     "actions/runs",
-                    [runs_reply(run(1, OLD), run(2, HEAD), run(3, HEAD),
-                                run(4, HEAD, status="completed"))],
+                    [
+                        runs_reply(
+                            run(1, OLD),
+                            run(2, HEAD),
+                            run(3, HEAD),
+                            run(4, HEAD, status="completed"),
+                        )
+                    ],
                 ),  # fmt: skip
             ]
         )
@@ -431,9 +437,7 @@ class GateTest(unittest.TestCase):
     def test_the_default_order_is_resign_trigger_then_the_race(self):
         code, line = self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT)
         self.assertEqual(code, 0, line)
-        self.assertEqual(
-            self.events, ["resign", "trigger", ("local", True), "wait"]
-        )
+        self.assertEqual(self.events, ["resign", "trigger", ("local", True), "wait"])
         self.assertIn(f"raced | {LOCAL_GREEN}", line)
         # The trigger commit itself is unchanged by the new order.
         commit = self.fake.calls[self.fake.index("git commit")]
@@ -515,9 +519,7 @@ class GateTest(unittest.TestCase):
         self.assertTrue(no_commit_or_push(self.fake))
 
     def test_a_locked_signer_with_a_local_red_reports_the_red(self):
-        code, line = self.gate(
-            (1, "resign-branch | 2 unsigned"), local=(1, LOCAL_RED)
-        )
+        code, line = self.gate((1, "resign-branch | 2 unsigned"), local=(1, LOCAL_RED))
         self.assertEqual(code, 4)
         self.assertIn("held", line)
         self.assertTrue(no_commit_or_push(self.fake))
@@ -547,6 +549,13 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("ready flip failed", line)
         self.assertEqual(self.waited, [])
+
+    def test_a_red_race_leaves_the_draft_alone(self):
+        fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules()])
+        code, _ = self.gate((0, "resign-branch | x"), fake=fake, ready=True,
+                            local=(1, LOCAL_RED))  # fmt: skip
+        self.assertEqual(code, 4)
+        self.assertFalse(any("ready" in c for c in fake.calls))
 
     def test_a_trigger_refusal_leaves_the_draft_alone(self):
         fake = FakeRunner([("pr ready", [(0, "", "")]), *trigger_rules(staged=1)])

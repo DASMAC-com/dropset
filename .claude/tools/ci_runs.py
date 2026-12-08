@@ -55,8 +55,8 @@ locally. ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` is validated here and read
 by nothing else yet.
 
 ``--ready`` marks the draft ready (``gh pr ready``) after the trigger lands
-and before the wait, the flip ``review-pr`` used to make over the MCP a turn
-earlier, so it can no longer run ahead of the gate.
+and the local gate is green, before the wait, the flip ``review-pr`` used to
+make over the MCP a turn earlier, so it can no longer run ahead of the gate.
 
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
@@ -350,7 +350,10 @@ def run_local(repo: str, pr: int, remote_started: bool) -> tuple[int, str]:
     if verdicts:
         return proc.returncode, verdicts[-1]
     lines = (proc.stderr or proc.stdout).strip().splitlines()
-    return proc.returncode or 1, f"verify-head: no verdict ({lines[-1] if lines else ''})"
+    return (
+        proc.returncode or 1,
+        f"verify-head: no verdict ({lines[-1] if lines else ''})",
+    )
 
 
 #: The local verdict a head that never registered a check ends on.
@@ -428,8 +431,9 @@ def gate(
     rewrite), 4 when the local gate ended anything but ``GREEN``.
 
     ``ready`` marks the draft ready for review (``gh pr ready``) once the
-    trigger has landed, so the flip can never precede the re-sign and the
-    trigger, and a refusal before it leaves the PR a draft. No workflow
+    trigger has landed and the local gate is green, so the flip can never
+    precede them, and a refusal or a red before it leaves the PR a draft.
+    No workflow
     listens on ``ready_for_review``, so the flip starts no second run. A
     failed flip is exit 2 with the run started and nothing waited on.
     """
@@ -491,12 +495,6 @@ def gate(
         if locked:
             return held(f"{signed} | {exc}")
         return 2, f"gate | {signed} | trigger refused | {exc}"
-    if ready:
-        try:
-            _ok(runner, ["gh", "pr", "ready", str(pr), "--repo", repo])
-        except Refused as exc:
-            return 2, f"gate | {signed} | {triggered} | ready flip failed | {exc}"
-        triggered += " | marked ready"
     if together:
         head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
         code, verdict = local(repo, pr, True)
@@ -513,6 +511,13 @@ def gate(
         triggered += f" | raced | {verdict}"
     else:
         triggered += f" | {ran[-1]}"
+    if ready:
+        # After the local gate's green, so a red leaves the PR a draft.
+        try:
+            _ok(runner, ["gh", "pr", "ready", str(pr), "--repo", repo])
+        except Refused as exc:
+            return 2, f"gate | {signed} | {triggered} | ready flip failed | {exc}"
+        triggered += " | marked ready"
     try:
         verdict = wait(repo, pr, base, snapshot, verdict_out)
     except Refused as exc:
