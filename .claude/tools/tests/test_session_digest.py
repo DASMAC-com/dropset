@@ -277,9 +277,24 @@ class EndToEndTests(DigestFixture):
         )
         self.assertNotIn("$0", block)
 
+    def test_a_trivial_session_is_one_row_of_the_closing_table(self):
+        self.build()
+        self.run_digest()
+        text = self.digest_text()
+        # ENG-2001: no account, 1 turn — a row, not a block.
+        self.assertNotIn("### ENG-2001", text)
+        self.assertNotIn("**Session account**: no account", text)
+        trivial = text.split("## Trivial sessions")[1]
+        self.assertIn("| Issue | Verb | Cost | Turns |", trivial)
+        cost = f"{sm.money(rates_fixture.table()[MODEL].cache_read)} ({sm.NOT_BILLED})"
+        self.assertIn(f"| ENG-2001 (22222222) | chore | {cost} | 1 |", trivial)
+        # The session with an account keeps its block, before the table.
+        self.assertLess(text.index("### ENG-2170"), text.index("## Trivial sessions"))
+        self.assertNotIn("ENG-2170", trivial)
+
     def test_the_digest_slices_prices_and_attributes_each_session(self):
         self.build()
-        summary = self.run_digest()
+        summary = self.run_digest("--digest-full")
         self.assertEqual(summary["sessions"], 2)
         rates = rates_fixture.table()[MODEL]
         window_bedrock = rates.cache_write_1h + rates.cache_read

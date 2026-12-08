@@ -490,12 +490,14 @@ an item the operator executes by hand `[Operator]`.
   `--notes <file>` on every dispatch, and edit that one file when a sibling
   merges, never each kick-off. A line that stands for good goes in the shared
   file.
-- **A fleet-wide notice to live sessions is one turn.** Compose
-  the text once, name the recipients from one `ListAgents` read,
-  and send every `SendMessage` in the same turn — never one
-  recipient per turn. The turn count is the cost; there is no
-  broadcast tool, and typing into tabs is ruled out (it lands as
-  operator input and can clobber a half-typed prompt).
+- **A line for N sessions is one turn** — a fleet-wide notice, a
+  relay to the affected few ("merged, rebase", a wind-down
+  verdict) or a correction to either. Compose the text once, name
+  the recipients from one `ListAgents` read, and send all N
+  `SendMessage` calls in the same turn — never one recipient per
+  turn. The turn count is the cost; there is no broadcast tool,
+  and typing into tabs is ruled out (it lands as operator input
+  and can clobber a half-typed prompt).
 - **An `architect` kick-off is this fixed text, never a
   paraphrase:** "Two stages: agree the spec and file nothing,
   then run `ratify-staged`; open your handoff with the task list

@@ -321,6 +321,10 @@ dollars, flagged lines, and the path.
   across days shows up in each day's digest with only that window's
   slice, so no message is counted twice. The first request of each later
   day re-writes the cached prefix, and that cost gets its own line.
+- **A trivial session is one row instead.** A finished session with no
+  account, under five turns and no private target dir goes into a
+  closing `## Trivial sessions` table (issue, verb, cost, turns);
+  `--digest-full` keeps its block.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`
