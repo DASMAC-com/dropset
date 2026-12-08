@@ -132,7 +132,10 @@ pub(crate) mod child {
     /// Whether this process is a child run. A child test returns at once
     /// otherwise, so `--ignored` never installs the hook in a parent.
     pub fn is_child() -> bool {
-        env::var_os(ENV).is_some()
+        // Through the settings' one door to the environment.
+        crate::settings::env::snapshot()
+            .iter()
+            .any(|(name, _)| name == ENV)
     }
 
     /// The test name the test harness uses for `name` in the module at `module`
