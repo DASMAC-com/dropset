@@ -403,12 +403,22 @@ wasm: check-wasm
 # The `--write` flag makes each example write its canonical JSON straight
 # to sdk/conformance/*.json (instead of stdout, avoiding a shell redirect),
 # so the generators stay the single source of truth.
+#
+# One build over the SDK test package set, then the binaries run directly
+# (each bakes its output path in at compile time). A `cargo run -p` per
+# crate resolved features for that crate alone, so syn, serde and bytemuck
+# were rebuilt per run and again by the SDK job's `cargo test`, which now
+# reuses this build.
+SDK_TEST_PACKAGES := -p dropset-math-core -p dropset-interface -p dropset-sdk
+CONFORMANCE_GENERATORS := gen_conformance gen_quoting gen_share \
+	gen_simulate_swap
 .PHONY: conformance-vectors
 conformance-vectors:
-	cargo run -p dropset-math-core --example gen_conformance -- --write
-	cargo run -p dropset-math-core --example gen_quoting -- --write
-	cargo run -p dropset-math-core --example gen_share -- --write
-	cargo run -p dropset-interface --example gen_simulate_swap -- --write
+	cargo build $(SDK_TEST_PACKAGES) $(CONFORMANCE_GENERATORS:%=--example %)
+	$(CARGO_TARGET)/debug/examples/gen_conformance --write
+	$(CARGO_TARGET)/debug/examples/gen_quoting --write
+	$(CARGO_TARGET)/debug/examples/gen_share --write
+	$(CARGO_TARGET)/debug/examples/gen_simulate_swap --write
 
 # Freshness gate (CI): regenerate the vectors, then stage + diff against
 # HEAD so a hand-edited or stale vector — and an added or removed one —
@@ -424,7 +434,7 @@ check-conformance-vectors: conformance-vectors
 # the conformance vectors) and the TS conformance check.
 .PHONY: sdk-test
 sdk-test: check-pnpm
-	cargo test -p dropset-math-core -p dropset-interface -p dropset-sdk
+	cargo test $(SDK_TEST_PACKAGES)
 	cd sdk/ts && pnpm test
 
 # === Dev servers & control plane ===

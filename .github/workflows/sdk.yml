@@ -111,7 +111,9 @@ jobs:
       run: 'pnpm --filter @dropset/sdk run build'
     # Off-chain Rust crates (no program .so needed): unit tests + the
     # math-core conformance vectors, plus the WASM target build over
-    # `dropset-interface` (its `wasm` feature pulls in math-core's).
+    # `dropset-interface` (its `wasm` feature pulls in math-core's). The
+    # package set is the Makefile's SDK_TEST_PACKAGES: the vectors step
+    # builds the generators over it, so this step reuses that dep build.
     - if: |
         steps.reach.outputs.hit == 'true'
       run: 'cargo test -p dropset-math-core -p dropset-interface -p dropset-sdk'
