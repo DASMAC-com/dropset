@@ -298,7 +298,10 @@ mod tests {
             ),
             ("timeout", Box::new(|| Err(io::ErrorKind::TimedOut.into()))),
             ("missing", Box::new(|| Err(io::ErrorKind::NotFound.into()))),
-            ("other", Box::new(|| Err(io::ErrorKind::PermissionDenied.into()))),
+            (
+                "other",
+                Box::new(|| Err(io::ErrorKind::PermissionDenied.into())),
+            ),
         ];
         for (name, read) in failures {
             let (result, calls, _) = run(REFERENCE, None, read, true);

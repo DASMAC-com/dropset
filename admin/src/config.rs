@@ -1,3 +1,4 @@
+// cspell:word Vjcm
 //! The config: one TOML file of non-secrets, always named by `--config`.
 //!
 //! There is no default path, and the tool writes nothing under the home
@@ -132,8 +133,12 @@ impl Config {
     /// The market the config names: the PDA of its two mints, under the
     /// cluster's program id.
     pub fn market(&self) -> Pubkey {
-        dropset_sdk::cluster::market_pda(&self.cluster.program_id(), &self.base_mint, &self.quote_mint)
-            .0
+        dropset_sdk::cluster::market_pda(
+            &self.cluster.program_id(),
+            &self.base_mint,
+            &self.quote_mint,
+        )
+        .0
     }
 }
 
@@ -154,7 +159,10 @@ fn parse_pairs(text: &str) -> Result<Vec<(String, String)>> {
             // Named only when it is shaped like a key: the text before a
             // stray `=` could be the body of a pasted base64 secret.
             if !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-                bail!("line {n}: unknown key `{key}` — expected one of {}", KEYS.join(", "));
+                bail!(
+                    "line {n}: unknown key `{key}` — expected one of {}",
+                    KEYS.join(", ")
+                );
             }
             bail!("line {n}: expected key = \"value\" with a known key");
         }
@@ -258,10 +266,16 @@ mod tests {
             ("op_account", Some("acct")),
         ]))
         .unwrap();
-        assert_eq!(ok.cluster.program_id(), dropset_sdk::cluster::DROPSET_MAINNET_ID);
+        assert_eq!(
+            ok.cluster.program_id(),
+            dropset_sdk::cluster::DROPSET_MAINNET_ID
+        );
         let literal = "https://rpc.example.com/?api-key=SUPERSECRET";
         let e = err(&[("cluster", Some("mainnet")), ("rpc_url", Some(literal))]);
-        assert!(e.contains("1Password reference") && !e.contains("SUPERSECRET"), "{e}");
+        assert!(
+            e.contains("1Password reference") && !e.contains("SUPERSECRET"),
+            "{e}"
+        );
         let e = err(&[("cluster", Some("mainnet")), ("rpc_url", Some(reference))]);
         assert!(e.contains("op_account"), "{e}");
     }
@@ -291,11 +305,15 @@ mod tests {
     #[test]
     fn a_missing_unknown_repeated_or_malformed_key_is_refused() {
         assert!(err(&[("log", None)]).contains("`log` is required"));
-        assert!(err(&[("progam_id", Some("x"))]).contains("unknown key `progam_id`"));
+        assert!(err(&[("program_id", Some("x"))]).contains("unknown key `program_id`"));
         let twice = format!("{}cluster = \"localnet\"\n", text(&[]));
         let e = format!("{:#}", Config::parse(&twice).unwrap_err());
         assert!(e.contains("set twice"), "{e}");
-        for bad in ["cluster = localnet", "cluster = \"localnet\" x", "cluster = \"a\\nb\""] {
+        for bad in [
+            "cluster = localnet",
+            "cluster = \"localnet\" x",
+            "cluster = \"a\\nb\"",
+        ] {
             let body = text(&[("cluster", None)]) + bad + "\n";
             let e = format!("{:#}", Config::parse(&body).unwrap_err());
             assert!(e.contains("plain \"string\""), "{bad}: {e}");

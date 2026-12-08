@@ -14,7 +14,8 @@ bytemuck = "1"
 # The Codama instruction builders and the slab layout mirror the plans read,
 # behind the blocking `RpcClient` the `fetch` feature brings.
 dropset-sdk = { path = "../sdk/rs", features = ["fetch"] }
-# EINVAL on macOS's read-timeout set after the SSH agent hangs up.
+# The invalid-argument error code macOS returns on a read-timeout set after
+# the SSH agent hangs up.
 libc = "0.2"
 # Pinned to the SDK's 3.x line, as the existing cockpit is, so there is one
 # `Pubkey` / `Instruction` / `RpcClient` type across builder and send paths.

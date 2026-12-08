@@ -41,6 +41,11 @@ that reaches toward them:
    ``--keys-file``. ``make mainnet-demo`` (watch-only, ephemeral key) stays
    allowed here; the binary itself refuses an agent shell on mainnet. An RPC
    URL carrying userinfo (``http://localhost@host``) is never localnet.
+   **The admin tool**: ``dropset-admin`` with ``--config`` (its cluster is in
+   the file, so every config is treated as mainnet), and any ``cargo run``
+   of it (``-p`` / ``--package`` / ``--bin dropset-admin`` or
+   ``--manifest-path admin/Cargo.toml``; cargo has a ``--config`` of its own,
+   so the flag is not read there). Its tests stay allowed.
 5. **The four reference files** — ``tui/private-keys.env``,
    ``infra/localnet/secrets.local.env``, ``frontend/.env.local`` and
    ``~/.config/1Password/ssh/agent.toml`` — may not be mutated, through
@@ -278,6 +283,40 @@ def _cockpit_reason(args):
     return None
 
 
+ADMIN_BINARY = "dropset-admin"
+ADMIN_REASON = "the admin tool (%s), which signs mainnet operations"
+
+
+def _admin_reason(args):
+    """Rule 4 for the admin binary: any run naming a config."""
+    if any(tok == "--config" or tok.startswith("--config=") for tok in args):
+        return ADMIN_REASON % "`dropset-admin --config`"
+    return None
+
+
+def _flag_values(args, short, long):
+    """Every value of ``short`` / ``long`` in its four spellings."""
+    values = []
+    for i, tok in enumerate(args):
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if tok in (short, long):
+            values.append(nxt)
+        elif tok.startswith(long + "="):
+            values.append(tok.split("=", 1)[1])
+        elif short and tok.startswith(short) and len(tok) > len(short):
+            values.append(tok[len(short) :].lstrip("="))
+    return values
+
+
+def _runs_admin(args):
+    """Whether a `cargo run` names the admin package, binary or manifest."""
+    named = _flag_values(args, "-p", "--package") + _flag_values(args, "", "--bin")
+    manifests = _flag_values(args, "", "--manifest-path")
+    return ADMIN_BINARY in named or any(
+        m.replace("\\", "/").rstrip("/").endswith("admin/Cargo.toml") for m in manifests
+    )
+
+
 def _teardown_reason(args):
     for url in _rpc_urls(args):
         if not _is_local(url):
@@ -329,6 +368,8 @@ def _cargo_reason(args):
     subcommand = next((a for a in args if not a.startswith("-")), None)
     if subcommand not in ("run", "r"):
         return None
+    if _runs_admin(args):
+        return ADMIN_REASON % "`cargo run` of dropset-admin"
     for i, tok in enumerate(args):
         binary = None
         if tok == "--bin" and i + 1 < len(args):
@@ -421,6 +462,8 @@ def _command_reason(argv, assigns, env_args, cwd):
         return _make_reason(args, env_args)
     if name == "dropset-tui":
         return _cockpit_reason(args)
+    if name == ADMIN_BINARY:
+        return _admin_reason(args)
     if name == "dropset-teardown":
         return _teardown_reason(args)
     if name == "cargo":
@@ -659,6 +702,18 @@ BASH_CASES = [
     ("cargo build -p dropset-tui --release", False),
     ("make mainnet-demo", False),
     ("make tui", False),
+    # Rule 4: the admin tool, whose cluster is in its config.
+    ("dropset-admin --config ~/admin/mainnet.toml cancel-quote --vault 1", True),
+    ("./target/release/dropset-admin --config=x.toml cancel-quote --vault 1", True),
+    ("cargo run -p dropset-admin -- --config x.toml cancel-quote --vault 1", True),
+    ("cargo r -p dropset-admin -- --help", True),
+    ("cargo run --bin=dropset-admin", True),
+    ("cargo run --manifest-path admin/Cargo.toml -- --config x", True),
+    ("dropset-admin --help", False),
+    ("cargo test -p dropset-admin", False),
+    ("cargo build -p dropset-admin --release", False),
+    ("cargo run -p dropset-node --config build.jobs=2", False),
+    ("make admin-localnet-test", False),
     # Rule 5: Bash mutation of a reference file.
     ("echo x > tui/private-keys.env", True),
     ("echo x >> frontend/.env.local", True),

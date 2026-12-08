@@ -299,6 +299,30 @@ class CockpitTests(Base):
             "cargo build -p dropset-tui --release",
         )
 
+    def test_the_admin_tool_with_a_config_or_through_cargo_run(self):
+        # Its cluster is in the config file, so every config counts as mainnet.
+        self.assertBlocked(
+            "dropset-admin --config ~/admin/mainnet.toml cancel-quote --vault 1",
+            "./target/debug/dropset-admin cancel-quote --vault 1 --config=x.toml",
+            "cargo run -p dropset-admin -- --config x.toml cancel-quote --vault 1",
+            "cargo run --package=dropset-admin",
+            "cargo r -pdropset-admin -- --help",
+            "cargo run --bin dropset-admin -- --config x",
+            "cargo run --manifest-path ./admin/Cargo.toml -- --config x",
+            "true; dropset-admin --config x cancel-quote --vault 2",
+        )
+
+    def test_the_admin_tool_help_tests_and_builds(self):
+        self.assertAllowed(
+            "dropset-admin --help",
+            "cargo test -p dropset-admin",
+            "cargo build -p dropset-admin --release",
+            "make admin-localnet-test",
+            # Cargo's own `--config` on another package is not the admin tool's.
+            "cargo run -p dropset-node --config build.jobs=2",
+            "grep -n dropset-admin Makefile",
+        )
+
 
 class ReferenceFileTests(Base):
     """Rule 5: mutation of the four reference files."""

@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn the_help_names_every_command_and_the_requote() {
+    fn the_help_names_every_command_and_the_quote_again() {
         let help = help();
         assert!(help.contains("cancel-quote --vault <n>"), "{help}");
         assert!(help.contains("will quote again"), "{help}");

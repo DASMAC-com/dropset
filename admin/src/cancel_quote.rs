@@ -39,7 +39,9 @@ impl Operation for CancelQuote {
         let (idx, vault) = market.vault(self.vault)?;
         let refuse = |why: String| PlanError::Refused(anyhow!("vault #{}: {why}", self.vault));
         if vault.tombstoned != 0 {
-            return Err(refuse("closed — matching never visits it; nothing to cancel".into()));
+            return Err(refuse(
+                "closed — matching never visits it; nothing to cancel".into(),
+            ));
         }
         let authority = Pubkey::new_from_array(vault.quote_authority);
         if authority != config.quote {
@@ -51,7 +53,9 @@ impl Operation for CancelQuote {
         }
         let (bids, asks) = vault.profile.size_bps_sums();
         if (bids, asks) == (0, 0) {
-            return Err(refuse("every level is already zero — nothing to send".into()));
+            return Err(refuse(
+                "every level is already zero — nothing to send".into(),
+            ));
         }
         let mut state = idx.to_le_bytes().to_vec();
         state.extend(vault.seq.get().to_le_bytes());

@@ -91,7 +91,10 @@ mod tests {
         );
         assert_eq!(line.matches('\n').count(), 1);
         assert_eq!(line.matches('\t').count(), 3);
-        assert!(line.starts_with("ts=7\tcluster=mainnet\tstep=cancel-quote"), "{line}");
+        assert!(
+            line.starts_with("ts=7\tcluster=mainnet\tstep=cancel-quote"),
+            "{line}"
+        );
     }
 
     #[test]

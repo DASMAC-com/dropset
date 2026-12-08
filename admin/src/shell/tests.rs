@@ -203,13 +203,25 @@ fn a_confirmed_cancel_sends_one_zero_profile_signed_and_paid_by_the_quote_key() 
     let sent = chain.sent.borrow();
     assert_eq!(sent.len(), 1);
     let tx = &sent[0];
-    assert_eq!(tx.message.account_keys[0], quote.pubkey(), "the quote key pays");
+    assert_eq!(
+        tx.message.account_keys[0],
+        quote.pubkey(),
+        "the quote key pays"
+    );
     assert_eq!(tx.message.header.num_required_signatures, 1);
     assert!(tx.signatures[0].verify(quote.pubkey().as_ref(), &tx.message_data()));
     assert_eq!(sigs, &vec![tx.signatures[0]]);
-    assert!(run.out.contains("bids 500 bps, asks 500 bps"), "{}", run.out);
+    assert!(
+        run.out.contains("bids 500 bps, asks 500 bps"),
+        "{}",
+        run.out
+    );
     assert!(run.out.contains("signs: quote"), "{}", run.out);
-    assert!(!run.out.contains("PERMANENT"), "a cancel is reversible: {}", run.out);
+    assert!(
+        !run.out.contains("PERMANENT"),
+        "a cancel is reversible: {}",
+        run.out
+    );
     assert!(run.log.contains("status=sent") && run.log.contains("status=confirmed"));
     assert!(run.log.contains("vault=7") && run.log.contains("command=cancel-quote"));
 }
@@ -234,10 +246,16 @@ fn a_wrong_cluster_refuses_before_the_plan() {
     chain.genesis.replace([MAINNET_GENESIS_HASH].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
     assert!(err(&run).contains("MAINNET-BETA"), "{}", err(&run));
-    assert!(!run.out.contains("cancel-quote on"), "no plan printed: {}", run.out);
+    assert!(
+        !run.out.contains("cancel-quote on"),
+        "no plan printed: {}",
+        run.out
+    );
     // A genesis that turns into mainnet after the `yes` refuses too.
     let chain = Fake::new(&config);
-    chain.genesis.replace([LOCAL_GENESIS, MAINNET_GENESIS_HASH].into());
+    chain
+        .genesis
+        .replace([LOCAL_GENESIS, MAINNET_GENESIS_HASH].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
     assert!(err(&run).contains("MAINNET-BETA"));
     assert!(chain.sent.borrow().is_empty());
@@ -253,7 +271,11 @@ fn a_state_change_between_plan_and_yes_refuses() {
         .markets
         .replace([slab(&config.quote, |_| {}), moved].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
-    assert!(err(&run).contains("state changed since the plan"), "{}", err(&run));
+    assert!(
+        err(&run).contains("state changed since the plan"),
+        "{}",
+        err(&run)
+    );
     assert!(chain.sent.borrow().is_empty());
     // A vault the work already reached in between refuses as done.
     let chain = Fake::new(&config);
@@ -274,7 +296,11 @@ fn a_lost_confirmation_reports_unknown_with_the_signature() {
     chain.statuses.replace([Ok(Status::Pending)].into());
     chain.height.set(101);
     let run = run_with(&config, &chain, &quote, "yes\n");
-    let Ok(Outcome::Unknown { signature, confirmed }) = &run.result else {
+    let Ok(Outcome::Unknown {
+        signature,
+        confirmed,
+    }) = &run.result
+    else {
         panic!("{:?}", run.result);
     };
     assert!(confirmed.is_empty());
@@ -285,7 +311,11 @@ fn a_lost_confirmation_reports_unknown_with_the_signature() {
     let chain = Fake::new(&config);
     chain.statuses.replace([Err(())].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
-    assert!(matches!(run.result, Ok(Outcome::Unknown { .. })), "{:?}", run.result);
+    assert!(
+        matches!(run.result, Ok(Outcome::Unknown { .. })),
+        "{:?}",
+        run.result
+    );
 }
 
 #[test]
@@ -293,9 +323,18 @@ fn a_rerun_after_a_lost_confirmation_refuses_when_the_work_is_done() {
     let quote = Keypair::new();
     let config = config(&quote);
     let chain = Fake::new(&config);
-    chain.markets.replace([slab(&config.quote, |v| v.profile = bytemuck::Zeroable::zeroed())].into());
+    chain.markets.replace(
+        [slab(&config.quote, |v| {
+            v.profile = bytemuck::Zeroable::zeroed()
+        })]
+        .into(),
+    );
     let run = run_with(&config, &chain, &quote, "yes\n");
-    assert!(err(&run).contains("already zero — nothing to send"), "{}", err(&run));
+    assert!(
+        err(&run).contains("already zero — nothing to send"),
+        "{}",
+        err(&run)
+    );
 }
 
 #[test]
@@ -308,7 +347,11 @@ fn an_rpc_failure_gets_one_retry_then_stops() {
     chain.account_fails.set(1);
     chain.send_fails.set(1);
     let run = run_with(&config, &chain, &quote, "yes\n");
-    assert!(matches!(run.result, Ok(Outcome::Confirmed(_))), "{:?}", run.result);
+    assert!(
+        matches!(run.result, Ok(Outcome::Confirmed(_))),
+        "{:?}",
+        run.result
+    );
     assert!(run.out.contains("retrying once"), "{}", run.out);
     // Two in a row stop the command, nothing sent.
     for which in ["genesis", "account", "send"] {
@@ -335,7 +378,10 @@ fn a_short_fee_balance_refuses_naming_the_amount() {
     chain.balance = 1_000;
     let run = run_with(&config, &chain, &quote, "yes\n");
     let e = err(&run);
-    assert!(e.contains("holds 1000 lamports") && e.contains("5000 lamport fee"), "{e}");
+    assert!(
+        e.contains("holds 1000 lamports") && e.contains("fee of 5000 lamports"),
+        "{e}"
+    );
     assert!(e.contains("at least 4000"), "{e}");
     assert!(chain.sent.borrow().is_empty());
 }
@@ -348,7 +394,10 @@ fn a_declined_or_locked_agent_stops_naming_the_key_and_the_count() {
     let run = run_with(&config, &chain, &Declined(quote.pubkey()), "yes\n");
     let e = err(&run);
     assert!(e.contains(&format!("quote key {}", quote.pubkey())), "{e}");
-    assert!(e.contains("0 of 1 signatures made") && e.contains("nothing sent"), "{e}");
+    assert!(
+        e.contains("0 of 1 signatures made") && e.contains("nothing sent"),
+        "{e}"
+    );
     assert!(chain.sent.borrow().is_empty());
 }
 
@@ -370,7 +419,12 @@ fn a_signature_that_does_not_verify_is_refused() {
             false
         }
     }
-    let run = run_with(&config, &chain, &Liar(quote.pubkey(), Keypair::new()), "yes\n");
+    let run = run_with(
+        &config,
+        &chain,
+        &Liar(quote.pubkey(), Keypair::new()),
+        "yes\n",
+    );
     assert!(err(&run).contains("does not verify"), "{}", err(&run));
     assert!(chain.sent.borrow().is_empty());
 }
@@ -383,7 +437,10 @@ fn a_program_rejection_in_simulation_sends_nothing() {
     chain.sim_err = Some("InstructionError(0, Custom(6000))".into());
     let run = run_with(&config, &chain, &quote, "yes\n");
     let e = err(&run);
-    assert!(e.contains("would reject") && e.contains("Program log"), "{e}");
+    assert!(
+        e.contains("would reject") && e.contains("Program log"),
+        "{e}"
+    );
     assert!(chain.sent.borrow().is_empty());
 }
 
@@ -397,11 +454,15 @@ fn a_vault_this_quote_key_cannot_sign_for_or_a_closed_one_is_refused() {
     let run = run_with(&config, &chain, &quote, "yes\n");
     assert!(err(&run).contains("freeze-vault"), "{}", err(&run));
     let chain = Fake::new(&config);
-    chain.markets.replace([slab(&config.quote, |v| v.tombstoned = 1)].into());
+    chain
+        .markets
+        .replace([slab(&config.quote, |v| v.tombstoned = 1)].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
     assert!(err(&run).contains("closed"), "{}", err(&run));
     let chain = Fake::new(&config);
-    chain.markets.replace([slab(&config.quote, |v| v.seq = 8.into())].into());
+    chain
+        .markets
+        .replace([slab(&config.quote, |v| v.seq = 8.into())].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
     assert!(err(&run).contains("no vault #7"), "{}", err(&run));
 }

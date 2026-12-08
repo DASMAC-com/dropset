@@ -185,7 +185,10 @@ mod tests {
             client.balance(&Pubkey::new_unique()).unwrap_err(),
         ] {
             let msg = format!("{err:#}");
-            assert!(!msg.contains("LeakedToken") && !msg.contains("127.0.0.1"), "{msg}");
+            assert!(
+                !msg.contains("LeakedToken") && !msg.contains("127.0.0.1"),
+                "{msg}"
+            );
         }
     }
 }

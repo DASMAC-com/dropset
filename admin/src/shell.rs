@@ -165,7 +165,10 @@ impl Io<'_> {
     }
 
     fn signer(&self, address: &Pubkey) -> Option<&dyn Signer> {
-        self.signers.iter().copied().find(|s| s.pubkey() == *address)
+        self.signers
+            .iter()
+            .copied()
+            .find(|s| s.pubkey() == *address)
     }
 
     /// `op`'s plan, with one retry when its read fails.
@@ -218,7 +221,12 @@ pub fn run(op: &dyn Operation, config: &Config, io: &mut Io) -> Result<Outcome> 
     for tx in &again.txs {
         match send_one(io, tx, &fields, confirmed.len(), again.txs.len())? {
             Sent::Confirmed(signature) => confirmed.push(signature),
-            Sent::Unknown(signature) => return Ok(Outcome::Unknown { signature, confirmed }),
+            Sent::Unknown(signature) => {
+                return Ok(Outcome::Unknown {
+                    signature,
+                    confirmed,
+                })
+            }
         }
     }
     Ok(Outcome::Confirmed(confirmed))
@@ -239,8 +247,8 @@ fn check_fees(io: &mut Io, plan: &Plan) -> Result<()> {
         let balance = io.retry("the payer's balance", || chain.balance(&payer))?;
         if balance < fee {
             bail!(
-                "the {role} key {payer} holds {balance} lamports, short of the {fee} lamport \
-                 fee — fund it with at least {} lamports; nothing sent",
+                "the {role} key {payer} holds {balance} lamports, short of the fee of {fee} \
+                 lamports — fund it with at least {} lamports; nothing sent",
                 fee - balance
             );
         }
@@ -276,7 +284,9 @@ fn confirm(io: &mut Io) -> Result<()> {
     let _ = write!(io.out, "Type 'yes' to send: ");
     let _ = io.out.flush();
     let mut line = String::new();
-    io.input.read_line(&mut line).context("read the confirmation")?;
+    io.input
+        .read_line(&mut line)
+        .context("read the confirmation")?;
     if line.trim() != "yes" {
         bail!("not confirmed — nothing sent");
     }
@@ -301,7 +311,10 @@ fn send_one(
         if done == 0 {
             anyhow!("{what}; nothing sent")
         } else {
-            anyhow!("{what}; transaction {} of {total} not sent, {done} before it confirmed", done + 1)
+            anyhow!(
+                "{what}; transaction {} of {total} not sent, {done} before it confirmed",
+                done + 1
+            )
         }
     };
     let (blockhash, last_valid) = io
@@ -314,7 +327,10 @@ fn send_one(
         .map_err(|e| nothing(format!("{e:#}")))?;
     if let Some(err) = sim.err {
         let logs = sim.logs.join("\n");
-        return Err(nothing(format!("the program would reject {}: {err}\n{logs}", tx.label)));
+        return Err(nothing(format!(
+            "the program would reject {}: {err}\n{logs}",
+            tx.label
+        )));
     }
     if let Some(units) = sim.units {
         io.say(&format!("{}: simulated at {units} compute units", tx.label));
@@ -342,7 +358,10 @@ fn send_one(
         }
         Ok(Status::Failed(err)) => {
             record(io, "failed")?;
-            bail!("{} landed and failed on chain ({err}): {signature}", tx.label)
+            bail!(
+                "{} landed and failed on chain ({err}): {signature}",
+                tx.label
+            )
         }
         Ok(Status::Pending) | Err(_) => {
             record(io, "unknown")?;

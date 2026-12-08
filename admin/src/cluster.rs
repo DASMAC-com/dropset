@@ -317,7 +317,11 @@ mod tests {
 
     #[test]
     fn loopback_admits_only_a_plain_local_authority() {
-        for ok in ["http://127.0.0.1:8899", "http://LOCALHOST:8899/", "https://localhost"] {
+        for ok in [
+            "http://127.0.0.1:8899",
+            "http://LOCALHOST:8899/",
+            "https://localhost",
+        ] {
             assert!(is_loopback(ok), "{ok}");
         }
         for bad in [
@@ -344,21 +348,37 @@ mod tests {
         // A real client error: the leak is in the HTTP layer's formatting.
         let keyed = format!("http://127.0.0.1:1/?api-key={KEY}");
         let err = crate::chain::rpc(&keyed).get_genesis_hash().unwrap_err();
-        let forms = [format!("{err}"), format!("{err:?}"), format!("{:#}", anyhow!(err))];
+        let forms = [
+            format!("{err}"),
+            format!("{err:?}"),
+            format!("{:#}", anyhow!(err)),
+        ];
         assert!(forms.iter().any(|f| f.contains(KEY)), "{forms:?}");
         for rendered in forms {
             let redacted = redact_with(&rendered, &keyed);
             assert!(!redacted.contains(KEY), "leaked the key: {redacted}");
-            assert!(!redacted.contains("api-key"), "leaked the query: {redacted}");
+            assert!(
+                !redacted.contains("api-key"),
+                "leaked the query: {redacted}"
+            );
         }
     }
 
     #[test]
     fn redaction_keeps_the_host_and_strips_every_keyed_part() {
         let cases = [
-            (format!("https://rpc.example.com/?api-key={KEY}"), "https://rpc.example.com/…"),
-            (format!("https://rpc.example.com/{KEY}/"), "https://rpc.example.com/…"),
-            (format!("https://user:{KEY}@rpc.example.com"), "https://rpc.example.com/…"),
+            (
+                format!("https://rpc.example.com/?api-key={KEY}"),
+                "https://rpc.example.com/…",
+            ),
+            (
+                format!("https://rpc.example.com/{KEY}/"),
+                "https://rpc.example.com/…",
+            ),
+            (
+                format!("https://user:{KEY}@rpc.example.com"),
+                "https://rpc.example.com/…",
+            ),
         ];
         for (url, host_only) in cases {
             let reformatted = url.replace("https://", "wss://");
@@ -386,8 +406,14 @@ mod tests {
             .map(|s| s.to_string())
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        assert!(message.contains("second, different RPC endpoint"), "{message}");
-        assert!(!message.contains(KEY) && !message.contains("9876"), "{message}");
+        assert!(
+            message.contains("second, different RPC endpoint"),
+            "{message}"
+        );
+        assert!(
+            !message.contains(KEY) && !message.contains("9876"),
+            "{message}"
+        );
     }
 
     #[test]
