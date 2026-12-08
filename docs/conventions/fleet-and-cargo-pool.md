@@ -296,14 +296,17 @@ reproduces with two checkouts on one lane, each under its own key: compile
 one's tests (`cargo test --no-run`), build the other's binary, then run
 the first's test executable, which starts the second's binary.
 
-**The remedy is the private `CARGO_TARGET_DIR`** of "A false error"
-above, which no sibling reaches; a rebuild under the right key does not
-help, since the top-level path is shared whatever the key. The shutdown
-test's failures on the node's output name this case. No in-test check
-detects it soundly: cargo does not relink a test when only its binary
-changed, so a binary newer than its test is a normal state, and the
-top-level `.d` file beside the binary is written only for a requested
-build, never for one a test pulls in.
+**Re-run the test first.** A plain re-run copies this checkout's binary
+back to the top-level path even when nothing is compiled, so it clears a
+one-off race. A rebuild under the right key adds nothing, since the path
+is shared whatever the key. When the race recurs (a sibling building the
+same binary in a loop), run under the private `CARGO_TARGET_DIR` of "A
+false error" above, which no sibling reaches. The shutdown test's checks
+on what the node prints name this case. No in-test check detects it
+soundly: cargo does not relink a test when only its binary changed, so a
+binary newer than its test is a normal state, and the top-level `.d` file
+beside the binary is written only for a requested build, never for one a
+test pulls in.
 
 ### Gate slots
 
