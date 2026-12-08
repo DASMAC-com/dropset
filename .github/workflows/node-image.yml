@@ -6,8 +6,10 @@
 # holds equal to the node's version (docs/node.md, "The version"); a tag that
 # already has an image builds nothing.
 #
-# The paths are the node code paths and the node deployment paths of
-# docs/node.md, plus the two workflow files. This workflow only builds: it
+# The paths are the node code paths of docs/node.md ("The version"), the
+# service template and the deployment files, plus the two workflow files
+# (held to the version check's list by
+# .github/scripts/test_node_version_check.py). This workflow only builds: it
 # moves no branch, deploys nothing and holds no AWS secret, variable or
 # identity. It is not a required check and runs on no pull request.
 #

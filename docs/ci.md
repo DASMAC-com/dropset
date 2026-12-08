@@ -618,7 +618,7 @@ remote run, nothing more.
   exceptions are deliberate. `explorer-image.yml`'s group is
   ref-keyed: its main run publishes the image tag and `latest`, so a
   newer publish supersedes a pending one. `node-image-build.yml`'s
-  build job group is tag-keyed, so one tag's pushes are serialized
+  build job's group is tag-keyed, so one tag's pushes are serialized
   (section 11).
 
 Why the skip sits at the trigger and never in a job: a job skipped by an
@@ -789,24 +789,30 @@ usual concurrency backstop (section 8).
 
 ## 11. The node image
 
-`node-image.yml` runs on a push to main that touches a node code path or
-a node deployment path (`docs/node.md`, "The version") or either image
-workflow, and on nothing else: no pull request, no merge group. Its
-first job reads `ImageTag` from `infra/aws/deploy/node-prod.yml` at the
-pushed commit; its second calls the reusable `node-image-build.yml` with
-that commit and tag.
+`node-image.yml` runs on a push to main that touches a node code path
+(`docs/node.md`, "The version"), the service template
+`infra/aws/node-service.yml`, a deployment file under `infra/aws/deploy/`
+or either image workflow, and on nothing else: no pull request, no merge
+group. Its first job reads `ImageTag` from
+`infra/aws/deploy/node-prod.yml` at the pushed commit; its second calls
+the reusable `node-image-build.yml` with that commit and tag.
+`test_node_version_check.py` holds the trigger paths to the version
+check's node code paths.
 
 The build job runs on GitHub's ARM runner (`ubuntu-24.04-arm`), so the
 `linux/arm64` compile is native. It checks the tag is a plain
-`MAJOR.MINOR.PATCH`, resolves the commit, then asks Docker Hub
+`MAJOR.MINOR.PATCH`, resolves the commit, then asks Docker Hub's tag API
 anonymously whether `dasmac/dropset-node:<tag>` exists. If it does, the
 job pushes nothing and reports that image's digest: a tag is written
 once, so a deployment-file change that keeps the version builds nothing.
-Otherwise it logs in with the two Docker Hub secrets, builds
-`node/Dockerfile` from the repo root with `BUILD_COMMIT` set to the full
-commit, and pushes the tag. Either way it prints the image, the commit,
-the digest and whether it pushed, and writes them to the run summary; the
-workflow's outputs carry the commit and digest for a caller. The layer
+Only a 404 counts as absent; any other reply fails the job rather than
+risk overwriting a published tag. Otherwise it logs in with the two
+Docker Hub secrets, builds `node/Dockerfile` from the repo root with
+`BUILD_COMMIT` set to the full commit, and pushes the tag. Either way it
+prints the image, the commit, the digest and whether it pushed, and
+writes them to the run summary. The workflow's outputs carry the commit,
+the digest and `pushed` for a caller; when nothing was pushed, the
+commit is the one this run resolved, not the image's own. The layer
 cache is a GitHub Actions cache in the image's own scope.
 
 The build job's concurrency group is keyed on the tag, with cancellation
@@ -814,11 +820,11 @@ off, and the existence check runs inside it. Two quick merges with
 different versions build side by side, since neither can touch the
 other's tag; two with one version run one after the other, and the
 second finds the first's image. A third arrival for that tag evicts the
-pending second, which would have pushed nothing anyway. It is the second
-exception to section 8's run-id rule, beside `explorer-image.yml`.
+pending second, which would have pushed nothing anyway. The group is the
+second exception to section 8's run-id rule, beside `explorer-image.yml`.
 
-It holds no AWS secret, variable or identity, moves no branch and
-deploys nothing. It is not a required check and is never added to the
+The workflow holds no AWS secret, variable or identity, moves no branch
+and deploys nothing. It is not a required check and is never added to the
 ruleset (`docs/conventions/github-mcp.md` → "Required status checks").
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
 image's base pins weekly; each such PR touches `node/**`, so it fails

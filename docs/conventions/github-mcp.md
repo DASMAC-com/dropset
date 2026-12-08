@@ -540,7 +540,7 @@ remove.
 
 **`Explorer image` and `Node image` are non-required by construction.**
 The first runs on `pull_request` behind a `paths` filter, the second
-only on a push to main, so most PRs or all never emit the context;
+only on a push to main, so most PRs, or every PR, never emit the context;
 made required, either would hang the queue (the hazard `test.yml`'s
 `changes` job is designed around). Keep both out of the ruleset.
 

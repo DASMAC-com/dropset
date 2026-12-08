@@ -195,8 +195,8 @@ cache apart from the source, and a slim Debian runtime with certificates only.
   multi-arch index, and the image is built for ARM (`linux/arm64`). The
   runtime base also names its exact dated release; the Rust base keeps
   its major-only tag, since `rust-toolchain.toml` is the one compiler
-  pin. Dependabot's Docker updater moves both pins weekly, and cargo-chef
-  is pinned to an exact version.
+  pin. Dependabot's Docker updater checks both pins weekly. cargo-chef is
+  pinned to an exact version.
 - The `BUILD_COMMIT` build argument, the full commit SHA, becomes the
   start line's `<build>`.
 - The node runs as the non-root `dropset` user (uid 10001), as the
@@ -209,7 +209,7 @@ image and pushes it to Docker Hub as `dasmac/dropset-node:<version>`,
 the `ImageTag` the prod deployment file names, unless that tag already
 has an image; the run prints the image's digest (`docs/ci.md`, "11. The
 node image"). The image is public, so it holds no secret or setting. It
-is run on AWS, is not part of the localnet compose project, and no make
+runs on AWS and is not part of the localnet compose project; no make
 target builds or runs it.
 
 ## The version

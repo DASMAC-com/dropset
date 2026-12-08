@@ -1,17 +1,19 @@
 ---
 # cspell:word buildx
-# cspell:word imagetools
 # cspell:word opencontainers
 # Build the node image (node/Dockerfile) at a ref and push it to Docker Hub as
-# `dasmac/dropset-node:<tag>`, the image AWS pulls through its pull-through
-# cache (docs/node.md, "The image"). Reusable only: node-image.yml calls it on
-# a node merge, with the tag read from the prod deployment file. It holds no
+# `dasmac/dropset-node:<tag>`, the image AWS's pull-through cache serves
+# (docs/node.md, "The image"). Reusable only: node-image.yml calls it on a
+# node merge, with the tag read from the prod deployment file. It holds no
 # AWS secret, variable or identity, only the two Docker Hub login secrets,
 # which reach the login step alone.
 #
 # A tag is written once. A tag already on Docker Hub is never rebuilt or
 # overwritten: the job prints that image's digest and pushes nothing, so a
-# deployment-file change that keeps the version builds nothing. Jobs for one
+# deployment-file change that keeps the version builds nothing; a check that
+# cannot tell fails the job instead. On that path the `commit` output is the
+# ref this run resolved, not the image's own (its revision label holds that),
+# so a caller reads `pushed` first. Jobs for one
 # tag are serialized by the concurrency group below, and the existence check
 # runs inside it, so two quick merges with one version cannot both push: the
 # second finds the first's image. A third arrival for the same tag evicts the
@@ -30,6 +32,8 @@ jobs:
       commit: '${{ steps.commit.outputs.sha }}'
       digest: >-
         ${{ steps.published.outputs.digest || steps.push.outputs.digest }}
+      pushed: >-
+        ${{ steps.published.outputs.digest == '' }}
     permissions:
       contents: 'read'
     # GitHub's ARM runner, so the arm64 compile is native, not emulated.
@@ -54,19 +58,41 @@ jobs:
       name: 'Resolve the commit'
       run: |
         echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-    # Anonymous: the repository is public. A failed inspect means the tag has
-    # no image yet.
+    # Docker Hub's tag API, anonymously: the Docker Hub repository is public.
+    # It answers 404 for a missing tag and a missing repository alike, which
+    # the registry's own anonymous reply does not (it says unauthorized for a
+    # repository not yet created). Fails closed: only a 404 means the tag has
+    # no image; any other reply (a rate limit, an outage) stops the job rather
+    # than overwrite a published tag. The `digest` field is the index digest
+    # build-push-action reports for a push.
     - env:
         IMAGE: 'dasmac/dropset-node:${{ inputs.tag }}'
+        URL: >-
+          https://hub.docker.com/v2/repositories/dasmac/dropset-node/tags/${{
+          inputs.tag }}
       id: 'published'
       name: 'Check Docker Hub for the tag'
       run: |
-        if manifest="$(docker buildx imagetools inspect "$IMAGE" \
-        --format '{{json .Manifest}}' 2>/dev/null)"; then
-        digest="$(printf '%s' "$manifest" | jq -r '.digest')"
+        body="${RUNNER_TEMP}/tag.json"
+        code="$(curl -sS -o "$body" -w '%{http_code}' "$URL")"
+        case "$code" in
+        200)
+        digest="$(jq -r '.digest // empty' "$body")"
+        if [ -z "$digest" ]; then
+        echo "::error::$IMAGE exists but its digest could not be read"
+        exit 1
+        fi
         echo "digest=${digest}" >>"$GITHUB_OUTPUT"
         echo "$IMAGE is already published (${digest}); building nothing."
-        fi
+        ;;
+        404)
+        echo "$IMAGE has no image yet; building it."
+        ;;
+        *)
+        echo "::error::Docker Hub answered HTTP $code for $IMAGE"
+        exit 1
+        ;;
+        esac
     - if: |
         steps.published.outputs.digest == ''
       uses: >- # v3.12.0
@@ -136,6 +162,11 @@ name: 'Node image build'
       digest:
         description: 'The digest of the image now at the tag.'
         value: '${{ jobs.build.outputs.digest }}'
+      pushed:
+        description: >-
+          Whether this run pushed the tag; when false, `commit` is not the
+          image's own.
+        value: '${{ jobs.build.outputs.pushed }}'
     secrets:
       DOCKERHUB_TOKEN:
         required: true
