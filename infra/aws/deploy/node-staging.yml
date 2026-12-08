@@ -1,0 +1,16 @@
+---
+# The CloudFormation Git sync deployment file for the node's staging service
+# stack: the file the staging sync configuration reads from the `staging`
+# pointer branch. `ImageTag` is empty on main, so the staging service runs no
+# task; a PR taking staging sets it to a candidate tag, the crate's version
+# plus -rc.N, which the `Node staging` workflow builds and points `staging`
+# at (docs/node.md, "Staging"). The `Dropset node version` check holds it
+# empty on every PR and in the merge queue. No stack-level tags, by design.
+# This is not a template, so the cfn-lint hook skips this directory.
+parameters:
+  DatabaseMode: 'none'
+  DesiredCount: '1'
+  EnvironmentName: 'dropset-node-staging'
+  ImageTag: ''
+template-file-path: 'infra/aws/node-service.yml'
+...
