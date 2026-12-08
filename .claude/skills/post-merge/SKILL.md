@@ -130,7 +130,11 @@ chose; an unasked one is a dropped step.
    `session-metrics` had to derive it.
 
    A `refused` line is an item: fix it, then re-run. Once it passes,
-   ask via `AskUserQuestion` — *"N leftovers disposed, metrics captured —
+   print the brief, the account and the summary **in the same turn as
+   the ask**, so the operator answers with the figure in front of them;
+   the figure excludes that turn and the close call after it, which the
+   close's cost line and the exit estimate count. Ask via
+   `AskUserQuestion` — *"N leftovers disposed, metrics captured —
    move it and mark it Done? Either yes ends this session; removing
    the worktree also ends its shell."* — with **"Mark Done and remove the
    worktree (Recommended)"**, **"Mark Done, keep the worktree"** and
@@ -170,8 +174,8 @@ A **`chore`** runs in the base checkout, which `schedule` and
 other chores share: git safety is `git status --short` there (dirt
 this session made is an item; other dirt is reported unattributed),
 and a yes is the close tool's no-worktree end — Done, the cost line,
-the tab signal and the client's exit — so a chore, with no dry run to
-carry the brief, runs `/session-metrics` whole before the question:
+the tab signal and the client's exit — whose `--dry-run` carries the
+brief into the ask's turn, as above:
 
 ```sh
 python3 .claude/tools/close_session.py --end --state Done --issue ENG-###
