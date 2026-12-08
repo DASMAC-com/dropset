@@ -92,12 +92,14 @@ CALLER_TTY_MAX_HOPS = 32
 #: The iTerm user variable the `schedule`, `curate` and `analyze` launchers set, and
 #: their values. Read here to place new tabs left of the daily-role tabs resting at
 #: the right edge; `iterm-reorder.py` reads the same pairs to keep them there.
-#: Outermost first: a tab whose panes carry two reads as the first.
+#: Outermost first: a tab whose panes carry two reads as the first. The `issue`
+#: launcher sets the same variable to a worker kind (`task`, `chore`,
+#: `architect`), which is no daily role here.
 ROLE_VARIABLE = "user.ds_role"
 PLAN_ROLE = "plan"
 CURATE_ROLE = "curate"
 ANALYZE_ROLE = "analyze"
-DAILY_ROLES = (PLAN_ROLE, CURATE_ROLE, ANALYZE_ROLE)
+DAILY_ROLES = (CURATE_ROLE, PLAN_ROLE, ANALYZE_ROLE)
 
 #: The attend-mark script, shared by both launchers.
 ATTEND_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "iterm-attend.sh"
@@ -671,24 +673,24 @@ def insert_index(tab_roles: list[str | None], role: str | None) -> int | None:
     """Where a new tab that will carry ``role`` is created, given each existing
     tab's daily role left to right; None is iTerm's default, the end.
 
-    * The scheduler's (``plan``) goes RIGHTMOST, where Command-9 reaches it.
-    * Any other daily role goes just left of the rightmost scheduler tab, so a
-      later one lands nearest the scheduler: the morning's `plan + analyze`
-      batch, then a dispatched `curate`, rests as plan, curate, analyze from
+    * The curator's (``curate``) goes RIGHTMOST, where Command-9 reaches it.
+    * Any other daily role goes just left of the rightmost curator tab, so a
+      later one lands nearest the curator: the morning's `curate + analyze`
+      batch, then a dispatched `schedule`, rests as curate, plan, analyze from
       the right, and any other order is the reorderer's to repair. With no
-      scheduler tab a daily role takes a worker's place.
+      curator tab a daily role takes a worker's place.
     * Everything else goes just left of the run of daily-role tabs at the right
       edge, so they stay outermost without waiting on a reorder pass. While the
       reorderer runs, a daily-role tab not at the edge is in an attention group on
       the left, and appending is then already its resting order. iTerm has no
       tab pin to use instead.
     """
-    if role == PLAN_ROLE:
+    if role == CURATE_ROLE:
         return None
     if role in DAILY_ROLES:
-        plans = [i for i, r in enumerate(tab_roles) if r == PLAN_ROLE]
-        if plans:
-            return plans[-1]
+        curators = [i for i, r in enumerate(tab_roles) if r == CURATE_ROLE]
+        if curators:
+            return curators[-1]
     index = len(tab_roles)
     while index and tab_roles[index - 1] in DAILY_ROLES:
         index -= 1

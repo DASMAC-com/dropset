@@ -828,14 +828,26 @@ class DispatchPlacement(unittest.TestCase):
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 2)
 
-    def test_the_curator_and_scheduler_tabs_both_stay_right_of_new_tabs(self):
+    def test_the_scheduler_and_curator_tabs_both_stay_right_of_new_tabs(self):
         tabs = [
             self._tab("a"),
-            self._tab("curate", "curate"),
             self._tab("plan", "plan"),
+            self._tab("curate", "curate"),
         ]
         window = self._window(tabs, current=tabs[0])
         self.assertEqual(self._worker_index(window), 1)
+
+    def test_a_worker_kind_is_no_daily_role(self):
+        # The `issue` launcher marks a worker's tab with its kind, in the
+        # same variable; placement must still read it as a worker's.
+        tabs = [self._tab(kind, kind) for kind in ("task", "chore", "architect")]
+        roles = asyncio.run(iterm_api._tab_roles(self._window(tabs, tabs[0])))
+        self.assertEqual(roles, [None, None, None])
+
+    def test_a_split_tab_with_two_roles_reads_as_the_curators(self):
+        tab = self._tab("split", "plan")
+        tab.sessions = tab.sessions + self._tab("other", "curate").sessions
+        self.assertEqual(asyncio.run(iterm_api._tab_role(tab)), "curate")
 
     def test_a_lone_rightmost_curator_tab_takes_new_tabs_on_its_left(self):
         tabs = [self._tab("a"), self._tab("curate", "curate")]
@@ -858,27 +870,27 @@ class DispatchPlacement(unittest.TestCase):
         window = self._window(tabs, current=tabs[0])
         self.assertIsNone(self._worker_index(window))
 
-    def test_a_scheduler_tab_opens_rightmost(self):
-        self.assertIsNone(iterm_api.insert_index([None, "curate", "plan"], "plan"))
+    def test_a_curator_tab_opens_rightmost(self):
+        self.assertIsNone(iterm_api.insert_index([None, "plan", "curate"], "curate"))
 
-    def test_a_curate_tab_opens_left_of_the_rightmost_plan_tab(self):
+    def test_a_scheduler_tab_opens_left_of_the_rightmost_curator_tab(self):
         # Past an analyst already resting there, and past a worker at the edge.
-        self.assertEqual(iterm_api.insert_index([None, "analyze", "plan"], "curate"), 2)
+        self.assertEqual(iterm_api.insert_index([None, "analyze", "curate"], "plan"), 2)
         self.assertEqual(
-            iterm_api.insert_index(["plan", None, "plan", None], "curate"), 2
+            iterm_api.insert_index(["curate", None, "curate", None], "plan"), 2
         )
 
-    def test_a_daily_role_with_no_scheduler_tab_takes_a_workers_place(self):
-        self.assertEqual(iterm_api.insert_index([None, "curate"], "analyze"), 1)
+    def test_a_daily_role_with_no_curator_tab_takes_a_workers_place(self):
+        self.assertEqual(iterm_api.insert_index([None, "plan"], "analyze"), 1)
         self.assertIsNone(iterm_api.insert_index([None], "analyze"))
 
     def test_a_worker_opens_left_of_every_daily_role_at_the_edge(self):
         self.assertEqual(
-            iterm_api.insert_index([None, "analyze", "curate", "plan"], None), 1
+            iterm_api.insert_index([None, "analyze", "plan", "curate"], None), 1
         )
 
-    def test_a_plan_analyze_batch_puts_the_analyst_left_of_the_scheduler(self):
-        # The new scheduler tab's shell has not set its role yet, so the batch
+    def test_a_curate_analyze_batch_puts_the_analyst_left_of_the_curator(self):
+        # The new curator tab's shell has not set its role yet, so the batch
         # books it — the morning pre-launch's own dispatch.
         typed = self._tab("typed")
         window = self._window([typed], current=typed)
@@ -888,16 +900,16 @@ class DispatchPlacement(unittest.TestCase):
             iterm_api._open_and_type(
                 window,
                 typed,
-                ["plan", "analyze"],
+                ["curate", "analyze"],
                 ttys,
                 untyped,
                 tab_roles,
-                ["plan", "analyze"],
+                ["curate", "analyze"],
             )
         )
         creates = [entry for entry in self.log if entry[0] == "create"]
         self.assertEqual(creates, [("create", "new0", None), ("create", "new1", 1)])
-        self.assertEqual(tab_roles, [None, "analyze", "plan"])
+        self.assertEqual(tab_roles, [None, "analyze", "curate"])
 
     def test_a_batch_fills_left_of_the_planning_tab_in_order(self):
         reading, plan = self._tab("reading"), self._tab("plan", "plan")

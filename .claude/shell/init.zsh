@@ -1473,15 +1473,30 @@ _ds_exit_estimate() {
   return 0
 }
 
-# Internal: set this iTerm session's `user.ds_role` variable to $1 ('' clears).
+# Internal: set this iTerm session's `user.$1` variable to $2 ('' clears).
 #
 # A session variable rather than a title match, so a rename never breaks it, and
 # rather than a /tmp file keyed by tty, so a reused tty never inherits a stale
-# role. iTerm takes the value base64-encoded. A no-op outside iTerm or with no
+# value. iTerm takes the value base64-encoded. A no-op outside iTerm or with no
 # terminal on stdout.
-_ds_iterm_role() {
+_ds_iterm_var() {
   [[ "$TERM_PROGRAM" == iTerm.app && -t 1 ]] || return 0
-  printf '\e]1337;SetUserVar=ds_role=%s\a' "$(print -rn -- "$1" | base64)"
+  printf '\e]1337;SetUserVar=%s=%s\a' "$1" "$(print -rn -- "$2" | base64)"
+}
+
+# Internal: set this tab's `user.ds_role` to $1 ('' clears) — a daily role, or
+# the worker kind `issue` launched — which `iterm-reorder.py` sorts by.
+_ds_iterm_role() {
+  _ds_iterm_var ds_role "$1"
+}
+
+# Internal: hand this tab its promotion cap, `DROPSET_TAB_PROMOTE_MINUTES`, as
+# `user.ds_promote_min` ('' clears it). iTerm starts the reorderer with no
+# shell environment, so the knob rides on the tab; a changed value reaches a
+# tab at its next launch or reopen. The reorderer reads unset, `0` or a
+# non-number as no promotion.
+_ds_iterm_promote() {
+  _ds_iterm_var ds_promote_min "${1-${DROPSET_TAB_PROMOTE_MINUTES-}}"
 }
 
 # Internal: title this iTerm tab $1 (OSC 1, the tab title). It holds after the
@@ -2305,8 +2320,25 @@ unfunction task chore architect 2>/dev/null
 # start shares; after a launch it is a no-op, its read flag already cleared.
 # The forms this verb takes are pinned against `session_dispatch.validate` by
 # `.claude/tools/tests/issue_grammar.py`: a new form gets a row there.
+#
+# THE KIND MARKER. At its one launch point, fresh or reopen, the verb marks
+# the tab with the role it resolved (`_ds_issue_mark`: `ds_role` set to
+# `task`, `chore` or `architect`, with the promotion cap beside it), which
+# `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
+# every way out. Independent of `DROPSET_DAILY_TABS_RIGHTMOST`, which governs
+# only the daily roles' marker.
 issue() {
-  { _ds_issue_launch "$@" } always { _ds_op_signout }
+  { _ds_issue_launch "$@" } always {
+    _ds_op_signout
+    _ds_iterm_role ''
+    _ds_iterm_promote ''
+  }
+}
+
+# Internal: mark this tab as an `issue` launch of role $1 (see `issue`).
+_ds_issue_mark() {
+  _ds_iterm_role "$1"
+  _ds_iterm_promote
 }
 
 # Internal: the body of `issue`, which signs out however this returns.
@@ -2316,6 +2348,9 @@ _ds_issue_launch() {
       print -u2 'issue: `issue resume` takes no number — `issue <n>` reopens one'
       return 1
     fi
+    # The picker resolves no role before it chooses, so its tab carries no
+    # kind (it queues as an executor) but does carry the promotion cap.
+    _ds_iterm_promote
     _ds_task_resume
     return
   fi
@@ -2356,6 +2391,7 @@ _ds_issue_launch() {
       # passed explicitly, read through `key` (a legacy `eng-` marker
       # included), so the line printed is the one entered; the session
       # existing, the start reads no title and runs no check.
+      _ds_issue_mark "$role"
       if [[ "$role" == architect ]]; then
         _ds_architect_start "$tag" "$(_ds_substrate_read "$key")"
       else
@@ -2377,6 +2413,7 @@ _ds_issue_launch() {
   # Read by `_ds_substrate_write` (dynamic scope): the token this launch ran
   # under, recorded beside the marker. The reopen branch above never sets it.
   local _ds_launch_token="${(C)role}/${(C)substrate}"
+  _ds_issue_mark "$role"
   "_ds_${role}_start" "$tag" "$substrate"
 }
 
@@ -2850,12 +2887,13 @@ _ds_plan_cycle() {
 # DS_PLAN_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
-# `ds_role=plan`, which `iterm-reorder.py` reads to keep a resting planning tab
-# rightmost (Command-9), the curator's just left of it, and
-# `session_dispatch.py` reads to open new tabs just left of both. Set once
+# `ds_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
+# left of the curator's, which is rightmost (Command-9), and
+# `session_dispatch.py` reads to open new tabs left of both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
-# `always` block on every way out. `DS_PLAN_TAB_RIGHTMOST=0` in the runtime
-# config skips it for both daily-role tabs, which then sort like any other.
+# `always` block on every way out. `DROPSET_DAILY_TABS_RIGHTMOST=0` in the
+# runtime config skips it for all three daily-role tabs, which then sort like
+# any other: a waiting one queues as an executor.
 #
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
@@ -3082,7 +3120,7 @@ _ds_daily_role() {
       return 1
     fi
   fi
-  [[ "${DS_PLAN_TAB_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role "$kind"
+  [[ "${DROPSET_DAILY_TABS_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role "$kind"
   {
   while true; do
     cycle="$(_ds_plan_cycle "$counter")"
@@ -3154,9 +3192,9 @@ _ds_relaunch_knobs() {
 # resolver and it builds on lane 0, as the base checkout always does.
 #
 # NO AWS GATE (it reads no cost data) and NO UPKEEP PASS (that is the `schedule`
-# pre-launch's). Its tab carries `ds_role=curate`, which rests it just
-# left of the scheduler's at the right edge (`iterm-reorder.py`), and
-# `session_dispatch.py` opens worker tabs left of both.
+# pre-launch's). Its tab carries `ds_role=curate`, which rests it
+# rightmost, right of the scheduler's (`iterm-reorder.py`), so Command-9
+# lands on it, and `session_dispatch.py` opens worker tabs left of both.
 curate() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: curate [anthropic|bedrock]   (the name is derived from the date)'
@@ -3204,7 +3242,7 @@ fi
 # per-session substrate record is written on create (`_ds_session_mark`), the
 # marker the pricing tools read, and a reopen keeps the substrate it recorded.
 # A free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`,
-# which rests it left of the curator's (`iterm-reorder.py`) and keeps worker
+# which rests it left of the scheduler's (`iterm-reorder.py`) and keeps worker
 # tabs left of it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS —
 # both ran in the pre-launch before this tab opened. `DS_ANALYZE_SCHEDULER`
 # names the scheduler verb the session dispatches on the curator's `state of
@@ -3251,7 +3289,10 @@ _ds_analyze() {
   # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
-  [[ "${DS_PLAN_TAB_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role analyze
+  [[ "${DROPSET_DAILY_TABS_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role analyze
+  # The promotion cap rides on the tab whatever the switch: a waiting analyst
+  # queues with the chores, and is promoted like one.
+  _ds_iterm_promote
   {
     local _ds_class_key="sessions/$sid" _ds_class=free
     DS_ANALYZE_SCHEDULER="${scheduler:-schedule}" DS_PLAN_DATE="$day" \
@@ -3260,6 +3301,7 @@ _ds_analyze() {
     _ds_stray_transcript "$sid"
   } always {
     _ds_iterm_role ''
+    _ds_iterm_promote ''
   }
   return $rc
 }

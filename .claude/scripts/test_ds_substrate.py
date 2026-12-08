@@ -1318,6 +1318,101 @@ class SharedVariableRoundTrip(SubstrateHarness):
 
 
 @unittest.skipUnless(shutil.which("zsh"), _NEEDS_ZSH)
+class IssueKindMarker(SubstrateHarness):
+    """`issue <n>` marks its tab with the role it resolved and the promotion
+    cap, for `iterm-reorder.py`, and clears both however the launch ends."""
+
+    # Stub the title read, the start and the iTerm write: only the marker's
+    # order around the launch is under test.
+    _STUBS = (
+        '_ds_iterm_var() { print -r -- "VAR $1=$2" }; '
+        "_ds_handoff_take() { :; }; _ds_op_signout() { :; }; "
+        "_ds_issue_line() { REPLY='chore bedrock' }; "
+    )
+
+    def test_a_fresh_launch_sets_then_clears_the_kind_and_cap(self):
+        result = self._zsh(
+            self._STUBS + "_ds_chore_start() { print -r -- START; return 3 }; "
+            'issue 12; print -r -- "rc=$?"',
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+        lines = [
+            line for line in result.stdout.splitlines() if not line.startswith("12:")
+        ]
+        self.assertEqual(
+            lines,
+            [
+                "VAR ds_role=chore",
+                "VAR ds_promote_min=7",
+                "START",
+                "VAR ds_role=",
+                "VAR ds_promote_min=",
+                "rc=3",
+            ],
+        )
+
+    def _marks(self, result):
+        return [
+            line for line in result.stdout.splitlines() if not line.startswith("12:")
+        ]
+
+    def test_an_empty_knob_passes_an_empty_cap(self):
+        result = self._zsh(
+            self._STUBS + "_ds_chore_start() { print -r -- START }; issue 12",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": ""},
+        )
+        self.assertEqual(
+            self._marks(result)[:3],
+            ["VAR ds_role=chore", "VAR ds_promote_min=", "START"],
+        )
+
+    # A recorded launch: the marker exists and its session is found, so the
+    # verb reopens by the recorded tier with no title read.
+    _REOPEN = (
+        "_ds_marker_key() { print -r -- marker-12 }; "
+        'mkdir -p "$_DS_SUBSTRATE_DIR"; : >| "$_DS_SUBSTRATE_DIR/marker-12"; '
+        "_ds_issue_recorded() { return 0 }; _ds_substrate_read() { print bedrock }; "
+        "_ds_task_resume() { print -r -- RESUME }; "
+        "_ds_architect_start() { print -r -- ARCHITECT }; "
+    )
+
+    def _reopen(self, tier):
+        return self._zsh(
+            self._STUBS
+            + self._REOPEN
+            + f"_ds_resume_tier() {{ print {tier} }}; issue 12",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+
+    def test_a_reopened_chore_is_marked_a_chore(self):
+        self.assertEqual(
+            self._marks(self._reopen("helper")),
+            [
+                "VAR ds_role=chore",
+                "VAR ds_promote_min=7",
+                "RESUME",
+                "VAR ds_role=",
+                "VAR ds_promote_min=",
+            ],
+        )
+
+    def test_a_reopened_architect_is_marked_an_architect(self):
+        self.assertEqual(
+            self._marks(self._reopen("advisor"))[:3],
+            ["VAR ds_role=architect", "VAR ds_promote_min=7", "ARCHITECT"],
+        )
+
+    def test_the_picker_carries_the_cap_but_no_kind(self):
+        result = self._zsh(
+            self._STUBS + "_ds_task_resume() { print -r -- PICKER }; issue resume",
+            env={"DROPSET_TAB_PROMOTE_MINUTES": "7"},
+        )
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["VAR ds_promote_min=7", "PICKER", "VAR ds_role=", "VAR ds_promote_min="],
+        )
+
+
 class LauncherResolvedToken(SubstrateHarness):
     """The 1Password path — the one an actual operator launch takes.
 

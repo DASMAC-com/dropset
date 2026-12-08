@@ -274,50 +274,91 @@ Beyond coloring, `iterm-reorder.py` keeps each window's tabs sorted into
 attention groups so you can park at position 1 and sweep right:
 
 ```txt
-[ board ] [ yellow (permission) … ] [ green (reply) … ] [ the rest … ]
-                     resting daily roles: [ analyze ] [ curate ] [ plan ]
+[ yellow: any kind ] [ green board ] [ closed ] [ promoted ]
+[ green chores ] [ green executors ] [ green designs ]
+[ the rest ] [ analyze ] [ plan ] [ curate ]
 ```
 
-The bracketed names on the second row are `user.ds_role` **values, not
-verbs**: `analyze` and `curate` match their verbs, while `plan` is the
-scheduler's role, set by `schedule` (see `session-verbs.md` →
-"`schedule [anthropic|bedrock]`").
+- **Yellow**: any tab at a permission prompt, whatever its kind. Every
+  yellow tab sits left of every green tab, a green board tab and a
+  closed tab included. Inside yellow the kinds run board, chores,
+  executors, designs.
+- **Green board**: a curator or scheduler tab wanting a reply.
+- **Closed**: a tab whose tty carries a live parked sentinel
+  (`/tmp/iterm-color-<tty>.parked`, written by the session close),
+  whatever its kind or role. The reorderer only reads the sentinel; the
+  close's one-shot move to the left edge stays the fallback where the
+  reorderer is not running.
+- **Promoted**: a green chore, executor or design tab that has waited
+  past its cap (below), oldest first.
+- **Green chores** (chore tabs and a waiting analyst), **executors**
+  (task tabs, and any waiting tab of unknown kind: a tab opened before
+  the marker, a plain client, the upkeep tab), **designs** (architect
+  tabs).
+- **The rest**, then the resting daily roles. The last row's bracketed
+  names are `user.ds_role` **values, not verbs**: `plan` is the
+  scheduler's role, set by `schedule` (`session-verbs.md` →
+  "`schedule [anthropic|bedrock]`").
 
-**The scheduler tab is always locatable, by position alone** (no color of
-its own). While it is resting it sorts last, so `Cmd-9` — which selects
-the last tab even with fewer than nine — always lands on it; a resting
-curator tab sits just left of it and a resting analyst tab left of
-that, so the daily-role tabs sit together at the far right. A waiting
-curator or scheduler tab, either color, heads the window (`board`) left
-of every waiting worker, FIFO between the two; a waiting analyst queues
-like a worker. Cleared, each rests. The reorderer finds them by
-the iTerm user variable `user.ds_role` — `plan`, `curate` or `analyze`,
-which those launchers set around their sessions and clear on exit —
-never by title. `session_dispatch.py` places a new tab by the same
-roles: a scheduler tab rightmost, another daily role just left of the
-rightmost scheduler tab, a worker left of the daily-role run. Set
-`DS_PLAN_TAB_RIGHTMOST=0` in the runtime config to skip the marker for
-all three; the daily-role tabs then sort like any other.
+**Seniority** is FIFO: a tab takes its number when it starts waiting and
+keeps it until it stops, across a yellow-to-green change, so a new
+waiting tab goes to the back of its group. A closed tab is numbered by
+when it closed. Clear position 1 and the next slides in.
 
-Within each attention group the order is **FIFO**: the tab that has
-waited longest stays leftmost, and a tab that newly needs attention goes
-to the *back* of its group (just before the next group). So position 1 is
-the oldest waiting board tab, else yellow, then green — clear it, it
-drops below all attention tabs, and the next slides in.
+**The curator tab is always locatable, by position alone** (no color of its
+own). Resting, it sorts last, so `Cmd-9`, which selects the last tab even with
+fewer than nine, always lands on it; the resting scheduler and analyst tabs sit
+just left of it. A waiting curator or scheduler tab still heads the green tabs.
+The reorderer reads the iTerm user variable `user.ds_role`, never the title:
+`plan`, `curate` or `analyze` from the daily-role launchers, and `task`, `chore`
+or `architect` from `issue <n>`, each set around the session and cleared on
+exit. A split tab takes its panes' outermost daily role, else their leftmost
+worker kind. `session_dispatch.py` places a new tab by the same roles: a curator
+tab rightmost, another daily role just left of the rightmost curator tab, a
+worker left of the daily-role run; it reads a worker kind as no daily role. Set
+`DROPSET_DAILY_TABS_RIGHTMOST=0` in the runtime config to skip the daily roles'
+marker (the worker kind is independent of it); the daily-role tabs then sort
+like any other, a waiting one as an executor. The old name,
+`DS_PLAN_TAB_RIGHTMOST`, is not read: left in the config, it is ignored and the
+switch reads as on.
 
-The reorderer never steals focus: `async_set_tabs` preserves the selected
-tab, so a tab you're working in slides to its queue position but stays
-focused until *you* navigate away (e.g. `Cmd-1` to jump to the
+**Promotion** is set by `DROPSET_TAB_PROMOTE_MINUTES`. The `issue` and
+`analyze` launchers pass it to the tab as `user.ds_promote_min`, since
+iTerm starts the reorderer with no shell environment; a changed value
+reaches a tab at its next launch or reopen. Unset, `0` or not a number
+means no promotion. A tab's waited time accrues **only while the
+operator is present**: within two minutes (a constant, not a knob) of
+the last answer in any tab of any window, an answer being a tab leaving
+yellow or green, or a closed tab being closed. Like seniority, waited
+time survives a yellow-to-green change, so time spent at a prompt
+counts toward the cap. It is held in memory, so a restart of the
+reorderer resets it.
+
+Failure paths, none of which breaks the order: a tab with no kind sorts
+as an executor, a session resumed through the `issue resume` picker
+included (it carries the cap, but no kind); a stale sentinel on a reused
+tty is deleted by the reorderer, so no false closed tab, while an empty
+one cannot be proven stale and reads as closed until the next session
+start on that tty; an empty or torn state-file read holds the color the
+tab last showed, never reading as an answer; a reorderer older than the
+launcher keeps the old order, and the reverse reads every worker as an
+executor.
+
+The reorderer never steals focus: every reorder goes through
+`async_set_tabs`, which preserves the selected tab, and no code path
+selects a tab. A tab you're working in slides to its queue position but
+stays focused until *you* navigate away (e.g. `Cmd-1` to jump to the
 longest-waiting item).
 
 Reordering a tab is **only possible through iTerm2's Python API**
 (`window.async_set_tabs`) — no escape sequence moves a tab — so this half
 of the integration is a Python daemon, separate from the per-TTY color
 hooks. It reads the same `/tmp/iterm-color-<tty>` state the hooks write,
-maps each tab to it via the session's `tty` variable, and tracks the FIFO
-sequence itself. The pure ordering (`plan_order`) is unit-tested under
-`make tools-tests`; the live reordering can only be exercised against a
-running iTerm2.
+maps each tab to it via the session's `tty` variable, and tracks
+seniority and waited time itself. The pure ordering (`Queue`) is
+unit-tested in `.claude/scripts/test_iterm_reorder.py`; the live
+reordering can only be exercised against a running iTerm2. A running
+reorderer keeps its old code until restarted.
 
 To run it: enable the API (Prefs → General → Magic → **Enable Python
 API**), then run `iterm-reorder.py` as a long-lived script — either drop
