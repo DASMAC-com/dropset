@@ -293,6 +293,14 @@ class StopBeforeMutationTests(unittest.TestCase):
         )
         self.assertIn("mute step will fail", note)
 
+    def test_a_note_without_notifications_missing_does_not_blame_the_mute(self):
+        scopes = "Token scopes: 'notifications', 'read:org', 'repo'"
+        runner = FakeRunner({("gh", "auth", "status"): (0, scopes, "")})
+        result = bootstrap(runner).execute()
+        [note] = [n for n in result["notes"] if "scope" in n]
+        self.assertIn("-s workflow", note)
+        self.assertNotIn("mute", note)
+
     def test_every_needed_scope_present_adds_no_note(self):
         result = bootstrap(FakeRunner()).execute()
         self.assertFalse([n for n in result["notes"] if "scope" in n])

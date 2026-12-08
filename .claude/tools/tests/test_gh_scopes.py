@@ -25,6 +25,17 @@ class ParseTests(unittest.TestCase):
     def test_none_is_an_empty_set(self):
         self.assertEqual(gh_scopes.token_scopes(STATUS.format(scopes="none")), set())
 
+    def test_an_older_gh_s_unquoted_list_splits_on_commas(self):
+        text = STATUS.format(scopes="gist, read:org, repo")
+        self.assertEqual(gh_scopes.token_scopes(text), {"gist", "read:org", "repo"})
+
+    def test_only_the_github_com_block_is_read(self):
+        other = "ghe.example\n  - Token scopes: 'repo', 'notifications'\n"
+        fine = "github.com\n  ✓ Logged in\n  - Token: github_pat_**\n"
+        self.assertIsNone(gh_scopes.token_scopes(other + fine))
+        classic = STATUS.format(scopes="'repo'")
+        self.assertEqual(gh_scopes.token_scopes(other + classic), {"repo"})
+
     def test_no_scopes_line_is_unknown(self):
         text = "  ✓ Logged in\n  - Token: github_pat_****\n"
         self.assertIsNone(gh_scopes.token_scopes(text))

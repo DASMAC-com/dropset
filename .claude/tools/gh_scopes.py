@@ -40,14 +40,39 @@ _SCOPES_LINE = re.compile(r"Token scopes:\s*(.*)$", re.MULTILINE)
 _QUOTED = re.compile(r"'([^']+)'")
 
 
+def host_block(status_text: str, host: str = HOST) -> str:
+    """The part of a ``gh auth status`` output under ``host``'s unindented
+    header line, so a second signed-in host's scopes are never read. An
+    output with no such header is returned whole."""
+    lines = status_text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == host), None)
+    if start is None:
+        return status_text
+    end = next(
+        (
+            i
+            for i in range(start + 1, len(lines))
+            if lines[i].strip() and not lines[i][0].isspace()
+        ),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
 def token_scopes(status_text: str) -> frozenset[str] | None:
-    """The scopes the first ``Token scopes:`` line names, or None when no line
-    is present (a fine-grained token: unknown, not empty). ``none`` is an
-    empty set."""
-    m = _SCOPES_LINE.search(status_text)
+    """The scopes the github.com block's ``Token scopes:`` line names, or None
+    when no line is present (a fine-grained token: unknown, not empty).
+    ``none`` is an empty set; an older gh's unquoted list splits on commas."""
+    m = _SCOPES_LINE.search(host_block(status_text))
     if m is None:
         return None
-    return frozenset(_QUOTED.findall(m.group(1)))
+    field = m.group(1).strip()
+    if field == "none":
+        return frozenset()
+    quoted = _QUOTED.findall(field)
+    if quoted:
+        return frozenset(quoted)
+    return frozenset(s.strip() for s in field.split(",") if s.strip())
 
 
 def missing(scopes: frozenset[str]) -> list[str]:

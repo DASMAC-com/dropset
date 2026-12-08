@@ -1639,8 +1639,13 @@ def scope_check(ctx: Ctx, say: Callable[[str], None]) -> str | None:
         rc2, out, err = ctx.run(
             ["gh", "auth", "status", "--active"], TIMEOUT_PREFLIGHT, str(ctx.base)
         )
-        verdict, still = gh_scopes.check(f"{out}\n{err}") if rc2 == 0 else ("", [])
-        ctx.data["gh_scopes"] = verdict or "missing"
+        if rc2 != 0:
+            return (
+                f"gh scope refresh ran, but the re-read failed (exit {rc2}); "
+                f"if still needed, run: {command}"
+            )
+        verdict, still = gh_scopes.check(f"{out}\n{err}")
+        ctx.data["gh_scopes"] = verdict
         if verdict in ("present", "unknown"):
             say("upkeep: auth — gh scopes refreshed")
             return None

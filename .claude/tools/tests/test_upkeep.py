@@ -2441,6 +2441,23 @@ class ScopePreflightTests(unittest.TestCase):
         [line] = self.looks(ctx)
         self.assertIn("still lacks notifications", line)
 
+    def test_a_failed_re_read_says_so_rather_than_still_lacking(self):
+        replies = [(0, NO_NOTIFY, ""), (124, "", "")]
+
+        def run(cmd, timeout, cwd=None):
+            if cmd[:3] == ["gh", "auth", "status"]:
+                return replies.pop(0)
+            return 0, "", ""
+
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            ctx = make_ctx(run)
+            ctx.preflight = True
+            ctx.refresh = lambda argv: 0
+            run_pass(ctx, ("pull",))
+        [line] = self.looks(ctx)
+        self.assertIn("re-read failed (exit 124)", line)
+        self.assertNotIn("still lacks", line)
+
     def test_a_fine_grained_token_is_unknown_never_missing(self):
         refreshed = []
         ctx, _ = self.pass_with(FINE_GRAINED, refresh=refreshed.append)
@@ -2459,6 +2476,28 @@ class ScopePreflightTests(unittest.TestCase):
             run_pass(ctx, ("pull",))
         self.assertEqual(self.looks(ctx), [])
         self.assertNotIn("gh_scopes", ctx.data)
+
+
+class InteractiveRefreshTests(unittest.TestCase):
+    ARGV = ["gh", "auth", "refresh", "-h", "github.com", "-s", "notifications"]
+
+    def test_prompts_are_enabled_for_the_child(self):
+        done = mock.Mock(returncode=0)
+        with mock.patch.dict(os.environ, {"GH_PROMPT_DISABLED": "1"}):
+            with mock.patch.object(upkeep.subprocess, "run", return_value=done) as r:
+                self.assertEqual(upkeep.interactive_refresh(self.ARGV), 0)
+        self.assertNotIn("GH_PROMPT_DISABLED", r.call_args.kwargs["env"])
+        self.assertEqual(r.call_args.kwargs["timeout"], upkeep.TIMEOUT_REFRESH)
+
+    def test_each_failure_is_an_exit_code_never_a_raise(self):
+        cases = [
+            (upkeep.subprocess.TimeoutExpired(self.ARGV, 1), 124),
+            (KeyboardInterrupt(), 130),
+            (FileNotFoundError("gh"), 127),
+        ]
+        for exc, code in cases:
+            with mock.patch.object(upkeep.subprocess, "run", side_effect=exc):
+                self.assertEqual(upkeep.interactive_refresh(self.ARGV), code)
 
 
 class WriteReportTests(unittest.TestCase):
