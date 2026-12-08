@@ -331,7 +331,11 @@ survey's empty list skips stage 2).
 1. **Write the design** — for a design, round zero's outline first
    (see "Spec trees"), then, once its altitude is answered, the spec file or
    the governing issue's spec section (below) — **ending with the
-   task list it will file**.
+   task list it will file**. **Every write to a spec or outline file,
+   the first outline's too, ends in
+   `spec_markers.py fold <spec> --issue ENG-<n>`** (no `--answered`),
+   so the first read-back is a diff, not a whole read; a design with
+   no file writes through `linear_issue.py spec`.
    Say where it is, in plain text, the moment it exists: in
    this tab **and** in a message to the live scheduler and curator, each
    if running.
@@ -346,10 +350,11 @@ survey's empty list skips stage 2).
    Their comments on the issue come through the same zero-echo
    spill as at bootstrap (`linear_issue.py comments --out`), then
    a slice read, never the MCP comment list.
-   The order is **write, then snapshot, then diff**, so the diff is
-   only their edits. After folding, **one call** strips the answered
-   markers (each by its inline or index line), checks, snapshots and
-   replaces the spec section (below), never four by hand:
+   Since every agent write ends in `fold`, the diff is only their
+   edits. After folding, one call strips the answered markers (by
+   inline or index line), checks, snapshots and replaces the spec
+   section (below). A changed-on-disk notice after it is `fold`'s own
+   strip, already snapshotted: the next `diff` covers it.
 
    ```sh
    python3 .claude/tools/spec_markers.py diff <spec>

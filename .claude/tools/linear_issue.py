@@ -86,7 +86,12 @@ milestone and priority are parameters so one filer serves an advisor session
 (Backlog + ``Session pending``), a planning follow-up (Backlog + a priority),
 and anything else that files in bulk.
 
-Each prints ONE line of accounting on success; ``find`` prints its rows —
+``read`` follows its size line with the issue's spec tree, titles only: a
+``parent <id> <title>`` line and a ``child <id> <title>`` line each, or one
+``tree: no parent, no children``, so a session finds its parent and siblings
+without a title search.
+
+The rest print ONE line of accounting on success; ``find`` prints its rows —
 grouped under a ``## <query> — N match(es)`` heading per query when it is given
 more than one, so a filer's whole title-dedup sweep is one call rather than one
 round per candidate.

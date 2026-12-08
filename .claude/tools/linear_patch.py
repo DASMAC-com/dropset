@@ -29,7 +29,7 @@ fields, supersessions.
 Subcommands
 -----------
 
-``read``    fetch the body to a file; print its size only.
+``read``    fetch the body to a file; print its size, then parent and children.
 ``patch``   apply an ops file to the description, atomically.
 ``comment`` add a comment from a file; ``--reply-to`` posts it in a thread.
 ``state``   move the issue to a named state, with no body echo.
@@ -81,6 +81,23 @@ query IssueBody($id: String!) {
   issue(id: $id) { id identifier url description team { id } state { name } }
 }
 """
+
+# The read's own query: the body plus the issue's place in its spec tree, so a
+# session finds its parent and siblings in the call that reads its spec. Three
+# hops to a parent, and four title searches to a spec tree, were the cost when
+# the read printed neither. A patch needs neither, so it keeps `_BODY_QUERY`.
+_READ_QUERY = """
+query IssueRead($id: String!, $first: Int!) {
+  issue(id: $id) {
+    id identifier description
+    parent { identifier title }
+    children(first: $first) { nodes { identifier title } pageInfo { hasNextPage } }
+  }
+}
+"""
+
+#: Children a read prints before it says "more". A spec tree is a handful.
+MAX_CHILDREN = 25
 
 _UPDATE_MUTATION = """
 mutation PatchIssue($id: String!, $description: String!) {
@@ -335,8 +352,56 @@ def _read_text(path: str) -> str:
         raise LinearPatchError(f"cannot read {path}: {exc}") from exc
 
 
+def tree_lines(issue: dict) -> list[str]:
+    """The issue's parent and children, one ``<role> <id> <title>`` line each.
+
+    Titles only, never a body: the tree locates the spec, a ``read`` of the
+    one wanted fetches it. An issue with neither says so in one line, so an
+    absent tree is never mistaken for a reader that does not print one.
+    """
+    if issue.get("tree_error"):
+        return [f"tree: unavailable ({issue['tree_error']})"]
+
+    def row(role: str, node: dict) -> str:
+        # One line per entry: a title's stray newline would orphan its tail.
+        title = " ".join(str(node.get("title") or "").split())
+        return f"{role} {node.get('identifier')} {title}"
+
+    lines = []
+    parent = issue.get("parent")
+    if parent:
+        lines.append(row("parent", parent))
+    children = issue.get("children") or {}
+    for node in children.get("nodes") or []:
+        lines.append(row("child", node))
+    if (children.get("pageInfo") or {}).get("hasNextPage"):
+        lines.append(f"child … more past the first {MAX_CHILDREN}")
+    return lines or ["tree: no parent, no children"]
+
+
+def _fetch_for_read(api_key: str, identifier: str) -> dict:
+    """The body with its tree; on a failed tree query, the body alone.
+
+    The tree is a convenience the body must never depend on: a parent or
+    child the key cannot see can fail the nested query, and the init-pr
+    bootstrap's spec step reads through here. So a failure retries the plain
+    body query, and the tree reports itself unavailable.
+    """
+    variables = {"id": identifier, "first": MAX_CHILDREN}
+    try:
+        issue = _post(api_key, _READ_QUERY, variables).get("issue") or {}
+    except LinearPatchError as exc:
+        reason = " ".join(str(exc).split())[:120]  # one row, like a title
+        issue = {**_fetch(api_key, identifier), "tree_error": reason}
+    if not issue.get("id"):
+        raise LinearPatchError(
+            f"{identifier} did not resolve — it may be archived, deleted, or misspelled"
+        )
+    return issue
+
+
 def cmd_read(api_key: str, identifier: str, out: str) -> str:
-    issue = _fetch(api_key, identifier)
+    issue = _fetch_for_read(api_key, identifier)
     body = issue.get("description") or ""
     try:
         # 0o600, for the same reason `show_at_ref.py` and `tree_fingerprint.py`
@@ -352,7 +417,8 @@ def cmd_read(api_key: str, identifier: str, out: str) -> str:
         raise LinearPatchError(f"cannot write {out}: {exc}") from exc
     # Size only. Printing the body here would reintroduce exactly the echo this
     # tool exists to avoid — slice the file with read_result.py instead.
-    return f"READ {issue['identifier']} -> {out} ({len(body)} chars)"
+    head = f"READ {issue['identifier']} -> {out} ({len(body)} chars)"
+    return "\n".join([head, *tree_lines(issue)])
 
 
 def cmd_patch(api_key: str, identifier: str, ops_path: str, dry_run: bool) -> str:
@@ -469,7 +535,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    read = sub.add_parser("read", help="fetch the body to a file; print its size only")
+    read = sub.add_parser(
+        "read", help="fetch the body to a file; print its size and spec tree"
+    )
     read.add_argument("identifier")
     read.add_argument("--out", required=True, help="file to write the body into")
 

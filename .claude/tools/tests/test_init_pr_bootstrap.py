@@ -138,6 +138,18 @@ class SpecOutDefaultTests(unittest.TestCase):
 
 
 class HappyPathTests(unittest.TestCase):
+    def test_a_large_spec_tree_keeps_the_read_line(self):
+        tree = "READ ENG-42 -> s (9 chars)\n" + "child ENG-1 A long title\n" * 60
+        runner = FakeRunner({("linear_patch.py", "read"): (0, tree, "")})
+        result = bootstrap(runner, spec_out="/tmp/spec.md").execute()
+        detail = statuses_detail(result, "spec")
+        self.assertTrue(detail.startswith("READ ENG-42 -> s"))
+        self.assertTrue(detail.endswith("…"))
+
+    def test_a_short_read_is_reported_whole(self):
+        result = bootstrap(FakeRunner(), spec_out="/tmp/spec.md").execute()
+        self.assertEqual(statuses_detail(result, "spec"), "WROTE 1234 bytes")
+
     def test_a_clean_run_completes_every_step(self):
         runner = FakeRunner()
         result = bootstrap(runner, spec_out="/tmp/spec.md").execute()
