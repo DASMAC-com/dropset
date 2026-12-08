@@ -23,12 +23,16 @@ concurrency:
 jobs:
   node-version:
     name: 'Dropset node version'
+    # `deployments: read` is the merge-queue staging rule's read of the
+    # holder record (docs/node.md, "Staging").
     permissions:
       contents: 'read'
+      deployments: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    # Full history, so both commits and their merge base are present. The
-    # script makes no network call, so the token is not left in .git/config.
+    # Full history, so both commits and their merge base are present. Git
+    # makes no network call, so the token is not left in .git/config; the
+    # queue rule's API reads take it from env.
     - uses: 'actions/checkout@v6'
       with:
         fetch-depth: 0
@@ -37,19 +41,24 @@ jobs:
     # shell line. In a merge group the base is the group commit's first
     # parent, the commit the PR was put on top of: the entry ahead of it in
     # the queue, whatever `base_sha` holds and however many PRs share a group.
+    # QUEUE_REF is the queue branch in a merge group and empty on a PR, where
+    # the script skips the staging holder rule.
     - env:
         BASE: >-
           ${{ github.event.merge_group.head_sha
           && format('{0}^1', github.event.merge_group.head_sha)
           || github.event.pull_request.base.sha }}
+        GITHUB_TOKEN: '${{ github.token }}'
         HEAD: >-
           ${{ github.event.merge_group.head_sha
           || github.event.pull_request.head.sha }}
+        QUEUE_REF: '${{ github.event.merge_group.head_ref }}'
       name: 'Check the node version'
       run: >-
         python3 .github/scripts/node_version_check.py
         --base "$BASE"
         --head "$HEAD"
+        --queue-ref "$QUEUE_REF"
 name: 'Dropset node version'
 'on':
   merge_group: null

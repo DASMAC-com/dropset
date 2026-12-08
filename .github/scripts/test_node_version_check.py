@@ -105,6 +105,42 @@ class Rules(unittest.TestCase):
         self.assertIn("has no ImageTag", verdict.line)
 
 
+class StagingRules(unittest.TestCase):
+    def staging_check(self, staging: str | None) -> nvc.Verdict:
+        head = {nvc.CRATE_MANIFEST: manifest("0.1.0"), nvc.DEPLOY_FILE: deploy("0.1.0")}
+        if staging is not None:
+            head[nvc.STAGING_FILE] = deploy(staging)
+        return nvc.check(BASE, HEAD, [], show_from({HEAD: head}))
+
+    def test_a_candidate_tag_in_the_staging_file_fails(self):
+        verdict = self.staging_check("0.1.0-rc.1")
+        self.assertFalse(verdict.ok)
+        self.assertIn("node-staging.yml is not empty", verdict.line)
+
+    def test_an_empty_or_absent_staging_tag_passes(self):
+        for staging in ("", None):
+            with self.subTest(staging=staging):
+                self.assertTrue(self.staging_check(staging).ok)
+
+    REF = "refs/heads/gh-readonly-queue/main/pr-42-" + "f" * 40
+
+    def test_free_staging_passes_whatever_the_ref(self):
+        self.assertIsNone(nvc.queue_check("odd-ref", held=False, holder=None))
+
+    def test_the_holder_in_the_queue_fails(self):
+        verdict = nvc.queue_check(self.REF, held=True, holder=42)
+        self.assertFalse(verdict.ok)
+        self.assertIn("PR #42 still holds staging", verdict.line)
+
+    def test_another_pr_in_the_queue_passes(self):
+        self.assertIsNone(nvc.queue_check(self.REF, held=True, holder=7))
+
+    def test_an_unparseable_ref_fails_while_held(self):
+        verdict = nvc.queue_check("refs/heads/odd", held=True, holder=7)
+        self.assertFalse(verdict.ok)
+        self.assertIn("names no PR number", verdict.line)
+
+
 class Git(unittest.TestCase):
     """The merge-base resolution and the merge-queue case, on a real repo."""
 

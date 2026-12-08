@@ -1,0 +1,163 @@
+---
+# The staging lease (docs/node.md, "Staging"): a PR carrying the `staging`
+# label takes the node's staging environment by setting a candidate tag in
+# infra/aws/deploy/node-staging.yml; this workflow builds that image and
+# points the `staging` branch, which Git sync watches, at the PR's head. It
+# gives staging back when the tag is emptied, the label removed or the PR
+# closed, and a hand dispatch with `force_release` takes it back from
+# whoever holds it.
+#
+# `decide` is .github/scripts/staging_decide.py (tested by `make
+# tools-tests`). It reads the state through the API and never the event,
+# so a lost or repeated event does no harm. No job checks out the PR's
+# code: `decide` and `point` check out the base branch for the scripts,
+# and the PR's code runs only inside the reusable image build.
+#
+# Not a required check (docs/ci.md, "12. Node staging"). Runs start only for
+# a PR carrying the label, or the event that removed it, so other PRs start
+# no runner. One concurrency group per PR: a newer waiting run replaces an
+# older one. There is no group across PRs, since GitHub keeps one waiting
+# run per group and would drop a release; the lease itself is the
+# exclusion, held by `point`'s expected-tip guard.
+#
+# Every run's summary is one line, written by `decide`: who holds staging,
+# at which commit and tag, or why it was refused. A refusal ends the run red
+# and builds nothing; `point` adds a line only when its move fails.
+concurrency:
+  cancel-in-progress: false
+  group: >-
+    node-staging-${{ github.event.pull_request.number || 'force-release' }}
+jobs:
+  build:
+    if: |
+      needs.decide.outputs.action == 'stage'
+    name: 'Build the candidate image'
+    needs: 'decide'
+    permissions:
+      contents: 'read'
+    secrets:
+      DOCKERHUB_TOKEN: '${{ secrets.DOCKERHUB_TOKEN }}'
+      DOCKERHUB_USERNAME: '${{ secrets.DOCKERHUB_USERNAME }}'
+    uses: './.github/workflows/node-image-build.yml'
+    with:
+      ref: '${{ needs.decide.outputs.head }}'
+      tag: '${{ needs.decide.outputs.tag }}'
+  decide:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.force_release)
+      || contains(github.event.pull_request.labels.*.name, 'staging')
+      || (github.event.action == 'unlabeled'
+      && github.event.label.name == 'staging')
+    name: 'Decide'
+    outputs:
+      action: '${{ steps.decide.outputs.action }}'
+      head: '${{ steps.decide.outputs.head }}'
+      main: '${{ steps.decide.outputs.main }}'
+      pr: '${{ steps.decide.outputs.pr }}'
+      release_first: '${{ steps.decide.outputs.release_first }}'
+      retire: '${{ steps.decide.outputs.retire }}'
+      tag: '${{ steps.decide.outputs.tag }}'
+      tip: '${{ steps.decide.outputs.tip }}'
+    permissions:
+      contents: 'read'
+      deployments: 'read'
+      pull-requests: 'read'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # The base branch, never the PR: pull_request_target's default ref.
+    - uses: 'actions/checkout@v6'
+      with:
+        persist-credentials: false
+    - env:
+        FORCE: '${{ inputs.force_release }}'
+        GITHUB_TOKEN: '${{ github.token }}'
+        PR: '${{ github.event.pull_request.number }}'
+      id: 'decide'
+      name: 'Decide'
+      run: |
+        if [ "$FORCE" = 'true' ]; then
+        set -- --force-release
+        else
+        set -- --pr "$PR"
+        fi
+        python3 .github/scripts/staging_decide.py decide "$@" \
+        --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+  point:
+    environment: 'staging'
+    if: >-
+      always() && needs.decide.result == 'success'
+      && (needs.decide.outputs.action == 'release'
+      || (needs.decide.outputs.action == 'stage'
+      && needs.build.result == 'success'))
+    name: 'Point staging'
+    needs:
+    - 'build'
+    - 'decide'
+    permissions:
+      contents: 'write'
+      deployments: 'write'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # The base branch, never the PR, with full history for the move's
+    # fast-forward check. The persisted token authenticates the push.
+    - uses: 'actions/checkout@v6'
+      with:
+        fetch-depth: 0
+    # Every move is forced and guarded by the tip `decide` read, so a move
+    # made since the decision refuses rather than being overwritten. The PR
+    # head is fetched as an object for the push, never checked out.
+    - env:
+        ACTION: '${{ needs.decide.outputs.action }}'
+        GITHUB_TOKEN: '${{ github.token }}'
+        HEAD: '${{ needs.decide.outputs.head }}'
+        MAIN: '${{ needs.decide.outputs.main }}'
+        PR: '${{ needs.decide.outputs.pr }}'
+        RELEASE_FIRST: '${{ needs.decide.outputs.release_first }}'
+        RETIRE: '${{ needs.decide.outputs.retire }}'
+        TAG: '${{ needs.decide.outputs.tag }}'
+        TIP: '${{ needs.decide.outputs.tip }}'
+      name: 'Move staging and write the record'
+      run: |
+        set -euo pipefail
+        failed='refused: the staging move failed; see the Point staging log'
+        trap 'echo "$failed" >>"$GITHUB_STEP_SUMMARY"' ERR
+        move() {
+        python3 .github/scripts/move_branch.py --branch staging \
+        --allowed staging --force true "$@"
+        }
+        git fetch --no-tags --quiet origin "$MAIN"
+        if [ -z "$TIP" ]; then
+        move --commit "$MAIN"
+        TIP="$MAIN"
+        fi
+        if [ "$ACTION" = 'release' ] || [ "$RELEASE_FIRST" = 'true' ]; then
+        move --commit "$MAIN" --expect "$TIP"
+        TIP="$MAIN"
+        if [ -n "$RETIRE" ]; then
+        python3 .github/scripts/staging_decide.py retire --id "$RETIRE"
+        fi
+        fi
+        if [ "$ACTION" = 'stage' ]; then
+        git fetch --no-tags --quiet origin "$HEAD"
+        move --commit "$HEAD" --expect "$TIP"
+        python3 .github/scripts/staging_decide.py record \
+        --sha "$HEAD" --pr "$PR" --tag "$TAG"
+        fi
+name: 'Node staging'
+'on':
+  pull_request_target:
+    types:
+    - 'closed'
+    - 'labeled'
+    - 'synchronize'
+    - 'unlabeled'
+  workflow_dispatch:
+    inputs:
+      force_release:
+        default: false
+        description: >-
+          Move staging back to main's tip whoever holds it. Still refused if
+          staging moved after the run read it.
+        required: false
+        type: 'boolean'
+...
