@@ -4,7 +4,7 @@
 
 What a filer writes onto an issue beyond its prose: the fingerprint
 field and the filing conventions, and the rule that no automated writer
-files a blocking edge. Split out of
+files a blocking edge (one scheduler exception aside). Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
 the destination, the access paths, the session state machine, the title
 tokens, the PR-body tag rule and the write paths (the write-mangle rules
@@ -135,7 +135,8 @@ its expiry is renewed by re-dating it, on the operator's word.
 
 When a scheduler session judges that two issues will edit the same code,
 the conclusion it records is a **cluster** — the issues that collide on
-one shared area — never an ordering. A cluster is the candidate set for
+one shared area — never an ordering (the scheduler's overlap edge
+aside: "Blocking relations"). A cluster is the candidate set for
 "these would land as one PR", which is what the merge-group proposal
 step consumes (the curator also uses it to pick the parallelizable batch
 when promoting the legacy `Audit findings` pool).
@@ -203,10 +204,10 @@ for **product** issues.
 
 ## Blocking relations
 
-**No automated writer files a blocking edge — ever.** Not a filing
-skill (`linear-task`, `trim-context`, `merge-tasks`, `schedule`).
-This holds for edges an agent believes are
-genuinely semantic, not just for file-overlap ones.
+**No automated writer files a blocking edge**, semantic ones
+included: not a filing skill (`linear-task`, `trim-context`,
+`merge-tasks`, `schedule`). The one exception is the scheduler's
+overlap edge on an Urgent `Claude:` task (below).
 
 **Where they *are* placed: where a human ticks or says yes.** A
 blocking edge expresses semantic rollout ordering, so it is placed only
@@ -234,29 +235,32 @@ is the curator's write, on the operator's tick. Its one edge write with
 no tick is a mid-flight split's re-point to the chain's tail
 (`linear-curator.md` → "The curator's branch procedures"), which
 preserves the meaning of edges a human already placed.
-The scheduler writes no edge, save the pinch: it **proposes** one by
-message (`linear-curator.md` → "The scheduler's proposals").
+The scheduler writes no edge, save the pinch and its overlap edge: it
+**proposes** one by message (`linear-curator.md` → "The scheduler's
+proposals").
 
 **A dispatch hold is an edge too** (operator ruling, 2026-10-08). The
-operator's Next view means *dispatchable right now*, so an unblocked
-Todo issue the scheduler is holding behind an in-flight surface or a
-sequencing reason is a lie in it: the operator sees it, expects to
-launch it, and cannot see a hold recorded only in the Planning
-document. So a hold is expressed as a blocking edge on the in-flight
-blocker, and the held issue shows as Blocked instead. An edge may mean
-semantic ordering **or** a dispatch hold. An automated filer still
-never places an edge, and file overlap a filer notices is still never
-one. The scheduler proposes the hold and withholds the row; the curator
-places it on the operator's tick, and removing one goes the same way: a
-completed blocker stops blocking on its own, so removal is needed only
-on a re-sequence.
+Next view means *dispatchable right now*, so an unblocked Todo issue
+held behind an in-flight surface, recorded only in the Planning
+document, is a lie in it. A hold is a blocking edge on the in-flight
+blocker, and the held issue shows as Blocked. An edge may mean semantic
+ordering **or** a dispatch hold. The scheduler proposes a hold and
+withholds the row; the curator places it on the operator's tick, and
+removes one the same way (a completed blocker stops blocking on its
+own, so only a re-sequence needs it).
 
-**There is no standing edge class.** Several small meta batches may be
-unblocked and in flight together (see "Fold coupled findings into one
-issue"): **no relation** is placed on a batch, and nothing gates one on
-another meta issue being In Progress or In Review. Meta filings wait in
-the curator's pool, and Backlog alone keeps them out of the pull queue
-without an edge.
+**The scheduler's overlap edge** (operator, 2026-12-07) is the one unticked edge
+an automated session writes that adds a new ordering. Unblocked Urgent `Claude:`
+tasks launch oldest first (the `schedule` skill), and an unseen hold breaks that
+order: when launching one would force a rebase on a live session, the scheduler
+places the edge from that session's issue onto it, notes it and messages the
+curator, and removes none by hand. What Next shows is what will launch. Every
+other row's overlap, a real dependency and a spec tree's edges stay as above.
+
+**There is no standing edge class.** Small meta batches may be in
+flight together: **no relation** is placed on a batch for being one,
+nothing gates one on another meta issue's state, and Backlog alone
+keeps a filing out of the pull queue.
 
 **Where both states still matter is the fold, not a gate.** An In
 Review meta issue is a session that has merged its code but still owes
@@ -264,12 +268,9 @@ follow-up, and the fleet-resume launcher treats it as live (it resumes on
 state type `started`, which covers both). So a fold still declines to
 swallow an issue in either state — the "never fold a live spec" rule.
 
-So this section has **no** exception to state: a human places
-every edge — through the curator's tick or an advisor session's
-filing ask — and **no automated
-writer places one at all**. A filing skill that notices a new meta issue
-neither chains it nor queues it. Treat every edge,
-semantic ones included, under the one-at-a-time rule above.
+So, the overlap edge aside, a human places every edge, through the
+curator's tick or an advisor's filing ask; a filing skill that notices
+a new meta issue neither chains it nor queues it.
 
 **The mechanism is `board_batch.py edges`**, and it changes none of the
 above. There is no MCP path for relations at all, so the curator
@@ -335,9 +336,7 @@ reasoning is never lost.
 **Human-placed edges are authoritative.** The automation never
 rewrites, redirects, or removes one — with **no** exception. Hand-placed
 blocking edges collide on files too, and no mechanical rule
-distinguishes them from artifacts. Blocking-edge changes happen only in
-the curator's tab or an advisor's filing ask, human-directed, one at a
-time.
+distinguishes them from artifacts.
 
 The mechanics, for when a human does ask for an edge: `save_issue`
 takes `blockedBy` (the `ENG-###`s that must land first) and `blocks`
@@ -351,17 +350,15 @@ Two things that are **not** blocking edges:
 
 - **File overlap.** Two issues that will edit the same code are
   reconciled by the scheduler and recorded as a cluster (see
-  "Overlap is a cluster, never an ordering"). Overlap becomes an edge
-  only when a
-  *hold* of one issue behind the other is proposed and ticked, as
-  above — the decision is the edge, not the overlap.
+  "Overlap is a cluster, never an ordering"). It becomes an edge only
+  as a ticked hold or the scheduler's overlap edge, above: the
+  decision is the edge, not the overlap.
 - **Coupling that belongs in one PR.** That is handled by combining
   into a single issue (see "Fold coupled findings into one issue"),
   not a relation.
 
-Since nothing automated writes an edge any more, every blocking edge on
-the board *is* a human scheduling decision, and the blocked set *is* the
-intended order of attack. Read it that way.
+So every blocking edge on the board *is* a scheduling decision, and
+the blocked set *is* the intended order of attack. Read it that way.
 
 ### Spec trees: two default edge proposals
 

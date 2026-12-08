@@ -163,7 +163,8 @@ floor.
 The trade-off is operator-ratified for `Claude:` meta work
 specifically, where the strays all contend on the same skill files. It
 changes nothing about blocking edges themselves — no automated writer
-places one, as ever.
+places one, save the scheduler's overlap edge (`linear-filing.md` →
+"Blocking relations").
 
 **Measure this in DOLLARS.** Cost is the headline number here — not
 token counts, not turn counts. A token figure has to be converted before

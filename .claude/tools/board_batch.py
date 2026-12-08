@@ -21,8 +21,9 @@ ids, never a committed token):
   (an edge file built from 103 Todo rows was mostly repeated blocker lists).
 * ``view [--name NAME]`` — the same compact listing of the operator's named
   custom view (default ``Next``), resolved by name and filtered by Linear, so
-  the scheduler sees the same issue set the operator sees (sorted by
-  number, like ``list``, not in the view's own order).
+  the scheduler sees the same issue set the operator sees: the unblocked
+  Urgent ``Claude:`` rows first, oldest first (the scheduler's dispatch
+  order), then the rest by number, like ``list``.
 * ``read ENG-### [ENG-### ...]`` — one ``ENG-### | state | milestone |
   priority | title`` line per named issue (plus ``[blocked by ENG-###]`` when
   a blocker is live), so verifying one write costs one line, not a whole
@@ -347,6 +348,7 @@ _ISSUE_NODE = """
       number
       title
       priority
+      createdAt
       state { name type }
       projectMilestone { name }
       team { id }
@@ -969,8 +971,45 @@ def blockers_of(issue: dict) -> list[str]:
     return found
 
 
+def _is_urgent_claude(issue: dict) -> bool:
+    """An un-parked Urgent ``Claude:`` row with no live blocker: the class the
+    scheduler dispatches first in first out. A parked row the view's filter lets
+    through keeps its number place, never the head of the order."""
+    return (
+        issue.get("priority") == 1
+        and not (issue.get("projectMilestone") or {}).get("name")
+        and "Claude:" in title_token(issue.get("title") or "")
+        and not blockers_of(issue)
+    )
+
+
+def dispatch_order(issues: list[dict]) -> list[dict]:
+    """``view``'s order: the unblocked Urgent ``Claude:`` rows first, oldest
+    ``createdAt`` first, then every other row by number.
+
+    The scheduler launches that class first in first out by creation date, so
+    the order is read off the listing, never computed in the session. ISO-8601
+    UTC timestamps sort as strings; the number breaks a tie, and a row with no
+    ``createdAt`` sorts last in its class rather than looking oldest.
+    """
+
+    def by_number(issue: dict) -> int:
+        return int(issue.get("number") or 0)
+
+    urgent = [i for i in issues if _is_urgent_claude(i)]
+    rest = [i for i in issues if not _is_urgent_claude(i)]
+    urgent.sort(
+        key=lambda i: (not i.get("createdAt"), i.get("createdAt") or "", by_number(i))
+    )
+    return urgent + sorted(rest, key=by_number)
+
+
 def format_listing(
-    issues: list[dict], *, show_milestone: bool = False, compact: bool = False
+    issues: list[dict],
+    *,
+    show_milestone: bool = False,
+    compact: bool = False,
+    ordered: bool = False,
 ) -> list[str]:
     """One compact ``number | priority | title`` line per issue.
 
@@ -986,9 +1025,14 @@ def format_listing(
 
     ``compact`` drops the marker, for a reader that needs only ids and titles:
     on a heavily edged board the repeated blocker lists were most of the bytes.
+
+    ``ordered`` keeps the caller's order (``view`` passes
+    :func:`dispatch_order`'s) in place of the by-number sort.
     """
+    if not ordered:
+        issues = sorted(issues, key=lambda i: int(i.get("number") or 0))
     lines = []
-    for issue in sorted(issues, key=lambda i: int(i.get("number") or 0)):
+    for issue in issues:
         priority = PRIORITY_LABELS.get(issue.get("priority") or 0, "none")
         row = (
             f"{issue.get('identifier', '?')} | {priority:<6} | {issue.get('title', '')}"
@@ -2384,8 +2428,8 @@ def run(argv: list[str]) -> int:
             # No client-side milestone drop: the view's own filter is the point.
             # Milestones are shown so a parked issue the filter lets through is
             # visible, which is the drift this read exists to catch.
-            issues = fetch_view_issues(api_key, args.name)
-            lines = format_listing(issues, show_milestone=True)
+            issues = dispatch_order(fetch_view_issues(api_key, args.name))
+            lines = format_listing(issues, show_milestone=True, ordered=True)
         else:
             states = None if args.state == "all" else [args.state]
             issues = fetch_issues(api_key, project_id, states, args.updated_since)
