@@ -16,7 +16,7 @@ rand = "0.8"
 # client error carries. Each client constructor adds the features it needs.
 reqwest = { version = "0.12", default-features = false }
 # Holds the 256-bit product inside `Amount`'s two rounding functions; no
-# public type carries it. The EVM client's `alloy` uses the same crate.
+# public type carries it.
 ruint = { version = "1.21", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
@@ -45,8 +45,10 @@ http = "1"
 tokio = { version = "1", features = ["test-util"] }
 
 # No floating point in the node (docs/node.md, "The model"). A line outside
-# `src/model/` may allow it with a written reason; the model forbids it.
+# `src/model/` may allow it with a written reason, which the second lint
+# requires of every allow; the model forbids it.
 [lints.clippy]
+allow_attributes_without_reason = "deny"
 float_arithmetic = "deny"
 
 [package]

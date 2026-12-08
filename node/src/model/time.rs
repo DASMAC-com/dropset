@@ -2,7 +2,10 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Microseconds in a second.
 const MICROS_PER_SEC: u64 = 1_000_000;
+
+/// Microseconds in a millisecond.
 const MICROS_PER_MS: u64 = 1_000;
 
 /// Microseconds since the start of 1970, UTC.
@@ -42,8 +45,8 @@ impl UnixMicros {
     }
 
     /// `now` for a given clock reading, split out so a reading before 1970
-    /// is testable. One past the 64-bit range, half a million years out,
-    /// reads as the largest value.
+    /// is testable. A reading past the 64-bit range, half a million years
+    /// out, reads as the largest value.
     fn from_clock(reading: SystemTime) -> UnixMicros {
         match reading.duration_since(UNIX_EPOCH) {
             Ok(elapsed) => UnixMicros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)),

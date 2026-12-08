@@ -323,7 +323,7 @@ name in the crate root hides Rust's own `core` there.
   writing `Amount(n)`. `checked_add` and `checked_sub` return `None`
   rather than wrap. `Display` prints the bare integer.
 - **The two rounding functions**, `mul_div_down(mul, div)` and
-  `mul_div_up(mul, div)`, are the only divisions in the module. The
+  `mul_div_up(mul, div)`, are the only divisions in the model. The
   product is held in 256 bits (`ruint`, which no public type carries),
   so it cannot overflow part-way; a zero divisor or a result past 128
   bits is `None`. Rounding up is the rounded-down result plus one when
@@ -333,7 +333,8 @@ name in the crate root hides Rust's own `core` there.
   always rounded up: `of_up(amount)` is at most `amount`, so it returns
   an amount, not an optional one. `value_within(budget)` is the largest
   value whose value plus fee fits the budget, and `value_to_net(target)`
-  the smallest whose value minus fee reaches the target, `None` at 100%.
+  the smallest whose value minus fee reaches the target, `None` at 100%
+  or when it does not fit.
 - **`UnixMicros(pub u64)`** is microseconds since 1970. `since` gives the
   gap, zero if the other time is later, so a clock stepping back never
   makes an age huge. `now` is the one read of the wall clock into it; a
@@ -341,19 +342,22 @@ name in the crate root hides Rust's own `core` there.
 - **`Side`** is `SellBase` (base in, quote out, against the bids) or
   `BuyBase` (quote in, base out, against the asks).
 
-No float, anywhere in the node. Clippy denies float arithmetic for the
-whole crate (`node/Cargo.toml`), and a line outside the model may allow
-it only with a written reason; inside the model the lint is forbidden,
-so no line can allow it. Clippy cannot refuse a float *type* (its
-`disallowed-types` does not fire on `f64`), so the `node-no-float-types`
-lint hook fails on the words `f32` or `f64` in a node source line before
-any `//` comment. The supervisor's random wait is integer arithmetic for
-the same reason.
+The node keeps no float. Clippy denies float arithmetic for the whole
+crate (`node/Cargo.toml`), and a line outside the model may allow it only
+with a written reason, which the crate requires of every allow; inside
+the model the lint is forbidden, so no line can allow it. Clippy cannot
+refuse a float *type* (its `disallowed-types` does not fire on `f64`), so
+the `node-no-float-types` lint hook fails on the words `f32` or `f64`, or
+a number suffixed with either, in a node source line before any `//`
+comment. Neither catches a float that never names its type, such as an
+unsuffixed literal handed to a library. The supervisor's random wait is
+integer arithmetic for the same reason.
 
-Inside the model a forgotten check does not compile: Clippy refuses
-integer arithmetic that could overflow and every `as` conversion, so a
-sum is a checked call and a conversion a `try_from`, and refuses
-`unwrap`, `expect`, indexing and `panic!` outside tests. No model type is
+Inside the model a forgotten check fails lint: Clippy refuses integer
+arithmetic that could overflow and every `as` conversion, so a sum is a
+checked call and a conversion a `try_from`, and refuses `unwrap`,
+`expect`, indexing and `panic!`. A test module may allow them with a
+written reason, since a test panics to fail. No model type is
 serialized.
 
 ## The supervisor

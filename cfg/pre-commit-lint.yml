@@ -159,9 +159,10 @@ repos:
 # named in a signature, a constant or a literal suffix. So this fails on the
 # words `f32` or `f64` anywhere in a node source line before a `//` comment.
 # A word joined to a letter or underscore before it (`as_secs_f64`) is a
-# different word; a digit before it (`1.5f64`) is a literal's suffix.
+# different word; a digit before it (`1.5f64`) is a literal's suffix, and so
+# is an underscore after a number (`0.5_f64`).
 - hooks:
-  - entry: '^(?:(?!//).)*(?<![A-Za-z_])f(?:32|64)\b'
+  - entry: '^(?:(?!//).)*(?<![A-Za-z_])(?:[0-9][0-9_.eE]*_)?f(?:32|64)\b'
     files: '^node/.*\.rs$'
     id: 'node-no-float-types'
     language: 'pygrep'

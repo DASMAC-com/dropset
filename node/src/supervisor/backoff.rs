@@ -15,8 +15,8 @@ const FIRST_WAIT_MS: u64 = 1_000;
 const LONGEST_WAIT_MS: u64 = 60_000;
 
 /// At most a quarter of the wait is added at random, so venues that fail
-/// together do not reconnect together: the random draw is read as a share
-/// of 2^32, and a quarter of that is 2^34. Nothing is ever subtracted.
+/// together do not reconnect together: the draw is a share of 2^32, so a
+/// quarter of it is the draw over 2^34. Nothing is ever subtracted.
 const QUARTER_SHIFT: u32 = 34;
 
 /// A run that lasts this long, from the moment it was started, sets the

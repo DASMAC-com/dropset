@@ -1,4 +1,5 @@
-//! A fee rate, and the two questions every book walk asks of it.
+//! A fee rate, and the two budget questions asked of it: how much fits a
+//! budget with its fee, and how much nets a target after it.
 
 use super::Amount;
 
@@ -7,6 +8,9 @@ const BILLION: u32 = 1_000_000_000;
 
 /// One whole in a pool's fee unit, millionths.
 const MILLION: u32 = 1_000_000;
+
+/// Parts per billion in one millionth.
+const PPB_PER_MILLIONTH: u32 = 1_000;
 
 /// A fee rate in parts per billion, never above 100%. A fee is always
 /// rounded up.
@@ -32,7 +36,7 @@ impl FeeRate {
         if millionths > MILLION {
             return None;
         }
-        match millionths.checked_mul(BILLION / MILLION) {
+        match millionths.checked_mul(PPB_PER_MILLIONTH) {
             Some(ppb) => Some(FeeRate(ppb)),
             None => None,
         }
