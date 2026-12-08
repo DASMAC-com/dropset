@@ -503,9 +503,13 @@ what a single call returns. They live in three bounded siblings, each
 read at its trigger:
 
 - Searching: `context-economy-reading.md` → "Ask for the narrowest
-  thing" — the narrowest form, search scope, `--context` density.
+  thing"; search scope, `context-economy-reading.md` → "Narrow by
+  SCOPE"; `--context` density, `context-economy-reading.md` → "scales
+  with match DENSITY".
 - Reading files: `context-economy-reading.md` → "Read large known files
-  by slice" — slice reads, the four whole-read licenses, section maps.
+  by slice"; the whole-read licenses, `context-economy-reading.md` →
+  "Four sufficient conditions"; section maps,
+  `context-economy-reading.md` → "Make the map a PRECONDITION".
 - Sweeps: `context-economy-commands.md` → "Sweeps, listings and
   searches" — call-site sweeps, listing and blob commands, the Grep tool.
 - MCP reads: `context-economy-commands.md` → "MCP reads and persisted
