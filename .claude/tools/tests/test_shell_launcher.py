@@ -388,16 +388,25 @@ class OpSignoutTest(unittest.TestCase):
 
 #: `op` reads return `$OP_VALUE` (default `good`, through the `OP_BIN` stub);
 #: the probe stub passes a service whose value starts with `good`, and logs
-#: each call to `$OP_LOG`. The bounded read runs `command python3`, so this
-#: function stands in for the probe alone.
+#: each call to `$OP_LOG` (`probe`, plus the services when any is named). The
+#: bounded read runs `command python3`, so this function stands in for the
+#: probe alone.
 GATE_STUBS = """
 python3() {
-  print -r -- probe >> "$OP_LOG"
+  shift
+  print -r -- "probe${*:+ $*}" >> "$OP_LOG"
   local rc=0
-  [[ "$LINEAR_API_KEY" == good* ]] && print 'linear: pass' ||
-    { print 'linear: FAIL — LINEAR_API_KEY unset'; rc=1; }
+  if [[ "$LINEAR_API_KEY" == good* ]]; then print 'linear: pass'
+  elif [[ -z "$LINEAR_API_KEY" ]]; then
+    print 'linear: FAIL — LINEAR_API_KEY unset'; rc=1
+  else print 'linear: FAIL — rejected (HTTP 401)'; rc=1
+  fi
   [[ "$GITHUB_MCP_PAT" == good* ]] && print 'github: pass' ||
     { print 'github: FAIL — rejected (HTTP 401)'; rc=1; }
+  if (( ${@[(Ie)bedrock]} )); then
+    [[ "$AWS_BEARER_TOKEN_BEDROCK" == good* ]] && print 'bedrock: pass' ||
+      { print 'bedrock: FAIL — rejected (HTTP 403)'; rc=1; }
+  fi
   return $rc
 }
 claude() { print -r -- claude >> "$OP_LOG"; }
@@ -855,6 +864,167 @@ class HandoffTakeTest(unittest.TestCase):
             [
                 "probe",
                 "op read op://vault/github/credential",
+                "probe",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+
+    def test_a_stale_handed_linear_key_is_re_read_once_naming_the_dispatcher(
+        self,
+    ) -> None:
+        stale = {
+            "LINEAR_API_KEY": "old_HANDED_STUB1",
+            "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+        }
+        got, calls, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
+            env=stale,
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+            OP_VALUE="good",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn(
+            "LINEAR_API_KEY from the dispatcher's hand-off was rejected", got.stderr
+        )
+        self.assertEqual(
+            calls,
+            [
+                "probe",
+                "op read op://vault/linear/credential",
+                "probe",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+
+    #: The Bedrock launch a dispatched tab makes, then what it holds after.
+    BEDROCK_LAUNCH = (
+        "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env && _ds_claude m; "
+        'print -r -- "bedrock=${AWS_BEARER_TOKEN_BEDROCK:#*HANDED_STUB*}"'
+    )
+
+    def bedrock_launch(self, bedrock: str | None, prefix: str = "", **extra: str):
+        """Hand over two good keys and, unless `None`, this Bedrock token;
+        `prefix` runs first in the launching shell."""
+        env = {
+            "LINEAR_API_KEY": "good_HANDED_STUB1",
+            "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+        }
+        if bedrock is not None:
+            env["AWS_BEARER_TOKEN_BEDROCK"] = bedrock
+        return self.launch(
+            prefix + self.BEDROCK_LAUNCH,
+            env=env,
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+            OP_VALUE="good",
+            **extra,
+        )
+
+    def test_a_good_handed_bedrock_token_is_probed_and_not_re_read(self) -> None:
+        got, calls, _ = self.bedrock_launch("good_HANDED_STUB3")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(calls, ["probe linear github bedrock", "claude"])
+        self.assertNotIn("stale value", got.stderr)
+
+    def test_a_stale_handed_bedrock_token_is_re_read_once_naming_the_dispatcher(
+        self,
+    ) -> None:
+        got, calls, _ = self.bedrock_launch("old_HANDED_STUB3")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn(
+            "AWS_BEARER_TOKEN_BEDROCK from the dispatcher's hand-off was rejected",
+            got.stderr,
+        )
+        self.assertIn("re-read bedrock from 1Password", got.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "probe linear github bedrock",
+                "op read op://vault/bedrock/credential",
+                "probe linear github bedrock",
+                "op signout acct.example.com",
+                "claude",
+            ],
+        )
+        self.assertIn("bedrock=good\n", got.stdout)
+
+    def test_an_unattended_stale_bedrock_token_refuses_and_restores(self) -> None:
+        got, calls, _ = self.bedrock_launch("old_HANDED_STUB3", OP_HANG_ON="bedrock")
+        self.assertIn("read of AWS_BEARER_TOKEN_BEDROCK timed out", got.stderr)
+        self.assertNotIn("claude", calls)
+        # The refusal undid the launch: no token is left in the tab.
+        self.assertIn("bedrock=\n", got.stdout)
+
+    def test_a_later_subscription_launch_in_the_tab_skips_the_bedrock_probe(
+        self,
+    ) -> None:
+        got, calls, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env && _ds_claude m; "
+            "_ds_subscription_guard x; _ds_claude m; "
+            'print -r -- "handed=${_ds_handed[*]}"',
+            env={
+                "LINEAR_API_KEY": "good_HANDED_STUB1",
+                "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+                "AWS_BEARER_TOKEN_BEDROCK": "good_HANDED_STUB3",
+            },
+            stubs=GATE_STUBS,
+            DS_SECRETS_VERIFY="1",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(
+            calls, ["probe linear github bedrock", "claude", "probe", "claude"]
+        )
+        self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
+
+    def test_a_stale_handed_bedrock_token_with_no_reference_refuses(self) -> None:
+        got, calls, _ = self.bedrock_launch(
+            "old_HANDED_STUB3", prefix="DS_OP_BEDROCK_REF=''; "
+        )
+        self.assertIn("dropset: bedrock: FAIL — rejected (HTTP 403)", got.stderr)
+        self.assertIn("refusing to launch", got.stderr)
+        self.assertEqual(calls, ["probe linear github bedrock"])
+        # The refusal's restore removed the handed token from the tab.
+        self.assertIn("bedrock=\n", got.stdout)
+
+    def test_the_bedrock_pre_flight_leaves_a_handed_token_to_the_gate(self) -> None:
+        aws = 'aws() { print -r -- aws >> "$OP_LOG"; return 1; }\n'
+        got, calls, _ = self.launch(
+            self.BEDROCK_LAUNCH,
+            env={
+                "LINEAR_API_KEY": "good_HANDED_STUB1",
+                "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+                "AWS_BEARER_TOKEN_BEDROCK": "old_HANDED_STUB3",
+            },
+            stubs=GATE_STUBS + aws,
+            DS_SECRETS_VERIFY="1",
+            DS_BEDROCK_PROBE="1",
+            OP_VALUE="good",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertNotIn("aws", calls)
+        self.assertIn("re-read bedrock from 1Password", got.stderr)
+
+    def test_a_token_swapped_by_hand_drops_the_handed_mark(self) -> None:
+        got, _, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; "
+            "AWS_BEARER_TOKEN_BEDROCK=mine; _ds_substrate_unset; "
+            'print -r -- "handed=${_ds_handed[*]} held=$AWS_BEARER_TOKEN_BEDROCK"',
+            env=HANDED_ALL,
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("held=mine\n", got.stdout)
+        self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
+
+    def test_a_bedrock_token_not_handed_over_is_not_probed(self) -> None:
+        got, calls, _ = self.bedrock_launch(None)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "op read op://vault/bedrock/credential",
                 "probe",
                 "op signout acct.example.com",
                 "claude",

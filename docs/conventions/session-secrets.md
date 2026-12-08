@@ -311,7 +311,9 @@ bare `issue resume` picker, the one launch that bypasses `_ds_claude`,
 runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
 call per service — Linear's GraphQL `viewer { id }` with the key bare,
-GitHub's `GET /user` with the PAT as `Bearer` — and prints one line per
+GitHub's `GET /user` with the PAT as `Bearer`, and, for a Bedrock token
+the dispatcher handed over (below), Bedrock's one-result
+`ListInferenceProfiles` — and prints one line per
 service, `pass` or `FAIL — <reason>`; the reasons, listed in the tool's
 docstring, include `LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
 another HTTP status and `unreachable (<error class>)`. **No line
@@ -357,8 +359,10 @@ sees the approval), the fallback is a job-and-kill bound in zsh.
 exported key for the tab's life, so a tab that read a token before a rotation
 still holds the old one. When the probe's reason for a value that is *set* is
 `rejected (…)` and that secret's own `DS_OP_*` reference is configured, the gate
-clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows)
-and re-probes; on a pass it notes `re-read <service> from 1Password` and
+clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows;
+the Bedrock token, which `_ds_secrets` does not read, the gate reads itself
+through `_ds_op_read`, as the launch's own token for the substrate restore) and
+re-probes; on a pass it notes `re-read <service> from 1Password` and
 launches. Nothing else is re-read: an **empty** value's read already failed this
 launch, and a second prompt would only wait out its bound; an **unreachable**
 service or another HTTP status says nothing about the value, so an outage
@@ -437,14 +441,15 @@ shell init (the taker):
   value fills only an empty variable, so a key pinned by hand still wins.
   Anything still empty falls back to the bounded 1Password read above, and a
   launch handed every secret it needs makes no read and so no sign-out.
-- **The gate's re-read is unchanged.** A handed Linear key or GitHub PAT
-  rotated since the morning is rejected and re-read once, like any held value;
-  the one addition is its notice, which names the secret and says the
-  dispatcher holds a stale value, so the operator can close and relaunch the
-  dispatcher's session. Unattended, that re-read times out and the launch
-  refuses, naming the secret. **A handed Bedrock token is never re-read** (no
-  Bedrock probe): a rotated one fails in that dispatcher's tabs until it is
-  relaunched or the switch is set.
+- **The gate re-reads every handed secret alike.** A handed Linear key, GitHub
+  PAT or Bedrock token rotated since the morning is rejected and re-read once,
+  like any held value; the one addition is its notice, which names the secret
+  and says the dispatcher holds a stale value, so the operator can close and
+  relaunch the dispatcher's session. Unattended, that re-read times out and the
+  launch refuses, naming the secret. **The Bedrock token is probed only when
+  handed** (a one-result `ListInferenceProfiles`): one this launch just read
+  from 1Password is as fresh as a re-read. Bedrock answers a bad key with a 403
+  that only its message tells from a permission denial, which is never re-read.
 - **A typed verb is unchanged**: it finds no pipe and reads 1Password itself.
   The hand-off is keyed on the launch, never on the verb's name. A pipe with no
   writer (its giver died) times out, is removed and falls back. So does a pipe
