@@ -50,7 +50,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
 
 #[test]
 fn every_line_matches_its_fixture() {
-    for msg in Msg::all() {
+    for &msg in Msg::ALL {
         let (lines, fixture) = sample(msg);
         let rendered: String = lines.iter().map(|line| render(line, fixed())).collect();
         assert_eq!(rendered, fixture, "the {:?} fixture", msg.as_str());
@@ -68,7 +68,7 @@ fn every_line_matches_its_fixture() {
 #[test]
 fn names_follow_the_format() {
     let word = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase());
-    for msg in Msg::all() {
+    for &msg in Msg::ALL {
         let name = msg.as_str();
         assert!(name.split(' ').all(word), "msg {name:?}");
         for line in sample(msg).0 {
@@ -81,8 +81,8 @@ fn names_follow_the_format() {
 
 #[test]
 fn msg_values_are_unique() {
-    for (i, a) in Msg::all().iter().enumerate() {
-        for b in &Msg::all()[i + 1..] {
+    for (i, a) in Msg::ALL.iter().enumerate() {
+        for b in &Msg::ALL[i + 1..] {
             assert_ne!(a.as_str(), b.as_str());
         }
     }
@@ -104,7 +104,7 @@ fn docs_table_msgs(doc: &str) -> Vec<String> {
 fn the_docs_table_lists_exactly_the_lines() {
     let doc = include_str!("../../../docs/node.md");
     let tabled = docs_table_msgs(doc);
-    let listed: Vec<String> = Msg::all().iter().map(|m| m.as_str().to_owned()).collect();
+    let listed: Vec<String> = Msg::ALL.iter().map(|m| m.as_str().to_owned()).collect();
     assert_eq!(tabled, listed, "docs/node.md, \"What it prints\"");
 }
 
@@ -202,8 +202,14 @@ struct Writes(Arc<Mutex<Vec<Vec<u8>>>>, bool);
 impl io::Write for Writes {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let mut writes = self.0.lock().unwrap();
-        if self.1 && writes.is_empty() {
-            writes.push(buf[..buf.len() / 2].to_vec());
+        // Torn: half of the first write goes out, then the rest fails.
+        if self.1 {
+            if writes.is_empty() {
+                let half = buf.len() / 2;
+                writes.push(buf[..half].to_vec());
+                return Ok(half);
+            }
+            self.1 = false;
             return Err(io::Error::from(io::ErrorKind::WouldBlock));
         }
         writes.push(buf.to_vec());
@@ -244,6 +250,31 @@ fn a_line_after_a_torn_write_starts_on_its_own() {
     for (line, n) in lines[1..].iter().zip([2, 3]) {
         assert_eq!(format!("{line}\n"), render(&Line::Heartbeat { n }, fixed()));
     }
+}
+
+/// A sink whose first write fails before any byte goes out.
+struct RefusesOnce(bool, Shared);
+
+impl io::Write for RefusesOnce {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if !self.0 {
+            self.0 = true;
+            return Err(io::Error::from(io::ErrorKind::StorageFull));
+        }
+        self.1.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_write_refused_whole_leaves_no_empty_line() {
+    let sink = Shared::default();
+    let logger = Logger::new(Box::new(fixed), Box::new(RefusesOnce(false, sink.clone())));
+    logger.log(&Line::Heartbeat { n: 1 });
+    logger.log(&Line::Heartbeat { n: 2 });
+    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
 }
 
 #[test]

@@ -53,36 +53,36 @@ impl FatalError {
     }
 }
 
-/// A line's `msg`, the name it is known by: unique across the node, and
-/// never renamed or reused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Msg {
-    Started,
-    Heartbeat,
-    ShuttingDown,
-    Fatal,
+/// Declares `Msg` and its full list from one table, so no `msg` can exist
+/// outside the list the tests walk.
+macro_rules! msgs {
+    ($($variant:ident => $name:literal,)*) => {
+        /// A line's `msg`, the name it is known by: unique across the node,
+        /// and never renamed or reused.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Msg {
+            $($variant,)*
+        }
+
+        impl Msg {
+            /// Every `msg`, in the order `docs/node.md` tables them.
+            #[cfg(test)]
+            pub const ALL: &[Msg] = &[$(Msg::$variant,)*];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Msg::$variant => $name,)*
+                }
+            }
+        }
+    };
 }
 
-impl Msg {
-    /// Every `msg` in the list, in the order `docs/node.md` tables them.
-    #[cfg(test)]
-    pub fn all() -> [Msg; 4] {
-        // Exhaustive, so a new `msg` fails to compile here, beside the list
-        // it must also join.
-        let _ = |msg: Msg| match msg {
-            Msg::Started | Msg::Heartbeat | Msg::ShuttingDown | Msg::Fatal => (),
-        };
-        [Msg::Started, Msg::Heartbeat, Msg::ShuttingDown, Msg::Fatal]
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Msg::Started => "started",
-            Msg::Heartbeat => "heartbeat",
-            Msg::ShuttingDown => "shutting down",
-            Msg::Fatal => "fatal",
-        }
-    }
+msgs! {
+    Started => "started",
+    Heartbeat => "heartbeat",
+    ShuttingDown => "shutting down",
+    Fatal => "fatal",
 }
 
 impl Line {

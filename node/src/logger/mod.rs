@@ -157,14 +157,31 @@ impl Logger {
             if sink.torn {
                 text.insert(0, '\n');
             }
+            // Torn until the write is known to have ended: a panic in the
+            // sink leaves it so, since how much went out is unknown.
             sink.torn = true;
             // The reader having gone is not the node's failure: ignored.
-            if sink.out.write_all(text.as_bytes()).is_ok() {
-                sink.torn = false;
-            }
+            let written = write_counted(&mut sink.out, text.as_bytes());
+            sink.torn = written > 0 && written < text.len();
             let _ = sink.out.flush();
         }));
     }
+}
+
+/// Writes all of `bytes`, as `write_all` does, but returns how many went
+/// out before any failure, so a write that failed at once is not mistaken
+/// for one that stopped partway.
+fn write_counted(out: &mut dyn Write, bytes: &[u8]) -> usize {
+    let mut written = 0;
+    while written < bytes.len() {
+        match out.write(&bytes[written..]) {
+            Ok(0) => break,
+            Ok(n) => written += n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    written
 }
 
 #[cfg(test)]
