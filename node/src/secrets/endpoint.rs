@@ -1,13 +1,27 @@
 //! Site 2 of the two unwrap sites: connecting. This is the only file that
-//! turns an [`RpcUrl`] (or, later, the database password) into a live client.
-//! Each task that brings a client crate adds its constructor here, taking an
-//! endpoint and returning a connected client whose errors are already passed
-//! through [`redact`]. There is deliberately no method handing the URL out as
-//! a string: a caller could log it.
+//! turns an [`RpcUrl`] or the database password or IAM token into a live
+//! client. Each task that brings a client crate adds its constructor here,
+//! taking an endpoint and returning a connected client whose errors are
+//! already passed through [`redact`]. There is deliberately no method handing
+//! the URL out as a string: a caller could log it.
 
-use secrecy::ExposeSecret;
+use secrecy::{ExposeSecret, SecretString};
+use sqlx::postgres::PgConnectOptions;
 
 use super::{host_port, RpcUrl};
+
+/// The database connect options with the login set: the password, or the
+/// IAM token, which works as one. The options' `Debug` shows it, so they are
+/// handed straight to the connect and never printed.
+pub fn db_login(options: PgConnectOptions, password: &SecretString) -> PgConnectOptions {
+    options.password(password.expose_secret())
+}
+
+/// A secret's text, for a test that must check its shape. Test builds only.
+#[cfg(test)]
+pub fn reveal(secret: &SecretString) -> &str {
+    secret.expose_secret()
+}
 
 impl RpcUrl {
     /// The full URL, for a client library and nothing else. Private to this

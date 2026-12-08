@@ -1,9 +1,12 @@
+// cspell:word pgpass
+
 //! The node's database: the opener, the IAM token, and the migration runner
 //! and its revert. See `docs/node.md`, "The database".
 //!
 //! Nothing here logs a token, a password or an AWS credential. A password
 //! and a token travel only inside `SecretString` until the one call that
-//! hands them to SQLx, and the connect options are never printed: their
+//! hands them to SQLx, `secrets::endpoint::db_login` (the connecting site of
+//! the two-site rule), and the connect options are never printed: their
 //! `Debug` would show the password.
 
 mod error;
@@ -13,10 +16,11 @@ use std::time::Duration;
 
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_sdk_rds::auth_token::{AuthTokenGenerator, Config as TokenConfig};
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{ConnectOptions, PgConnection};
 
+use crate::secrets::endpoint::db_login;
 use crate::settings::{Db, DbAuth};
 
 pub use error::{DbError, Target};
@@ -116,15 +120,15 @@ fn options(db: &Db, password: &SecretString, statement: Duration) -> PgConnectOp
         // is carried (docs/node.md, "The database").
         DbAuth::Iam { .. } => PgSslMode::Require,
     };
-    PgConnectOptions::new_without_pgpass()
+    let options = PgConnectOptions::new_without_pgpass()
         .host(db.host())
         .port(db.port())
         .database(db.name())
         .username(db.user())
-        .password(password.expose_secret())
         .ssl_mode(ssl_mode)
         .application_name(APPLICATION_NAME)
-        .options([("statement_timeout", format!("{}s", statement.as_secs()))])
+        .options([("statement_timeout", format!("{}s", statement.as_secs()))]);
+    db_login(options, password)
 }
 
 fn target(db: &Db) -> Target {

@@ -96,7 +96,10 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     // An empty database migrates to the eight tables; again, no change.
     db::migrate(&db).await.expect("migrate");
     assert_eq!(tables(&mut conn).await, TABLES);
-    assert_eq!(db::schema_version(&mut conn).await.expect("version"), Some(1));
+    assert_eq!(
+        db::schema_version(&mut conn).await.expect("version"),
+        Some(1)
+    );
     db::migrate(&db).await.expect("migrate again");
     assert_eq!(tables(&mut conn).await, TABLES);
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
@@ -106,7 +109,11 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     assert_eq!(rows, 1);
 
     // One insert per added row check.
-    exec(&mut conn, "INSERT INTO manifest_asset (symbol) VALUES ('ETH'), ('USDC')").await;
+    exec(
+        &mut conn,
+        "INSERT INTO manifest_asset (symbol) VALUES ('ETH'), ('USDC')",
+    )
+    .await;
     refused(
         &mut conn,
         "INSERT INTO manifest_asset (symbol) VALUES ('Eth')",
@@ -159,11 +166,21 @@ async fn migration_1_and_the_runner_against_postgres_18() {
             .fetch_one(&mut conn)
             .await
             .expect("checksum");
-    exec(&mut conn, "UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = 1").await;
+    exec(
+        &mut conn,
+        "UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = 1",
+    )
+    .await;
     let error = db::migrate(&db).await.expect_err("changed");
-    assert!(matches!(error, DbError::Changed { version: 1, .. }), "{error}");
+    assert!(
+        matches!(error, DbError::Changed { version: 1, .. }),
+        "{error}"
+    );
     let error = db::revert(&db, 0).await.expect_err("changed");
-    assert!(matches!(error, DbError::Changed { version: 1, .. }), "{error}");
+    assert!(
+        matches!(error, DbError::Changed { version: 1, .. }),
+        "{error}"
+    );
     sqlx::query("UPDATE _sqlx_migrations SET checksum = $1 WHERE version = 1")
         .bind(&checksum)
         .execute(&mut conn)
@@ -187,7 +204,17 @@ async fn migration_1_and_the_runner_against_postgres_18() {
         "{error}"
     );
     let error = db::revert(&db, 0).await.expect_err("ahead");
-    assert!(matches!(error, DbError::Ahead { database: 7, binary: 1, .. }), "{error}");
+    assert!(
+        matches!(
+            error,
+            DbError::Ahead {
+                database: 7,
+                binary: 1,
+                ..
+            }
+        ),
+        "{error}"
+    );
     exec(&mut conn, "DELETE FROM _sqlx_migrations WHERE version = 7").await;
 
     // Revert to 0 leaves no table; migrating again restores them.

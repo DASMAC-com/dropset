@@ -91,7 +91,12 @@ async fn revert_on(
             .iter()
             .find(|m| m.version == row.version && !m.migration_type.is_down_migration())
         else {
-            return Err(unknown(conn, target.clone(), MigrateError::VersionMissing(row.version)).await);
+            return Err(unknown(
+                conn,
+                target.clone(),
+                MigrateError::VersionMissing(row.version),
+            )
+            .await);
         };
         if file.checksum != row.checksum {
             return Err(DbError::Changed {

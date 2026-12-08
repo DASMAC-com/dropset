@@ -93,11 +93,12 @@ optional at start.
   never its text.
 
 A secret is unwrapped in exactly two files: `node/src/secrets/endpoint.rs`,
-which hands a URL to a client library, and `node/src/secrets/sign.rs`,
-which signs a request. Nothing hands a URL out as a string; each
-client constructor lives in `endpoint.rs`, and every client error is
-passed through its `redact`, which strips the URL and names the host.
-Two tests hold the rule:
+which hands a URL to a client library and the database password or IAM
+token to SQLx (`db_login`), and `node/src/secrets/sign.rs`, which signs
+a request. Nothing hands a URL out as a string; each client constructor
+lives in `endpoint.rs`, and every client error is passed through its
+`redact`, which strips the URL and names the host. Two tests hold the
+rule:
 
 - `node/tests/secret_sites.rs` fails if the unwrap's name appears in
   any other file under `node/src`, or if a site stops using it.

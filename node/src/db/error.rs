@@ -104,7 +104,9 @@ impl std::error::Error for DbError {
             DbError::Token { source, .. } => Some(source.as_ref()),
             DbError::Connect { source, .. } => Some(source),
             DbError::Migrate { source, .. } | DbError::Revert { source, .. } => Some(source),
-            DbError::ConnectTimeout { .. } | DbError::Changed { .. } | DbError::Ahead { .. } => None,
+            DbError::ConnectTimeout { .. } | DbError::Changed { .. } | DbError::Ahead { .. } => {
+                None
+            }
         }
     }
 }

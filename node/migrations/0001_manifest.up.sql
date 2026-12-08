@@ -1,3 +1,5 @@
+-- cspell:word nonnulls
+
 -- Migration 1: the manifest tables. What the node is told to watch, and the
 -- log of every change made to it (docs/node.md, "The database"). Each check
 -- refuses a row the node could not use, so a bad row fails at the insert.

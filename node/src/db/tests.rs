@@ -1,3 +1,7 @@
+// cspell:word AKIDEXAMPLE
+// cspell:word Faws
+// cspell:word Frds
+
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::time::{Duration, UNIX_EPOCH};
@@ -5,10 +9,10 @@ use std::time::{Duration, UNIX_EPOCH};
 use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_credential_types::Credentials;
 use aws_smithy_async::time::StaticTimeSource;
-use secrecy::ExposeSecret;
 use sqlx::migrate::MigrateError;
 
 use super::*;
+use crate::secrets::endpoint::reveal;
 use crate::settings::{self, DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER};
 
 const PASSWORD: &str = "MARKED-PASSWORD-7f3a";
@@ -58,13 +62,15 @@ fn fixed_sdk() -> SdkConfig {
 #[tokio::test]
 async fn token_has_the_documented_shape_without_aws() {
     let token = token(&iam_db(), &fixed_sdk()).await.expect("signed");
-    let text = token.expose_secret();
+    let text = reveal(&token);
     let head = "db.example.internal:5432/?Action=connect&DBUser=node\
                 &X-Amz-Algorithm=AWS4-HMAC-SHA256\
                 &X-Amz-Credential=AKIDEXAMPLE%2F20240826%2Fus-east-1%2Frds-db%2Faws4_request\
                 &X-Amz-Date=20240826T220000Z&X-Amz-Expires=900\
                 &X-Amz-SignedHeaders=host&X-Amz-Signature=";
-    let signature = text.strip_prefix(head).unwrap_or_else(|| panic!("shape: {text}"));
+    let signature = text
+        .strip_prefix(head)
+        .unwrap_or_else(|| panic!("shape: {text}"));
     assert_eq!(signature.len(), 64, "a SHA-256 signature in hex");
     assert!(signature.bytes().all(|b| b.is_ascii_hexdigit()));
     assert!(!text.contains("MARKED-AWS-SECRET"));
@@ -88,9 +94,13 @@ fn the_options_name_the_connection_and_limit_each_statement() {
     assert_eq!(opts.get_host(), "db.example.internal");
     assert_eq!(opts.get_username(), "node");
     assert_eq!(opts.get_database(), Some("dropset"));
-    assert!(opts.get_options().is_some_and(|o| o.contains("statement_timeout=10s")));
+    assert!(opts
+        .get_options()
+        .is_some_and(|o| o.contains("statement_timeout=10s")));
     let opts = options(&iam_db(), &secret, migrate::MIGRATION_STATEMENT_TIMEOUT);
-    assert!(opts.get_options().is_some_and(|o| o.contains("statement_timeout=60s")));
+    assert!(opts
+        .get_options()
+        .is_some_and(|o| o.contains("statement_timeout=60s")));
 }
 
 /// Fails to compile when a variant is added, so the redaction test below
@@ -111,10 +121,12 @@ fn covered(error: &DbError) {
 async fn no_error_prints_a_password_or_a_token() {
     let iam = iam_db();
     let token = token(&iam, &fixed_sdk()).await.expect("signed");
-    let token = token.expose_secret().to_owned();
+    let token = reveal(&token).to_owned();
     // Nothing listens on port 1, so this is a real refusal of a connect
     // carrying the marked password.
-    let refused = connect(&password_db("127.0.0.1", 1)).await.expect_err("refused");
+    let refused = connect(&password_db("127.0.0.1", 1))
+        .await
+        .expect_err("refused");
     // No clock in the config: a real signing failure on the token path.
     let unsigned = super::token(&iam, &SdkConfig::builder().build())
         .await
@@ -147,8 +159,16 @@ async fn no_error_prints_a_password_or_a_token() {
             source: MigrateError::VersionMissing(1),
         },
     ];
-    assert!(matches!(errors[0], DbError::Connect { .. }), "{:?}", errors[0]);
-    assert!(matches!(errors[1], DbError::Token { .. }), "{:?}", errors[1]);
+    assert!(
+        matches!(errors[0], DbError::Connect { .. }),
+        "{:?}",
+        errors[0]
+    );
+    assert!(
+        matches!(errors[1], DbError::Token { .. }),
+        "{:?}",
+        errors[1]
+    );
     let kinds: HashSet<_> = errors.iter().map(std::mem::discriminant).collect();
     assert_eq!(kinds.len(), 7, "every variant once");
     for error in &errors {

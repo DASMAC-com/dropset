@@ -392,11 +392,11 @@ by a path built at runtime is one example; a crate that starts loading the
 
 The `Tests (Postgres)` job runs the tests that need a running Postgres. Those
 tests are `#[ignore]`d, because each starts its own database in a Docker
-container, so the default suite skips them. The job runs `make
-test-postgres`, which runs only the crates its `POSTGRES_TEST_CRATES`
-variable names: today the node (`dropset-node`), whose database test runs
-PostgreSQL 18. `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook,
-fails when a crate gains such a test without being named there.
+container, so the default suite skips them. The job runs `make test-postgres`,
+which runs only the crates its `POSTGRES_TEST_CRATES` variable names: today the
+node (`dropset-node`), whose database test runs PostgreSQL 18.
+`postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
+gains such a test without being named there.
 
 The Postgres-backed tests in feeds, indexer, market-data and the schema crate
 were deleted; their code stays, so a change that breaks that database code
