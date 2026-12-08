@@ -164,6 +164,16 @@ class SecretsProbeTest(unittest.TestCase):
         _, out = _run(["bedrock"], BEDROCK_ENV, _http(403, body))
         self.assertEqual(out.strip(), "bedrock: FAIL — HTTP 403")
 
+    def test_a_bedrock_401_or_an_unexpected_200_is_a_rejection(self) -> None:
+        _, out = _run(["bedrock"], BEDROCK_ENV, _http(401))
+        self.assertEqual(out.strip(), "bedrock: FAIL — rejected (HTTP 401)")
+
+        def opener(request, timeout):
+            return _Response(json.dumps({"Message": "?"}).encode())
+
+        _, out = _run(["bedrock"], BEDROCK_ENV, opener)
+        self.assertEqual(out.strip(), "bedrock: FAIL — rejected (no identity)")
+
     def test_a_bedrock_probe_needs_a_valid_region_before_sending(self) -> None:
         opener = mock.Mock()
         _, out = _run(["bedrock"], {"AWS_BEARER_TOKEN_BEDROCK": SECRET_B}, opener)

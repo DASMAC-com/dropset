@@ -905,8 +905,9 @@ class HandoffTakeTest(unittest.TestCase):
         'print -r -- "bedrock=${AWS_BEARER_TOKEN_BEDROCK:#*HANDED_STUB*}"'
     )
 
-    def bedrock_launch(self, bedrock: str | None, **extra: str):
-        """Hand over two good keys and, unless `None`, this Bedrock token."""
+    def bedrock_launch(self, bedrock: str | None, prefix: str = "", **extra: str):
+        """Hand over two good keys and, unless `None`, this Bedrock token;
+        `prefix` runs first in the launching shell."""
         env = {
             "LINEAR_API_KEY": "good_HANDED_STUB1",
             "GITHUB_MCP_PAT": "good_HANDED_STUB2",
@@ -914,7 +915,7 @@ class HandoffTakeTest(unittest.TestCase):
         if bedrock is not None:
             env["AWS_BEARER_TOKEN_BEDROCK"] = bedrock
         return self.launch(
-            self.BEDROCK_LAUNCH,
+            prefix + self.BEDROCK_LAUNCH,
             env=env,
             stubs=GATE_STUBS,
             DS_SECRETS_VERIFY="1",
@@ -976,6 +977,45 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertEqual(
             calls, ["probe linear github bedrock", "claude", "probe", "claude"]
         )
+        self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
+
+    def test_a_stale_handed_bedrock_token_with_no_reference_refuses(self) -> None:
+        got, calls, _ = self.bedrock_launch(
+            "old_HANDED_STUB3", prefix="DS_OP_BEDROCK_REF=''; "
+        )
+        self.assertIn("dropset: bedrock: FAIL — rejected (HTTP 403)", got.stderr)
+        self.assertIn("refusing to launch", got.stderr)
+        self.assertEqual(calls, ["probe linear github bedrock"])
+        # The refusal's restore removed the handed token from the tab.
+        self.assertIn("bedrock=\n", got.stdout)
+
+    def test_the_bedrock_pre_flight_leaves_a_handed_token_to_the_gate(self) -> None:
+        aws = 'aws() { print -r -- aws >> "$OP_LOG"; return 1; }\n'
+        got, calls, _ = self.launch(
+            self.BEDROCK_LAUNCH,
+            env={
+                "LINEAR_API_KEY": "good_HANDED_STUB1",
+                "GITHUB_MCP_PAT": "good_HANDED_STUB2",
+                "AWS_BEARER_TOKEN_BEDROCK": "old_HANDED_STUB3",
+            },
+            stubs=GATE_STUBS + aws,
+            DS_SECRETS_VERIFY="1",
+            DS_BEDROCK_PROBE="1",
+            OP_VALUE="good",
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertNotIn("aws", calls)
+        self.assertIn("re-read bedrock from 1Password", got.stderr)
+
+    def test_a_token_swapped_by_hand_drops_the_handed_mark(self) -> None:
+        got, _, _ = self.launch(
+            "_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; "
+            "AWS_BEARER_TOKEN_BEDROCK=mine; _ds_substrate_unset; "
+            'print -r -- "handed=${_ds_handed[*]} held=$AWS_BEARER_TOKEN_BEDROCK"',
+            env=HANDED_ALL,
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn("held=mine\n", got.stdout)
         self.assertNotIn("AWS_BEARER_TOKEN_BEDROCK", got.stdout)
 
     def test_a_bedrock_token_not_handed_over_is_not_probed(self) -> None:

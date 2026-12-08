@@ -26,8 +26,9 @@ the one Bedrock token a launch did not just read from 1Password. One line per
 service, ``<service>: pass`` or ``<service>: FAIL — <reason>``, where the
 reason is ``<VAR> unset``, ``<VAR> is not printable ASCII``,
 ``rejected (HTTP <n>)`` or ``rejected (no identity)`` (the credential was
-refused — the one family the launcher re-reads), another ``HTTP <n>``, or
-``unreachable (<error class>)``. **No line ever carries a credential's
+refused — the one family the launcher re-reads), another ``HTTP <n>``,
+``unreachable (<error class>)``, or, for Bedrock alone, ``AWS_REGION unset``
+or ``AWS_REGION is not a region``. **No line ever carries a credential's
 value** — nor a response body, which is server-controlled. Exits **0** when
 every probed service passes, **1** when any fails, **2** on a usage error.
 
@@ -86,7 +87,7 @@ _REJECTED = {"linear": (400, 401, 403), "github": (401,), "bedrock": (401, 403)}
 _PERMISSION_DENIAL = "not authorized to perform"
 
 #: An AWS region name; anything else never reaches the URL.
-_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-\d")
+_REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-[0-9]")
 
 EXIT_FAIL = 1
 EXIT_USAGE = 2

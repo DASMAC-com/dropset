@@ -2064,7 +2064,10 @@ _ds_bedrock_env() {
     return 1
   fi
 
-  if [[ -n "$DS_BEDROCK_PROBE" ]]; then
+  # A handed token is the secrets gate's to probe, since only the gate can
+  # re-read it on a rejection; this pre-flight would refuse first.
+  if [[ -n "$DS_BEDROCK_PROBE" ]] &&
+    (( ! ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )); then
     if ! aws bedrock list-inference-profiles --region "$AWS_REGION" \
       --max-results 1 >/dev/null 2>&1; then
       print -u2 'dropset: Bedrock pre-flight failed (DS_BEDROCK_PROBE=1).' \
@@ -2191,10 +2194,11 @@ _ds_substrate_unset() {
       unset AWS_REGION
     fi
   fi
+  # The handed mark leaves with the launch, restored or kept: a token left in
+  # the tab is the operator's, so the secrets gate never takes a later one
+  # for the dispatcher's.
+  _ds_handed=("${(@)_ds_handed:#AWS_BEARER_TOKEN_BEDROCK}")
   if [[ "${AWS_BEARER_TOKEN_BEDROCK-}" == "$_DS_LAUNCHER_TOKEN" ]]; then
-    # The handed token leaves with the launch, so a later one reading its own
-    # is never taken for the dispatcher's by the secrets gate.
-    _ds_handed=("${(@)_ds_handed:#AWS_BEARER_TOKEN_BEDROCK}")
     if [[ -n "$_DS_PRIOR_TOKEN" ]]; then
       export AWS_BEARER_TOKEN_BEDROCK="$_DS_PRIOR_TOKEN"
     else

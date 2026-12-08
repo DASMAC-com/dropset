@@ -311,7 +311,9 @@ bare `issue resume` picker, the one launch that bypasses `_ds_claude`,
 runs it too, so no verb can start a keyless session. The gate runs
 `.claude/tools/secrets_probe.py`, which makes one cheap authenticated
 call per service — Linear's GraphQL `viewer { id }` with the key bare,
-GitHub's `GET /user` with the PAT as `Bearer` — and prints one line per
+GitHub's `GET /user` with the PAT as `Bearer`, and, for a Bedrock token
+the dispatcher handed over (below), Bedrock's one-result
+`ListInferenceProfiles` — and prints one line per
 service, `pass` or `FAIL — <reason>`; the reasons, listed in the tool's
 docstring, include `LINEAR_API_KEY unset`, `rejected (HTTP 401)`,
 another HTTP status and `unreachable (<error class>)`. **No line
@@ -357,8 +359,10 @@ sees the approval), the fallback is a job-and-kill bound in zsh.
 exported key for the tab's life, so a tab that read a token before a rotation
 still holds the old one. When the probe's reason for a value that is *set* is
 `rejected (…)` and that secret's own `DS_OP_*` reference is configured, the gate
-clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows)
-and re-probes; on a pass it notes `re-read <service> from 1Password` and
+clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows;
+the Bedrock token, which `_ds_secrets` does not read, the gate reads itself
+through `_ds_op_read`, as the launch's own token for the substrate restore) and
+re-probes; on a pass it notes `re-read <service> from 1Password` and
 launches. Nothing else is re-read: an **empty** value's read already failed this
 launch, and a second prompt would only wait out its bound; an **unreachable**
 service or another HTTP status says nothing about the value, so an outage
