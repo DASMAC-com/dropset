@@ -111,8 +111,8 @@ hand off:
 - the **fix** is ordinary work — implement it, and let
   `review-pr` review it;
 - the **ledger** goes into the Linear issue as a comment
-  (narrative belongs in a comment, not a body edit — see
-  `docs/conventions/linear-automation.md`), because the
+  (a comment, not a body edit: `linear-patch.md` →
+  "Partial edits — the `patch` argument"), because the
   disproved hypotheses are the expensive part and they are
   what a regression investigation will want;
 - if the bug was invisible while the system rendered

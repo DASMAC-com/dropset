@@ -69,12 +69,8 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 66594,
+      "ceiling": 48657,
       "issue": "ENG-2798"
-    },
-    "docs/conventions/linear-automation.md#partial edits \u2014 the patch argument": {
-      "ceiling": 37859,
-      "issue": "ENG-2783"
     },
     "docs/conventions/linear-backlog.md": {
       "ceiling": 11830,
@@ -93,8 +89,12 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#structured filing fields": {
-      "ceiling": 11633,
+      "ceiling": 11622,
       "issue": "ENG-2798"
+    },
+    "docs/conventions/linear-patch.md#partial edits \u2014 the patch argument": {
+      "ceiling": 18175,
+      "issue": "ENG-2783"
     },
     "docs/conventions/session-helpers.md": {
       "ceiling": 27776,

@@ -78,8 +78,8 @@ to override, the user names one explicitly (e.g. "merge
   `save_issue` takes a `patch` array, so a fold *can* add a
   `# Part` without re-sending the body, and the server applies
   it atomically (no corruption risk) — see
-  `docs/conventions/linear-automation.md` → "Partial edits —
-  the `patch` argument". The advice survives anyway on the
+  `docs/conventions/linear-patch.md` → "Partial edits — the
+  `patch` argument". The advice survives anyway on the
   merit that actually matters: a 28KB issue with a dozen
   `# Part` sections is a bad artifact for a human to read,
   prioritize, or scope a PR from, however cheaply it was

@@ -21,7 +21,7 @@ folded into one call, ``patch`` used for partial edits. The cost is structural,
 so it wants a tool rather than more discipline.
 
 **The mechanism**, and the carve-out ``trim_levers.py`` already holds and
-``docs/conventions/linear-automation.md`` already licenses: do the
+``docs/conventions/linear-patch.md`` already licenses: do the
 read-modify-write *inside this process*, so the stored body is fetched, grown
 and sent back without ever reaching a transcript. An ``append`` enlarges the
 body, so through the MCP each append echoes everything the previous ones added

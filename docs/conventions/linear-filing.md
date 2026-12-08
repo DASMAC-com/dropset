@@ -7,8 +7,8 @@ field and the filing conventions, and the rule that no automated writer
 files a blocking edge (one scheduler exception aside). Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
 the destination, the access paths, the session state machine, the title
-tokens, the PR-body tag rule and the write paths (the write-mangle rules
-included).
+tokens, the PR-body tag rule, the field-only and append write paths and
+the echo budget.
 
 ## Structured filing fields
 
@@ -36,9 +36,9 @@ match on the first and the curator's review reads the second.
   **Do not escape it with backticks instead.** A code span dodges the
   linkifier but reintroduces two worse problems: it is a poor `patch`
   anchor, and it can come back corrupted from a wholesale document
-  rewrite (see `linear-automation.md` → "Anchors must match the
-  *stored* text"). One prescribed form keeps the dedup search
-  single-shaped; two would not.
+  rewrite (see `linear-patch.md` → "Anchors must match the *stored*
+  text"). One prescribed form keeps the dedup search single-shaped;
+  two would not.
 
   **What actually breaks is search, not a parser.** Dedup is done by a
   filing skill **searching issues** for the key, so a mangled
@@ -75,9 +75,9 @@ match on the first and the curator's review reads the second.
   **And never re-fetch a body that has already been echoed.** The same
   session followed that listing with a `get_issue` for a body the
   listing had just returned — paying twice for one payload. Every write
-  echoes the full description back (see `linear-automation.md` →
-  "Partial edits — the `patch` argument"), so after any `save_issue`
-  the body is already in hand; read it from that response.
+  echoes the full description back (see `linear-patch.md` → "Partial
+  edits — the `patch` argument"), so after any `save_issue` the body
+  is already in hand; read it from that response.
   For a long body, spill it once with
   `linear_patch.py read --out <file>` and slice the file thereafter
   rather than re-reading the field.
