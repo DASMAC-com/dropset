@@ -486,6 +486,8 @@ body/comments; `init-pr` seeds only the
 `chore(<ENG-###>): Bootstrap the worktree` title + an empty body, so it
 already complies.
 
+## Write paths and the echo budget
+
 ### Field-only writes go through `board_batch.py`, not the MCP
 
 There is one way to make the echo vanish entirely, and it is to leave
