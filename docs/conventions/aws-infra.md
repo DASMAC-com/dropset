@@ -141,9 +141,8 @@ five times, 31 sync polls and 9 run watches):
 
 ```sh
 python3 .claude/tools/deploy_wait.py run \
-  --workflow gitsync-branch-move.yml \
-  --field branch=gitsync-probe --field commit=<sha> \
-  --stack <stack-name>
+  --workflow node-image.yml --field commit=<sha> \
+  --branch prod --stack <stack-name>
 ```
 
 It dispatches the workflow, waits for the run the dispatch started

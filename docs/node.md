@@ -281,8 +281,13 @@ cache apart from the source, and a slim Debian runtime with certificates only.
 A merge to main that touches a node code or deployment path builds the
 image and pushes it to Docker Hub as `dasmac/dropset-node:<version>`,
 the `ImageTag` the prod deployment file names, unless that tag already
-has an image; the run prints the image's digest (`docs/ci.md`, "11. The
-node image"). The image is public, so it holds no secret or setting. It
+has an image. The same run then waits for the operator's approval in the
+`node-prod` environment and moves the `prod` branch to the merged
+commit, stating the commit, the tag and the image's digest; a commit
+`prod` is already at or past is refused. A rollback is that workflow run
+by hand with an earlier commit on main, whose image must already exist:
+the same approval, then a forced move (`docs/ci.md`, "11. The node
+image"). The image is public, so it holds no secret or setting. It
 runs on AWS and is not part of the localnet compose project; no make
 target builds or runs it.
 

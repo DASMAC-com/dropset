@@ -20,7 +20,7 @@ from unittest import mock
 import move_branch
 from move_branch import Git, Refused, move
 
-BRANCH = "gitsync-probe"
+BRANCH = "prod"
 ALLOWED = {BRANCH}
 
 
@@ -115,10 +115,70 @@ class MoveTests(unittest.TestCase):
         result = move(self.repo.git, BRANCH, "origin/main", allowed=ALLOWED)
         self.assertEqual(result.new, self.base)
 
-    def test_a_move_to_the_current_tip_is_a_no_op(self):
+    def test_a_move_to_the_current_tip_is_refused(self):
         self.repo.push(self.base, BRANCH)
-        result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
-        self.assertEqual(result.outcome, "already at the commit")
+        with self.assertRaisesRegex(Refused, "is already at"):
+            move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
+
+    def test_a_move_to_a_commit_the_branch_is_past_is_refused(self):
+        child = self.repo.commit("child", parent=self.base)
+        self.repo.push(child, BRANCH)
+        with self.assertRaisesRegex(Refused, "needs the force input"):
+            move(self.repo.git, BRANCH, self.base, allowed=ALLOWED)
+        self.assertEqual(self.repo.tip(BRANCH), child)
+
+    def test_a_commit_main_cannot_reach_is_refused(self):
+        side = self.repo.commit("side", parent=self.base)
+        with self.assertRaisesRegex(Refused, "not reachable from `origin/main`"):
+            move(
+                self.repo.git,
+                BRANCH,
+                side,
+                allowed=ALLOWED,
+                reachable_from="origin/main",
+            )
+        self.assertIsNone(self.repo.tip(BRANCH))
+
+    def test_a_commit_main_reaches_moves(self):
+        result = move(
+            self.repo.git,
+            BRANCH,
+            self.base,
+            allowed=ALLOWED,
+            reachable_from="origin/main",
+        )
+        self.assertEqual(result.outcome, "created")
+
+    def test_a_forced_move_with_a_stale_lease_is_refused(self):
+        # The run read `side` before its approval wait; `prod` moved since.
+        side = self.repo.commit("side", parent=self.base)
+        later = self.repo.commit("later", parent=side)
+        self.repo.push(later, BRANCH)
+        with self.assertRaisesRegex(Refused, "moved since the run read it"):
+            move(
+                self.repo.git,
+                BRANCH,
+                self.base,
+                allowed=ALLOWED,
+                force=True,
+                lease=side,
+            )
+        self.assertEqual(self.repo.tip(BRANCH), later)
+
+    def test_a_forced_move_with_a_current_lease(self):
+        child = self.repo.commit("child", parent=self.base)
+        self.repo.push(child, BRANCH)
+        result = move(
+            self.repo.git, BRANCH, self.base, allowed=ALLOWED, force=True, lease=child
+        )
+        self.assertEqual((result.outcome, result.old), ("force-moved", child))
+        self.assertEqual(self.repo.tip(BRANCH), self.base)
+
+    def test_an_empty_lease_refuses_a_branch_that_appeared(self):
+        self.repo.push(self.base, BRANCH)
+        child = self.repo.commit("child", parent=self.base)
+        with self.assertRaisesRegex(Refused, "it was absent"):
+            move(self.repo.git, BRANCH, child, allowed=ALLOWED, force=True, lease="")
 
     def test_a_non_fast_forward_without_force_is_refused(self):
         side = self.repo.commit("side", parent=self.base)

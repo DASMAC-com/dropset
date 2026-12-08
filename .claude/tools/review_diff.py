@@ -324,7 +324,6 @@ CODE_FILTER_EXCLUDES = (
     ".github/dependabot.yml",
     ".github/workflows/explorer-image.yml",
     ".github/workflows/frontend.yml",
-    ".github/workflows/gitsync-branch-move.yml",
     ".github/workflows/lint.yml",
     ".github/workflows/node-image-build.yml",
     ".github/workflows/node-image.yml",
