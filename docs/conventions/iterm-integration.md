@@ -18,7 +18,7 @@ hooks, so a glance at the tab strip tells you which session needs you.
   shortcut.
 - **Green at the left edge** — a parked or ended session (a park, or
   a finished session's end): it waits on exactly one operator action,
-  its close (`docs/conventions/fleet-winddown.md`). The mark outlives
+  its close (`fleet-winddown.md` → "The stand-down act"). The mark outlives
   the client the close tool ends: the SessionEnd hook re-asserts it rather than
   clearing it, and the attend shortcut drops the parked status, so it
   stays cleared.
@@ -280,8 +280,8 @@ attention groups so you can park at position 1 and sweep right:
 
 The bracketed names on the second row are `user.ds_role` **values, not
 verbs**: `analyze` and `curate` match their verbs, while `plan` is the
-scheduler's role, set by `schedule` (see the `schedule` verb in
-`session-verbs.md`).
+scheduler's role, set by `schedule` (see `session-verbs.md` →
+"`schedule [anthropic|bedrock]`").
 
 **The scheduler tab is always locatable, by position alone** (no color of
 its own). While it is resting it sorts last, so `Cmd-9` — which selects
@@ -387,12 +387,12 @@ Some of this lives only in iTerm2's own preferences:
   `iterm-attend.sh` in your deployed scripts dir (e.g.
   `~/.claude/scripts/iterm-attend.sh`). (A coprocess inherits
   `$ITERM_SESSION_ID`, which is why the attend script can resolve its tty from
-  the registration in `session-secrets.md` → "Shell setup".) **This binding is a
-  stored absolute path, so renaming or moving the script silently breaks it** —
-  a coprocess aimed at a missing file throws an error on the keypress. If you
-  migrated from an earlier script family (see "Deploying to `~/.claude`" below),
-  **repoint this binding** to the new `iterm-attend.sh`; it is not updated by
-  copying the new scripts in.
+  the registration in `session-secrets.md` → "Session→tty registration".) **This
+  binding is a stored absolute path, so renaming or moving the script silently
+  breaks it** — a coprocess aimed at a missing file throws an error on the
+  keypress. If you migrated from an earlier script family (see "Deploying to
+  `~/.claude`" below), **repoint this binding** to the new `iterm-attend.sh`; it
+  is not updated by copying the new scripts in.
 - **Drop the job-name title suffix.** Profiles → General → Title →
   uncheck **Job Name**, so the tab title stops showing the `(python)`
   suffix of the running process.

@@ -116,4 +116,5 @@ chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
    wind-down message is a pause: append the next step as a resume
    brief, print and message the scheduler "Standing down; ready to
    resume tomorrow.", then this tab signal
-   (`docs/conventions/fleet-winddown.md`).
+   (`docs/conventions/fleet-winddown.md` → "The stand-down (read this
+   when messaged)").

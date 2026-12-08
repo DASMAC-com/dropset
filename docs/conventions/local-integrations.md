@@ -14,7 +14,7 @@ files: the verb table, architect sessions, the login gates,
 substrate, the model tiers and the rest of the verb family) are
 *committed*, at `.claude/shell/init.zsh` — the shell profile keeps only
 a one-line `source` of them, and only their 1Password coordinates stay
-untracked. See `session-helpers.md` → "Session helpers" for why that
+untracked. See `session-helpers.md` → "Why committed" for why that
 half moved into the repo while everything else here stayed out of it.
 
 This file is an index; no rule lives here. Each file below holds one
@@ -30,21 +30,25 @@ topic:
 - [`iterm-integration.md`](iterm-integration.md) — the iTerm2 tab-color
   integration: the signals, the scripts, the color rules, the hook
   wiring, deploying and recovery.
-- [`session-secrets.md`](session-secrets.md) — the shell setup
-  (`~/.zshrc`) and the session secrets resolved from 1Password,
-  including their hand-off to a dispatched tab.
+- [`session-secrets.md`](session-secrets.md) → "Shell setup
+  (`~/.zshrc`)" — the shell setup, then the session secrets resolved
+  from 1Password, a section each from the resolver to their hand-off to
+  a dispatched tab.
 - [`frontend-and-cockpit-keys.md`](frontend-and-cockpit-keys.md) — the
   frontend's server-side API keys and the cockpit's mainnet RPC URL.
-- [`fleet-and-cargo-pool.md`](fleet-and-cargo-pool.md) — the cargo pool
-  and its lanes, and the fleet verbs (`fleet down`, `fleet [go]`).
-- [`session-helpers.md`](session-helpers.md) — the committed session
-  helpers (`.claude/shell/init.zsh`): the verb table, substrate, the
-  model tiers and the exit estimate.
+- [`fleet-and-cargo-pool.md`](fleet-and-cargo-pool.md) →
+  "`CARGO_TARGET_DIR`" — the cargo pool, its variables first, then its
+  lanes; the fleet verbs follow from `fleet-and-cargo-pool.md` →
+  "`fleet down`" (`fleet down`, `fleet [go]`).
+- [`session-helpers.md`](session-helpers.md) → "Why committed" — the
+  committed session helpers (`.claude/shell/init.zsh`), then the verb
+  table, substrate, the model tiers and the exit estimate, a section
+  each.
 - [`architect-sessions-and-gates.md`](architect-sessions-and-gates.md)
   — architect sessions (temporary worktree, no PR) and the AWS and
   1Password launch gates.
-- [`session-verbs.md`](session-verbs.md) — the session verb family, one
-  line each (all but the fleet verbs), and why `schedule` computes a
-  session id.
+- [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session
+  verb family, one line each (all but the fleet verbs), and
+  `session-verbs.md` → "Why `schedule` computes a session id".
 - [`headless-browser.md`](headless-browser.md) — driving a headless
   browser.

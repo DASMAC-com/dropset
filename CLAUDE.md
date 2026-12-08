@@ -61,14 +61,13 @@ confusing the two forms gives a convincing false negative. Detail:
 
 Dispatch — reading the board, launching the unblocked Todo by priority — happens
 in a **scheduler session** (`schedule`, in the base repo, never a worktree),
-which warm-boots from the "Planning" Linear document
-(`LINEAR_PLANNING_DOC_ID`). It writes no edge (its overlap edge aside), priority
-or body; what it needs
+which warm-boots from the "Planning" Linear document (`LINEAR_PLANNING_DOC_ID`).
+It writes no edge (its overlap edge aside), priority or body; what it needs
 changed it messages to the curator. At close-out it **winds the fleet down**: a
 wind-down message names each session's verdict, **finish** (In Review, while its
-path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md`.
-Detail: the `schedule` skill and `linear-curator.md` → "The scheduler's
-proposals".
+path to merge is linear) or **pause**: `docs/conventions/fleet-winddown.md` →
+"The listing". Detail: the `schedule` skill and `linear-curator.md` → "The
+scheduler's proposals".
 
 ### The architect session
 

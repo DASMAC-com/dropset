@@ -138,7 +138,7 @@ claude mcp add --transport http --scope user linear \
 ```
 
 `LINEAR_API_KEY` already resolves into every session from 1Password
-(session-secrets.md → "Session secrets"), so this adds no secret,
+(session-secrets.md → "The resolver"), so this adds no secret,
 no new coordinate, and no custody question.
 
 ### The `Bearer` prefix is the whole trick

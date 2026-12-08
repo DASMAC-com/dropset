@@ -554,8 +554,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    PR pushed and green, a brief appended (`linear_issue.py append`:
    `Resume brief: PR #<N>`, the PR awaited, gates owed), then the last call,
    `close_session.py --park [--no-exit]`. Resume runs from step 2, re-running no
-   lens unless the rebase overlaps. A fleet wind-down finishes only a path
-   needing no local work (`docs/conventions/fleet-winddown.md`).
+   lens unless the rebase overlaps. A wind-down finishes only a path
+   needing no local work (`fleet-winddown.md` → "Linear-path rule").
 
    Nothing is enqueued unsigned: after a `LOCKED` hold the ask is
    "unlock 1Password and I sign, trigger CI, wait for it and enqueue",

@@ -330,7 +330,7 @@ header, read from `GITHUB_MCP_PAT` — never a committed file or
 `~/.claude.json`. Unlike the plain `LINEAR_*` ids, the token is a
 **secret**, so it is not written into `~/.zshrc` either: a
 `_ds_secrets` helper resolves it from 1Password at session launch (see
-[session-secrets](session-secrets.md) → "Session secrets"), and
+`session-secrets.md` → "Launch-time resolution"), and
 the registration below only references the variable, expanded when a
 session starts. So a rotated token needs no config edit: replace the
 value in the same 1Password item, and every launch's secrets gate

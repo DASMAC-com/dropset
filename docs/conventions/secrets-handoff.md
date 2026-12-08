@@ -1,9 +1,9 @@
 # Secrets hand-off: the Bedrock token and the off switch
 
 Two rules of the session secrets hand-off, kept apart from
-`docs/conventions/session-secrets.md` → "Session secrets", which holds the
-rest of the mechanism (the pipe, the fixed list, the taker, the gate's re-read)
-and points here.
+`docs/conventions/session-secrets.md` → "The hand-off to a dispatched tab",
+which holds the rest of the mechanism (the pipe, the fixed list, the taker, the
+gate's re-read) and points here.
 
 - **The Bedrock token travels whatever the substrate.** The taker never
   exports it as `AWS_BEARER_TOKEN_BEDROCK`. It parks it in the hand-over

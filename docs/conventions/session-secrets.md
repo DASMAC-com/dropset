@@ -31,6 +31,8 @@ automation needs its ids in the environment. Put all of it in one place:
 
 ## Session secrets
 
+### The resolver and its config
+
 **Prerequisite: the 1Password CLI.** This whole mechanism is `op read`
 under the hood, so on a new machine it needs, in order:
 
@@ -95,7 +97,7 @@ That same file carries the non-secret launch knobs too — the
 `DS_MODEL_*` tier table (`session-helpers.md` → "Substrate"),
 `DS_AWS_PROFILE` (`architect-sessions-and-gates.md` → "The AWS login gate")
 and `DS_CARGO_POOL` / `DS_CARGO_LANES` / `CARGO_BUILD_JOBS`
-(`fleet-and-cargo-pool.md` → "The cargo pool") — each
+(`fleet-and-cargo-pool.md` → "Lanes") — each
 documented where its consumer is rather than listed twice here. They are
 untracked for different reasons: these `DS_OP_*` refs because they are
 credential coordinates, those because they name one machine's setup.
@@ -146,16 +148,18 @@ rows are left out, and it prints one summary line when nothing is left.
 before the rename task moves it, and on a live `DS_` row with no
 successor, so a row added mid-migration carries its new name too.
 
+### The fleet budget
+
 **The fleet's size is a budget the machine sets, not a session count.**
 `.claude/tools/machine_load.py` reads the pool lock's build queue, memory,
 pressure and load, and answers how many more sessions of a class fit: `building`
-or `free`, classed per verb as the dispatcher does (`session-helpers.md` →
-"Session helpers" → `session_dispatch.py`). Every class spends one ceiling on
-live top-level `claude` clients (a sub-agent runs inside its parent's process),
-the scheduler, curator, analyst and advisor sessions included; a builder is
-further refused on the pool-lock wait. Swap is reported, never a refusal — macOS
-leaves a stale residue paged out long after the pressure behind it has gone.
-Every launch, and every resume that knows its session id (all but the bare tag
+or `free`, classed per verb as the dispatcher does (`session-helpers.md` → "The
+verb table" → `session_dispatch.py`). Every class spends one ceiling on live
+top-level `claude` clients (a sub-agent runs inside its parent's process), the
+scheduler, curator, analyst and advisor sessions included; a builder is further
+refused on the pool-lock wait. Swap is reported, never a refusal — macOS leaves
+a stale residue paged out long after the pressure behind it has gone. Every
+launch, and every resume that knows its session id (all but the bare tag
 picker), appends its reading, under the class its `<key>.class` record carries,
 to `sessions/<id>.load` and its sample line to `fleet-load.log`, both beside the
 substrate markers, and the daily digest's `## Wait` section reads them back. The
@@ -163,9 +167,9 @@ probe's knobs sit in the same file. The first two are **required**: unset or
 malformed, the probe answers no reading naming the variable and the launcher
 refuses the launch, as it does an unset model tier. The cargo pool's two knobs
 are required in the same way while the pool is on (`fleet-and-cargo-pool.md` →
-"The cargo pool"). The launcher exports each knob it checked once they pass,
-since the probe and cargo read their environment and a plain profile assignment
-would not reach them.
+"Both knobs are required"). The launcher exports each knob it checked once they
+pass, since the probe and cargo read their environment and a plain profile
+assignment would not reach them.
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its
 gate) does not trust that export: a long-lived scheduler or curator tab
@@ -236,18 +240,20 @@ not set at all, keeps the shell's value. The first two are named:
 each skipped knob line prints a note giving its line number, so the
 stale value is visible.
 
-| Knob                            | Default      | Bounds                                                                                      |
-| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------- |
-| `DS_FLEET_TOTAL`                | required     | live top-level clients of every class at once                                               |
-| `DS_FLEET_CPU_LOAD_MAX`         | required     | the one-minute load average (cores in use) past which no builder starts                     |
-| `DS_FLEET_BUILD_WAIT_S`         | 120          | a pool-lock wait at or past this refuses another builder                                    |
-| `DS_FLEET_RESERVE_GB`           | physical ÷ 8 | memory headroom kept free; below it every class is refused                                  |
-| `DROPSET_FLEET_ARCHITECT_TOTAL` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds  |
-| `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md`, "The cargo pool"), in each launch record |
-| `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                        |
+| Knob                            | Default      | Bounds                                                                                     |
+| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------ |
+| `DS_FLEET_TOTAL`                | required     | live top-level clients of every class at once                                              |
+| `DS_FLEET_CPU_LOAD_MAX`         | required     | the one-minute load average (cores in use) past which no builder starts                    |
+| `DS_FLEET_BUILD_WAIT_S`         | 120          | a pool-lock wait at or past this refuses another builder                                   |
+| `DS_FLEET_RESERVE_GB`           | physical ÷ 8 | memory headroom kept free; below it every class is refused                                 |
+| `DROPSET_FLEET_ARCHITECT_TOTAL` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds |
+| `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record        |
+| `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                       |
 
 `DS_FLEET_CAP` and `DS_FLEET_LOAD_PER_CORE` are retired: nothing acts
 on them, and the launcher names either if a shell sets it.
+
+### The boundary
 
 The committed function reads whatever `DS_OP_*` variables are
 shell-visible, so plain assignments in the profile satisfy it directly.
@@ -284,7 +290,9 @@ carries the two coordinate refs.
 Nothing in the repo can do this step: `~/.zshrc` is untracked and
 machine-local by design.
 
-Four things about that shape are load-bearing:
+### Launch-time resolution
+
+Four things about the boundary's shape are load-bearing:
 
 - **Resolution is lazy — at session launch, not at shell init.**
   `op read` costs a round trip and can raise a Touch ID prompt, and
@@ -368,6 +376,8 @@ launch, and a second prompt would only wait out its bound; an **unreachable**
 service or another HTTP status says nothing about the value, so an outage
 refuses the launch without dropping a working key.
 
+### Rotation and sign-out
+
 **Rotating a session secret**, either one:
 
 1. Create the new token, and write it into the **same** 1Password item
@@ -408,6 +418,8 @@ morning for the whole day would authorize every process in the login
 session against the whole account, agent shells included, and the
 launch's own sign-out could not survive it: the first launch to sign
 out would end it for every tab after.
+
+### The hand-off to a dispatched tab
 
 **A dispatched tab is handed its dispatcher's secrets instead.** Because
 1Password authorizes one tty at a time, every tab a dispatcher opens would raise
@@ -468,6 +480,8 @@ writer is reported by its class alone. The launcher prints nothing it read.
 `test_secrets_handoff.py` and the shell launcher suite search every output
 stream for the stub values over the success, timeout, dry-run and
 forced-exception paths.
+
+### SSH prompts and running sessions
 
 **A 1Password SSH prompt naming a private key, raised by any process but the
 cockpit (the mainnet cockpit TUI, whose prompts the operator approves with

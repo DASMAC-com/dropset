@@ -36,22 +36,6 @@
       "ceiling": 10231,
       "issue": "ENG-2798"
     },
-    "docs/conventions/fleet-and-cargo-pool.md": {
-      "ceiling": 29943,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/fleet-and-cargo-pool.md#the cargo pool": {
-      "ceiling": 18659,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/fleet-and-cargo-pool.md#the fleet verbs": {
-      "ceiling": 11213,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/fleet-winddown.md": {
-      "ceiling": 16991,
-      "issue": "ENG-2798"
-    },
     "docs/conventions/guard-hooks-edit-attribution-keys.md": {
       "ceiling": 20084,
       "issue": "ENG-2798"
@@ -95,38 +79,6 @@
     "docs/conventions/linear-patch.md#partial edits \u2014 the patch argument": {
       "ceiling": 18175,
       "issue": "ENG-2783"
-    },
-    "docs/conventions/session-helpers.md": {
-      "ceiling": 27776,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-helpers.md#model tiers: the role \u2192 model table": {
-      "ceiling": 13616,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-helpers.md#session helpers (.claude/shell/init.zsh)": {
-      "ceiling": 27776,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-secrets.md": {
-      "ceiling": 31452,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-secrets.md#session secrets": {
-      "ceiling": 30166,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-secrets.md#shell setup and session secrets": {
-      "ceiling": 31452,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-verbs.md": {
-      "ceiling": 31374,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/session-verbs.md#the family, one line each": {
-      "ceiling": 29437,
-      "issue": "ENG-2798"
     }
   }
 }
