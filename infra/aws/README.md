@@ -234,12 +234,17 @@ What each holds:
   (5432 from the matching node group only, no outbound).
 
 **Every secret is created empty.** After the foundation's first deploy,
-put a read-only Docker Hub access token in the credential secret and the
-RPC values in the node's secrets, by hand; a new container whose secret
-is empty does not start. The docs do not say whether the cache rule's
-create accepts a secret with no value yet; if the foundation's first
-deploy fails on the rule, put the token in the credential secret first
-and re-deploy.
+fill them by hand: the credential secret takes the JSON object
+`{"username": "<docker-hub-user>", "accessToken": "<read-only token>"}`,
+the shape ECR's Docker Hub cache reads, and the node's secrets take
+their RPC values. A new container whose secret is empty does not start.
+The AWS docs do not say whether the cache rule's create accepts a secret
+with no value yet, and a failed create rolls the stack back, deleting
+the secret with it. So run the foundation's **first** deploy with
+`--disable-rollback`: if the rule fails, the secret survives, and filling
+it and re-running the deploy finishes the stack. Because the repository
+is immutable, a tag re-pushed upstream never refreshes in the cache,
+which is why the node runs by digest.
 
 **`NodeSubnetMode` has two values.** `public`, the default and the
 setting in use, runs the node in public subnet A with a public address:
