@@ -497,7 +497,7 @@ Resources:
           Principal:
             Service: 'ecs-tasks.amazonaws.com'
         Version: '2012-10-17'
-      Description: 'Prod node task role: the ECS Exec channel and its database.'
+      Description: 'Prod node task role: ECS Exec, and its database once set.'
       Policies:
       - !If
         - 'ProdClusterResourceIdSet'

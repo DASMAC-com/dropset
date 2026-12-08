@@ -31,7 +31,7 @@ Outputs:
     Value: !GetAtt 'ProdCluster.MasterUserSecret.SecretArn'
 Parameters:
   EngineVersion:
-    AllowedPattern: '^1[6-9]\.[0-9]+$'
+    AllowedPattern: '^(16\.([3-9]|[1-9][0-9])|1[7-9]\.[0-9]+)$'
     Default: '16.6'
     Description: 'Aurora PostgreSQL engine version: 16.3 or later.'
     Type: 'String'
@@ -73,7 +73,7 @@ Resources:
       ManageMasterUserPassword: true
       MasterUsername: 'postgres'
       Port: 5432
-      # D5.
+      # D5. Capacity from 0.5 to 4 ACUs (the parameters' defaults).
       ServerlessV2ScalingConfiguration:
         MaxCapacity: !Ref 'MaxCapacity'
         MinCapacity: !Ref 'MinCapacity'
