@@ -43,6 +43,29 @@ class FingerprintTests(unittest.TestCase):
     def test_the_fingerprint_is_stable_across_repeated_calls(self):
         self.assertEqual(tf.compute(), tf.compute())
 
+    def test_each_path_set_digests_as_compute_does_over_it(self):
+        (self.repo / "b.txt").write_text("beta\n", encoding="utf-8")
+        sets = {"a": ["a.txt"], "ab": ["b.txt", "a.txt"], "none": []}
+        got = tf.compute_sets(sets)
+        self.assertEqual(got["a"], tf.compute(["a.txt"]))
+        self.assertEqual(got["ab"], tf.compute(["a.txt", "b.txt"]))
+        self.assertEqual(got["ab"], tf.compute())
+        self.assertNotEqual(got["a"], got["ab"])
+        # A file outside a set never moves its digest.
+        (self.repo / "b.txt").write_text("beta, edited\n", encoding="utf-8")
+        self.assertEqual(tf.compute_sets(sets)["a"], got["a"])
+
+    def test_compute_takes_a_paths_file(self):
+        (self.repo / "b.txt").write_text("beta\n", encoding="utf-8")
+        listing = self.repo / ".git" / "paths.txt"
+        listing.write_text("a.txt\n", encoding="utf-8")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = tf.run(
+                ["tree_fingerprint.py", "compute", "--paths-file", str(listing)]
+            )
+        self.assertEqual((code, out.getvalue().strip()), (0, tf.compute(["a.txt"])))
+
     def test_editing_a_file_changes_the_fingerprint(self):
         before = tf.compute()
         (self.repo / "a.txt").write_text("beta\n", encoding="utf-8")
