@@ -8,86 +8,20 @@
 
 #![cfg(unix)]
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read};
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// The node with only `vars` in its environment, so nothing inherited
-/// from the shell running the tests can change what it reads.
-fn node(vars: &[(&str, &str)]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_dropset-node"));
-    command.env_clear().envs(vars.iter().copied());
-    command
-}
+use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX};
 
-/// The least environment the node starts with.
-const VALID: [(&str, &str); 3] = [
-    ("DROPSET_NODE_DB_HOST", "localhost"),
-    ("DROPSET_NODE_DB_NAME", "dropset"),
-    ("DROPSET_NODE_DB_PASSWORD", "local-only"),
-];
-
-/// The settings' plain-text start lines, which the line check skips until
-/// the event-lines design gives the `setting` line its fields.
-const SETTING_PREFIX: &str = "dropset-node setting ";
-
-/// Kills the node if an assertion fails first, so a failing run never
-/// leaves the process behind. Once the node has exited, the kill is a no-op.
-struct Reap(Child);
-
-impl Drop for Reap {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// The `msg` values in the table of lines in `docs/node.md`, which a unit
-/// test holds equal to the node's own list.
-fn tabled_msgs() -> Vec<String> {
-    include_str!("../../docs/node.md")
-        .lines()
-        .skip_while(|line| *line != "## What it prints")
-        .skip(1)
-        .take_while(|line| !line.starts_with("## "))
-        .filter_map(|line| line.strip_prefix("| `"))
-        .filter_map(|rest| rest.split_once('`'))
-        .map(|(msg, _)| msg.to_owned())
-        .collect()
-}
-
-/// `line` as a log line: one JSON object whose first three fields are
-/// `ts`, `level` and `msg`, in that order, its `msg` in the table.
-fn log_line(line: &str, msgs: &[String]) -> Value {
-    let parsed: Value = serde_json::from_str(line)
-        .unwrap_or_else(|err| panic!("not a JSON line ({err}): {line:?}"));
-    let object = parsed
-        .as_object()
-        .unwrap_or_else(|| panic!("not an object: {line:?}"));
-    let field = |name: &str| {
-        object
-            .get(name)
-            .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("no {name}: {line:?}"))
-    };
-    let (ts, level, msg) = (field("ts"), field("level"), field("msg"));
-    let head = format!("{{\"ts\":\"{ts}\",\"level\":\"{level}\",\"msg\":\"{msg}\"");
-    assert!(
-        line.starts_with(&head),
-        "ts, level, msg not first: {line:?}"
-    );
-    assert!(
-        msgs.iter().any(|m| m == msg),
-        "msg not in the table: {line:?}"
-    );
-    parsed
-}
-
-fn assert_signal_shuts_down(signal: &str) {
+fn assert_signal_shuts_down(signal: &str, test: &str) {
     let msgs = tabled_msgs();
-    let child = node(&VALID)
+    let run_dir = RunDir::new(test);
+    let child = node_in(run_dir.path(), &[])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -104,11 +38,7 @@ fn assert_signal_shuts_down(signal: &str) {
     assert_eq!(started["pid"], node.0.id(), "the pid on {line:?}");
 
     let sent = Instant::now();
-    let status = Command::new("kill")
-        .args([signal, &node.0.id().to_string()])
-        .status()
-        .expect("run kill");
-    assert!(status.success(), "kill {signal} failed: {status}");
+    kill(signal, node.0.id());
 
     // The setting lines follow the start line, as one block; every other
     // line is a log line, and `shutting down` is the last.
@@ -163,12 +93,12 @@ fn assert_signal_shuts_down(signal: &str) {
 
 #[test]
 fn terminate_logs_shutting_down_and_exits_zero() {
-    assert_signal_shuts_down("-TERM");
+    assert_signal_shuts_down("-TERM", "terminate");
 }
 
 #[test]
 fn interrupt_logs_shutting_down_and_exits_zero() {
-    assert_signal_shuts_down("-INT");
+    assert_signal_shuts_down("-INT", "interrupt");
 }
 
 #[test]
@@ -192,9 +122,8 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
 #[test]
 fn the_heartbeat_follows_its_setting() {
     let msgs = tabled_msgs();
-    let mut vars = VALID.to_vec();
-    vars.push(("DROPSET_NODE_HEARTBEAT_SECS", "1"));
-    let child = node(&vars)
+    let run_dir = RunDir::new("heartbeat");
+    let child = node_in(run_dir.path(), &[("DROPSET_NODE_HEARTBEAT_SECS", "1")])
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn dropset-node");

@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use secrecy::SecretString;
@@ -33,13 +34,14 @@ const EXCHANGE: [&str; 4] = [
 ];
 
 /// Every plain and database variable this loader reads.
-const READ: [&str; 11] = [
+const READ: [&str; 12] = [
     ENABLE,
     QUEUE_MB,
     FEE_REFRESH_SECS,
     HEARTBEAT_SECS,
     SAMPLE_SECS,
     WORKER_THREADS,
+    RUN_DIR,
     DB_HOST,
     DB_NAME,
     DB_PORT,
@@ -383,6 +385,13 @@ where
     // At least 2, so that once the runtime uses it, one task stuck in a
     // loop cannot stop the heartbeat.
     let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
+    // Any path: whether it can be written is learned by writing the pid
+    // file, and a failure there is a warning, not a refusal to start.
+    let run_dir = match r.raw(RUN_DIR) {
+        Raw::Unset => Some(PathBuf::from("/tmp")),
+        Raw::Bad => None,
+        Raw::Value(value) => Some(PathBuf::from(value)),
+    };
     let db = r.db();
     let rpc = r.rpc();
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
@@ -409,6 +418,7 @@ where
             heartbeat: Duration::from_secs(heartbeat?),
             sample: Duration::from_secs(sample?),
             worker_threads: usize::try_from(worker_threads?).ok()?,
+            run_dir: run_dir?,
             db: db?,
             rpc: rpc?,
             kraken: kraken?,
@@ -480,6 +490,7 @@ mod tests {
         assert_eq!(s.heartbeat(), Duration::from_secs(60));
         assert_eq!(s.sample, Duration::from_secs(10));
         assert_eq!(s.worker_threads(), 4);
+        assert_eq!(s.run_dir(), Path::new("/tmp"));
         assert_eq!(s.db.port, 5432);
         assert_eq!(s.db.user, "node");
         // The password's text is checked where it is unwrapped, not here.
@@ -788,6 +799,19 @@ mod tests {
     }
 
     #[test]
+    fn the_run_directory_is_any_path_trimmed_and_never_empty() {
+        let s = Settings::from_env(with(&[(RUN_DIR, " /run/dropset node \n")])).expect("valid");
+        assert_eq!(s.run_dir(), Path::new("/run/dropset node"));
+        assert!(s.log_lines().contains(
+            &"dropset-node setting DROPSET_NODE_RUN_DIR /run/dropset node set".to_owned()
+        ));
+        assert_eq!(
+            errors(with(&[(RUN_DIR, " ")])),
+            ["DROPSET_NODE_RUN_DIR is set but empty"]
+        );
+    }
+
+    #[test]
     fn module_list_errors_are_all_reported_in_order() {
         assert_eq!(
             errors(with(&[(ENABLE, "record,,trade,record")])),
@@ -878,6 +902,7 @@ mod tests {
                 "dropset-node setting DROPSET_NODE_QUEUE_MB 256 default",
                 "dropset-node setting DROPSET_NODE_RPC_BASE \
                  one.example|ws.one.example,two.example:8443|two.example set",
+                "dropset-node setting DROPSET_NODE_RUN_DIR /tmp default",
                 "dropset-node setting DROPSET_NODE_SAMPLE_SECS 10 default",
                 "dropset-node setting DROPSET_NODE_WORKER_THREADS 4 default",
             ]

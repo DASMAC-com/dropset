@@ -28,6 +28,20 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             vec![Line::Heartbeat { n: 1 }, Line::Heartbeat { n: 42 }],
             include_str!("fixtures/heartbeat.jsonl"),
         ),
+        Msg::PidFileFailed => (
+            vec![Line::PidFileFailed {
+                path: "/tmp/dropset-node.pid".to_owned(),
+                error: "Permission denied (os error 13)".to_owned(),
+            }],
+            include_str!("fixtures/pid_file_failed.jsonl"),
+        ),
+        Msg::PidFileRemovalFailed => (
+            vec![Line::PidFileRemovalFailed {
+                path: "/tmp/dropset-node.pid".to_owned(),
+                error: "Permission denied (os error 13)".to_owned(),
+            }],
+            include_str!("fixtures/pid_file_removal_failed.jsonl"),
+        ),
         Msg::ShuttingDown => (
             vec![Line::ShuttingDown {
                 records_unwritten: 0,
