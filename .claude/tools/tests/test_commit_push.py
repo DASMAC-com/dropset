@@ -324,6 +324,25 @@ class CheckpointTests(unittest.TestCase):
         self.assertIn("UNPUSHED", str(caught.exception))
         self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
 
+    def test_a_fetched_foreign_commit_is_never_leased_over(self):
+        self.run_checkpoint("a.txt")
+        other = self.repo.parent / "other"
+        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
+        self.git("config", "user.name", "O", cwd=other)
+        self.git("config", "user.email", "o@example.com", cwd=other)
+        (other / "c.txt").write_text("c\n", encoding="utf-8")
+        self.git("add", "c.txt", cwd=other)
+        self.git("commit", "-q", "-m", "feat: Add c", cwd=other)
+        self.git("push", "-q", cwd=other)
+        theirs = self.git("rev-parse", "HEAD", cwd=other)
+        self.git("fetch", "-q", "origin")  # the tracking ref now holds theirs
+        self.assertIsNone(cp.lease("eng-1"))
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        with self.assertRaises(cp.Stop) as caught:
+            self.run_checkpoint("b.txt", text="feat: Add b\n", sign=False)
+        self.assertEqual(caught.exception.code, 1)
+        self.assertEqual(self.git("rev-parse", "eng-1", cwd=self.remote), theirs)
+
     def test_a_fast_forward_takes_no_lease(self):
         self.run_checkpoint("a.txt")
         self.assertIsNone(cp.lease("eng-1"))

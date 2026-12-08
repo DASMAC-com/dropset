@@ -25,9 +25,10 @@ first step that fails::
 4. **Push** — ``git push`` to an ``origin/<branch>`` upstream, else
    ``git push -u origin <branch>``. Only after the commit returned success, so a failed commit can
    never push the tree without the change. A **rebased** branch — one whose
-   ``origin/<branch>`` is not an ancestor of ``HEAD`` — pushes with
-   ``--force-with-lease=<branch>:<tracked sha>`` (:func:`lease`), so a
-   rebase costs no refused push and no hand-typed lease. GitHub's transient
+   ``origin/<branch>`` is not an ancestor of ``HEAD`` but was once its own
+   tip — pushes with ``--force-with-lease=<branch>:<tracked sha>``
+   (:func:`lease`), so a rebase costs no refused push and no hand-typed
+   lease; a fetched commit from elsewhere is never leased over. GitHub's transient
    ``commit_refs_rules`` rejection, and only that, is retried once after a
    short pause, and the line says it retried.
 5. **Cancel** the runs the push superseded (``resign_branch.cancel_superseded``,
@@ -253,16 +254,23 @@ def lease(branch: str) -> str | None:
     """The ``--force-with-lease`` argument a rebased branch's push needs.
 
     ``None`` when ``origin/<branch>`` is absent (a first push) or is an
-    ancestor of ``HEAD`` (a fast-forward). Otherwise the branch was rewritten
-    — a rebase onto main, a re-sign — and a plain push is refused as a
-    non-fast-forward; the lease names the tracking ref's sha, so a remote
-    that moved since the last fetch still refuses the overwrite.
+    ancestor of ``HEAD`` (a fast-forward). Otherwise the branch diverged, and
+    it leases only when the tracked sha was once this branch's own tip (an
+    entry in its reflog): a rebase onto main or a re-sign rewrote what this
+    checkout pushed. A fetched commit pushed from elsewhere (an MCP file
+    commit, a branch update, another clone) was never a local tip, so it
+    takes no lease and the plain push refuses as a non-fast-forward rather
+    than dropping it. The lease names the tracked sha, so a remote that moved
+    since the last fetch still refuses the overwrite.
     """
     tracked = _git("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
     sha = tracked.stdout.strip()
     if tracked.returncode != 0 or not sha:
         return None
     if _git("merge-base", "--is-ancestor", sha, "HEAD").returncode == 0:
+        return None
+    tips = _git("reflog", "show", "--format=%H", f"refs/heads/{branch}", "--")
+    if sha not in tips.stdout.split():
         return None
     return f"--force-with-lease={branch}:{sha}"
 

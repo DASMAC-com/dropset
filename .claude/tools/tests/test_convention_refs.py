@@ -881,8 +881,14 @@ class Budget(_Fixture, unittest.TestCase):
         self.assertEqual(json.loads(js), {"pointers": 2, "targets": 2})
 
     def test_target_and_count_without_over_budget_are_refused(self):
-        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            self._cli("--count")
+        for flags in (("--count",), ("--target", "x.md"), ("--every-bold",)):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self._cli(*flags)
+
+    def test_extents_on_a_missing_file_is_a_user_facing_error(self):
+        with self.assertRaises(cr.ConventionRefsError) as caught:
+            self._cli("--extents", "docs/conventions/nope.md")
+        self.assertIn("--extents", str(caught.exception))
 
     def test_extents_plans_a_cut_and_marks_the_over_budget_block(self):
         code, out = self._cli("--extents", "docs/conventions/big.md")

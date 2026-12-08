@@ -232,11 +232,13 @@ changes here belong to this session.
      the tree without its change), with
      `-u origin <branch>` when no upstream is set.
      After a rebase (`origin/<branch>` not an
-     ancestor of `HEAD`) it pushes
-     `--force-with-lease` over the tracked sha and
-     the line says `with lease`, so never hand-type
-     the lease push; a remote that moved since the
-     fetch still refuses it (exit 1).
+     ancestor of `HEAD`, but once its own tip) it
+     pushes `--force-with-lease` over the tracked
+     sha and the line says `with lease`, so a
+     checkpoint never hand-types the lease push. A
+     fetched commit pushed from elsewhere is never
+     leased over, and a remote that moved since the
+     fetch refuses the lease: both exit 1.
      GitHub's transient `commit_refs_rules`
      rejection, and only that, is retried once
      after a short pause; the line says so, so
