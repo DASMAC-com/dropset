@@ -5,6 +5,7 @@ Run via the repo's ``make tools-tests`` (discovery adds ``.claude/tools`` as
 the top-level dir so the bare ``import close_session`` below resolves).
 """
 
+import importlib.util
 import io
 import json
 import os
@@ -1668,6 +1669,14 @@ class SignalTabTests(unittest.TestCase):
 
         close_session.signal_tab(boom)  # never raises
 
+    # The machine-bound probes (the socket, iTerm's own Python, the caller's
+    # tty) are the only stubs, appended to each copy: the paths stay real.
+    STUBS = (
+        "\npreflight = lambda: None\n"
+        "bundled_interpreter = lambda: Path('/usr/bin/python3')\n"
+        "caller_tty = lambda: '/dev/ttys999'\n"
+    )
+
     def _checkout(self, root: Path) -> Path:
         """A stand-in checkout carrying the real iTerm tool and scripts."""
         here = Path(close_session.__file__).resolve().parent.parent
@@ -1677,18 +1686,24 @@ class SignalTabTests(unittest.TestCase):
                 root / ".claude" / sub,
                 ignore=shutil.ignore_patterns("tests", "__pycache__"),
             )
+        with open(root / ".claude/tools/iterm_api.py", "a", encoding="utf-8") as f:
+            f.write(self.STUBS)
         return root
 
     def test_a_removed_tree_signals_from_the_main_checkout(self):
-        # The session's tree, whose iTerm module this tool imported, is
-        # deleted by the removal; the signal must still find a live attend
-        # script and driver file, under the main checkout.
+        # A removing Done close, end to end through main(): the iTerm module
+        # this tool imported came from the session's tree, which the removal
+        # deleted, yet the attend script and the driver file must resolve,
+        # and both run, under the main checkout.
         tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, tmp, True)
         self.addCleanup(os.chdir, os.getcwd())
         tree = self._checkout(tmp / "tree")
         main = self._checkout(tmp / "main")
-        stale = close_session.iterm_from(str(tree))
+        path = tree / ".claude/tools/iterm_api.py"
+        spec = importlib.util.spec_from_file_location("iterm_api_tree", path)
+        stale = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stale)
         shutil.rmtree(tree)
         calls: list[tuple[list[str], str]] = []
 
@@ -1697,35 +1712,45 @@ class SignalTabTests(unittest.TestCase):
             out = '{"ok": true, "moved": true}' if "--_driver" in argv else ""
             return subprocess.CompletedProcess(argv, 0, out, "")
 
-        def load(root):
-            # The machine-bound probes (the socket, iTerm's own Python,
-            # the caller's tty) are the only stubs: the paths are real.
-            module = close_session.iterm_from(root)
-            module.preflight = lambda: None
-            module.bundled_interpreter = lambda: Path("/usr/bin/python3")
-            module.caller_tty = lambda: "/dev/ttys999"
-            loaded.append(module)
-            return module
-
-        loaded: list = []
+        result = {
+            "dry_run": False,
+            "client_pid": None,
+            "end": True,
+            "removed": True,
+            "main_checkout": str(main),
+        }
         err = io.StringIO()
         env = {k: v for k, v in os.environ.items() if k != "DS_ITERM_DISABLED"}
         with (
+            mock.patch.object(close_session, "close", return_value=(0, result)),
+            mock.patch.object(close_session, "parse_args"),
             mock.patch.object(close_session, "iterm_api", stale),
             mock.patch.object(subprocess, "run", run),
             mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(close_session.sys, "stdout", io.StringIO()),
             mock.patch.object(close_session.sys, "stderr", err),
         ):
-            close_session.signal_tab(main_checkout=str(main), load=load)
+            self.assertEqual(close_session.main(), 0)
         self.assertEqual(err.getvalue(), "")
-        self.assertEqual(len(loaded), 1)
-        attend, driver = calls
-        self.assertEqual(attend[0][0], str(main / ".claude/scripts/iterm-attend.sh"))
-        self.assertIn("--parked", attend[0])
+        commands = [argv for argv, _ in calls]
         self.assertEqual(
-            driver[0][1:], [str(main / ".claude/tools/iterm_api.py"), "--_driver"]
+            commands,
+            [
+                [
+                    str(main / ".claude/scripts/iterm-attend.sh"),
+                    "--tty",
+                    "/dev/ttys999",
+                    "--mark",
+                    "--parked",
+                ],
+                [
+                    "/usr/bin/python3",
+                    str(main / ".claude/tools/iterm_api.py"),
+                    "--_driver",
+                ],
+            ],
         )
-        self.assertEqual({attend[1], driver[1]}, {str(main)})
+        self.assertEqual({cwd for _, cwd in calls}, {str(main)})
 
 
 class StillOursTests(unittest.TestCase):

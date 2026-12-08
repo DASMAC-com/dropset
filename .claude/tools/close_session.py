@@ -1449,7 +1449,6 @@ def iterm_from(main_checkout: str) -> ModuleType:
 def signal_tab(
     signal_parked: Callable[[], list[str]] | None = None,
     main_checkout: str | None = None,
-    load: Callable[[str], ModuleType] = iterm_from,
 ) -> None:
     """Mark the parked session's own tab green and move it leftmost, so a
     park reads at a glance. Best-effort and silent: no iTerm, the integration
@@ -1463,7 +1462,7 @@ def signal_tab(
     try:
         if main_checkout is not None and signal_parked is None:
             os.chdir(main_checkout)
-            signal_parked = load(main_checkout).signal_parked
+            signal_parked = iterm_from(main_checkout).signal_parked
         (signal_parked or iterm_api.signal_parked)()
     except Exception as e:  # noqa: BLE001 — the kill that frees the slot must follow
         try:
