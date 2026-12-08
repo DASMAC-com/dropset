@@ -148,8 +148,9 @@ harder, never to re-park.
 The project's milestones split into two kinds, and only one kind parks.
 **Parking** milestones — `Session pending`, `Curator pending`, and the
 legacy `Audit findings` — mean "filed, not yet reviewed", and an issue
-carrying one is read as parked by every rule here and in
-`linear-automation.md`, with one exception:
+carrying one is read as parked by every rule here, in
+`linear-automation.md` and in `linear-curator.md` → "The curator owns
+review", with one exception:
 `Curator pending` marks the curator's own batch **under** review, so
 its issues stay in the curator's pool. It keeps the parked rhythm:
 it is counted out loud at every bootstrap, and only the curator's own
