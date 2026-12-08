@@ -156,6 +156,36 @@ class MoveTests(unittest.TestCase):
             move(self.repo.git, BRANCH, child, allowed=ALLOWED, lease=child)
         self.assertEqual(self.repo.tip(BRANCH), self.base)
 
+    def test_a_newer_merge_approved_after_an_older_one_fast_forwards(self):
+        # Two merge runs both read `base`; the older one moved `prod` first.
+        older = self.repo.commit("older", parent=self.base)
+        newer = self.repo.commit("newer", parent=older)
+        self.repo.push(older, BRANCH)
+        result = move(self.repo.git, BRANCH, newer, allowed=ALLOWED, lease=self.base)
+        self.assertEqual(result.outcome, "fast-forwarded")
+        self.assertEqual(self.repo.tip(BRANCH), newer)
+
+    def test_an_older_merge_approved_after_a_newer_one_is_refused(self):
+        older = self.repo.commit("older", parent=self.base)
+        newer = self.repo.commit("newer", parent=older)
+        self.repo.push(newer, BRANCH)
+        with self.assertRaisesRegex(Refused, "is already past"):
+            move(self.repo.git, BRANCH, older, allowed=ALLOWED, lease=self.base)
+        self.assertEqual(self.repo.tip(BRANCH), newer)
+
+    def test_a_forced_move_refuses_a_branch_that_moved_forward(self):
+        child = self.repo.commit("child", parent=self.base)
+        self.repo.push(child, BRANCH)
+        with self.assertRaisesRegex(Refused, "moved since the run read it"):
+            move(
+                self.repo.git,
+                BRANCH,
+                self.base,
+                allowed=ALLOWED,
+                force=True,
+                lease=self.base,
+            )
+
     def test_an_empty_lease_creates_an_absent_branch(self):
         result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, lease="")
         self.assertEqual(result.outcome, "created")

@@ -20,7 +20,8 @@ The rules:
 - The remote tip is read once, at the start, and every push carries a lease
   against it. A branch that does not exist yet is created under a lease that
   it is still absent. `--lease` names the tip the caller read earlier (empty:
-  absent), and a branch that has moved off it since is refused.
+  absent). A forced move is refused if the branch has moved off it since; a
+  plain one only if it moved other than forward (a rollback in between).
 - A move to the branch's current tip is refused: there is nothing to move.
 - A plain move is a fast-forward push. Without `--force true`, a move that
   is not a fast-forward is refused (a commit the branch is already past is
@@ -170,8 +171,16 @@ def move(
             raise Refused(f"{new} is not reachable from `{reachable_from}`")
         old = state["old"] = remote_tip(git, remote, branch)
         if lease is not None and (old or "") != lease:
-            was = lease or "absent"
-            raise Refused(f"`{branch}` moved since the run read it (it was {was})")
+            # A plain move tolerates a branch that only moved forward since
+            # (another run's approved merge); a forced one never does.
+            forward = (
+                not force
+                and bool(lease and old)
+                and is_ancestor(git, remote, branch, lease, old)
+            )
+            if not forward:
+                was = lease or "absent"
+                raise Refused(f"`{branch}` moved since the run read it (it was {was})")
         if old is None:
             push(git, remote, branch, new, lease="")
             return Result(branch, None, new, False, "created")

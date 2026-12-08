@@ -73,7 +73,8 @@ def hub_lookup(url: str) -> tuple[int, str]:
             return reply.status, reply.read().decode()
     except urllib.error.HTTPError as err:
         return err.code, ""
-    except OSError as err:  # URLError, a timeout, a dropped connection
+    # URLError, a timeout, a dropped connection, a body that is not UTF-8.
+    except (OSError, UnicodeDecodeError) as err:
         raise Refused(f"Docker Hub could not be reached: {err}") from err
 
 

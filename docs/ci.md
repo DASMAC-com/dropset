@@ -913,21 +913,20 @@ one builds nothing (a merge that changed only the template).
 `test_node_version_check.py` holds the trigger paths to the version
 check's node code paths.
 
-Then the `point` job waits in the `node-prod` environment for the
-operator's approval and moves the `prod` branch, the one the prod
-stack's Git sync watches, to the commit, through
-`.github/scripts/move_branch.py` with `prod` its only allowed branch. A
-merge's move is a fast-forward, creating `prod` when it is absent; a
-commit `prod` is already at or past is refused and the run ends red.
-Every move is leased on the `prod` tip `target` read before the wait, so
-a run approved after another run moved `prod`, a rollback included, is
-refused rather than undoing it. The run summary states the commit, the
-tag and the image digest. The `node-prod` environment's required
-reviewers and main-only deployments, and a ruleset on `prod`, are what
-protect the branch, since the dispatcher picks the ref a run executes;
-this workflow configures neither. GitHub creates a missing environment
-unprotected when a job names it, so a run before it is configured moves
-`prod` without an approval.
+Then the `point` job waits in the `node-prod` environment for the operator's
+approval and moves the `prod` branch, the one the prod stack's Git sync watches,
+to the commit, through `.github/scripts/move_branch.py` with `prod` its only
+allowed branch. A merge's move is a fast-forward, creating `prod` when it is
+absent; a commit `prod` is already at or past is refused and the run ends red.
+Every move is leased on the `prod` tip `target` read before the wait. A merge's
+move still goes ahead when `prod` has only moved forward since (another merge
+approved first), and is refused when it moved any other way, so a merge approved
+late cannot undo a rollback. The run summary states the commit, the tag and the
+image digest. The `node-prod` environment's required reviewers and main-only
+deployments, and a ruleset on `prod`, are what protect the branch, since the
+dispatcher picks the ref a run executes; this workflow configures neither.
+GitHub creates a missing environment unprotected when a job names it, so a run
+before it is configured moves `prod` without an approval.
 
 A rollback is the same workflow run by hand with a `commit` input.
 Before the wait, `target` checks that main's tip reaches the commit and

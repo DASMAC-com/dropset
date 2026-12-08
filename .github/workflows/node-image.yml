@@ -16,8 +16,9 @@
 # then moves `prod` with .github/scripts/move_branch.py: a merge's move is a
 # fast-forward, refused for a commit `prod` is already at or past; a
 # rollback's is forced. Every move is leased on the `prod` tip `target` read
-# before the wait, so a run approved after any other move (a rollback
-# included) is refused. Either way `prod` only names a commit main reaches.
+# before the wait: a rollback needs `prod` still there, and a merge refuses
+# if it moved other than forward, so a late approval cannot undo a rollback.
+# Either way `prod` only names a commit main reaches.
 #
 # These checks guard against a bad input, not a writer: the dispatcher picks
 # the ref the workflow runs from. What protects `prod` is the `node-prod`
@@ -36,8 +37,8 @@
 # pull request.
 #
 # No concurrency block here: each run waits for its own approval, and the
-# lease refuses one approved after another run moved `prod`. The build job
-# serializes per tag itself (docs/ci.md, "11. The node image").
+# move refuses a stale one (the lease, and a commit `prod` is past). The
+# build job serializes per tag itself (docs/ci.md, "11. The node image").
 jobs:
   build:
     if: 'needs.target.outputs.build == ''true'''
