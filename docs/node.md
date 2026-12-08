@@ -173,14 +173,15 @@ The loop owns every task. It calls a task's `run` inside the spawned
 task, so a panic there is caught like any other, and every run sees
 its own id as a task-local value. Each task gets a stop handle, a
 child of its kind's, which is a child of the node's. A stop asked
-during a wait ends it at once. Three calls reach the running loop:
-retry, which starts every parked task again and which every reload
-makes; the stage call, which stops every task of the named kinds,
-waits up to a deadline, aborts the rest and returns their ids; and the
-counts of running, waiting and parked tasks and of restarts, read
-without a lock. Excluding markets, writing the `task …` lines and
-sending one task-state record per transition go through traits whose
-real implementations are other designs'.
+while a task waits to restart stops the task at once.
+
+A handle reaches the running loop. Its retry call starts every parked
+task again, for the reload to make. Its stage call stops every task of
+the named kinds, waits up to a deadline, aborts the rest and returns
+their ids. Its counts of `Running`, `Backoff` and `Parked` tasks and of
+restarts are read without a lock. Excluding markets, writing the
+`task …` lines and sending one task-state record per transition go
+through traits; their real implementations are not yet written.
 
 ## The image
 

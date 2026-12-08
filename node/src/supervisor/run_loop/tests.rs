@@ -276,6 +276,7 @@ async fn after_a_stop_an_error_ending_is_silent() {
         (last.from, last.to),
         (Some(TaskState::Running), TaskState::Stopped)
     );
+    assert_eq!((last.error_kind, last.error), (None, None), "nor any text");
     assert_eq!(handle.counts(), Counts::default());
 }
 
@@ -303,6 +304,10 @@ async fn the_stage_call_aborts_and_names_a_task_that_ignores_its_stop() {
     let stopped = |s: &Seen| matches!(s, Seen::Record(r) if r.to == TaskState::Stopped);
     journal.until(2, stopped).await;
     assert!(lines(&journal).is_empty(), "an abort is not a failure");
+    let mut stops = records(&journal)
+        .into_iter()
+        .filter(|r| r.to == TaskState::Stopped);
+    assert!(stops.all(|r| r.error.is_none()), "nor any text");
     let counts = handle.counts();
     assert_eq!(
         (counts.running, counts.backoff),
@@ -347,7 +352,9 @@ async fn a_stop_during_the_wait_ends_it_at_once() {
     assert_eq!(handle.counts().backoff, 1);
 
     let asked = Instant::now();
-    assert!(handle.stage(&[TaskKind::Ingest], SECOND).await.is_empty());
+    // A deadline too far to add to the clock is taken, not a panic.
+    let stage = handle.stage(&[TaskKind::Ingest], Duration::MAX);
+    assert!(stage.await.is_empty());
     assert_eq!(Instant::now(), asked);
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(times(&journal, is_ran).len(), 1, "the restart was dropped");

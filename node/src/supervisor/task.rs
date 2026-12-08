@@ -82,7 +82,8 @@ impl fmt::Debug for TaskSpec {
 }
 
 /// What one run of a task receives. Fresh for every start: nothing in a
-/// failed run survives into the next. Other designs add their own fields.
+/// failed run survives into the next. Fields beyond the id and the stop
+/// come with the code that needs them.
 #[derive(Clone, Debug)]
 pub struct TaskContext {
     pub id: TaskId,

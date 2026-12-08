@@ -88,8 +88,7 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Starts every parked task again. The reload calls it on every
-    /// reload.
+    /// Starts every parked task again, for the reload to call each time.
     pub fn retry_parked(&self) {
         // A closed loop has nothing parked to retry.
         let _ = self.commands.send(Command::RetryParked);
@@ -97,7 +96,8 @@ impl Handle {
 
     /// Tells every task of `kinds` to stop, waits for them up to
     /// `deadline`, aborts the rest and returns the ids it aborted. A task
-    /// waiting or parked stops at once.
+    /// waiting or parked stops at once. Once the loop has returned there
+    /// is nothing to stop, and the list is empty.
     pub async fn stage(&self, kinds: &[TaskKind], deadline: Duration) -> Vec<TaskId> {
         let (reply, aborted) = oneshot::channel();
         let command = Command::Stage {
@@ -294,7 +294,10 @@ impl Supervisor {
         }
         self.stages.push(PendingStage {
             tasks,
-            deadline: Instant::now() + deadline,
+            // A deadline too far to add is one that never comes.
+            deadline: Instant::now()
+                .checked_add(deadline)
+                .unwrap_or_else(|| Instant::now() + Duration::from_secs(86_400 * 365)),
             reply,
         });
         self.settle_stages();
@@ -404,7 +407,7 @@ impl Supervisor {
                 return;
             }
         };
-        let wait = outcome.actions.iter().find_map(|action| match action {
+        let restart_wait = outcome.actions.iter().find_map(|action| match action {
             Action::ScheduleRestart { failures } => Some(wait(*failures, (self.random)())),
             _ => None,
         });
@@ -416,19 +419,18 @@ impl Supervisor {
             let slot = &self.slots[index];
             match *action {
                 Action::ExcludeMarkets => {
-                    self.effects
-                        .markets
-                        .exclude(&slot.spec.id, &slot.spec.markets);
+                    let markets = &slot.spec.markets;
+                    self.effects.excluder.exclude(&slot.spec.id, markets);
                 }
                 Action::Log(line) => self.effects.log.write(&TaskLine {
                     id: slot.spec.id.clone(),
                     line,
                     error: error.clone(),
-                    wait,
+                    wait: restart_wait,
                 }),
                 Action::ScheduleRestart { .. } => {
-                    let wait = wait.unwrap_or_default();
-                    self.slots[index].restart_at = Some(Instant::now() + wait);
+                    let at = Instant::now() + restart_wait.unwrap_or_default();
+                    self.slots[index].restart_at = Some(at);
                 }
                 Action::SendTaskState {
                     from,
@@ -441,7 +443,9 @@ impl Supervisor {
                     from,
                     to,
                     error_kind,
-                    error: error.clone(),
+                    // A stop's ending carries no error kind, so it carries
+                    // no text either, however the run ended.
+                    error: error_kind.and(error.clone()),
                     failures,
                     at: SystemTime::now(),
                 }),

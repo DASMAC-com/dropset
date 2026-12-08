@@ -58,7 +58,7 @@ pub struct TaskStateRecord {
 
 /// The three effects the loop is given.
 pub struct Effects {
-    pub markets: Box<dyn MarketExcluder>,
+    pub excluder: Box<dyn MarketExcluder>,
     pub log: Box<dyn TaskLog>,
     pub records: Box<dyn TaskStateSender>,
 }
@@ -99,7 +99,7 @@ pub(crate) mod fake {
 
         pub fn effects(&self) -> Effects {
             Effects {
-                markets: Box::new(self.clone()),
+                excluder: Box::new(self.clone()),
                 log: Box::new(self.clone()),
                 records: Box::new(self.clone()),
             }
