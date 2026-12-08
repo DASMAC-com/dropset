@@ -26,7 +26,7 @@ Outputs:
       The awsvpc AssignPublicIp value for the node's service: ENABLED in public
       mode, DISABLED in private mode.
     Export:
-      Name: !Sub '${EnvironmentName}-node-assign-public-ip'
+      Name: !Sub '${EnvironmentName}-container-assign-public-ip'
     Value: !If
     - 'PrivateNodeSubnet'
     - 'DISABLED'
@@ -46,7 +46,7 @@ Outputs:
       The subnet the node's service runs in: public subnet A in public mode,
       private subnet C in private mode.
     Export:
-      Name: !Sub '${EnvironmentName}-node-subnet-id'
+      Name: !Sub '${EnvironmentName}-container-subnet-id'
     Value: !If
     - 'PrivateNodeSubnet'
     - !Ref 'PrivateNodeSubnetC'

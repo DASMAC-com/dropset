@@ -260,7 +260,8 @@ NAT gateway with a fixed address in public subnet A and a route to it,
 so the node has no public address and a fixed outbound one, at the NAT
 gateway's hourly and per-gigabyte charge. The network exports the
 subnet and the `AssignPublicIp` value for the mode it is set to
-(`dropset-node-node-subnet-id`, `dropset-node-node-assign-public-ip`).
+(`dropset-node-container-subnet-id`,
+`dropset-node-container-assign-public-ip`).
 CloudFormation refuses to change an export another stack imports, so
 switching the mode is a sequenced change: first stop the service stacks
 importing those two exports, then update the network, then point the
