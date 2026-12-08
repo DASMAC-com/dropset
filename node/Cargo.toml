@@ -15,6 +15,9 @@ rand = "0.8"
 # Only for its error type today: `secrets::endpoint::redact` strips the URL a
 # client error carries. Each client constructor adds the features it needs.
 reqwest = { version = "0.12", default-features = false }
+# Holds the 256-bit product inside `Amount`'s two rounding functions; no
+# public type carries it. The EVM client's `alloy` uses the same crate.
+ruint = { version = "1.21", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
 # Escapes the log lines' values (docs/node.md, "What it prints").
@@ -41,6 +44,11 @@ http = "1"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
 
+# No floating point in the node (docs/node.md, "The model"). A line outside
+# `src/model/` may allow it with a written reason; the model forbids it.
+[lints.clippy]
+float_arithmetic = "deny"
+
 [package]
 description = "The Dropset node."
 name = "dropset-node"
@@ -48,7 +56,7 @@ publish = false
 # The node's own version, not the workspace's: it names the node's image, and
 # the prod deployment file's `ImageTag` must equal it. A change to a node code
 # path must raise it (docs/node.md, "The version").
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

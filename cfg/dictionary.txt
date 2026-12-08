@@ -292,6 +292,7 @@ rostered
 rpaps
 rposition
 rsplit
+ruint
 rustc
 rustdoc
 rustdocflags

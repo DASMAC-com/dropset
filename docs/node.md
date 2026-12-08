@@ -310,6 +310,52 @@ Setup is everything before `started`: the panic hook first, then the
 signal handlers, the settings, the `tokio` multi-thread runtime, built
 with the worker-thread setting, and the pid file.
 
+## The model
+
+`node/src/model/` holds the types the rest of the node counts in; nothing
+calls them from `main` yet. It is not named `core`, since a module of that
+name in the crate root hides Rust's own `core` there.
+
+- **`Amount(pub u128)`** is a count of a token's smallest units, as one
+  market counts them: the unit belongs to the market, not the asset, so
+  an amount means something only beside its market and side. It has no
+  `+`, `-`, `*` or `/` and no `From` a smaller integer; it is made by
+  writing `Amount(n)`. `checked_add` and `checked_sub` return `None`
+  rather than wrap. `Display` prints the bare integer.
+- **The two rounding functions**, `mul_div_down(mul, div)` and
+  `mul_div_up(mul, div)`, are the only divisions in the module. The
+  product is held in 256 bits (`ruint`, which no public type carries),
+  so it cannot overflow part-way; a zero divisor or a result past 128
+  bits is `None`. Rounding up is the rounded-down result plus one when
+  there is a remainder, and `None` if that does not fit.
+- **`FeeRate`** is parts per billion, never above 100%
+  (`from_ppb`, or `from_millionths` for a pool's fee unit). A fee is
+  always rounded up: `of_up(amount)` is at most `amount`, so it returns
+  an amount, not an optional one. `value_within(budget)` is the largest
+  value whose value plus fee fits the budget, and `value_to_net(target)`
+  the smallest whose value minus fee reaches the target, `None` at 100%.
+- **`UnixMicros(pub u64)`** is microseconds since 1970. `since` gives the
+  gap, zero if the other time is later, so a clock stepping back never
+  makes an age huge. `now` is the one read of the wall clock into it; a
+  clock before 1970 reads as zero.
+- **`Side`** is `SellBase` (base in, quote out, against the bids) or
+  `BuyBase` (quote in, base out, against the asks).
+
+No float, anywhere in the node. Clippy denies float arithmetic for the
+whole crate (`node/Cargo.toml`), and a line outside the model may allow
+it only with a written reason; inside the model the lint is forbidden,
+so no line can allow it. Clippy cannot refuse a float *type* (its
+`disallowed-types` does not fire on `f64`), so the `node-no-float-types`
+lint hook fails on the words `f32` or `f64` in a node source line before
+any `//` comment. The supervisor's random wait is integer arithmetic for
+the same reason.
+
+Inside the model a forgotten check does not compile: Clippy refuses
+integer arithmetic that could overflow and every `as` conversion, so a
+sum is a checked call and a conversion a `try_from`, and refuses
+`unwrap`, `expect`, indexing and `panic!` outside tests. No model type is
+serialized.
+
 ## The supervisor
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the

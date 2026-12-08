@@ -14,29 +14,32 @@ const FIRST_WAIT_MS: u64 = 1_000;
 /// The wait stops doubling here.
 const LONGEST_WAIT_MS: u64 = 60_000;
 
-/// At most this share of the wait is added at random, so venues that
-/// fail together do not reconnect together. Nothing is ever subtracted.
-const MOST_ADDED: f64 = 0.25;
+/// At most a quarter of the wait is added at random, so venues that fail
+/// together do not reconnect together: the random draw is read as a share
+/// of 2^32, and a quarter of that is 2^34. Nothing is ever subtracted.
+const QUARTER_SHIFT: u32 = 34;
 
 /// A run that lasts this long, from the moment it was started, sets the
 /// failures in a row back to zero.
 const RESET_AFTER: Duration = Duration::from_secs(120);
 
 /// The wait before the restart that follows a task's `failures`-th
-/// failure in a row: 1 second doubling to 60, plus `fraction` (0 to 1,
-/// from the loop's random source) times a quarter of that.
+/// failure in a row: 1 second doubling to 60, plus `draw` (from the loop's
+/// random source, read as a share of 2^32) times a quarter of that,
+/// rounded to the millisecond. Integers only: the node has no floating
+/// point (`docs/node.md`, "The model").
 ///
 /// So the waits run 1, 2, 4, 8, 16, 32, 60, 60… seconds with nothing
-/// added, and 1.25, 2.5, 5… 75 with all of it. A fraction outside 0 to 1
-/// is clamped to it, and zero failures waits as one does.
-pub fn wait(failures: u32, fraction: f64) -> Duration {
+/// added, and 1.25, 2.5, 5… 75 with all of it (`u32::MAX`). Zero failures
+/// waits as one does.
+pub fn wait(failures: u32, draw: u32) -> Duration {
     // Six doublings already pass the longest wait; capping them first
     // keeps the shift from wrapping.
     let doublings = failures.saturating_sub(1).min(6);
     let base_ms = (FIRST_WAIT_MS << doublings).min(LONGEST_WAIT_MS);
-    // `clamp` keeps a NaN, which `max` then turns to 0.
-    let fraction = fraction.clamp(0.0, 1.0).max(0.0);
-    let added_ms = (base_ms as f64 * MOST_ADDED * fraction).round() as u64;
+    // At most 60,000 × 2^32 plus a half, far inside 64 bits.
+    let half = 1u64 << (QUARTER_SHIFT - 1);
+    let added_ms = (base_ms * u64::from(draw) + half) >> QUARTER_SHIFT;
     Duration::from_millis(base_ms + added_ms)
 }
 
@@ -81,29 +84,41 @@ mod tests {
     use crate::supervisor::transition::{transition, Event, Task};
     use crate::supervisor::{Runs, TaskKind, TaskState};
 
-    fn waits(fraction: f64) -> Vec<f64> {
-        (1..=8).map(|n| wait(n, fraction).as_secs_f64()).collect()
+    fn waits(draw: u32) -> Vec<u128> {
+        (1..=8).map(|n| wait(n, draw).as_millis()).collect()
     }
 
     #[test]
     fn the_whole_wait_sequence_with_nothing_added() {
-        assert_eq!(waits(0.0), [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]);
+        assert_eq!(
+            waits(0),
+            [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]
+        );
     }
 
     #[test]
     fn the_whole_wait_sequence_with_all_of_it_added() {
-        assert_eq!(waits(1.0), [1.25, 2.5, 5.0, 10.0, 20.0, 40.0, 75.0, 75.0]);
+        assert_eq!(
+            waits(u32::MAX),
+            [1_250, 2_500, 5_000, 10_000, 20_000, 40_000, 75_000, 75_000]
+        );
+    }
+
+    #[test]
+    fn half_a_draw_adds_an_eighth() {
+        assert_eq!(wait(1, 1 << 31).as_millis(), 1_125);
+        assert_eq!(wait(7, 1 << 31).as_millis(), 67_500);
     }
 
     #[test]
     fn no_wait_is_under_a_second_or_over_seventy_five() {
-        for fraction in [-1.0, f64::NAN, 0.0, 0.5, 2.0] {
+        for draw in [0, 1, 1 << 31, u32::MAX - 1, u32::MAX] {
             for failures in [0, 1, 7, 64, u32::MAX] {
-                let ms = wait(failures, fraction).as_millis();
-                assert!((1_000..=75_000).contains(&ms), "{failures} {fraction} {ms}");
+                let ms = wait(failures, draw).as_millis();
+                assert!((1_000..=75_000).contains(&ms), "{failures} {draw} {ms}");
             }
         }
-        assert_eq!(wait(0, 0.0), wait(1, 0.0));
+        assert_eq!(wait(0, 0), wait(1, 0));
     }
 
     #[test]

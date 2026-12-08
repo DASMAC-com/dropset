@@ -153,6 +153,20 @@ repos:
     language: 'pygrep'
     name: 'Lines over 80 columns'
   repo: 'local'
+# The node has no floating point (docs/node.md, "The model"). Clippy's
+# `float_arithmetic` refuses float arithmetic, but neither it nor
+# `disallowed-types` (tried on the pinned toolchain) refuses a float type
+# named in a signature, a constant or a literal suffix. So this fails on the
+# words `f32` or `f64` anywhere in a node source line before a `//` comment.
+# A word joined to a letter or underscore before it (`as_secs_f64`) is a
+# different word; a digit before it (`1.5f64`) is a literal's suffix.
+- hooks:
+  - entry: '^(?:(?!//).)*(?<![A-Za-z_])f(?:32|64)\b'
+    files: '^node/.*\.rs$'
+    id: 'node-no-float-types'
+    language: 'pygrep'
+    name: 'No float types in the node'
+  repo: 'local'
 # Committed agent material must never name a real machine's home directory —
 # two test modules had hardcoded the operator's, which reads machine-specific
 # where it should be fixture-driven. The check is on the path's *user segment*,
