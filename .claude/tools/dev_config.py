@@ -6,9 +6,10 @@
 The development platform's runtime config is ``.claude/config/dev.toml`` in
 the BASE checkout only, git-ignored. A worktree session reads the base's
 copy, so an edit there is seen by every worktree at its next read. Keys are
-lowercase and sectioned with no prefix (``fleet.total``); the committed
-manifest holds one row per key — kind, default, verbs, anchor, ``pinned``
-and, during the migration, ``env`` (the old environment name).
+lowercase and sectioned with no prefix (``fleet.total``). The committed
+manifest holds one row per key; this reader uses each row's ``key``,
+``kind``, ``default``, ``pinned`` and, during the migration, ``env`` (the
+old environment name), and ignores the rest (``verbs``, ``anchor``).
 
 This module is the one parser, and it is purely mechanical: a tool or hook
 imports it and calls :func:`get` / :func:`require` in-process, so nothing
@@ -16,37 +17,43 @@ reaches a session's context. Three subcommands serve what cannot import it:
 
 ``shell <key>...``
     zsh-quoted ``name=value`` lines a shell function reads into locals
-    (``fleet.total`` -> ``fleet_total``). Nothing is exported. The one
-    caller that may name a ``[secrets]`` coordinate here is the launcher.
+    (``fleet.total`` -> ``fleet_total``). Nothing is exported. A value may
+    hold a quoted newline, so the caller evaluates the output whole, never
+    line by line. The one caller that may name a ``[secrets]`` coordinate
+    here is the launcher; nothing in this module can tell callers apart.
 ``get <key>``
     One value, for a session that must type it into an MCP call. Only a
     knob, a toggle or a Linear id prints; a secret coordinate, a model id,
-    the rate table and the private-key guard's deny-lists are refused.
+    the rate table and anything under ``[mainnet_key_guard]`` are refused.
 ``import-env``
     Writes the file from the environment it is handed, by each row's old
-    ``env`` name, printing only the key names written. It never overwrites
-    an existing file without ``--force``.
+    ``env`` name, printing only the key names written. A name that is unset
+    or empty is not written. It never overwrites an existing file without
+    ``--force``.
 
 Secrets: ``[secrets]`` holds 1Password coordinates only, each key ending in
 ``_ref``. No subcommand writes a ``[secrets]`` or ``[mainnet_key_guard]``
 value to standard output or standard error, ``shell`` excepted for the
 former; an error names the key, never the value. A ``[secrets]`` value
-shaped like a token is refused at read, so a pasted secret fails at once.
+shaped like a token is refused, so a pasted secret fails at the first read.
 
 Resolution of the file, in order: ``DROPSET_DEV_CONFIG``, honoured only in a
 test run and refused anywhere else; else the base checkout found from this
 tool's own ``.git`` (a directory is the base; a worktree's pointer file is
-followed to the common directory). No ``git`` subprocess runs.
+followed to the common directory). No ``git`` subprocess runs. A reader
+resolves the path once, so each later read costs one ``stat``.
 
 Toggles read and print as ``1`` / ``0``, the shape the shell already tests.
-A malformed file fails every read, a key with a default included: a broken
-file is never half used. A key the file sets but the manifest does not know
-is ignored here; the check names it.
+Every parse validates every key the manifest knows, so a malformed file, a
+mistyped value or a pasted token fails every read, a key with a default
+included: a broken file is never half used. A key the file sets but the
+manifest does not know is ignored.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -77,6 +84,10 @@ KINDS = (KNOB, TOGGLE, LINEAR_ID, MODEL_ID, SECRET_REF, RATE_TABLE, DENY_LIST)
 # The only kinds `get` prints: what a session may type into an MCP call.
 PRINTABLE = (KNOB, TOGGLE, LINEAR_ID)
 
+# A manifest key: lowercase sections and name, dot-separated, so the shell
+# name (dots to underscores) is always a valid identifier.
+KEY_SHAPE = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
+
 # A rate-table entry's four fields, dollars per million tokens, in the order
 # the old packed line gives them (``session_metrics.RATE_FIELDS``).
 RATE_FIELDS = ("input", "output", "cache_read", "cache_write_1h")
@@ -88,6 +99,7 @@ TOKEN_PREFIXES = (
     "lin_oauth_",
     "ghp_",
     "gho_",
+    "ghr_",
     "ghs_",
     "ghu_",
     "github_pat_",
@@ -97,10 +109,15 @@ TOKEN_PREFIXES = (
     "AKIA",
     "ASIA",
 )
-# A long unbroken run with no path or host separator. A 1Password account
-# names itself by a sign-in host (dotted) or a 26-character id, both clear.
-LONG_UNBROKEN = re.compile(r"[A-Za-z0-9_+=-]{32,}")
+# A long unbroken run in a token's alphabet (base64 included). A 1Password
+# account names itself by a sign-in host, an email or a 26-character id, all
+# clear of it.
+LONG_UNBROKEN = re.compile(r"[A-Za-z0-9_+=/-]{32,}")
+# Inside an `op://` path a segment is a token only when it carries a known
+# prefix AND is token-length in the token alphabet: the shortest real one
+# (an AWS access key id) is 20 characters, so `lin_api_key` stays a name.
 OP_PATH = "op://"
+OP_SEGMENT_TOKEN = re.compile(r"[A-Za-z0-9_+=-]{20,}")
 
 BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -114,20 +131,29 @@ def tool_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as err:
+        raise DevConfigError(f"cannot read {path}: {type(err).__name__}") from None
+
+
 def base_checkout(root: Path) -> Path:
     """The base checkout for ``root``, from its ``.git`` alone.
 
     A ``.git`` directory means ``root`` is the base. A ``.git`` file is a
     worktree's pointer (``gitdir: <path>``); its target names the common
     directory in a ``commondir`` file (relative to the target), and the base
-    is the common directory's parent.
+    is the common directory's parent. A pointer that is not a linked
+    worktree's (a submodule, a separate git directory) raises rather than
+    naming the wrong checkout.
     """
     dot = root / ".git"
     if dot.is_dir():
         return root
     if not dot.is_file():
         raise DevConfigError(f"no .git under {root}: cannot find the base checkout")
-    text = dot.read_text(encoding="utf-8").strip()
+    text = _read_text(dot)
     if not text.startswith("gitdir:"):
         raise DevConfigError(f"{dot} is not a gitdir pointer")
     gitdir = Path(text[len("gitdir:") :].strip())
@@ -136,15 +162,19 @@ def base_checkout(root: Path) -> Path:
     gitdir = gitdir.resolve()
     pointer = gitdir / "commondir"
     if pointer.is_file():
-        common = Path(pointer.read_text(encoding="utf-8").strip())
+        common = Path(_read_text(pointer))
         if not common.is_absolute():
             common = gitdir / common
         common = common.resolve()
-    else:
+    elif gitdir.parent.name == "worktrees":
         # `<common>/worktrees/<name>`, the layout git writes.
         common = gitdir.parent.parent
+    else:
+        raise DevConfigError(f"{dot} is not a linked worktree's pointer")
     if not common.is_dir():
         raise DevConfigError(f"{dot} points at a missing git directory")
+    if common.name != ".git":
+        raise DevConfigError(f"{dot} shares a git directory with no checkout")
     return common.parent
 
 
@@ -167,7 +197,7 @@ def config_path(root: Path | None = None) -> Path:
 
 
 def default_manifest() -> Path:
-    """The committed manifest beside this checkout's config directory."""
+    """The committed manifest in this checkout's config directory."""
     return tool_root() / CONFIG_DIR / MANIFEST_NAME
 
 
@@ -176,6 +206,8 @@ class Row:
     key: str
     kind: str
     default: Any = None
+    # Read by the manifest's check (a pinned key is read only by the
+    # launcher), not by this reader.
     pinned: bool = False
     env: str | None = None
 
@@ -188,9 +220,8 @@ class Row:
         return self.key.partition(".")[0]
 
     @property
-    def opaque(self) -> bool:
-        """A row whose value never reaches an output stream by `get`."""
-        return self.top in (SECRETS, KEY_GUARD) or self.kind not in PRINTABLE
+    def shell_name(self) -> str:
+        return self.key.replace(".", "_")
 
 
 def load_manifest(path: Path) -> dict[str, Row]:
@@ -201,11 +232,17 @@ def load_manifest(path: Path) -> dict[str, Row]:
         raise DevConfigError(f"no manifest at {path}") from None
     except json.JSONDecodeError as err:
         raise DevConfigError(f"{path}: malformed at line {err.lineno}") from None
+    raw_rows = data.get("rows") if isinstance(data, dict) else None
+    if not isinstance(raw_rows, list):
+        raise DevConfigError(f"{path}: expected an object with a rows list")
     rows: dict[str, Row] = {}
-    for raw in data.get("rows", []):
+    shell_names: dict[str, str] = {}
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            raise DevConfigError(f"{path}: a row is not an object")
         key = raw.get("key")
         kind = raw.get("kind")
-        if not isinstance(key, str) or "." not in key:
+        if not isinstance(key, str) or not KEY_SHAPE.fullmatch(key):
             raise DevConfigError(f"{path}: a row's key is not section.name: {key!r}")
         if kind not in KINDS:
             raise DevConfigError(f"{path}: {key} has unknown kind {kind!r}")
@@ -218,8 +255,22 @@ def load_manifest(path: Path) -> dict[str, Row]:
             pinned=bool(raw.get("pinned", False)),
             env=raw.get("env"),
         )
+        if (row.top == SECRETS) != (kind == SECRET_REF):
+            raise DevConfigError(
+                f"{path}: {key}: a secret-ref lives under [secrets], and only it"
+            )
         if row.top == SECRETS and not key.endswith("_ref"):
             raise DevConfigError(f"{path}: {key} is under [secrets] without _ref")
+        if kind == DENY_LIST and row.top != KEY_GUARD:
+            raise DevConfigError(
+                f"{path}: {key}: a deny-list lives under [{KEY_GUARD}]"
+            )
+        if row.shell_name in shell_names:
+            raise DevConfigError(
+                f"{path}: {key} and {shell_names[row.shell_name]} share the"
+                f" shell name {row.shell_name}"
+            )
+        shell_names[row.shell_name] = key
         rows[key] = row
     return rows
 
@@ -227,7 +278,11 @@ def load_manifest(path: Path) -> dict[str, Row]:
 def token_shaped(value: str) -> bool:
     """True when a ``[secrets]`` value looks like a credential, not a coordinate."""
     if value.startswith(OP_PATH):
-        return False
+        return any(
+            segment.startswith(TOKEN_PREFIXES)
+            and OP_SEGMENT_TOKEN.fullmatch(segment) is not None
+            for segment in value[len(OP_PATH) :].split("/")
+        )
     if value.startswith(TOKEN_PREFIXES):
         return True
     return LONG_UNBROKEN.search(value) is not None
@@ -270,13 +325,13 @@ def _type_ok(kind: str, value: Any) -> bool:
 
 
 class DevConfig:
-    """A live reader: one ``stat`` per call, a re-parse only on a new mtime."""
+    """A live reader: one ``stat`` per call, a re-parse only on a change."""
 
     def __init__(self, manifest: Path | None = None, path: Path | None = None):
         self.manifest_path = manifest if manifest is not None else default_manifest()
         self._path = path
         self._rows: dict[str, Row] | None = None
-        self._cache: tuple[Path, int, dict] | None = None
+        self._cache: tuple[tuple[int, int, int], dict] | None = None
 
     @property
     def rows(self) -> dict[str, Row]:
@@ -286,7 +341,10 @@ class DevConfig:
 
     @property
     def path(self) -> Path:
-        return self._path if self._path is not None else config_path()
+        """The file, resolved on first use and kept: the base never moves."""
+        if self._path is None:
+            self._path = config_path()
+        return self._path
 
     def row(self, key: str) -> Row:
         try:
@@ -294,41 +352,55 @@ class DevConfig:
         except KeyError:
             raise DevConfigError(f"{key} is not a dev config key") from None
 
+    def _validate(self, path: Path, parsed: dict) -> None:
+        """Every known key the file sets, type and secret shape, or raise."""
+        for key, row in self.rows.items():
+            found, value = _lookup(parsed, key)
+            if not found:
+                continue
+            if not _type_ok(row.kind, value):
+                raise DevConfigError(f"{path}: {key} is not a valid {row.kind}")
+            if row.kind == SECRET_REF and token_shaped(value):
+                raise DevConfigError(
+                    f"{path}: {key} holds a token, not a 1Password coordinate"
+                )
+
     def data(self) -> dict:
-        """The parsed file, re-read only when its modification time changed."""
+        """The parsed file, re-read only when its stat signature changed."""
         path = self.path
         try:
-            mtime = path.stat().st_mtime_ns
+            st = path.stat()
         except FileNotFoundError:
             example = path.with_name(EXAMPLE_NAME)
             raise DevConfigError(
                 f"no dev config at {path}; copy {example} there and fill it in"
             ) from None
-        if self._cache and self._cache[0] == path and self._cache[1] == mtime:
-            return self._cache[2]
+        except OSError as err:
+            raise DevConfigError(f"cannot read {path}: {type(err).__name__}") from None
+        signature = (st.st_mtime_ns, st.st_size, st.st_ino)
+        if self._cache and self._cache[0] == signature:
+            return self._cache[1]
         try:
             with path.open("rb") as handle:
                 parsed = tomllib.load(handle)
         except tomllib.TOMLDecodeError as err:
             line = getattr(err, "lineno", None)
-            where = f"line {line}" if line else str(err)
+            where = f"line {line}" if line else "an unknown line"
             raise DevConfigError(f"{path}: malformed TOML at {where}") from None
-        self._cache = (path, mtime, parsed)
+        except UnicodeDecodeError:
+            raise DevConfigError(f"{path}: malformed TOML (not UTF-8)") from None
+        except OSError as err:
+            raise DevConfigError(f"cannot read {path}: {type(err).__name__}") from None
+        self._validate(path, parsed)
+        self._cache = (signature, parsed)
         return parsed
 
     def get(self, key: str) -> Any:
         """The typed value, or the manifest default when the file omits it."""
         row = self.row(key)
         found, value = _lookup(self.data(), key)
-        if not found:
-            return row.default
-        if not _type_ok(row.kind, value):
-            raise DevConfigError(f"{self.path}: {key} is not a valid {row.kind}")
-        if row.top == SECRETS and token_shaped(value):
-            raise DevConfigError(
-                f"{self.path}: {key} holds a token, not a 1Password coordinate"
-            )
-        return value
+        # A copy, so a caller mutating a table or list never edits the cache.
+        return copy.deepcopy(value if found else row.default)
 
     def require(self, key: str) -> Any:
         """:meth:`get`, raising when there is neither value nor default."""
@@ -375,40 +447,42 @@ def scalar_text(value: Any) -> str:
 
 
 def shell_lines(config: DevConfig, keys: list[str]) -> list[str]:
-    """``name=value`` lines, zsh-quoted, for :func:`cmd_shell`."""
+    """``name=value`` lines, zsh-quoted, for the ``shell`` subcommand."""
     lines = []
     for key in keys:
         row = config.row(key)
         if row.top == KEY_GUARD:
-            raise DevConfigError(f"{key}: the key guard's names are read by the guard")
+            raise DevConfigError(f"{key}: [{KEY_GUARD}] is read by the guard alone")
         if row.kind in (RATE_TABLE, DENY_LIST):
             raise DevConfigError(f"{key}: a {row.kind} has no shell form")
         value = config.get(key)
-        lines.append(f"{key.replace('.', '_')}={shlex.quote(scalar_text(value))}")
+        lines.append(f"{row.shell_name}={shlex.quote(scalar_text(value))}")
     return lines
 
 
 def get_line(config: DevConfig, key: str) -> str:
     """The one value `get` prints, after its refusals."""
     row = config.row(key)
-    if row.opaque:
+    if row.top in (SECRETS, KEY_GUARD):
+        raise DevConfigError(f"{key}: [{row.top}] values are never printed by get")
+    if row.kind not in PRINTABLE:
         raise DevConfigError(f"{key}: a {row.kind} is never printed by get")
-    value = config.get(key)
-    if value is None:
-        raise DevConfigError(f"{key} is not set and has no default")
-    return scalar_text(value)
+    return scalar_text(config.require(key))
 
 
 # --- import-env -------------------------------------------------------------
 
 
 def _from_env(row: Row, text: str) -> Any:
-    """The typed value of one old environment string. Raises, naming the key."""
+    """The typed value of one old environment string.
+
+    Raises naming the variable (and, for a secret, the key), never the value.
+    """
     if row.kind == TOGGLE:
         lowered = text.strip().lower()
         if lowered in ("1", "true", "yes", "on"):
             return True
-        if lowered in ("0", "false", "no", "off", ""):
+        if lowered in ("0", "false", "no", "off"):
             return False
         raise DevConfigError(f"{row.env} is not a toggle (1 or 0)")
     if row.kind == KNOB:
@@ -418,8 +492,8 @@ def _from_env(row: Row, text: str) -> Any:
         try:
             number = float(stripped)
         except ValueError:
-            return text
-        return number if math.isfinite(number) else text
+            return stripped
+        return number if math.isfinite(number) else stripped
     if row.kind == DENY_LIST:
         return [part.strip() for part in re.split(r"[,;\n]", text) if part.strip()]
     if row.kind == RATE_TABLE:
@@ -433,20 +507,39 @@ def _from_env(row: Row, text: str) -> Any:
             try:
                 values = [float(f) for f in fields[1:]]
             except ValueError:
-                raise DevConfigError(f"{row.env} has a rate that is not a number")
+                raise DevConfigError(
+                    f"{row.env} has a rate that is not a number"
+                ) from None
             if any(not math.isfinite(v) or v < 0 for v in values):
                 raise DevConfigError(f"{row.env} has a negative or infinite rate")
             table[fields[0]] = dict(zip(RATE_FIELDS, values))
         return table
-    if row.top == SECRETS and token_shaped(text):
+    if row.kind == SECRET_REF and token_shaped(text):
         raise DevConfigError(
             f"{row.env} holds a token, not a 1Password coordinate; {row.key} not written"
         )
     return text
 
 
+def toml_string(text: str) -> str:
+    """A TOML basic string: backslash, quote and every control character escaped.
+
+    TOML forbids U+0000-U+001F and U+007F raw in a basic string and accepts a
+    ``\\u`` escape only for a scalar value, so neither `json.dumps` form fits.
+    """
+    out = []
+    for char in text:
+        if char in ('"', "\\"):
+            out.append("\\" + char)
+        elif ord(char) < 0x20 or ord(char) == 0x7F:
+            out.append(f"\\u{ord(char):04X}")
+        else:
+            out.append(char)
+    return '"' + "".join(out) + '"'
+
+
 def toml_key(name: str) -> str:
-    return name if BARE_KEY.fullmatch(name) else json.dumps(name)
+    return name if BARE_KEY.fullmatch(name) else toml_string(name)
 
 
 def toml_value(value: Any) -> str:
@@ -455,7 +548,7 @@ def toml_value(value: Any) -> str:
     if isinstance(value, (int, float)):
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
+        return toml_string(value)
     if isinstance(value, list):
         return "[" + ", ".join(toml_value(v) for v in value) + "]"
     if isinstance(value, dict):
@@ -468,7 +561,7 @@ def render_toml(values: dict[str, Any]) -> str:
     """The file for ``{key: value}``, one ``[section]`` per key prefix.
 
     A table-valued key (the rate table) is its own section, one inline table
-    per entry, so a model id with dots or colons is a quoted key.
+    per entry; a model id with dots or colons is written as a quoted key.
     """
     sections: dict[str, list[str]] = {}
     for key, value in values.items():
@@ -497,14 +590,35 @@ def import_env(
         raise DevConfigError(f"{path} exists; pass --force to overwrite it")
     values: dict[str, Any] = {}
     for key, row in sorted(config.rows.items()):
-        if row.env and row.env in environ:
-            values[key] = _from_env(row, environ[row.env])
+        if not row.env or not environ.get(row.env, "").strip():
+            continue
+        text = environ[row.env]
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise DevConfigError(
+                f"{row.env} is not valid UTF-8; {key} not written"
+            ) from None
+        values[key] = _from_env(row, text)
+    body = render_toml(values)
+    try:
+        tomllib.loads(body)
+    except tomllib.TOMLDecodeError:
+        raise DevConfigError(
+            "the rendered file does not parse; nothing written"
+        ) from None
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(render_toml(values))
-    os.replace(tmp, path)
+    tmp.unlink(missing_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(body)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return list(values)
 
 
