@@ -1,12 +1,12 @@
-//! The Dropset node. It reads its settings from the environment once and
-//! refuses to start, exit status 2, if any is wrong. It writes its pid file,
-//! then logs one JSON line per stage of its life and nothing else:
-//! `started`, naming its version, build and pid, then one plain-text line
-//! per setting, a `heartbeat` at the configured interval, and `shutting
-//! down` on the terminate or interrupt signal, after which it exits with
-//! success. It removes the pid file just before that last line. A failure
-//! while running is one `fatal` line and the exit status it names. See
-//! `docs/node.md`.
+//! The Dropset node. It installs its panic hook and its signal handlers,
+//! reads its settings from the environment once (refusing to start, exit
+//! status 2, if any is wrong), builds the async runtime, writes its pid
+//! file and runs the supervisor's loop. It logs one JSON line per event:
+//! `started`, a `heartbeat` from beat 0 at the configured interval, and on
+//! the terminate or interrupt signal `stopping`, the stop stages and
+//! `shutting down`, after which it exits with success. It removes the pid
+//! file just before that last line. A failure is one `fatal` line and the
+//! exit status it names. See `docs/node.md`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -20,27 +20,25 @@ compile_error!(
 );
 
 mod logger;
+mod node_log;
 mod pid_file;
+mod runtime;
 mod secrets;
 mod settings;
-// Scaffolding: nothing calls the supervisor yet. The first deployable
-// runtime build, which spawns its tasks from `main`, removes this.
-#[cfg_attr(not(test), expect(dead_code, reason = "called by the runtime build"))]
+// Scaffolding: no task kind is registered yet, so much of the supervisor
+// is called only from its tests. The first task kind's build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "called by the task kinds"))]
 mod supervisor;
 
 use std::process::ExitCode;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
+use std::sync::Arc;
 
-use signal_hook::consts::{SIGINT, SIGTERM};
-use signal_hook::iterator::Signals;
-
-use logger::{FatalError, Line, Logger};
+use logger::{FatalError, Logger, SETUP_EXIT_CODE};
 use pid_file::PidFile;
+use runtime::{fatal, Node};
 use settings::Settings;
-
-/// The exit status for a bad environment; 1 stays "failed while running".
-const BAD_SETTINGS: u8 = 2;
+use supervisor::panic_hook;
+use supervisor::run_loop::Supervisor;
 
 /// The git commit the binary was built from, baked in at compile time from
 /// `DROPSET_NODE_BUILD` (the Dockerfile passes its `BUILD_COMMIT` argument
@@ -58,39 +56,43 @@ fn build_from(raw: Option<&str>) -> &str {
     }
 }
 
-/// Logs the `fatal` line for `error` and returns the exit status it names.
-fn fatal(log: &Logger, error: FatalError) -> ExitCode {
-    log.log(&Line::Fatal { error });
-    ExitCode::from(error.exit_code())
-}
-
+/// Setup is everything before `started`; its failures exit 2.
 fn main() -> ExitCode {
-    // Before anything else runs: a bad environment is reported whole, on
-    // standard error, and stops the node before any log line and before any
-    // connection. It is the one thing the node writes to standard error.
+    let log = Arc::new(Logger::stdout());
+    // First of all, so a panic anywhere from here on is a `fatal` line
+    // rather than Rust's own message on standard error.
+    panic_hook::install(
+        Box::new(node_log::NodeLog::new(Arc::clone(&log))),
+        node_log::scrub,
+    );
+    // Before the settings are read, so a signal sent at any moment from
+    // here on is caught rather than killing the process outright.
+    let Ok(signals) = runtime::install_signals() else {
+        return fatal(&log, FatalError::SignalHandler);
+    };
+
+    // A bad environment is reported whole, on standard error, and stops
+    // the node before any log line and before any connection. It is the
+    // one thing the node writes to standard error.
     let settings = match Settings::from_env(settings::env::snapshot()) {
         Ok(settings) => settings,
         Err(errors) => {
             for error in errors {
                 eprintln!("{}{error}", settings::LINE_PREFIX);
             }
-            return ExitCode::from(BAD_SETTINGS);
+            return ExitCode::from(SETUP_EXIT_CODE);
         }
     };
-    let log = Logger::stdout();
 
-    // Installed before the start line, so a signal sent once that line is
-    // visible is always caught rather than killing the process outright.
-    let Ok(mut signals) = Signals::new([SIGTERM, SIGINT]) else {
-        return fatal(&log, FatalError::SignalHandler);
+    let Ok(tokio) = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(settings.worker_threads())
+        .thread_name("dropset-node-worker")
+        .enable_time()
+        .build()
+    else {
+        return fatal(&log, FatalError::Runtime);
     };
-    let (stop_tx, stop_rx) = mpsc::channel();
-    thread::spawn(move || {
-        if signals.forever().next().is_some() {
-            // The receiver outlives this thread, so the send cannot fail.
-            let _ = stop_tx.send(());
-        }
-    });
+    let (supervisor, handle) = Supervisor::new(node_log::effects(&log));
 
     // After the handlers, so a signal sent by whoever reads the file is
     // caught; before `started`, so the file is there once that line shows.
@@ -98,62 +100,18 @@ fn main() -> ExitCode {
     // and the node runs on without the file.
     let pid_file = PidFile::write(settings.run_dir(), std::process::id());
 
-    log.log(&Line::Started {
+    // The loop is never spawned: it runs on this thread, so a panic in it
+    // reaches `main`, and the hook's `fatal` line ends the node with 101.
+    tokio.block_on(runtime::run(Node {
+        log: &log,
+        settings: &settings,
         version: env!("CARGO_PKG_VERSION"),
         build: build(),
-        pid: std::process::id(),
-    });
-    let pid_file = match pid_file {
-        Ok(file) => Some(file),
-        Err(err) => {
-            log.log(&Line::PidFileFailed {
-                path: err.path.display().to_string(),
-                error: err.error.to_string(),
-            });
-            None
-        }
-    };
-    // Plain text until the event-lines design gives the `setting` line its
-    // fields (docs/node.md, "What it prints").
-    for line in settings.log_lines() {
-        println!("{line}");
-    }
-
-    // Waiting on the channel, not sleeping, is what makes shutdown prompt: a
-    // signal ends the wait at once rather than at the next heartbeat.
-    let mut beats: u64 = 0;
-    loop {
-        match stop_rx.recv_timeout(settings.heartbeat()) {
-            Err(RecvTimeoutError::Timeout) => {
-                beats += 1;
-                log.log(&Line::Heartbeat { n: beats });
-            }
-            Ok(()) => break,
-            // The signal thread ended without a signal. That is not a clean
-            // stop, so it must not log `shutting down` or exit 0, which a
-            // host reads as one. The pid file stays, as on any fatal exit.
-            Err(RecvTimeoutError::Disconnected) => {
-                return fatal(&log, FatalError::SignalThreadEnded);
-            }
-        }
-    }
-
-    // Removed just before `shutting down`, so that line stays the last one
-    // logged. A failed removal changes no exit code.
-    if let Some(file) = pid_file {
-        let path = file.path().display().to_string();
-        if let Err(err) = file.remove() {
-            log.log(&Line::PidFileRemovalFailed {
-                path,
-                error: err.to_string(),
-            });
-        }
-    }
-
-    log.log(&Line::ShuttingDown {
-        records_unwritten: 0,
-    });
-    ExitCode::SUCCESS
+        supervisor,
+        handle,
+        signals,
+        pid_file,
+    }))
 }
 
 #[cfg(test)]
@@ -162,17 +120,22 @@ mod tests {
 
     #[test]
     fn fatal_exits_with_the_code_its_line_names() {
-        // The fixture holds `"exit_code":1` on both lines; this holds the
-        // process to the same status.
         let quiet = || {
             Logger::new(
                 Box::new(std::time::SystemTime::now),
                 Box::new(std::io::sink()),
             )
         };
-        for error in [FatalError::SignalHandler, FatalError::SignalThreadEnded] {
-            assert_eq!(error.exit_code(), 1);
-            assert_eq!(fatal(&quiet(), error), ExitCode::FAILURE);
+        let errors = [
+            (FatalError::SignalHandler, 2),
+            (FatalError::Runtime, 2),
+            (FatalError::SignalThreadEnded, 1),
+            (FatalError::SupervisorEnded, 1),
+            (FatalError::Panic, 101),
+        ];
+        for (error, code) in errors {
+            assert_eq!(error.exit_code(), code);
+            assert_eq!(fatal(&quiet(), error), ExitCode::from(code));
         }
     }
 

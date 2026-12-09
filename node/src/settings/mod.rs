@@ -70,7 +70,6 @@ pub struct Modules(BTreeSet<Module>);
 impl Modules {
     /// Whether `module` is switched on: the one question the rest of the
     /// node asks of the set.
-    #[cfg_attr(not(test), expect(dead_code, reason = "asked by the runtime"))]
     pub fn has(&self, module: Module) -> bool {
         self.0.contains(&module)
     }
@@ -138,7 +137,6 @@ impl Settings {
 
     /// How many worker threads the async runtime is to be built with: the
     /// setting, never the CPU count.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the runtime build"))]
     pub fn worker_threads(&self) -> usize {
         self.worker_threads
     }
@@ -146,6 +144,11 @@ impl Settings {
     /// The directory the pid file lives in.
     pub fn run_dir(&self) -> &Path {
         &self.run_dir
+    }
+
+    /// The modules switched on.
+    pub fn modules(&self) -> &Modules {
+        &self.modules
     }
 
     /// The start log: one line per setting, in name order, each naming the

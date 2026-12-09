@@ -627,3 +627,112 @@ fn with_every_worker_blocked_no_restart_fires() {
         assert!(waited >= BLOCKED - Duration::from_millis(100), "{waited:?}");
     });
 }
+
+fn is_beat(seen: &Seen) -> bool {
+    matches!(seen, Seen::Beat(_))
+}
+
+fn beats(journal: &Journal) -> Vec<crate::logger::Beat> {
+    effects(journal)
+        .into_iter()
+        .filter_map(|seen| match seen {
+            Seen::Beat(beat) => Some(beat),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The supervisor with a heartbeat every `every`, counted from now.
+fn beating(journal: &Journal, every: Duration) -> (Supervisor, Handle) {
+    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let heartbeat = Heartbeat::new(every, Instant::now());
+    (supervisor.with_heartbeat(heartbeat), handle)
+}
+
+#[tokio::test(start_paused = true)]
+async fn beat_zero_is_the_loops_first_act_then_one_per_interval() {
+    let journal = Journal::new();
+    let id = ingest("kraken");
+    let (mut supervisor, _handle) = beating(&journal, SECOND);
+    supervisor
+        .register(forever(&journal, &id, vec![Act::UntilStop(Ok(()))]))
+        .unwrap();
+    let started = Instant::now();
+    tokio::spawn(supervisor.run());
+    journal.until(3, is_beat).await;
+
+    let all = effects(&journal);
+    assert!(is_beat(&all[0]), "first: {all:?}");
+    assert!(is_ran(&all[1]), "then the task starts: {all:?}");
+    let at: Vec<Duration> = times(&journal, is_beat)
+        .into_iter()
+        .map(|at| at - started)
+        .collect();
+    assert_eq!(at, [Duration::ZERO, SECOND, 2 * SECOND]);
+    let numbers: Vec<u64> = beats(&journal).iter().map(|beat| beat.n).collect();
+    assert_eq!(numbers, [0, 1, 2]);
+    // The task started after beat 0, so only the later beats count it.
+    let running: Vec<u64> = beats(&journal).iter().map(|beat| beat.running).collect();
+    assert_eq!(running, [0, 1, 1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_beat_is_written_once_the_heartbeat_is_ended() {
+    let journal = Journal::new();
+    let (supervisor, handle) = beating(&journal, SECOND);
+    tokio::spawn(supervisor.run());
+    journal.until(2, is_beat).await;
+    handle.end_heartbeat().await;
+    let ended = beats(&journal).len();
+    tokio::time::sleep(10 * SECOND).await;
+    assert_eq!(beats(&journal).len(), ended);
+}
+
+/// With every worker thread blocked no beat is written, which proves the
+/// reading that the workers make the loop's timer fire. The beat that
+/// comes once one is free is late, and the next is a full interval after
+/// it: the timer neither fires twice to catch up nor skips a number.
+#[test]
+fn with_every_worker_blocked_no_beat_is_written() {
+    // Not a whole number of intervals, so a beat back on the original
+    // schedule would come half an interval early.
+    const BLOCKED: Duration = Duration::from_millis(2_500);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_time()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let journal = Journal::new();
+        let blocker = |kind| {
+            let journal = journal.clone();
+            let id = TaskId::new(kind, None).unwrap();
+            TaskSpec::new(id, kind, vec![], Runs::Forever, move |context| {
+                let journal = journal.clone();
+                async move {
+                    journal.until(1, is_beat).await;
+                    std::thread::sleep(BLOCKED);
+                    context.stop.wait().await;
+                    Ok(())
+                }
+            })
+        };
+        let (mut supervisor, _handle) = beating(&journal, SECOND);
+        for kind in [TaskKind::Writer, TaskKind::Sampler] {
+            supervisor.register(blocker(kind)).unwrap();
+        }
+        tokio::select! {
+            () = supervisor.run() => panic!("the loop ended"),
+            () = journal.until(3, is_beat) => {}
+        }
+        let at = times(&journal, is_beat);
+        let late = at[1] - at[0];
+        assert!(late >= BLOCKED - Duration::from_millis(100), "{late:?}");
+        let next = at[2] - at[1];
+        assert!(next >= SECOND, "a short beat after a late one: {next:?}");
+        let beats = beats(&journal);
+        let numbers: Vec<u64> = beats.iter().map(|beat| beat.n).collect();
+        assert_eq!(numbers, [0, 1, 2]);
+        assert!(beats[1].interval_ms >= 2_400, "{:?}", beats[1]);
+    });
+}

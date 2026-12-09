@@ -15,6 +15,7 @@ use tokio::time::{sleep_until, Instant};
 
 use super::backoff::{failures_after_run, wait, RestartTotal};
 use super::effects::{Effects, TaskLine, TaskStateRecord};
+use super::heartbeat::Heartbeat;
 use super::panic_hook::NoteSlot;
 use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
@@ -90,9 +91,20 @@ impl Counters {
             counter.fetch_add(1, Ordering::Relaxed);
         }
     }
+
+    fn read(&self) -> Counts {
+        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        Counts {
+            running: read(&self.running),
+            backoff: read(&self.backoff),
+            parked: read(&self.parked),
+            restarts: read(&self.restarts),
+        }
+    }
 }
 
 enum Command {
+    EndHeartbeat(oneshot::Sender<()>),
     RetryParked,
     Stage {
         kinds: Vec<TaskKind>,
@@ -109,6 +121,16 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// Ends the heartbeat for good. Once this returns no beat is written,
+    /// so a line written next follows the last beat.
+    pub async fn end_heartbeat(&self) {
+        let (reply, ended) = oneshot::channel();
+        // A closed loop writes no beat.
+        if self.commands.send(Command::EndHeartbeat(reply)).is_ok() {
+            let _ = ended.await;
+        }
+    }
+
     /// Starts every parked task again, for the reload to call each time.
     pub fn retry_parked(&self) {
         // A closed loop has nothing parked to retry.
@@ -135,13 +157,7 @@ impl Handle {
     }
 
     pub fn counts(&self) -> Counts {
-        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
-        Counts {
-            running: read(&self.counters.running),
-            backoff: read(&self.counters.backoff),
-            parked: read(&self.counters.parked),
-            restarts: read(&self.counters.restarts),
-        }
+        self.counters.read()
     }
 }
 
@@ -178,6 +194,8 @@ pub struct Supervisor {
     stages: Vec<PendingStage>,
     restart_total: RestartTotal,
     counters: Arc<Counters>,
+    /// The heartbeat and when its next beat is due, until it is ended.
+    heartbeat: Option<(Heartbeat, Instant)>,
 }
 
 impl Supervisor {
@@ -208,8 +226,16 @@ impl Supervisor {
             stages: vec![],
             restart_total: RestartTotal::default(),
             counters,
+            heartbeat: None,
         };
         (supervisor, handle)
+    }
+
+    /// Writes a heartbeat once `run` begins, as its first act, and then
+    /// every interval of `heartbeat` until a handle ends it.
+    pub fn with_heartbeat(mut self, heartbeat: Heartbeat) -> Self {
+        self.heartbeat = Some((heartbeat, Instant::now()));
+        self
     }
 
     /// Adds a task, started when `run` begins.
@@ -254,6 +280,9 @@ impl Supervisor {
     /// Starts every registered task, then carries out events until every
     /// handle is dropped and no task is running or waiting to restart.
     pub async fn run(mut self) {
+        if self.heartbeat.is_some() {
+            self.beat();
+        }
         for index in 0..self.slots.len() {
             self.apply(index, Event::Started);
         }
@@ -263,7 +292,10 @@ impl Supervisor {
             }
             let restart_at = self.slots.iter().filter_map(|slot| slot.restart_at).min();
             let stage_deadline = self.stages.iter().map(|stage| stage.deadline).min();
+            let beat_at = self.heartbeat.as_ref().map(|(_, at)| *at);
             tokio::select! {
+                () = sleep_until(beat_at.unwrap_or_else(Instant::now)),
+                    if beat_at.is_some() => self.beat(),
                 Some(joined) = self.running.join_next_with_id() => self.ended(joined),
                 command = self.commands.recv(), if !self.commands_closed => match command {
                     Some(command) => self.command(command),
@@ -287,8 +319,29 @@ impl Supervisor {
         })
     }
 
+    /// Writes the next beat, and makes the one after due a full interval
+    /// from now: a late beat is never followed by a short one, and a beat
+    /// missed is never made up.
+    fn beat(&mut self) {
+        let counts = self.counts();
+        let Some((heartbeat, due)) = &mut self.heartbeat else {
+            return;
+        };
+        let beat = heartbeat.beat(Instant::now(), counts);
+        self.effects.log.heartbeat(&beat);
+        *due = Instant::now() + heartbeat.every();
+    }
+
+    fn counts(&self) -> Counts {
+        self.counters.read()
+    }
+
     fn command(&mut self, command: Command) {
         match command {
+            Command::EndHeartbeat(reply) => {
+                self.heartbeat = None;
+                let _ = reply.send(());
+            }
             Command::RetryParked => {
                 for index in 0..self.slots.len() {
                     if self.slots[index].task.state == Some(TaskState::Parked) {
