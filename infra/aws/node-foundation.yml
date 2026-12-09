@@ -16,11 +16,11 @@ Conditions:
   - 'true'
 Description: >-
   Dropset node foundation: the Docker Hub pull-through cache and the node's
-  cache repository, the node's secrets (created empty), the task execution
-  role and task role for each environment (prod and staging), and the deploy
-  watcher: the Git sync link, sync configurations and roles, and the agent's
-  deploy read policy. The only node stack that creates IAM; deployed from the
-  admin login.
+  cache repository, the node's secrets (created empty) and Parameter Store
+  settings (at the node's defaults), the task execution role and task role
+  for each environment (prod and staging), and the deploy watcher: the Git
+  sync link, sync configurations and roles, and the agent's deploy read
+  policy. The only node stack that creates IAM; deployed from the admin login.
 Outputs:
   NodeImageRepositoryUri:
     Description: 'The cache repository the node image is pulled from.'
@@ -285,6 +285,21 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::ECR::Repository'
+  # The node's five plain settings per environment, read by the service
+  # stack's task definition from /<env>/<setting>. Each value is the node's
+  # own default (docs/node.md); a change is a commit and a foundation deploy,
+  # never a put-parameter, so the stack never drifts. ECS reads a value only
+  # at a task's start, and stops a new container that names a missing
+  # parameter.
+  ProdEnableParameter:
+    Properties:
+      Description: 'DROPSET_NODE_ENABLE: the modules the prod node runs.'
+      Name: !Sub '/${EnvironmentName}-prod/enable'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: 'ingest,record'
+    Type: 'AWS::SSM::Parameter'
   # C3. Each secret is created empty and filled by hand; ECS stops a new
   # container whose secret is missing or empty.
   ProdEvmRpcUrlsSecret:
@@ -295,6 +310,42 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  ProdFeeRefreshSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_FEE_REFRESH_SECS for the prod node.'
+      Name: !Sub '/${EnvironmentName}-prod/fee-refresh-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '3600'
+    Type: 'AWS::SSM::Parameter'
+  ProdHeartbeatSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_HEARTBEAT_SECS for the prod node.'
+      Name: !Sub '/${EnvironmentName}-prod/heartbeat-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '60'
+    Type: 'AWS::SSM::Parameter'
+  ProdQueueMbParameter:
+    Properties:
+      Description: 'DROPSET_NODE_QUEUE_MB for the prod node.'
+      Name: !Sub '/${EnvironmentName}-prod/queue-mb'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '256'
+    Type: 'AWS::SSM::Parameter'
+  ProdSampleSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_SAMPLE_SECS for the prod node.'
+      Name: !Sub '/${EnvironmentName}-prod/sample-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '10'
+    Type: 'AWS::SSM::Parameter'
   # I10, prod: what CloudFormation runs the prod service stack as, passed at
   # its creation. Each action is a handler permission of a resource in
   # node-service.yml (the cluster, the log group, the task definition and the
@@ -542,6 +593,15 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::CodeStarConnections::RepositoryLink'
+  StagingEnableParameter:
+    Properties:
+      Description: 'DROPSET_NODE_ENABLE: the modules the staging node runs.'
+      Name: !Sub '/${EnvironmentName}-staging/enable'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: 'ingest,record'
+    Type: 'AWS::SSM::Parameter'
   StagingEvmRpcUrlsSecret:
     Properties:
       Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
@@ -571,6 +631,42 @@ Resources:
       Users:
       - 'dropset-bedrock-agent'
     Type: 'AWS::IAM::ManagedPolicy'
+  StagingFeeRefreshSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_FEE_REFRESH_SECS for the staging node.'
+      Name: !Sub '/${EnvironmentName}-staging/fee-refresh-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '3600'
+    Type: 'AWS::SSM::Parameter'
+  StagingHeartbeatSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_HEARTBEAT_SECS for the staging node.'
+      Name: !Sub '/${EnvironmentName}-staging/heartbeat-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '60'
+    Type: 'AWS::SSM::Parameter'
+  StagingQueueMbParameter:
+    Properties:
+      Description: 'DROPSET_NODE_QUEUE_MB for the staging node.'
+      Name: !Sub '/${EnvironmentName}-staging/queue-mb'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '256'
+    Type: 'AWS::SSM::Parameter'
+  StagingSampleSecsParameter:
+    Properties:
+      Description: 'DROPSET_NODE_SAMPLE_SECS for the staging node.'
+      Name: !Sub '/${EnvironmentName}-staging/sample-secs'
+      Tags:
+        project: 'dropset-node'
+      Type: 'String'
+      Value: '10'
+    Type: 'AWS::SSM::Parameter'
   # I10, staging: as prod, for the staging resources and roles. Its database
   # statements belong to the staging design.
   StagingServiceStackRole:

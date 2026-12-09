@@ -264,10 +264,10 @@ Resources:
             mode: 'non-blocking'
         Name: 'node'
         # C1, C2, C5, H6. Each entry is a variable and where it comes from.
-        # The five plain settings are hand-made Parameter Store parameters,
-        # named and never created here. Each secret is behind its switch and
-        # named by its ARN without the random suffix; the stack chore proves
-        # ECS resolves that form.
+        # The five plain settings are Parameter Store parameters the
+        # foundation stack creates, only named here. Each secret is behind
+        # its switch and named by its ARN without the random suffix; the
+        # stack chore proves ECS resolves that form.
         Secrets:
         - Name: 'DROPSET_NODE_ENABLE'
           ValueFrom: !Sub >-
