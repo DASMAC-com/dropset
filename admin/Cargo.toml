@@ -14,6 +14,9 @@ bytemuck = "1"
 # The Codama instruction builders and the slab layout mirror the plans read,
 # behind the blocking `RpcClient` the `fetch` feature brings.
 dropset-sdk = { path = "../sdk/rs", features = ["fetch"] }
+# The token, ATA and System program ids and the ATA derivation the create
+# commands' account lists carry.
+dropset-util = { path = "../util" }
 # The invalid-argument error code macOS returns on a read-timeout set after
 # the SSH agent hangs up.
 libc = "0.2"
@@ -33,7 +36,6 @@ solana-transaction = "3"
 bs58 = "0.5"
 # The localnet harness: the validator's test authority and role keys, the
 # mint and registry setup, and the throwaway SSH agent's sockets.
-dropset-util = { path = "../util" }
 solana-keypair = "3"
 solana-loader-v3-interface = { version = "6", features = ["bincode"] }
 tempfile = "3"
