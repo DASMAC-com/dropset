@@ -60,9 +60,9 @@ impl fmt::Display for DecimalError {
 
 impl std::error::Error for DecimalError {}
 
-/// The shape of a well-formed text: its digits with the point removed,
-/// how many of them came after the point, and the exponent, its magnitude
-/// capped at `EXPONENT_CAP`.
+/// The shape of a well-formed text: its digits before the point, its
+/// digits after it, and the exponent, its magnitude capped at
+/// `EXPONENT_CAP`.
 struct Shape<'a> {
     integer: &'a [u8],
     fraction: &'a [u8],
@@ -107,8 +107,9 @@ pub fn parse_price(text: &str, decimals: u8) -> Result<u64, DecimalError> {
 
 /// Writes `value` units of `10^-decimals` exactly: always all the
 /// decimals, at least one digit before the point, and no point at zero
-/// decimals (`0.50000000`, `125`). `parse_decimal` reads it back to the
-/// same value.
+/// decimals (`0.50000000`, `125`). Up to 78 decimals `parse_decimal`
+/// reads it back to the same value; from 79 the text is always over 80
+/// bytes, so it reads back as `TooLong`.
 pub fn format_decimal(value: u128, decimals: u8) -> String {
     let digits = value.to_string();
     let places = usize::from(decimals);
@@ -168,7 +169,7 @@ fn read_exponent(bytes: &[u8]) -> Option<i32> {
     }
     let magnitude = digits.iter().fold(0_i32, |acc, &digit| {
         acc.saturating_mul(10)
-            .saturating_add(digit_value(digit))
+            .saturating_add(i32::from(digit.saturating_sub(b'0')))
             .min(EXPONENT_CAP)
     });
     Some(if negative {
@@ -197,14 +198,13 @@ fn value_of(shape: &Shape<'_>, decimals: u8) -> Result<u128, DecimalError> {
     // whole units: the exponent, plus the trailing zeros, plus the
     // decimals, minus the digits that sat after the point. Every term is
     // at most 10,000 in size, so none of the sums can overflow an `i32`.
-    let shift = (|| {
-        shape
-            .exponent
-            .checked_add(i32::try_from(trailing).ok()?)?
-            .checked_add(i32::from(decimals))?
-            .checked_sub(i32::try_from(shape.fraction.len()).ok()?)
-    })()
-    .ok_or(DecimalError::TooLarge)?;
+    let trailing = i32::try_from(trailing).map_err(|_| DecimalError::TooLarge)?;
+    let after_point = i32::try_from(shape.fraction.len()).map_err(|_| DecimalError::TooLarge)?;
+    let shift = shape
+        .exponent
+        .saturating_add(trailing)
+        .saturating_add(i32::from(decimals))
+        .saturating_sub(after_point);
 
     if shift < 0 {
         // The last significant digit is not zero and falls below one unit.
@@ -238,11 +238,6 @@ fn split_digits(bytes: &[u8]) -> (&[u8], &[u8]) {
         .take_while(|byte| byte.is_ascii_digit())
         .count();
     bytes.split_at_checked(count).unwrap_or((bytes, &[]))
-}
-
-/// One ASCII digit's value; only called on a byte `split_digits` kept.
-fn digit_value(digit: u8) -> i32 {
-    i32::from(digit.saturating_sub(b'0'))
 }
 
 #[cfg(test)]
@@ -343,6 +338,11 @@ mod tests {
             "\u{ff11}",
             "\u{0967}0",
             "1\u{00a0}",
+            "1 5",
+            "1\t",
+            "\n1",
+            "1.\u{0661}",
+            "1e\u{0661}",
         ] {
             assert_eq!(parse_decimal(text, 2), Err(Malformed), "{text:?}");
         }
@@ -486,7 +486,7 @@ mod tests {
             values.push(value >> rng.below(128));
         }
         for value in values {
-            for decimals in 0..=36 {
+            for decimals in 0..=78 {
                 let text = format_decimal(value, decimals);
                 assert_eq!(
                     parse_decimal(&text, decimals),
@@ -495,6 +495,8 @@ mod tests {
                 );
             }
         }
+        // From 79 decimals the output passes 80 bytes, zero included.
+        assert_eq!(parse_decimal(&format_decimal(0, 79), 79), Err(TooLong));
     }
 
     /// Random texts up to 80 bytes, drawn mostly from the characters a
