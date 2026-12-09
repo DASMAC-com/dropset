@@ -72,7 +72,7 @@ class CheckpointTests(unittest.TestCase):
         self.cancels.append((branch, head))
         return "cancelled 0 of 0 active run(s)"
 
-    def run_checkpoint(self, *paths, text="feat: Add a\n", sign=True):
+    def run_checkpoint(self, *paths, text="feat: Add a\n", sign=True, fix=None):
         self.msg.write_text(text, encoding="utf-8")
         return cp.checkpoint(
             self.msg,
@@ -80,7 +80,83 @@ class CheckpointTests(unittest.TestCase):
             sign=sign,
             cancel=self.cancel,
             count=lambda base: (0, "resign-branch | 1 unsigned of 1"),
+            fix=fix,
         )
+
+    def upcase(self, files):
+        """A stand-in fixer: rewrites each file it is handed to upper case."""
+        self.fixed = list(files)
+        for name in files:
+            path = self.repo / name
+            path.write_text(path.read_text(encoding="utf-8").upper(), "utf-8")
+        return None
+
+    def test_the_fixers_rewrite_lands_in_the_same_commit(self):
+        line = self.run_checkpoint("a.txt", fix=self.upcase)
+        self.assertIn("| fixers rewrote 1 file(s) |", line)
+        self.assertEqual(self.git("show", "HEAD:a.txt"), "A\n")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_partly_staged_file_is_never_handed_to_the_fixers(self):
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        self.git("add", "b.txt")
+        (self.repo / "b.txt").write_text("b\nmore\n", encoding="utf-8")
+        line = self.run_checkpoint("a.txt", fix=self.upcase)
+        self.assertEqual(self.fixed, ["a.txt"])
+        self.assertIn("1 partly staged file(s) left to lint", line)
+        self.assertEqual(self.git("show", "HEAD:b.txt"), "b\n")
+
+    def test_a_fixer_that_cannot_run_still_commits(self):
+        line = self.run_checkpoint("a.txt", fix=lambda files: "pre-commit not on PATH")
+        self.assertIn("| fixers skipped (pre-commit not on PATH) |", line)
+        self.assertEqual(self.git("show", "HEAD:a.txt"), "a\n")
+
+    def test_a_fixer_run_that_stopped_still_restages_its_rewrite(self):
+        def stopped(files):
+            self.upcase(files)
+            return "timed out after 300s"
+
+        line = self.run_checkpoint("a.txt", fix=stopped)
+        self.assertIn("fixers rewrote 1 file(s), then stopped (timed out", line)
+        self.assertEqual(self.git("show", "HEAD:a.txt"), "A\n")
+
+    def test_a_glob_shaped_staged_name_never_sweeps_in_a_partly_staged_file(self):
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        self.git("add", "b.txt")
+        (self.repo / "b.txt").write_text("b\nmore\n", encoding="utf-8")
+        (self.repo / "*.txt").write_text("star\n", encoding="utf-8")
+        self.git("--literal-pathspecs", "add", "*.txt")
+        self.run_checkpoint(fix=lambda files: None)
+        self.assertEqual(self.git("show", "HEAD:b.txt"), "b\n")
+
+    def test_no_lint_config_skips_the_fixers(self):
+        line = self.run_checkpoint("a.txt")
+        self.assertIn(f"fixers skipped (no {cp.LINT_CONFIG})", line)
+
+    def test_the_fixer_run_skips_every_non_fixer_hook(self):
+        cfg = self.repo / "cfg"
+        cfg.mkdir()
+        (cfg / "pre-commit-lint.yml").write_text(
+            "- hooks:\n  - id: 'cspell'\n  - id: 'mdformat'\n    name: 'x'\n"
+            "  repo: 'r'\n- hooks:\n  - args:\n    - '-w'\n    id: 'shfmt'\n",
+            encoding="utf-8",
+        )
+        done = subprocess.CompletedProcess([], 1, "", "")
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run", return_value=done) as run,
+            mock.patch.dict(os.environ, {"SKIP": "tsc"}),
+        ):
+            self.assertIsNone(cp.run_fixers(["a.md"]))
+        argv, _, env = run.call_args.args
+        self.assertEqual(argv[-2:], ["--files", "a.md"])
+        self.assertEqual(env["SKIP"], "tsc,cspell")
+        broken = subprocess.CompletedProcess([], 3, "", "An unexpected error")
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run", return_value=broken),
+        ):
+            self.assertIn("pre-commit failed", cp.run_fixers(["a.md"]))
 
     def test_a_locked_signer_commits_unsigned_with_the_trailer_and_pushes(self):
         line = self.run_checkpoint("a.txt")
@@ -362,6 +438,14 @@ class CheckpointTests(unittest.TestCase):
             code = cp.main(["--message", str(self.msg), "a.txt"])
         self.assertEqual(code, 2)
         self.assertTrue(err.getvalue().startswith(cp.PREFIX))
+
+
+class FixerHooksTests(unittest.TestCase):
+    def test_every_fixer_is_a_hook_of_the_real_lint_config(self):
+        # A renamed fixer would otherwise fall into SKIP and stop running.
+        root = Path(__file__).resolve().parents[3]
+        text = (root / cp.LINT_CONFIG).read_text(encoding="utf-8")
+        self.assertLessEqual(cp.FIXER_HOOKS, set(cp._HOOK_ID.findall(text)))
 
 
 if __name__ == "__main__":

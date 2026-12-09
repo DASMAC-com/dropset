@@ -215,6 +215,15 @@ changes here belong to this session.
      patterns on the message and refuses one
      carrying attribution (exit 2, nothing
      committed).
+   - **The fixers.** Before committing it runs the
+     lint config's fixers (ruff, mdformat, rustfmt,
+     biome, the markdown and file fixers, taplo,
+     shfmt) over
+     the wholly staged files in one pre-commit run
+     and restages what they rewrote, so a formatter
+     rewrite never lands after a green lint as its
+     own commit. A partly staged file is left to
+     lint; `--no-format` skips the run.
    - **Signing.** It tries `-S` and, when that
      fails, commits `--no-gpg-sign` — **never stop,
      never wait for an unlock**

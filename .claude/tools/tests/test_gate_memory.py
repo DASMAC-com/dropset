@@ -161,16 +161,17 @@ class TreeKeysTest(unittest.TestCase):
         _, after = self.keys()
         self.assertNotEqual(before["test"], after["test"])
 
-    def test_a_docs_fixture_of_an_untracked_rust_test_is_a_cargo_input(self):
+    def test_a_decks_fixture_of_an_untracked_rust_test_is_a_cargo_input(self):
         # Written after `git add`: the reader is untracked, and the fixture is
-        # a path only `always` claims, so the scan alone puts it in the set.
+        # a path only `frontend` claims, so the scan alone puts it in the
+        # cargo set and the tools tests never see it.
         self.write(
             "programs/dropset/tests/new.rs",
-            'const F: &str = include_str!("../../../docs/fixture.md");\n',
+            'const F: &str = include_str!("../../../decks/fixture.txt");\n',
         )
-        self.write("docs/fixture.md", "v1\n")
+        self.write("decks/fixture.txt", "v1\n")
         _, before = self.keys()
-        self.write("docs/fixture.md", "v2\n")
+        self.write("decks/fixture.txt", "v2\n")
         _, after = self.keys()
         self.assertNotEqual(before["test"], after["test"])
         self.assertEqual(before["tools-tests"], after["tools-tests"])

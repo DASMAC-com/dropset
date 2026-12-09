@@ -223,6 +223,7 @@ outputsize
 pageinfo
 parallelizable
 pathspec
+pathspecs
 paytrie
 pdas
 pdftoppm

@@ -352,10 +352,10 @@ The reminders neither states:
 
 - **A commit checkpoint is one call**, `commit-changes`'s
   `python3 .claude/tools/commit_push.py --message <file> <path> ...`:
-  it shapes the skip trailer, commits signed or unsigned, pushes and
-  counts. Never run the `commit_message.py` → `git commit` →
-  `git push` chain by hand; those are three turns, and each one
-  replays the prefix.
+  it shapes the skip trailer, runs the fixers over the wholly staged
+  files, commits signed or unsigned, pushes and counts. Never run the
+  `commit_message.py` → `git commit` → `git push` chain by hand; those
+  are three turns, and each one replays the prefix.
 
 - **A false compile error on code you just wrote is the cargo pool
   first.** When `RUSTC_WORKSPACE_WRAPPER` does not name this

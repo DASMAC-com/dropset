@@ -1617,6 +1617,37 @@ class ResolveTargetsTests(unittest.TestCase):
             rd.matches_any("market-data/grafana/dash.json", rd.TOOLS_TESTS_INPUTS)
         )
 
+    def test_a_docs_only_change_runs_the_tools_tests_as_ci_does(self):
+        # CI's remote tools class reaches every doc, markdown file and
+        # `.claude/` path; the local list must not skip what CI will run.
+        for path in (
+            "docs/ci.md",
+            "docs/conventions/shell-commands.md",
+            "README.md",
+            "CLAUDE.md",
+            ".claude/skills/init-pr/SKILL.md",
+            "cfg/dictionary.txt",
+            "market-data/grafana/dash.json",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(rd.reaches_tools_tests(path))
+
+    def test_a_path_no_remote_class_claims_runs_the_tools_tests(self):
+        # The reach action's `unclaimed` filter sends these to every class.
+        for path in (
+            "infra/aws/node.yml",
+            "Makefile",
+            ".github/workflows/lint.yml",
+            "cfg/pre-commit-lint.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(rd.reaches_tools_tests(path))
+
+    def test_a_rust_or_frontend_only_path_skips_the_tools_tests(self):
+        for path in ("sdk/rs/src/lib.rs", "frontend/src/app.tsx", "decks/a.tsx"):
+            with self.subTest(path=path):
+                self.assertFalse(rd.reaches_tools_tests(path))
+
 
 class RustTestRangeTests(unittest.TestCase):
     """Finding the inline `#[cfg(test)]` regions a category split cannot see."""

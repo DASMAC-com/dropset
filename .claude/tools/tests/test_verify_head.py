@@ -694,21 +694,35 @@ class FullModeTest(unittest.TestCase):
         stages, _ = vh.full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
         return dict(stages), plan
 
-    def test_a_docs_only_branch_runs_the_file_level_hooks_and_nothing_else(self):
-        stages, plan = self.plan(["docs/ci.md", "README.md"])
+    def test_a_docs_only_branch_adds_the_tools_tests_as_ci_does(self):
+        stages, _ = self.plan(["docs/ci.md", "README.md"])
+        self.assertEqual(list(stages), ["lint", "tools-tests"])
+
+    def test_a_frontend_only_branch_skips_the_rust_and_tools_stages(self):
+        stages, plan = self.plan(["frontend/src/app.tsx"])
+        self.assertNotIn("tools-tests", stages)
+        self.assertNotIn("test", stages)
+
+    def test_a_template_only_branch_runs_lint_and_the_tools_tests(self):
+        stages, plan = self.plan(["infra/aws/node.yml"])
         self.assertEqual(
             stages,
-            {"lint": ["env", "SKIP=biome,clippy,rustdoc,tsc,tsc-sdk", "make", "lint"]},
+            {
+                "lint": [
+                    "env",
+                    "SKIP=biome,clippy,rustdoc,tsc,tsc-sdk",
+                    "make",
+                    "lint",
+                ],
+                "tools-tests": ["make", "tools-tests"],
+            },
         )
         self.assertEqual(
             plan.verdict[-5:],
             ["lint:biome", "lint:clippy", "lint:rustdoc", "lint:tsc", "lint:tsc-sdk"],
         )
         self.assertEqual(len(plan.lines), len(plan.verdict))
-        self.assertIn(
-            "verify-head: skipped tools-tests (reach tools; branch reaches always)",
-            plan.lines,
-        )
+        self.assertNotIn("tools-tests", plan.verdict)
 
     def test_a_python_tool_branch_adds_the_tools_tests(self):
         stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci.md"])

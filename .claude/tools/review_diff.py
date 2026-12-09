@@ -483,6 +483,66 @@ TOOLS_TESTS_INPUTS = (
     "market-data/grafana/**",
 )
 
+#: The dependency audits' standing exceptions. Only ``deps_audit.py`` reads
+#: them (``make deps-audit``, which no CI gate runs) and only its tests check
+#: them, so they reach the tools tests alone.
+AUDIT_IGNORE_FILES = (
+    "cfg/audit.toml",
+    "cfg/pnpm-audit.toml",
+)
+
+#: The frontend manifest, whose ``packageManager`` pin a tools test resolves
+#: on the real tree.
+FRONTEND_PIN_FILES = ("frontend/package.json",)
+
+#: The frontend type checks' and the decks build's sources (the decks build
+#: reads brand images): the local gate's ``frontend`` class and CI's remote
+#: one alike (``ci_reach.FRONTEND_PATHS`` is this tuple).
+FRONTEND_PATHS = (
+    "frontend/**",
+    "sdk/ts/**",
+    "decks/**",
+    "brand-assets/**",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "package.json",
+)
+
+#: The paths CI's remote ``tools`` class claims, and the files a tools test
+#: reads from the real tree that CI reaches by another route: the review's
+#: target list and the merge gate both read it (``ci_reach.TOOLS_PATHS`` is
+#: this tuple), through :func:`reaches_tools_tests`. It holds every glob of
+#: the remote ``tools`` class and ``every`` class
+#: (``ci_mirror_check.REMOTE_CLASSES``, whose reach finding enforces both):
+#: all of ``.claude/``, every doc and markdown file, the dictionary. The rest
+#: are the Python trees, the reach action (the mirror check), ``.gitignore``
+#: (the scratch-path check) and the release tree.
+TOOLS_TESTS_REACH = (
+    *TOOLS_TESTS_INPUTS,
+    *AUDIT_IGNORE_FILES,
+    *FRONTEND_PIN_FILES,
+    ".claude/**",
+    "docs/**",
+    "**/*.md",
+    "cfg/dictionary.txt",
+    ".github/actions/reach/action.yml",
+    ".gitignore",
+    "programs/dropset/release/**",
+)
+
+
+def reaches_tools_tests(path: str) -> bool:
+    """Whether CI's ``Lint (tools-tests)`` runs for a change to ``path``: a
+    :data:`TOOLS_TESTS_REACH` path, or one no remote class claims (neither
+    :data:`RUST_REACHABLE`, :data:`FRONTEND_PATHS` nor the tools reach),
+    which the reach action's ``unclaimed`` filter sends to every class. So a
+    template under ``infra/aws/``, the ``Makefile`` or a workflow runs the
+    tools tests here as it does in CI."""
+    if matches_any(path, TOOLS_TESTS_REACH):
+        return True
+    return not matches_any(path, (*RUST_REACHABLE, *FRONTEND_PATHS))
+
+
 #: How many paths a target's reason names before summarizing the rest.
 REASON_PATHS = 3
 
@@ -589,8 +649,8 @@ def resolve_targets(
         gated(
             "make tools-tests",
             tools_hits,
-            "a tool, hook, script, key or Grafana path changed",
-            "no tool, hook, script, key or Grafana path changed",
+            "a path CI's tools-tests reach claims changed",
+            "no path CI's tools-tests reach claims changed",
         ),
     ]
 
@@ -2173,7 +2233,7 @@ def gate(
     )
 
     ignored_hits = ignored_test_files(gate_paths)
-    tools_hits = [p for p in gate_paths if matches_any(p, TOOLS_TESTS_INPUTS)]
+    tools_hits = [p for p in gate_paths if reaches_tools_tests(p)]
     # No targets on a base that must be rebased first: the suites would run
     # against a tree that will not merge. Withholding the list, rather than
     # trusting a sentence to say "await the gate", is what makes launching a

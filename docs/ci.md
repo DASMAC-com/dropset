@@ -513,13 +513,13 @@ resolves the branch's files (the merge-base diff plus the uncommitted
 tree) to classes, and the gate runs a target only when one of its
 classes is reached:
 
-| Class      | Reached by                                                                                                                                                                                                                    | Targets                                                    |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                                                                                                        | `clippy`, `rustdoc`, `sdk-test`                            |
-| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                                                                                                               | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
-| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                                                                                                                   | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
-| `tools`    | Python under the tools-tests trees, the release scripts, the shell helpers, skills and shared prose, `docs/conventions/`, `CLAUDE.md`, the audit ignore files, and the reach action, `.gitignore` and `frontend/package.json` | `tools-tests`                                              |
-| `always`   | every branch                                                                                                                                                                                                                  | `lint`'s file-level hooks                                  |
+| Class      | Reached by                                                                                                                                                                                                                                                                                                                 | Targets                                                    |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `rust`     | the affected set `cargo_scope.py` computes (section 6)                                                                                                                                                                                                                                                                     | `clippy`, `rustdoc`, `sdk-test`                            |
+| `program`  | a path the test workflow's `code` filter passes, as CI gates it                                                                                                                                                                                                                                                            | `test`, `test-no-teardown`, `test-parity`, `test-postgres` |
+| `frontend` | frontend, SDK TypeScript, decks, brand-asset sources and the pnpm manifests                                                                                                                                                                                                                                                | `biome`, `tsc`, `tsc-sdk`, `decks-build`, `sdk-test`       |
+| `tools`    | CI's remote `tools` class (all of `.claude/`, `.github/scripts/`, every doc and markdown file, the dictionary, the audit ignore files, `frontend/package.json`), plus `keys/`, the Grafana mirror, the release scripts, the reach action, `.gitignore` and any path no remote class claims (`infra/aws/`, `.dockerignore`) | `tools-tests`                                              |
+| `always`   | every branch                                                                                                                                                                                                                                                                                                               | `lint`'s file-level hooks                                  |
 
 `lint` always runs; the hooks the manifest's top-level `hooks` object
 names (`clippy` and `rustdoc` under `rust`, the frontend checks under
@@ -531,11 +531,16 @@ reaches every class, so does a change to the manifest, the `Makefile`,
 `ci_reach.py`, and so does an empty diff or a git failure. The gate prints
 one line per
 skipped target or hook with its class and the branch's, and the verdict
-carries `skipped=<targets>,lint:<hook>`. The convention docs and
-`CLAUDE.md` claim `tools` because the tools tests read them from the
-tree; other prose reaches only the file-level hooks. A tools test also
-reads the reach action, `.gitignore` and `frontend/package.json` from the
-tree, so they claim `tools` beside their own class; the audit ignore files
+carries `skipped=<targets>,lint:<hook>`. The `tools` class is one rule,
+`review_diff.reaches_tools_tests`, which the review's target list reads
+too, so the two never disagree on `make tools-tests`: a path in
+`review_diff.TOOLS_TESTS_REACH`, which holds every glob of CI's remote
+`tools` and `every` classes (the mirror check enforces it, section 9), or
+a path no remote class claims, which the reach action's `unclaimed` filter
+sends to every class. So a docs-only or template-only diff runs the tools
+tests locally whenever `Lint (tools-tests)` will. A tools test also reads
+the reach action, `.gitignore` and `frontend/package.json` from the tree,
+so they claim `tools` beside their own class; the audit ignore files
 claim it alone.
 
 The trade, accepted: the merge queue still runs everything in full (the
@@ -863,11 +868,12 @@ builds neither Rust nor the frontend. The audit ignore files and
   `steps.reach.outputs.hit == 'true'` (`Lint` excepted). A job that drifts, or
   that runs the action unlisted, fails lint. `frontend` is the local gate's
   own class, `ci_reach.FRONTEND_PATHS` (section 7, "The merge gate's reach
-  classes"). `tools` and `every` stay remote-only: `tools` also claims the docs
-  and markdown the local gate leaves to its file-level hooks, because some tools
-  tests read committed docs, and `every` replaces the local gate's own-inputs
-  list. A remote filter cannot see a Rust test that reads a frontend file as a
-  fixture; the queue catches that case.
+  classes"). `tools` is a subset of the local tools reach,
+  `review_diff.TOOLS_TESTS_REACH`, which must also cover every `every` path
+  (`check_reach`), so a diff that runs `Lint (tools-tests)` remotely runs
+  `make tools-tests` locally too. `every` stays remote-only: it replaces the
+  local gate's own-inputs list. A remote filter cannot see a Rust test that
+  reads a frontend file as a fixture; the queue catches that case.
 
 ### The decks build is gated in the queue too
 
