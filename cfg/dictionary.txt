@@ -64,6 +64,7 @@ codegen
 cofounder
 coingecko
 coinmarketcap
+commondir
 cooldown
 coproc
 coprocess
@@ -127,6 +128,7 @@ frsize
 getpid
 ghsa
 gifs
+gitdir
 globbable
 gpgsig
 gpgsign

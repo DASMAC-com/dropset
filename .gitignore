@@ -82,6 +82,11 @@ __pycache__/
 # The review tools default their out paths here (.claude/tools/scratch_path.py).
 .claude/scratch/
 
+# The dev config, read by .claude/tools/dev_config.py from the base checkout
+# only. Its example and manifest beside it are committed.
+.claude/config/dev.toml
+.claude/config/dev.toml.tmp
+
 # The local secrets enclave's operator file: which 1Password vault this
 # machine resolves credentials from, and the reference per credential
 # (docs/data-feeds.md §12). It holds *references*, never secret values —
