@@ -14,5 +14,7 @@
 	program = false
 [gpg "ssh"]
 	program = false
+[gpg "x509"]
+	program = false
 [user]
 	signingkey = locked-signer-fixture
