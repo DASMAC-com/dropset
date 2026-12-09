@@ -25,6 +25,7 @@ test fails if any other file under `node/src` reads it.
 | `DROPSET_NODE_HEARTBEAT_SECS`   | `60`            | 1 to 3600                               |
 | `DROPSET_NODE_SAMPLE_SECS`      | `10`            | 1 to 3600                               |
 | `DROPSET_NODE_WORKER_THREADS`   | `4`             | 2 to 64                                 |
+| `DROPSET_NODE_RUN_DIR`          | `/tmp`          | any path, not empty                     |
 | `DROPSET_NODE_DB_HOST`          | required        | a host name or address, no port or path |
 | `DROPSET_NODE_DB_NAME`          | required        | letters, digits and underscores         |
 | `DROPSET_NODE_DB_PORT`          | `5432`          | 1 to 65535                              |
@@ -111,7 +112,8 @@ Two tests hold the rule:
 ## What it prints
 
 The node logs to standard output, one JSON object per line (the
-settings' start lines excepted, below), and writes nothing to a file.
+settings' start lines excepted, below), and writes no log line to a
+file; its one file is the pid file ("The pid file").
 Standard error carries only the settings errors of a bad environment,
 before any log line, with exit status 2, and, until the node installs
 its own panic hook, the default message of a panic.
@@ -129,12 +131,14 @@ its own panic hook, the default message of a panic.
   write loses that line and the node runs on; the next line starts on a
   line of its own, after any fragment the failed one left.
 
-| Line            | Level | Fields, in order               | When                                         |
-| --------------- | ----- | ------------------------------ | -------------------------------------------- |
-| `started`       | info  | `version`, `build`, `pid`      | once the settings and signal handlers are in |
-| `heartbeat`     | info  | `n`, the beats counted from 1  | at each heartbeat period                     |
-| `shutting down` | info  | `records_unwritten`, 0 for now | on the terminate or interrupt signal         |
-| `fatal`         | error | `error`, `exit_code`           | on a failure while running                   |
+| Line                      | Level | Fields, in order               | When                                                    |
+| ------------------------- | ----- | ------------------------------ | ------------------------------------------------------- |
+| `started`                 | info  | `version`, `build`, `pid`      | once the settings and signal handlers are in            |
+| `heartbeat`               | info  | `n`, the beats counted from 1  | at each heartbeat period                                |
+| `pid file failed`         | warn  | `path`, `error`                | just after `started`, if the pid file was not written   |
+| `pid file removal failed` | warn  | `path`, `error`                | just before `shutting down`, if it could not be removed |
+| `shutting down`           | info  | `records_unwritten`, 0 for now | on the terminate or interrupt signal                    |
+| `fatal`                   | error | `error`, `exit_code`           | on a failure while running                              |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -146,6 +150,8 @@ its own panic hook, the default message of a panic.
 - `fatal` is the last line of a failed run, which exits with its
   `exit_code`. Its `error` is the node's own wording naming the step
   that failed, never a library's or the system's text.
+- The two pid file lines carry the file's `path` and the system's text
+  for the failure as `error`, which names no secret ("The pid file").
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -157,6 +163,35 @@ order. A secret's line reads only `set` or `unset`, an RPC list's names
 each entry's two hosts in order (`<http host>|<ws host>,…`, where two
 providers paired by mistake show), and the region gets a line when the
 IAM login is chosen.
+
+## The pid file
+
+The node writes its process id to `dropset-node.pid` in its run
+directory (`DROPSET_NODE_RUN_DIR`, `/tmp` by default), so a command can
+signal the running node without assuming it is process 1. The file
+holds the id in decimal and a newline, nothing else, so
+`kill -TERM "$(cat …)"` reaches it.
+
+- It is written once, after the signal handlers are installed and before
+  `started`, to a temporary file beside it that is renamed over, so a
+  reader never sees half a number. A file already there is overwritten
+  whatever it holds; the node never refuses to start because of it.
+- A failure to write it is one `pid file failed` line just after
+  `started`, and a failure to remove it one `pid file removal failed`
+  line; neither changes anything else, and a node that could not write
+  the file runs on without one.
+- A clean stop removes it just before `shutting down`, and only if it
+  still holds this node's id: a second node started in the same
+  directory will have overwritten it, and the first leaves that file
+  alone. The check and the removal are two steps, so a second node
+  writing in the instant between them loses its file.
+- A fatal exit, a panic, or a signal the node does not catch (`SIGKILL`)
+  leaves it in place, stale until the next start overwrites it.
+- No other command writes or removes it.
+- The host must give a run directory that exists, is writable by the
+  node's user (uid 10001 in the image) and is not shared with another
+  container: two containerized nodes are each process 1, so they would
+  take each other's file for their own.
 
 Run it locally with the two required database variables and a password
 set; Ctrl-C stops it:

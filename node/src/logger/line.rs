@@ -16,6 +16,13 @@ pub enum Line {
     },
     /// At each heartbeat period; `n` counts the beats from 1.
     Heartbeat { n: u64 },
+    /// Just after `started`, when the pid file could not be written; the
+    /// node runs on without it. `error` is the system's text for the
+    /// failure, which names no secret.
+    PidFileFailed { path: String, error: String },
+    /// Just before `shutting down`, when the pid file could not be removed;
+    /// the exit status is unchanged.
+    PidFileRemovalFailed { path: String, error: String },
     /// The last line of a clean stop, before exit status 0.
     ShuttingDown {
         /// Records still queued at exit: always 0 until there is a queue.
@@ -81,6 +88,8 @@ macro_rules! msgs {
 msgs! {
     Started => "started",
     Heartbeat => "heartbeat",
+    PidFileFailed => "pid file failed",
+    PidFileRemovalFailed => "pid file removal failed",
     ShuttingDown => "shutting down",
     Fatal => "fatal",
 }
@@ -90,6 +99,8 @@ impl Line {
         match self {
             Line::Started { .. } => Msg::Started,
             Line::Heartbeat { .. } => Msg::Heartbeat,
+            Line::PidFileFailed { .. } => Msg::PidFileFailed,
+            Line::PidFileRemovalFailed { .. } => Msg::PidFileRemovalFailed,
             Line::ShuttingDown { .. } => Msg::ShuttingDown,
             Line::Fatal { .. } => Msg::Fatal,
         }
@@ -100,6 +111,7 @@ impl Line {
             Line::Started { .. } | Line::Heartbeat { .. } | Line::ShuttingDown { .. } => {
                 Level::Info
             }
+            Line::PidFileFailed { .. } | Line::PidFileRemovalFailed { .. } => Level::Warn,
             Line::Fatal { .. } => Level::Error,
         }
     }
@@ -118,6 +130,12 @@ impl Line {
                 ("pid", Value::Number(u64::from(*pid))),
             ],
             Line::Heartbeat { n } => vec![("n", Value::Number(*n))],
+            Line::PidFileFailed { path, error } | Line::PidFileRemovalFailed { path, error } => {
+                vec![
+                    ("path", Value::Text(path.clone())),
+                    ("error", Value::Text(error.clone())),
+                ]
+            }
             Line::ShuttingDown { records_unwritten } => {
                 vec![("records_unwritten", Value::Number(*records_unwritten))]
             }

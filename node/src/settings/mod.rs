@@ -11,6 +11,7 @@ mod error;
 mod load;
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use secrecy::SecretString;
@@ -31,6 +32,7 @@ pub(crate) const FEE_REFRESH_SECS: &str = "DROPSET_NODE_FEE_REFRESH_SECS";
 pub(crate) const HEARTBEAT_SECS: &str = "DROPSET_NODE_HEARTBEAT_SECS";
 pub(crate) const SAMPLE_SECS: &str = "DROPSET_NODE_SAMPLE_SECS";
 pub(crate) const WORKER_THREADS: &str = "DROPSET_NODE_WORKER_THREADS";
+pub(crate) const RUN_DIR: &str = "DROPSET_NODE_RUN_DIR";
 pub(crate) const DB_HOST: &str = "DROPSET_NODE_DB_HOST";
 pub(crate) const DB_NAME: &str = "DROPSET_NODE_DB_NAME";
 pub(crate) const DB_PORT: &str = "DROPSET_NODE_DB_PORT";
@@ -109,6 +111,8 @@ pub struct Settings {
     sample: Duration,
     /// The async runtime's worker threads, fixed for the run.
     worker_threads: usize,
+    /// The directory the pid file is written to.
+    run_dir: PathBuf,
     db: Db,
     rpc: RpcMap,
     kraken: Option<KrakenCredentials>,
@@ -137,6 +141,11 @@ impl Settings {
     #[cfg_attr(not(test), expect(dead_code, reason = "read by the runtime build"))]
     pub fn worker_threads(&self) -> usize {
         self.worker_threads
+    }
+
+    /// The directory the pid file lives in.
+    pub fn run_dir(&self) -> &Path {
+        &self.run_dir
     }
 
     /// The start log: one line per setting, in name order, each naming the
@@ -187,6 +196,7 @@ impl Settings {
         ));
         lines.push(line(HEARTBEAT_SECS, self.heartbeat.as_secs().to_string()));
         lines.push(line(QUEUE_MB, (self.queue_bytes >> 20).to_string()));
+        lines.push(line(RUN_DIR, self.run_dir.display().to_string()));
         lines.push(line(SAMPLE_SECS, self.sample.as_secs().to_string()));
         lines.push(line(WORKER_THREADS, self.worker_threads.to_string()));
         for var in [KRAKEN_KEY_ID, KRAKEN_SECRET] {

@@ -25,7 +25,6 @@ pub use line::{FatalError, Line};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Info,
-    #[expect(dead_code, reason = "written by the lines that warn, still to come")]
     Warn,
     Error,
 }

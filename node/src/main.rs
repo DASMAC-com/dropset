@@ -1,11 +1,12 @@
 //! The Dropset node. It reads its settings from the environment once and
-//! refuses to start, exit status 2, if any is wrong. Then it logs one JSON
-//! line per stage of its life and nothing else: `started`, naming its
-//! version, build and pid, then one plain-text line per setting, a
-//! `heartbeat` at the configured interval, and `shutting down` on the
-//! terminate or interrupt signal, after which it exits with success. A
-//! failure while running is one `fatal` line and the exit status it names.
-//! See `docs/node.md`.
+//! refuses to start, exit status 2, if any is wrong. It writes its pid file,
+//! then logs one JSON line per stage of its life and nothing else:
+//! `started`, naming its version, build and pid, then one plain-text line
+//! per setting, a `heartbeat` at the configured interval, and `shutting
+//! down` on the terminate or interrupt signal, after which it exits with
+//! success. It removes the pid file just before that last line. A failure
+//! while running is one `fatal` line and the exit status it names. See
+//! `docs/node.md`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -19,6 +20,7 @@ compile_error!(
 );
 
 mod logger;
+mod pid_file;
 mod secrets;
 mod settings;
 // Scaffolding: nothing calls the supervisor yet. The first deployable
@@ -34,6 +36,7 @@ use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 
 use logger::{FatalError, Line, Logger};
+use pid_file::PidFile;
 use settings::Settings;
 
 /// The exit status for a bad environment; 1 stays "failed while running".
@@ -89,11 +92,27 @@ fn main() -> ExitCode {
         }
     });
 
+    // After the handlers, so a signal sent by whoever reads the file is
+    // caught; before `started`, so the file is there once that line shows.
+    // A failure is logged just after `started`, which stays the first line,
+    // and the node runs on without the file.
+    let pid_file = PidFile::write(settings.run_dir(), std::process::id());
+
     log.log(&Line::Started {
         version: env!("CARGO_PKG_VERSION"),
         build: build(),
         pid: std::process::id(),
     });
+    let pid_file = match pid_file {
+        Ok(file) => Some(file),
+        Err(err) => {
+            log.log(&Line::PidFileFailed {
+                path: err.path.display().to_string(),
+                error: err.error.to_string(),
+            });
+            None
+        }
+    };
     // Plain text until the event-lines design gives the `setting` line its
     // fields (docs/node.md, "What it prints").
     for line in settings.log_lines() {
@@ -112,10 +131,22 @@ fn main() -> ExitCode {
             Ok(()) => break,
             // The signal thread ended without a signal. That is not a clean
             // stop, so it must not log `shutting down` or exit 0, which a
-            // host reads as one.
+            // host reads as one. The pid file stays, as on any fatal exit.
             Err(RecvTimeoutError::Disconnected) => {
                 return fatal(&log, FatalError::SignalThreadEnded);
             }
+        }
+    }
+
+    // Removed just before `shutting down`, so that line stays the last one
+    // logged. A failed removal changes no exit code.
+    if let Some(file) = pid_file {
+        let path = file.path().display().to_string();
+        if let Err(err) = file.remove() {
+            log.log(&Line::PidFileRemovalFailed {
+                path,
+                error: err.to_string(),
+            });
         }
     }
 
