@@ -583,7 +583,8 @@ impl BookWalk {
     /// taker leg by leg, mutating vault inventory, level counters, the
     /// nonce and the protocol-fee accumulators as it goes. It moves no
     /// tokens and decides nothing about a short fill — each caller settles
-    /// (or reverts through [`BookWalk::undo`]) on its own terms.
+    /// or reverts on its own terms: `swap` through [`WalkUndo::restore`],
+    /// `swap_exact_in` by erroring, which reverts the transaction.
     pub(crate) fn walk(
         market: &mut Market,
         side: SwapSide,
@@ -761,9 +762,10 @@ impl BookWalk {
         let nonce_at_start = market.nonce.get();
         // Pre-swap protocol-fee accumulators. The per-leg increments below
         // are — with the nonce — the only header writes the matching walk
-        // makes, so restoring both counters to these values in the shared
-        // revert block is the whole accrual unwind: a soft-reverted or
-        // nonce-overflowed swap can't leave phantom accrued fees behind.
+        // makes, so restoring both counters to these values in
+        // [`WalkUndo::restore`] is the whole accrual unwind: a
+        // soft-reverted or nonce-overflowed swap can't leave phantom
+        // accrued fees behind.
         let accrued_base_at_start = market.accrued_base_fee_atoms.get();
         let accrued_quote_at_start = market.accrued_quote_fee_atoms.get();
         // Set if a per-leg `market.nonce` bump would overflow `u64`.
@@ -773,9 +775,10 @@ impl BookWalk {
         // quote writes go through the shared ASM-mirrored kernel
         // (`state/market/quote_write.rs`), which deliberately
         // `wrapping_add`s instead, since its assembly twin can't cheaply
-        // raise a custom overflow error. The shared revert block below
-        // restores the pre-swap state before we error, so a wrap leaves no
-        // partial fill behind.
+        // raise a custom overflow error. The walk stops and reports it in
+        // `BookWalk::nonce_overflow`; each caller then errors, `swap` after
+        // restoring the pre-swap state, so a wrap leaves no partial fill
+        // behind.
         let mut nonce_overflow = false;
 
         for &HeapEntry {
@@ -792,8 +795,9 @@ impl BookWalk {
             // is sorted best-price-first, so the first level that
             // crosses the taker's limit means every remaining level
             // crosses too: `break` bails before any snapshot or fill
-            // work, and the `filled_legs == 0` path below re-arms
-            // FLUSH_BIT and returns an empty result. (The INF-limit /
+            // work, and the caller's zero-fill path (`swap`'s soft revert,
+            // which re-arms FLUSH_BIT, or `swap_exact_in`'s error) takes
+            // over. (The INF-limit /
             // MAX-`min_out` soft-revert that crosses zero levels and
             // walks the whole book is deliberately not metered: the
             // walk is bounded by `market.len()`, the revert restores
@@ -812,10 +816,10 @@ impl BookWalk {
                 break;
             }
             // The leg cap ends the walk as `Exhausted` does: the remainder
-            // stays with the taker and the `min_out` check below still
-            // runs, so a book deeper than one transaction can settle gives
-            // a bounded partial fill or a clean soft-revert, never a heap
-            // abort. Counts filled legs, so a skipped level spends none.
+            // stays unspent and the caller decides — `swap`'s `min_out`
+            // check gives a bounded partial fill or a clean soft-revert,
+            // `swap_exact_in` errors — never a heap abort. Counts filled
+            // legs, so a skipped level spends none.
             // Mirrored in the simulator (`dropset_interface::matching`).
             if filled_legs >= MAX_LEGS_PER_SWAP {
                 break;
@@ -860,8 +864,9 @@ impl BookWalk {
             );
             let fee_u64 = fee.min(u64::MAX as u128) as u64;
 
-            // Snapshot the pre-leg state so the `min_out` soft-revert
-            // at the end can roll back every mutation cleanly. One level
+            // Snapshot the pre-leg state so `swap`'s soft revert
+            // ([`WalkUndo::restore`]) can roll back every mutation
+            // cleanly. One level
             // is touched per leg — the consumed-side array's for an own
             // entry, the opposite array's for a flipped one — and both of
             // its counters move, so both are recorded.
@@ -984,8 +989,10 @@ impl BookWalk {
             // mutation completes). Reject an overflowing bump the same
             // way the quote paths do; the current leg's inventory
             // mutation is already snapshotted above, so breaking here
-            // lets the shared revert block roll it (and every prior
-            // leg) back before we return the error.
+            // lets the caller roll it (and every prior leg) back before
+            // it returns the error — `swap` through
+            // [`WalkUndo::restore`], `swap_exact_in` by the transaction
+            // revert its error causes.
             let nonce = market.nonce.get();
             let Some(new_nonce) = nonce.checked_add(1) else {
                 nonce_overflow = true;
@@ -1529,13 +1536,13 @@ pub(crate) fn fill_event(
     })
 }
 
-// Snapshots taken BEFORE each leg mutates state, so that a
-// failed `min_out` check can restore the per-vault inventory
-// and both of the touched level's counters (`size` and
-// `flip_size` — a fill debits one and credits the other) to
-// exactly the pre-swap values. Walked in reverse so overlapping
-// snapshots of the same `sector_idx` resolve to the earliest
-// captured state.
+/// One leg's state, taken BEFORE the leg mutates it, so that
+/// [`WalkUndo::restore`] can put back the per-vault inventory and both of
+/// the touched level's counters (`size` and `flip_size` — a fill debits
+/// one and credits the other) to exactly the pre-swap values, on any of
+/// `swap`'s revert paths (a missed `min_out`, a zero fill, a nonce
+/// overflow). Walked in reverse so overlapping snapshots of the same
+/// `sector_idx` resolve to the earliest captured state.
 struct LegSnapshot {
     sector_idx: u32,
     level_idx: u32,

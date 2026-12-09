@@ -21,8 +21,8 @@
 //! the taker's token accounts are checked for mint and token owner only,
 //! not for the associated-account derivation, so a router can pass a
 //! program-derived account holding its own intermediate balance. The taker
-//! is a read-only signer: it authorizes the input transfer and funds
-//! nothing.
+//! is a read-only signer: it authorizes the input transfer and pays no
+//! lamports, since no account is created.
 
 extern crate alloc;
 
@@ -44,7 +44,7 @@ use dropset_math_core::matching_math::SwapSide;
 #[event_cpi]
 #[derive(Accounts)]
 pub struct SwapExactIn {
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     pub taker: Signer,
     /// Market the book lives on.
     #[account(mut)]

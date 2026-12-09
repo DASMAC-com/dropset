@@ -3005,8 +3005,8 @@ How it differs from `swap`:
   output floor is the router's own check on the balance difference.
 - **No platform fee.** A router takes its cut on its own side, so there
   is no `platform_fee_bps` and no `PlatformFeeEvent`.
-- **13 accounts, not 17**: `taker` (signer, read-only, since it funds
-  nothing), `market` (writable), `base_mint`, `quote_mint`, the two
+- **13 accounts, not 17**: `taker` (signer, read-only, since it pays no
+  lamports), `market` (writable), `base_mint`, `quote_mint`, the two
   token programs, the taker's base and quote token accounts, the two
   market treasuries, `clock`, then the event authority and the program.
   There is no platform-fee authority or fee account, no associated

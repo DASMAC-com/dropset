@@ -463,9 +463,12 @@ takes **13 accounts**, against `swap`'s 17: `taker` (read-only signer),
 `quote_token_program`, the taker's base and quote token accounts, the two
 market treasuries, `clock`, and the 2 `event-cpi` accounts. The taker's token
 accounts are checked for mint and token owner only, **not** the ATA derivation,
-so a program-derived account the router controls can be the taker. It emits
-the same per-leg `FillEvent`s as `swap` (see **architecture.md →
-SwapExactIn**).
+so they may sit at any address, such as a router's program-derived token
+account. It emits the same per-leg `FillEvent`s as `swap` (see
+**architecture.md → SwapExactIn**). Size `amount_in` from a quote (the SDK's
+`simulate_swap`): when a level-capped leg leaves a remainder too small to buy
+one whole output atom at the next level, that remainder is unspent input too,
+and the take reverts.
 
 The SDK adapter is built for a named **deployment** (the router traits carry
 no cluster) and takes the market account's **owner** with its bytes: an owner

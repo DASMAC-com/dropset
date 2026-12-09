@@ -1,8 +1,9 @@
 //! `swap_exact_in` integration tests — the all-or-nothing take a router
-//! calls. Every scenario runs both instructions from one fixture snapshot:
-//! `swap_exact_in` must fill the whole input or error, and `swap` on the
-//! identical state must keep its own fill-what-it-can, soft-revert
-//! behavior, which is what pins that sharing the walk changed nothing.
+//! calls. Each fill scenario runs both instructions from one fixture
+//! snapshot: `swap_exact_in` must fill the whole input or error, and `swap`
+//! on the identical state must keep its own fill-what-it-can, soft-revert
+//! behavior, which is what pins that sharing the walk changed nothing. The
+//! account-check and overflow tests run `swap_exact_in` alone.
 
 mod common;
 
@@ -240,7 +241,24 @@ fn a_token_account_owned_by_someone_else_or_on_the_wrong_mint_is_refused() {
     let err = f.send_ix(&taker, ix).unwrap_err();
     assert_instruction_error(&err, "InvalidAccountData");
 
+    // The base account belongs to `other`. On a Buy it is the output
+    // destination, which the token program would accept from the treasury,
+    // so the `token::authority` constraint is the only thing refusing it.
+    let foreign_base = f.base_ata(&other.pubkey());
+    let ix = f.swap_exact_in_ix_with(
+        &taker.pubkey(),
+        &foreign_base,
+        &own_quote,
+        BUY,
+        50_000,
+        limit,
+    );
+    let err = f.send_ix(&taker, ix).unwrap_err();
+    assert_instruction_error(&err, "InvalidAccountData");
+
     // A taker-owned account on the base mint in the quote slot: wrong mint.
+    // Both fixture legs are classic SPL, so token program and owner match
+    // and only `token::mint` can refuse it.
     let wrong = plain_account(&mut f, &taker.pubkey(), true);
     let ix = f.swap_exact_in_ix_with(&taker.pubkey(), &own_base, &wrong, BUY, 50_000, limit);
     let err = f.send_ix(&taker, ix).unwrap_err();
@@ -248,4 +266,21 @@ fn a_token_account_owned_by_someone_else_or_on_the_wrong_mint_is_refused() {
 
     assert_eq!(f.token_balance(&own_quote), 200_000, "nothing moved");
     assert_eq!(f.token_balance(&foreign_quote), 200_000, "nothing moved");
+    assert_eq!(f.token_balance(&foreign_base), 200_000, "nothing moved");
+}
+
+#[test]
+fn a_nonce_overflow_errors_with_math_overflow() {
+    // `swap`'s own overflow tests cover the walk; this pins that
+    // `swap_exact_in` keeps `MathOverflow` rather than reporting the
+    // stopped walk as a short fill.
+    let mut f = Fixture::seeded(SEED_BASE, SEED_QUOTE);
+    let taker = f.funded_depositor(0, 200_000);
+    f.poke_nonce(u64::MAX);
+    let before = state(&f, &taker.pubkey());
+    let err = f
+        .swap_exact_in_meta(&taker, BUY, 50_000, Price::INFINITY.as_u32())
+        .unwrap_err();
+    assert_program_error(&err, DropsetError::MathOverflow);
+    assert_eq!(state(&f, &taker.pubkey()), before);
 }
