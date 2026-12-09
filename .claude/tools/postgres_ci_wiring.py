@@ -53,7 +53,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from review_diff import manifest_dir
+from review_diff import POSTGRES_TEST_CRATES_VAR, manifest_dir, package_name
+from review_diff import makefile_logical_lines as _logical_lines
+from review_diff import makefile_variable as variable
 
 #: The gate attribute, as every Docker-backed test in the tree spells it.
 GATE_RE = re.compile(r'#\[ignore\s*=\s*"requires a Docker daemon')
@@ -68,12 +70,11 @@ TEST_ATTR_RE = re.compile(r"#\[(?:tokio::)?test\b")
 TARGET = "test-postgres"
 
 #: The Makefile variable that owns the job's crate selection.
-VARIABLE = "POSTGRES_TEST_CRATES"
+VARIABLE = POSTGRES_TEST_CRATES_VAR
 
 MAKEFILE = "Makefile"
 WORKFLOW = ".github/workflows/test.yml"
 
-_PACKAGE_NAME_RE = re.compile(r"""^\s*name\s*=\s*["']([^"']+)["']""", re.MULTILINE)
 #: A make conditional directive, which may sit between a rule's recipe lines.
 _CONDITIONAL_RE = re.compile(r"^(?:ifn?eq|ifn?def|else|endif)\b")
 #: The workflow step that runs the target — a `run:` value, not a mention in a
@@ -93,21 +94,6 @@ def tracked_rust_sources(root: Path) -> list[str]:
         text=True,
     ).stdout
     return [p for p in out.split("\0") if p]
-
-
-def package_name(cargo_toml: str) -> str | None:
-    """The ``name`` in a manifest's ``[package]`` table, or ``None``.
-
-    Read from that table only: a ``[[bin]]`` or ``[lib]`` table also carries a
-    ``name``, and in this tree one often precedes ``[package]``.
-    """
-    match = re.search(
-        r"^\[package\][ \t]*(?:#[^\n]*)?$(.*?)(?=^\[|\Z)", cargo_toml, re.M | re.S
-    )
-    if not match:
-        return None
-    name = _PACKAGE_NAME_RE.search(match.group(1))
-    return name.group(1) if name else None
 
 
 def classify_sources(
@@ -148,11 +134,6 @@ def classify_sources(
     return gated, sorted(unresolved), sorted(ungated)
 
 
-def _logical_lines(makefile: str) -> list[str]:
-    """The Makefile's lines with backslash continuations joined."""
-    return re.sub(r"\\\n[ \t]*", " ", makefile).splitlines()
-
-
 def recipe(makefile: str, target: str) -> str | None:
     """``target``'s recipe, continuations joined, or ``None`` if absent.
 
@@ -170,19 +151,6 @@ def recipe(makefile: str, target: str) -> str | None:
                     break
                 body.append(follow.strip())
             return " ".join(body)
-    return None
-
-
-def variable(makefile: str, name: str) -> list[str] | None:
-    """The words of a simple ``name := …`` (or ``=``) assignment, or ``None``.
-
-    A trailing ``#`` comment is not part of the value, so its words are never
-    read as list entries.
-    """
-    for line in _logical_lines(makefile):
-        match = re.match(rf"^{re.escape(name)}\s*:?=(.*)$", line)
-        if match:
-            return match.group(1).split("#", 1)[0].split()
     return None
 
 

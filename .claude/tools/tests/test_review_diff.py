@@ -1453,16 +1453,67 @@ class GateTests(unittest.TestCase):
         self.assertIn("entrypoint.s", targets["make test-parity"]["reason"])
         self.assertFalse(targets["make test-postgres"]["run"])
 
-    def test_an_ignored_test_file_resolves_the_postgres_target(self):
-        self.commit(
-            "feeds/tests/store.rs",
-            '#[test]\n#[ignore = "needs docker"]\nfn store() {}\n',
-            "Ignored test",
-        )
-        with mock.patch.object(rd, "POSTGRES_TEST_ROOTS", ("feeds/**",)):
-            v = rd.gate("main", self.out, fetch=False)
+    #: A Makefile selecting one crate, and that crate's manifest.
+    POSTGRES_MAKEFILE = (
+        "POSTGRES_TEST_CRATES := dropset-node\n\n"
+        "test-postgres:\n"
+        "\tcargo nextest run --run-ignored all -p $(POSTGRES_TEST_CRATES)\n"
+    )
+    NODE_MANIFEST = '[package]\nname = "dropset-node"\nversion = "0.1.0"\n'
+    IGNORED = '#[test]\n#[ignore = "requires a Docker daemon"]\nfn store() {}\n'
+
+    def seed_postgres_selection(self, extra=()):
+        """Put the selection, and any ``(path, text)`` in ``extra``, on main."""
+        for rel, text in (
+            ("Makefile", self.POSTGRES_MAKEFILE),
+            ("node/Cargo.toml", self.NODE_MANIFEST),
+            *extra,
+        ):
+            target = self.repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            git(self.repo, "add", rel)
+        git(self.repo, "commit", "-q", "-m", "Selection")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def assert_postgres_resolved(self, path):
+        v = rd.gate("main", self.out, fetch=False)
         self.assertTrue(v["ignored_test_changed"])
-        self.assertTrue(self.targets_by_name(v)["make test-postgres"]["run"])
+        target = self.targets_by_name(v)["make test-postgres"]
+        self.assertTrue(target["run"])
+        self.assertIn(path, target["reason"])
+
+    def test_an_added_ignored_test_file_resolves_the_postgres_target(self):
+        # The miss: a new file of Docker-gated tests in a selected crate.
+        self.seed_postgres_selection()
+        self.commit("node/src/db/tests/container.rs", self.IGNORED, "Add")
+        self.assert_postgres_resolved("node/src/db/tests/container.rs")
+
+    def test_a_first_ignored_test_in_a_modified_file_resolves_it(self):
+        self.seed_postgres_selection(
+            [("node/src/db/mod.rs", "#[test]\nfn plain() {}\n")]
+        )
+        self.commit(
+            "node/src/db/mod.rs", "#[test]\nfn plain() {}\n" + self.IGNORED, "Gate"
+        )
+        self.assert_postgres_resolved("node/src/db/mod.rs")
+
+    def test_the_ignored_test_check_reads_from_the_root_in_a_subdirectory(self):
+        # Paths are repo-relative, so a cwd-relative read would miss them all.
+        self.seed_postgres_selection()
+        self.commit("node/src/db/tests/container.rs", self.IGNORED, "Add")
+        os.chdir(self.repo / "node")
+        self.assertEqual(
+            rd.ignored_test_files(["node/src/db/tests/container.rs"]),
+            ["node/src/db/tests/container.rs"],
+        )
+
+    def test_an_ignored_test_outside_the_selection_resolves_nothing(self):
+        self.seed_postgres_selection()
+        self.commit("feeds/tests/store.rs", self.IGNORED, "Unselected")
+        v = rd.gate("main", self.out, fetch=False)
+        self.assertFalse(v["ignored_test_changed"])
+        self.assertFalse(self.targets_by_name(v)["make test-postgres"]["run"])
 
     def test_an_empty_postgres_selection_resolves_nothing(self):
         # An empty selection reaches no ignored test.
@@ -1595,13 +1646,51 @@ class ResolveTargetsTests(unittest.TestCase):
         }
         roots = ("feeds/**", "market-data/**")
         excludes = ("market-data/tests/oanda_direction.rs",)
-        with (
-            mock.patch.object(rd, "POSTGRES_TEST_ROOTS", roots),
-            mock.patch.object(rd, "POSTGRES_TEST_EXCLUDES", excludes),
-        ):
+        with mock.patch.object(rd, "POSTGRES_TEST_EXCLUDES", excludes):
             self.assertEqual(
-                rd.ignored_test_files(files, read=files.get), ["feeds/tests/a.rs"]
+                rd.ignored_test_files(files, read=files.get, roots=roots),
+                ["feeds/tests/a.rs"],
             )
+
+    def test_the_postgres_roots_come_from_the_makefile_and_manifests(self):
+        # Derived, never mirrored: the crate dir is found by its package name,
+        # a manifest's `[[bin]]` name does not count, and an unknown name in
+        # the list selects nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {
+                "Makefile": "POSTGRES_TEST_CRATES := dropset-node ghost # c\n",
+                "node/Cargo.toml": '[package]\nname = "dropset-node"\n',
+                "tui/Cargo.toml": (
+                    '[[bin]]\nname = "dropset-node"\n[package]\nname = "tui"\n'
+                ),
+            }
+            for rel, text in files.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text, encoding="utf-8")
+            listing = "\0".join(p for p in files if p.endswith("Cargo.toml"))
+            with mock.patch.object(rd, "_git", return_value=listing):
+                self.assertEqual(rd.postgres_test_roots(root), ("node/**",))
+            (root / "Makefile").write_text("all:\n", encoding="utf-8")
+            self.assertEqual(rd.postgres_test_roots(root), ())
+
+    def test_a_crate_at_the_repo_root_selects_every_file(self):
+        # `matches_any` reads a bare `**` literally, so it would select nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Makefile").write_text(
+                "POSTGRES_TEST_CRATES := top\n", encoding="utf-8"
+            )
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "top"\n', encoding="utf-8"
+            )
+            with mock.patch.object(rd, "_git", return_value="Cargo.toml"):
+                roots = rd.postgres_test_roots(root)
+        self.assertEqual(roots, (rd.EVERY_PATH,))
+        files = {"src/db.rs": "#[test]\n#[ignore]\nfn a() {}\n"}
+        self.assertEqual(
+            rd.ignored_test_files(files, read=files.get, roots=roots), ["src/db.rs"]
+        )
 
     def test_every_asm_offset_input_resolves_the_parity_target(self):
         for path in (
