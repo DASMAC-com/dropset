@@ -191,7 +191,7 @@ curator. Detail: `linear-backlog.md`, `curate` and `linear-curator.md` →
 
 A session files **nothing that is only a trim**: what it kept running into goes
 in its `Session account` block, which the daily digest lifts for `trim-context`,
-the **fold analyst** that the analyst session (`analyze`) runs each morning.
+the **fold analyst** that the analyst (`analyze`) runs at session start.
 Detail:
 `linear-automation.md`, `trim-context` and `analyze`.
 

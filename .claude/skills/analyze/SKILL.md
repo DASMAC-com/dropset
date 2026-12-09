@@ -1,6 +1,6 @@
 ---
 name: analyze
-description: Run the analyst — the executor-tier session that runs the mechanical morning, opened by the fresh-day `schedule` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics, its cost and a stand-down ask.
+description: Run the analyst — the executor-tier session that runs the mechanical start, opened by the fresh-day `schedule` pre-launch beside the curator's tab (or typed as `analyze`), in the base repo with no worktree, branch or PR. Runs the trim-context lever fold in its own visible tab, filing the Claude: batches into Backlog and writing the fold stamp; gathers kill and merge candidates, filing nothing on them. Then prunes, unasked, every worktree (once the digest has read its session) and stray branch whose issue is Done or Canceled, reporting each tip. Hands the curator the fold's hand-off, and on the curator's `state of play written` opens the scheduler's tab. Daily, a read-only sub-agent judges every memory memorialize or drop. Then asks the one destructive question — the transcript purge, the upkeep report's other destructive items and the judged memories — applying only what is ticked. Ends with session metrics, its cost and a stand-down ask.
 disable-model-invocation: false
 user-invocable: true
 ---
@@ -10,7 +10,7 @@ user-invocable: true
 **Deferred tools, loaded in one `ToolSearch` `select:` at entry:**
 `SendMessage`, `mcp__github__list_pull_requests`.
 
-The **analyst** runs the mechanical morning. The pre-launch (a
+The **analyst** runs the mechanical start. The pre-launch (a
 fresh-day `schedule` in the typed tab) ran the AWS gate and the upkeep
 pass, then opened two tabs in parallel: the curator's and this one
 (`docs/conventions/session-helpers.md` → "The verb table"). The
@@ -24,7 +24,7 @@ Three daily roles, three jobs:
   Backlog to Todo, kills and merges, rebase rulings;
 - the **scheduler** (`schedule`) warm-boots from the curator's write
   and owns the live day, writing only its in-session notes to the
-  Planning document, which the curator owns morning and evening;
+  Planning document, which the curator owns start to close;
 - the **analyst** files the levers, hands the curator its
   candidates, opens the scheduler's tab, and asks the destructive
   question.
@@ -121,7 +121,7 @@ everything attached goes — the checkout, its `.git/worktrees`
 registration and the local branch — dirty or unpushed work included,
 since Done is the operator's own word. It runs after the pre-launch
 pass's digest step, and a tree whose session the digest has not read
-yet is held (`held: not yet digested`) until the next morning. Say in
+yet is held (`held: not yet digested`) until the next session start. Say in
 one line per name what it removed, **with each tip** — the only
 restore handle, via `git branch <name> <tip>` — then what it held: a
 live session's lock (`skipped`) or the digest hold, reported,
@@ -261,7 +261,7 @@ committed doc.
 
 ## 4. The destructive ask
 
-The morning's one destructive question, asked once, here. Worktrees and branches
+The session's one destructive question, asked once, here. Worktrees and branches
 are no longer in it: step 1 pruned them. Gather, each in as few calls as it
 needs:
 
@@ -348,7 +348,7 @@ In order, unprompted:
    pre-launch log here.
 
 1. **The stand-down ask**, the ending: one `AskUserQuestion`, "The
-   analyst's morning is finished. Should I stand down now?", with
+   analyst's session is finished. Should I stand down now?", with
    **"Stand down (Recommended)"** first and **"Keep it open"**
    second. Print no `CLEAR TO CLOSE` line beside it. Put it only once
    both of step 2's events are done; while the scheduler's tab still

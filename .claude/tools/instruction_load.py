@@ -27,7 +27,7 @@ Two side counts ride beside it, each naming the files behind it:
 The figure is reported and trended, never a gate: `session_digest.py` prints a
 per-verb daily row (:func:`digest_section`) and flags a verb whose median
 rises more than :data:`TREND_FLAG_RATIO` over its trailing median, and any
-nonzero side count; the analyst's morning fold reads the flags as candidates
+nonzero side count; the analyst's daily fold reads the flags as candidates
 (`docs/conventions/context-economy.md` → "The instruction-load meter").
 """
 

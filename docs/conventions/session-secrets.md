@@ -124,7 +124,7 @@ an example line assigning a tool-read row without `export`.
 optional knob at its default or `pinned: NAME=value (default d)`, and
 any `DS_*` / `LINEAR_*` name the manifest does not know. The cargo pair
 is optional there while `DS_CARGO_POOL=0`, as at launch. It prints a model id,
-secret reference or Linear id only as `set`. The morning upkeep pass
+secret reference or Linear id only as `set`. The upkeep pass
 runs it as its `config` step, and `_ds_upkeep` exports the shell's
 manifest variables to that pass alone, since a Python child sees only
 exported ones. It names the ones it had to export in
@@ -414,7 +414,7 @@ inside the session. Commit signing is untouched: it goes through the 1Password
 SSH agent, not the CLI sign-in.
 
 **Never a day-long sign-in.** Signing the CLI in once each
-morning for the whole day would authorize every process in the login
+session start for the whole day would authorize every process in the login
 session against the whole account, agent shells included, and the
 launch's own sign-out could not survive it: the first launch to sign
 out would end it for every tab after.
@@ -426,8 +426,8 @@ out would end it for every tab after.
 its own approval prompt, and an unattended launch would wait out its bound and
 refuse. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
 tab they open whichever session secrets their own process holds, so after the
-operator's morning approval a dispatched tab, Bedrock or subscription, needs no
-prompt for a secret its dispatcher holds. The mechanism lives in
+operator's session-start approval a dispatched tab, Bedrock or subscription,
+needs no prompt for a secret its dispatcher holds. The mechanism lives in
 `.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take` in the
 shell init (the taker):
 
@@ -454,7 +454,7 @@ shell init (the taker):
   Anything still empty falls back to the bounded 1Password read above, and a
   launch handed every secret it needs makes no read and so no sign-out.
 - **The gate re-reads every handed secret alike.** A handed Linear key, GitHub
-  PAT or Bedrock token rotated since the morning is rejected and re-read once,
+  PAT or Bedrock token rotated since launch is rejected and re-read once,
   like any held value; the one addition is its notice, which names the secret
   and says the dispatcher holds a stale value, so the operator can close and
   relaunch the dispatcher's session. Unattended, that re-read times out and the

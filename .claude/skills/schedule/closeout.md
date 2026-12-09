@@ -41,7 +41,7 @@ what is not here is lost.
 one `SendMessage` to `curate-<day>`: "closed out, notes written".
 The brief is the notes section, not the message, so it survives
 either session dying. No curator live: report `curator: not live`
-— the notes stand and the morning bootstrap consolidates them.
+— the notes stand and the next bootstrap consolidates them.
 
 **A `cycle` skips the gate, the wind-down and the hand-over** —
 the day goes on under the relaunched session — and lands only the

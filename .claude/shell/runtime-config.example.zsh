@@ -8,7 +8,7 @@
 # Every variable here is a row of `runtime-config.manifest.json`, which says
 # its kind, whether it is required, and its repo default. Check a profile with
 # `python3 .claude/tools/runtime_config_check.py --live` (it reads only
-# exported variables; the morning upkeep pass hands it the rest).
+# exported variables; the session-start upkeep pass hands it the rest).
 # See docs/conventions/session-helpers.md → "Session helpers".
 #
 # EXPORT every variable a hook, the dispatcher, the machine-load probe or any
@@ -120,8 +120,8 @@ export CARGO_BUILD_JOBS=8
 # export DROPSET_SPEC_MAX_ROUNDS=8      # read-back rounds with edits before one is due
 # export DS_SPEC_MAX_ROUNDS=8      # read-back rounds with edits before one is due
 # Per-command toggles, set for one run rather than in the profile:
-# DROPSET_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
-# DS_SKIP_UPKEEP=1 schedule        # skip the morning upkeep pass
+# DROPSET_SKIP_UPKEEP=1 schedule        # skip the session-start upkeep pass
+# DS_SKIP_UPKEEP=1 schedule        # skip the session-start upkeep pass
 # DROPSET_BEDROCK_PROBE=1 issue <n>     # pay for the Bedrock pre-flight
 # DS_BEDROCK_PROBE=1 issue <n>     # pay for the Bedrock pre-flight
 # DROPSET_PULL_DEBUG=1 cdds             # say why a fast-forward did not run

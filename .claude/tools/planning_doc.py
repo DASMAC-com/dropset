@@ -45,7 +45,7 @@ marking ``OVER <bound>`` past ``DS_PLANNING_SECTION_MAX_BYTES`` (default
 when several sections are wanted: slice that file with ``read_result.py``
 afterwards rather than re-fetching.
 
-The curator's choice of morning write, from the preamble alone::
+The curator's choice of session-start write, from the preamble alone::
 
     python3 .claude/tools/planning_doc.py stamps
 

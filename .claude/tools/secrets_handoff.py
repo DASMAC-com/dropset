@@ -9,7 +9,7 @@
 minutes, so every tab a dispatcher opens used to raise its own approval
 prompt, and an unattended launch hung on it. The dispatcher's own process
 already holds the secrets its launch read, so it hands them to each tab it
-opens, and the operator approves 1Password once in the morning.
+opens, and the operator approves 1Password once at session start.
 
 **The giver** is `session_dispatch.py` and `fleet_resume.py`, through
 `Handoff`. Before it types a verb, it makes one named pipe per launch key

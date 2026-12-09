@@ -3,7 +3,7 @@
 When the operator says the fleet is closing out, the scheduler winds it down:
 sessions In Review try to merge, everything else pauses, every worktree session
 parks (a chore and the curator stand down in their own way, below), and the next
-morning `fleet go` resumes the fleet from the closed tabs. No client stays
+session's `fleet go` resumes the fleet from the closed tabs. No client stays
 running overnight. Sessions already resume from their transcripts, so a closed
 tab costs nothing once each session has written its resume brief and pushed its
 checkpoint; this document is the protocol, and `fleet down` is the verb.
@@ -114,7 +114,7 @@ operator does not answer an ask; on a no to the filing ask it is In Progress
 again and pauses. There is no time limit.
 
 The reason: such a session is normally a few turns from its end,
-and a parked one is reopened the next morning on a cold cache to
+and a parked one is reopened at the next start on a cold cache to
 spend those same turns. It differs from a PR finisher on purpose: it
 may still do local work after the message, where a PR finisher stands
 down at the first event needing it, since a fold is done with the
@@ -200,11 +200,11 @@ refuses the base checkout; only a finished session's `--end` runs there):
   history rather than archiving it: a passage whose issues are all
   Done or canceled, or that a later state of play supersedes, goes,
   and what a design decided stays on its issue. Each section or total
-  the morning upkeep report marks over its advisory size target gets a
+  the upkeep report marks over its advisory size target gets a
   delete or a one-line reason. The curator carries no resume brief;
   tomorrow's curator is a fresh session.
 
-## The morning resume
+## The fleet resume
 
 `fleet go` resumes every started-type issue without an open tab. That
 includes an In Review issue whose PR has merged: that session may
@@ -227,11 +227,11 @@ python3 .claude/tools/cargo_lanes.py --apply
 It runs **after the roll-call is complete** (every messaged session
 has stood down or is counted unreachable) and **before the day
 report**, which carries the tool's one-line summary. It is a cache
-clean, applied unasked, as the morning wipe is. A lane with a cargo
+clean, applied unasked, as the upkeep wipe is. A lane with a cargo
 process on it is **held and named, never forced**: the tool's own
 build probe decides, not the scheduler.
 
-The morning wipe in the upkeep pass stays as the **backstop**. It
+The upkeep pass's wipe stays as the **backstop**. It
 covers a day with no close-out, a lane the wind-down held, and
 anything built by hand overnight (`fleet-and-cargo-pool.md` → "There
 are two wipes").
@@ -278,17 +278,17 @@ progress"). It summarizes; the block above lists.
 - A finisher still in the merge queue at the lane wipe loses nothing:
   its path is linear, with no local build.
 - A parent that dies with its filing ask on screen is In Review, so
-  the morning resume reopens it, and its first act puts the ask
+  the fleet resume reopens it, and its first act puts the ask
   again.
 - A parent's long review at shutdown is bounded only by the
   operator, who can park it from any ask.
 - A build the process table missed fails and reruns. The lane is a
   cache.
 - A build probe that fails holds every lane; the day report's wipe
-  line says so, and the morning wipe clears them.
+  line says so, and the upkeep wipe clears them.
 - No close-out that day, or a scheduler that dies before the wipe:
-  the morning wipe runs as before.
-- A hand build after the wind-down is cleared by the morning wipe, at
+  the upkeep wipe runs as before.
+- A hand build after the wind-down is cleared by the upkeep wipe, at
   one extra cold build.
 
 ## Rejected
@@ -300,8 +300,8 @@ progress"). It summarizes; the block above lists.
 - Keeping clients alive with only an attention mark: a park that pins
   a fleet slot is worse than a client that exits. The mark is added
   after the exit, not offered instead of it.
-- Skipping a merged In Review issue on the morning resume.
-- Dropping the morning wipe once the wind-down wipes: a day without a
+- Skipping a merged In Review issue on the fleet resume.
+- Dropping the upkeep wipe once the wind-down wipes: a day without a
   close-out would never be bounded.
 - Letting the last session to park trigger the wipe: no session can
   know it is the last.

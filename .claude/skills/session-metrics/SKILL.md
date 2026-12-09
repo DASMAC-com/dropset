@@ -115,8 +115,8 @@ says so.
 - **An estimate, tuned daily.** Tomorrow's digest is the accurate
   figure and captures the turns after this one. The brief and the
   launcher's exit epilogue price through the same
-  `DROPSET_MODEL_RATES` lines, which the digest calibrates each
-  morning against the previous day's Bedrock bill; a flagged line is
+  `DROPSET_MODEL_RATES` lines, which the digest calibrates daily
+  against the previous day's Bedrock bill; a flagged line is
   the operator's edit to the runtime config, never a repo task.
 - **The full report** — `make session-metrics SESSION=<uuid>`
   (`ARGS=--json`) — is for mining a session by hand and is not part

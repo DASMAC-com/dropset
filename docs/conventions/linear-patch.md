@@ -280,7 +280,7 @@ match on an issue body, and a checked box stores as an uppercase
 
 A **wholesale** content replacement re-parses the entire body, so it is
 where every rule here bites hardest — the `curate` skill's state-of-play
-write is one on an `open` morning (`planning_doc.py stamps`). On a
+write is one on an `open` start (`planning_doc.py stamps`). On a
 `closed` one it writes only the changed sections, as the close-out
 always does (`planning_doc.py replace-sections`), but each section it
 writes still re-parses, so every write composes without inline code

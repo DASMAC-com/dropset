@@ -108,7 +108,7 @@ a spurious edge costs more than a missing one.
 
 ### Dependency bump tasks
 
-The analyst files them each morning with `deps_bumps.py`, from the
+The analyst files them daily with `deps_bumps.py`, from the
 advisory list the upkeep pass writes; it bumps nothing itself. Only a
 live **high** or **critical** advisory with a patched release files:
 one with no fix is listed as awaiting a fix, and lower bands stay a
@@ -125,7 +125,7 @@ goes to the curator as a proposal, never a write. An ignore entry
 `until YYYY-MM-DD: reason`, both required by the tool's test; past
 that date it is due and files like any other. **Declining a bump is an
 ignore entry, never a canceled task**: a closed task does not count for
-dedup, so the next morning files it again. An ignore still needed at
+dedup, so the next session start files it again. An ignore still needed at
 its expiry is renewed by re-dating it, on the operator's word.
 
 ### Overlap is a cluster, never an ordering

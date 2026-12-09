@@ -675,7 +675,7 @@ def insert_index(tab_roles: list[str | None], role: str | None) -> int | None:
 
     * The curator's (``curate``) goes RIGHTMOST, where Command-9 reaches it.
     * Any other daily role goes just left of the rightmost curator tab, so a
-      later one lands nearest the curator: the morning's `curate + analyze`
+      later one lands nearest the curator: the pre-launch's `curate + analyze`
       batch, then a dispatched `schedule`, rests as curate, plan, analyze from
       the right, and any other order is the reorderer's to repair. With no
       curator tab a daily role takes a worker's place.

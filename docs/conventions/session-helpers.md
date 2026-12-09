@@ -55,7 +55,7 @@ avoid.
 | `schedule [a]`         | fresh day: pass + role tabs; else the scheduler | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
 | `plan [a]`             | `schedule [a]`, the same path and arguments     | as `schedule`         | advisor   | executor if Bedrock | — (no issue)              |
 | `curate [a]`           | the curator: Backlog→Todo review, no PR         | Bedrock, or `[a]`     | advisor   | executor if Bedrock | — (no issue)              |
-| `analyze [a]`          | the morning analyst, base checkout, no PR       | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
+| `analyze [a]`          | the analyst, base checkout, no PR               | Bedrock, or `[a]`     | executor  | the session's       | — (no issue)              |
 | `fleet [go]`           | batch resume                                    | per-window            | re-pinned | per-window          | —                         |
 | `models [check]`       | print the tier table; `check` it for free       | —                     | —         | —                   | —                         |
 | `cdds [n]`             | not a session verb — navigation                 | —                     | —         | —                   | —                         |
@@ -416,4 +416,4 @@ digest reads a missing sidecar as none recorded.
 **Not a `SessionEnd` hook.** A hook's stdout goes to the debug log and
 is never shown, its default budget is 1.5 seconds, and whether it fires
 on a killed process is undocumented. The one case the epilogue misses,
-a terminal closed outright, is covered by the next morning's digest.
+a terminal closed outright, is covered by the next digest.

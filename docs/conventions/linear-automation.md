@@ -64,8 +64,8 @@ does not accumulate similar trim tasks. The rest file as **small
 themed** propose-only `Claude:` batches — roughly 4–5 parts each, one
 `**Fingerprint**:` per part, composed by `trim_levers.py compose` —
 **straight into Backlog with no milestone**: the fold runs in the
-**analyst**'s own tab each morning (`.claude/skills/analyze/SKILL.md`,
-or a by-hand run of the same method) and its output is already
+**analyst**'s own tab at session start (`.claude/skills/analyze/SKILL.md`,
+or a by-hand run of it) and its output is already
 folded, so the park-then-promote hop executor filings take does not
 apply. The analyst hands the new batches, with the kill and merge
 candidates it gathered, to the curator as its first message, and

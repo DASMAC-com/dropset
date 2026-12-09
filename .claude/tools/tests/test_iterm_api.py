@@ -891,7 +891,7 @@ class DispatchPlacement(unittest.TestCase):
 
     def test_a_curate_analyze_batch_puts_the_analyst_left_of_the_curator(self):
         # The new curator tab's shell has not set its role yet, so the batch
-        # books it — the morning pre-launch's own dispatch.
+        # books it — the pre-launch's own dispatch.
         typed = self._tab("typed")
         window = self._window([typed], current=typed)
         tab_roles = asyncio.run(iterm_api._tab_roles(window))

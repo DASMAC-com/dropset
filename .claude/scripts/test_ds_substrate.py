@@ -258,7 +258,7 @@ class VerbLaunch(SubstrateHarness):
         "_ds_base() { :; }; _ds_secrets() { :; }; _ds_aws_login() { :; }; "
         "_ds_pull() { :; }; "
         # A warm day: these cases test the scheduler's own launch, not the
-        # morning pre-launch (`test_plan_cycle_loop.PreLaunch`).
+        # session-start pre-launch (`test_plan_cycle_loop.PreLaunch`).
         "_ds_plan_fresh_day() { return 1; }; "
         # A warm `schedule` would otherwise run the real disk digest.
         "_ds_disk_report() { :; }; "
@@ -315,7 +315,7 @@ class VerbLaunch(SubstrateHarness):
         )
 
     def test_a_plan_reopen_lands_on_the_mornings_substrate(self):
-        # The morning's `schedule anthropic` recorded the subscription; a bare reopen must
+        # The session start's `schedule anthropic` recorded the subscription; a bare reopen must
         # not drift onto the Bedrock default mid-day.
         self._launch("schedule anthropic")
         result, out = self._launch(
@@ -1723,6 +1723,7 @@ class VerbSurface(unittest.TestCase):
         for verb in (
             "issue",
             "schedule",
+            "plan",
             "fleet",
             "cdds",
             "models",
@@ -1733,10 +1734,10 @@ class VerbSurface(unittest.TestCase):
     def test_retired_verbs_are_gone(self):
         # `housekeeping` too: deleted, not aliased, once the scheduler's verb
         # absorbed it; `explore`, retired into `architect` with no alias or
-        # stub; `plan`, renamed `schedule` with no alias; and `task`, `chore`
-        # and `architect`, which `issue <n>` replaced outright.
+        # stub; and `task`, `chore` and `architect`, which `issue <n>`
+        # replaced outright. (`plan`, renamed `schedule`, is back as its alias.)
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        old = ("housekeeping", "explore", "plan", "task", "chore", "architect")
+        old = ("housekeeping", "explore", "task", "chore", "architect")
         for verb in (*retired, *old):
             with self.subTest(verb=verb):
                 self.assertFalse(

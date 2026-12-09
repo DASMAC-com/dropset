@@ -111,11 +111,11 @@ DIGEST_DIR = Path(".claude") / "session-metrics"
 HISTORY_NAME = "history.jsonl"
 DIGEST_GLOB = "digest-*.json"
 # The CI section's per-run job cache (`ci_metrics.py --cache-dir`), so each
-# morning's baseline re-reads only the runs since the last digest.
+# session start's baseline re-reads only the runs since the last digest.
 CI_CACHE_NAME = "ci-cache"
 # How long the CI job reads may run, inside upkeep's TIMEOUT_DIGEST (600s)
 # with the transcript walk's minute to spare. A cold cache past it is one
-# "unavailable" morning; the reads it made stay cached for the next.
+# "unavailable" session start; the reads it made stay cached for the next.
 CI_BUDGET_SECONDS = 300
 # Where the launcher epilogue leaves a session's exit-time estimate
 # (`session_metrics.py --estimate-out`): one `<session-id>.estimate` beside the
@@ -142,7 +142,7 @@ LIVE_SECONDS = 3600
 # time while the fleet runs, so the newest minutes are left to the next digest.
 UNTIL_MARGIN = datetime.timedelta(minutes=5)
 DEFAULT_SINCE_HOURS = 24
-# Rows per ranked list in a session block. The digest is read every morning,
+# Rows per ranked list in a session block. The digest is read at every session start,
 # so a block stays a few lines; the full tables are `session_metrics.py`'s.
 BLOCK_TOP_N = 3
 

@@ -51,7 +51,7 @@ writes.
 
 If this session is not live at the close, nothing is lost: the
 notes are already in the document, carried unread by the next
-morning's bootstrap and swept at the next close-out.
+session's bootstrap and swept at the next close-out.
 
 ## The deliverable: the whole document, section-patched
 
@@ -71,7 +71,7 @@ is not in the notes and is lost; write only what the notes and the board show.
 Carry no operator-actions list: an open operator action is an `[Operator]`
 issue, never document text.
 
-**Answer every over-target size line.** The morning upkeep report's `planning`
+**Answer every over-target size line.** The upkeep report's `planning`
 step sizes each top-level section and the whole document in characters against
 advisory targets (60,000 whole, 8,000 for the direction section). For each line
 marked `OVER`, the close-out either deletes under the rule above or names a
@@ -100,7 +100,7 @@ makes the tool write the preamble's `Close-out stamp: <today>` line
 what the next bootstrap's `stamps` reads as `closed`, its delta
 write. Pass it on this write alone. Each bootstrap drops the stamp,
 so a close-out that stops before this write leaves it absent and
-the morning `open`, the wholesale rewrite. A section owns its
+the next start `open`, the wholesale rewrite. A section owns its
 subsections: re-supply each one changed, `--keep` one carried
 unchanged (always the machine-written upkeep report, so the live
 copy is written, never a stale paste), or `--drop` it, else the

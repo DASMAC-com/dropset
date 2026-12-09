@@ -1,4 +1,4 @@
-"""Tests for line_width.py — the morning reports' column cap."""
+"""Tests for line_width.py — the session-start reports' column cap."""
 
 from __future__ import annotations
 

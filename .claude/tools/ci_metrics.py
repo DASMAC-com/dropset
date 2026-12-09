@@ -80,7 +80,7 @@ GH_TIMEOUT = 60
 # The day mode's baseline: the entries in the days before the window, the
 # fewest that make a median, and how far past it a figure is flagged. A job is
 # flagged only when it grew by both the factor and the floor, so a 30-second
-# job doubling to a minute is not a morning line.
+# job doubling to a minute is not a digest line.
 BASELINE_DAYS = 7
 BASELINE_MIN_POINTS = 3
 ENTRY_SLOW_FACTOR = 1.5
