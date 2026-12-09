@@ -2,8 +2,9 @@
 
 GitHub holds no AWS identity, so it cannot see whether a move of the
 `prod` or `staging` branch reached the running node.
-`.claude/tools/node_deploy.py` answers that from your own AWS login, and
-also runs a node command on the deployed task. It holds no credential of
+`.claude/tools/node_deploy.py` answers that from your own AWS login,
+runs a node command on the deployed task, and takes the schema back past
+a migration before a rollback. It holds no credential of
 its own: every call is made as whoever runs it, so AWS decides who may
 look and who may act. The profile comes from `--profile`, else the
 optional `DS_AWS_PROFILE`; `--region` overrides the profile's region.
@@ -56,6 +57,21 @@ deploy file until the staging branch carries one. A pair whose read was
 denied or failed, an AWS login that needs renewing included, is
 `UNKNOWN` rather than `DISAGREE`, since the chain was not seen.
 
+### The notes after the verdict
+
+Two `note:` lines follow the verdict when they apply, and change
+neither the verdict nor the exit:
+
+- The stack is in `UPDATE_ROLLBACK_FAILED`: the note prints the one AWS
+  CLI line that continues the rollback
+  (`aws cloudformation continue-update-rollback --stack-name …`).
+- No task is running healthy, and the newest stopped task of the service
+  refused the schema: the note prints the whole `revert` line to run,
+  with the image tag the branch's deploy file names and the version the
+  refusing binary knows. Until the rollback run moves the branch it
+  names the newer image; once it names the refusing image itself, which
+  holds no down files, the note prints `<newer tag>` instead.
+
 ## `exec`
 
 ```sh
@@ -87,12 +103,182 @@ identity does not, so on prod a session asks the operator to run the
 command. The tool reports the denial as such, never as a failure of the
 node.
 
+## Rolling back past a migration
+
+An older image refuses a database that holds a migration it does not
+know ([`node.md`](node.md), "Rolling back past a migration"), so when a
+version that carried a migration has to go back, the schema goes back
+first, on the newer image, the only one holding the down files. Three
+steps:
+
+1. **The revert line**, below.
+1. **The rollback run**, as it exists: the `Node image` workflow run by
+   hand with the last good commit, then its approval. Its deploy file
+   says desired count 1 and the older tag, so the older image starts
+   against the reverted schema.
+1. **The check**: `status` says `AGREE`, the task is healthy, and the
+   database version is the older one.
+
+The node is stopped first, so nothing migrates again between the steps
+and the older image is never started against a schema it refuses. A
+rollback run with the node still on the newer schema fails, and ECS
+restores the newer image.
+
+### `revert`
+
+```sh
+python3 .claude/tools/node_deploy.py revert prod --image <newer tag> --to <n>
+```
+
+In order, it:
+
+1. **Guards.** Refuses an environment word that is missing or unknown,
+   a tag that is not a plain tag, and a tag with no image in the
+   service's image repository. Nothing is changed yet.
+1. **Stops the node.** Sets the service's desired count to 0 on ECS and
+   waits until no task of the service runs, going no further while one
+   does. It never sets the count back: the rollback run does, so the
+   service cannot restart on the newer image and migrate again.
+1. **Prints the restore point**: the current time in UTC, and when it
+   expires, from the cluster's backup retention (1 day when the cluster
+   names none). On staging it says the clone is disposable instead.
+1. **Shows the plan.** Registers a one-off task definition in its own
+   family, `dropset-node-<env>-revert`: a copy of the service's current
+   one with the image set to the newer tag, the command
+   `dropset-node db revert --to <n>`, and no health check. It first runs
+   it once as `dropset-node db status`, the release check below, then as
+   the plan, waits, and prints its output: each version to undo and its
+   down file's text.
+1. **Asks for `<n>` to be typed.** Anything else stops here, nothing
+   applied and the node left stopped.
+1. **Applies.** Runs the same definition with
+   `dropset-node db revert --to <n> --apply`, waits, and prints its
+   output and exit code.
+1. **Prints the database version** (a one-off `dropset-node db status`
+   on the newer image) and the next step: the rollback run, then
+   `status`. That read must exit 4, the database behind the newer
+   image; an exit 0 means the database is still at the newer version,
+   so the revert did not take.
+
+A failed one-off task is reported with its exit code, or ECS's stop
+reason when the container never ran, and the node is left stopped; a
+failure while the apply task runs says it may have applied, and one
+after it says the revert applied. A plan whose output could not be read
+is not offered for confirmation. Every such failure exits 3.
+
+The one-off task copies the service's **current** task definition, its
+environment and secrets included. After a stack rollback that may be the
+older version's: a newer version that needs a new setting fails its
+plan, and is run by hand (below) with that setting added.
+
+It reads nothing from the CloudFormation stack, so it works while the
+stack is stuck in a failed rollback. Continue that rollback after the
+revert and **before** the rollback run, since a stuck stack takes no
+update (`status` prints the line). An update rollback goes back to the
+stack's prior settings, the older image, so the older node starts
+against the reverted schema; the branch still names the newer tag, and
+`status` disagrees until the rollback run moves it.
+
+Whether the rollback run (or a continued rollback) sets a desired count
+written outside the stack back to 1 is for the staging rehearsal to
+prove: the template's count is 1 on both sides, so CloudFormation may
+see no change to make. If the service stays at 0 after it, set it by
+hand:
+
+```sh
+aws ecs update-service --cluster dropset-node-prod-cluster \
+  --service dropset-node-prod-node --desired-count 1
+```
+
+**What a revert deletes.** Whatever the migrations above `<n>` added,
+rows included. Those rows can be had back for the retention window only
+by a point-in-time restore into a new cluster and a copy by hand; the
+restore point the tool prints is the time to restore to.
+
+**Who may run it.** On prod, the operator's admin login, as for `exec`.
+The tool grants nothing.
+
+**Which node release it needs.** The plan step runs `db revert --to <n>`
+without `--apply` and expects it to change nothing. A node release whose
+`db revert` applies at once, with no `--apply` flag, would apply there,
+so before the plan the tool runs `db status` once on the newer image and
+stops, nothing reverted, unless it exits 0 or 4: a node that takes
+`db status` takes the plan-then-apply revert with it.
+
+**Changing the revert path.** A PR that changes the revert path (this
+tool's `revert` or `rehearse-revert`, the node's `db revert` or
+`db status`, or the parts of the task definition the one-off task
+copies) repeats the staging rehearsal before it merges and carries the
+result in its description, and its session hands the curator a repeat
+of the prod run to file.
+
+### The same steps without the tool
+
+For the day the tool is broken, these are the AWS CLI lines it issues,
+for prod (`staging` in each name for staging). List the running tasks
+first, stop the service, wait on those tasks, and list again to see
+none:
+
+```sh
+aws ecs list-tasks --cluster dropset-node-prod-cluster \
+  --service-name dropset-node-prod-node --desired-status RUNNING
+aws ecs update-service --cluster dropset-node-prod-cluster \
+  --service dropset-node-prod-node --desired-count 0
+aws ecs wait tasks-stopped --cluster dropset-node-prod-cluster \
+  --tasks <each task arn listed>
+aws ecs list-tasks --cluster dropset-node-prod-cluster \
+  --service-name dropset-node-prod-node --desired-status RUNNING
+aws rds describe-db-clusters --db-cluster-identifier dropset-node-prod \
+  --query 'DBClusters[0].BackupRetentionPeriod'
+aws ecs describe-task-definition --task-definition \
+  "$(aws ecs describe-services --cluster dropset-node-prod-cluster \
+  --services dropset-node-prod-node --query 'services[0].taskDefinition' \
+  --output text)" --query taskDefinition > revert.json
+```
+
+Edit `revert.json`: keep only the fields the tool's `REGISTER_KEYS`
+names, those a registration takes (`containerDefinitions`, `cpu`,
+`ephemeralStorage`, `executionRoleArn`, `ipcMode`, `memory`,
+`networkMode`, `pidMode`, `placementConstraints`, `proxyConfiguration`,
+`requiresCompatibilities`, `runtimePlatform`, `taskRoleArn`, `volumes`,
+each where present), set `family` to `dropset-node-prod-revert`, and in
+the `node` container set `image` to the newer tag, `command` to
+`["dropset-node", "db", "revert", "--to", "<n>"]`, and delete
+`healthCheck`. Register it, then run each one-off task this way, with
+its command in the override, waiting and reading its log:
+
+```sh
+aws ecs register-task-definition --cli-input-json file://revert.json
+aws ecs run-task --cluster dropset-node-prod-cluster \
+  --task-definition dropset-node-prod-revert --launch-type FARGATE \
+  --network-configuration '<the service networkConfiguration, as JSON>' \
+  --overrides '{"containerOverrides": [{"name": "node",
+  "command": <the command>}]}'
+aws ecs wait tasks-stopped --cluster dropset-node-prod-cluster \
+  --tasks <task arn>
+aws ecs describe-tasks --cluster dropset-node-prod-cluster \
+  --tasks <task arn> --query 'tasks[0].containers[0].exitCode'
+aws logs get-log-events --log-group-name /dropset-node/dropset-node-prod \
+  --log-stream-name node/node/<task id> --start-from-head
+```
+
+The commands, in order:
+
+1. `["dropset-node", "db", "status"]`, the release check: go on only
+   when it exits 0 or 4, since a node without it may apply at the plan.
+1. `["dropset-node", "db", "revert", "--to", "<n>"]`, the plan. Read it.
+1. `["dropset-node", "db", "revert", "--to", "<n>", "--apply"]`.
+1. `["dropset-node", "db", "status"]`, the database version: it must
+   exit 4, the database now behind the newer image.
+
+Then the rollback run.
+
 ## Exit codes
 
-| Exit | Meaning                                                  |
-| ---- | -------------------------------------------------------- |
-| 0    | `AGREE`, or the exec session ran                         |
-| 1    | `DISAGREE`, or not exactly one task to exec into         |
-| 2    | The exec command was refused, or a usage error           |
-| 3    | A read, a tool, the login, the plugin or the exec failed |
-| 4    | AWS denied a call                                        |
+| Exit | Meaning                                                                       |
+| ---- | ----------------------------------------------------------------------------- |
+| 0    | `AGREE`, the exec session ran, or the revert applied                          |
+| 1    | `DISAGREE`, or not exactly one task to exec into                              |
+| 2    | The exec command or the revert was refused, a usage error, or `<n>` not typed |
+| 3    | A read, a tool, the login, the plugin, the exec or a one-off task failed      |
+| 4    | AWS denied a call                                                             |

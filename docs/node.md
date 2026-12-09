@@ -427,3 +427,15 @@ The `Dropset node version` check holds the tag empty on every PR and in the
 merge queue. In the queue, while staging is held, it also fails a group that
 holds the staged commit or the PR the holder record names, and any group when
 no active record exists, so a PR cannot merge holding staging.
+
+## Rolling back past a migration
+
+An older image refuses a database that holds a migration it does not
+know, so a node version that carried a migration cannot go back by an
+image rollback alone. The schema goes back first, on the newer image,
+with `node_deploy.py revert`; then the ordinary rollback run brings the
+older image back. The procedure, as tool lines and as the plain AWS CLI
+lines they issue, is in [`node-deploy.md`](node-deploy.md), "Rolling
+back past a migration", with what a revert deletes and the rule for a
+PR that changes the revert path (the node's `db revert` or `db status`
+included): it repeats the staging rehearsal before it merges.
