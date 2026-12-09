@@ -1117,16 +1117,33 @@ pub fn send(
 /// mainnet endpoint commonly embeds an API key in it. Every send's error
 /// reaches the log pane and the log file, so those kinds are reduced to a
 /// fixed message, for the reason [`fetch_fresh`] gives. Errors the node itself
-/// returned (an RPC error, a transaction or signing error) carry no URL and
-/// are the diagnostic an operator needs, so they pass through.
+/// returned (an RPC error, a transaction or signing error) are the diagnostic
+/// an operator needs, so they pass through, unless their text carries a URL at
+/// all: the client wraps some transport failures as an RPC error (an account
+/// read reports `AccountNotFound: … error sending request for url (…)`), so
+/// the kind alone does not prove the text is URL-free.
 pub fn describe_rpc_error(err: &solana_client::client_error::ClientError) -> String {
     use solana_client::client_error::ClientErrorKind as Kind;
-    match err.kind() {
-        Kind::RpcError(_) | Kind::TransactionError(_) | Kind::SigningError(_) => err.to_string(),
-        _ => "RPC transport error (detail withheld: it can carry the endpoint URL, which \
-              commonly embeds a key)"
-            .to_string(),
+    let text = err.to_string();
+    let node_error = matches!(
+        err.kind(),
+        Kind::RpcError(_) | Kind::TransactionError(_) | Kind::SigningError(_)
+    );
+    if node_error && !text.contains("://") {
+        return text;
     }
+    "RPC transport error (detail withheld: it can carry the endpoint URL, which commonly \
+     embeds a key)"
+        .to_string()
+}
+
+/// A `map_err` adapter: a failed RPC call as `what: <description>`, through
+/// [`describe_rpc_error`], so the raw client error never reaches an
+/// `anyhow` chain (`.context` would keep it, and `{e:#}` prints it).
+pub fn described(
+    what: &str,
+) -> impl Fn(solana_client::client_error::ClientError) -> anyhow::Error + '_ {
+    move |e| anyhow::anyhow!("{what}: {}", describe_rpc_error(&e))
 }
 
 /// Like [`send`], but also reports the transaction's compute-unit cost — the
@@ -1269,6 +1286,24 @@ mod tests {
         let msg = format!("{err:#}");
         assert!(!msg.contains("LeakedToken"), "{msg}");
         assert!(!msg.contains("127.0.0.1"), "{msg}");
+    }
+
+    #[test]
+    fn a_node_error_passes_through_unless_it_carries_a_url() {
+        use solana_client::{client_error::ClientError, rpc_request::RpcError};
+        let plain = ClientError::from(RpcError::ForUser("AccountNotFound: pubkey=X".into()));
+        assert_eq!(describe_rpc_error(&plain), "AccountNotFound: pubkey=X");
+        let wrapped = ClientError::from(RpcError::ForUser(
+            "AccountNotFound: pubkey=X: error sending request for url \
+             (https://rpc.example.com/?api-key=LeakedToken)"
+                .into(),
+        ));
+        let msg = format!("{:#}", described("account")(wrapped));
+        assert!(
+            !msg.contains("LeakedToken") && !msg.contains("://"),
+            "{msg}"
+        );
+        assert!(msg.starts_with("account: RPC transport error"), "{msg}");
     }
 
     #[test]
