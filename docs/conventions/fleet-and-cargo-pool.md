@@ -200,8 +200,9 @@ new, since cargo never removes what it no longer needs.
 the target root, with its size and whether a cargo build is running on it right
 now. The build-queue read is the load probe's own, each cargo root attributed to
 the entry its `CARGO_BUILD_BUILD_DIR` names (else its target dir, for a
-pre-split shell). It removes every lane with no build running, and every non-lane entry but a private target directory (below): the
-stale two-hex-character directories of an older layout, a lane above the current
+pre-split shell). It removes every lane with no build running, and every
+non-lane entry but a private target directory (below): the stale
+two-hex-character directories of an older layout, a lane above the current
 count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
 running is skipped and the line says so. A session that opened before the
 pre-launch and started a build is the usual cause, and that lane waits for the
