@@ -88,7 +88,9 @@ fn build_from(raw: Option<&str>) -> &str {
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Run,
-    Revert { to: i64 },
+    Revert {
+        to: i64,
+    },
     /// Exactly `health`: answer the health check.
     Health,
 }
