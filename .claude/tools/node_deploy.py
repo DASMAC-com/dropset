@@ -21,7 +21,18 @@ Subcommands:
     (branch/sync, sync/stack, stack/task, then a non-zero door), or
     ``UNKNOWN`` naming a read that was denied or failed.
 
-  ``--json`` prints every read in full instead.
+  ``--json`` prints every read in full instead. Two notes follow the facts
+  when they apply: a stack stuck in ``UPDATE_ROLLBACK_FAILED`` (with the AWS
+  line that continues its rollback), and a newest stopped task that refused
+  the schema (with the whole ``revert`` line to run).
+
+* ``revert prod|staging --image <tag> --to <n>`` — takes the schema back to
+  version ``<n>`` with the newer image ``<tag>``, the only one holding the
+  down files: stops the service (desired count 0, never set back here),
+  prints the restore point, runs ``dropset-node db revert --to <n>`` as a
+  one-off task to show the plan, asks for ``<n>`` to be typed, runs it again
+  with ``--apply``, then ``db status``, and names the next step (the rollback
+  run). It reads nothing from the stack, so it works while the stack is stuck.
 
 * ``exec prod|staging -- <subcommand> [args]`` — runs ``dropset-node
   <subcommand> [args]`` in the running task through ECS Exec and prints its
@@ -32,11 +43,11 @@ Subcommands:
   these subcommands ignores its arguments and starts a second node in the
   task: run ``exec`` only against a node release that has them.
 
-Exit 0 on AGREE or a successful exec session, 1 on DISAGREE or no task to exec
-into, 2 on a refused command, 3 when a read, a tool, the login or the exec
-failed, 4 when AWS denied a call: a denial is reported as such, never as a
-failure of the node. An exec's exit is the session's, not the node command's,
-so read its output.
+Exit 0 on AGREE, a successful exec session or an applied revert, 1 on DISAGREE
+or no task to exec into, 2 on a refused command or a revert not confirmed, 3
+when a read, a tool, the login, the exec or a revert task failed, 4 when AWS
+denied a call: a denial is reported as such, never as a failure of the node.
+An exec's exit is the session's, not the node command's, so read its output.
 
 The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and ``--region``.
 See ``docs/node-deploy.md``.
@@ -53,7 +64,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 REPO = "DASMAC-com/dropset"
@@ -96,6 +109,29 @@ _TEMPLATE_PATH = re.compile(
 )
 _PLAIN_START = re.compile(rf"^{BINARY} (\S+) (\S+) started$")
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9._=:,/@+-]+$")
+_IMAGE_TAG_SHAPE = re.compile(r"^[A-Za-z0-9._-]+$")
+# The node's refusal of a database ahead of it (the manifest design's MR5).
+_REFUSAL = re.compile(r"database is at (\d+), this binary knows up to (\d+)")
+
+#: The stack status a rollback that could not finish leaves.
+ROLLBACK_FAILED = "UPDATE_ROLLBACK_FAILED"
+
+#: The task definition fields a registration takes back, copied as they are.
+REGISTER_KEYS = (
+    "containerDefinitions", "cpu", "ephemeralStorage", "executionRoleArn",
+    "ipcMode", "memory", "networkMode", "pidMode", "placementConstraints",
+    "proxyConfiguration", "requiresCompatibilities", "runtimePlatform",
+    "taskRoleArn", "volumes",
+)  # fmt: skip
+
+#: How the rollback run is named in the revert's closing step.
+ROLLBACK_RUN = (
+    "the `Node image` workflow (.github/workflows/node-image.yml), run by "
+    "hand with the last good commit, then its approval"
+)
+
+#: The retention RDS gives a cluster that names none.
+DEFAULT_RETENTION_DAYS = 1
 
 Runner = Callable[[list[str]], "tuple[int, str, str]"]
 
@@ -144,6 +180,24 @@ class Names:
     @property
     def log_group(self) -> str:
         return f"/dropset-node/dropset-node-{self.env}"
+
+    @property
+    def revert_family(self) -> str:
+        """The one-off revert task's own family, apart from the service's."""
+        return f"dropset-node-{self.env}-revert"
+
+    @property
+    def db_cluster(self) -> str:
+        return f"dropset-node-{self.env}"
+
+
+def revert_line(env: str, tag: str, to: int | str) -> str:
+    return f"python3 .claude/tools/node_deploy.py revert {env} --image {tag} --to {to}"
+
+
+def node_command(*args: str) -> list[str]:
+    """A ``dropset-node`` argv; the image's CMD is the binary, with no entrypoint."""
+    return [BINARY, *args]
 
 
 @dataclass
@@ -220,6 +274,8 @@ class Deploy:
     region: str | None = None
     runner: Runner = _run_command
     which: Callable[[str], "str | None"] = shutil.which
+    now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    ask: Callable[[str], str] = input
 
     def _call(self, argv: list[str], what: str) -> str:
         code, out, err = self.runner(argv)
@@ -458,6 +514,285 @@ class Deploy:
                 facts["sync"] = Fact(exc.state, f"the watched-file compare: {exc}")
         return facts
 
+    def read_refusal(self) -> dict | None:
+        """The newest stopped task's refusal of the schema, or None."""
+        n = self.names
+        reply = self._aws(
+            ["ecs", "list-tasks", "--cluster", n.cluster, "--service-name",
+             n.service, "--desired-status", "STOPPED"],
+            "the stopped task listing",
+        )  # fmt: skip
+        arns = list(reply.get("taskArns") or [])[:100]
+        if not arns:
+            return None
+        tasks = (
+            self._aws(
+                ["ecs", "describe-tasks", "--cluster", n.cluster, "--tasks", *arns],
+                "the stopped task read",
+            ).get("tasks")
+            or []
+        )
+        if not tasks:
+            return None
+        newest = max(tasks, key=lambda t: str(t.get("stoppedAt") or ""))
+        text = self.task_output(newest.get("taskArn") or "", START_LINE_SCAN)
+        match = _REFUSAL.search(text)
+        if not match:
+            return None
+        return {"task": newest.get("taskArn"), "at": match.group(1),
+                "knows": match.group(2)}  # fmt: skip
+
+    def notes(self, facts: dict[str, Fact]) -> list[str]:
+        """The lines that say what to run next, after the facts."""
+        lines = []
+        stack, task, branch = facts["stack"], facts["task"], facts["branch"]
+        if stack.state == "ok" and stack.values["status"] == ROLLBACK_FAILED:
+            lines.append(
+                f"note: the stack is stuck in {ROLLBACK_FAILED}; continue its "
+                f"rollback with: aws cloudformation continue-update-rollback "
+                f"--stack-name {self.names.stack}"
+            )
+        t = task.values
+        healthy = (task.state == "ok" and "count" not in t
+                   and t.get("status") == "RUNNING"
+                   and t.get("health") != "UNHEALTHY")  # fmt: skip
+        if healthy:
+            return lines
+        try:
+            refusal = self.read_refusal()
+        except ReadFailed as exc:
+            return [*lines, f"note: the stopped tasks were not read ({exc})"]
+        if refusal:
+            tag = branch.values.get("image_tag") if branch.state == "ok" else ""
+            lines.append(
+                f"note: the newest stopped task refused the schema (the database "
+                f"is at {refusal['at']}, its binary knows up to "
+                f"{refusal['knows']}); revert it with: "
+                + revert_line(self.names.env, tag or "<newer tag>", refusal["knows"])
+            )
+        return lines
+
+    # --- revert ------------------------------------------------------------
+
+    def task_output(self, arn: str, limit: int | None = None) -> str:
+        """The text a task of the node container wrote to its log stream."""
+        task_id = arn.rsplit("/", 1)[-1]
+        args = ["logs", "get-log-events", "--log-group-name", self.names.log_group,
+                "--log-stream-name", f"{CONTAINER}/{CONTAINER}/{task_id}",
+                "--start-from-head"]  # fmt: skip
+        if limit:
+            args += ["--limit", str(limit)]
+        reply = self._aws(args, "the task log read")
+        return "\n".join(
+            (e.get("message") or "").rstrip("\n") for e in reply.get("events") or []
+        )
+
+    def service_and_definition(self) -> tuple[dict, dict]:
+        n = self.names
+        services = self._aws(
+            ["ecs", "describe-services", "--cluster", n.cluster,
+             "--services", n.service],
+            "the service read",
+        ).get("services") or []  # fmt: skip
+        if not services:
+            raise ReadFailed("missing", f"no service {n.service}")
+        service = services[0]
+        definition = self._aws(
+            ["ecs", "describe-task-definition", "--task-definition",
+             service.get("taskDefinition") or ""],
+            "the task definition read",
+        ).get("taskDefinition") or {}  # fmt: skip
+        if not any(c.get("name") == CONTAINER
+                   for c in definition.get("containerDefinitions") or []):  # fmt: skip
+            raise ReadFailed(
+                "missing", f"the service's task definition has no {CONTAINER} container"
+            )
+        return service, definition
+
+    @staticmethod
+    def image_for(definition: dict, tag: str) -> str:
+        """The node container's image repository, at ``tag``."""
+        container = next(c for c in definition["containerDefinitions"]
+                         if c.get("name") == CONTAINER)  # fmt: skip
+        repo = (container.get("image") or "").split("@", 1)[0]
+        if ":" in repo.rsplit("/", 1)[-1]:
+            repo = repo.rsplit(":", 1)[0]
+        return f"{repo}:{tag}"
+
+    def image_exists(self, image: str) -> bool:
+        repo, _, tag = image.rpartition(":")
+        try:
+            self._aws(
+                ["ecr", "describe-images", "--repository-name",
+                 repo.split("/", 1)[-1], "--image-ids", f"imageTag={tag}"],
+                f"the image {tag} read",
+            )  # fmt: skip
+        except ReadFailed as exc:
+            if exc.state == "missing" or "ImageNotFound" in str(exc):
+                return False
+            raise
+        return True
+
+    def stop_service(self) -> int:
+        """Set the desired count to 0 and wait until no task runs; the count."""
+        n = self.names
+        arns = self.running_tasks()
+        self._aws(
+            ["ecs", "update-service", "--cluster", n.cluster, "--service",
+             n.service, "--desired-count", "0"],
+            "the desired count write",
+        )  # fmt: skip
+        if arns:
+            self._aws(
+                ["ecs", "wait", "tasks-stopped", "--cluster", n.cluster,
+                 "--tasks", *arns],
+                "the wait for the node to stop",
+            )  # fmt: skip
+        left = self.running_tasks()
+        if left:
+            raise ReadFailed("error", f"{len(left)} task(s) of {n.service} still run")
+        return len(arns)
+
+    def restore_lines(self) -> list[str]:
+        if self.names.env == "staging":
+            return [
+                "restore: none needed; the staging database is a disposable clone "
+                "of prod"
+            ]
+        clusters = self._aws(
+            ["rds", "describe-db-clusters", "--db-cluster-identifier",
+             self.names.db_cluster],
+            "the database cluster read",
+        ).get("DBClusters") or []  # fmt: skip
+        days = (clusters[0] if clusters else {}).get("BackupRetentionPeriod")
+        days = int(days or DEFAULT_RETENTION_DAYS)
+        point = self.now().astimezone(timezone.utc).replace(microsecond=0)
+        until = point + timedelta(days=days)
+        stamp = "%Y-%m-%dT%H:%M:%SZ"
+        return [
+            f"restore: the point-in-time restore point is {point.strftime(stamp)} "
+            f"(UTC); it can be restored until {until.strftime(stamp)}, the "
+            f"cluster's {days}-day backup retention"
+        ]
+
+    def register_revert(self, definition: dict, image: str, to: int) -> str:
+        """Register the one-off revert task definition; its ARN."""
+        spec = {k: deepcopy(definition[k]) for k in REGISTER_KEYS
+                if definition.get(k) not in (None, [], {})}  # fmt: skip
+        spec["family"] = self.names.revert_family
+        for container in spec["containerDefinitions"]:
+            if container.get("name") == CONTAINER:
+                container["image"] = image
+                container["command"] = node_command("db", "revert", "--to", str(to))
+                container.pop("healthCheck", None)
+        reply = self._aws(
+            ["ecs", "register-task-definition", "--cli-input-json",
+             json.dumps(spec)],
+            "the revert task definition write",
+        )  # fmt: skip
+        arn = (reply.get("taskDefinition") or {}).get("taskDefinitionArn")
+        if not arn:
+            raise ReadFailed("error", "the registration returned no ARN")
+        return arn
+
+    def run_one_off(
+        self, definition_arn: str, service: dict, command: list[str]
+    ) -> tuple[int | None, str, str]:
+        """Run ``command`` once and wait: (exit code, output, stop reason)."""
+        n = self.names
+        overrides = {"containerOverrides": [{"name": CONTAINER, "command": command}]}
+        reply = self._aws(
+            ["ecs", "run-task", "--cluster", n.cluster, "--task-definition",
+             definition_arn, "--launch-type", "FARGATE",
+             "--network-configuration",
+             json.dumps(service.get("networkConfiguration") or {}),
+             "--overrides", json.dumps(overrides), "--started-by",
+             "node_deploy-revert"],
+            f"the one-off {shlex.join(command)!r} start",
+        )  # fmt: skip
+        tasks = reply.get("tasks") or []
+        if not tasks:
+            raise ReadFailed(
+                "error", f"the one-off task did not start: {reply.get('failures')}"
+            )
+        arn = tasks[0].get("taskArn") or ""
+        self._aws(
+            ["ecs", "wait", "tasks-stopped", "--cluster", n.cluster, "--tasks", arn],
+            "the wait for the one-off task",
+        )
+        described = self._aws(
+            ["ecs", "describe-tasks", "--cluster", n.cluster, "--tasks", arn],
+            "the one-off task read",
+        ).get("tasks") or [{}]
+        task = described[0]
+        container = next(
+            (c for c in task.get("containers") or [] if c.get("name") == CONTAINER),
+            {},
+        )
+        return (container.get("exitCode"), self.task_output(arn),
+                task.get("stoppedReason") or "")  # fmt: skip
+
+    def revert(self, tag: str, to: int) -> int:
+        """The revert procedure's first step, printing as it goes; the exit."""
+        n = self.names
+        if not _IMAGE_TAG_SHAPE.match(tag):
+            print(f"REFUSED: {tag!r} is not an image tag", file=sys.stderr)
+            return EXIT_REFUSED
+        stopped = False
+        try:
+            service, definition = self.service_and_definition()
+            image = self.image_for(definition, tag)
+            if not self.image_exists(image):
+                print(f"REFUSED: no image {image}; nothing was changed",
+                      file=sys.stderr)  # fmt: skip
+                return EXIT_REFUSED
+            print(f"stop: setting {n.service}'s desired count to 0")
+            count = self.stop_service()
+            stopped = True
+            print(f"stop: no task of {n.service} runs ({count} stopped); the "
+                  "rollback run sets the count back, this tool never does")  # fmt: skip
+            for line in self.restore_lines():
+                print(line)
+            arn = self.register_revert(definition, image, to)
+            print(f"plan: registered {arn}")
+            steps = (("plan", ()), ("apply", ("--apply",)))
+            for step, extra in steps:
+                if step == "apply":
+                    typed = self._typed(to)
+                    if typed != str(to):
+                        print(f"STOPPED: {typed!r} is not {to}; nothing was applied "
+                              f"and the node is left stopped", file=sys.stderr)  # fmt: skip
+                        return EXIT_REFUSED
+                command = node_command("db", "revert", "--to", str(to), *extra)
+                code, out, reason = self.run_one_off(arn, service, command)
+                print(f"{step}: {shlex.join(command)} exited {code}")
+                if out:
+                    print(out)
+                if code != 0:
+                    print(f"FAILED: the {step} task exited {code}"
+                          f"{f' ({reason})' if reason else ''}; the node is left "
+                          "stopped", file=sys.stderr)  # fmt: skip
+                    return EXIT_ERROR
+            code, out, _ = self.run_one_off(arn, service, node_command("db", "status"))
+            print(f"version: {BINARY} db status on {tag} exited {code}")
+            if out:
+                print(out)
+        except ReadFailed as exc:
+            left = "; the node is left stopped" if stopped else ""
+            prefix = "DENIED" if exc.state == "denied" else "FAILED"
+            print(f"{prefix}: {exc}{left}", file=sys.stderr)
+            return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
+        print(f"next: run the rollback, {ROLLBACK_RUN}; then "
+              f"python3 .claude/tools/node_deploy.py status {n.env}")  # fmt: skip
+        return EXIT_OK
+
+    def _typed(self, to: int) -> str:
+        try:
+            return self.ask(f"Type {to} to apply this revert (anything else stops): "
+                            ).strip()  # fmt: skip
+        except EOFError:
+            return ""
+
     # --- exec --------------------------------------------------------------
 
     def exec_node(self, node_argv: list[str]) -> tuple[int, str]:
@@ -611,7 +946,26 @@ def _parser() -> argparse.ArgumentParser:
               "<subcommand> [args]",
     )  # fmt: skip
     common(run)
+
+    revert = sub.add_parser(
+        "revert", help="take the schema back with the newer image's down files"
+    )
+    common(revert)
+    revert.add_argument(
+        "--image",
+        required=True,
+        metavar="TAG",
+        help="the newer image, the one holding the down files",
+    )
+    revert.add_argument("--to", required=True, type=_version, metavar="N",
+                        help="the schema version to go back to")  # fmt: skip
     return parser
+
+
+def _version(text: str) -> int:
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"{text!r} is not a schema version")
+    return int(text)
 
 
 def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
@@ -636,12 +990,15 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
         code, message = deploy.exec_node(node_argv)
         print(message, file=sys.stdout if code == EXIT_OK else sys.stderr)
         return code
+    if args.command == "revert":
+        return deploy.revert(args.image, args.to)
 
     facts = deploy.status()
     line, code = verdict(facts)
+    notes = deploy.notes(facts)
     if args.json:
         print(json.dumps(
-            {"env": names.env, "verdict": line,
+            {"env": names.env, "verdict": line, "notes": notes,
              "facts": {k: f.as_json() for k, f in facts.items()}},
             indent=2,
         ))  # fmt: skip
@@ -649,6 +1006,8 @@ def main(argv: list[str] | None = None, deploy: Deploy | None = None) -> int:
         for text in summary_lines(names, facts):
             print(text)
         print(f"verdict: {line}")
+        for text in notes:
+            print(text)
     return code
 
 

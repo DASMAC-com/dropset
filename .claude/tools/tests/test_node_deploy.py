@@ -425,5 +425,315 @@ class ExecTests(unittest.TestCase):
         self.assertIn("Ask the operator", err)
 
 
+NEW_TAG = "0.1.3"
+REPO_URI = "111122223333.dkr.ecr.us-east-1.amazonaws.com/docker-hub/dasmac/dropset-node"
+SERVICE_TD = (
+    "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-prod-node:4"
+)
+REVERT_TD = (
+    "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-prod-revert:1"
+)
+ONE_OFF = "arn:aws:ecs:us-east-1:111122223333:task/dropset-node-prod-cluster/"
+REFUSAL = ("the database is at 7, this binary knows up to 6; run "
+           "`dropset-node db revert --to 6` from the newer image")  # fmt: skip
+NOT_FOUND = (254, "", "An error occurred (ImageNotFoundException) when calling the "
+             "DescribeImages operation: The image with imageId {imageTag:'9.9.9'} "
+             "does not exist within the repository")  # fmt: skip
+
+
+def task_definition() -> dict:
+    return {"taskDefinition": {
+        "taskDefinitionArn": SERVICE_TD, "family": "dropset-node-prod-node",
+        "revision": 4, "status": "ACTIVE", "cpu": "256", "memory": "512",
+        "networkMode": "awsvpc", "requiresCompatibilities": ["FARGATE"],
+        "executionRoleArn": "arn:aws:iam::111122223333:role/exec",
+        "taskRoleArn": "arn:aws:iam::111122223333:role/task", "volumes": [],
+        "containerDefinitions": [{
+            "name": "node", "image": f"{REPO_URI}:{TAG}", "essential": True,
+            "healthCheck": {"command": ["CMD", "/usr/local/bin/dropset-node",
+                                        "health"]},
+            "logConfiguration": {"logDriver": "awslogs"},
+        }],
+    }}  # fmt: skip
+
+
+class RevertShell(FakeShell):
+    """A shell for the revert: one running task that stops, then one-offs.
+
+    Each one-off task is named by its step (plan, apply, status), so its
+    exit code and its log are keyed on the step.
+    """
+
+    def __init__(self, exits: dict | None = None, still_running=False, **kw) -> None:
+        self.exits = {"plan": 0, "apply": 0, "status": 0, **(exits or {})}
+        self.stopped = False
+        self.still_running = still_running
+        self.registered: dict | None = None
+        base = {
+            "describe-services": json.dumps({"services": [{
+                "taskDefinition": SERVICE_TD,
+                "networkConfiguration": {"awsvpcConfiguration": {
+                    "subnets": ["subnet-1"], "securityGroups": ["sg-0123"]}},
+            }]}),
+            "describe-task-definition": json.dumps(task_definition()),
+            "describe-images": json.dumps({"imageDetails": [{}]}),
+            "update-service": self._update,
+            "wait": "",
+            "list-tasks": self._list,
+            "describe-db-clusters": json.dumps(
+                {"DBClusters": [{"BackupRetentionPeriod": 7}]}),
+            "register-task-definition": self._register,
+            "run-task": self._run,
+            "describe-tasks": self._describe,
+            "logs": self._logs,
+        }  # fmt: skip
+        super().__init__(**{**base, **kw})
+
+    def _update(self, argv):
+        self.stopped = True
+        return "{}"
+
+    def _list(self, argv):
+        running = not self.stopped or self.still_running
+        return json.dumps({"taskArns": [TASK_ARN] if running else []})
+
+    def _register(self, argv):
+        self.registered = json.loads(argv[argv.index("--cli-input-json") + 1])
+        return json.dumps({"taskDefinition": {"taskDefinitionArn": REVERT_TD}})
+
+    @staticmethod
+    def step(command: list[str]) -> str:
+        if "status" in command:
+            return "status"
+        return "apply" if "--apply" in command else "plan"
+
+    def _run(self, argv):
+        overrides = json.loads(argv[argv.index("--overrides") + 1])
+        command = overrides["containerOverrides"][0]["command"]
+        return json.dumps({"tasks": [{"taskArn": ONE_OFF + self.step(command)}]})
+
+    def _describe(self, argv):
+        step = argv[argv.index("--tasks") + 1].rsplit("/", 1)[-1]
+        return json.dumps({"tasks": [{
+            "stoppedReason": "Essential container in task exited",
+            "containers": [{"name": "node", "exitCode": self.exits[step]}],
+        }]})  # fmt: skip
+
+    def _logs(self, argv):
+        step = argv[argv.index("--log-stream-name") + 1].rsplit("/", 1)[-1]
+        text = {"plan": "would undo 7: DROP TABLE chains;",
+                "apply": "undid 7", "status": "database 6, binary 7"}  # fmt: skip
+        return json.dumps({"events": [{"message": text.get(step, "")}]})
+
+    def families(self) -> list[str]:
+        """Each call as its service and verb, the plan's order."""
+        return [f"{c[1]} {c[2]}" for c in self.calls]
+
+
+def run_revert(shell, *args, typed="6", env="prod"):
+    out, err = io.StringIO(), io.StringIO()
+    deploy = nd.Deploy(
+        nd.Names(env),
+        runner=shell,
+        ask=lambda _: typed,
+        now=lambda: nd.datetime(2026, 12, 8, 10, 0, 0, tzinfo=nd.timezone.utc),
+    )
+    argv = ["revert", env, "--profile", "", "--image", NEW_TAG, "--to", "6", *args]
+    with redirect_stdout(out), redirect_stderr(err):
+        code = nd.main(argv, deploy=deploy)
+    return code, out.getvalue(), err.getvalue()
+
+
+class RevertTests(unittest.TestCase):
+    def test_calls_run_in_the_procedures_order(self) -> None:
+        shell = RevertShell()
+        code, out, _ = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertEqual(shell.families(), [
+            "ecs describe-services", "ecs describe-task-definition",
+            "ecr describe-images",
+            "ecs list-tasks", "ecs update-service", "ecs wait", "ecs list-tasks",
+            "rds describe-db-clusters",
+            "ecs register-task-definition",
+            *["ecs run-task", "ecs wait", "ecs describe-tasks",
+              "logs get-log-events"] * 3,
+        ])  # fmt: skip
+        update = next(c for c in shell.calls if c[2] == "update-service")
+        self.assertEqual(update[update.index("--desired-count") + 1], "0")
+        self.assertIn("would undo 7", out)
+        self.assertIn("database 6, binary 7", out)
+        self.assertIn("next: run the rollback", out)
+        self.assertIn("status prod", out)
+
+    def test_the_one_off_definition_copies_the_service(self) -> None:
+        shell = RevertShell()
+        run_revert(shell)
+        spec = shell.registered
+        self.assertEqual(spec["family"], "dropset-node-prod-revert")
+        self.assertNotIn("taskDefinitionArn", spec)
+        self.assertNotIn("revision", spec)
+        self.assertNotIn("volumes", spec)
+        (node,) = spec["containerDefinitions"]
+        self.assertEqual(node["image"], f"{REPO_URI}:{NEW_TAG}")
+        self.assertEqual(node["command"],
+                         ["dropset-node", "db", "revert", "--to", "6"])  # fmt: skip
+        self.assertNotIn("healthCheck", node)
+        self.assertEqual(node["logConfiguration"], {"logDriver": "awslogs"})
+        image = next(c for c in shell.calls if c[1] == "ecr")
+        self.assertIn("docker-hub/dasmac/dropset-node", image)
+        self.assertIn(f"imageTag={NEW_TAG}", image)
+
+    def test_prod_prints_the_restore_point_and_its_expiry(self) -> None:
+        _, out, _ = run_revert(RevertShell())
+        self.assertIn("restore point is 2026-12-08T10:00:00Z (UTC)", out)
+        self.assertIn("until 2026-12-15T10:00:00Z", out)
+        self.assertIn("7-day backup retention", out)
+
+    def test_retention_defaults_to_one_day(self) -> None:
+        shell = RevertShell(**{"describe-db-clusters": json.dumps(
+            {"DBClusters": [{}]})})  # fmt: skip
+        _, out, _ = run_revert(shell)
+        self.assertIn("until 2026-12-09T10:00:00Z", out)
+
+    def test_staging_says_the_clone_is_disposable(self) -> None:
+        shell = RevertShell()
+        code, out, _ = run_revert(shell, env="staging")
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertIn("disposable clone", out)
+        self.assertNotIn("restore point", out)
+        self.assertFalse(any(c[1] == "rds" for c in shell.calls))
+
+    def test_a_missing_env_word_is_refused(self) -> None:
+        for argv in (["revert", "--image", NEW_TAG, "--to", "6"],
+                     ["revert", "dev", "--image", NEW_TAG, "--to", "6"]):  # fmt: skip
+            shell = RevertShell()
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                nd.main(argv, deploy=nd.Deploy(nd.Names("prod"), runner=shell))
+            self.assertEqual(ctx.exception.code, nd.EXIT_REFUSED)
+            self.assertEqual(shell.calls, [])
+
+    def test_a_bad_version_is_refused(self) -> None:
+        shell = RevertShell()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            nd.main(["revert", "prod", "--image", NEW_TAG, "--to", "six"],
+                    deploy=nd.Deploy(nd.Names("prod"), runner=shell))  # fmt: skip
+        self.assertEqual(ctx.exception.code, nd.EXIT_REFUSED)
+        self.assertEqual(shell.calls, [])
+
+    def test_a_tag_with_a_path_is_refused_unread(self) -> None:
+        shell = RevertShell()
+        out, err = io.StringIO(), io.StringIO()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell)
+        with redirect_stdout(out), redirect_stderr(err):
+            code = nd.main(["revert", "prod", "--image", "x/y:1", "--to", "6"],
+                           deploy=deploy)  # fmt: skip
+        self.assertEqual(code, nd.EXIT_REFUSED)
+        self.assertEqual(shell.calls, [])
+
+    def test_a_tag_with_no_image_stops_before_the_stop(self) -> None:
+        shell = RevertShell(**{"describe-images": NOT_FOUND})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_REFUSED)
+        self.assertIn("no image", err)
+        self.assertFalse(shell.stopped)
+        self.assertNotIn("ecs update-service", shell.families())
+
+    def test_a_task_still_running_goes_no_further(self) -> None:
+        shell = RevertShell(still_running=True)
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("still run", err)
+        self.assertIsNone(shell.registered)
+        self.assertNotIn("ecs run-task", shell.families())
+
+    def test_a_wrong_typed_version_stops_before_the_apply(self) -> None:
+        shell = RevertShell()
+        code, out, err = run_revert(shell, typed="7")
+        self.assertEqual(code, nd.EXIT_REFUSED)
+        self.assertIn("would undo 7", out)
+        self.assertIn("left stopped", err)
+        runs = [c for c in shell.calls if c[2] == "run-task"]
+        self.assertEqual(len(runs), 1)
+        self.assertNotIn("--apply", " ".join(runs[0]))
+
+    def test_a_failed_plan_reports_its_exit_and_leaves_the_node_stopped(self) -> None:
+        shell = RevertShell(exits={"plan": 2})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("plan task exited 2", err)
+        self.assertIn("left stopped", err)
+        self.assertEqual(sum(c[2] == "run-task" for c in shell.calls), 1)
+        updates = [c for c in shell.calls if c[2] == "update-service"]
+        self.assertEqual(len(updates), 1)
+
+    def test_a_failed_apply_reports_its_exit(self) -> None:
+        shell = RevertShell(exits={"apply": 1})
+        code, out, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("exited 1", out)
+        self.assertIn("apply task exited 1", err)
+        self.assertNotIn("next:", out)
+
+    def test_a_task_that_never_ran_names_its_stop_reason(self) -> None:
+        shell = RevertShell(exits={"plan": None})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("Essential container in task exited", err)
+
+    def test_a_denied_stop_is_a_denial(self) -> None:
+        shell = RevertShell(**{"update-service": DENIED})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_DENIED)
+        self.assertIn("DENIED", err)
+
+
+class StatusNoteTests(unittest.TestCase):
+    def test_a_stuck_rollback_prints_the_line_that_continues_it(self) -> None:
+        stack = json.dumps({"Stacks": [{
+            "StackStatus": "UPDATE_ROLLBACK_FAILED",
+            "Parameters": [{"ParameterKey": "ImageTag", "ParameterValue": TAG}],
+        }]})  # fmt: skip
+        code, out = run_status(FakeShell(stack=stack))
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn(
+            "aws cloudformation continue-update-rollback --stack-name "
+            "dropset-node-prod-service", out,
+        )  # fmt: skip
+
+    def test_a_refusing_stopped_task_prints_the_whole_revert_line(self) -> None:
+        def tasks(argv):
+            stopped = "STOPPED" in argv
+            return json.dumps({"taskArns": [TASK_ARN + "-old", TASK_ARN]
+                               if stopped else []})  # fmt: skip
+
+        def described(argv):
+            return json.dumps({"tasks": [
+                {"taskArn": TASK_ARN + "-old", "stoppedAt": "2026-12-08T09:00:00Z"},
+                {"taskArn": TASK_ARN, "stoppedAt": "2026-12-08T10:00:00Z"},
+            ]})  # fmt: skip
+
+        def logs(argv):
+            stream = argv[argv.index("--log-stream-name") + 1]
+            text = "starting" if stream.endswith("-old") else REFUSAL
+            return json.dumps({"events": [{"message": text}]})
+
+        shell = FakeShell(**{"list-tasks": tasks, "describe-tasks": described,
+                             "logs": logs})  # fmt: skip
+        code, out = run_status(shell)
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("the database is at 7, its binary knows up to 6", out)
+        self.assertIn(
+            f"python3 .claude/tools/node_deploy.py revert prod --image {TAG} --to 6",
+            out,
+        )
+
+    def test_a_healthy_task_reads_no_stopped_tasks(self) -> None:
+        shell = FakeShell()
+        code, out = run_status(shell)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertNotIn("note:", out)
+        self.assertFalse(any("STOPPED" in c for c in shell.calls))
+
+
 if __name__ == "__main__":
     unittest.main()
