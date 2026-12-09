@@ -426,8 +426,8 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   without one or with any item undisposed, before any write, and
   `post-merge` runs it as a `--dry-run` before asking the close
   question. The order is load-bearing: once the
-  close removes the worktree, guard wiring that predates "Wiring
-  fails open" (`guard-hooks.md`) blocks every Bash and file
+  close removes the worktree, guard wiring that predates
+  `guard-hooks.md` → "Wiring fails open" blocks every Bash and file
   write, so nothing can be filed afterwards except through raw MCP.
   An In Review handoff keeps its leftovers on the live issue and
   needs no ledger.

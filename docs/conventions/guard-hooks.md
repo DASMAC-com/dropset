@@ -84,8 +84,9 @@ blocks **every** call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree
 — leaving the session only Read and MCP. The script layer catches slips (see
 "The destructive-command guard hook" below) and the private-key guard's boundary
 is its deny rules, so a missing script must not brick a session. Every paste
-block below, in `guard-hooks-edit-attribution-keys.md` and in `node-staging.md`
-therefore probes the path first:
+block below, in `guard-hooks-edit-attribution-keys.md` → "The worktree
+edit-path guard hook" on and in `node-staging.md` therefore probes the path
+first:
 
 <!-- markdownlint-disable MD013 -->
 
@@ -245,7 +246,8 @@ committed under `.claude/hooks/` (the inventory is in
 points at it, and a committed-but-unwired guard is a documented
 protection that does not exist. Wire the ones you want using the blocks
 in each guard's section below and in
-`guard-hooks-edit-attribution-keys.md`.
+`guard-hooks-edit-attribution-keys.md` → "The worktree edit-path guard
+hook" and the wiring sections after it.
 
 **This doc states no per-guard wiring status, deliberately.** Wiring
 lives in a git-ignored file and changes the moment someone edits it, so
@@ -367,7 +369,8 @@ the same matcher (matching `PreToolUse` hooks all run, order-independent):
 ## The destructive-command guard hook
 
 The two guards above check shell **form**; the worktree guard
-(`guard-hooks-edit-attribution-keys.md`) checks edit **path**. None checks
+(`guard-hooks-edit-attribution-keys.md` → "The worktree edit-path guard
+hook") checks edit **path**. None checks
 command **danger**, and that is the failure discovered latest and most
 expensively — a recursive delete or a force-push is noticed after it has run.
 

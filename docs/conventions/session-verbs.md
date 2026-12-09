@@ -5,7 +5,8 @@
 (A task worktree arrives on its `eng-<n>` branch, which `_ds_worktree_ensure`
 pre-creates before `claude -w` reuses it; only a failed pre-create leaves the
 CLI's `worktree-<n>`, which `init-pr` renames — see
-`architect-sessions-and-gates.md` → "Architect sessions" for the naming table.)
+`architect-sessions-and-gates.md` → "Session and worktree naming" for the
+naming table.)
 
 - **`_ds_pull`** (internal) — fast-forward the **base** checkout's
   `main`. Everything below inherits it, via `cdds` or via the internal
@@ -65,7 +66,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 - **`issue <n>` on a `[Task/…]` title** — start a **worktree** session:
   `claude -w <tag> -n <tag> --permission-mode auto /init-pr`. This is what
   creates the `<n>` worktree, pre-created on its `eng-<n>` branch (the naming
-  table under `architect-sessions-and-gates.md` → "Architect sessions"). This is
+  table under `architect-sessions-and-gates.md` → "Session and worktree
+  naming"). This is
   the implementation-session entry point. `issue 882` and `issue eng-882` agree,
   and a worded tag refuses.
 
@@ -132,8 +134,8 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   computed id like an architect's, `/chore <n>` in place of `/init-pr`, a model
   probe before a Bedrock launch, and a `helper` substrate marker so a resume
   keeps both model and provider. A reopen keeps the recorded substrate. See
-  `architect-sessions-and-gates.md` → "Architect sessions: temporary worktree,
-  no PR" for the shape.
+  `architect-sessions-and-gates.md` → "Chore sessions: no worktree" for the
+  shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
   session; `dev` is its one alias, same arguments. It derives the session name
@@ -407,9 +409,9 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   The session, tab and worktree are all the bare number, like every issue-keyed
   session; a topic is refused with a pointer to file or name the issue first.
   The branch exists because a git worktree always carries one — `eng-<n>`, per
-  the naming table under `architect-sessions-and-gates.md` → "Architect
-  sessions"; what these sessions never do is **commit to or push** it, which is
-  why the pruner gates them by tier rather than by pushed state.
+  the naming table under `architect-sessions-and-gates.md` → "Session and
+  worktree naming"; what these sessions never do is **commit to or push** it,
+  which is why the pruner gates them by tier rather than by pushed state.
 
   These verbs share one core, `_ds_session`, which takes
   an already-computed id — `schedule` hands it a daily id,

@@ -11,9 +11,9 @@ The bootstrap for a **chore** — a minor job whose deliverable lands
 on the issue itself. `issue <n>` on a `[Chore/<Substrate>]` title
 launches the helper tier with `/chore <n>` as its only prompt; the
 Linear issue is the whole brief, and this skill only kicks it off.
-The launch's shape — substrate, marker, the model probe — is the
-chore paragraph of `docs/conventions/architect-sessions-and-gates.md` →
-"Architect sessions: temporary worktree, no PR".
+The launch's shape — substrate, marker, the model probe — is
+`docs/conventions/architect-sessions-and-gates.md` → "Chore sessions: no
+worktree".
 
 ## The posture
 

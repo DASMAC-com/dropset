@@ -466,7 +466,8 @@ tell an `rm` being run from one being quoted.
 
 Their behavior and the exact `settings.json` wiring live with the
 other local integrations in
-[guard-hooks](guard-hooks.md).
+[guard-hooks](guard-hooks.md) → "The compound-shell guard hook" on,
+a section per guard.
 
 Baseline permission allow-rules (the `Bash(prefix:*)` globs this doc's
 rules produce) go in `.claude/settings.json` or `settings.local.json` —

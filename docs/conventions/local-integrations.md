@@ -21,18 +21,20 @@ half moved into the repo while everything else here stayed out of it.
 This file is an index; no rule lives here. Each file below holds one
 topic:
 
-- [`guard-hooks.md`](guard-hooks.md) — why the settings are opt-in,
-  `make hook-wiring` and why wiring fails open, how settings files
-  resolve across worktrees, the shared shell tokenizer, and the
-  compound-shell, git-grep and destructive-command guards.
+- [`guard-hooks.md`](guard-hooks.md) → "A committed guard is inert
+  until it is wired" — why the settings are opt-in, `make hook-wiring`
+  and why wiring fails open, how settings files resolve across
+  worktrees, the shared shell tokenizer, and the compound-shell,
+  git-grep and destructive-command guards, a section each.
 - [`guard-hooks-edit-attribution-keys.md`](guard-hooks-edit-attribution-keys.md)
-  — the worktree edit-path, AI-attribution and private-key guards, the
-  private-key `permissions.deny` rules and the inline-code deny rules.
+  → "The worktree edit-path guard hook" — the worktree edit-path,
+  AI-attribution and private-key guards, the private-key
+  `permissions.deny` rules and the inline-code deny rules.
 - [`node-staging.md`](node-staging.md) → "The pointer-branch guard" —
   the guard keeping sessions off `prod` and `staging`, and its wiring.
-- [`iterm-integration.md`](iterm-integration.md) — the iTerm2 tab-color
-  integration: the signals, the scripts, the color rules, the hook
-  wiring, deploying and recovery.
+- [`iterm-integration.md`](iterm-integration.md) → "What the tab
+  signals" — the iTerm2 tab-color integration: the signals, the
+  scripts, the color rules, the hook wiring, deploying and recovery.
 - [`session-secrets.md`](session-secrets.md) → "Shell setup
   (`~/.zshrc`)" — the shell setup, then the session secrets resolved
   from 1Password, a section each from the resolver to the SSH-prompt
@@ -49,8 +51,9 @@ topic:
   table, substrate, the model tiers and the exit estimate, a section
   each.
 - [`architect-sessions-and-gates.md`](architect-sessions-and-gates.md)
-  — architect sessions (temporary worktree, no PR) and the AWS and
-  1Password launch gates.
+  → "Architect sessions: temporary worktree, no PR" — architect
+  sessions, worktree naming and pruning, chore sessions, and the AWS
+  and 1Password launch gates, a section each.
 - [`session-verbs.md`](session-verbs.md) → "`_ds_pull`" — the session
   verb family from its first entry, one line each (all but the fleet
   verbs), then why `schedule` computes a session id

@@ -14,7 +14,8 @@ cannot skip (`.claude/hooks/cycle_due.py`). Prose would have to name
 every busy-path point (before each batch ask, after each filing, at
 each dispatch) and would still be skipped by a session that is not
 reading its skill at that moment. It is user-local wiring like the
-guards in [`guard-hooks.md`](guard-hooks.md). The hook:
+guards in [`guard-hooks.md`](guard-hooks.md) → "A committed guard is
+inert until it is wired". The hook:
 
 - After **every tool call** (`PostToolUse`) and **every arriving
   message** (`UserPromptSubmit`), runs `plan_cycle.nudge` — `check`

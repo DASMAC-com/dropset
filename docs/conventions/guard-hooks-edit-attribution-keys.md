@@ -77,9 +77,9 @@ it keeps the block and simply never advises.
 
 ## The AI-attribution guard hook
 
-The guards in `guard-hooks.md` and the worktree guard above check shell
-**form**, command
-**danger**, and edit **path**. This one checks authored **content**: it blocks a
+The shell guards (`guard-hooks.md` → "The compound-shell guard hook" on)
+and the worktree guard above check shell **form**, command **danger**, and
+edit **path**. This one checks authored **content**: it blocks a
 commit message or PR body that carries AI attribution, which
 `docs/conventions/commits-and-prs.md` forbids outright.
 
@@ -214,8 +214,8 @@ brief:
    `agent.toml` names which keys the agent offers; none holds key
    material.
 
-The hook tokenizes the whole command once with the [shared
-tokenizer](guard-hooks.md#the-guards-shared-shell-tokenizer), so a quoted string
+The hook tokenizes the whole command once with the shared tokenizer
+(`guard-hooks.md` → "The guards' shared shell tokenizer"), so a quoted string
 spanning lines — a commit message describing this guard — stays one word rather
 than reading as commands, and glued operators (`ls;(op …)`) split into their
 parts. A backtick or `$(` inside single quotes is literal text; inside double
@@ -236,7 +236,7 @@ requesting process, and the operator refuses it. The literal
 inline-code spellings (`python3 -c`, `sh -c` and the like) have a
 separate, partial backstop, "The inline-code deny rules" below.
 
-### Wiring the private-key guard
+## Wiring the private-key guard
 
 The **script** is committed with a self-test
 (`python3 .claude/hooks/no_private_key_access.py --self-test`), and
