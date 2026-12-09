@@ -263,8 +263,8 @@ What each holds:
   images. The node's seven secrets, per environment, under the names the
   service template reads: `<env>/rpc/solana`, `<env>/rpc/ethereum` and
   `<env>/rpc/base`, and `<env>/kraken/key-id`, `<env>/kraken/secret`,
-  `<env>/coinbase/key-id` and `<env>/coinbase/secret`. Nothing else holds
-  a node secret: no template names one outside these. The node's five plain
+  `<env>/coinbase/key-id` and `<env>/coinbase/secret`. The node reads no
+  other secret: the service template names only these. The node's five plain
   settings in Parameter Store, per environment, each at the node's own
   default (`docs/node.md`): `/<env>/enable` `ingest,record`,
   `/<env>/queue-mb` `256`, `/<env>/fee-refresh-secs` `3600`,
