@@ -188,8 +188,8 @@ check-nextest:
 # single committed source; target/deploy/ is a pure build artifact.
 #
 # Under the shared cargo pool (CARGO_TARGET_DIR, exported by the shell init;
-# docs/conventions/fleet-and-cargo-pool.md → "Two carve-outs: the Anchor
-# build and the TUI's bots") anchor looks
+# docs/conventions/fleet-and-cargo-pool.md → "the Anchor build and the
+# TUI's bots") anchor looks
 # for the keypair in the POOL's deploy/, a path no flag overrides, so the
 # localnet key is staged there too. Every worktree stages the same committed
 # file, so sharing it is harmless; without the pool both paths are one.
