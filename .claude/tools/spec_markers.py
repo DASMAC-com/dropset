@@ -110,7 +110,10 @@ nothing. The counts follow a failure's lines as well.
 one content hash per line. A ``diff`` that prints edits records the spec's
 hash unless it is already there, so re-running ``diff`` over the same edit
 counts it once; an ``unchanged`` diff records nothing. A missing file is zero
-rounds. After an accepted break-down, restart the count::
+rounds, so a reset before any read-back found edits says ``rounds already 0``
+— not an error — naming the store only when no snapshot is there either.
+After an accepted break-down, or once an outline's altitude is answered,
+restart the count::
 
     python3 .claude/tools/spec_markers.py reset-rounds <spec>
 
@@ -992,8 +995,15 @@ def run_snapshot(command: str, argv: list[str]) -> int:
         try:
             os.remove(counter)
         except FileNotFoundError:
-            # Already zero; naming the path shows a mistyped spec or store.
-            print(f"spec-markers | {args.file}: no round counter at {counter}")
+            # Already zero: no read-back has found edits yet (an outline whose
+            # altitude was answered in the tab, say). Only a missing snapshot
+            # too hints at a mistyped spec or store, so only then is it named.
+            note = (
+                "nothing to reset"
+                if os.path.exists(target)
+                else f"no snapshot or counter in {store}; check the path"
+            )
+            print(f"spec-markers | {args.file}: rounds already 0 ({note})")
             return 0
         except OSError as exc:
             print(f"error: cannot reset {counter}: {exc}", file=sys.stderr)

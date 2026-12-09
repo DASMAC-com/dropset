@@ -976,11 +976,24 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("rounds reset to 0", out)
         self.assertEqual(self.rounds(), 0)
-        # Resetting with no counter is not an error, but names the path, so a
-        # mistyped spec or store shows.
+        # Resetting with no counter is not an error: the count is already 0.
         code, out = self.invoke("reset-rounds", self.path, "--store", self.store)
         self.assertEqual(code, 0)
-        self.assertIn(f"no round counter at {self.counter}", out)
+        self.assertIn("rounds already 0", out)
+
+    def test_reset_before_any_counted_round_is_benign(self):
+        # An outline folded but never diffed with edits has a snapshot and no
+        # counter (setUp's state): the reset says the count is already zero.
+        code, out = self.invoke("reset-rounds", self.path, "--store", self.store)
+        self.assertEqual(code, 0)
+        self.assertIn("rounds already 0 (nothing to reset)", out)
+
+    def test_reset_with_no_snapshot_names_the_store(self):
+        # Neither file: a mistyped spec or store, so the store is named.
+        other = os.path.join(self.tmp.name, "other")
+        code, out = self.invoke("reset-rounds", self.path, "--store", other)
+        self.assertEqual(code, 0)
+        self.assertIn(f"no snapshot or counter in {other}", out)
 
     def test_the_default_counter_sits_beside_the_spec(self):
         self.invoke("snapshot", self.path)
