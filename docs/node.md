@@ -143,20 +143,20 @@ check").
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                     | When                                                       |
-| -------------------------- | ----- | ------------------------------------ | ---------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                         |
-| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                    |
-| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                             |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                           |
-| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written      |
-| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed    |
-| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                              |
-| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                              |
-| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                       |
-| `health file failed`       | warn  | `path`, `error`                      | a health file write failed, first or after one that worked |
-| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                   |
-| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                     |
+| Line                       | Level | Fields, in order                     | When                                                    |
+| -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
+| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                 |
+| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
+| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
+| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed |
+| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                           |
+| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
+| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
+| `health file failed`       | warn  | `path`, `error`                      | a write failed, at the first or after one that worked   |
+| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                |
+| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                  |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the

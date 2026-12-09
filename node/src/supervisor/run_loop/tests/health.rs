@@ -44,8 +44,8 @@ fn health_file(dir: &Path, every: Duration) -> (HealthFile, Arc<Mutex<Vec<Instan
 }
 
 /// Sleeps until `secs` after `origin` on the paused clock.
-async fn until(origin: Instant, secs: f64) {
-    tokio::time::sleep_until(origin + Duration::from_secs_f64(secs)).await;
+async fn until(origin: Instant, secs: u64) {
+    tokio::time::sleep_until(origin + Duration::from_secs(secs)).await;
 }
 
 fn failures(journal: &Journal) -> Vec<crate::health::WriteFailed> {
@@ -67,14 +67,14 @@ async fn the_file_follows_beat_zero_then_every_ten_seconds_whatever_the_heartbea
     let (file, writes) = health_file(&dir, WRITE_EVERY);
     tokio::spawn(supervisor.with_health_file(file).run());
 
-    until(origin, 5.0).await;
+    until(origin, 5).await;
     let first = Alive {
         ts: BASE,
         n: 0,
         max_age_secs: 30,
     };
     assert_eq!(alive(&dir), first);
-    until(origin, 25.0).await;
+    until(origin, 25).await;
     assert_eq!(
         alive(&dir),
         Alive {
@@ -82,7 +82,7 @@ async fn the_file_follows_beat_zero_then_every_ten_seconds_whatever_the_heartbea
             ..first
         }
     );
-    until(origin, 65.0).await;
+    until(origin, 65).await;
     // Beat 1 came at 60 s, with the write due there too, and first.
     assert_eq!(
         alive(&dir),
@@ -111,7 +111,7 @@ async fn a_beat_and_a_write_due_together_come_beat_first() {
     let (supervisor, _handle) = beating(&journal, WRITE_EVERY);
     let (file, _writes) = health_file(&dir, WRITE_EVERY);
     tokio::spawn(supervisor.with_health_file(file).run());
-    for (secs, n) in [(5.0, 0), (15.0, 1), (25.0, 2)] {
+    for (secs, n) in [(5, 0), (15, 1), (25, 2)] {
         until(origin, secs).await;
         assert_eq!(alive(&dir).n, n, "at {secs} s");
     }
@@ -154,11 +154,11 @@ async fn the_file_is_not_rewritten_once_the_heartbeat_is_ended_and_stays() {
     let (supervisor, handle) = beating(&journal, SECOND);
     let (file, writes) = health_file(&dir, WRITE_EVERY);
     let run = tokio::spawn(supervisor.with_health_file(file).run());
-    until(origin, 15.0).await;
+    until(origin, 15).await;
     handle.end_heartbeat().await;
     let ended = writes.lock().unwrap().len();
     let last = alive(&dir);
-    until(origin, 60.0).await;
+    until(origin, 60).await;
     assert_eq!(writes.lock().unwrap().len(), ended);
     drop(handle);
     run.await.unwrap();
@@ -178,7 +178,7 @@ async fn a_failed_write_logs_once_then_again_only_after_one_that_worked() {
     let (file, _writes) = health_file(&missing, WRITE_EVERY);
     tokio::spawn(supervisor.with_health_file(file).run());
 
-    until(origin, 25.0).await;
+    until(origin, 25).await;
     let failed = failures(&journal);
     assert_eq!(failed.len(), 1, "once, over three failed writes");
     assert_eq!(
@@ -186,7 +186,7 @@ async fn a_failed_write_logs_once_then_again_only_after_one_that_worked() {
         missing.join(FILE_NAME).display().to_string()
     );
     fs::create_dir(&missing).unwrap();
-    until(origin, 45.0).await;
+    until(origin, 45).await;
     assert_eq!(
         failures(&journal).len(),
         1,
@@ -194,7 +194,7 @@ async fn a_failed_write_logs_once_then_again_only_after_one_that_worked() {
     );
     assert_eq!(alive(&missing).ts, BASE + 40);
     fs::remove_dir_all(&missing).unwrap();
-    until(origin, 65.0).await;
+    until(origin, 65).await;
     assert_eq!(failures(&journal).len(), 2, "again after one that worked");
     fs::remove_dir_all(&dir).unwrap();
 }
