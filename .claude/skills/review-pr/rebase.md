@@ -42,7 +42,8 @@ docstring leaves to the session:
   from `<sha>` still stand" in the summary.
 - A `warning` on a rebase not triaged first re-runs the triage with its
   `--from`; after one triaged here it is noise.
-- Run the `program` and `frontend_install` commands quietly, before any
-  suite (pnpm off PATH: `npx --yes pnpm@<pin>`, the version in
-  `frontend/package.json`'s `packageManager`).
+- On `program` or `frontend_install`, run `make program` or
+  `pnpm --dir frontend install` quietly, before any suite (pnpm off PATH:
+  `npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
+  `packageManager`).
 - A hot surface advises a narrower next PR.
