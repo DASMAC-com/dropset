@@ -74,6 +74,31 @@ parked_path() { printf '%s%s.parked' "$STATE_PREFIX" "$1"; } # $1 = tty base
 # Per-tty state file (the color the monitor paints from).
 state_file_path() { printf '%s%s' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
+# The one global stamp the reorderer reads as "the operator answered": its
+# mtime is the last operator prompt or selector answer in any session. Global,
+# not per-tty, since presence is the operator's, whichever tab they typed in.
+# Outside STATE_PREFIX, which `iterm-reset-windows.sh` sweeps as tty files.
+OPERATOR_PROMPT_STAMP="${ITERM_OPERATOR_PROMPT_STAMP:-/tmp/iterm-operator-prompt}"
+
+# Per-tty marker that the session's next prompt is its launch's first, set by
+# SessionStart (startup or resume). A launch passes Claude its boot prompt
+# (`/init-pr`, a dispatcher's kick-off), typed by no one, so the painter takes
+# that prompt as consuming the marker rather than as the operator's. A launch
+# with no boot prompt under-counts the operator's first prompt, the safe side.
+boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
+
+# Whether a UserPromptSubmit's prompt ($1) is the operator's. The event fires
+# for automated wake-ups too, with no payload field telling them apart (shown
+# by a logging probe hook): a background task's or Monitor's notification
+# arrives as `<task-notification>`, a cross-session message as
+# `<cross-session-message`. The wrapper tag is the only signal.
+prompt_is_operator() {
+  case "$1" in
+    "<task-notification"* | "<cross-session-message"*) return 1 ;;
+  esac
+  return 0
+}
+
 # Clear a permission yellow that has stopped being refreshed. $1 = tty base.
 #
 # Lives HERE rather than in iterm-monitor.sh so it can be sourced and tested:

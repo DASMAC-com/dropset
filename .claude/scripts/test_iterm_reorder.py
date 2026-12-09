@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -374,6 +376,80 @@ class Promotion(_QueueCase):
         self.assertEqual(ir.promote_cap(" 1.5 "), 90.0)
         for raw in (None, "", "0", "-3", "abc", "nan", "inf"):
             self.assertIsNone(ir.promote_cap(raw), raw)
+
+
+class OperatorPresence(_QueueCase):
+    """Only the operator-prompt stamp, a tab leaving yellow or a closed tab
+    closed renews presence; a green tab clearing does not, since an automated
+    wake-up (a task notification, a cross-session message) clears it too."""
+
+    def test_an_automated_wake_up_does_not_renew_presence(self):
+        tabs = [
+            view("A", "green", kind="architect", cap=60),
+            view("W", "green", kind="task"),
+        ]
+        self.step(tabs)
+        # W is woken by a notification: green to neutral, no stamp written.
+        tabs = [tabs[0], view("W", kind="task")]
+        self.step(tabs)
+        self.assertIsNone(self.queue.last_answer)
+        self.step(tabs, advance=61)
+        self.assertEqual(self.queue.held["A"].waited, 0.0)
+        self.assertEqual(self.step(tabs), ["A", "W"])
+        self.assertEqual(self.queue.group(tabs[0], self.queue.held["A"])[0], "designs")
+
+    def test_the_stamp_renews_presence(self):
+        tabs = [view("A", "green", kind="architect", cap=60)]
+        self.step(tabs)
+        self.queue.note_answer(self.now)
+        self.step(tabs, advance=61)
+        self.assertEqual(self.queue.held["A"].waited, 61)
+        self.assertEqual(self.queue.group(tabs[0], self.queue.held["A"])[0], "promoted")
+
+    def test_a_stamp_re_read_never_moves_the_answer_back(self):
+        self.queue.note_answer(500.0)
+        self.queue.note_answer(400.0)
+        self.assertEqual(self.queue.last_answer, 500.0)
+
+    def test_leaving_yellow_is_still_an_answer(self):
+        self.step([view("A", "yellow")])
+        self.step([view("A", "green")])
+        self.assertEqual(self.queue.last_answer, self.now)
+
+
+class OperatorPromptAge(unittest.TestCase):
+    def test_no_stamp_is_none(self):
+        self.assertIsNone(ir.operator_prompt_age("/nonexistent/operator-prompt"))
+
+    def test_the_age_is_read_from_the_mtime(self):
+        with tempfile.TemporaryDirectory() as root:
+            stamp = Path(root) / "operator-prompt"
+            stamp.write_text("", encoding="utf-8")
+            then = time.time() - 90
+            os.utime(stamp, (then, then))
+            self.assertAlmostEqual(ir.operator_prompt_age(str(stamp)), 90, delta=5)
+
+    def test_a_stamp_in_the_future_is_none(self):
+        # A wall-clock step back must not hold the operator present.
+        with tempfile.TemporaryDirectory() as root:
+            stamp = Path(root) / "operator-prompt"
+            stamp.write_text("", encoding="utf-8")
+            later = time.time() + 3600
+            os.utime(stamp, (later, later))
+            self.assertIsNone(ir.operator_prompt_age(str(stamp)))
+
+    def test_the_poll_feeds_the_stamp_at_its_age(self):
+        queue = ir.Queue()
+        with tempfile.TemporaryDirectory() as root:
+            stamp = Path(root) / "operator-prompt"
+            ir.renew_presence(queue, 1000.0, str(stamp))
+            self.assertIsNone(queue.last_answer)
+            stamp.write_text("", encoding="utf-8")
+            then = time.time() - 30
+            os.utime(stamp, (then, then))
+            ir.renew_presence(queue, 1000.0, str(stamp))
+            self.assertAlmostEqual(queue.last_answer, 970.0, delta=5)
+            self.assertTrue(queue.present(1000.0))
 
 
 class _FakeSession:

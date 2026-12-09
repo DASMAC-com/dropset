@@ -35,3 +35,12 @@ rm -f "$(parked_path "$TTY_NAME")"
 rm -f "$STATE_PREFIX$TTY_NAME.askq"
 rm -f "$STATE_PREFIX$TTY_NAME.permwait"
 rm -f "$(perm_pending_path "$TTY_NAME")"
+
+# A launch's boot prompt is no operator's (see boot_prompt_path). Only startup
+# and resume carry one; a clear does not, so it drops any marker left over.
+SOURCE_LAUNCH_RE='"source"[[:space:]]*:[[:space:]]*"(startup|resume)"'
+if [[ "$PAYLOAD" =~ $SOURCE_LAUNCH_RE ]]; then
+  : >"$(boot_prompt_path "$TTY_NAME")"
+else
+  rm -f "$(boot_prompt_path "$TTY_NAME")"
+fi
