@@ -33,9 +33,9 @@ Three subcommands, each printing JSON to stdout:
   (see ``board_batch.py`` → "Body edits stay on the MCP ``patch`` path"), and
   handing those ops to an MCP call means reading them. Moving the write to raw
   GraphQL would drop that safety to save the smallest of the three — a bad
-  trade. Note it shrank anyway: with ``**Touches**:`` retired a fold of
-  post-retirement issues is **appends only**, so the ops carry no ``replace``
-  and no anchor.
+  trade. Note it shrank anyway: a fold is **appends only**, save a ``replace``
+  deleting the survivor's ``**Touches**:`` (legacy) or ``**Grows**:`` line,
+  when it carries one, before the union or the sum is re-appended.
 
   Interim technique worth keeping for a fold of very large *legacy* survivors:
   a survivor-body **skeleton** — its headings plus the exact stored
@@ -47,16 +47,17 @@ Three subcommands, each printing JSON to stdout:
   build the merged issue: the survivor body followed by each non-survivor body
   as a labeled ``# Part N — <title>`` section (every ``**Fingerprint**:`` line
   preserved verbatim), one consolidated ``**Touches**:`` line holding the union
-  of all the globs, the title (``Claude:`` prefix applied when every folded
+  of all the globs, one ``**Grows**:`` line summing every body's per path
+  (``grows_field``), the title (``Claude:`` prefix applied when every folded
   issue is meta-work), and a cross-area flag when the set mixes meta and product
   surfaces.
 
   It emits the fold **two ways**, and the skill prefers the first:
 
   1. ``patch_ops`` — the fold as Linear ``patch`` operations: one ``append``
-     per ``# Part`` section plus — only when a folded body carries legacy globs
-     — one ``replace`` swapping the survivor's
-     ``**Touches**:`` line for the union. These carry only the *folded* bodies,
+     per ``# Part`` section plus — only when the survivor carries the line —
+     one ``replace`` deleting its ``**Touches**:`` (or ``**Grows**:``) line
+     before the union (or the sum) is appended. These carry only the *folded* bodies,
      so the survivor's existing text — 28KB is unremarkable — never has to be
      re-sent to ``save_issue`` at all. ``None`` when no safe anchor exists, with
      ``patch_fallback_reason`` saying which rule it tripped.
@@ -81,6 +82,7 @@ import os
 import re
 import sys
 
+import grows_field
 import linear_api
 
 ENDPOINT = linear_api.ENDPOINT
@@ -315,10 +317,37 @@ def add_claude_prefix(title: str) -> str:
 _ENG_TAG_RE = re.compile(r"ENG-\d+")
 
 
+def _delete_line_op(
+    survivor_body: str, line: str, field: str
+) -> tuple[dict | None, str]:
+    """A ``replace`` deleting the survivor's one stored ``field`` line, or
+    ``(None, reason)`` when no safe anchor exists."""
+    if _ENG_TAG_RE.search(line):
+        return None, (
+            f"survivor's {field} line carries an ENG-### tag, which "
+            "Linear stores as a mention node, so no anchor can match it"
+        )
+    # Swallow the preceding newline too, so deleting the line doesn't leave a
+    # stray blank where it sat. When the line is the body's *first*, there is
+    # no preceding newline to swallow, so anchor on the bare line — otherwise
+    # a field-first body could never anchor and would be misreported as
+    # "not unique".
+    anchor = "\n" + line
+    if survivor_body.startswith(line):
+        anchor = line
+    if survivor_body.count(anchor) != 1:
+        return None, (
+            f"survivor's {field} line does not occur exactly once in the "
+            "stored body, so the replace anchor is not unique"
+        )
+    return {"op": "replace", "old_string": anchor, "new_string": ""}, ""
+
+
 def build_patch_ops(
     survivor_body: str,
     part_sections: list[str],
     union_globs: list[str],
+    grows_line: str = "",
 ) -> tuple[list[dict] | None, str]:
     """Express the fold as ``patch`` ops instead of a whole-body rewrite.
 
@@ -344,36 +373,26 @@ def build_patch_ops(
       is derived from an issue title and may well contain a tag, which is why no
       anchor is ever built from a title — headings only ever ride in appended
       text.
-    """
-    raw = raw_touches_lines(survivor_body)
-    if len(raw) > 1:
-        return None, (
-            f"survivor carries {len(raw)} **Touches**: lines, so the replace "
-            f"anchor is ambiguous"
-        )
 
+    The survivor's ``**Grows**:`` line takes the same delete-and-re-append
+    when ``grows_line`` (the summed line) is given, under the same two rules.
+    """
     ops: list[dict] = []
-    if raw:
-        line = raw[0]
-        if _ENG_TAG_RE.search(line):
+    fields = [("**Touches**:", raw_touches_lines(survivor_body))]
+    if grows_line:
+        stored = grows_field.extract(survivor_body, malformed=[])[2]
+        fields.append(("**Grows**:", stored))
+    for field, raw in fields:
+        if len(raw) > 1:
             return None, (
-                "survivor's **Touches**: line carries an ENG-### tag, which "
-                "Linear stores as a mention node, so no anchor can match it"
+                f"survivor carries {len(raw)} {field} lines, so the replace "
+                f"anchor is ambiguous"
             )
-        # Swallow the preceding newline too, so deleting the line doesn't leave a
-        # stray blank where it sat. When the line is the body's *first*, there is
-        # no preceding newline to swallow, so anchor on the bare line — otherwise
-        # a Touches-first body could never anchor and would be misreported as
-        # "not unique".
-        anchor = "\n" + line
-        if survivor_body.startswith(line):
-            anchor = line
-        if survivor_body.count(anchor) != 1:
-            return None, (
-                "survivor's **Touches**: line does not occur exactly once in the "
-                "stored body, so the replace anchor is not unique"
-            )
-        ops.append({"op": "replace", "old_string": anchor, "new_string": ""})
+        if raw:
+            op, reason = _delete_line_op(survivor_body, raw[0], field)
+            if op is None:
+                return None, reason
+            ops.append(op)
 
     # Every append leads with a full blank line — the first one included.
     #
@@ -399,6 +418,8 @@ def build_patch_ops(
         ops.append(
             {"op": "append", "text": f"{lead}**Touches**: {', '.join(union_globs)}"}
         )
+    if grows_line:
+        ops.append({"op": "append", "text": f"{lead}{grows_line}"})
 
     # `patch` is capped at 50 ops; a fold this wide is better done wholesale than
     # rejected by the API mid-merge.
@@ -444,7 +465,25 @@ def assemble(data: dict) -> dict:
     def issue_is_meta(globs: list[str]) -> bool:
         return bool(globs) and all(is_meta_glob(g) for g in globs)
 
+    def split_grows(issue: dict, body: str) -> str:
+        """``body`` without its ``**Grows**:`` lines, their bytes summed in.
+
+        A malformed stored line is not this merge's to refuse: it stays in
+        the body verbatim, left out of the sum, and is reported in
+        ``grows_malformed``.
+        """
+        nonlocal grows
+        bad: list[str] = []
+        body, totals, _ = grows_field.extract(body, malformed=bad)
+        malformed.extend(f"{issue['id']}: {line.strip()}" for line in bad)
+        grows = grows_field.add(grows, totals)
+        return body
+
+    malformed: list[str] = []
+
+    grows: dict[str, int] = {}
     survivor_body, survivor_globs = extract_touches(survivor.get("description") or "")
+    survivor_body = split_grows(survivor, survivor_body)
     absorb(survivor_globs)
     if issue_is_meta(survivor_globs):
         meta_count += 1
@@ -461,6 +500,7 @@ def assemble(data: dict) -> dict:
     part_sections: list[str] = []
     for n, other in enumerate(others, start=first_part):
         body, globs = extract_touches(other.get("description") or "")
+        body = split_grows(other, body)
         absorb(globs)
         if issue_is_meta(globs):
             meta_count += 1
@@ -478,11 +518,14 @@ def assemble(data: dict) -> dict:
     description = "\n\n".join([survivor_body.rstrip(), *part_sections])
     if union_globs:
         description += f"\n\n**Touches**: {', '.join(union_globs)}"
+    grows_line = grows_field.render(grows)
+    if grows_line:
+        description += f"\n\n{grows_line}"
 
-    # The ops are built from the survivor's *stored* body (Touches line intact),
+    # The ops are built from the survivor's *stored* body (field lines intact),
     # not the stripped `survivor_body` the wholesale path assembles from.
     patch_ops, patch_fallback_reason = build_patch_ops(
-        survivor.get("description") or "", part_sections, union_globs
+        survivor.get("description") or "", part_sections, union_globs, grows_line
     )
 
     # The prefix applies only when **every** folded issue is provably
@@ -504,6 +547,8 @@ def assemble(data: dict) -> dict:
         "patch_ops": patch_ops,
         "patch_fallback_reason": patch_fallback_reason,
         "touches": union_globs,
+        "grows": grows,
+        "grows_malformed": malformed,
         "all_meta": all_meta,
         "cross_area": cross_area,
     }

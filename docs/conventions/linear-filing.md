@@ -91,14 +91,12 @@ match on the first and the curator's review reads the second.
   and names, beside the task, any file the stated bytes would leave
   above 95% of its limit: its cap, or for a frozen file its ceiling in
   `cfg/doc-size-baseline.json` (a frozen row's printed percent is still
-  against the cap). The operator's tick decides, and nothing is
-  refused at filing. The write-mangle rule for machine-parsed fields
-  binds it: the value starts with a path that contains a directory,
-  never a bare hostname-valid `name.ext` (`CLAUDE.md` is written
-  `./CLAUDE.md`).
-
-Those are the whole field set: `**Fingerprint**:` on every issue,
-`**Grows**:` where it applies.
+  against the cap). The operator's tick decides; filing refuses only a
+  malformed line. The shape's one source is `grows_field.py`:
+  `linear_issue.py create` checks it, and a fold batch and a merged
+  survivor sum it per path. The write-mangle rule binds it: each path
+  holds a directory, never a bare hostname-valid `name.ext`
+  (`./CLAUDE.md`).
 
 **No `**Touches**:` field.** No filing emits a path-glob scope line; do
 not reintroduce one or the collision machinery that consumed it. An old body's

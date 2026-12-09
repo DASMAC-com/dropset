@@ -114,9 +114,9 @@ the numbers do not support. Drop below-bar noise silently.
 
 **3. Verify each candidate against HEAD.** The digest is yesterday's;
 a sibling PR may have landed the fix. Ask whether the **capability**
-exists, never whether a path does — a rename is the usual reason a
-landed fix reads as missing. A few cheap probes (a `--help`, an `ls`,
-one scoped search); a landed candidate is dropped.
+exists, never whether a path does (a rename is the usual miss). A few
+cheap probes (a `--help`, an `ls`, one scoped search); a landed
+candidate is dropped.
 
 **4. Dedup every candidate twice.** Give each a fingerprint
 `<domain-token>:<slug>` (dotless domain; a resident-prose lever keys on
@@ -130,14 +130,14 @@ python3 .claude/tools/trim_levers.py probe \
   --fingerprints-file <scratchpad>/keys.txt
 ```
 
-One key per line, every candidate in one call (`--fingerprint` repeats
-for a few); the verdict lines name their key.
+One key per line, every candidate in one call; the verdict lines name
+their key.
 
 - `NONE` — new; go on to the title check.
 - A **`canceled`-type** match (the `[Name:type]` field reads
   `:canceled`, e.g. Canceled or Duplicate) — a recorded rejection. Drop
-  the candidate
-  unless today's evidence plainly defeats the recorded reason; then
+  the candidate unless today's evidence plainly defeats the recorded
+  reason; then
   say so in the report and leave it to a human.
 - An **open** match — the lever is already a part of a live batch;
   add nothing.
@@ -153,8 +153,8 @@ python3 .claude/tools/linear_issue.py find \
   --queries-file <scratchpad>/dedup-queries.txt --state Backlog
 ```
 
-It prints a `## <query> — N match(es)` group per query (a single
-query prints bare rows); repeat the
+It prints a `## <query> — N match(es)` group per query (one query,
+bare rows); repeat the
 call with `--state Todo` when a candidate could already be approved.
 
 A batch or part that is plainly the same work as an open issue is
@@ -177,9 +177,11 @@ python3 .claude/tools/linear_issue.py append --id <ENG-###> \
 one parts file, a `## <fingerprint> | <imperative title>` section each:
 the lever in a sentence, the evidence (sessions, figures, the account
 lines it rests on — summarize a sink by tool and target, never a raw
-command or URL, which can carry a secret), and the concrete edit. Group
-them into themes of **about 4–5 parts** by the surface they change, in
-a groups file:
+command or URL, which can carry a secret), the concrete edit, and its
+`**Grows**:` line if it adds text to a size-limited file
+(`linear-filing.md` → "Structured filing fields"). Group them into
+themes of **about 4–5 parts** by the surface they change, in a groups
+file:
 
 ```json
 [{"title": "Claude: <theme>", "parts": ["<domain>:<slug>", "..."]}]
@@ -192,9 +194,10 @@ python3 .claude/tools/trim_levers.py compose \
 ```
 
 It numbers each batch's parts from 1, demotes their headings, writes
-each part's `**Fingerprint**:` exactly once, and refuses a part in no
-batch or in two. A batch over five parts is an advisory, not a
-refusal. Order parts, and batches, turns-eliminated first.
+each part's `**Fingerprint**:` exactly once, sums the `**Grows**:`
+lines into one, and refuses a part in no batch or in two. A batch over
+five parts is an advisory, not a refusal. Order parts, and batches,
+turns-eliminated first.
 
 **6. File each batch** — exactly the paths the compose summary named,
 never a glob of the directory (it flags a stale file left there):
@@ -205,9 +208,9 @@ python3 .claude/tools/linear_issue.py create --title 'Claude: <theme>' \
 ```
 
 **Backlog with no milestone**: the fold's output is already
-deduped and folded, so the park-then-promote hop executor filings
-take does not apply; the curator reviews it in the inbox. The
-`--title` is the whole title, prefix included. No relations, ever.
+deduped and folded, so it skips the park-then-promote hop; the
+curator reviews it in the inbox. The `--title` is the whole title,
+prefix included. No relations, ever.
 
 **7. Record a rejection that should stick.** A candidate that clears
 the bar on its face but is rejected on judgment — a standing decision,
@@ -220,8 +223,6 @@ instead of re-litigating:
 python3 .claude/tools/linear_issue.py create --title 'Claude: <lever>' \
   --body-file <scratchpad>/reject-<slug>.md --state Canceled
 ```
-
-Below-bar noise gets no record; it is simply not filed.
 
 **8. Report**, at most thirty lines: the batches filed with their
 ENG-###s and part counts, the parts folded into existing issues, the

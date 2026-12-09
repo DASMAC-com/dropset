@@ -107,6 +107,7 @@ import re
 import sys
 import textwrap
 
+import grows_field
 import linear_api
 import linear_patch
 
@@ -267,6 +268,7 @@ def append_body(api_key: str, identifier: str, text: str, *, dry_run: bool) -> s
     addition = text.strip("\n")
     if not addition.strip():
         raise LinearIssueError("refusing to append empty text")
+    check_grows(addition)
 
     if dry_run:
         return f"WOULD APPEND to {identifier} | {len(addition)} char(s)"
@@ -941,6 +943,20 @@ CURATOR_REMINDER = (
 )
 
 
+def check_grows(body: str) -> None:
+    """Refuse a malformed ``**Grows**:`` line before anything is filed.
+
+    The shape is `grows_field`'s; checking it here (``create`` and ``append``)
+    binds every filer on this path, the scheduler's live-day filing and the
+    fold analyst's near-match fold included. Only the shape is checked:
+    the size judgment is the curator's review, never a filing refusal.
+    """
+    try:
+        grows_field.check(body)
+    except grows_field.GrowsError as err:
+        raise LinearIssueError(str(err)) from None
+
+
 def create_issue(
     api_key: str,
     *,
@@ -1001,6 +1017,7 @@ def create_issue(
         raise LinearIssueError("--title must not be blank")
     if not body.strip():
         raise LinearIssueError("--body-file must not be empty")
+    check_grows(body)
     # A title that already leads with a well-formed token and names neither
     # flag keeps its own, rather than gaining the default ahead of it; any
     # other leading bracket (`[WIP]`, a half-token) gets the default.
@@ -1147,6 +1164,10 @@ def parse_body_file(text: str, path: str) -> tuple[dict, str]:
     body = "\n".join(lines[end + 1 :]).strip("\n")
     if not body.strip():
         raise LinearIssueError(f"{path}: the body after the header is empty")
+    try:
+        check_grows(body)
+    except LinearIssueError as err:
+        raise LinearIssueError(f"{path}: {err}") from None
     return fields, body
 
 

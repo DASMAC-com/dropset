@@ -153,9 +153,9 @@ context cost.
 The third is **structural and stays**: the ops go through
 the MCP `patch` path, whose anchor matching with atomic
 abort is load-bearing safety, and handing ops to an MCP call
-means reading them. It shrank anyway — with `**Touches**:`
-retired, a fold of post-retirement issues is appends only,
-so there is no `replace` and no anchor.
+means reading them. It shrank anyway: a fold is appends
+only, save a `replace` of the survivor's `**Touches**:` or
+`**Grows**:` line.
 
 **Relations still need `get_issue`.** The tool fetches
 bodies, not relations. When the fold has to carry
@@ -176,29 +176,30 @@ python3 .claude/tools/merge_tasks.py assemble /tmp/merge-tasks.json \
 ```
 
 It returns the metadata inline — `title`, `touches`,
-`all_meta`, `cross_area` — plus a path to each of the two
-ways it expressed the fold:
+`grows`, `all_meta`, `cross_area` — plus a path to each of
+the two ways it expressed the fold:
 
 - **`patch_ops_path`** (+ `patch_ops_count`) — the fold as
   Linear `patch` operations: one `append` per `# Part`
-  section, plus — **only when a folded body carries legacy
-  globs** — one `replace` swapping the survivor's
-  `**Touches**:` line for the union. **Prefer this.** The
+  section, plus one `replace` deleting the survivor's
+  `**Touches**:` (legacy) or `**Grows**:` line, when it
+  carries one, before the consolidated one is appended.
+  A malformed stored `**Grows**:` line stays verbatim, listed
+  in `grows_malformed`. **Prefer this.** The
   ops carry only the *folded* bodies, so the survivor's own
   text — 28KB is unremarkable — is never re-sent at all.
   `null` when no safe anchor exists, with
   `patch_fallback_reason` naming the rule it tripped (two
-  `**Touches**:` lines, an `ENG-###` in the anchor, or over
-  Linear's 50-op cap). Since the field is retired, a fold of
-  issues filed after that is **appends only** — no anchor, so
-  none of those fallback cases can arise.
+  such lines, an `ENG-###` in the anchor, or over
+  Linear's 50-op cap).
 - **`description_path`** — the whole merged body, the
   wholesale fallback for exactly that case.
 
 The merged body is the survivor body + each non-survivor
 folded as a `# Part N — <title>` section (every fingerprint
-preserved, and a consolidated `**Touches**:` line only if
-some folded body had one); the `title`
+preserved, a consolidated `**Touches**:` line only if some
+folded body had one, every `**Grows**:` summed per path into
+one); the `title`
 carries the **`Claude:`** prefix when `all_meta` is true (per
 `CLAUDE.md` → "Claude: meta-work prefix"), and `cross_area`
 is set when the merge mixes meta-work with product code.
@@ -319,14 +320,12 @@ approval:
   either way. It did not always: a fold was once rejected on
   its first op with `'replace' needs a string 'text'`.
 
-  **A post-retirement fold is appends only.** The single
-  `replace` a fold can emit is the legacy `**Touches**:`
-  consolidation, and `merge_tasks.py` emits it only when the
-  survivor actually carries such a line — so a fold of issues
-  filed since the field was retired produces no `replace` at
-  all. That is why the alias above mattered: the one op whose
-  vocabulary differed was also the only one a legacy fold
-  needed.
+  **A fold is appends only, save a field line.** A `replace`
+  deletes the survivor's `**Touches**:` (legacy) or
+  `**Grows**:` line, emitted only when the survivor carries
+  one, before the union or the sum is appended. That is why
+  the alias above mattered: the one op whose vocabulary
+  differed is the one such a fold needs.
 
   **Fall back to wholesale** when `patch_ops_path` is `null`:
   `Read` `description_path` and pass its contents as

@@ -72,6 +72,12 @@ class AppendBody(_Stubbed):
         self.assertNotIn(secret, line)
         self.assertIn("APPENDED to ENG-1", line)
 
+    def test_a_malformed_grows_line_refuses_before_any_call(self):
+        rec = self.install([self.body("b"), self.ok()])
+        with self.assertRaisesRegex(li.LinearIssueError, "no directory"):
+            li.append_body("k", "ENG-1", "x\n\n**Grows**: SKILL.md +~1", dry_run=False)
+        self.assertEqual(rec.calls, [])
+
     def test_the_addition_is_separated_by_exactly_one_blank_line(self):
         recorder = self.install([self.body("first\n"), self.ok()])
         li.append_body("k", "ENG-1", "second", dry_run=False)
@@ -407,6 +413,18 @@ class CreateIssue(_Stubbed):
         # The whole point: the body went to the wire, not to stdout.
         self.assertNotIn("FINDINGS", line)
         self.assertIn("ENG-500", line)
+
+    def test_a_malformed_grows_line_refuses_before_any_call(self):
+        rec = self.install([self.CREATED])
+        with self.assertRaisesRegex(li.LinearIssueError, "no directory"):
+            li.create_issue(
+                "k",
+                team_id="t",
+                project_id="p",
+                title="Claude: Grow it",
+                body="b\n\n**Grows**: SKILL.md +~100",
+            )
+        self.assertEqual(rec.calls, [])
 
     def _filed_priority(self, title, **kwargs):
         rec = self.install([self.CREATED])
@@ -1072,6 +1090,14 @@ class BodyDir(_Stubbed):
             li.parse_body_file("title: t\nlabel: x\n\nbody", "f.md")
         with self.assertRaisesRegex(li.LinearIssueError, "empty"):
             li.parse_body_file("title: t\n\n\n", "f.md")
+
+    def test_a_malformed_grows_line_is_refused_naming_the_file(self):
+        with self.assertRaisesRegex(li.LinearIssueError, r"f\.md: .*no directory"):
+            li.parse_body_file("title: t\n\nbody\n\n**Grows**: CLAUDE.md +~9", "f.md")
+        _, body = li.parse_body_file(
+            "title: t\n\nbody\n\n**Grows**: ./CLAUDE.md +~9", "f.md"
+        )
+        self.assertIn("**Grows**: ./CLAUDE.md +~9", body)
 
     def test_one_bad_file_refuses_before_any_filing(self):
         tmp = self.write_dir({"a.md": "title: A\n\nbody", "b.md": "no header"})

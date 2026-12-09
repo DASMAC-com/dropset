@@ -16,7 +16,8 @@ deterministic acts in that loop:
 - ``compose`` — the batch bodies, from a parts file the analyst writes: one
   ``## <fingerprint> | <title>`` section per part. It numbers the parts, demotes
   their headings under ``# Part N``, carries exactly one ``**Fingerprint**:`` per
-  part, and refuses a part assigned to no batch or to two.
+  part, and refuses a part assigned to no batch or to two. A part's
+  ``**Grows**:`` line is lifted into one summed line per body (``grows_field``).
 - ``skill-size`` — the cap-flagged files as lever candidates: every subject
   ``skill_size`` puts above its watch percent (the list upkeep's watch line
   reads aloud) becomes a ``skill-size:<name>`` fingerprint, appended to the
@@ -63,6 +64,7 @@ import re
 import sys
 from pathlib import Path
 
+import grows_field
 import linear_api
 import skill_size
 
@@ -388,6 +390,7 @@ def split_parts(text: str) -> list[tuple[str, str, str]]:
         if key in seen:
             repeated.append(key)
         seen.add(key)
+        part_grows(key, body)  # a malformed line refuses before any compose
         parts.append((key, match.group(2).strip(), body))
     if repeated:
         raise TrimLeversError(
@@ -402,6 +405,30 @@ def split_parts(text: str) -> list[tuple[str, str, str]]:
     if empty:
         raise TrimLeversError(f"these parts have an empty body: {', '.join(empty)}")
     return parts
+
+
+def part_grows(key: str, body: str) -> tuple[str, dict[str, int]]:
+    """A part's body without its ``**Grows**:`` line(s), and their totals."""
+    try:
+        stripped, totals, _ = grows_field.extract(body)
+    except grows_field.GrowsError as err:
+        raise TrimLeversError(f"part {key}: {err}") from None
+    return stripped, totals
+
+
+def batch_body(parts: list[tuple[int, str, str, str]]) -> str:
+    """The ``(number, key, title, body)`` parts as one body, every part's
+    ``**Grows**:`` summed per path into one line at its end — the line the
+    curator's review checks, which a per-part line would leave scattered."""
+    sections: list[str] = []
+    totals: dict[str, int] = {}
+    for number, key, title, raw in parts:
+        stripped, grows = part_grows(key, raw)
+        totals = grows_field.add(totals, grows)
+        sections.append(render_part(number, key, title, stripped))
+    body = "\n".join(sections)
+    line = grows_field.render(totals)
+    return f"{body}\n{line}\n" if line else body
 
 
 def render_part(number: int, key: str, title: str, body: str) -> str:
@@ -422,14 +449,15 @@ def compose_one(text: str, *, start: int = 1) -> tuple[str, dict]:
     """Every part in the file as one body, numbered from ``start``.
 
     ``start`` exists for the near-match fold: a part folded into an existing
-    batch continues that batch's numbering rather than restarting at 1.
+    batch continues that batch's numbering rather than restarting at 1. Its
+    summed ``**Grows**:`` line then sits beside the batch's own: the curator
+    reads both, and a later merge sums them (``grows_field.extract``).
     """
     if start < 1:
         raise TrimLeversError("--start must be at least 1")
     parts = split_parts(text)
-    body = "\n".join(
-        render_part(start + i, key, title, raw)
-        for i, (key, title, raw) in enumerate(parts)
+    body = batch_body(
+        [(start + i, key, title, raw) for i, (key, title, raw) in enumerate(parts)]
     )
     return body, {
         "folded": [key for key, _, _ in parts],
@@ -547,9 +575,8 @@ def compose_groups(
     tasks: list[dict] = []
     oversized: list[tuple[str, int]] = []
     for title, names in groups:
-        body = "\n".join(
-            render_part(number, *by_key[name])
-            for number, name in enumerate(names, start=1)
+        body = batch_body(
+            [(number, *by_key[name]) for number, name in enumerate(names, start=1)]
         )
         if len(names) > _MAX_GROUP_PARTS:
             oversized.append((title, len(names)))

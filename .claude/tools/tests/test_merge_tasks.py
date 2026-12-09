@@ -7,6 +7,7 @@ the top-level dir so the bare ``import merge_tasks`` below resolves).
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -450,6 +451,114 @@ class AssembleTests(unittest.TestCase):
         out = assemble(data)
         replaces = [op for op in out["patch_ops"] if op["op"] == "replace"]
         self.assertEqual(replaces[0]["old_string"], "\n**Touches**: `tui/`")
+
+
+class GrowsTests(unittest.TestCase):
+    """The survivor inherits every folded body's ``**Grows**:``, summed per path."""
+
+    @staticmethod
+    def _issues(survivor_grows="", other_grows=("", "")):
+        def issue(n, text, grows):
+            body = f"{text}\n\n**Fingerprint**: a:{n}\n"
+            if grows:
+                body += f"\n**Grows**: {grows}\n"
+            return {
+                "id": f"ENG-{n}",
+                "number": n,
+                "title": f"Claude: T{n}",
+                "description": body,
+            }
+
+        return {
+            "survivor": "ENG-1",
+            "issues": [
+                issue(1, "Survivor.", survivor_grows),
+                issue(2, "Two.", other_grows[0]),
+                issue(3, "Three.", other_grows[1]),
+            ],
+        }
+
+    def _check_ops_converge(self, data, out):
+        # Blank runs collapse: deleting a mid-body line leaves one extra blank
+        # line, the invisible side of `build_patch_ops`'s newline asymmetry.
+        def norm(text):
+            return re.sub(r"\n{3,}", "\n\n", text.strip())
+
+        stored = data["issues"][0]["description"].rstrip("\n")
+        self.assertEqual(
+            norm(apply_ops(stored, out["patch_ops"])), norm(out["description"])
+        )
+
+    def test_lines_sum_per_path_onto_one_survivor_line(self):
+        data = self._issues(
+            "./CLAUDE.md +~100",
+            (".claude/skills/a/SKILL.md +~40, ./CLAUDE.md +~1,000", ""),
+        )
+        out = assemble(data)
+        self.assertEqual(
+            out["grows"], {"./CLAUDE.md": 1100, ".claude/skills/a/SKILL.md": 40}
+        )
+        self.assertEqual(out["description"].count("**Grows**:"), 1)
+        self.assertTrue(
+            out["description"].endswith(
+                "**Grows**: ./CLAUDE.md +~1100, .claude/skills/a/SKILL.md +~40"
+            )
+        )
+        self.assertEqual(out["patch_fallback_reason"], "")
+        self.assertEqual(
+            [op["op"] for op in out["patch_ops"]],
+            ["replace", "append", "append", "append"],
+        )
+        self._check_ops_converge(data, out)
+
+    def test_a_survivor_without_a_line_gets_one_by_append(self):
+        data = self._issues("", ("", "./CLAUDE.md +~7"))
+        out = assemble(data)
+        self.assertNotIn("replace", [op["op"] for op in out["patch_ops"]])
+        self.assertIn("**Grows**: ./CLAUDE.md +~7", out["description"])
+        self._check_ops_converge(data, out)
+
+    def test_no_line_anywhere_emits_none(self):
+        out = assemble(self._issues())
+        self.assertEqual(out["grows"], {})
+        self.assertNotIn("**Grows**:", out["description"])
+
+    def test_two_survivor_lines_fall_back_to_wholesale(self):
+        data = self._issues("./CLAUDE.md +~1")
+        data["issues"][0]["description"] += "\n**Grows**: ./CLAUDE.md +~2\n"
+        out = assemble(data)
+        self.assertIsNone(out["patch_ops"])
+        self.assertIn("**Grows**: lines", out["patch_fallback_reason"])
+        self.assertIn("**Grows**: ./CLAUDE.md +~3", out["description"])
+
+    def test_a_malformed_stored_line_is_carried_verbatim_not_refused(self):
+        data = self._issues("./CLAUDE.md +~5", ("CLAUDE.md +~1.2k", ""))
+        out = assemble(data)
+        self.assertEqual(out["grows"], {"./CLAUDE.md": 5})
+        self.assertEqual(out["grows_malformed"], ["ENG-2: **Grows**: CLAUDE.md +~1.2k"])
+        self.assertIn("**Grows**: CLAUDE.md +~1.2k", out["description"])
+        self._check_ops_converge(data, out)
+
+    def test_touches_and_grows_on_the_survivor_both_move_in_order(self):
+        data = self._issues("./CLAUDE.md +~5", ("./CLAUDE.md +~7", ""))
+        data["issues"][0]["description"] = (
+            "**Touches**: a/\n\nSurvivor.\n\n**Grows**: ./CLAUDE.md +~5\n"
+        )
+        out = assemble(data)
+        kinds = [op["op"] for op in out["patch_ops"]]
+        self.assertEqual(
+            kinds, ["replace", "replace", "append", "append", "append", "append"]
+        )
+        self.assertTrue(out["description"].endswith("**Grows**: ./CLAUDE.md +~12"))
+        self._check_ops_converge(data, out)
+
+    def test_an_eng_tag_in_the_survivors_grows_line_falls_back(self):
+        data = self._issues(".claude/scratch/ENG-1.md +~5", ("./CLAUDE.md +~7", ""))
+        out = assemble(data)
+        self.assertIsNone(out["patch_ops"])
+        self.assertIn(
+            "**Grows**: line carries an ENG-###", out["patch_fallback_reason"]
+        )
 
 
 class RawTouchesLineTests(unittest.TestCase):
