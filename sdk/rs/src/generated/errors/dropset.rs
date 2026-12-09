@@ -213,6 +213,9 @@ pub enum DropsetError {
     /// 6066 - supplied leader account is not the vault's leader
     #[error("supplied leader account is not the vault's leader")]
     LeaderAccountMismatch = 0x17B2,
+    /// 6067 - swap_exact_in did not consume the whole amount_in (short fill)
+    #[error("swap_exact_in did not consume the whole amount_in (short fill)")]
+    ExactInShortFill = 0x17B3,
 }
 
 impl From<DropsetError> for solana_program_error::ProgramError {

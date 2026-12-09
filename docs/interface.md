@@ -450,6 +450,26 @@ not account loading — consider a bounded top-of-book fast path if a full
 reconstruction is too heavy, and validate each router's actual swap-CPI contract
 before assuming a shared trait.
 
+**Routers — the exact-in take, `swap_exact_in`.** A router that hands the venue
+only an input amount and reads the output as a balance difference cannot use
+`swap`: its soft revert and its partial fills would strand unspent input in the
+router's account. `swap_exact_in(side, amount_in, limit_price_bits)` runs the
+same matching walk and **errors unless the whole `amount_in` is consumed**
+(`ExactInShortFill`): a zero fill, a book that runs out, a limit price or
+expiry that stops the walk, and the leg cap all revert the transaction. There
+is no `min_out` (the router checks the output itself) and no platform fee. It
+takes **13 accounts**, against `swap`'s 17: `taker` (read-only signer),
+`market`, `base_mint`, `quote_mint`, `base_token_program`,
+`quote_token_program`, the taker's base and quote token accounts, the two
+market treasuries, `clock`, and the 2 `event-cpi` accounts. The taker's token
+accounts are checked for mint and token owner only, **not** the ATA derivation,
+so they may sit at any address, such as a router's program-derived token
+account. It emits the same per-leg `FillEvent`s as `swap` (see
+**architecture.md → SwapExactIn**). Size `amount_in` from a quote (the SDK's
+`simulate_swap`): when a level-capped leg leaves a remainder too small to buy
+one whole output atom at the next level, that remainder is unspent input too,
+and the take reverts.
+
 The SDK adapter is built for a named **deployment** (the router traits carry
 no cluster) and takes the market account's **owner** with its bytes: an owner
 other than that deployment's program id is refused before anything is quoted.

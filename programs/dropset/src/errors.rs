@@ -154,4 +154,6 @@ pub enum DropsetError {
     ZeroAddress,
     #[msg("supplied leader account is not the vault's leader")]
     LeaderAccountMismatch,
+    #[msg("swap_exact_in did not consume the whole amount_in (short fill)")]
+    ExactInShortFill,
 }

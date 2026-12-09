@@ -577,82 +577,24 @@ pub struct FilledLeg {
     flipped: bool,
 }
 
-impl Swap {
-    /// Returns the filled legs for `lib.rs` to dispatch via `emit_cpi!`,
-    /// each widened by [`Swap::fill_event`]. The matching engine can't
-    /// call `emit_cpi!` directly — the macro requires `ctx` in scope,
-    /// which the `&mut self` handler can't see. Accumulating and emitting
-    /// at the lib.rs layer preserves the spec's per-leg-fill rule
-    /// (§ Events and emission → Granularity).
-    pub fn swap(
-        &mut self,
-        side_u8: u8,
+impl BookWalk {
+    /// The matching walk `swap` and `swap_exact_in` share: build the book
+    /// from the active DLL, sort it into price-time priority and fill the
+    /// taker leg by leg, mutating vault inventory, level counters, the
+    /// nonce and the protocol-fee accumulators as it goes. It moves no
+    /// tokens and decides nothing about a short fill — each caller settles
+    /// or reverts on its own terms: `swap` through [`WalkUndo::restore`],
+    /// `swap_exact_in` by erroring, which reverts the transaction.
+    pub(crate) fn walk(
+        market: &mut Market,
+        side: SwapSide,
         amount_in: u64,
-        limit_price_bits: u32,
-        min_out: u64,
-        platform_fee_bps: u16,
-    ) -> Result<(alloc::vec::Vec<FilledLeg>, Option<PlatformFeeEvent>)> {
-        let side = SwapSide::from_u8(side_u8).ok_or(DropsetError::InvalidSwapSide)?;
-        let limit_price = Price::from_bits(limit_price_bits);
-        require!(limit_price.is_valid(), DropsetError::InvalidPrice);
-        // Sentinel semantics per side — see `price.rs` for the
-        // `ZERO`/`INFINITY` definitions:
-        //   * `Buy` accepts `INFINITY` (no upper bound on ask price)
-        //     and any regular price; `ZERO` would reject every ask
-        //     and is rejected up front as a likely caller mistake.
-        //   * `Sell` accepts `ZERO` (no lower bound on bid price)
-        //     and any regular price; `INFINITY` would reject every
-        //     bid and is rejected symmetrically.
-        require!(
-            side.limit_price_ok(limit_price),
-            DropsetError::InvalidLimitPrice
-        );
-        require!(amount_in > 0, DropsetError::InvalidAmountIn);
-
-        // Gate the caller-declared platform fee before any matching work.
-        // Both checks are hard errors rather than a clamp-and-continue: a
-        // caller asking for a fee the market won't allow, or naming a fee
-        // without a destination to pay it to, has mis-built the
-        // instruction. Silently filling at a different fee than declared
-        // would hand the integrator a quote they never agreed to and give
-        // the taker no signal at all.
-        require!(
-            platform_fee_bps <= self.market.max_platform_fee_bps.get(),
-            DropsetError::PlatformFeeTooHigh
-        );
-        // A zero rate is the no-integrator path and needs no accounts. A
-        // non-zero one needs both, or the fee has nowhere to go — and
-        // proceeding would silently pocket it for the taker, i.e. quote a
-        // fee and not pay it.
-        let fee_accounts_present =
-            self.platform_fee_authority.is_some() && self.platform_fee_ata.is_some();
-        require!(
-            platform_fee_bps == 0 || fee_accounts_present,
-            DropsetError::MissingPlatformFeeAccounts
-        );
-
-        // Snapshot market-wide constants the loop needs.
-        let market_addr = *self.market.address();
-        let (mint_seeds, bump_arr) = self.market.signer_seed_parts();
-        let taker_fee_ppm = self.market.taker_fee_ppm.get() as u64;
-        // Level expiry is dual-domain: each level carries a slot deadline
-        // and a wall deadline, both anchored on the quote's own datums,
-        // and matches only while it is inside both (see `layout.rs`).
-        // `unix_timestamp` is an `i64`: clamp below at 0 (a negative
-        // sysvar value would wrap into the far future and resurrect every
-        // expired level) and above at `u32::MAX`, the width
-        // `Position.expires_at_unix` stores.
-        //
-        // Both are wrapped into their clock domain right here, at the one
-        // point the sysvar's bare integers enter the matcher, so the rest
-        // of the walk cannot confuse them (see `crate::clock`).
-        let now_unix = WallTime::new(self.clock.unix_timestamp.clamp(0, u32::MAX as i64) as u32);
-        // Saturate rather than truncate, for the same reason the clamp
-        // above exists: a bare `as u32` past 2^32 wraps to a small value
-        // and resurrects every expired level. ~54 years out at today's
-        // pace, but the two casts should not disagree on the point.
-        let now_slot = SlotTime::new(self.clock.slot.min(u32::MAX as u64) as u32);
-        let head = self.market.head.get();
+        limit_price: Price,
+        now_unix: WallTime,
+        now_slot: SlotTime,
+    ) -> Result<Self> {
+        let taker_fee_ppm = market.taker_fee_ppm.get() as u64;
+        let head = market.head.get();
 
         // Walk the active DLL from `market.head` via `Vault.next`.
         // Per the spec § Order matching → Book construction: for
@@ -671,14 +613,14 @@ impl Swap {
         // too and are not walked, so a slab-sized reservation would let
         // dead sectors exhaust the heap. Clamped to the slab so a corrupt
         // count can only under-reserve, which a `push` regrows past.
-        let active_vaults = (self.market.active_count.get() as usize).min(self.market.len());
+        let active_vaults = (market.active_count.get() as usize).min(market.len());
         let mut heap: alloc::vec::Vec<HeapEntry> =
             alloc::vec::Vec::with_capacity(2 * N_LEVELS * active_vaults);
         let mut cur = head;
         // Bound the walk by `market.len()` so a corrupt `next` ptr
         // that creates a cycle can't burn CU indefinitely. Each live
         // sector should appear at most once on the active DLL.
-        let mut steps_remaining = self.market.len();
+        let mut steps_remaining = market.len();
         // Track which vaults' `FLUSH_BIT` got cleared so the soft-
         // revert path can re-arm them. The materialized
         // `remaining[*]` arrays stay in place — they're derived from
@@ -693,14 +635,14 @@ impl Swap {
             // that produced it, but the matching engine reads the
             // pointer adversarially.
             require!(
-                (cur as usize) < self.market.len(),
+                (cur as usize) < market.len(),
                 DropsetError::CorruptVaultList
             );
             let next_sector = {
                 // `cur` was just range-checked above (CorruptVaultList),
                 // so the accessor's own bounds check never fires here —
                 // it is the same named borrow the slab index performed.
-                let v = self.market.read_vault(cur)?;
+                let v = market.read_vault(cur)?;
                 v.next.get()
             };
             // Read vault meta + decide whether to flush. A vault on
@@ -710,7 +652,7 @@ impl Swap {
             // (rather than aborting) — spec § Order matching → Book
             // construction.
             let (vault_active, stamp) = {
-                let v = self.market.read_vault(cur)?;
+                let v = market.read_vault(cur)?;
                 // Spec § Vault → Frozen and tombstoned vaults: frozen
                 // vaults stay on the active DLL but are skipped
                 // entirely from the matching set here, so the admin's
@@ -733,7 +675,7 @@ impl Swap {
                 // `Vault::materialize_remaining` (all inputs are
                 // vault-local), so this handler no longer open-codes the
                 // slab-touching flush loop.
-                self.market.mutate_vault(cur)?.materialize_remaining();
+                market.mutate_vault(cur)?.materialize_remaining();
                 flushed_sectors.push(cur);
             }
             // Collect this vault's live entries on the taker's side: each
@@ -743,7 +685,7 @@ impl Swap {
             // filled bid as an ask.
             let nonce = stamp & !FLUSH_BIT;
             {
-                let v = self.market.read_vault(cur)?;
+                let v = market.read_vault(cur)?;
                 for i in 0..N_LEVELS {
                     let (own, opposite) = if side.consumes_asks() {
                         (v.remaining.asks[i], v.remaining.bids[i])
@@ -799,11 +741,6 @@ impl Swap {
         // materialized snapshot of the book.
         heap.sort_by_key(|e| (e.price_key, e.nonce, e.sector_idx, e.level_idx, e.flipped));
 
-        // Build the market PDA signer seeds (for the return-leg CPI).
-        let signer_seeds_inner: [&[u8]; 3] =
-            [mint_seeds[0].as_ref(), mint_seeds[1].as_ref(), &bump_arr];
-        let signer_seeds: [&[&[u8]]; 1] = [&signer_seeds_inner];
-
         // The caller supplies one side's "input" amount. The other
         // side's effective amount comes from filling against levels.
         // Convention:
@@ -821,31 +758,16 @@ impl Swap {
         // `FillEvent`): `lib.rs` builds each event from one at emit time.
         let leg_bound = heap.len().min(MAX_LEGS_PER_SWAP as usize);
         let mut filled: alloc::vec::Vec<FilledLeg> = alloc::vec::Vec::with_capacity(leg_bound);
-        // Snapshots taken BEFORE each leg mutates state, so that a
-        // failed `min_out` check can restore the per-vault inventory
-        // and both of the touched level's counters (`size` and
-        // `flip_size` — a fill debits one and credits the other) to
-        // exactly the pre-swap values. Walked in reverse so overlapping
-        // snapshots of the same `sector_idx` resolve to the earliest
-        // captured state.
-        struct LegSnapshot {
-            sector_idx: u32,
-            level_idx: u32,
-            on_asks: bool,
-            base_before: u64,
-            quote_before: u64,
-            size_before: u64,
-            flip_size_before: u64,
-        }
         let mut snapshots: alloc::vec::Vec<LegSnapshot> = alloc::vec::Vec::with_capacity(leg_bound);
-        let nonce_at_start = self.market.nonce.get();
+        let nonce_at_start = market.nonce.get();
         // Pre-swap protocol-fee accumulators. The per-leg increments below
         // are — with the nonce — the only header writes the matching walk
-        // makes, so restoring both counters to these values in the shared
-        // revert block is the whole accrual unwind: a soft-reverted or
-        // nonce-overflowed swap can't leave phantom accrued fees behind.
-        let accrued_base_at_start = self.market.accrued_base_fee_atoms.get();
-        let accrued_quote_at_start = self.market.accrued_quote_fee_atoms.get();
+        // makes, so restoring both counters to these values in
+        // [`WalkUndo::restore`] is the whole accrual unwind: a
+        // soft-reverted or nonce-overflowed swap can't leave phantom
+        // accrued fees behind.
+        let accrued_base_at_start = market.accrued_base_fee_atoms.get();
+        let accrued_quote_at_start = market.accrued_quote_fee_atoms.get();
         // Set if a per-leg `market.nonce` bump would overflow `u64`.
         // Practically unreachable (the spec sizes `nonce` to never wrap
         // over a market's lifetime), but we reject it as a hard error —
@@ -853,9 +775,10 @@ impl Swap {
         // quote writes go through the shared ASM-mirrored kernel
         // (`state/market/quote_write.rs`), which deliberately
         // `wrapping_add`s instead, since its assembly twin can't cheaply
-        // raise a custom overflow error. The shared revert block below
-        // restores the pre-swap state before we error, so a wrap leaves no
-        // partial fill behind.
+        // raise a custom overflow error. The walk stops and reports it in
+        // `BookWalk::nonce_overflow`; each caller then errors, `swap` after
+        // restoring the pre-swap state, so a wrap leaves no partial fill
+        // behind.
         let mut nonce_overflow = false;
 
         for &HeapEntry {
@@ -872,8 +795,9 @@ impl Swap {
             // is sorted best-price-first, so the first level that
             // crosses the taker's limit means every remaining level
             // crosses too: `break` bails before any snapshot or fill
-            // work, and the `filled_legs == 0` path below re-arms
-            // FLUSH_BIT and returns an empty result. (The INF-limit /
+            // work, and the caller's zero-fill path (`swap`'s soft revert,
+            // which re-arms FLUSH_BIT, or `swap_exact_in`'s error) takes
+            // over. (The INF-limit /
             // MAX-`min_out` soft-revert that crosses zero levels and
             // walks the whole book is deliberately not metered: the
             // walk is bounded by `market.len()`, the revert restores
@@ -892,10 +816,10 @@ impl Swap {
                 break;
             }
             // The leg cap ends the walk as `Exhausted` does: the remainder
-            // stays with the taker and the `min_out` check below still
-            // runs, so a book deeper than one transaction can settle gives
-            // a bounded partial fill or a clean soft-revert, never a heap
-            // abort. Counts filled legs, so a skipped level spends none.
+            // stays unspent and the caller decides — `swap`'s `min_out`
+            // check gives a bounded partial fill or a clean soft-revert,
+            // `swap_exact_in` errors — never a heap abort. Counts filled
+            // legs, so a skipped level spends none.
             // Mirrored in the simulator (`dropset_interface::matching`).
             if filled_legs >= MAX_LEGS_PER_SWAP {
                 break;
@@ -904,7 +828,7 @@ impl Swap {
             // Snapshot the matched vault's current inventory — each
             // leg debits/credits it, so we read fresh.
             let (base_atoms, quote_atoms) = {
-                let v = self.market.read_vault(sector_idx)?;
+                let v = market.read_vault(sector_idx)?;
                 (v.base_atoms.get(), v.quote_atoms.get())
             };
 
@@ -940,15 +864,16 @@ impl Swap {
             );
             let fee_u64 = fee.min(u64::MAX as u128) as u64;
 
-            // Snapshot the pre-leg state so the `min_out` soft-revert
-            // at the end can roll back every mutation cleanly. One level
+            // Snapshot the pre-leg state so `swap`'s soft revert
+            // ([`WalkUndo::restore`]) can roll back every mutation
+            // cleanly. One level
             // is touched per leg — the consumed-side array's for an own
             // entry, the opposite array's for a flipped one — and both of
             // its counters move, so both are recorded.
             let is_ask_side = side.consumes_asks();
             let on_asks = is_ask_side != flipped;
             {
-                let v = self.market.read_vault(sector_idx)?;
+                let v = market.read_vault(sector_idx)?;
                 let lvl = if on_asks {
                     v.remaining.asks[level_idx as usize]
                 } else {
@@ -1003,7 +928,7 @@ impl Swap {
             let output_atoms = side.output_atoms(fill_base, fill_quote);
             let input_atoms = side.input_atoms(fill_base, fill_quote);
             let (new_base, new_quote, level_flip_price, remaining_after) = {
-                let v = self.market.mutate_vault(sector_idx)?;
+                let v = market.mutate_vault(sector_idx)?;
                 // On a Buy the output leg is base and the input leg is
                 // quote; on a Sell the legs swap. `is_ask_side` (Buy)
                 // selects which.
@@ -1053,25 +978,27 @@ impl Swap {
             // unreachable-by-construction: the counter is bounded by the
             // treasury balance, itself a `u64` token amount.
             if is_ask_side {
-                let accrued = self.market.accrued_base_fee_atoms.get();
-                self.market.accrued_base_fee_atoms = accrued.saturating_add(fee_u64).into();
+                let accrued = market.accrued_base_fee_atoms.get();
+                market.accrued_base_fee_atoms = accrued.saturating_add(fee_u64).into();
             } else {
-                let accrued = self.market.accrued_quote_fee_atoms.get();
-                self.market.accrued_quote_fee_atoms = accrued.saturating_add(fee_u64).into();
+                let accrued = market.accrued_quote_fee_atoms.get();
+                market.accrued_quote_fee_atoms = accrued.saturating_add(fee_u64).into();
             }
 
             // Bump market.nonce per leg (header borrow after the tail
             // mutation completes). Reject an overflowing bump the same
             // way the quote paths do; the current leg's inventory
             // mutation is already snapshotted above, so breaking here
-            // lets the shared revert block roll it (and every prior
-            // leg) back before we return the error.
-            let nonce = self.market.nonce.get();
+            // lets the caller roll it (and every prior leg) back before
+            // it returns the error — `swap` through
+            // [`WalkUndo::restore`], `swap_exact_in` by the transaction
+            // revert its error causes.
+            let nonce = market.nonce.get();
             let Some(new_nonce) = nonce.checked_add(1) else {
                 nonce_overflow = true;
                 break;
             };
-            self.market.nonce = new_nonce.into();
+            market.nonce = new_nonce.into();
 
             // Decrement the taker's remaining input by the input leg
             // and accumulate the output leg they receive. The exact-in
@@ -1103,6 +1030,89 @@ impl Swap {
             });
         }
 
+        Ok(Self {
+            filled,
+            taker_unfilled_in,
+            total_out,
+            total_fee,
+            nonce_overflow,
+            undo: WalkUndo {
+                snapshots,
+                flushed_sectors,
+                nonce_at_start,
+                accrued_base_at_start,
+                accrued_quote_at_start,
+            },
+        })
+    }
+}
+
+impl Swap {
+    /// Returns the filled legs for `lib.rs` to dispatch via `emit_cpi!`,
+    /// each widened by [`Swap::fill_event`]. The matching engine can't
+    /// call `emit_cpi!` directly — the macro requires `ctx` in scope,
+    /// which the `&mut self` handler can't see. Accumulating and emitting
+    /// at the lib.rs layer preserves the spec's per-leg-fill rule
+    /// (§ Events and emission → Granularity).
+    pub fn swap(
+        &mut self,
+        side_u8: u8,
+        amount_in: u64,
+        limit_price_bits: u32,
+        min_out: u64,
+        platform_fee_bps: u16,
+    ) -> Result<(alloc::vec::Vec<FilledLeg>, Option<PlatformFeeEvent>)> {
+        let (side, limit_price) = take_args(side_u8, amount_in, limit_price_bits)?;
+
+        // Gate the caller-declared platform fee before any matching work.
+        // Both checks are hard errors rather than a clamp-and-continue: a
+        // caller asking for a fee the market won't allow, or naming a fee
+        // without a destination to pay it to, has mis-built the
+        // instruction. Silently filling at a different fee than declared
+        // would hand the integrator a quote they never agreed to and give
+        // the taker no signal at all.
+        require!(
+            platform_fee_bps <= self.market.max_platform_fee_bps.get(),
+            DropsetError::PlatformFeeTooHigh
+        );
+        // A zero rate is the no-integrator path and needs no accounts. A
+        // non-zero one needs both, or the fee has nowhere to go — and
+        // proceeding would silently pocket it for the taker, i.e. quote a
+        // fee and not pay it.
+        let fee_accounts_present =
+            self.platform_fee_authority.is_some() && self.platform_fee_ata.is_some();
+        require!(
+            platform_fee_bps == 0 || fee_accounts_present,
+            DropsetError::MissingPlatformFeeAccounts
+        );
+
+        // Snapshot the market constants settlement needs, then run the
+        // matching walk `swap_exact_in` shares (see [`BookWalk::walk`]).
+        let market_addr = *self.market.address();
+        let (mint_seeds, bump_arr) = self.market.signer_seed_parts();
+        let (now_unix, now_slot) = clock_now(self.clock.unix_timestamp, self.clock.slot);
+        let BookWalk {
+            filled,
+            taker_unfilled_in,
+            total_out,
+            total_fee,
+            nonce_overflow,
+            undo,
+        } = BookWalk::walk(
+            &mut self.market,
+            side,
+            amount_in,
+            limit_price,
+            now_unix,
+            now_slot,
+        )?;
+        let filled_legs = filled.len();
+
+        // Build the market PDA signer seeds (for the return-leg CPI).
+        let signer_seeds_inner: [&[u8]; 3] =
+            [mint_seeds[0].as_ref(), mint_seeds[1].as_ref(), &bump_arr];
+        let signer_seeds: [&[&[u8]]; 1] = [&signer_seeds_inner];
+
         // Compose the two fees in program order — fill → taker fee →
         // platform fee — mirroring
         // `dropset_math_core::matching_math::platform_fee_atoms`, whose doc
@@ -1131,39 +1141,10 @@ impl Swap {
         // against a quote that never contemplated it.
         let achievable_net_out = net_after_taker_fee.saturating_sub(platform_fee);
         if nonce_overflow || filled_legs == 0 || achievable_net_out < min_out {
-            // Walk snapshots in reverse so two legs that touched the
-            // same sector's inventory restore to the earliest
-            // captured value.
-            for snap in snapshots.iter().rev() {
-                let v = self.market.mutate_vault(snap.sector_idx)?;
-                v.base_atoms = snap.base_before.into();
-                v.quote_atoms = snap.quote_before.into();
-                let level = if snap.on_asks {
-                    &mut v.remaining.asks[snap.level_idx as usize]
-                } else {
-                    &mut v.remaining.bids[snap.level_idx as usize]
-                };
-                level.size = snap.size_before.into();
-                level.flip_size = snap.flip_size_before.into();
-            }
-            // Re-arm `FLUSH_BIT` on every vault we flushed during
-            // the matching walk. Without this, a leader's pending
-            // re-materialization would be silently consumed by a
-            // failed-`min_out` taker, leaving subsequent legitimate
-            // takers reading stale `remaining[*]`.
-            for &sector_idx in &flushed_sectors {
-                let v = self.market.mutate_vault(sector_idx)?;
-                let cur = v.reference_price.stamp.get();
-                v.reference_price.stamp = (cur | FLUSH_BIT).into();
-            }
-            self.market.nonce = nonce_at_start.into();
-            // Unwind the protocol-fee accrual too. Without this a
-            // failed-`min_out` taker would leave the counters claiming
-            // treasury atoms that were never charged, and the residual
-            // sweep would read the gap as a bug (or, worse, an admin
-            // harvest would have a ceiling above the real revenue).
-            self.market.accrued_base_fee_atoms = accrued_base_at_start.into();
-            self.market.accrued_quote_fee_atoms = accrued_quote_at_start.into();
+            // Restore every per-leg snapshot, re-arm each flushed
+            // vault's `FLUSH_BIT` and unwind the nonce and fee accrual —
+            // see [`WalkUndo::restore`].
+            undo.restore(&mut self.market)?;
             // A nonce overflow is a hard error, not a soft revert: the
             // state is fully restored above, but the swap could not be
             // applied, so surface it like the quote paths do rather
@@ -1357,32 +1338,7 @@ impl Swap {
     /// swap rewrites none of them, so reading them now gives what the walk
     /// would have read when the leg filled.
     pub fn fill_event(&self, leg: &FilledLeg, side: u8) -> Result<FillEvent> {
-        let v = self.market.read_vault(leg.sector_idx)?;
-        Ok(FillEvent {
-            market: *self.market.address(),
-            taker: *self.taker.address(),
-            leader: v.leader,
-            quote_authority: v.quote_authority,
-            sector_idx: leg.sector_idx.into(),
-            level_idx: leg.level_idx.into(),
-            vault_seq: v.seq.get().into(),
-            fill_price: leg.fill_price,
-            flip_price: leg.flip_price,
-            fill_base: leg.fill_base.into(),
-            fill_quote: leg.fill_quote.into(),
-            remaining_after: leg.remaining_after.into(),
-            base_atoms_after: leg.base_atoms_after.into(),
-            quote_atoms_after: leg.quote_atoms_after.into(),
-            nonce_after: leg.nonce_after.into(),
-            taker_fee_atoms: leg.taker_fee_atoms.into(),
-            side,
-            leg_kind: if leg.flipped {
-                LEG_KIND_FLIPPED
-            } else {
-                LEG_KIND_PRIMARY
-            },
-            _reserved: [0; 46],
-        })
+        fill_event(&self.market, self.taker.address(), leg, side)
     }
 
     /// Pay the platform fee out of the **base** treasury (the output leg on
@@ -1491,6 +1447,181 @@ impl Swap {
         transfer_checked(cpi, atoms, decimals)?;
         Ok(())
     }
+}
+
+/// Decode and gate the three take arguments `swap` and `swap_exact_in`
+/// share, before any matching work.
+pub(crate) fn take_args(
+    side_u8: u8,
+    amount_in: u64,
+    limit_price_bits: u32,
+) -> Result<(SwapSide, Price)> {
+    let side = SwapSide::from_u8(side_u8).ok_or(DropsetError::InvalidSwapSide)?;
+    let limit_price = Price::from_bits(limit_price_bits);
+    require!(limit_price.is_valid(), DropsetError::InvalidPrice);
+    // Sentinel semantics per side — see `price.rs` for the
+    // `ZERO`/`INFINITY` definitions:
+    //   * `Buy` accepts `INFINITY` (no upper bound on ask price)
+    //     and any regular price; `ZERO` would reject every ask
+    //     and is rejected up front as a likely caller mistake.
+    //   * `Sell` accepts `ZERO` (no lower bound on bid price)
+    //     and any regular price; `INFINITY` would reject every
+    //     bid and is rejected symmetrically.
+    require!(
+        side.limit_price_ok(limit_price),
+        DropsetError::InvalidLimitPrice
+    );
+    require!(amount_in > 0, DropsetError::InvalidAmountIn);
+    Ok((side, limit_price))
+}
+
+/// The two clock-domain readings the walk's expiry gate compares against,
+/// taken from the `Clock` sysvar's bare integers.
+///
+/// Level expiry is dual-domain: each level carries a slot deadline
+/// and a wall deadline, both anchored on the quote's own datums,
+/// and matches only while it is inside both (see `layout.rs`).
+/// `unix_timestamp` is an `i64`: clamp below at 0 (a negative
+/// sysvar value would wrap into the far future and resurrect every
+/// expired level) and above at `u32::MAX`, the width
+/// `Position.expires_at_unix` stores.
+///
+/// Both are wrapped into their clock domain right here, at the one
+/// point the sysvar's bare integers enter the matcher, so the rest
+/// of the walk cannot confuse them (see `crate::clock`).
+#[inline(always)]
+pub(crate) fn clock_now(unix_timestamp: i64, slot: u64) -> (WallTime, SlotTime) {
+    let now_unix = WallTime::new(unix_timestamp.clamp(0, u32::MAX as i64) as u32);
+    // Saturate rather than truncate, for the same reason the clamp
+    // above exists: a bare `as u32` past 2^32 wraps to a small value
+    // and resurrects every expired level. ~54 years out at today's
+    // pace, but the two casts should not disagree on the point.
+    let now_slot = SlotTime::new(slot.min(u32::MAX as u64) as u32);
+    (now_unix, now_slot)
+}
+
+/// Widen one [`FilledLeg`] into its `FillEvent`. Shared by `swap` and
+/// `swap_exact_in`, which emit identical events for the legs they fill.
+pub(crate) fn fill_event(
+    market: &Market,
+    taker: &Address,
+    leg: &FilledLeg,
+    side: u8,
+) -> Result<FillEvent> {
+    let v = market.read_vault(leg.sector_idx)?;
+    Ok(FillEvent {
+        market: *market.address(),
+        taker: *taker,
+        leader: v.leader,
+        quote_authority: v.quote_authority,
+        sector_idx: leg.sector_idx.into(),
+        level_idx: leg.level_idx.into(),
+        vault_seq: v.seq.get().into(),
+        fill_price: leg.fill_price,
+        flip_price: leg.flip_price,
+        fill_base: leg.fill_base.into(),
+        fill_quote: leg.fill_quote.into(),
+        remaining_after: leg.remaining_after.into(),
+        base_atoms_after: leg.base_atoms_after.into(),
+        quote_atoms_after: leg.quote_atoms_after.into(),
+        nonce_after: leg.nonce_after.into(),
+        taker_fee_atoms: leg.taker_fee_atoms.into(),
+        side,
+        leg_kind: if leg.flipped {
+            LEG_KIND_FLIPPED
+        } else {
+            LEG_KIND_PRIMARY
+        },
+        _reserved: [0; 46],
+    })
+}
+
+/// One leg's state, taken BEFORE the leg mutates it, so that
+/// [`WalkUndo::restore`] can put back the per-vault inventory and both of
+/// the touched level's counters (`size` and `flip_size` — a fill debits
+/// one and credits the other) to exactly the pre-swap values, on any of
+/// `swap`'s revert paths (a missed `min_out`, a zero fill, a nonce
+/// overflow). Walked in reverse so overlapping snapshots of the same
+/// `sector_idx` resolve to the earliest captured state.
+struct LegSnapshot {
+    sector_idx: u32,
+    level_idx: u32,
+    on_asks: bool,
+    base_before: u64,
+    quote_before: u64,
+    size_before: u64,
+    flip_size_before: u64,
+}
+
+/// Everything [`WalkUndo::restore`] needs to put the market back exactly
+/// as the walk found it: `swap`'s soft-revert and nonce-overflow paths.
+pub(crate) struct WalkUndo {
+    snapshots: alloc::vec::Vec<LegSnapshot>,
+    /// Vaults whose `FLUSH_BIT` the walk cleared, so a revert can re-arm
+    /// them. The materialized `remaining[*]` arrays stay in place —
+    /// they're derived from the (now-restored) inventory, so the next
+    /// flush against current state will overwrite anyway.
+    flushed_sectors: alloc::vec::Vec<u32>,
+    nonce_at_start: u64,
+    accrued_base_at_start: u64,
+    accrued_quote_at_start: u64,
+}
+
+impl WalkUndo {
+    /// Roll back every mutation the walk made.
+    pub(crate) fn restore(&self, market: &mut Market) -> Result<()> {
+        // Walk snapshots in reverse so two legs that touched the
+        // same sector's inventory restore to the earliest
+        // captured value.
+        for snap in self.snapshots.iter().rev() {
+            let v = market.mutate_vault(snap.sector_idx)?;
+            v.base_atoms = snap.base_before.into();
+            v.quote_atoms = snap.quote_before.into();
+            let level = if snap.on_asks {
+                &mut v.remaining.asks[snap.level_idx as usize]
+            } else {
+                &mut v.remaining.bids[snap.level_idx as usize]
+            };
+            level.size = snap.size_before.into();
+            level.flip_size = snap.flip_size_before.into();
+        }
+        // Re-arm `FLUSH_BIT` on every vault we flushed during
+        // the matching walk. Without this, a leader's pending
+        // re-materialization would be silently consumed by a
+        // failed-`min_out` taker, leaving subsequent legitimate
+        // takers reading stale `remaining[*]`.
+        for &sector_idx in &self.flushed_sectors {
+            let v = market.mutate_vault(sector_idx)?;
+            let cur = v.reference_price.stamp.get();
+            v.reference_price.stamp = (cur | FLUSH_BIT).into();
+        }
+        market.nonce = self.nonce_at_start.into();
+        // Unwind the protocol-fee accrual too. Without this a
+        // failed-`min_out` taker would leave the counters claiming
+        // treasury atoms that were never charged, and the residual
+        // sweep would read the gap as a bug (or, worse, an admin
+        // harvest would have a ceiling above the real revenue).
+        market.accrued_base_fee_atoms = self.accrued_base_at_start.into();
+        market.accrued_quote_fee_atoms = self.accrued_quote_at_start.into();
+        Ok(())
+    }
+}
+
+/// What one matching walk produced, before any token moves.
+pub(crate) struct BookWalk {
+    /// One record per filled leg, in fill order.
+    pub(crate) filled: alloc::vec::Vec<FilledLeg>,
+    /// Input atoms the walk did not spend. Zero exactly when the whole
+    /// `amount_in` was consumed, priced legs and exact-in residue together.
+    pub(crate) taker_unfilled_in: u128,
+    /// Gross output across every leg, before the taker fee.
+    pub(crate) total_out: u128,
+    /// Taker fee across every leg, already booked to the accumulators.
+    pub(crate) total_fee: u128,
+    /// A per-leg `market.nonce` bump would have overflowed `u64`; the walk
+    /// stopped there with that leg's state already mutated.
+    pub(crate) nonce_overflow: bool,
+    pub(crate) undo: WalkUndo,
 }
 
 #[cfg(test)]

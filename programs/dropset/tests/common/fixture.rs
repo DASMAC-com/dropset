@@ -46,7 +46,7 @@ use dropset::{
         SetPerfFeeRate as SetPerfFeeRateIx, SetQuoteAuthority as SetQuoteAuthorityIx,
         SetReferencePrice as SetReferencePriceIx, SetRegistryDefaults as SetRegistryDefaultsIx,
         SetTakerFee as SetTakerFeeIx, SetVaultName as SetVaultNameIx, Swap as SwapIx,
-        SweepResidual as SweepResidualIx, Withdraw as WithdrawIx,
+        SwapExactIn as SwapExactInIx, SweepResidual as SweepResidualIx, Withdraw as WithdrawIx,
         WithdrawLeader as WithdrawLeaderIx,
     },
     Level, LiquidityProfile, MarketHeader, Price, RegistryHeader, Vault, VaultDepositorHeader,
@@ -2135,6 +2135,76 @@ impl Fixture {
             Some(fee_authority),
             platform_fee_bps,
         );
+        send_ixn_meta(&mut self.svm, taker, ix)
+    }
+
+    /// Build a `swap_exact_in` instruction (not sent) against explicit
+    /// taker token accounts, which need not be the taker's ATAs. Its 13
+    /// accounts are `swap`'s minus the fee group, the ATA program and the
+    /// system program, and the taker is a read-only signer.
+    pub fn swap_exact_in_ix_with(
+        &self,
+        taker: &Pubkey,
+        taker_base: &Pubkey,
+        taker_quote: &Pubkey,
+        side: u8,
+        amount_in: u64,
+        limit_price_bits: u32,
+    ) -> Instruction {
+        Instruction::new_with_bytes(
+            PROGRAM_ID,
+            &SwapExactInIx {
+                side,
+                amount_in,
+                limit_price_bits,
+            }
+            .data(),
+            vec![
+                AccountMeta::new_readonly(*taker, true),
+                AccountMeta::new(self.market, false),
+                AccountMeta::new_readonly(self.base_mint, false),
+                AccountMeta::new_readonly(self.quote_mint, false),
+                AccountMeta::new_readonly(self.base_token_program, false),
+                AccountMeta::new_readonly(self.quote_token_program, false),
+                AccountMeta::new(*taker_base, false),
+                AccountMeta::new(*taker_quote, false),
+                AccountMeta::new(self.base_treasury, false),
+                AccountMeta::new(self.quote_treasury, false),
+                AccountMeta::new_readonly(SYSVAR_CLOCK_ID, false),
+                AccountMeta::new_readonly(event_authority(), false),
+                AccountMeta::new_readonly(PROGRAM_ID, false),
+            ],
+        )
+    }
+
+    /// [`Self::swap_exact_in_ix_with`] over the taker's own ATAs.
+    pub fn swap_exact_in_ix(
+        &self,
+        taker: &Pubkey,
+        side: u8,
+        amount_in: u64,
+        limit_price_bits: u32,
+    ) -> Instruction {
+        self.swap_exact_in_ix_with(
+            taker,
+            &self.base_ata(taker),
+            &self.quote_ata(taker),
+            side,
+            amount_in,
+            limit_price_bits,
+        )
+    }
+
+    /// Send a `swap_exact_in` over the taker's ATAs, yielding the metadata
+    /// so a test can decode the per-leg `FillEvent`s.
+    pub fn swap_exact_in_meta(
+        &mut self,
+        taker: &Keypair,
+        side: u8,
+        amount_in: u64,
+        limit_price_bits: u32,
+    ) -> Result<TransactionMetadata, String> {
+        let ix = self.swap_exact_in_ix(&taker.pubkey(), side, amount_in, limit_price_bits);
         send_ixn_meta(&mut self.svm, taker, ix)
     }
 
