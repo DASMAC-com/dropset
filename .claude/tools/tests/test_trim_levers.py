@@ -20,6 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import grows_field  # noqa: E402
 import trim_levers as tl  # noqa: E402
 from trim_levers import TrimLeversError, run, validate_fingerprint  # noqa: E402
 
@@ -495,6 +496,15 @@ class ComposeOneTests(unittest.TestCase):
     def test_a_malformed_part_grows_line_refuses_naming_the_part(self):
         with self.assertRaisesRegex(TrimLeversError, "part a:one"):
             tl.compose_one("## a:one | One\n\nx\n\n**Grows**: SKILL.md +~1\n")
+
+    def test_a_fold_continuing_a_batch_sums_beside_the_batch_line(self):
+        fold, _ = tl.compose_one(self.GROWING, start=4)
+        self.assertIn("# Part 4 — One", fold)
+        self.assertEqual(fold.count("**Grows**:"), 1)
+        existing = "# Part 1 — X\n\nx\n\n**Grows**: ./CLAUDE.md +~5\n"
+        _, totals, raw = grows_field.extract(f"{existing}\n\n{fold}")
+        self.assertEqual(len(raw), 2)
+        self.assertEqual(totals, {"./CLAUDE.md": 25, ".claude/skills/a/SKILL.md": 150})
 
     def test_no_part_grows_means_no_line(self):
         body, _ = tl.compose_one(PARTS)

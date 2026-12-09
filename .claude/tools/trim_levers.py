@@ -450,8 +450,8 @@ def compose_one(text: str, *, start: int = 1) -> tuple[str, dict]:
 
     ``start`` exists for the near-match fold: a part folded into an existing
     batch continues that batch's numbering rather than restarting at 1. Its
-    summed ``**Grows**:`` line then sits beside the batch's own, and every
-    reader sums all of a body's lines (``grows_field.extract``).
+    summed ``**Grows**:`` line then sits beside the batch's own: the curator
+    reads both, and a later merge sums them (``grows_field.extract``).
     """
     if start < 1:
         raise TrimLeversError("--start must be at least 1")

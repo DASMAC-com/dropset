@@ -33,9 +33,9 @@ Three subcommands, each printing JSON to stdout:
   (see ``board_batch.py`` → "Body edits stay on the MCP ``patch`` path"), and
   handing those ops to an MCP call means reading them. Moving the write to raw
   GraphQL would drop that safety to save the smallest of the three — a bad
-  trade. Note it shrank anyway: with ``**Touches**:`` retired a fold is
-  **appends only**, save the one ``replace`` deleting a survivor's
-  ``**Grows**:`` line when the summed line is re-appended.
+  trade. Note it shrank anyway: a fold is **appends only**, save a ``replace``
+  deleting the survivor's ``**Touches**:`` (legacy) or ``**Grows**:`` line,
+  when it carries one, before the union or the sum is re-appended.
 
   Interim technique worth keeping for a fold of very large *legacy* survivors:
   a survivor-body **skeleton** — its headings plus the exact stored
@@ -380,7 +380,8 @@ def build_patch_ops(
     ops: list[dict] = []
     fields = [("**Touches**:", raw_touches_lines(survivor_body))]
     if grows_line:
-        fields.append(("**Grows**:", grows_field.extract(survivor_body)[2]))
+        stored = grows_field.extract(survivor_body, malformed=[])[2]
+        fields.append(("**Grows**:", stored))
     for field, raw in fields:
         if len(raw) > 1:
             return None, (
@@ -465,14 +466,20 @@ def assemble(data: dict) -> dict:
         return bool(globs) and all(is_meta_glob(g) for g in globs)
 
     def split_grows(issue: dict, body: str) -> str:
-        """``body`` without its ``**Grows**:`` lines, their bytes summed in."""
+        """``body`` without its ``**Grows**:`` lines, their bytes summed in.
+
+        A malformed stored line is not this merge's to refuse: it stays in
+        the body verbatim, left out of the sum, and is reported in
+        ``grows_malformed``.
+        """
         nonlocal grows
-        try:
-            body, totals, _ = grows_field.extract(body)
-        except grows_field.GrowsError as err:
-            raise MergeTasksError(f"{issue['id']}: {err}") from None
+        bad: list[str] = []
+        body, totals, _ = grows_field.extract(body, malformed=bad)
+        malformed.extend(f"{issue['id']}: {line.strip()}" for line in bad)
         grows = grows_field.add(grows, totals)
         return body
+
+    malformed: list[str] = []
 
     grows: dict[str, int] = {}
     survivor_body, survivor_globs = extract_touches(survivor.get("description") or "")
@@ -541,6 +548,7 @@ def assemble(data: dict) -> dict:
         "patch_fallback_reason": patch_fallback_reason,
         "touches": union_globs,
         "grows": grows,
+        "grows_malformed": malformed,
         "all_meta": all_meta,
         "cross_area": cross_area,
     }

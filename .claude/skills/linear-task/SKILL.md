@@ -125,7 +125,11 @@ what to file.
      carries a `**Grows**:` line** — which files, the
      shape and the rule per
      `docs/conventions/linear-filing.md` → "Structured
-     filing fields". The curator reads it in review.
+     filing fields". `save_issue` never checks it, so run
+     \`python3 .claude/tools/grows_field.py check --file
+
+     <body>` on the written body first. The curator reads
+     it in review.
 
      **Two shapes Linear's writer mangles**, so keep them
      out of the body:

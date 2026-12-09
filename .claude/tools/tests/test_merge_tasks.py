@@ -531,9 +531,34 @@ class GrowsTests(unittest.TestCase):
         self.assertIn("**Grows**: lines", out["patch_fallback_reason"])
         self.assertIn("**Grows**: ./CLAUDE.md +~3", out["description"])
 
-    def test_a_malformed_line_refuses_naming_the_issue(self):
-        with self.assertRaisesRegex(MergeTasksError, "ENG-2: .*no directory"):
-            assemble(self._issues("", ("CLAUDE.md +~5", "")))
+    def test_a_malformed_stored_line_is_carried_verbatim_not_refused(self):
+        data = self._issues("./CLAUDE.md +~5", ("CLAUDE.md +~1.2k", ""))
+        out = assemble(data)
+        self.assertEqual(out["grows"], {"./CLAUDE.md": 5})
+        self.assertEqual(out["grows_malformed"], ["ENG-2: **Grows**: CLAUDE.md +~1.2k"])
+        self.assertIn("**Grows**: CLAUDE.md +~1.2k", out["description"])
+        self._check_ops_converge(data, out)
+
+    def test_touches_and_grows_on_the_survivor_both_move_in_order(self):
+        data = self._issues("./CLAUDE.md +~5", ("./CLAUDE.md +~7", ""))
+        data["issues"][0]["description"] = (
+            "**Touches**: a/\n\nSurvivor.\n\n**Grows**: ./CLAUDE.md +~5\n"
+        )
+        out = assemble(data)
+        kinds = [op["op"] for op in out["patch_ops"]]
+        self.assertEqual(
+            kinds, ["replace", "replace", "append", "append", "append", "append"]
+        )
+        self.assertTrue(out["description"].endswith("**Grows**: ./CLAUDE.md +~12"))
+        self._check_ops_converge(data, out)
+
+    def test_an_eng_tag_in_the_survivors_grows_line_falls_back(self):
+        data = self._issues(".claude/scratch/ENG-1.md +~5", ("./CLAUDE.md +~7", ""))
+        out = assemble(data)
+        self.assertIsNone(out["patch_ops"])
+        self.assertIn(
+            "**Grows**: line carries an ENG-###", out["patch_fallback_reason"]
+        )
 
 
 class RawTouchesLineTests(unittest.TestCase):

@@ -12,7 +12,7 @@ is the shape's one source, so every writer emits and checks the same line:
 - ``trim_levers.py compose`` lifts each part's line into one summed line per
   batch, so a fold batch carries one line however many parts grow a file;
 - ``merge_tasks.py assemble`` sums the survivor's and the folded bodies' lines
-  per path onto the survivor.
+  per path onto the survivor, carrying a malformed stored line verbatim.
 
 A line inside a fence is quoted material, never the field: a part *about* this
 convention quotes the shape. Byte counts accept thousands commas (``+~1,200``)
@@ -34,9 +34,11 @@ FIELD = "**Grows**:"
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
 _LIST_MARKERS = ("- ", "* ")
 # One entry: a path (in a code span or bare) and its approximate byte count.
-_ENTRY = r"`?([^\s`,]+)`?\s+\+~(\d{1,3}(?:,\d{3})+|\d+)"
-_ENTRY_RE = re.compile(_ENTRY)
-_VALUE_RE = re.compile(rf"^\s*{_ENTRY}(?:\s*,\s*{_ENTRY})*\s*$")
+# `\+\~` is accepted too, should Linear's writer escape either character.
+_ENTRY_RE = re.compile(
+    r"\s*(?:`([^\s`,]+)`|([^\s`,]+))\s+\\?\+\\?~(\d{1,3}(?:,\d{3})+|\d+)\s*"
+)
+_SEP_RE = re.compile(r",\s*")
 
 SHAPE = "**Grows**: <dir>/<file> +~<bytes>[, <dir>/<file> +~<bytes>]"
 
@@ -56,11 +58,20 @@ def _field_text(line: str) -> str | None:
 
 
 def parse_value(value: str) -> dict[str, int]:
-    """``{path: bytes}`` from one line's value, summing a repeated path."""
-    if not _VALUE_RE.match(value):
-        raise GrowsError(f"{FIELD}{value!r} is not {SHAPE}")
+    """``{path: bytes}`` from one line's value, summing a repeated path.
+
+    One sequential parse both validates and sums, so a value can never pass
+    the check under one split and be summed under another.
+    """
     totals: dict[str, int] = {}
-    for path, count in _ENTRY_RE.findall(value):
+    pos = 0
+    while True:
+        entry = _ENTRY_RE.match(value, pos)
+        if not entry:
+            raise GrowsError(f"{FIELD}{value!r} is not {SHAPE}")
+        path = entry.group(1) or entry.group(2)
+        count = entry.group(3)
+        pos = entry.end()
         if "/" not in path:
             # The write-mangle rule: Linear linkifies a bare `name.ext`.
             raise GrowsError(
@@ -68,7 +79,12 @@ def parse_value(value: str) -> dict[str, int]:
                 f"bare name.ext; write ./{path}"
             )
         totals[path] = totals.get(path, 0) + int(count.replace(",", ""))
-    return totals
+        if pos == len(value):
+            return totals
+        sep = _SEP_RE.match(value, pos)
+        if not sep:
+            raise GrowsError(f"{FIELD}{value!r} is not {SHAPE}")
+        pos = sep.end()
 
 
 def add(*parts: dict[str, int]) -> dict[str, int]:
@@ -80,22 +96,42 @@ def add(*parts: dict[str, int]) -> dict[str, int]:
     return out
 
 
-def extract(body: str) -> tuple[str, dict[str, int], list[str]]:
+def extract(
+    body: str, *, malformed: list[str] | None = None
+) -> tuple[str, dict[str, int], list[str]]:
     """Split ``body`` into (body without its field lines, summed totals, the
-    raw lines as stored). Fenced lines stay; a trailing blank run is trimmed."""
+    raw lines as stored). Fenced lines stay; a trailing blank run is trimmed.
+
+    A malformed line raises, unless a ``malformed`` list is passed: then the
+    line stays in the body verbatim, left out of the sum, and is recorded there. That is
+    the merge's mode, whose input is stored text another filer wrote, so one
+    bad line must not block a whole fold. A fence closes only on its own
+    marker character, as ``merge_tasks.demote_headings`` reads one.
+    """
     kept: list[str] = []
     raw: list[str] = []
     totals: dict[str, int] = {}
-    in_fence = False
+    fence: str | None = None
     for line in body.splitlines():
-        if _FENCE_RE.match(line):
-            in_fence = not in_fence
-        elif not in_fence:
+        match = _FENCE_RE.match(line)
+        if match:
+            marker = match.group(1)[0]
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+        elif fence is None:
             value = _field_text(line)
             if value is not None:
-                totals = add(totals, parse_value(value))
-                raw.append(line)
-                continue
+                try:
+                    totals = add(totals, parse_value(value))
+                except GrowsError:
+                    if malformed is None:
+                        raise
+                    malformed.append(line)
+                else:
+                    raw.append(line)
+                    continue
         kept.append(line)
     return "\n".join(kept).rstrip(), totals, raw
 

@@ -182,8 +182,10 @@ the two ways it expressed the fold:
 - **`patch_ops_path`** (+ `patch_ops_count`) — the fold as
   Linear `patch` operations: one `append` per `# Part`
   section, plus one `replace` deleting the survivor's
-  `**Touches**:` (legacy) or `**Grows**:` line before the
-  consolidated one is appended. **Prefer this.** The
+  `**Touches**:` (legacy) or `**Grows**:` line, when it
+  carries one, before the consolidated one is appended.
+  A malformed stored `**Grows**:` line stays verbatim, listed
+  in `grows_malformed`. **Prefer this.** The
   ops carry only the *folded* bodies, so the survivor's own
   text — 28KB is unremarkable — is never re-sent at all.
   `null` when no safe anchor exists, with
@@ -318,14 +320,12 @@ approval:
   either way. It did not always: a fold was once rejected on
   its first op with `'replace' needs a string 'text'`.
 
-  **A post-retirement fold is appends only.** The single
-  `replace` a fold can emit is the legacy `**Touches**:`
-  consolidation, and `merge_tasks.py` emits it only when the
-  survivor actually carries such a line — so a fold of issues
-  filed since the field was retired produces no `replace` at
-  all. That is why the alias above mattered: the one op whose
-  vocabulary differed was also the only one a legacy fold
-  needed.
+  **A fold is appends only, save a field line.** A `replace`
+  deletes the survivor's `**Touches**:` (legacy) or
+  `**Grows**:` line, emitted only when the survivor carries
+  one, before the union or the sum is appended. That is why
+  the alias above mattered: the one op whose vocabulary
+  differed is the one such a fold needs.
 
   **Fall back to wholesale** when `patch_ops_path` is `null`:
   `Read` `description_path` and pass its contents as

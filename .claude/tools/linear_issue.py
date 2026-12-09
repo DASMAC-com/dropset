@@ -268,6 +268,7 @@ def append_body(api_key: str, identifier: str, text: str, *, dry_run: bool) -> s
     addition = text.strip("\n")
     if not addition.strip():
         raise LinearIssueError("refusing to append empty text")
+    check_grows(addition)
 
     if dry_run:
         return f"WOULD APPEND to {identifier} | {len(addition)} char(s)"
@@ -945,8 +946,9 @@ CURATOR_REMINDER = (
 def check_grows(body: str) -> None:
     """Refuse a malformed ``**Grows**:`` line before anything is filed.
 
-    The shape is `grows_field`'s; checking it here binds every filer on this
-    path, the scheduler's live-day filing included. Only the shape is checked:
+    The shape is `grows_field`'s; checking it here (``create`` and ``append``)
+    binds every filer on this path, the scheduler's live-day filing and the
+    fold analyst's near-match fold included. Only the shape is checked:
     the size judgment is the curator's review, never a filing refusal.
     """
     try:

@@ -72,6 +72,12 @@ class AppendBody(_Stubbed):
         self.assertNotIn(secret, line)
         self.assertIn("APPENDED to ENG-1", line)
 
+    def test_a_malformed_grows_line_refuses_before_any_call(self):
+        rec = self.install([self.body("b"), self.ok()])
+        with self.assertRaisesRegex(li.LinearIssueError, "no directory"):
+            li.append_body("k", "ENG-1", "x\n\n**Grows**: SKILL.md +~1", dry_run=False)
+        self.assertEqual(rec.calls, [])
+
     def test_the_addition_is_separated_by_exactly_one_blank_line(self):
         recorder = self.install([self.body("first\n"), self.ok()])
         li.append_body("k", "ENG-1", "second", dry_run=False)

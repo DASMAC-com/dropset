@@ -49,6 +49,17 @@ class ParseTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(gf.GrowsError):
                 gf.parse_value(value)
 
+    def test_one_parse_validates_and_sums_so_a_glued_comma_is_refused(self):
+        # Validated as two entries but summed as `1,200` would differ.
+        with self.assertRaises(gf.GrowsError):
+            gf.parse_value(" a/b.md +~1,200/x.md +~5")
+
+    def test_an_escaped_plus_or_tilde_still_parses(self):
+        self.assertEqual(gf.parse_value(r" a/b.md \+\~40"), {"a/b.md": 40})
+
+    def test_a_code_span_path_parses(self):
+        self.assertEqual(gf.parse_value(" `a/b.md` +~3"), {"a/b.md": 3})
+
 
 class ExtractTests(unittest.TestCase):
     def test_every_line_outside_a_fence_is_lifted_and_summed(self):
@@ -65,6 +76,21 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("**Grows**: <dir>/<file> +~<bytes>", body)  # fenced, kept
         self.assertNotIn("+~1,200", body)
         self.assertTrue(body.endswith("```"))
+
+    def test_a_fence_closes_only_on_its_own_marker(self):
+        body = "```\n~~~\n**Grows**: SKILL.md +~1\n```\n**Grows**: a/b.md +~2\n"
+        _, totals, raw = gf.extract(body)
+        self.assertEqual(totals, {"a/b.md": 2})
+        self.assertEqual(raw, ["**Grows**: a/b.md +~2"])
+
+    def test_the_lenient_mode_keeps_a_malformed_line_and_records_it(self):
+        bad: list[str] = []
+        body, totals, _ = gf.extract(
+            "x\n**Grows**: CLAUDE.md +~1\n**Grows**: a/b.md +~2", malformed=bad
+        )
+        self.assertEqual(bad, ["**Grows**: CLAUDE.md +~1"])
+        self.assertEqual(totals, {"a/b.md": 2})
+        self.assertEqual(body, "x\n**Grows**: CLAUDE.md +~1")
 
     def test_a_body_with_no_line_is_unchanged_and_renders_nothing(self):
         body, totals, raw = gf.extract("# T\n\ntext\n")
