@@ -83,11 +83,10 @@ fi
 # the directory makes concurrent builds take turns, and the job bound caps
 # anything outside that lock.
 #
-# SCOPED TO DROPSET, never machine-wide: in another Anchor repo the pool is
-# actively harmful — anchor reads the program keypair from the target dir's
-# deploy/ and creates a random one when it is missing there, so `anchor keys
-# sync` would re-key that repo. Leaving a checkout unsets only what the hook
-# itself exported, so a value pinned by hand survives.
+# SCOPED TO DROPSET, never machine-wide: the keys are dropset checkout paths,
+# and another repo's intermediates have no business in a dropset lane. Leaving
+# a checkout unsets only what the hook itself exported, so a value pinned by
+# hand survives.
 #
 # `DS_CARGO_POOL=0` in the runtime config turns it off, and must be set BEFORE
 # the line that sources this file. An already-exported value of any variable it
@@ -111,7 +110,9 @@ typeset -gA _DS_CARGO_POOL_OWNED
 # tells an inherited value from a hand pin.
 _ds_cargo_pool_keyed() {
   local root="$2" rest
-  if [[ "$1" == CARGO_TARGET_DIR ]]; then
+  # The lane is the build dir; a lane-shaped target dir is the pre-split
+  # hook's export, still inherited by a shell that predates the split.
+  if [[ "$1" == (CARGO_BUILD_BUILD_DIR|CARGO_TARGET_DIR) ]]; then
     rest="${root#"${CARGO_HOME:-$HOME/.cargo}/target/dropset"}"
     [[ "$rest" != "$root" ]] && [[ -z "$rest" || "$rest" == -<-> ]]
     return
@@ -134,7 +135,9 @@ _ds_cargo_pool() {
       [[ "${(P)var-}" == "${_DS_CARGO_POOL_OWNED[$var]}" ]] && unset "$var"
     done
     _DS_CARGO_POOL_OWNED=()
-    for var in CARGO_TARGET_DIR RUSTC_WORKSPACE_WRAPPER CLIPPY_CONF_DIR; do
+    for var in CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR RUSTC_WORKSPACE_WRAPPER \
+      CLIPPY_CONF_DIR
+    do
       [[ -n "${(P)var-}" ]] && _ds_cargo_pool_keyed "$var" "${(P)var}" &&
         unset "$var"
     done
@@ -181,7 +184,7 @@ _ds_cargo_pool() {
   # re-documents every run, so
   # it never reuses a sibling's output. Clippy replaces that wrapper with
   # its driver, but tracks CLIPPY_CONF_DIR, so a per-checkout value makes it
-  # rebuild rather than reuse. A private target dir per checkout would also
+  # rebuild rather than reuse. A private build dir per checkout would also
   # isolate, at the 20–30 GB per worktree the pool exists to save, so the lanes
   # stay shared and the key is what must be right: a launch keys it through
   # `_ds_claude_pooled`. Like the lane, these follow a `cd` into another
@@ -189,9 +192,16 @@ _ds_cargo_pool() {
   # behavior, never another checkout's path. CLIPPY_CONF_DIR also moves
   # clippy's config lookup to the checkout root: harmless while no clippy.toml
   # exists, but a crate-local one would be ignored, so put any at the root.
+  #
+  # BUILD DIR, NOT TARGET DIR. The lane is cargo's build dir, its intermediates;
+  # the final artifacts land in each checkout's own `target/`. With the lane as
+  # the target dir those were last-build-wins, so a test that runs a binary
+  # through `CARGO_BIN_EXE_<name>` could run a sibling's. The build lock is on
+  # the build dir, so the lane stays serial. A lane-shaped target dir (the
+  # pre-split export) is unset; a hand pin survives.
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"
   [[ -x "$wrapper" ]] || checkout="" wrapper=""
-  for var value in CARGO_TARGET_DIR "$target" \
+  for var value in CARGO_BUILD_BUILD_DIR "$target" CARGO_TARGET_DIR "" \
     RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout"
   do
     [[ -n "${(P)var-}" && "${(P)var}" != "${_DS_CARGO_POOL_OWNED[$var]-}" ]] &&

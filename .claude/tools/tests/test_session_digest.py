@@ -897,6 +897,14 @@ class PrivateTargetTests(DigestFixture):
             of('cargo build --target-dir "$HOME/.cargo/target/dropset-623/"'),
             "dropset-623",
         )
+        # The post-split remedy, a private build dir, is one too.
+        self.assertEqual(
+            of("CARGO_BUILD_BUILD_DIR=/u/.cargo/target/dropset-2200 make test"),
+            "dropset-2200",
+        )
+        self.assertIsNone(
+            of("CARGO_BUILD_BUILD_DIR=/u/.cargo/target/dropset-1 cargo t")
+        )
         # A lane, the worktree's own target and an unset variable are not.
         self.assertIsNone(of("CARGO_TARGET_DIR=/u/.cargo/target/dropset-1 cargo t"))
         self.assertIsNone(of("CARGO_TARGET_DIR=target cargo test"))

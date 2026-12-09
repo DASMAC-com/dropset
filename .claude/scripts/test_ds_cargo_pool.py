@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # cspell:word getaffinity
-"""`_ds_cargo_pool` — the build-directory lane and job bound the init exports.
+"""`_ds_cargo_pool` — the build-dir lane and job bound the init exports.
 
 Each case sources the real init in a fresh zsh, changes directory the way a
 shell does, and reads the two variables back, so what is under test is what an
@@ -36,6 +36,7 @@ _NEEDS_ZSH = "the session helpers are zsh; no zsh on this machine"
 #: so a case tests the helper rather than the operator's own shell, which
 #: exports all of them.
 _SUITE_OWNED_ENV = (
+    "CARGO_BUILD_BUILD_DIR",
     "CARGO_BUILD_JOBS",
     "CARGO_HOME",
     "CARGO_TARGET_DIR",
@@ -65,7 +66,7 @@ class CargoPoolHarness(unittest.TestCase):
         resource=False,
         pin="",
         init=INIT,
-        names=("CARGO_TARGET_DIR", "CARGO_BUILD_JOBS"),
+        names=("CARGO_BUILD_BUILD_DIR", "CARGO_BUILD_JOBS"),
     ):
         """Source `init` in `dirs[0]`, `cd` through the rest, and return the
         `names` variables as the last directory sees them.
@@ -152,7 +153,7 @@ class TheDefaultPools(CargoPoolHarness):
 
 
 class AnExportedValueWins(CargoPoolHarness):
-    PINNED = {"CARGO_TARGET_DIR": "/scratch/t", "CARGO_BUILD_JOBS": "3"}
+    PINNED = {"CARGO_BUILD_BUILD_DIR": "/scratch/t", "CARGO_BUILD_JOBS": "3"}
 
     def test_an_operator_pinned_value_is_not_overwritten(self):
         self.assertEqual(self._pool(REPO, env=self.PINNED), ("/scratch/t", "3"))
@@ -163,7 +164,7 @@ class AnExportedValueWins(CargoPoolHarness):
         )
 
     def test_a_pin_made_after_the_export_survives_leaving(self):
-        pin = "export CARGO_TARGET_DIR=/scratch/t; "
+        pin = "export CARGO_BUILD_BUILD_DIR=/scratch/t; "
         target, jobs = self._pool(REPO, self.outside, pin=pin)
         self.assertEqual((target, jobs), ("/scratch/t", _UNSET))
 
@@ -302,7 +303,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         if lanes is not None:
             env["DS_CARGO_LANES"] = lanes
         (target,) = self._pool(
-            *dirs, init=self.init, names=("CARGO_TARGET_DIR",), env=env, **kwargs
+            *dirs, init=self.init, names=("CARGO_BUILD_BUILD_DIR",), env=env, **kwargs
         )
         return target
 
@@ -333,25 +334,77 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         self.assertEqual(self._target(self._wt("fix3"), lanes="3"), self._lane(0))
 
     def test_the_switch_off_unsets_an_inherited_lane_inside_a_worktree(self):
-        env = {"CARGO_TARGET_DIR": self._lane(1), "DS_CARGO_POOL": "0"}
+        env = {"CARGO_BUILD_BUILD_DIR": self._lane(1), "DS_CARGO_POOL": "0"}
         self.assertEqual(self._target(self._wt("2261"), env=env), _UNSET)
 
     def test_a_near_miss_under_the_pool_root_is_a_hand_pin(self):
         for pin in (f"{self.POOL}-foo", f"{self.POOL}x"):
             with self.subTest(pin=pin):
-                env = {"CARGO_TARGET_DIR": pin}
+                env = {"CARGO_BUILD_BUILD_DIR": pin}
                 self.assertEqual(self._target(self._wt("2261"), env=env), pin)
 
     def test_the_lane_follows_a_cd_between_checkouts(self):
         self.assertEqual(self._target(self._wt("2261"), self.base), self._lane(0))
 
     def test_an_inherited_lane_is_recomputed(self):
-        env = {"CARGO_TARGET_DIR": self._lane(0)}
+        env = {"CARGO_BUILD_BUILD_DIR": self._lane(0)}
         self.assertEqual(self._target(self._wt("2261"), env=env), self._lane(1))
 
     def test_an_inherited_lane_is_unset_on_leaving(self):
-        env = {"CARGO_TARGET_DIR": self._lane(1)}
+        env = {"CARGO_BUILD_BUILD_DIR": self._lane(1)}
         self.assertEqual(self._target(self.outside, env=env), _UNSET)
+
+    def _dirs(self, *dirs, **kwargs):
+        """The (build dir, target dir) pair `dirs[-1]` sees, on 2 lanes."""
+        env = {"CARGO_HOME": "/opt/cargo", "DS_CARGO_LANES": "2"}
+        env.update(kwargs.pop("env", {}))
+        return self._pool(
+            *dirs,
+            init=self.init,
+            names=("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR"),
+            env=env,
+            **kwargs,
+        )
+
+    def test_the_lane_is_the_build_dir_and_no_target_dir_is_exported(self):
+        # Final artifacts then land in the checkout's own target/, so a test's
+        # `CARGO_BIN_EXE_<name>` names this checkout's binary, not a sibling's.
+        self.assertEqual(self._dirs(self._wt("2261")), (self._lane(1), _UNSET))
+
+    def test_a_pre_split_lane_target_dir_is_unset(self):
+        # A shell that predates the split inherits the lane as its target dir.
+        for env in (
+            {"CARGO_TARGET_DIR": self._lane(1)},
+            {"CARGO_TARGET_DIR": self._lane(0)},
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(
+                    self._dirs(self._wt("2261"), env=env), (self._lane(1), _UNSET)
+                )
+
+    def test_a_pre_split_lane_target_dir_is_unset_on_leaving(self):
+        for env in (
+            {"CARGO_TARGET_DIR": self._lane(1)},
+            {"CARGO_TARGET_DIR": self._lane(1), "DS_CARGO_POOL": "0"},
+        ):
+            with self.subTest(env=env):
+                self.assertEqual(self._dirs(self.outside, env=env), (_UNSET, _UNSET))
+
+    def test_a_reload_unsets_the_old_hook_s_owned_target_dir(self):
+        old = (
+            "_DS_CARGO_POOL_OWNED[CARGO_TARGET_DIR]=%s; "
+            "export CARGO_TARGET_DIR=%s; _ds_cargo_pool; "
+        ) % (self._lane(1), self._lane(1))
+        self.assertEqual(self._dirs(self._wt("2261"), pin=old), (self._lane(1), _UNSET))
+
+    def test_a_hand_pinned_target_dir_survives_beside_the_lane(self):
+        env = {"CARGO_TARGET_DIR": "/scratch/t"}
+        self.assertEqual(
+            self._dirs(self._wt("2261"), self.outside, env=env), (_UNSET, "/scratch/t")
+        )
+        self.assertEqual(
+            self._dirs(self._wt("2261"), env=env), (self._lane(1), "/scratch/t")
+        )
 
     def test_a_named_directory_is_evaluated_instead_of_the_cwd(self):
         """The launcher's form: from the base checkout, for the worktree it
@@ -364,7 +417,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 init=self.init,
                 pin=pin,
                 env={"CARGO_HOME": "/opt/cargo", "DS_CARGO_LANES": "2"},
-                names=("CARGO_TARGET_DIR", "RUSTC_WORKSPACE_WRAPPER"),
+                names=("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER"),
             ),
             (self._lane(1), str(wt / WRAPPER)),
         )
@@ -373,9 +426,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         """`_ds_session` launches from the base checkout; a stub `claude`
         prints the pool it inherited and fails, then the session's status and
         the tab's own pool are read back."""
-        probe = (
-            'print -r -- "$CARGO_TARGET_DIR"; print -r -- "$RUSTC_WORKSPACE_WRAPPER"'
-        )
+        probe = 'print -r -- "$CARGO_BUILD_BUILD_DIR"; print -r -- "$RUSTC_WORKSPACE_WRAPPER"'
         stubs = "".join(
             "%s() { :; }; " % fn
             for fn in (
@@ -408,7 +459,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                     "DS_CARGO_LANES": "2",
                     "CARGO_BUILD_JOBS": "8",
                 },
-                names=("CARGO_TARGET_DIR", "RUSTC_WORKSPACE_WRAPPER"),
+                names=("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER"),
             ),
             (
                 self._lane(1),

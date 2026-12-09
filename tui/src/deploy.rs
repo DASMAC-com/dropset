@@ -42,9 +42,9 @@ pub fn deploy_program(
 
     // Materialize the program keypair from its committed source so anchor
     // build's program-id check sees keypair == declare_id! (keys/AAAA.json
-    // is canonical; target/deploy/ is a pure build artifact). Staged in the
-    // cargo pool's deploy/ too, where anchor looks under a shared
-    // CARGO_TARGET_DIR — the same as the Makefile's `program-keypair`.
+    // is canonical; target/deploy/ is a pure build artifact). Staged in a set
+    // CARGO_TARGET_DIR's deploy/ too, where anchor then looks — the same as
+    // the Makefile's `program-keypair`.
     let deploy_dir = repo_root.join("target/deploy");
     for dir in [
         deploy_dir.clone(),
@@ -65,8 +65,8 @@ pub fn deploy_program(
     // `--no-idl` skips IDL generation, which builds and runs the test suite
     // to extract the IDL. Deploy only needs the `.so`, and the IDL is
     // already checked in (sdk/idl/dropset.json). `SBF_OUT_PATH` (read by
-    // cargo build-sbf) keeps the `.so` in this worktree rather than the
-    // pool's shared deploy/, as the Makefile's export does.
+    // cargo build-sbf) keeps the `.so` in this worktree whatever the target
+    // dir, as the Makefile's export does.
     let mut build = Command::new("anchor");
     build
         .args(["build", "--no-idl"])
@@ -94,9 +94,10 @@ pub fn deploy_program(
     Ok("Program deployed".into())
 }
 
-/// Where cargo writes this workspace's build: the shared pool the shell init
-/// exports as `CARGO_TARGET_DIR` (always absolute; a relative value is taken
-/// against `repo_root`), else `target/`.
+/// Where cargo writes this workspace's final artifacts: a set
+/// `CARGO_TARGET_DIR` (a relative value is taken against `repo_root`), else
+/// `target/`. The cargo pool shares only the build dir, so it is normally
+/// `target/`.
 fn cargo_target_dir(repo_root: &Path) -> PathBuf {
     match std::env::var_os("CARGO_TARGET_DIR") {
         Some(dir) if !dir.is_empty() => repo_root.join(dir),

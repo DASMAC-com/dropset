@@ -22,8 +22,9 @@ count, a session's private target directory, a tombstone a crashed wipe left
 behind.
 
 **A private target directory** is ``dropset-<n>`` for an issue number ``n`` of
-at least :data:`PRIVATE_MIN` — the ``CARGO_TARGET_DIR`` a session gives itself
-when the pool misbehaves (``docs/conventions/fleet-and-cargo-pool.md`` → "The
+at least :data:`PRIVATE_MIN` — the ``CARGO_BUILD_BUILD_DIR`` (or, before the
+build-dir split, ``CARGO_TARGET_DIR``) a session gives itself when the pool
+misbehaves (``docs/conventions/fleet-and-cargo-pool.md`` → "The
 cargo pool"). ``close_session.py`` removes the closing issue's own
 (:func:`remove_private`); this wipe never touches one whose issue is not in
 ``--closed-issues`` (the numbers whose status type is completed or canceled,
@@ -34,7 +35,8 @@ so the orphan prune is a dry run by default like the worktree prune.
 
 **Busy is read from the build queue.** The cargo roots of the process table
 (``machine_load.cargo_roots``, the probe's own read) are each attributed to the
-entry their ``--target-dir`` or inherited ``CARGO_TARGET_DIR`` names, read from
+entry their inherited ``CARGO_BUILD_BUILD_DIR`` names (else their
+``--target-dir`` or ``CARGO_TARGET_DIR``), read from
 ``ps -E`` — a stopped build included, since it still holds its lane. An entry
 with a root on it is skipped, and the line names the pid. A root whose
 environment cannot be read, or that builds into the target root itself, makes
@@ -187,6 +189,7 @@ def remove_private(
 
 # --- the build probe ------------------------------------------------------
 
+_BUILD_ENV = re.compile(r"(?:^|\s)CARGO_BUILD_BUILD_DIR=(\S+)")
 _TARGET_ARG = re.compile(r"(?:^|\s)--target-dir(?:=|\s+)(\S+)")
 _TARGET_ENV = re.compile(r"(?:^|\s)CARGO_TARGET_DIR=(\S+)")
 # Every process a login shell starts carries these; a `ps -E` line with
@@ -202,11 +205,17 @@ class ProbeFailed(Exception):
 
 
 def target_of(command: str) -> str | None:
-    """The target directory one ``ps -E`` command line builds into, or None for
-    a cargo building its own checkout's ``target/``. An argument beats the
-    environment, as it does for cargo. A line showing no environment at all
-    raises, since its target cannot be known."""
-    match = _TARGET_ARG.search(command) or _TARGET_ENV.search(command)
+    """The directory one ``ps -E`` command line compiles into, or None for a
+    cargo building its own checkout's ``target/``. A build dir (the pool's
+    lane) beats a target dir, since it holds the intermediates and the build
+    lock; for the target dir an argument beats the environment, as it does for
+    cargo. A line showing no environment at all raises, since its target
+    cannot be known."""
+    match = (
+        _BUILD_ENV.search(command)
+        or _TARGET_ARG.search(command)
+        or _TARGET_ENV.search(command)
+    )
     if match:
         return match.group(1)
     if not _ANY_ENV.search(command):

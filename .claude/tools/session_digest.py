@@ -233,7 +233,8 @@ class Head:
 # prefixed) or the flag, the path quoted or bare. Each must start a shell word,
 # so a quoted mention (a search pattern, a message) is not a build.
 TARGET_DIR_RE = re.compile(
-    r"""(?:^|[\s;&|])(?:CARGO_TARGET_DIR=|--target-dir[=\s]+)["']?([^\s"';&|]+)"""
+    r"""(?:^|[\s;&|])(?:CARGO_BUILD_BUILD_DIR=|CARGO_TARGET_DIR=|"""
+    r"""--target-dir[=\s]+)["']?([^\s"';&|]+)"""
 )
 # A command that builds: one of these as a word of its own.
 BUILDER_RE = re.compile(r"(?:^|[\s;&|/])(?:cargo|make|anchor)(?:\s|$)")

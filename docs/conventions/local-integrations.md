@@ -40,8 +40,9 @@ topic:
 - [`frontend-and-cockpit-keys.md`](frontend-and-cockpit-keys.md) — the
   frontend's server-side API keys and the cockpit's mainnet RPC URL.
 - [`fleet-and-cargo-pool.md`](fleet-and-cargo-pool.md) →
-  "`CARGO_TARGET_DIR`" — the cargo pool, its variables first, then its
-  lanes, then the fleet verbs (`fleet-and-cargo-pool.md` →
+  "`CARGO_BUILD_BUILD_DIR`" — the cargo pool (the lane is cargo's build
+  dir; final artifacts stay in each checkout's `target/`), its variables
+  first, then its lanes, then the fleet verbs (`fleet-and-cargo-pool.md` →
   "`fleet down`" on).
 - [`session-helpers.md`](session-helpers.md) → "Why committed" — the
   committed session helpers (`.claude/shell/init.zsh`), then the verb

@@ -1,8 +1,9 @@
 {
   "external": {
+    "CARGO_BUILD_BUILD_DIR": "exported by the pool hook itself (the lane), never set in the config",
     "CARGO_HOME": "cargo's own; the pool hook reads it to place the lanes",
     "CARGO_MANIFEST_DIR": "cargo-set at build time; review_diff.py searches Rust source for it",
-    "CARGO_TARGET_DIR": "exported by the pool hook itself, never set in the config"
+    "CARGO_TARGET_DIR": "unset by the pool hook when lane-shaped; cargo's own otherwise, never set in the config"
   },
   "variables": [
     {
