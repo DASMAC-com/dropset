@@ -62,66 +62,30 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Locate the PR**, in step 2's call: `--pr` prints its `pr` block (no PR →
    stop; tell the user to run `/init-pr`), `<base>` being `main`. A PR on
-   another base refuses before the fetch, naming it: check that base for a
-   merge (`gh pr view <baseRefName> --json number,state,mergedAt`), unmerged
-   re-run with its `--base`. On `MERGED`, now or mid-review, retarget:
+   another base refuses, naming it: check that base for a merge
+   (`gh pr view <baseRefName> --json number,state,mergedAt`), unmerged re-run
+   with its `--base`. On `MERGED`, now or mid-review, retarget:
    `mcp__github__update_pull_request` with `base: "main"`,
-   `git rebase --onto origin/main <old-base>`, `main` as `<base>` from then on.
+   `git rebase --onto origin/main <old-base>`, `main` as `<base>` thereafter.
 
-1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; tell
-   the user to commit. One call triages the base delta, probes the signer and
-   rebases: `rebase_overlap.py --base <base> --pr --rebase`, at a re-rebase
-   (steps 5, 6, 11) without `--pr`, or a stale `review_diff.py` re-run with
-   `--rebase`, which also re-checks. A `LOCKED` signer never stops it:
-   it rebases `--no-gpg-sign` and step 17 signs once
-   (`docs/conventions/commits-and-prs.md` → "Signing defers to the merge gate").
-   Exit 1 is git failing or refusing (nothing in progress); exit 3 is **held**,
-   a conflict `git merge-tree` predicts, nothing moved: run its `next` command
-   into the conflicts below; exit 4 stopped mid-rebase; exit 5 rebased, but an
-   overlap file's merge lost a line one side added (`completeness`): read it.
-   "Commit signed" below is `commit_push.py`, which leases a rebased push. State
-   the unsigned count at every gate (here, step 12, the CI wait, the handoff):
-   `resign_branch.py count --base <base>`.
+1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
+   for a commit. One call triages the base delta, probes the signer, rebases:
+   `rebase_overlap.py --base <base> --pr --rebase`, at a re-rebase (steps 5,
+   6, 11) without `--pr`, or a stale `review_diff.py` re-run with `--rebase`,
+   which also re-checks. A `LOCKED` signer never stops it: it rebases
+   `--no-gpg-sign` and step 17 signs once (`docs/conventions/commits-and-prs.md`
+   → "Signing defers to the merge gate"). Exit 1: git failed or refused, nothing
+   in progress; 3, **held** (a predicted conflict, nothing moved): run its
+   `next` command; 4, stopped mid-rebase; 5, rebased, but an overlap file's
+   merge lost a line one side added (`completeness`): read it. "Commit signed"
+   below is `commit_push.py`. State the unsigned count at every gate (here, step
+   12, CI wait, handoff): `resign_branch.py count --base <base>`.
 
-   - **Resolve conflicts here; the operator never rebases.**
-     Mechanical (generated, lock, formatting, union-merge files,
-     the sorted dictionary): silently. Semantic: toward both
-     intents, from the sibling's commit and issue; step 5's lenses
-     re-run over those hunks, the summary reporting it. Irreconcilable:
-     `SendMessage` the live `curate` session both intents and a
-     proposal; with none or no reply within a turn, append the question
-     to the issue and park. List the conflicted files
-     (`git diff --name-only --diff-filter=U`), sizing each one's hunks
-     before reading (`merge_completeness.py --path <file> --inspect`; an empty
-     side prints the surviving diff to carry, never read the block)
-     and audit every resolution, sorted lists above all, without
-     `--inspect`. Format each resolution before
-     `git rebase --continue` (`lint_paths.py --files <files>`,
-     quietly), re-staging rewrites; a checker red stops.
-   - **Never hand-resolve the WASM binary**
-     (`sdk/ts/src/wasm/dropset_interface_bg.wasm`), which has its own
-     `Rebuild WASM bindings` commit: on a base move drop it
-     (`git rebase --onto <wasm-commit>~1 <wasm-commit>`, any stopped
-     rebase aborted first), rebase, and step 9 rebuilds — never a
-     `reset --soft`. In a source commit,
-     take either side.
-   - **A clean rebase can hide a semantic conflict**: flag it for
-     steps 5 and 11. Step 12 force-pushes with lease after any
-     rebase-forced fix commit lands.
-
-   Act on the triage's `rerun` block (its docstring): `lint: false`
-   asserts "base moved to `<sha>`; overlap empty; results from `<sha>`
-   still stand", `true` re-runs `review_diff.py` too; a `warning` on a
-   rebase not triaged first re-runs the triage with its `--from` (after
-   one triaged here it is noise); `program` and
-   `frontend_install` run `make program` and
-   `pnpm --dir frontend install` quietly first (pnpm off PATH:
-   `npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
-   `packageManager`). A hot surface advises a narrower next PR. Key a
-   skip to content, not a SHA: `tree_fingerprint.py record --check lint`
-   after green, `check` before a re-run (`fresh` skips); the fingerprint
-   serves any tree-content-only check (`tools-tests`, the artifact
-   gates), never CI or the queue.
+   **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
+   rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a
+   skip to content, not a SHA: `tree_fingerprint.py record --check lint` after
+   green, `check` before a re-run (`fresh` skips); tree-content-only checks
+   only, never CI or the queue.
 
 1. **Check the Linear task, mark it In Progress, tick what's done.**
    The tag is the title scope, else the branch; with none, skip and

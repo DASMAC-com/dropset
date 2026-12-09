@@ -1,0 +1,49 @@
+# `review-pr` step 2: conflicts and the triage's `rerun` block
+
+Step 2 of [`SKILL.md`](SKILL.md), read when the rebase stops on a
+conflict (exit 3's `next` command, or exit 4) or the triage prints a
+`rerun` block to act on.
+
+## Resolving a conflict
+
+- **Resolve conflicts here; the operator never rebases.**
+  Mechanical (generated, lock, formatting, union-merge files,
+  the sorted dictionary): silently. Semantic: toward both
+  intents, from the sibling's commit and issue; step 5's lenses
+  re-run over those hunks, the summary reporting it. Irreconcilable:
+  `SendMessage` the live `curate` session both intents and a
+  proposal; with none or no reply within a turn, append the question
+  to the issue and park. List the conflicted files
+  (`git diff --name-only --diff-filter=U`), sizing each one's hunks
+  before reading (`merge_completeness.py --path <file> --inspect`; an empty
+  side prints the surviving diff to carry, never read the block)
+  and audit every resolution, sorted lists above all, without
+  `--inspect`. Format each resolution before
+  `git rebase --continue` (`lint_paths.py --files <files>`,
+  quietly), re-staging rewrites; a checker red stops.
+- **Never hand-resolve the WASM binary**
+  (`sdk/ts/src/wasm/dropset_interface_bg.wasm`), which has its own
+  `Rebuild WASM bindings` commit: on a base move drop it
+  (`git rebase --onto <wasm-commit>~1 <wasm-commit>`, any stopped
+  rebase aborted first), rebase, and step 9 rebuilds — never a
+  `reset --soft`. In a source commit,
+  take either side.
+- **A clean rebase can hide a semantic conflict**: flag it for
+  steps 5 and 11. Step 12 force-pushes with lease after any
+  rebase-forced fix commit lands.
+
+## Acting on the `rerun` block
+
+Each field's `run` and `reason` say what to do; their meanings are
+`rebase_overlap.py`'s docstring, never restated here. What the
+docstring leaves to the session:
+
+- On `lint: false`, say "base moved to `<sha>`; overlap empty; results
+  from `<sha>` still stand" in the summary.
+- A `warning` on a rebase not triaged first re-runs the triage with its
+  `--from`; after one triaged here it is noise.
+- On `program` or `frontend_install`, run `make program` or
+  `pnpm --dir frontend install` quietly, before any suite (pnpm off PATH:
+  `npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
+  `packageManager`).
+- A hot surface advises a narrower next PR.
