@@ -1587,10 +1587,11 @@ TOOLS_PY_UV := uv run --quiet --no-project --with pyyaml \
 TOOLS_PY := $(if $(shell command -v uv),$(TOOLS_PY_UV),python3)
 
 # Dependency advisories: `cargo audit` (built at a pinned version on first use;
-# the unattended upkeep pass never installs) and
-# `pnpm audit --prod`, ranked by severity with the top five shown; `ARGS=--full`
-# lists every one. Standing exceptions live in cfg/audit.toml and
-# cfg/pnpm-audit.toml, one reason and expiry per id. Deliberately no CI gate:
+# the unattended upkeep pass never installs), `pnpm audit --prod` and GitHub's
+# advisory database over the pinned actions, ranked by severity with the top
+# five shown; `ARGS=--full` lists every one. Standing exceptions live in
+# cfg/audit.toml, cfg/pnpm-audit.toml and cfg/actions-audit.toml, one reason
+# and expiry per id. Deliberately no CI gate:
 # the Solana crate graph carries standing unfixable RustSec warnings. The daily
 # upkeep pass prints its one-line summary with the delta since the last run.
 .PHONY: deps-audit

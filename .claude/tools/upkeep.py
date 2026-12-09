@@ -89,8 +89,9 @@ refuses the whole pass, since every later step assumes it.
     pre-filter the analyst's staleness sub-agent reads — and ``MEMORY.md``'s
     line count every run;
 15. the transcript-purge dry-run manifest;
-16. the dependency advisories (``deps_audit --json``): one line by severity,
-    the delta against the previous run's ids (kept beside the stamp) listed
+16. the dependency advisories (``deps_audit --json``, over the Rust, JavaScript
+    and pinned-action ecosystems): one line by severity, the delta against
+    the previous run's ids (kept beside the stamp) and any pin mismatch listed
     under it, and the advisory list written beside the stamp for the
     analyst's ``deps_bumps.py``. Report-only — never a CI gate.
 
@@ -1446,13 +1447,15 @@ def step_deps(ctx: Ctx) -> None:
     else:
         live = data.get("findings", [])
     rated = [f for f in live if f.get("severity") not in UNRATED]
+    # A pin whose comment is wrong, or unreadable, hides its advisories.
+    pins = data.get("mismatched_pins") or data.get("unchecked_pins")
     # The head on the step line, the delta, ignores and failures listed under
     # it; a tool too old to split its line still prints it whole.
     ctx.record(
         "deps",
         data.get("head") or data["line"],
         ok=not data.get("errors"),
-        kind=ATTENTION if new or rated else CLEAN,
+        kind=ATTENTION if new or rated or pins else CLEAN,
         parts=data.get("parts") if data.get("head") else [],
     )
 

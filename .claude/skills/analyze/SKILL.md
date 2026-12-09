@@ -133,8 +133,9 @@ the pre-launch pass wrote beside its stamp:
 python3 .claude/tools/deps_bumps.py
 ```
 
-It files one Backlog task per ecosystem for the live high and critical
-advisories with a fix, holds a repeat (a `HELD` line), appends a new
+It files one Backlog task per ecosystem (Rust, JavaScript, pinned
+actions) for the live high and critical advisories with a fix, holds a
+repeat (a `HELD` line), appends a new
 advisory to the ecosystem's Backlog task by fingerprint, and bumps
 nothing (`docs/conventions/linear-filing.md` → "Dependency bump
 tasks"). Say its lines, and carry them into the hand-off below: a

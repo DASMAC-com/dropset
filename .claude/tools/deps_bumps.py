@@ -19,8 +19,8 @@ tasks"):
   ``high`` or ``critical`` with a patched release. One with no fix is never
   filed — the report lists it as awaiting a fix.
 - **Batching.** One task per ecosystem (``rust``, ``javascript``,
-  ``python``), never across them. The title is fixed per ecosystem, so the
-  next development session finds it.
+  ``actions``, ``python``), never across them. The title is fixed per
+  ecosystem, so the next development session finds it.
 - **Dedup.** Each advisory is one part carrying
   ``**Fingerprint**: deps-<ecosystem>:<advisory id>``. An advisory already
   fingerprinted in any open bump task files nothing. A new one is appended to
@@ -63,7 +63,12 @@ MAX_AGE_HOURS = 24
 
 # Every ecosystem a bump task may batch; `deps_audit.ECOSYSTEMS` maps the
 # scanners onto these keys (`python` has no scanner yet).
-ECOSYSTEM_NAMES = {"rust": "Rust", "javascript": "JavaScript", "python": "Python"}
+ECOSYSTEM_NAMES = {
+    "rust": "Rust",
+    "javascript": "JavaScript",
+    "actions": "GitHub Actions",
+    "python": "Python",
+}
 # Linear's priority scale.
 URGENT, HIGH = 1, 2
 APPEND_TARGET_STATE = "backlog"
@@ -120,13 +125,19 @@ def part(a: dict) -> str:
 
 def body_for(ecosystem: str, parts: list[dict]) -> str:
     name = ECOSYSTEM_NAMES[ecosystem]
+    how = (
+        " Raise each pin to the fixed release's full commit, its version in the"
+        ' comment (`docs/ci.md` → "Action pins").'
+        if ecosystem == "actions"
+        else ""
+    )
     return "\n\n".join(
         [
             f"Filed by the analyst from the upkeep pass's dependency advisories"
             f" (`deps_bumps.py`). Bump each {name} package below to its fixed"
-            " version, then confirm `make deps-audit` no longer lists it. A later"
-            " development session appends a new advisory in this ecosystem"
-            " as a new part.",
+            f" version, then confirm `make deps-audit` no longer lists it.{how}"
+            " A later development session appends a new advisory in this"
+            " ecosystem as a new part.",
             "## Parts",
             *[part(a) for a in parts],
         ]

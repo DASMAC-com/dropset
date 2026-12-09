@@ -147,6 +147,19 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(actions[0]["ecosystem"], "python")
         self.assertIn("Python", deps_bumps.title_for("python"))
 
+    def test_an_actions_advisory_files_its_own_task_by_fingerprint(self):
+        a = adv("GHSA-ac00-0000-0001", "actions", "high")
+        (act,) = plan([a], [])
+        self.assertEqual((act["action"], act["ecosystem"]), ("file", "actions"))
+        title = deps_bumps.title_for("actions")
+        self.assertEqual(deps_bumps.ecosystem_of(title), "actions")
+        body = deps_bumps.body_for("actions", [a])
+        self.assertIn("**Fingerprint**: deps-actions:ghsa-ac00-0000-0001", body)
+        self.assertIn("Action pins", body)
+        self.assertEqual(
+            deps_bumps.fingerprints_in(body), {"deps-actions:ghsa-ac00-0000-0001"}
+        )
+
 
 class RunTests(unittest.TestCase):
     def write(self, tmp, advisories, ran_at=NOW):
