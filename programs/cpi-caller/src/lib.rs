@@ -1,3 +1,5 @@
+// cspell:word nostd
+
 //! A test-only calling program that takes on dropset by CPI, the way a
 //! router does: the taker is this program's own derived account, which
 //! signs the inner `swap_exact_in` with its seeds.

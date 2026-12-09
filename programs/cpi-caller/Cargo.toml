@@ -16,7 +16,10 @@ crate-type = ["cdylib"]
 name = "cpi_caller"
 
 [lints.rust.unexpected_cfgs]
-check-cfg = ['cfg(target_os, values("solana"))', 'cfg(target_arch, values("bpf"))']
+check-cfg = [
+  'cfg(target_os, values("solana"))',
+  'cfg(target_arch, values("bpf"))',
+]
 level = "warn"
 
 [package]
