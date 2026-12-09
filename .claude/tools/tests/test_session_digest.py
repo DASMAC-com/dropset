@@ -960,6 +960,9 @@ class TrivialTests(unittest.TestCase):
             "account": self._digest(head=sd.Head(account=["Shipped it."])),
             "private target": self._digest(head=sd.Head(private_target="d-1")),
             "hardening": self._digest(hardening_candidates=[object()]),
+            "resident lever": self._digest(
+                resident_prose=mock.Mock(is_lever=mock.Mock(return_value=True))
+            ),
         }
         for why, digest in kept.items():
             with self.subTest(why=why):
