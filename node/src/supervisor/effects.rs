@@ -13,6 +13,7 @@ use super::task::MarketId;
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
 use crate::logger::Beat;
+use crate::writer::StorageSetup;
 
 /// Publishes a failed task's markets as excluded.
 pub trait MarketExcluder: Send {
@@ -76,11 +77,13 @@ pub struct TaskStateRecord {
     pub at: SystemTime,
 }
 
-/// The three effects the loop is given.
+/// The three effects the loop is given, and what it makes the storage
+/// signal from.
 pub struct Effects {
     pub excluder: Box<dyn MarketExcluder>,
     pub log: Box<dyn TaskLog>,
     pub records: Box<dyn TaskStateSender>,
+    pub storage: StorageSetup,
 }
 
 #[cfg(test)]
@@ -92,6 +95,7 @@ pub(crate) mod fake {
     use tokio::time::Instant;
 
     use super::*;
+    use crate::writer::signal::fake::{setup, Kept};
 
     /// One thing the journal saw.
     #[derive(Clone, Debug, PartialEq)]
@@ -110,12 +114,15 @@ pub(crate) mod fake {
     #[derive(Clone)]
     pub struct Journal {
         seen: watch::Sender<Vec<(Instant, Seen)>>,
+        /// The storage signal's lines, kept apart from the rest.
+        pub storage: Kept,
     }
 
     impl Journal {
         pub fn new() -> Self {
             Self {
                 seen: watch::Sender::new(vec![]),
+                storage: Kept::default(),
             }
         }
 
@@ -124,6 +131,7 @@ pub(crate) mod fake {
                 excluder: Box::new(self.clone()),
                 log: Box::new(self.clone()),
                 records: Box::new(self.clone()),
+                storage: setup(Instant::now(), &self.storage),
             }
         }
 

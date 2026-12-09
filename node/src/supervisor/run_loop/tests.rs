@@ -13,6 +13,8 @@ use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::{current_task, MarketId};
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::{ErrorKind, Runs};
+use crate::writer::signal::fake::START;
+use crate::writer::{Storage, UnixMicros};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -735,4 +737,109 @@ fn with_every_worker_blocked_no_beat_is_written() {
         assert_eq!(numbers, [0, 1, 2]);
         assert!(beats[1].interval_ms >= 2_400, "{:?}", beats[1]);
     });
+}
+
+/// `secs` after the paused clock's start, as the storage signal reads it.
+fn storage_at(secs: u64) -> UnixMicros {
+    UnixMicros(START.0 + secs * 1_000_000)
+}
+
+/// A loop over one writer doing `acts`, with the storage marks lent out.
+fn writer_loop(journal: &Journal, acts: Vec<Act>) -> (Handle, StorageMarks) {
+    let writer = TaskId::new(TaskKind::Writer, None).unwrap();
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let marks = supervisor.storage_marks();
+    supervisor
+        .register(forever(journal, &writer, acts))
+        .unwrap();
+    tokio::spawn(supervisor.run());
+    (handle, marks)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_writer_marks_storage_down_and_a_stopped_one_does_not() {
+    let journal = Journal::new();
+    let acts = vec![Act::FailAfter(3 * SECOND), Act::UntilStop(Ok(()))];
+    let (handle, marks) = writer_loop(&journal, acts);
+    marks.accepted();
+    journal.until(1, is_line).await;
+    let storage = marks.signal();
+    assert_eq!(
+        storage.get(),
+        Storage::Down {
+            since: storage_at(3)
+        }
+    );
+
+    // The second run, a second later, is accepted, then stopped.
+    journal.until(2, is_ran).await;
+    marks.accepted();
+    handle.stage(&[TaskKind::Writer], 5 * SECOND).await;
+    assert_eq!(storage.get(), Storage::Up);
+    let kept = journal.storage.lines();
+    assert_eq!(kept.len(), 3, "{kept:?}");
+    assert_eq!(kept[0], "storage up down_secs=0");
+    assert!(
+        kept[1].starts_with("storage down error=\"the writer failed: late\" since="),
+        "{kept:?}"
+    );
+    assert_eq!(kept[2], "storage up down_secs=1");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_failing_while_down_keeps_since() {
+    let journal = Journal::new();
+    let (_handle, marks) = writer_loop(&journal, vec![Act::Panic, failed("no sink")]);
+    journal.until(2, is_line).await;
+    assert_eq!(marks.signal().get(), Storage::Down { since: START });
+    // Never up: only the first failure of the run writes the line.
+    let kept = journal.storage.lines();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].starts_with("storage down error=\"the writer panicked\""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_task_reads_the_one_signal() {
+    let journal = Journal::new();
+    let seen = Arc::new(std::sync::Mutex::new(vec![]));
+    let kept = Arc::clone(&seen);
+    let ran = journal.clone();
+    let id = ingest("kraken");
+    let spec = TaskSpec::new(id, TaskKind::Ingest, vec![], Runs::Once, move |context| {
+        let kept = Arc::clone(&kept);
+        let ran = ran.clone();
+        async move {
+            let mut storage = context.storage;
+            kept.lock().unwrap().push(storage.get());
+            ran.push(Seen::Ran(context.id));
+            let changed = storage.changed().await;
+            kept.lock().unwrap().push(changed);
+            Ok(())
+        }
+    });
+    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let marks = supervisor.storage_marks();
+    supervisor.register(spec).unwrap();
+    tokio::spawn(supervisor.run());
+    journal.until(1, is_ran).await;
+    marks.accepted();
+    journal.until(1, is_line).await;
+    let down = Storage::Down { since: START };
+    assert_eq!(*seen.lock().unwrap(), [down, Storage::Up]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_heartbeat_reports_storage() {
+    let journal = Journal::new();
+    let (supervisor, _handle) = beating(&journal, 30 * SECOND);
+    let marks = supervisor.storage_marks();
+    tokio::spawn(supervisor.run());
+    journal.until(2, is_beat).await;
+    marks.accepted();
+    journal.until(3, is_beat).await;
+    let storage: Vec<Option<u64>> = beats(&journal)
+        .iter()
+        .map(|beat| beat.storage_down_secs)
+        .collect();
+    assert_eq!(storage, [Some(0), Some(30), None]);
 }

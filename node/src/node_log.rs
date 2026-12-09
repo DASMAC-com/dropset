@@ -11,6 +11,7 @@ use crate::supervisor::effects::{
 };
 use crate::supervisor::task::MarketId;
 use crate::supervisor::TaskId;
+use crate::writer::{StorageLog, StorageSetup, UnixMicros};
 
 /// The supervisor's and the panic hook's lines, on the node's logger.
 ///
@@ -62,12 +63,20 @@ impl TaskStateSender for Unwired {
     fn send(&mut self, _: &TaskStateRecord) {}
 }
 
-/// The supervisor's effects, its lines on `log`.
+/// The supervisor's effects, its lines on `log`. Called in setup, just
+/// before `started`, so the storage signal is down since then: no writer
+/// runs in this build, so it stays down for the whole run.
 pub fn effects(log: &Arc<Logger>) -> Effects {
+    let storage_log: Arc<dyn StorageLog> = Arc::clone(log) as _;
     Effects {
         excluder: Box::new(Unwired),
         log: Box::new(NodeLog::new(Arc::clone(log))),
         records: Box::new(Unwired),
+        storage: StorageSetup {
+            started: UnixMicros::now(),
+            clock: Arc::new(UnixMicros::now),
+            log: storage_log,
+        },
     }
 }
 

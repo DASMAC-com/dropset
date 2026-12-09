@@ -29,6 +29,10 @@ mod settings;
 // is called only from its tests. The first task kind's build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the task kinds"))]
 mod supervisor;
+// Scaffolding: the storage signal is set only by the writer's loop, which
+// is not built yet, so its setting side is called only from tests.
+#[cfg_attr(not(test), expect(dead_code, reason = "set by the writer's loop"))]
+mod writer;
 
 use std::process::ExitCode;
 use std::sync::Arc;

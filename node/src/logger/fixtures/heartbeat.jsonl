@@ -1,2 +1,2 @@
-{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat","n":0,"uptime_secs":0,"interval_ms":2,"tasks":{"running":0,"backoff":0,"parked":0},"restarts":0,"restarts_total":0}
-{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat","n":42,"uptime_secs":2520,"interval_ms":60004,"tasks":{"running":5,"backoff":1,"parked":2},"restarts":3,"restarts_total":17}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat","n":0,"uptime_secs":0,"interval_ms":2,"tasks":{"running":0,"backoff":0,"parked":0},"restarts":0,"restarts_total":0,"storage":"down","storage_down_secs":0}
+{"ts":"2026-11-30T14:03:22.123456Z","level":"info","msg":"heartbeat","n":42,"uptime_secs":2520,"interval_ms":60004,"tasks":{"running":5,"backoff":1,"parked":2},"restarts":3,"restarts_total":17,"storage":"up"}
