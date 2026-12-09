@@ -146,13 +146,14 @@ refusal every day means one lane fewer: one config line, read by shells
 opened after the edit (an open tab keeps its old count until it re-sources
 the config).
 
-**The off switch** is `DS_CARGO_POOL=0` in the runtime config, set
-**before** the line that sources the init (set later, it takes effect at
-the next `cd`). All four then stay unset
-and cargo uses each checkout's own `target/`. A value of any of them that is
-already exported wins over the default (for the lane and the two keys, a
-value not shaped like the hook's own; see above). CI never sources the
-init, so its builds are unchanged.
+**The off switch** is `DS_CARGO_POOL=0` in the runtime config, set **before**
+the line that sources the init (set later, it takes effect at the next `cd`).
+All four then stay unset and cargo uses each checkout's own `target/`. A value
+of any of them that is already exported wins over the default (for the lane and
+the two keys, a value not shaped like the hook's own; see above). A pinned
+`CARGO_TARGET_DIR` moves only the final artifacts: the lane stays the build dir
+beside it, so leave the pool with the switch or a pinned build dir. CI never
+sources the init, so its builds are unchanged.
 
 **The Anchor build and the TUI's bots need no carve-out.** Anchor reads
 the program keypair from `<target dir>/deploy/`, and `cargo build-sbf`
@@ -250,25 +251,24 @@ building: rebasing changes nothing it runs. To close the race, relaunch
 the session (`issue <n>` resumes it) at a safe point; a plain tab picks
 the split up on its next `cd`.
 
-**A false error on code you just wrote** (a `no method named …`, an
-E0432 / E0609 on a field or item another branch renames, or test binaries
-vanishing mid-run) is a session whose keys are not its own, so a
-sibling's in-flight rename fails its builds. Check with
-`printenv RUSTC_WORKSPACE_WRAPPER`: it
-must name this worktree's `.claude/shell/rustc-workspace-wrapper`. When it
-names the base checkout, or is unset (a branch that predates the wrapper),
-the remedy is a **rebuild under the right key**, never a clean: prefix the
-session's cargo and make commands with `RUSTC_WORKSPACE_WRAPPER=<w>` and
-`CLIPPY_CONF_DIR=<worktree>`, `<w>` being the worktree's wrapper path
-above, which compiles into this checkout's own slots. Failing that, give the
-session a private `CARGO_BUILD_BUILD_DIR`: one cold build, no sibling can
-reach it. Name it `$CARGO_HOME/target/dropset-<n>` for the issue number,
-the name the close and the upkeep prune know. Never delete it by hand: the
-close does it. Its existence is itself the signal that the pool misbehaved,
-so the session digest flags a session whose Bash commands set it
-(`CARGO_BUILD_BUILD_DIR=`, or a pre-split `CARGO_TARGET_DIR=` or
-`--target-dir`), and that flag outlives the directory. Set it that way,
-not through an inherited environment, so the digest sees it.
+**A false error on code you just wrote** (a `no method named …`, an E0432 /
+E0609 on a field or item another branch renames, or test binaries vanishing
+mid-run) is a session whose keys are not its own, so a sibling's in-flight
+rename fails its builds. Check with `printenv RUSTC_WORKSPACE_WRAPPER`: it must
+name this worktree's `.claude/shell/rustc-workspace-wrapper`. When it names the
+base checkout, or is unset (a branch that predates the wrapper), the remedy is a
+**rebuild under the right key**, never a clean: prefix the session's cargo and
+make commands with `RUSTC_WORKSPACE_WRAPPER=<w>` and
+`CLIPPY_CONF_DIR=<worktree>`, `<w>` being the worktree's wrapper path above,
+which compiles into this checkout's own slots. Failing that, give the session a
+private `CARGO_BUILD_BUILD_DIR` (in a pre-split session, with
+`env -u CARGO_TARGET_DIR` too): one cold build, no sibling can reach it. Name it
+`$CARGO_HOME/target/dropset-<n>` for the issue number, the name the close and
+the upkeep prune know. Never delete it by hand: the close does it. Its existence
+is itself the signal that the pool misbehaved, so the session digest flags a
+session whose Bash commands set it (`CARGO_BUILD_BUILD_DIR=`, or a pre-split
+`CARGO_TARGET_DIR=` or `--target-dir`), and that flag outlives the directory.
+Set it that way, not through an inherited environment, so the digest sees it.
 
 **The editor is not in the pool.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer checks into each
