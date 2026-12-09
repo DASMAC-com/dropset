@@ -53,6 +53,8 @@ import tomllib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+import staging_decide
+
 CRATE_MANIFEST = "node/Cargo.toml"
 DEPLOY_FILE = "infra/aws/deploy/node-prod.yml"
 STAGING_FILE = "infra/aws/deploy/node-staging.yml"
@@ -203,8 +205,6 @@ def queue_check(queue_ref: str, held: bool, holder: int | None) -> Verdict | Non
 
 def read_lease() -> tuple[bool, int | None]:
     """Whether staging is held, and the PR its active record names."""
-    import staging_decide  # noqa: PLC0415 - only the queue rule reads the API
-
     api = staging_decide.Api(
         os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
     )

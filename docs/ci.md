@@ -1011,8 +1011,9 @@ Three jobs, and no job holding a write token or a secret checks out the PR:
 - `point` runs in the `staging` environment with `contents: write` and
   `deployments: write` and no secret. It moves `staging` with
   `.github/scripts/move_branch.py`, allow-list `staging`, forced and guarded
-  by the tip `decide` read (`--expect`), creating the branch at main's tip
-  first if it is absent, then writes or retires the holder record.
+  by the tip `decide` read (`--lease`), creating the branch at main's tip
+  first if it is absent and skipping a move already at its target, then
+  writes or retires the holder record.
 
 Every run's summary is one line: who holds staging, at which commit and tag,
 or why it was refused. A refusal ends the run red and builds nothing. As with

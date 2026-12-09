@@ -231,35 +231,39 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(ctx.exception.state, {"new": other, "old": side})
         self.assertEqual(self.repo.tip(BRANCH), side)
 
-    def test_a_forced_move_at_the_expected_tip_is_made(self):
+    def test_a_forced_move_at_the_lease_is_made(self):
         side = self.repo.commit("side", parent=self.base)
         self.repo.push(side, BRANCH)
         result = move(
-            self.repo.git, BRANCH, self.base, allowed=ALLOWED, force=True, expect=side
+            self.repo.git, BRANCH, self.base, allowed=ALLOWED, force=True, lease=side
         )
         self.assertEqual(result.outcome, "force-moved")
         self.assertEqual(self.repo.tip(BRANCH), self.base)
 
-    def test_a_forced_move_off_the_expected_tip_is_refused(self):
+    def test_a_forced_move_off_the_lease_is_refused(self):
         side = self.repo.commit("side", parent=self.base)
         self.repo.push(side, BRANCH)
-        moved = self.repo.commit("moved", parent=self.base)
+        moved = self.repo.commit("moved", parent=side)
         self.repo.push(moved, BRANCH)
-        with self.assertRaisesRegex(Refused, "not the expected"):
+        with self.assertRaisesRegex(Refused, "moved since the run read it"):
             move(
                 self.repo.git,
                 BRANCH,
                 self.base,
                 allowed=ALLOWED,
                 force=True,
-                expect=side,
+                lease=side,
             )
         self.assertEqual(self.repo.tip(BRANCH), moved)
 
-    def test_an_expected_tip_on_an_absent_branch_is_refused(self):
-        with self.assertRaisesRegex(Refused, r"\(absent\)"):
-            move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, expect=self.base)
+    def test_a_lease_on_an_absent_branch_is_refused(self):
+        with self.assertRaisesRegex(Refused, "moved since"):
+            move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, lease=self.base)
         self.assertIsNone(self.repo.tip(BRANCH))
+
+    def test_an_empty_lease_creates_an_absent_branch(self):
+        result = move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, lease="")
+        self.assertEqual(result.outcome, "created")
 
     def test_a_forced_move(self):
         side = self.repo.commit("side", parent=self.base)

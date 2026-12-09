@@ -103,9 +103,10 @@ jobs:
     - uses: 'actions/checkout@v6'
       with:
         fetch-depth: 0
-    # Every move is forced and guarded by the tip `decide` read, so a move
-    # made since the decision refuses rather than being overwritten. The PR
-    # head is fetched as an object for the push, never checked out.
+    # Every move is forced and leased on the tip `decide` read, so a move
+    # made since the decision refuses rather than being overwritten; a move
+    # whose target is already the tip is skipped, since the script refuses
+    # it. The PR head is fetched as an object for the push, never checked out.
     - env:
         ACTION: '${{ needs.decide.outputs.action }}'
         GITHUB_TOKEN: '${{ github.token }}'
@@ -127,11 +128,13 @@ jobs:
         }
         git fetch --no-tags --quiet origin "$MAIN"
         if [ -z "$TIP" ]; then
-        move --commit "$MAIN"
+        move --commit "$MAIN" --lease ''
         TIP="$MAIN"
         fi
         if [ "$ACTION" = 'release' ] || [ "$RELEASE_FIRST" = 'true' ]; then
-        move --commit "$MAIN" --expect "$TIP"
+        if [ "$TIP" != "$MAIN" ]; then
+        move --commit "$MAIN" --lease "$TIP"
+        fi
         TIP="$MAIN"
         if [ -n "$RETIRE" ]; then
         python3 .github/scripts/staging_decide.py retire --id "$RETIRE"
@@ -139,7 +142,7 @@ jobs:
         fi
         if [ "$ACTION" = 'stage' ]; then
         git fetch --no-tags --quiet origin "$HEAD"
-        move --commit "$HEAD" --expect "$TIP"
+        move --commit "$HEAD" --lease "$TIP"
         python3 .github/scripts/staging_decide.py record \
         --sha "$HEAD" --pr "$PR" --tag "$TAG"
         fi
