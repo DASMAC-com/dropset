@@ -434,8 +434,10 @@ def parse_actions(data: list, pins: list[dict]) -> list[dict]:
             mine = by_name.get(name.lower())
             if pkg.get("ecosystem") != "actions" or not mine:
                 continue
+            # Keyed by the pins matched, not the name: an advisory naming both
+            # `owner/repo` and a subpath of it is one finding per pin set.
             found.setdefault(
-                (ident, name.lower()),
+                (ident, tuple(sorted(p["where"] for p in mine))),
                 {
                     "source": "actions",
                     "id": ident,

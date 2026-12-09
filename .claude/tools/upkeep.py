@@ -92,8 +92,8 @@ refuses the whole pass, since every later step assumes it.
 16. the dependency advisories (``deps_audit --json``, over the Rust, JavaScript
     and pinned-action ecosystems): one line by severity, the delta against
     the previous run's ids (kept beside the stamp) and any pin mismatch or
-    unchecked pin listed under it, and the advisory list written beside the stamp for the
-    analyst's ``deps_bumps.py``. Report-only — never a CI gate.
+    unchecked pin listed under it, and the advisory list written beside the
+    stamp for the analyst's ``deps_bumps.py``. Report-only — never a CI gate.
 
 Every rendered line, in either copy, wraps at ``line_width.WIDTH`` columns
 (at spaces only, so a path too long for the room keeps one line whole).

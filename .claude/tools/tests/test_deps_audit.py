@@ -785,6 +785,24 @@ class ActionsEdgeTests(unittest.TestCase):
             files = [p.name for p in deps_audit.pin_files(root)]
         self.assertEqual(files, ["ci.yaml", "action.yaml"])
 
+    def test_an_advisory_naming_a_repo_and_its_subpath_is_one_finding(self):
+        pin = {
+            "repo": "super-linter/super-linter",
+            "action": "super-linter/super-linter/slim",
+            "version": "6.0.0",
+            "where": "w:1",
+        }
+        vuln = {"first_patched_version": "7.0.0"}
+        advisory = {
+            "ghsa_id": "GHSA-sub0-0000-0002",
+            "severity": "high",
+            "vulnerabilities": [
+                {**vuln, "package": {"ecosystem": "actions", "name": pin["repo"]}},
+                {**vuln, "package": {"ecosystem": "actions", "name": pin["action"]}},
+            ],
+        }
+        self.assertEqual(len(deps_audit.parse_actions([advisory], [pin])), 1)
+
     def test_a_subpath_action_is_asked_and_matched_by_its_full_name(self):
         pin = {
             "repo": "super-linter/super-linter",
