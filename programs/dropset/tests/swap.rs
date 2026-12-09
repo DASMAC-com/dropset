@@ -7,7 +7,7 @@
 mod common;
 
 use anchor_lang::bytemuck;
-use anchor_v2_testing::{Keypair, Signer};
+use anchor_v2_testing::Signer;
 use common::fixture::{dual_profile, ladder_profile, simple_profile, Fixture};
 use dropset::{Price, FLUSH_BIT};
 use solana_pubkey::Pubkey;
@@ -1634,9 +1634,10 @@ fn platform_fee_multi_leg_fill_stays_inside_the_cu_budget() {
 
     //
     // Both arms run from one fixture, so the CU delta is a near-constant
-    // figure rather than the gap between two noisy readings. Every fixture
-    // key is random, and each PDA derivation pays ~1.5k CU per rejected bump,
-    // so two separate fixtures swung the delta by ~22k. Here the control arm
+    // figure rather than the gap between two readings on different keys.
+    // Each PDA derivation pays ~1.5k CU per rejected bump, so when fixture
+    // keys were random, two separate fixtures swung the delta by ~22k; even
+    // fixed per test, two fixtures draw different keys. Here the control arm
     // runs on a snapshot that is then restored, which makes every shared
     // derivation cost the same in both arms. The one key-dependent
     // derivation only the fee arm makes is the ATA program's search for the
@@ -1645,7 +1646,7 @@ fn platform_fee_multi_leg_fill_stays_inside_the_cu_budget() {
     let mut f = Fixture::seeded_two_ask_levels();
     let taker = f.funded_depositor(0, 5_000_000);
     let integrator = loop {
-        let kp = Keypair::new();
+        let kp = common::test_keypair();
         let (_, bump) = Pubkey::find_program_address(
             &[
                 kp.pubkey().as_ref(),

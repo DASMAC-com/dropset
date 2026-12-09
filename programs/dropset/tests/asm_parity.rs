@@ -63,7 +63,7 @@
 mod common;
 
 use anchor_lang::InstructionData;
-use anchor_v2_testing::{Keypair, Signer};
+use anchor_v2_testing::Signer;
 use common::fixture::{ref_price, simple_profile, Fixture, PROFILE_BYTES};
 use core::mem::{offset_of, size_of};
 use dropset::asm_offsets::equ;
@@ -369,7 +369,7 @@ fn stamp_write_footprint(mut f: Fixture) -> (Vec<(usize, u8)>, u64) {
     // A leader leads at most one live vault per market, so sector 1 gets a
     // second leader; `auth` stays its quote authority, which is what signs
     // the stamp.
-    f.create_vault(1, auth, false, Keypair::new().pubkey())
+    f.create_vault(1, auth, false, common::test_keypair().pubkey())
         .expect("create_vault 1");
     let signer = f.authority.insecure_clone();
     // Seed sector 0's reference price, so a store that lands one sector low
@@ -626,7 +626,7 @@ fn profile_write_footprint(
     // writes below.
     f.create_vault(0, auth, false, Pubkey::default())
         .expect("create_vault 0");
-    f.create_vault(1, auth, false, Keypair::new().pubkey())
+    f.create_vault(1, auth, false, common::test_keypair().pubkey())
         .expect("create_vault 1");
     let signer = f.authority.insecure_clone();
     // Seed sector 0 with a different ladder, so a copy that lands one sector

@@ -151,6 +151,23 @@ including the leg cap, a heap bound that falls by about one leg per vault
 past ten (see **Order matching** → **Implementation notes — heap and
 capacity**).
 
+The measured figures, each the same on every run because the test
+fixture's keys are fixed per test: the fee-bearing take at the leg cap on
+a fully flipped ten-vault book costs 236.5k CU, 245.9k on a Token-2022
+quote leg. The worst take the suite builds skips 128 one-atom dust
+entries (guard 1f) before filling 19 legs with the platform fee, on a book
+already flushed (a flush resets flipped entries); it costs 491.9k. Nine
+vaults quoting one-atom bids ahead of one honest vault on a cold book cost
+a Sell 329.0k. Each is under `SWAP_COMPUTE_UNIT_LIMIT`, and each has a
+ceiling in `tests/flip.rs`. Off the take path, `tests/compute_table.rs`
+pins every instruction under a ceiling; the costliest is
+`ForceWithdrawLeader` at 77.3k. The cold paths that scan the slab grow
+per tombstoned sector by 17 CU (`CreateVault`), 28 (`SetVaultName`) and
+13 (`SetLeader`). A take and a draining withdraw grow only by the
+runtime's CPI charge for the market account's length, one CU per 250
+bytes on each token transfer the market signs: about 4 CU a 1,088-byte
+sector for a take's one, 9 for a withdraw's two.
+
 The byte-exact layout of both records is owned by
 [`state/registry.rs`](../programs/dropset/src/state/registry.rs)
 (`FeeConfig`, and the `RegistryHeader` + admin-`Set` slab tail that make
@@ -2809,8 +2826,10 @@ design:
   which also counts tombstoned and free sectors); the rest is sized by
   the fill (see next). At ~640 B per active vault the book alone
   exhausts the default heap near **50 active vaults**, and the fill
-  buffers bring that lower, so a `max_vaults_per_market` raised far
-  past the default cannot rely on a frame request to fit.
+  buffers bring that much lower: the fee-bearing take at the leg cap
+  fits ten active vaults and faults at eleven, so a
+  `max_vaults_per_market` raised past ten needs the take to request a
+  larger heap frame (see the fill bullet below).
 - **The fill binds, so it is capped.** Each filled leg costs the heap a
   compact 80 B record (the per-leg part of its `FillEvent`, widened into
   the event only at emit time), a 48 B rollback snapshot, and the
@@ -2832,10 +2851,16 @@ design:
   event cost the heap about two legs more after the fills: a one-off
   measurement with the cap edited found that 20 legs fit and 21 fault (23
   and 24 without the fee), so the cap keeps one leg of headroom, and
-  `tests/flip.rs` pins that the fee-bearing take at the cap completes.
-  Each vault past ten costs the book ~640 B, about one leg.
-  `RequestHeapFrame` does not help without a custom
-  `#[global_allocator]` (see the research note below). A floor on
+  `tests/flip.rs` pins that the fee-bearing take at the cap completes,
+  on an SPL-token and on a Token-2022 quote leg. Each vault past ten
+  costs the book ~640 B, about one leg, which is how the tests pin the
+  headroom without editing the cap: the fee-free take at the cap fits
+  two vaults past ten and faults at the third. A `RequestHeapFrame`
+  **does** raise the bound: the installed allocator (Pinocchio's
+  `default_allocator!`) ends at the 256 KiB maximum frame, so the bytes
+  of a requested frame are usable, and behind a 256 KiB request the
+  fee-bearing take at the cap completes on eleven to seventeen vaults
+  (`tests/flip.rs`). Clients send no frame request today. A floor on
   materialized level size, the only lever against the dust shape
   itself, is a recorded product call, not built.
 - **Bump allocator, no reclaim.** The runtime's default allocator is a
