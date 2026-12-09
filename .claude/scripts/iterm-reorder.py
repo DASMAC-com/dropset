@@ -113,9 +113,6 @@ _PRIORITY = {group: rank for rank, group in enumerate(GROUPS)}
 KINDS = ("board", "chores", "executors", "designs")
 _KIND_RANK = {kind: rank for rank, kind in enumerate(KINDS)}
 
-#: The colors a tab waits in: entering one starts its seniority.
-WAITING_COLORS = ("yellow", "green")
-
 # The iTerm user variable the launchers set on their session, and the values
 # that mark them. A daily-role verb launched with the switch off carries no
 # marker, so it sorts as an ordinary tab: an executor while it waits.
@@ -267,11 +264,14 @@ def _read_state(tty: str, session_uuid: str | None = None) -> tuple[str | None, 
 
 def operator_prompt_age(path: str = OPERATOR_PROMPT_STAMP) -> float | None:
     """Seconds since the operator-prompt stamp was written, or None when there
-    is none (no prompt since boot) or it cannot be read."""
+    is none (no prompt since boot), it cannot be read, or it is dated in the
+    future: after a wall-clock step back, clamping that to zero would hold the
+    operator present until the clock caught up."""
     try:
-        return max(0.0, time.time() - Path(path).stat().st_mtime)
+        age = time.time() - Path(path).stat().st_mtime
     except OSError:
         return None
+    return age if age >= 0 else None
 
 
 def promote_cap(raw) -> float | None:
@@ -432,6 +432,14 @@ class Queue:
                 self.note_answer(now)
 
 
+def renew_presence(queue: Queue, now: float, path: str = OPERATOR_PROMPT_STAMP):
+    """Feed the operator-prompt stamp to ``queue`` as an answer at monotonic
+    ``now`` less its wall-clock age."""
+    age = operator_prompt_age(path)
+    if age is not None:
+        queue.note_answer(now - age)
+
+
 def _first(values, order):
     return next((value for value in order if value in values), None)
 
@@ -500,9 +508,7 @@ async def main(connection):
         live: set = set()
         clean = True
         now = time.monotonic()
-        age = operator_prompt_age()
-        if age is not None:
-            queue.note_answer(now - age)
+        renew_presence(queue, now)
         for window in app.terminal_windows:
             # A tab or window closing between the snapshot and async_set_tabs is a
             # real race; isolate it so one bad window never kills the daemon.

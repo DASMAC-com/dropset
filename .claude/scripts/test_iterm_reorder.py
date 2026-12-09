@@ -429,6 +429,28 @@ class OperatorPromptAge(unittest.TestCase):
             os.utime(stamp, (then, then))
             self.assertAlmostEqual(ir.operator_prompt_age(str(stamp)), 90, delta=5)
 
+    def test_a_stamp_in_the_future_is_none(self):
+        # A wall-clock step back must not hold the operator present.
+        with tempfile.TemporaryDirectory() as root:
+            stamp = Path(root) / "operator-prompt"
+            stamp.write_text("", encoding="utf-8")
+            later = time.time() + 3600
+            os.utime(stamp, (later, later))
+            self.assertIsNone(ir.operator_prompt_age(str(stamp)))
+
+    def test_the_poll_feeds_the_stamp_at_its_age(self):
+        queue = ir.Queue()
+        with tempfile.TemporaryDirectory() as root:
+            stamp = Path(root) / "operator-prompt"
+            ir.renew_presence(queue, 1000.0, str(stamp))
+            self.assertIsNone(queue.last_answer)
+            stamp.write_text("", encoding="utf-8")
+            then = time.time() - 30
+            os.utime(stamp, (then, then))
+            ir.renew_presence(queue, 1000.0, str(stamp))
+            self.assertAlmostEqual(queue.last_answer, 970.0, delta=5)
+            self.assertTrue(queue.present(1000.0))
+
 
 class _FakeSession:
     def __init__(self, tty, role=None, cap=None):

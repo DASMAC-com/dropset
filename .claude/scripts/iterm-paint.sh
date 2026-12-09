@@ -133,20 +133,6 @@ EVENT="$(json_field hook_event_name "$PAYLOAD")"
 NOTIFICATION_TYPE="$(json_field notification_type "$PAYLOAD")"
 MESSAGE="$(json_field message "$PAYLOAD")"
 
-# Stamp the operator's presence for the reorderer, before any tty lookup: an
-# operator prompt (never a wake-up's, see prompt_is_operator), or an answered
-# AskUserQuestion selector, which no automation answers and which ends in a
-# PostToolUse, not a prompt. A permission dialog's answer needs no stamp: the
-# reorderer reads a tab leaving yellow as one.
-case "$EVENT" in
-  UserPromptSubmit)
-    prompt_is_operator "$(json_field prompt "$PAYLOAD")" && : >"$OPERATOR_PROMPT_STAMP"
-    ;;
-  PostToolUse)
-    [ "$(json_field tool_name "$PAYLOAD")" = "AskUserQuestion" ] && : >"$OPERATOR_PROMPT_STAMP"
-    ;;
-esac
-
 # Notifications that do not repaint. When this integration owns notifications
 # (see painter_owns_notifications), these are the ones it delivers — the
 # needs-operator class. idle_prompt is the harness's "still waiting for you"
@@ -173,6 +159,26 @@ fi
 TTY_PATH=$(resolve_tty) || exit 0
 TTY_BASE="$(basename "$TTY_PATH")"
 ensure_monitor "$TTY_PATH"
+
+# Stamp the operator's presence for the reorderer: an operator prompt (never a
+# wake-up's, see prompt_is_operator, nor a launch's boot prompt, which only
+# consumes its marker), or an answered AskUserQuestion selector, which no
+# automation answers and which ends in a PostToolUse, not a prompt. A
+# permission dialog's answer needs no stamp: the reorderer reads a tab leaving
+# yellow as one.
+case "$EVENT" in
+  UserPromptSubmit)
+    BOOT="$(boot_prompt_path "$TTY_BASE")"
+    if [ -f "$BOOT" ]; then
+      rm -f "$BOOT"
+    elif prompt_is_operator "$(json_field prompt "$PAYLOAD")"; then
+      : >"$OPERATOR_PROMPT_STAMP"
+    fi
+    ;;
+  PostToolUse)
+    [ "$(json_field tool_name "$PAYLOAD")" = "AskUserQuestion" ] && : >"$OPERATOR_PROMPT_STAMP"
+    ;;
+esac
 
 # Suppress the AskUserQuestion companion permission_prompt yellow while the
 # green sentinel says the selector is still awaiting a reply. This fires for
