@@ -7,6 +7,10 @@
 //! `shutting down`, after which it exits with success. It removes the pid
 //! file just before that last line. A failure after the settings are read
 //! is one `fatal` line and the exit status it names. See `docs/node.md`.
+//!
+//! `dropset-node db revert --to <version>` instead runs the down files above
+//! that version, prints what it did in plain text and exits; it never starts
+//! the node, and writes no pid file.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -19,6 +23,7 @@ compile_error!(
      makes impossible"
 );
 
+mod db;
 mod logger;
 // Scaffolding: only the storage signal uses a model type yet; the rest
 // have no caller until the parser, the manifest and the book are built on
@@ -53,6 +58,11 @@ use settings::Settings;
 use supervisor::panic_hook;
 use supervisor::run_loop::Supervisor;
 
+/// The exit status for a command line the node does not know.
+const BAD_USAGE: u8 = 3;
+
+const USAGE: &str = "usage: dropset-node [db revert --to <version>]";
+
 /// The git commit the binary was built from, baked in at compile time from
 /// `DROPSET_NODE_BUILD` (the Dockerfile passes its `BUILD_COMMIT` argument
 /// through). Absent or empty reads as `unknown`.
@@ -69,9 +79,99 @@ fn build_from(raw: Option<&str>) -> &str {
     }
 }
 
-/// Setup is everything before `started`; its failures, a panic aside,
-/// exit 2.
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Run,
+    Revert { to: i64 },
+}
+
+fn command(args: &[String]) -> Option<Command> {
+    match args {
+        [] => Some(Command::Run),
+        [db, revert, flag, to] if db == "db" && revert == "revert" && flag == "--to" => {
+            // ASCII digits only, as for every whole number the node reads.
+            if to.is_empty() || !to.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            to.parse().ok().map(|to| Command::Revert { to })
+        }
+        _ => None,
+    }
+}
+
+/// `db revert --to <version>`: loads only the database settings, reverts,
+/// prints each down file it ran and exits. An operator's one-shot command,
+/// so it prints plain text rather than the running node's JSON lines.
+fn revert(to: i64) -> ExitCode {
+    let db = match settings::db_from_env(settings::env::snapshot()) {
+        Ok(db) => db,
+        Err(errors) => {
+            for error in errors {
+                eprintln!("{}{error}", settings::LINE_PREFIX);
+            }
+            return ExitCode::from(SETUP_EXIT_CODE);
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("dropset-node: cannot start the async runtime: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(db::revert(&db, to)) {
+        Ok(done) => {
+            for line in revert_lines(&done, to) {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("dropset-node: db: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn revert_lines(done: &[db::Reverted], to: i64) -> Vec<String> {
+    if done.is_empty() {
+        return vec![format!(
+            "dropset-node db revert: nothing above {to} to revert"
+        )];
+    }
+    done.iter()
+        .map(|r| {
+            format!(
+                "dropset-node db revert: reverted {} ({})",
+                r.version, r.description
+            )
+        })
+        .collect()
+}
+
 fn main() -> ExitCode {
+    // Lossy, so an argument that is not UTF-8 is refused as unknown.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    match command(&args) {
+        Some(Command::Run) => run(),
+        Some(Command::Revert { to }) => revert(to),
+        None => {
+            eprintln!("dropset-node: {USAGE}");
+            ExitCode::from(BAD_USAGE)
+        }
+    }
+}
+
+/// The running node. Setup is everything before `started`; its failures,
+/// a panic aside, exit 2.
+fn run() -> ExitCode {
     let log = Arc::new(Logger::stdout());
     // First of all, so a panic anywhere from here on is a `fatal` line
     // rather than Rust's own message on standard error.
@@ -87,7 +187,7 @@ fn main() -> ExitCode {
 
     // A bad environment is reported whole, on standard error, and stops
     // the node before any log line and before any connection. It is the
-    // one thing the node writes to standard error.
+    // one thing the running node writes to standard error.
     let settings = match Settings::from_env(settings::env::snapshot()) {
         Ok(settings) => settings,
         Err(errors) => {
@@ -158,5 +258,52 @@ mod tests {
         assert_eq!(build_from(Some("abc1234")), "abc1234");
         assert_eq!(build_from(Some("")), "unknown");
         assert_eq!(build_from(None), "unknown");
+    }
+
+    fn args(text: &str) -> Vec<String> {
+        text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_command_line_runs_the_node_or_reverts() {
+        assert_eq!(command(&args("")), Some(Command::Run));
+        assert_eq!(
+            command(&args("db revert --to 6")),
+            Some(Command::Revert { to: 6 })
+        );
+        assert_eq!(
+            command(&args("db revert --to 0")),
+            Some(Command::Revert { to: 0 })
+        );
+        for bad in [
+            "db",
+            "db revert",
+            "db revert --to",
+            "db revert --to -1",
+            "db revert --to +1",
+            "db revert --to six",
+            "db revert --to 99999999999999999999",
+            "db revert --to 6 extra",
+            "db migrate",
+            "start",
+        ] {
+            assert_eq!(command(&args(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_revert_prints_each_file_or_that_there_was_none() {
+        let done = [db::Reverted {
+            version: 1,
+            description: "manifest".to_owned(),
+        }];
+        assert_eq!(
+            revert_lines(&done, 0),
+            ["dropset-node db revert: reverted 1 (manifest)"]
+        );
+        assert_eq!(
+            revert_lines(&[], 1),
+            ["dropset-node db revert: nothing above 1 to revert"]
+        );
     }
 }

@@ -366,11 +366,26 @@ repos:
 # Lint the externalized indexer SQL (indexer/queries/*.sql, loaded by
 # store.rs via include_str!). Postgres dialect + `$n` placeholder templater
 # are set in cfg/sqlfluff.cfg.
+#
+# The node's migrations (node/migrations/) take the same config with one more
+# rule off, for that path only: RF04, a keyword used as an identifier. Their
+# columns `name`, `chain`, `depth`, `quote`, `at`, `before` and `after` are
+# legal unquoted in PostgreSQL, and quoting them trips RF06 instead
+# (docs/node.md, "The database"). The flag replaces the config's list, so it
+# restates AM04.
 - hooks:
   - args:
     - '--config'
     - 'cfg/sqlfluff.cfg'
     files: '^indexer/queries/.*\.sql$'
+    id: 'sqlfluff-lint'
+  - alias: 'sqlfluff-node-migrations'
+    args:
+    - '--config'
+    - 'cfg/sqlfluff.cfg'
+    - '--exclude-rules'
+    - 'AM04,RF04'
+    files: '^node/migrations/.*\.sql$'
     id: 'sqlfluff-lint'
   repo: 'https://github.com/sqlfluff/sqlfluff'
   rev: '4.2.2'

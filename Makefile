@@ -346,7 +346,7 @@ test-parity: check-nextest program-parity
 # `tls_distrust`) needs a `-E 'not binary_id(...)'` filter for them, and feeds
 # needs its transport features named, since `-p` enables none (docs/ci.md,
 # "Tests (Postgres)").
-POSTGRES_TEST_CRATES :=
+POSTGRES_TEST_CRATES := dropset-node
 
 .PHONY: test-postgres
 test-postgres: $(if $(strip $(POSTGRES_TEST_CRATES)),check-nextest)

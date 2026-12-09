@@ -8,6 +8,17 @@ name = "dropset-node"
 path = "src/main.rs"
 
 [dependencies]
+# Loads the task's AWS credentials for the database's IAM login. On AWS they
+# come from the container's credential endpoint, so the default HTTPS client
+# is needed; the SSO and credential-process sources are not.
+aws-config = { version = "1", default-features = false, features = [
+  "default-https-client",
+  "rt-tokio",
+  "rustls",
+] }
+# Only for its IAM token generator (`aws_sdk_rds::auth_token`), which signs
+# locally and makes no call; no RDS client is ever built.
+aws-sdk-rds = { version = "1", default-features = false }
 # Decodes the exchange secrets, which arrive as standard base64.
 base64 = "0.22"
 # The random part of each restart wait; it needs no particular quality.
@@ -26,9 +37,23 @@ serde_json = "1"
 # settings are read, so before the runtime exists, which tokio's `signal`
 # feature would need.
 signal-hook = "0.3"
-# The runtime the supervisor runs its tasks on.
+# The database client. `migrate` embeds `node/migrations` through the
+# `migrate!` macro (hence `macros`); `rustls` matches the other crates' TLS
+# backend, so nothing pulls in openssl. Queries are string-typed, so no
+# compile-time database is needed.
+sqlx = { version = "0.8", default-features = false, features = [
+  "macros",
+  "migrate",
+  "postgres",
+  "runtime-tokio",
+  "tls-rustls",
+] }
+# The runtime the supervisor runs its tasks on; `net` for the database
+# client's socket. The `db` commands build a current-thread one for the length
+# of the command.
 tokio = { version = "1", features = [
   "macros",
+  "net",
   "rt-multi-thread",
   "sync",
   "time",
@@ -39,8 +64,13 @@ tokio-util = "0.7"
 url = "2"
 
 [dev-dependencies]
+# Fixed credentials and a fixed clock for the token test, which needs no AWS.
+aws-credential-types = "1"
+aws-smithy-async = "1"
 # Builds a real client error, with a URL in it, without a network call.
 http = "1"
+# Starts the PostgreSQL container the database test runs against.
+testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
 tokio = { version = "1", features = ["test-util"] }
 
