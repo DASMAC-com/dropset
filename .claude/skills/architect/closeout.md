@@ -34,7 +34,7 @@ one is open, otherwise the close ask.
 The yeses are distinct: the **filing yes** licenses filing and
 the edges it names, never a Todo move; the **review ticks**, with
 no comment left, license the one batch to Todo; the **close yes**
-(see "The close ask" below) is what moves the issue to Done.
+is what moves the issue to Done.
 
 **Never self-mark Done** — an issue once marked Done while its
 read-back loop was open left live work unrecognized. Done is the
@@ -130,7 +130,8 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
 - **Mark Done and close** — nothing is left here: with a spec
   file at the root, append the spec line ("Lifecycle") first; write
   the leftovers ledger and run the close tool as the last tool call.
-  It ends the session and exits the client, with no Control-C.
+  It ends the session: the tab goes green at the left edge and the
+  client exits, with no Control-C.
 - **Park, leave In Review** — append what the question named as
   left, with any note typed on the answer, as the issue body's
   last paragraph, the resume brief (`linear_issue.py append`), which
@@ -146,8 +147,7 @@ second: a leftover is filed, handed or dropped before the ask ("Lifecycle"),
 never a reason to park. For a survey, Done is first and recommended when
 everything is done; with something left that still allows a close later (a
 follow-up awaiting the operator), park is first and recommended, and the
-question names what is left. Following the final review answer, it is a second
-ask licensing a different thing.
+question names what is left.
 
 **A session that cannot reach the operator before the spec is
 agreed parks at In Progress**, the spec written to the governing
