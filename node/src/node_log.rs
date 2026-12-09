@@ -1,7 +1,8 @@
-//! The supervisor's effects as the node runs them: its heartbeat and the
-//! panic hook's `fatal` line go to the node's logger. No task kind is
-//! registered yet, so nothing excludes a market, writes a `task …` line
-//! or sends a task-state record; each arrives with the first task kind.
+//! The supervisor's effects as the node runs them: its heartbeat, its
+//! `health file failed` line and the panic hook's `fatal` line go to the
+//! node's logger. No task kind is registered yet, so nothing excludes a
+//! market, writes a `task …` line or sends a task-state record; each
+//! arrives with the first task kind.
 
 use std::sync::Arc;
 
