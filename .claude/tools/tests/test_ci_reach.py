@@ -41,7 +41,9 @@ class ClaimsTest(unittest.TestCase):
             ("frontend/package.json", {"frontend", "tools", "always"}),
             (".gitignore", {"program", "tools", "always"}),
             (".github/actions/reach/action.yml", {"program", "tools", "always"}),
-            (".dockerignore", {"program", "always"}),
+            # No remote class claims it, so CI runs the tools tests too.
+            (".dockerignore", {"program", "tools", "always"}),
+            ("Anchor.toml", {"program", "rust", "tools", "always"}),
         ):
             with self.subTest(path=path):
                 self.assertEqual(ci_reach.claims(path), want)
@@ -138,6 +140,18 @@ class EveryTrackedFileTest(unittest.TestCase):
                 self.assertEqual(ci_reach.reached([path]), ci_reach.ALL, path)
                 unclaimed.add("/".join(path.split("/")[:2]))
         self.assertEqual(sorted(unclaimed), sorted(UNCLAIMED))
+
+    def test_the_gate_and_the_review_agree_on_the_tools_tests_for_every_file(self):
+        # A claimed path reaches `tools` exactly when the review's target
+        # list runs `make tools-tests` for it; an unclaimed one reaches all.
+        for path in self.tracked:
+            claimed = ci_reach.claims(path)
+            if claimed:
+                self.assertEqual(
+                    "tools" in claimed,
+                    ci_reach.review_diff.reaches_tools_tests(path),
+                    path,
+                )
 
     def test_a_docs_only_branch_reaches_no_rust_on_the_real_tree(self):
         # The production path: the fixture scan reads the real tree.

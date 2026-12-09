@@ -58,9 +58,9 @@ FRONTEND_PIN_FILES = review_diff.FRONTEND_PIN_FILES
 #: What ``make tools-tests`` is run for: ``review_diff.TOOLS_TESTS_REACH``,
 #: the one tuple the review's target list reads too, so the gate and the
 #: review never disagree on the tools tests. It holds CI's remote ``tools``
-#: class whole, every doc and markdown file included. A path only ``always``
-#: claims that no remote class claims either (``infra/aws/``) claims
-#: ``tools`` too (:func:`claims`), as CI's ``unclaimed`` filter runs it there.
+#: class whole, every doc and markdown file included. A claimed path no
+#: remote class claims (``infra/aws/``, ``.dockerignore``) claims ``tools``
+#: too (:func:`claims`), as CI's ``unclaimed`` filter runs it there.
 TOOLS_PATHS = review_diff.TOOLS_TESTS_REACH
 
 #: Paths that need only the file-level lint hooks: prose, the dictionary and
@@ -106,9 +106,11 @@ def claims(path: str) -> frozenset[str]:
         found.add("tools")
     if found or review_diff.matches_any(path, ALWAYS_PATHS):
         found.add("always")
-    # A path claimed for its file-level hooks alone is unclaimed remotely
-    # unless a remote class takes it, so CI runs the tools tests for it.
-    if found == {"always"} and review_diff.reaches_tools_tests(path):
+    # The review's own rule: a tools-reach path, or a claimed one no remote
+    # class takes (`infra/aws/`, `.dockerignore`, `Anchor.toml`), which CI's
+    # `unclaimed` filter runs the tools tests for. An unclaimed path stays
+    # empty, so it still reaches every class.
+    if found and review_diff.reaches_tools_tests(path):
         found.add("tools")
     return frozenset(found)
 
