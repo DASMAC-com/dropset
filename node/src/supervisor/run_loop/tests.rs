@@ -742,7 +742,7 @@ fn with_every_worker_blocked_no_beat_is_written() {
 /// A loop over one writer doing `acts`, with the storage marks lent out.
 fn writer_loop(journal: &Journal, acts: Vec<Act>) -> (Handle, StorageMarks) {
     let writer = TaskId::new(TaskKind::Writer, None).unwrap();
-    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     let marks = supervisor.storage_marks();
     supervisor
         .register(forever(journal, &writer, acts))
@@ -821,7 +821,7 @@ async fn every_task_reads_the_one_signal() {
             Ok(())
         }
     });
-    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0);
     let marks = supervisor.storage_marks();
     supervisor.register(spec).unwrap();
     tokio::spawn(supervisor.run());

@@ -7,4 +7,4 @@ pub mod signal;
 
 #[cfg(test)]
 pub use signal::Storage;
-pub use signal::{StorageLog, StorageMarks, StorageSetup, StorageSignal, UnixMicros};
+pub use signal::{StorageLog, StorageMarks, StorageSetup, StorageSignal};

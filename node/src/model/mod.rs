@@ -32,5 +32,4 @@ pub use amount::Amount;
 pub use fee::FeeRate;
 #[expect(unused_imports, reason = "used by the book and the quote")]
 pub use side::Side;
-#[expect(unused_imports, reason = "used by the market state")]
 pub use time::UnixMicros;

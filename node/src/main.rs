@@ -20,8 +20,9 @@ compile_error!(
 );
 
 mod logger;
-// Scaffolding: the model types have no caller until the parser, the
-// manifest and the book are built on them; the first of those removes this.
+// Scaffolding: only the storage signal uses a model type yet; the rest
+// have no caller until the parser, the manifest and the book are built on
+// them, and the first of those removes this.
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "used by the parser and the book")
