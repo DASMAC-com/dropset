@@ -13,8 +13,8 @@ use crate::supervisor::panic_hook::{self, child};
 use crate::supervisor::task::{current_task, MarketId};
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::{ErrorKind, Runs};
-use crate::writer::signal::fake::START;
-use crate::writer::{Storage, UnixMicros};
+use crate::writer::signal::fake::{at, START};
+use crate::writer::Storage;
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -739,11 +739,6 @@ fn with_every_worker_blocked_no_beat_is_written() {
     });
 }
 
-/// `secs` after the paused clock's start, as the storage signal reads it.
-fn storage_at(secs: u64) -> UnixMicros {
-    UnixMicros(START.0 + secs * 1_000_000)
-}
-
 /// A loop over one writer doing `acts`, with the storage marks lent out.
 fn writer_loop(journal: &Journal, acts: Vec<Act>) -> (Handle, StorageMarks) {
     let writer = TaskId::new(TaskKind::Writer, None).unwrap();
@@ -764,12 +759,7 @@ async fn a_failed_writer_marks_storage_down_and_a_stopped_one_does_not() {
     marks.accepted();
     journal.until(1, is_line).await;
     let storage = marks.signal();
-    assert_eq!(
-        storage.get(),
-        Storage::Down {
-            since: storage_at(3)
-        }
-    );
+    assert_eq!(storage.get(), Storage::Down { since: at(3) });
 
     // The second run, a second later, is accepted, then stopped.
     journal.until(2, is_ran).await;
@@ -796,6 +786,20 @@ async fn a_writer_failing_while_down_keeps_since() {
     let kept = journal.storage.lines();
     assert_eq!(kept.len(), 1, "{kept:?}");
     assert!(kept[0].starts_with("storage down error=\"the writer panicked\""));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_writer_that_returns_marks_storage_down() {
+    let journal = Journal::new();
+    let (_handle, marks) = writer_loop(&journal, vec![Act::ReturnOk, Act::UntilStop(Ok(()))]);
+    marks.accepted();
+    journal.until(1, is_line).await;
+    assert_eq!(marks.signal().get(), Storage::Down { since: START });
+    let kept = journal.storage.lines();
+    assert!(
+        kept[1].starts_with("storage down error=\"the writer returned\""),
+        "{kept:?}"
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -102,8 +102,9 @@ pub type Clock = Arc<dyn Fn() -> UnixMicros + Send + Sync>;
 /// What the supervisor makes the signal from.
 #[derive(Clone)]
 pub struct StorageSetup {
-    /// The run's start, the `at` of its `Node Started` record: the signal
-    /// starts down since then.
+    /// The run's start, taken in setup just before `started`: the signal
+    /// starts down since then. It stands in for the `at` of the run's
+    /// `Node Started` record until records exist.
     pub started: UnixMicros,
     pub clock: Clock,
     pub log: Arc<dyn StorageLog>,
@@ -230,6 +231,11 @@ pub(crate) mod fake {
     /// The paused clock's start, as a wall time: an arbitrary moment.
     pub const START: UnixMicros = UnixMicros(1_796_047_402_123_456);
 
+    /// `secs` after `START`.
+    pub fn at(secs: u64) -> UnixMicros {
+        UnixMicros(START.0 + secs * MICROS_PER_SEC)
+    }
+
     /// A clock reading `START` plus the paused clock's time since `origin`.
     pub fn clock(origin: Instant) -> Clock {
         Arc::new(move || {
@@ -238,7 +244,8 @@ pub(crate) mod fake {
         })
     }
 
-    /// Keeps every line written, rendered as its `msg` and fields.
+    /// Keeps every line written; `lines` renders each as its `msg` and
+    /// fields.
     #[derive(Clone, Default)]
     pub struct Kept(Arc<Mutex<Vec<Line>>>);
 
@@ -282,14 +289,10 @@ pub(crate) mod fake {
 mod tests {
     use tokio::time::{advance, Instant};
 
-    use super::fake::{setup, Kept, START};
+    use super::fake::{at, setup, Kept, START};
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
-
-    fn at(secs: u64) -> UnixMicros {
-        UnixMicros(START.0 + secs * MICROS_PER_SEC)
-    }
 
     /// `since` as a `storage down` line writes it.
     fn since(secs: u64) -> String {

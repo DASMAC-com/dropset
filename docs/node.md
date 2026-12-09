@@ -137,7 +137,7 @@ before any log line, with exit status 2.
 | Line                       | Level | Fields, in order                     | When                                                    |
 | -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
 | `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
-| `heartbeat`                | info  | the eight below                      | from beat 0, at each heartbeat interval                 |
+| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                 |
 | `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
 | `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
 | `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
@@ -250,8 +250,9 @@ of the node keeps only a running total that is never reset, and the
 heartbeat prints the difference from what it last printed. Values are
 whole numbers, one flat object of them, or a string from a short fixed
 set; the line never carries a list, free text or anything that grows
-with venues, markets or tasks. Both durations come from a clock that
-never steps. A task told to stop counts as running.
+with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
+a clock that never steps; `storage_down_secs` comes from the wall clock,
+a step back reading as 0. A task told to stop counts as running.
 
 ## The storage signal
 

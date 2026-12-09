@@ -90,7 +90,8 @@ impl fmt::Debug for TaskSpec {
 pub struct TaskContext {
     pub id: TaskId,
     pub stop: Stop,
-    /// Whether storage is up: read it, never wait on it to go on.
+    /// Whether storage is up. A task may read or watch it, but never holds
+    /// up its own work on it.
     pub storage: StorageSignal,
 }
 
