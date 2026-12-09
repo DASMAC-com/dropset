@@ -522,14 +522,16 @@ decision another seat must see **at once** (a curator ruling
 it depends on, a hold that stops a dispatch) is still written
 immediately.
 
-**An in-session write is
-`planning_doc.py patch --ops <path>`**, never the MCP
-`save_document` `patch`: the ops are `linear_patch.py`'s, the
-tool reads the write back itself, and it prints only the body's
-hash and the changed headings. Never re-read the document to
-confirm a patch landed — `planning_doc.py patch --verify <hash>`
-answers that without the body, and a `MISMATCH` means another
-writer landed since.
+**A checkpoint is
+`planning_doc.py append-under --heading 'In-session notes' --file <note>`**:
+no anchor, no ops file; a note with a code span, a bold or italic
+span wrapped across a line, or a bare `name.ext` (give its
+directory) is refused unwritten. Any other in-session write is
+`planning_doc.py patch --ops <path>` (`linear_patch.py`'s ops), never
+the MCP `save_document` `patch`. Both read the write back and
+print a hash, not the body; never re-read the document to
+confirm — `patch --verify <hash>` answers that, and a `MISMATCH`
+means another writer landed since.
 
 **The close-out is its own branch: read [`closeout.md`](closeout.md) before you
 offer it** (wrap-up signaled, or a lull after significant decisions — offer it

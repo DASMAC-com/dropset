@@ -557,7 +557,10 @@ writes that adds a new ordering, and sends, one message per turn that needs it:
   landed. Steps: `linear-curator.md` → "The curator's branch
   procedures".
 - **A ruling or finding**: a dated note, then a task to its home
-  (`linear-curator.md` → "Where a ruling or finding goes").
+  (`linear-curator.md` → "Where a ruling or finding goes"). The note
+  is `planning_doc.py append-under --heading 'In-session notes' --file <note>`,
+  no anchor or ops file; a code span, a bold or italic span wrapped
+  across a line, or a bare `name.ext` in it is refused unwritten.
 
 **What the curator never writes:**
 
