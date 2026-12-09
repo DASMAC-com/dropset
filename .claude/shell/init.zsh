@@ -603,6 +603,16 @@ _ds_handoff_take() {
   return 0
 }
 
+# Internal: DROP THE PARKED BEDROCK TOKEN on a verb's way out. Every verb that
+# takes the hand-off (`issue`, `schedule`, `curate`, `analyze`) runs this in an
+# `always` block: a launch has already moved the token into the client's own
+# scope (`_ds_claude`), and a refusal before it would otherwise leave the token
+# exported in the tab. A retyped verb then reads 1Password again. It names the
+# variable only and prints nothing.
+_ds_handoff_drop() {
+  unset _DS_HANDOFF_BEDROCK
+}
+
 # Internal: READ THE BEDROCK TOKEN FOR ONE DISPATCH CALL in the operator's own
 # shell — the pre-launch's and `fleet go`'s — into `_DS_HANDOFF_BEDROCK`, which
 # the CALLER declares `local -x`. The token then reaches that dispatch's
@@ -2356,6 +2366,7 @@ unfunction task chore architect 2>/dev/null
 issue() {
   { _ds_issue_launch "$@" } always {
     _ds_op_signout
+    _ds_handoff_drop
     _ds_iterm_role ''
     _ds_iterm_promote ''
   }
@@ -2935,14 +2946,18 @@ schedule() {
   fi
   # A dispatched tab's secrets hand-off (`_ds_handoff_take`), keyed by name.
   local _ds_launch_key=schedule
-  _ds_handoff_take
-  local day="$(date +%Y%m%d)"
-  if _ds_plan_fresh_day "$day"; then
-    _ds_plan_prelaunch "$day" "$1"
-    return
-  fi
-  _ds_disk_report
-  _ds_daily_role plan schedule "$1"
+  {
+    _ds_handoff_take
+    local day="$(date +%Y%m%d)"
+    if _ds_plan_fresh_day "$day"; then
+      _ds_plan_prelaunch "$day" "$1"
+      return
+    fi
+    _ds_disk_report
+    _ds_daily_role plan schedule "$1"
+  } always {
+    _ds_handoff_drop
+  }
 }
 
 # `dev [anthropic|bedrock]` is `schedule`, arguments and all: the same
@@ -3234,8 +3249,12 @@ curate() {
     return 1
   fi
   local _ds_launch_key=curate
-  _ds_handoff_take
-  _ds_morning_run curate _ds_daily_role curate curate "$1"
+  {
+    _ds_handoff_take
+    _ds_morning_run curate _ds_daily_role curate curate "$1"
+  } always {
+    _ds_handoff_drop
+  }
 }
 
 # Internal: run "$@" — a pre-launch role's launch, $1 its kind — holding the
@@ -3287,8 +3306,12 @@ analyze() {
     return 1
   fi
   local _ds_launch_key=analyze
-  _ds_handoff_take
-  _ds_morning_run analyze _ds_analyze "$1"
+  {
+    _ds_handoff_take
+    _ds_morning_run analyze _ds_analyze "$1"
+  } always {
+    _ds_handoff_drop
+  }
 }
 
 # Internal: the `analyze` launch proper, $1 the substrate word or "".
