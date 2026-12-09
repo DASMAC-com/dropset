@@ -59,10 +59,12 @@ points here. Do this, in order, and start nothing new:
    `Closed Done; nothing to resume.`, then run the close tool, which writes
    Done, removes the worktree unless kept and ends the session, with no park.
    A no, a check the dry run refuses (fixing it is local work, so tomorrow's),
-   or a close call that refuses leaves the issue In Review and stands you down
-   (step 3), whose line supersedes any `Closed Done`. The operator answers the
-   question in your tab or parks you from it, as with a parent. An `architect`
-   parent follows [its own rule](#the-parents-finisher-rule) instead.
+   or a close call that refuses (exit 1) leaves the issue In Review and stands
+   you down (step 3), whose line supersedes any `Closed Done`. Exit 2 means Done
+   landed and only the removal failed: the `Closed Done` stands, relay the note,
+   no park. The operator answers the question in your tab or parks you from it.
+   An `architect` parent follows [its own rule](#the-parents-finisher-rule)
+   instead.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).

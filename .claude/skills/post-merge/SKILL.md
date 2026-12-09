@@ -165,7 +165,7 @@ printer.
 question included, never parking before it. On either yes it sends
 the scheduler `Closed Done; nothing to resume.` before the close
 call; a "Not yet", a `refused` dry-run line (fixing it is local work,
-so tomorrow's) or a refused close parks instead
+so tomorrow's) or a refused close (exit 1, not 2) parks instead
 (`docs/conventions/fleet-winddown.md` → "The stand-down (read this
 when messaged)").
 
