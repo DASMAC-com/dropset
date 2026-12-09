@@ -603,7 +603,10 @@ def gate(
     refused knob, a re-sign or trigger refusal, or a trigger commit that
     registered no check (nothing waited on), 3 when the signer is locked
     (held: no trigger, so CI never verifies a head a later re-sign would
-    rewrite), 4 when the local gate ended anything but ``GREEN``.
+    rewrite), 4 when the local gate ended anything but ``GREEN``. A line
+    after the wait carries ``| red, non-required: <names>`` before its
+    verdict path when the verdict's ``nonrequired_failing`` holds any;
+    they never change the exit.
 
     ``ready`` marks the draft ready for review (``gh pr ready``) once the
     trigger has landed and the local gate is green, so the flip can never

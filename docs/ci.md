@@ -492,7 +492,8 @@ their sum (section 8 has the order and its flag). The race's rules there:
   the PR's required set (`gh pr checks --required`) when a check is red,
   and leaves a non-required red out of its conclusion: the gate stays
   green and its line names the check (`red, non-required: <name>`). A
-  failed required read counts every check as required.
+  failed required read, or one naming no listed check, counts every check
+  as required.
 - **A remote green settles its local twin only**, as above. When the
   remote has settled every raced check, the race ends whatever the local
   side is doing, and a stage killed that way records no remembered pass.

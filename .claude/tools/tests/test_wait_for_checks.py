@@ -229,6 +229,29 @@ class RequiredTests(unittest.TestCase):
         self.assertEqual(out["nonrequired_failing"], [self.NODE])
         self.assertEqual(len(calls), 1)
 
+    def test_a_cancelled_check_also_reads_the_required_set(self):
+        real = wfc.read_checks
+        self.addCleanup(setattr, wfc, "read_checks", real)
+        wfc.read_checks = lambda pr, repo: [
+            check("Lint", "pass"),
+            check(self.NODE, "cancel"),
+        ]
+        calls = self._gh(0, json.dumps([{"name": "Lint"}]))
+        out = wfc.read_summary(7, "o/r")
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["nonrequired_failing"], [self.NODE])
+        self.assertEqual(len(calls), 1)
+
+    def test_the_fail_hint_names_the_non_required_red_too(self):
+        verdict = {
+            "conclusion": "fail",
+            "failing": [{"name": "Lint"}],
+            "nonrequired_failing": [self.NODE],
+        }
+        hint = wfc.action_hint(verdict)
+        self.assertEqual(hint["gate"], "blocking")
+        self.assertEqual(hint["evidence"], f"Lint; red, non-required: {self.NODE}")
+
 
 class RunIdTests(unittest.TestCase):
     def test_extracts_from_a_job_link(self):

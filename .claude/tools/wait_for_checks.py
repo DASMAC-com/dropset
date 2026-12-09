@@ -2076,17 +2076,19 @@ def action_hint(verdict: dict) -> dict:
 
     ``gate`` is ``green`` / ``blocking`` / ``unverified`` / ``retry``. Only
     ``green`` is a gate pass: a state the tool could not verify never is.
+    A ``pass`` or ``fail`` evidence ends ``; red, non-required: <names>``
+    when ``nonrequired_failing`` holds any.
     """
     c = verdict["conclusion"]
     counts = verdict.get("counts") or {}
     rounds = verdict.get("watch_rounds")
+    names = verdict.get("nonrequired_failing") or []
+    nonrequired = f"; red, non-required: {', '.join(names)}" if names else ""
     if c == "pass":
-        nonrequired = verdict.get("nonrequired_failing") or []
         return {
             "gate": "green",
             "do": "print the summary",
-            "evidence": f"counts {counts}"
-            + (f"; red, non-required: {', '.join(nonrequired)}" if nonrequired else ""),
+            "evidence": f"counts {counts}{nonrequired}",
         }
     if c == "none":
         evidence = (
@@ -2124,7 +2126,8 @@ def action_hint(verdict: dict) -> dict:
                 "catalogue each failing check as blocking, run each "
                 "failed_steps[].next_command, re-draft the PR"
             ),
-            "evidence": ", ".join(f["name"] for f in verdict.get("failing", [])),
+            "evidence": ", ".join(f["name"] for f in verdict.get("failing", []))
+            + nonrequired,
         }
     if c == "pending":
         return {
