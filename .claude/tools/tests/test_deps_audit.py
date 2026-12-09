@@ -5,10 +5,13 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import json
 import tempfile
 import unittest
+import unittest.mock
+import urllib.error
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -754,6 +757,161 @@ class ActionsTests(unittest.TestCase):
         self.assertIsNone(s["delta"])
         self.assertTrue(any(f["source"] == "cargo" for f in s["findings"]))
         self.assertFalse(any(f["source"] == "actions" for f in s["findings"]))
+
+
+class ActionsEdgeTests(unittest.TestCase):
+    """The review's gaps: the lint's file set, subpath advisories, the exit
+    code, and failures that must stay a failed-scanner line."""
+
+    def audit(self, tmp, fetch=None, run=None, state=None):
+        return run_audit(
+            Path(tmp),
+            run=run or tags_run(),
+            fetch=fetch or fake_fetch(),
+            state=state,
+            now=datetime(2026, 10, 29, tzinfo=timezone.utc),
+        )
+
+    def test_yaml_suffixes_are_read_as_the_lint_reads_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_pins(tmp)
+            (root / ".github/workflows/ci.yml").rename(
+                root / ".github/workflows/ci.yaml"
+            )
+            (root / ".github/workflows/notes.txt").write_text(WORKFLOW)
+            (root / ".github/actions/setup/action.yml").rename(
+                root / ".github/actions/setup/action.yaml"
+            )
+            files = [p.name for p in deps_audit.pin_files(root)]
+        self.assertEqual(files, ["ci.yaml", "action.yaml"])
+
+    def test_a_subpath_action_is_asked_and_matched_by_its_full_name(self):
+        pin = {
+            "repo": "super-linter/super-linter",
+            "action": "super-linter/super-linter/slim",
+            "version": "6.0.0",
+            "where": "w:1",
+        }
+        fetch = fake_fetch()
+        deps_audit.audit_actions(fetch, [pin])
+        query = deps_audit.urllib.parse.parse_qs(fetch.urls[0].split("?", 1)[1])
+        self.assertEqual(
+            query["affects"],
+            ["super-linter/super-linter/slim@6.0.0,super-linter/super-linter@6.0.0"],
+        )
+        advisory = {
+            "ghsa_id": "GHSA-sub0-0000-0001",
+            "severity": "high",
+            "vulnerabilities": [
+                {
+                    "package": {
+                        "ecosystem": "actions",
+                        "name": "Super-Linter/Super-Linter/Slim",
+                    },
+                    "first_patched_version": "7.0.0",
+                },
+                {
+                    # Another ecosystem's package of the same name is no hit.
+                    "package": {
+                        "ecosystem": "npm",
+                        "name": "super-linter/super-linter",
+                    },
+                    "first_patched_version": "1.0.0",
+                },
+            ],
+        }
+        (found,) = deps_audit.parse_actions([advisory], [pin])
+        self.assertEqual(found["package"], "Super-Linter/Super-Linter/Slim")
+        self.assertEqual(found["fixed"], "7.0.0")
+
+    def test_an_unknown_severity_is_unrated(self):
+        pin = {"repo": "a/b", "action": "a/b", "version": "1.0.0", "where": "w:1"}
+        advisory = {
+            "ghsa_id": "GHSA-unk0-0000-0001",
+            "severity": "unknown",
+            "vulnerabilities": [{"package": {"ecosystem": "actions", "name": "a/b"}}],
+        }
+        (found,) = deps_audit.parse_actions([advisory], [pin])
+        self.assertEqual((found["severity"], found["fixed"]), ("unrated", "no fix"))
+
+    def test_a_mismatched_pin_is_a_part_of_the_line(self):
+        moved = tags_run(tags={"actions/checkout": f"{MOVED}\trefs/tags/v6.0.1"})
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            s = self.audit(tmp, run=moved)
+        self.assertIn("pin mismatch: .github/workflows/ci.yml:4", s["line"])
+        self.assertEqual(s["errors"], [])
+
+    def test_a_failed_tag_lookup_keeps_the_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            state = Path(tmp) / "state.json"
+            self.audit(tmp, state=state)
+            baseline = state.read_text()
+            s = self.audit(tmp, run=tags_run(rc=128), state=state)
+            self.assertEqual(state.read_text(), baseline)
+        self.assertIn("actions tags: 2 lookup(s) failed", s["errors"][0])
+        self.assertIsNone(s["delta"])
+
+    def test_a_workflow_that_is_not_utf8_is_a_failed_scanner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_pins(tmp)
+            (root / ".github/workflows/bad.yml").write_bytes(b"uses: \xff\xfe\n")
+            s = self.audit(tmp)
+        self.assertEqual(s["errors"][0][:8], "actions:")
+        self.assertEqual(s["pins_checked"], 0)
+
+    def test_a_non_json_answer_is_a_failed_scanner(self):
+        pin = {"repo": "a/b", "action": "a/b", "version": "1.0.0"}
+
+        def fetch(url, timeout):
+            return 200, "<html>busy</html>"
+
+        with self.assertRaises(ValueError):
+            deps_audit.audit_actions(fetch, [pin])
+
+    def test_a_pin_problem_alone_exits_1(self):
+        clean = {"errors": [], "total": 0, "line": "x", "findings": []}
+        for extra, code in (
+            ({"mismatched_pins": [], "unchecked_pins": []}, 0),
+            ({"mismatched_pins": ["w:4"], "unchecked_pins": []}, 1),
+            ({"mismatched_pins": [], "unchecked_pins": ["w:8"]}, 1),
+        ):
+            summary = {**clean, **extra}
+            with self.subTest(extra=extra):
+                with unittest.mock.patch.object(
+                    deps_audit, "run_audit", return_value=summary
+                ):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(deps_audit.main(["--json"]), code)
+
+    def test_a_truncated_response_is_status_0_not_a_traceback(self):
+        truncated = http.client.IncompleteRead(b"[")
+        with unittest.mock.patch.object(
+            deps_audit.urllib.request, "urlopen", side_effect=truncated
+        ):
+            status, body = deps_audit.real_fetch("https://example.invalid", 1)
+        self.assertEqual(status, 0)
+        self.assertTrue(body)
+
+    def test_an_http_error_carries_the_api_message(self):
+        error = urllib.error.HTTPError(
+            "https://example.invalid",
+            403,
+            "Forbidden",
+            {},
+            io.BytesIO(b'{"message": "API rate limit exceeded"}'),
+        )
+        with unittest.mock.patch.object(
+            deps_audit.urllib.request, "urlopen", side_effect=error
+        ):
+            status, body = deps_audit.real_fetch("https://example.invalid", 1)
+        self.assertEqual((status, body), (403, "API rate limit exceeded"))
+
+    def test_the_tag_lookup_never_prompts_for_credentials(self):
+        run = tags_run()
+        deps_audit.tag_commit(run, "actions/checkout", "v6.0.1")
+        self.assertEqual(run.calls[0][:2], ["env", "GIT_TERMINAL_PROMPT=0"])
 
 
 if __name__ == "__main__":

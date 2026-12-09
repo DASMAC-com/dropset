@@ -22,39 +22,39 @@ vulnerability carries a CVSS vector, not a rating, so its rating is the CVSS 3.x
 base score's band; a vector this tool cannot score reads ``unrated``. cargo's
 unmaintained / unsound / yanked warnings rank last, as ``warning``.
 
-**Pinned actions.** Every pin in ``.github/workflows/*.yml`` and each
-``action.yml`` under ``.github/actions/``, read with the pin lint's line reader
-(``action_pins.read_uses``): the action's ``owner/repo`` and the version in its
-``# vX.Y.Z`` comment. One unauthenticated request to GitHub's global advisory
-database (``ecosystem=actions``, ``affects`` listing each
-``owner/repo@version``) finds the advisories; the lookup trusts the comment, so
-the same run resolves each version's tag in the action's repository
-(``git ls-remote``, no token) and lists a pin whose commit differs as a **pin
-mismatch** — a wrong comment, or a tag that moved. A pin with no full version
-in its comment cannot be looked up and is listed by line as **unchecked**. A
-failed request or tag lookup is a failed scanner, under the rule below.
+**Pinned actions.** Every pin in the files the pin lint's hook covers (each
+workflow under ``.github/workflows/`` and each ``action.yml`` under
+``.github/actions/``, ``.yaml`` included), read with its line reader
+(``action_pins.read_uses``): the action and the version in its ``# vX.Y.Z``
+comment. One unauthenticated request to GitHub's global advisory database
+(``ecosystem=actions``, ``affects`` listing each ``owner/repo@version``, and
+each subpath action's full name too, since an advisory may name one) finds the
+advisories; the lookup trusts the comment, so the same run resolves each
+version's tag in the action's repository (``git ls-remote``, no token) and lists
+a pin whose commit differs as a **pin mismatch** — a wrong comment, or a tag
+that moved. A pin with no full version in its comment cannot be looked up and
+is listed by line as **unchecked**. A failed request, tag lookup or file read
+is a failed scanner, under the rule below.
 
 **Standing exceptions.** ``cfg/audit.toml`` (cargo-audit's own format,
 ``[advisories] ignore = [...]``, RUSTSEC ids), ``cfg/pnpm-audit.toml`` and
 ``cfg/actions-audit.toml`` (the same shape, GHSA ids). Every id carries a
-trailing
-``# until YYYY-MM-DD: reason`` comment on its own line; ``check-ignores`` exits
-1 naming any with no reason or no expiry, and the tests run it over the
-committed files. An ignored advisory still counts as ``ignored``; one past its
-expiry is **due** — listed as such and counted live again, so the analyst files
-it like any other — and an ignore matching nothing is reported ``stale`` so the
-list shrinks when a fix lands. The tool applies every list itself, so the
-three audits share one rule.
+trailing ``# until YYYY-MM-DD: reason`` comment on its own line;
+``check-ignores`` exits 1 naming any with no reason or no expiry, and the tests
+run it over the committed files. An ignored advisory still counts as
+``ignored``; one past its expiry is **due** — listed as such and counted live
+again, so the analyst files it like any other — and an ignore matching nothing
+is reported ``stale`` so the list shrinks when a fix lands. The tool applies
+every list itself, so the three audits share one rule.
 
 **The advisory list.** ``--json`` always carries ``advisories``: every finding,
 ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
-``actions``),
-``severity``, ``package``, ``fixed`` (``null`` with no patched release) and
-``ignored``, plus ``version`` and ``title``. ``--advisories-out PATH`` writes
-the same list, stamped, for ``deps_bumps.py``; the upkeep pass keeps PATH
-beside its stamp. A live high or critical advisory with no fix is listed under
-the head as **awaiting a fix**: it is never filed, and becomes an ignore only
-on the operator's word.
+``actions``), ``severity``, ``package``, ``fixed`` (``null`` with no patched
+release) and ``ignored``, plus ``version`` and ``title``.
+``--advisories-out PATH`` writes the same list, stamped, for ``deps_bumps.py``;
+the upkeep pass keeps PATH beside its stamp. A live high or critical advisory
+with no fix is listed under the head as **awaiting a fix**: it is never filed,
+and becomes an ignore only on the operator's word.
 
 **Delta.** ``--state PATH`` reads the previous run's advisory ids from PATH and
 reports what is new and what resolved since — an id that merely joined an
@@ -82,6 +82,7 @@ workspace member. Tests live in ``tests/test_deps_audit.py``.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import re
@@ -131,8 +132,11 @@ ADVISORY_API = "https://api.github.com/advisories"
 ADVISORY_PAGE = 100
 # GitHub's severity words onto this tool's bands.
 GITHUB_SEVERITY = {"medium": "moderate", "unknown": "unrated"}
+# The pin lint hook's file set (`cfg/pre-commit-lint.yml`, `action-pins`), its
+# twin: a workflow or action file it covers and this misses goes unaudited.
 WORKFLOWS = Path(".github/workflows")
 ACTIONS = Path(".github/actions")
+YAML_SUFFIXES = (".yml", ".yaml")
 
 Runner = Callable[[list[str], float, "str | None"], "tuple[int, str, str]"]
 # `(status, body)` for a GET; status 0 is a transport failure, body its reason.
@@ -153,8 +157,8 @@ def real_run(cmd: list[str], timeout: float, cwd: str | None = None):
 
 
 def real_fetch(url: str, timeout: float) -> tuple[int, str]:
-    """An unauthenticated GET; an HTTP error is its status, a transport
-    failure status 0."""
+    """An unauthenticated GET; an HTTP error is its status and GitHub's
+    message (a rate limit says so), a transport failure status 0."""
     request = urllib.request.Request(
         url,
         headers={
@@ -167,9 +171,20 @@ def real_fetch(url: str, timeout: float) -> tuple[int, str]:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8")
     except urllib.error.HTTPError as e:
-        return e.code, e.reason or ""
-    except (urllib.error.URLError, OSError) as e:
-        return 0, str(e)
+        return e.code, _error_message(e)
+    # A truncated body or a malformed status line is an `HTTPException`,
+    # which neither `URLError` nor `OSError` covers.
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        return 0, str(e) or type(e).__name__
+
+
+def _error_message(error: urllib.error.HTTPError) -> str:
+    """GitHub's ``message`` from an error body, else the HTTP reason."""
+    try:
+        message = json.loads(error.read().decode("utf-8", "replace")).get("message")
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        message = None
+    return str(message or error.reason or "")
 
 
 def first_line(text: str) -> str:
@@ -401,10 +416,12 @@ def _patched(vuln: dict) -> str | None:
 
 def parse_actions(data: list, pins: list[dict]) -> list[dict]:
     """Findings from the advisory database's answer, one per advisory and
-    pinned action it names. A withdrawn advisory is dropped."""
-    by_repo: dict[str, list[dict]] = {}
+    pinned action it names, by its repository or a subpath action's full name.
+    A withdrawn advisory is dropped."""
+    by_name: dict[str, list[dict]] = {}
     for pin in pins:
-        by_repo.setdefault(pin["repo"].lower(), []).append(pin)
+        for name in pin_names(pin):
+            by_name.setdefault(name.lower(), []).append(pin)
     found: dict[tuple[str, str], dict] = {}
     for adv in data:
         if adv.get("withdrawn_at"):
@@ -414,7 +431,7 @@ def parse_actions(data: list, pins: list[dict]) -> list[dict]:
         for vuln in adv.get("vulnerabilities") or []:
             pkg = vuln.get("package") or {}
             name = pkg.get("name") or ""
-            mine = by_repo.get(name.lower())
+            mine = by_name.get(name.lower())
             if pkg.get("ecosystem") != "actions" or not mine:
                 continue
             found.setdefault(
@@ -422,7 +439,7 @@ def parse_actions(data: list, pins: list[dict]) -> list[dict]:
                 {
                     "source": "actions",
                     "id": ident,
-                    "package": mine[0]["repo"],
+                    "package": name,
                     "version": ", ".join(sorted({p["version"] for p in mine})),
                     "severity": GITHUB_SEVERITY.get(severity, severity),
                     "fixed": _patched(vuln) or NO_FIX,
@@ -503,17 +520,18 @@ def audit_pnpm(run: Runner, root: Path, install: bool = False) -> dict:
 
 def pin_files(root: Path) -> list[Path]:
     """The files the pin lint covers: the workflows and every local action."""
-    return sorted((root / WORKFLOWS).glob("*.yml")) + sorted(
-        (root / ACTIONS).rglob("action.yml")
-    )
+    workflows = (root / WORKFLOWS).glob("*")
+    actions = [p for s in YAML_SUFFIXES for p in (root / ACTIONS).rglob(f"action{s}")]
+    return sorted(p for p in workflows if p.suffix in YAML_SUFFIXES) + sorted(actions)
 
 
 def read_pins(root: Path) -> tuple[list[dict], list[str]]:
     """``(pins, unchecked)``: each external pin as ``repo`` (``owner/repo``),
-    ``version`` (its comment, no ``v``), ``tag``, ``commit`` and ``where``
-    (``path:line``); and, by line, every external reference the advisory
-    lookup cannot read — no full version in its comment, or not a full-commit
-    pin at all."""
+    ``action`` (with any subpath), ``version`` (its comment, no ``v``),
+    ``tag``, ``commit`` and ``where`` (``path:line``); and, by line, every
+    external reference the advisory lookup cannot read — no full version in
+    its comment, or not a full-commit pin at all. An unreadable file raises,
+    so the caller names a failed scanner."""
     pins: list[dict] = []
     unchecked: list[str] = []
     for path in pin_files(root):
@@ -525,23 +543,32 @@ def read_pins(root: Path) -> tuple[list[dict], list[str]]:
             if action_pins.judge(uses) is not None:
                 unchecked.append(where)
                 continue
-            action, commit = uses.ref.rsplit("@", 1)
+            # `judge` passed, so the reference matches the lint's grammar.
+            rev = action_pins.EXTERNAL.match(uses.ref).group("rev")
+            action = uses.ref.removesuffix(f"@{rev}")
             pins.append(
                 {
                     "repo": "/".join(action.split("/")[:2]),
+                    "action": action,
                     "version": uses.comment.removeprefix("v"),
                     "tag": uses.comment,
-                    "commit": commit,
+                    "commit": rev,
                     "where": where,
                 }
             )
     return pins, unchecked
 
 
+def pin_names(pin: dict) -> set[str]:
+    """The package names an advisory may give a pin: its repository, and a
+    subpath action's full name (``owner/repo/path``)."""
+    return {pin["repo"], pin.get("action") or pin["repo"]}
+
+
 def audit_actions(fetch: Fetcher, pins: list[dict]) -> list:
-    """The advisory database's answer for every pinned ``owner/repo@version``,
+    """The advisory database's answer for every pinned name at its version,
     in one request; none at all with no pin."""
-    affects = sorted({f"{p['repo']}@{p['version']}" for p in pins})
+    affects = sorted({f"{n}@{p['version']}" for p in pins for n in pin_names(p)})
     if not affects:
         return []
     query = urllib.parse.urlencode(
@@ -830,10 +857,14 @@ def run_audit(
             findings += parse(audit(run, root, install))
         except shape_errors as e:
             errors.append(f"{name}: {first_line(str(e))}")
-    pins, unchecked = read_pins(root)
+    pins: list[dict] = []
+    unchecked: list[str] = []
     try:
+        # A workflow that is not UTF-8 is a `ValueError`, an unreadable one an
+        # `OSError`: either is the scanner's failure, never a traceback.
+        pins, unchecked = read_pins(root)
         findings += parse_actions(audit_actions(fetch, pins), pins)
-    except shape_errors as e:
+    except (*shape_errors, OSError) as e:
         errors.append(f"actions: {first_line(str(e))}")
     mismatched, tag_errors = check_pins(run, pins)
     errors += tag_errors

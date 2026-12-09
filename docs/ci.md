@@ -1120,8 +1120,8 @@ missing or major-only comment. A line in a `run:` script that starts with
 network call, so a pin to the wrong commit (a fork's, or another release's)
 passes it: the PR that writes a pin lists each action's version and commit for
 the reviewer to check against the action's repository. The daily dependency
-audit (`.claude/tools/deps_audit.py`) checks it afterwards, resolving each
-comment's tag and reporting a pin whose commit differs.
+audit (`.claude/tools/deps_audit.py`) checks each pin's commit afterwards,
+resolving its comment's tag and reporting a pin whose commit differs.
 
 **Raising a pin is by hand.** Resolve the release tag to its commit in the
 action's own repository (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; when
@@ -1132,8 +1132,9 @@ version. Prefer a release a few days old over one published that day. Nothing
 raises a pin on a schedule and no bot opens a PR for one:
 `.github/dependabot.yml` covers only the node's Docker base images. GitHub
 raises no Dependabot alert for an action pinned to a commit, so the daily
-dependency audit asks GitHub's advisory database about every pinned version,
-and the analyst files a bump task for a high or critical advisory with a fix,
-as for the Rust and JavaScript ones. The repository setting "Require actions to
-be pinned to a full-length commit SHA", once enabled, is the server-side
-backstop, refusing at run time any reference not fixed to a full commit.
+dependency audit asks GitHub's advisory database about every pin with a full
+version in its comment (listing the rest as unchecked), and the analyst files a
+bump task for a high or critical advisory with a fix, as for the Rust and
+JavaScript ones. The repository setting "Require actions to be pinned to a
+full-length commit SHA", once enabled, is the server-side backstop, refusing at
+run time any reference not fixed to a full commit.
