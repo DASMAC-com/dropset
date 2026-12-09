@@ -57,8 +57,8 @@ pub enum Line {
         expect(dead_code, reason = "written once a stop can take time")
     )]
     StopAlreadyInProgress { stage: u64, remaining_ms: u64 },
-    /// The health file could not be written.
-    #[cfg_attr(not(test), expect(dead_code, reason = "written by the health file"))]
+    /// The health file could not be written: at the first write, and
+    /// after one that worked, never while writes keep failing.
     HealthFileFailed { path: String, error: String },
     /// Each time the storage signal goes down, and at the first failed
     /// write of a run never up. `error` is the failure's text; `since` is

@@ -12,6 +12,7 @@ use super::panic_hook::{PanicLocation, PanicNote};
 use super::task::MarketId;
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
+use crate::health::WriteFailed;
 use crate::logger::Beat;
 use crate::writer::StorageSetup;
 
@@ -23,11 +24,12 @@ pub trait MarketExcluder: Send {
     fn exclude(&mut self, task: &TaskId, markets: &[MarketId]);
 }
 
-/// Writes the supervisor's `task …` lines and its heartbeat, and the
-/// panic hook's `fatal` line.
+/// Writes the supervisor's `task …` lines, its heartbeat and its `health
+/// file failed` line, and the panic hook's `fatal` line.
 pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
     fn heartbeat(&mut self, beat: &Beat);
+    fn health_file_failed(&mut self, failed: &WriteFailed);
     fn fatal(&mut self, line: &FatalLine);
 }
 
@@ -106,6 +108,7 @@ pub(crate) mod fake {
         Excluded(TaskId, Vec<MarketId>),
         Line(TaskLine),
         Beat(Beat),
+        HealthFileFailed(WriteFailed),
         Fatal(FatalLine),
         Record(TaskStateRecord),
     }
@@ -166,6 +169,10 @@ pub(crate) mod fake {
 
         fn heartbeat(&mut self, beat: &Beat) {
             self.push(Seen::Beat(*beat));
+        }
+
+        fn health_file_failed(&mut self, failed: &WriteFailed) {
+            self.push(Seen::HealthFileFailed(failed.clone()));
         }
 
         fn fatal(&mut self, line: &FatalLine) {

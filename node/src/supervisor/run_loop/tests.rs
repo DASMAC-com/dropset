@@ -847,3 +847,5 @@ async fn the_heartbeat_reports_storage() {
         .collect();
     assert_eq!(storage, [Some(0), Some(30), None]);
 }
+
+mod health;

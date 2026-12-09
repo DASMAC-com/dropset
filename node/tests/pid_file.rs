@@ -74,8 +74,11 @@ fn the_file_holds_the_id_at_start_and_is_gone_after_a_stop() {
     let lines = stop(node, stdout);
     let last = lines.last().expect("a line after the settings");
     assert_eq!(last["msg"], "shutting down");
+    // The health file stays at exit, as its own test checks; nothing else.
     let left: Vec<_> = fs::read_dir(run_dir.path())
         .expect("read the run directory")
+        .map(|entry| entry.expect("an entry").file_name())
+        .filter(|name| name != "dropset-node.alive")
         .collect();
     assert!(left.is_empty(), "left behind: {left:?}");
 }
@@ -131,14 +134,23 @@ fn an_unwritable_run_directory_warns_and_the_node_runs_on() {
         "no error text: {warning}"
     );
 
-    // Nothing was written, so a clean stop has nothing to remove or warn of.
+    // Nothing was written, so a clean stop has nothing to remove or warn
+    // of. The health file fails in the same directory, which is its own
+    // warning, once.
     let lines = stop(node, stdout);
     assert_eq!(
         lines.last().map(|line| line["msg"].clone()),
         Some("shutting down".into())
     );
+    let warnings: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["level"] == "warn")
+        .collect();
     assert!(
-        lines.iter().all(|line| line["level"] != "warn"),
-        "a second warning: {lines:?}"
+        warnings
+            .iter()
+            .all(|line| line["msg"] == "health file failed"),
+        "a second pid file warning: {lines:?}"
     );
+    assert_eq!(warnings.len(), 1, "the health file's, once: {lines:?}");
 }

@@ -20,6 +20,7 @@ use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
 
 pub use error::{SettingsError, LINE_PREFIX};
 pub use load::db_from_env;
+pub use load::run_dir_from_env;
 // Each `expect` below marks scaffolding the spec requires now: once its
 // consumer uses the item, the expectation goes unmet, the build fails, and
 // the attribute must be deleted. Items the tests already use expect only

@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::health::WriteFailed;
 use crate::logger::{Beat, FatalError, Line, Logger};
 use crate::model::UnixMicros;
 use crate::supervisor::effects::{
@@ -37,6 +38,13 @@ impl TaskLog for NodeLog {
 
     fn heartbeat(&mut self, beat: &Beat) {
         self.0.log(&Line::Heartbeat(*beat));
+    }
+
+    fn health_file_failed(&mut self, failed: &WriteFailed) {
+        self.0.log(&Line::HealthFileFailed {
+            path: failed.path.clone(),
+            error: failed.error.clone(),
+        });
     }
 
     /// Always a panic outside every task: the code the hook names is
