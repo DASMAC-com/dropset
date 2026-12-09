@@ -12,6 +12,7 @@ use super::panic_hook::{PanicLocation, PanicNote};
 use super::task::MarketId;
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
+use crate::logger::Beat;
 
 /// Publishes a failed task's markets as excluded.
 pub trait MarketExcluder: Send {
@@ -21,10 +22,11 @@ pub trait MarketExcluder: Send {
     fn exclude(&mut self, task: &TaskId, markets: &[MarketId]);
 }
 
-/// Writes the supervisor's `task …` lines, and the panic hook's `fatal`
-/// line.
+/// Writes the supervisor's `task …` lines and its heartbeat, and the
+/// panic hook's `fatal` line.
 pub trait TaskLog: Send {
     fn write(&mut self, line: &TaskLine);
+    fn heartbeat(&mut self, beat: &Beat);
     fn fatal(&mut self, line: &FatalLine);
 }
 
@@ -99,6 +101,7 @@ pub(crate) mod fake {
         /// The markets the loop asked to exclude.
         Excluded(TaskId, Vec<MarketId>),
         Line(TaskLine),
+        Beat(Beat),
         Fatal(FatalLine),
         Record(TaskStateRecord),
     }
@@ -151,6 +154,10 @@ pub(crate) mod fake {
     impl TaskLog for Journal {
         fn write(&mut self, line: &TaskLine) {
             self.push(Seen::Line(line.clone()));
+        }
+
+        fn heartbeat(&mut self, beat: &Beat) {
+            self.push(Seen::Beat(*beat));
         }
 
         fn fatal(&mut self, line: &FatalLine) {

@@ -6,10 +6,17 @@
 //! A line is written whole, in one write under one lock, so two never mix.
 //! A failed write loses that one line and the node runs on: the logger
 //! never logs, never retries and never panics outward.
+//!
+//! A line asked for on a thread already inside a write is dropped. The
+//! one caller that can do that is the panic hook, for a panic inside the
+//! logger itself: waiting would deadlock on the lock the panicking write
+//! holds, and its `fatal` line would be false, since the logger catches
+//! the panic and the node runs on.
 
 mod line;
 mod time;
 
+use std::cell::Cell;
 use std::io::{self, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
@@ -17,7 +24,12 @@ use std::time::SystemTime;
 
 #[cfg(test)]
 pub use line::Msg;
-pub use line::{FatalError, Line};
+pub use line::{Beat, FatalError, Line, StopSignal, PANIC_EXIT_CODE, SETUP_EXIT_CODE};
+
+thread_local! {
+    /// Whether this thread is inside `Logger::log`, on any logger.
+    static WRITING: Cell<bool> = const { Cell::new(false) };
+}
 
 /// How a line is graded: something expected happened, something is worse
 /// than it should be and the node is coping, or something is lost or
@@ -41,15 +53,17 @@ impl Level {
 
 /// One field's value. There are no floating-point numbers, and no `null`:
 /// a field with nothing to say is left out of the line.
-#[cfg_attr(not(test), expect(dead_code, reason = "written by later lines"))]
 #[derive(Clone, Debug)]
 pub enum Value {
     /// Free text, cut to [`TEXT_LIMIT`] characters when written.
     Text(String),
     Number(u64),
+    #[cfg_attr(not(test), expect(dead_code, reason = "written by later lines"))]
     Bool(bool),
     /// Cut to [`LIST_LIMIT`] entries when written.
     List(Vec<String>),
+    /// One flat object of whole numbers, every one always written.
+    Counts(Vec<(&'static str, u64)>),
 }
 
 /// The most characters a free-text value keeps; a cut one ends in `…`.
@@ -92,6 +106,13 @@ fn json_value(value: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::List(list) => serde_json::to_string(&cut_list(list, LIST_LIMIT)).unwrap_or_default(),
+        Value::Counts(counts) => {
+            let fields: Vec<String> = counts
+                .iter()
+                .map(|(name, n)| format!("{}:{n}", json_string(name)))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
     }
 }
 
@@ -144,8 +165,17 @@ impl Logger {
     }
 
     /// Writes `line`, stamped with the time of the call, in one write. A
-    /// failure anywhere in here loses this one line and nothing else.
+    /// failure anywhere in here loses this one line and nothing else. A
+    /// call from inside a write on this thread writes nothing.
     pub fn log(&self, line: &Line) {
+        if WRITING.replace(true) {
+            return;
+        }
+        self.write(line);
+        WRITING.set(false);
+    }
+
+    fn write(&self, line: &Line) {
         let _ = panic::catch_unwind(AssertUnwindSafe(|| {
             let mut text = render(line, (self.clock)());
             // A panic while the lock was held does not leave it shut: the

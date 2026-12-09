@@ -21,12 +21,47 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 version: "0.1.0",
                 build: "abc1234",
                 pid: 4242,
+                workers: 4,
             }],
             include_str!("fixtures/started.jsonl"),
         ),
         Msg::Heartbeat => (
-            vec![Line::Heartbeat { n: 1 }, Line::Heartbeat { n: 42 }],
+            vec![
+                Line::Heartbeat(Beat {
+                    interval_ms: 2,
+                    ..Beat::default()
+                }),
+                Line::Heartbeat(Beat {
+                    n: 42,
+                    uptime_secs: 2_520,
+                    interval_ms: 60_004,
+                    running: 5,
+                    backoff: 1,
+                    parked: 2,
+                    restarts: 3,
+                    restarts_total: 17,
+                }),
+            ],
             include_str!("fixtures/heartbeat.jsonl"),
+        ),
+        Msg::Stopping => (
+            vec![
+                Line::Stopping {
+                    signal: StopSignal::Term,
+                },
+                Line::Stopping {
+                    signal: StopSignal::Int,
+                },
+            ],
+            include_str!("fixtures/stopping.jsonl"),
+        ),
+        Msg::ShutdownStageOverran => (
+            vec![Line::ShutdownStageOverran {
+                stage: 2,
+                tasks: vec!["ingest:kraken".into(), "sampler".into()],
+                deadline_ms: 2_000,
+            }],
+            include_str!("fixtures/shutdown_stage_overran.jsonl"),
         ),
         Msg::PidFileFailed => (
             vec![Line::PidFileFailed {
@@ -48,18 +83,48 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             }],
             include_str!("fixtures/shutting_down.jsonl"),
         ),
-        Msg::Fatal => (
-            vec![
-                Line::Fatal {
-                    error: FatalError::SignalHandler,
-                },
-                Line::Fatal {
-                    error: FatalError::SignalThreadEnded,
-                },
-            ],
-            include_str!("fixtures/fatal.jsonl"),
+        Msg::Fatal => {
+            let mut lines: Vec<Line> = [
+                FatalError::SignalHandler,
+                FatalError::Runtime,
+                FatalError::SignalThreadEnded,
+                FatalError::SupervisorEnded,
+            ]
+            .into_iter()
+            .map(|error| Line::Fatal {
+                error,
+                location: None,
+            })
+            .collect();
+            lines.push(Line::Fatal {
+                error: FatalError::Panic,
+                location: Some("node/src/main.rs:12:5".into()),
+            });
+            (lines, include_str!("fixtures/fatal.jsonl"))
+        }
+        Msg::StopAlreadyInProgress => (
+            vec![Line::StopAlreadyInProgress {
+                stage: 1,
+                remaining_ms: 12_345,
+            }],
+            include_str!("fixtures/stop_already_in_progress.jsonl"),
+        ),
+        Msg::HealthFileFailed => (
+            vec![Line::HealthFileFailed {
+                path: "/run/dropset-node.health".into(),
+                error: "no space left on device".into(),
+            }],
+            include_str!("fixtures/health_file_failed.jsonl"),
         ),
     }
+}
+
+/// A heartbeat line numbered `n`, for the tests of the writing itself.
+fn beat(n: u64) -> Line {
+    Line::Heartbeat(Beat {
+        n,
+        ..Beat::default()
+    })
 }
 
 #[test]
@@ -161,6 +226,7 @@ fn a_value_is_escaped_inside_its_one_line() {
             version: "1\n\"2\"",
             build: "b",
             pid: 1,
+            workers: 1,
         },
         fixed(),
     );
@@ -205,8 +271,8 @@ impl io::Write for Gone {
 fn the_logger_stamps_with_its_clock() {
     let sink = Shared::default();
     let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
-    logger.log(&Line::Heartbeat { n: 1 });
-    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 1 }, fixed()));
+    logger.log(&beat(1));
+    assert_eq!(sink.text(), render(&beat(1), fixed()));
 }
 
 /// A sink that keeps each write apart, and can stop the first one halfway.
@@ -238,7 +304,7 @@ impl io::Write for Writes {
 fn each_line_is_one_write() {
     let sink = Writes::default();
     let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
-    let lines = [Line::Heartbeat { n: 1 }, Line::Heartbeat { n: 2 }];
+    let lines = [beat(1), beat(2)];
     for line in &lines {
         logger.log(line);
     }
@@ -254,15 +320,15 @@ fn each_line_is_one_write() {
 fn a_line_after_a_torn_write_starts_on_its_own() {
     let sink = Writes(Arc::default(), true);
     let logger = Logger::new(Box::new(fixed), Box::new(sink.clone()));
-    logger.log(&Line::Heartbeat { n: 1 });
-    logger.log(&Line::Heartbeat { n: 2 });
-    logger.log(&Line::Heartbeat { n: 3 });
+    logger.log(&beat(1));
+    logger.log(&beat(2));
+    logger.log(&beat(3));
     let text = String::from_utf8(sink.0.lock().unwrap().concat()).unwrap();
     let lines: Vec<&str> = text.lines().collect();
     // The fragment of the first line, then the next two, each whole.
     assert_eq!(lines.len(), 3, "{text:?}");
     for (line, n) in lines[1..].iter().zip([2, 3]) {
-        assert_eq!(format!("{line}\n"), render(&Line::Heartbeat { n }, fixed()));
+        assert_eq!(format!("{line}\n"), render(&beat(n), fixed()));
     }
 }
 
@@ -286,9 +352,9 @@ impl io::Write for RefusesOnce {
 fn a_write_refused_whole_leaves_no_empty_line() {
     let sink = Shared::default();
     let logger = Logger::new(Box::new(fixed), Box::new(RefusesOnce(false, sink.clone())));
-    logger.log(&Line::Heartbeat { n: 1 });
-    logger.log(&Line::Heartbeat { n: 2 });
-    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
+    logger.log(&beat(1));
+    logger.log(&beat(2));
+    assert_eq!(sink.text(), render(&beat(2), fixed()));
 }
 
 #[test]
@@ -300,7 +366,7 @@ fn lines_from_many_threads_never_mix() {
             let logger = Arc::clone(&logger);
             thread::spawn(move || {
                 for n in 0..200 {
-                    logger.log(&Line::Heartbeat { n });
+                    logger.log(&beat(n));
                 }
             })
         })
@@ -319,8 +385,8 @@ fn lines_from_many_threads_never_mix() {
 #[test]
 fn a_failed_write_is_ignored() {
     let logger = Logger::new(Box::new(fixed), Box::new(Gone));
-    logger.log(&Line::Heartbeat { n: 1 });
-    logger.log(&Line::Heartbeat { n: 2 });
+    logger.log(&beat(1));
+    logger.log(&beat(2));
 }
 
 #[test]
@@ -335,9 +401,9 @@ fn a_panic_inside_the_logger_loses_one_line_only() {
         fixed()
     };
     let logger = Logger::new(Box::new(clock), Box::new(sink.clone()));
-    logger.log(&Line::Heartbeat { n: 1 });
-    logger.log(&Line::Heartbeat { n: 2 });
-    assert_eq!(sink.text(), render(&Line::Heartbeat { n: 2 }, fixed()));
+    logger.log(&beat(1));
+    logger.log(&beat(2));
+    assert_eq!(sink.text(), render(&beat(2), fixed()));
 }
 
 /// A sink that panics on its first write, while the logger holds its lock.
@@ -360,12 +426,9 @@ impl io::Write for PanicsOnce {
 fn a_panic_under_the_lock_does_not_shut_it() {
     let sink = Shared::default();
     let logger = Logger::new(Box::new(fixed), Box::new(PanicsOnce(false, sink.clone())));
-    logger.log(&Line::Heartbeat { n: 1 });
-    logger.log(&Line::Heartbeat { n: 2 });
+    logger.log(&beat(1));
+    logger.log(&beat(2));
     // The panicking write may have stopped partway, so the next line is
     // started on a line of its own.
-    assert_eq!(
-        sink.text(),
-        format!("\n{}", render(&Line::Heartbeat { n: 2 }, fixed()))
-    );
+    assert_eq!(sink.text(), format!("\n{}", render(&beat(2), fixed())));
 }

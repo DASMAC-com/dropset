@@ -115,8 +115,7 @@ The node logs to standard output, one JSON object per line (the
 settings' start lines excepted, below), and writes no log line to a
 file; its one file is the pid file ("The pid file").
 Standard error carries only the settings errors of a bad environment,
-before any log line, with exit status 2, and, until the node installs
-its own panic hook, the default message of a panic.
+before any log line, with exit status 2.
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -125,33 +124,49 @@ its own panic hook, the default message of a panic.
   goes last, and a field with nothing to say is left out, never `null`.
 - Field names are lower-case with underscores, a number carrying its
   unit in its name (`_ms`, `_secs`, `_bytes`). Values are strings, whole
-  numbers, booleans or lists of strings. Free text is cut to 1,000
-  characters and a list to 50 entries, ending in `…` when cut.
+  numbers, booleans, lists of strings, or one flat object of whole
+  numbers. Free text is cut to 1,000 characters and a list to 50
+  entries, ending in `…` when cut.
 - A line is written whole, in one write, so two never mix. A failed
   write loses that line and the node runs on; the next line starts on a
-  line of its own, after any fragment the failed one left.
+  line of its own, after any fragment the failed one left. A line asked
+  for from inside a write on the same thread (the panic hook's, for a
+  panic in the logger itself) is dropped, so it can neither deadlock nor
+  report as fatal a panic the logger catches.
 
-| Line                      | Level | Fields, in order               | When                                                    |
-| ------------------------- | ----- | ------------------------------ | ------------------------------------------------------- |
-| `started`                 | info  | `version`, `build`, `pid`      | once the settings and signal handlers are in            |
-| `heartbeat`               | info  | `n`, the beats counted from 1  | at each heartbeat period                                |
-| `pid file failed`         | warn  | `path`, `error`                | just after `started`, if the pid file was not written   |
-| `pid file removal failed` | warn  | `path`, `error`                | just before `shutting down`, if it could not be removed |
-| `shutting down`           | info  | `records_unwritten`, 0 for now | on the terminate or interrupt signal                    |
-| `fatal`                   | error | `error`, `exit_code`           | on a failure while running                              |
+| Line                       | Level | Fields, in order                     | When                                                    |
+| -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
+| `heartbeat`                | info  | the six below                        | from beat 0, at each heartbeat interval                 |
+| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
+| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
+| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed |
+| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                           |
+| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
+| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
+| `health file failed`       | warn  | `path`, `error`                      | the health file cannot be written                       |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
   `DROPSET_NODE_BUILD` environment variable, or `unknown` when that is
-  absent or empty; `pid` is the process id.
-- `shutting down` is written at once rather than at the next heartbeat,
-  and the process then exits with success. Any other exit is a failure:
-  the node exits non-zero, without `shutting down`.
+  absent or empty; `pid` is the process id; `workers` is the async
+  runtime's worker threads, `DROPSET_NODE_WORKER_THREADS`.
+- `stopping`'s `signal` is `SIGTERM` or `SIGINT`. `shutting down` is
+  written once the stop stages have run, and the process then exits
+  with success. Any other exit is a failure, without `shutting down`.
 - `fatal` is the last line of a failed run, which exits with its
   `exit_code`. Its `error` is the node's own wording naming the step
-  that failed, never a library's or the system's text.
+  that failed, never a library's or the system's text. `location`
+  (`file:line:column`) is only on the panic hook's line, for a panic
+  outside every task.
 - The two pid file lines carry the file's `path` and the system's text
   for the failure as `error`, which names no secret ("The pid file").
+- A line whose event does not exist yet is listed, with its fixture,
+  and first written by the build that creates the event: the health
+  file writes `health file failed`, and a stop that can take time
+  `stop already in progress`. The node writes `shutdown stage overran`
+  already, but it needs a task to abort, and none is registered yet.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -201,11 +216,70 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
   DROPSET_NODE_DB_PASSWORD=x cargo run -p dropset-node
 ```
 
+## The heartbeat
+
+The supervisor's own loop writes the heartbeat, as one arm of the loop;
+it is not a task. Beat 0 is the loop's first act, right after the start
+lines, and each next one comes `DROPSET_NODE_HEARTBEAT_SECS` after the
+previous was written: a late beat is never followed by a short one, and
+the timer never fires twice to catch up, so `n` rises by exactly one. A
+node stopped before `started` writes no beat, and none is written after
+`stopping`. Gathering the numbers reads counters and never waits. The
+worker threads are what make the loop's timer fire, so with all of them
+blocked no beat is written.
+
+| Field            | Meaning                                             |
+| ---------------- | --------------------------------------------------- |
+| `n`              | the beat's number, from 0                           |
+| `uptime_secs`    | whole seconds since `started`, rounded down         |
+| `interval_ms`    | milliseconds since the previous beat, or `started`  |
+| `tasks`          | `running`, `backoff` and `parked`, always all three |
+| `restarts`       | restarts made since the previous beat               |
+| `restarts_total` | restarts made since start                           |
+
+The counting rule every later field follows: a count with no ending
+covers the time since the previous beat, and one ending `_total` the
+time since start; a count of 0 is printed. A figure over the interval
+(`_p99`, `_max`) with nothing to measure is left out, never 0. Each part
+of the node keeps only a running total that is never reset, and the
+heartbeat prints the difference from what it last printed. Values are
+whole numbers, one flat object of them, or a string from a short fixed
+set; the line never carries a list, free text or anything that grows
+with venues, markets or tasks. Both durations come from a clock that
+never steps. A task told to stop counts as running.
+
+## Signals, the stop and the exit codes
+
+The node handles exactly SIGTERM, SIGINT and SIGHUP, all three installed before
+the settings are read. SIGTERM or SIGINT starts the stop: the heartbeat ends,
+`stopping` is written, and the three stop stages run, the whole stop inside 25
+seconds of the signal. Stage 1 (execute and quote, up to 15 seconds) has no task
+kind yet; stage 2 (ingest, the refreshers and the sampler, up to 2 seconds) and
+stage 3 (the writer, with the record module on, the rest of the 25 seconds) stop
+their kinds through the supervisor's stage call, and with nothing to stop each
+takes no time and writes no line. Then the pid file is removed, `shutting down`
+written, and exit 0. SIGHUP is caught and can never kill the node; until the
+manifest module exists it does nothing and writes no line, and during the stop
+it is ignored. If the signal stream itself ends, the stages still run and the
+node exits 1, its last line `fatal`.
+
+| Exit  | Meaning                                                                           |
+| ----- | --------------------------------------------------------------------------------- |
+| `0`   | a stop signal was received and the stages ran                                     |
+| `1`   | fatal while running: the signal stream or the supervisor's loop ended             |
+| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime |
+| `101` | a panic outside every task: the panic hook's `fatal` line                         |
+
+Setup is everything before `started`: the panic hook first, then the
+signal handlers, the settings, the `tokio` multi-thread runtime, built
+with the worker-thread setting, and the pid file.
+
 ## The supervisor
 
-`node/src/supervisor/` holds the supervisor's decisions as pure code
-and the loop that carries them out on the `tokio` runtime; nothing
-calls it from `main` yet. Each task (`ingest:<name>`,
+`node/src/supervisor/` holds the supervisor's decisions as pure code and the
+loop that carries them out on the `tokio` runtime. `main` runs the loop on its
+own thread, never spawned, with no task kind registered yet, so it supervises
+nothing but writes the heartbeat. Each task (`ingest:<name>`,
 `refresher:<name>`, `writer`, `sampler`) is in one of four states:
 
 | State     | Meaning                                                    |
@@ -247,8 +321,9 @@ through traits; their real implementations are not yet written.
 A panic unwinds: the node crate fails to compile with
 `panic = "abort"`, since an abort would end the whole node where the
 supervisor restarts one task. The panic hook (`supervisor/panic_hook.rs`,
-not yet installed from `main`) replaces Rust's own and writes nothing to
-standard error. Inside a supervised task it notes the location (file,
+installed first in `main`) replaces Rust's own and writes nothing to
+standard error. Until the log scrubber exists, it keeps none of a task
+panic's message. Inside a supervised task it notes the location (file,
 line, column) and the message, scrubbed and then cut to 300 characters,
 and the `task panicked` line carries both beside the failure count and
 the wait. Anywhere else it writes one `fatal` line with the location and

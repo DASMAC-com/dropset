@@ -19,8 +19,9 @@ reqwest = { version = "0.12", default-features = false }
 secrecy = "0.10"
 # Escapes the log lines' values (docs/node.md, "What it prints").
 serde_json = "1"
-# Catches the stop signal until the node takes tokio's `signal` feature in
-# its place.
+# Catches the stop and reload signals. Their handlers go in before the
+# settings are read, so before the runtime exists, which tokio's `signal`
+# feature would need.
 signal-hook = "0.3"
 # The runtime the supervisor runs its tasks on.
 tokio = { version = "1", features = [

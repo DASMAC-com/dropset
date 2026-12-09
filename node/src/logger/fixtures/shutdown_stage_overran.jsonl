@@ -1,0 +1,1 @@
+{"ts":"2026-11-30T14:03:22.123456Z","level":"warn","msg":"shutdown stage overran","stage":2,"tasks":["ingest:kraken","sampler"],"deadline_ms":2000}
