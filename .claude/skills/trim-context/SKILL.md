@@ -54,7 +54,8 @@ then every block under `## Sessions`: its top sinks, largest results,
 instruction load, resident-prose share, hardening candidates with their cost
 kind, and its **Session account** — the session's own statement of what it would
 change, which says *why* where the numbers say *where*. A block reading "no
-account" still has its numbers.
+account" still has its numbers; a finished session with no account under five
+turns is one row of the closing `## Trivial sessions` table instead.
 
 **2. Judge across the whole day.** A candidate is a lever: a concrete
 edit to a named skill, tool or convention rule. The bar is unchanged —
