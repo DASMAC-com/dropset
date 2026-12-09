@@ -13,6 +13,7 @@ use signal_hook::iterator::Signals;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::time::Instant;
 
+use crate::health::HealthFile;
 use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
@@ -122,7 +123,10 @@ pub async fn run(node: Node<'_>) -> ExitCode {
     }
 
     let heartbeat = Heartbeat::new(settings.heartbeat(), started_at);
-    let supervised = supervisor.with_heartbeat(heartbeat).run();
+    let supervised = supervisor
+        .with_heartbeat(heartbeat)
+        .with_health_file(HealthFile::new(settings.run_dir()))
+        .run();
     tokio::pin!(supervised);
     let signal = tokio::select! {
         () = &mut supervised => return fatal(log, FatalError::SupervisorEnded),
@@ -188,13 +192,14 @@ fn stage_kinds(modules: &Modules) -> [Vec<TaskKind>; 3] {
     ]
 }
 
-/// Ends the heartbeat, writes `stopping` for a stop signal, and runs the
-/// three stages. A stage with no kinds takes no time and writes no line;
-/// in this build no task is registered, so none does. Signals that arrive
+/// Ends the heartbeat and the health file's timer, writes `stopping` for
+/// a stop signal (the file stays, as at any exit), and runs the three
+/// stages. A stage with no kinds takes no time and writes no line; in this
+/// build no task is registered, so none does. Signals that arrive
 /// meanwhile are not read: SIGHUP is ignored during the stop.
 async fn stop(log: &Logger, handle: &Handle, modules: &Modules, signal: Option<StopSignal>) {
     let stop_started = Instant::now();
-    // No beat may follow `stopping`.
+    // No beat, and no rewrite of the health file, may follow `stopping`.
     handle.end_heartbeat().await;
     if let Some(signal) = signal {
         log.log(&Line::Stopping { signal });

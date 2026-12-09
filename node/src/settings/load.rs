@@ -385,13 +385,7 @@ where
     // At least 2, so that once the runtime uses it, one task stuck in a
     // loop cannot stop the heartbeat.
     let worker_threads = r.whole(WORKER_THREADS, 4, 2, 64);
-    // Any path: whether it can be written is learned by writing the pid
-    // file, and a failure there is a warning, not a refusal to start.
-    let run_dir = match r.raw(RUN_DIR) {
-        Raw::Unset => Some(PathBuf::from("/tmp")),
-        Raw::Bad => None,
-        Raw::Value(value) => Some(PathBuf::from(value)),
-    };
+    let run_dir = run_dir(&mut r);
     let db = r.db();
     let rpc = r.rpc();
     let kraken_key_id = r.secret(KRAKEN_KEY_ID, secrets::kraken_key_id);
@@ -439,6 +433,37 @@ where
     let mut r = Reader::new(snapshot);
     let db = r.db();
     r.finish(db)
+}
+
+/// The run directory, `/tmp` when unset. Any path: whether it can be
+/// written is learned by writing the pid file, and a failure there is a
+/// warning, not a refusal to start.
+fn run_dir(r: &mut Reader) -> Option<PathBuf> {
+    match r.raw(RUN_DIR) {
+        Raw::Unset => Some(PathBuf::from("/tmp")),
+        Raw::Bad => None,
+        Raw::Value(value) => Some(PathBuf::from(value)),
+    }
+}
+
+/// The loader `dropset-node health` uses: it reads the run directory
+/// and nothing else, so no other variable, unknown names included, can
+/// make it fail.
+pub fn run_dir_from_env<I>(snapshot: I) -> Result<PathBuf, Vec<SettingsError>>
+where
+    I: IntoIterator<Item = (OsString, OsString)>,
+{
+    let values = snapshot
+        .into_iter()
+        .filter(|(name, _)| name == RUN_DIR)
+        .map(|(name, value)| (name.to_string_lossy().into_owned(), value))
+        .collect();
+    let mut r = Reader {
+        values,
+        errors: Vec::new(),
+    };
+    let dir = run_dir(&mut r);
+    r.finish(dir)
 }
 
 #[cfg(test)]
@@ -792,6 +817,18 @@ mod tests {
         ] {
             assert_eq!(errors(with(&[(WORKER_THREADS, bad)])), [line]);
         }
+    }
+
+    #[test]
+    fn the_health_loader_reads_the_run_directory_alone() {
+        // No database variable, and an unknown name, refuse nothing.
+        let unknown = snap(&[("DROPSET_NODE_NOPE", "x")]);
+        assert_eq!(run_dir_from_env(unknown).unwrap(), Path::new("/tmp"));
+        let set = snap(&[(RUN_DIR, " /run/dropset \n"), ("DROPSET_NODE_NOPE", "x")]);
+        assert_eq!(run_dir_from_env(set).unwrap(), Path::new("/run/dropset"));
+        let empty = run_dir_from_env(snap(&[(RUN_DIR, " ")])).unwrap_err();
+        let lines: Vec<String> = empty.iter().map(ToString::to_string).collect();
+        assert_eq!(lines, ["DROPSET_NODE_RUN_DIR is set but empty"]);
     }
 
     #[test]

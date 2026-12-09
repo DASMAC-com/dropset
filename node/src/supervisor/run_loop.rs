@@ -20,6 +20,7 @@ use super::panic_hook::NoteSlot;
 use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskError, TaskId, TaskKind, TaskState};
+use crate::health::HealthFile;
 use crate::writer::StorageMarks;
 
 /// Why a task was refused. The caller turns either into a setup failure.
@@ -122,8 +123,9 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Ends the heartbeat for good. Once this returns no beat is written,
-    /// so a line written next follows the last beat.
+    /// Ends the heartbeat and the health file's timer for good. Once this
+    /// returns no beat is written and the file is not rewritten, so a line
+    /// written next follows the last beat.
     pub async fn end_heartbeat(&self) {
         let (reply, ended) = oneshot::channel();
         // A closed loop writes no beat.
@@ -207,6 +209,11 @@ pub struct Supervisor {
     counters: Arc<Counters>,
     /// The heartbeat and when its next beat is due, until it is ended.
     heartbeat: Option<(Heartbeat, Instant)>,
+    /// The number of the last beat logged, which the health file names.
+    last_beat: u64,
+    /// The health file and when its next write is due, until the
+    /// heartbeat is ended.
+    health: Option<(HealthFile, Instant)>,
     /// Made once, here, so it outlives every run of the writer.
     storage: StorageMarks,
 }
@@ -242,6 +249,8 @@ impl Supervisor {
             restart_total: RestartTotal::default(),
             counters,
             heartbeat: None,
+            last_beat: 0,
+            health: None,
             storage,
         };
         (supervisor, handle)
@@ -257,6 +266,14 @@ impl Supervisor {
     /// every interval of `heartbeat` until a handle ends it.
     pub fn with_heartbeat(mut self, heartbeat: Heartbeat) -> Self {
         self.heartbeat = Some((heartbeat, Instant::now()));
+        self
+    }
+
+    /// Writes the health file once `run` begins, just after beat 0, and
+    /// then every interval of `file` until a handle ends the heartbeat.
+    /// Its own timer: the heartbeat's interval does not move it.
+    pub fn with_health_file(mut self, file: HealthFile) -> Self {
+        self.health = Some((file, Instant::now()));
         self
     }
 
@@ -305,6 +322,9 @@ impl Supervisor {
         if self.heartbeat.is_some() {
             self.beat();
         }
+        if self.health.is_some() {
+            self.write_health();
+        }
         for index in 0..self.slots.len() {
             self.apply(index, Event::Started);
         }
@@ -314,10 +334,14 @@ impl Supervisor {
             }
             let restart_at = self.slots.iter().filter_map(|slot| slot.restart_at).min();
             let stage_deadline = self.stages.iter().map(|stage| stage.deadline).min();
+            // One arm for both timers, so a beat and a write due together
+            // come in that order.
             let beat_at = self.heartbeat.as_ref().map(|(_, at)| *at);
+            let health_at = self.health.as_ref().map(|(_, at)| *at);
+            let timer_at = beat_at.into_iter().chain(health_at).min();
             tokio::select! {
-                () = sleep_until(beat_at.unwrap_or_else(Instant::now)),
-                    if beat_at.is_some() => self.beat(),
+                () = sleep_until(timer_at.unwrap_or_else(Instant::now)),
+                    if timer_at.is_some() => self.timers_due(),
                 Some(joined) = self.running.join_next_with_id() => self.ended(joined),
                 command = self.commands.recv(), if !self.commands_closed => match command {
                     Some(command) => self.command(command),
@@ -352,13 +376,39 @@ impl Supervisor {
         };
         let beat = heartbeat.beat(Instant::now(), counts, storage_down_secs);
         self.effects.log.heartbeat(&beat);
+        self.last_beat = beat.n;
         *due = Instant::now() + heartbeat.every();
+    }
+
+    /// The beat, then the write, each only if due.
+    fn timers_due(&mut self) {
+        let now = Instant::now();
+        if self.heartbeat.as_ref().is_some_and(|(_, at)| *at <= now) {
+            self.beat();
+        }
+        if self.health.as_ref().is_some_and(|(_, at)| *at <= now) {
+            self.write_health();
+        }
+    }
+
+    /// Rewrites the health file, and makes the next write due a full
+    /// interval from now, as the beat does: no catch-up. A failure is
+    /// logged as the file reports it, and never stops the node.
+    fn write_health(&mut self) {
+        let Some((file, due)) = &mut self.health else {
+            return;
+        };
+        if let Some(failed) = file.write(self.last_beat) {
+            self.effects.log.health_file_failed(&failed);
+        }
+        *due = Instant::now() + file.every();
     }
 
     fn command(&mut self, command: Command) {
         match command {
             Command::EndHeartbeat(reply) => {
                 self.heartbeat = None;
+                self.health = None;
                 let _ = reply.send(());
             }
             Command::RetryParked => {

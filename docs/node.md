@@ -117,11 +117,15 @@ test ("The database"). Two tests hold the rule:
 
 The node logs to standard output, one JSON object per line (the
 settings' start lines excepted, below), and writes no log line to a
-file; its one file is the pid file ("The pid file").
-Standard error carries only the settings errors of a bad environment,
-before any log line, with exit status 2. The `db revert` command is
-not the running node: it prints plain text, and writes its usage and
-database errors to standard error ("The database").
+file; its two files are the pid file ("The pid file") and the health
+file ("The health check"). Standard error carries only the settings
+errors of a bad environment, before any log line, with exit status 2,
+and the usage line refusing a command line it does not know, with exit
+status 3. The `db revert` and
+`health` commands are not the running node: each prints plain text,
+`db revert` writing its usage and database errors to standard error
+("The database"), `health` its one line to standard output ("The health
+check").
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -151,7 +155,7 @@ database errors to standard error ("The database").
 | `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                           |
 | `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
 | `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
-| `health file failed`       | warn  | `path`, `error`                      | the health file cannot be written                       |
+| `health file failed`       | warn  | `path`, `error`                      | a write failed, at the first or after one that worked   |
 | `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                |
 | `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                  |
 
@@ -168,14 +172,14 @@ database errors to standard error ("The database").
   that failed, never a library's or the system's text. `location`
   (`file:line:column`) is only on the panic hook's line, for a panic
   outside every task.
-- The two pid file lines carry the file's `path` and the system's text
-  for the failure as `error`, which names no secret ("The pid file").
+- The two pid file lines and `health file failed` carry the file's
+  `path` and the system's text for the failure as `error`, which names
+  no secret ("The pid file", "The health check").
 - A line whose event does not exist yet is listed, with its fixture,
-  and first written by the build that creates the event: the health
-  file writes `health file failed`, a stop that can take time
-  `stop already in progress`, and the writer's loop the two storage
-  lines. The node writes `shutdown stage overran` already, but it needs
-  a task to abort, and none is registered yet.
+  and first written by the build that creates the event: a stop that
+  can take time writes `stop already in progress`, and the writer's
+  loop the two storage lines. The node writes `shutdown stage overran`
+  already, but it needs a task to abort, and none is registered yet.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -225,9 +229,76 @@ DROPSET_NODE_DB_HOST=localhost DROPSET_NODE_DB_NAME=dropset \
   DROPSET_NODE_DB_PASSWORD=x cargo run -p dropset-node
 ```
 
+## The health check
+
+A container host cannot read the heartbeat line; it can only run a
+command and read its exit code. So the supervisor's loop rewrites
+`dropset-node.alive` in the run directory every 10 seconds, and
+`dropset-node health` reads it.
+
+The file is one JSON object on one line, for example
+`{"ts":1796288400,"n":42,"max_age_secs":30}`: `ts` is when it was
+written (Unix time, whole seconds, wall clock), `n` the number of the
+last heartbeat logged, and `max_age_secs` how old it may be and still
+count as healthy, always 30.
+
+- It is written on its own timer, in the loop's timer arm beside the
+  heartbeat's, never by a task or another thread. The first write
+  follows beat 0's line; each next one comes 10 seconds after the
+  previous, with no catch-up after a late one. When a beat and a write
+  fall due together, the beat is written first.
+  `DROPSET_NODE_HEARTBEAT_SECS` does not move it; 10 and 30 seconds are
+  constants, not settings.
+- It is replaced whole: written to `dropset-node.alive.tmp` beside it
+  and renamed over. A `.tmp` left by a killed node is overwritten.
+  Nothing is forced to disk.
+- It is not rewritten once `stopping` is logged, and is left in place at
+  exit: only the pid file is removed.
+- A failed write is one `health file failed` warning, at the first write
+  or after one that worked, never repeated while writes keep failing,
+  with no line when they work again. The node tries again every 10
+  seconds and never stops itself over it.
+
+`dropset-node health` reads the file, prints one line on standard output
+and exits. It loads none of the node's settings, starts no async
+runtime and opens no connection: it reads `DROPSET_NODE_RUN_DIR` (`/tmp`
+by default) and nothing else, so it answers with every required setting
+unset. With no argument the node runs; with exactly `health` the check
+runs; anything else that is not a `db revert` line ("The database") is
+one usage line on standard error, exit 3, and no node starts.
+
+| Exit | Printed line                                              | When                                                        |
+| ---- | --------------------------------------------------------- | ----------------------------------------------------------- |
+| `0`  | `healthy: beat 42, 12s ago`                               | present, valid, its age (`now − ts`) at most `max_age_secs` |
+| `1`  | `unhealthy: stale: beat 42, 200s ago, allowed 30s`        | older than `max_age_secs`                                   |
+| `1`  | `unhealthy: missing: /tmp/dropset-node.alive`             | no file                                                     |
+| `1`  | `unhealthy: unreadable: /tmp/dropset-node.alive: <error>` | it cannot be opened or read                                 |
+| `1`  | `unhealthy: invalid: /tmp/dropset-node.alive`             | not as below                                                |
+| `1`  | `unhealthy: setting: <error>`                             | `DROPSET_NODE_RUN_DIR` is set but empty or not UTF-8        |
+
+A `ts` in the future counts as age 0. The check reads at most 4 KB, and
+a larger file is invalid; so is anything but one JSON object, a field
+missing or not a whole number of zero or more, or a `max_age_secs` of 0.
+Extra fields are ignored. The check itself exits only 0 or 1.
+
+What a healthy answer proves: within the last 30 seconds the
+supervisor's loop turned and wrote the file, and the loop is not stuck
+writing a heartbeat line. The worker threads are what make the loop's
+timers fire, so with all of them blocked no write is made. It does not
+prove that any venue is connected, any market is live, any one task is
+not stuck, or storage is up.
+
+The check acts only where the node runs as a service (on AWS, a service
+of one node on Fargate), which replaces a node that fails it; plain
+Docker and compose only mark the node unhealthy. With the host checking
+every 60 seconds and 3 failures in a row, a stuck node is replaced in
+roughly 3 to 4 minutes. If the run directory cannot be written, a
+working node is restarted every few minutes; the `health file failed`
+line is how to find the cause.
+
 ## The heartbeat
 
-The supervisor's own loop writes the heartbeat, as one arm of the loop;
+The supervisor's own loop writes the heartbeat, in its timer arm;
 it is not a task. Beat 0 is the loop's first act, right after the start
 lines, and each next one comes `DROPSET_NODE_HEARTBEAT_SECS` after the
 previous was written: a late beat is never followed by a short one, and
@@ -310,6 +381,7 @@ node exits 1, its last line `fatal`.
 | `0`   | a stop signal was received and the stages ran                                     |
 | `1`   | fatal while running: the signal stream or the supervisor's loop ended             |
 | `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime |
+| `3`   | a command line it does not know: one usage line, before setup, no node started    |
 | `101` | a panic outside every task: the panic hook's `fatal` line                         |
 
 Setup is everything before `started`: the panic hook first, then the
@@ -372,8 +444,9 @@ serialized.
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the
 loop that carries them out on the `tokio` runtime. `main` runs the loop on its
 own thread, never spawned, with no task kind registered yet, so it supervises
-nothing but writes the heartbeat. Each task (`ingest:<name>`,
-`refresher:<name>`, `writer`, `sampler`) is in one of four states:
+nothing but writes the heartbeat and the health file. Each task
+(`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
+states:
 
 | State     | Meaning                                                    |
 | --------- | ---------------------------------------------------------- |

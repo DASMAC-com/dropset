@@ -6,11 +6,13 @@
 //! the terminate or interrupt signal `stopping`, the stop stages and
 //! `shutting down`, after which it exits with success. It removes the pid
 //! file just before that last line. A failure after the settings are read
-//! is one `fatal` line and the exit status it names. See `docs/node.md`.
+//! is one `fatal` line and the exit status it names. The loop also
+//! rewrites a health file every 10 seconds. See `docs/node.md`.
 //!
 //! `dropset-node db revert --to <version>` instead runs the down files above
 //! that version, prints what it did in plain text and exits; it never starts
-//! the node, and writes no pid file.
+//! the node, and writes no pid file. `dropset-node health` reads the health
+//! file without loading the settings, prints one line and exits 0 or 1.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -24,6 +26,7 @@ compile_error!(
 );
 
 mod db;
+mod health;
 mod logger;
 // Scaffolding: only the storage signal uses a model type yet; the rest
 // have no caller until the parser, the manifest and the book are built on
@@ -48,8 +51,10 @@ mod supervisor;
 #[cfg_attr(not(test), expect(dead_code, reason = "set by the writer's loop"))]
 mod writer;
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use logger::{FatalError, Logger, SETUP_EXIT_CODE};
 use pid_file::PidFile;
@@ -61,7 +66,7 @@ use supervisor::run_loop::Supervisor;
 /// The exit status for a command line the node does not know.
 const BAD_USAGE: u8 = 3;
 
-const USAGE: &str = "usage: dropset-node [db revert --to <version>]";
+const USAGE: &str = "usage: dropset-node [health | db revert --to <version>]";
 
 /// The git commit the binary was built from, baked in at compile time from
 /// `DROPSET_NODE_BUILD` (the Dockerfile passes its `BUILD_COMMIT` argument
@@ -83,12 +88,17 @@ fn build_from(raw: Option<&str>) -> &str {
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Run,
-    Revert { to: i64 },
+    Revert {
+        to: i64,
+    },
+    /// Exactly `health`: answer the health check.
+    Health,
 }
 
 fn command(args: &[String]) -> Option<Command> {
     match args {
         [] => Some(Command::Run),
+        [only] if only == "health" => Some(Command::Health),
         [db, revert, flag, to] if db == "db" && revert == "revert" && flag == "--to" => {
             // ASCII digits only, as for every whole number the node reads.
             if to.is_empty() || !to.bytes().all(|b| b.is_ascii_digit()) {
@@ -137,6 +147,16 @@ fn revert(to: i64) -> ExitCode {
     }
 }
 
+/// `health`: reads `DROPSET_NODE_RUN_DIR` and the health file, and nothing
+/// else; loads no settings, installs nothing and starts no runtime.
+fn health() -> ExitCode {
+    let verdict = health::answer(settings::env::snapshot(), SystemTime::now());
+    // Not `println!`, which panics on a closed standard output and would
+    // exit 101: the check only ever exits 0 or 1.
+    let _ = writeln!(std::io::stdout(), "{verdict}");
+    ExitCode::from(verdict.exit_code())
+}
+
 fn revert_lines(done: &[db::Reverted], to: i64) -> Vec<String> {
     if done.is_empty() {
         return vec![format!(
@@ -162,6 +182,7 @@ fn main() -> ExitCode {
     match command(&args) {
         Some(Command::Run) => run(),
         Some(Command::Revert { to }) => revert(to),
+        Some(Command::Health) => health(),
         None => {
             eprintln!("dropset-node: {USAGE}");
             ExitCode::from(BAD_USAGE)
@@ -251,6 +272,15 @@ mod tests {
             assert_eq!(error.exit_code(), code);
             assert_eq!(fatal(&quiet(), error), ExitCode::from(code));
         }
+    }
+
+    #[test]
+    fn health_is_exactly_the_one_word() {
+        assert_eq!(command(&args("health")), Some(Command::Health));
+        for bad in ["Health", "health now", "health db", "--help"] {
+            assert_eq!(command(&args(bad)), None, "{bad}");
+        }
+        assert_eq!(command(&[String::new()]), None);
     }
 
     #[test]
