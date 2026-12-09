@@ -204,13 +204,12 @@ section, not the message, so it survives either session dying. The curator takes
 no new batch, finishes one mid-tick, closes each read discussion, sweeps its
 `Curator pending` marks, rewrites the document to the close-out shape from the
 notes and the board, states the inbox remaining (count and ids), runs its
-session-metrics tail with its cost, and prints
-`CLEAR TO CLOSE — close this window`, so its tab goes yellow once (`curate` →
-`closeout.md`). With no curator live at the close the notes stand, and the
-next bootstrap's rewrite consolidates them. (The order before
-2026-12-02 ran the other way: the scheduler sent "closing for the day", the
-curator stopped, and the scheduler wrote the close-out rewrite and the day
-report.)
+session-metrics tail with its cost, and ends itself unasked with
+`close_session.py --end` (`curate` → `closeout.md`). With no curator live at the
+close the notes stand, and the next bootstrap's rewrite consolidates them. (The
+order before 2026-12-02 ran the other way: the scheduler sent "closing for the
+day", the curator stopped, and the scheduler wrote the close-out rewrite and the
+day report.)
 
 ### Where a ruling or finding goes
 

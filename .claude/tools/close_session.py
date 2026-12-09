@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
 # cspell:word ppid
+# cspell:word gmtime
+# cspell:word NOCTTY
+# cspell:word NONBLOCK
+# cspell:word getsid
+# cspell:word setsid
+# cspell:word RDWR
 """Atomic session close — write the issue's closing state, then remove the
 worktree, as one act a session runs as its **last** tool call on the operator's
 explicit ratification in its own tab.
@@ -1575,9 +1581,7 @@ def holds_tty(
     if not alive(leader):
         return False
     row = (ps or iterm_api._ps_row)(leader)
-    return row is not None and row[1].removeprefix("/dev/") == tty.removeprefix(
-        "/dev/"
-    )
+    return row is not None and row[1].removeprefix("/dev/") == tty.removeprefix("/dev/")
 
 
 def after_exit(
@@ -1623,9 +1627,7 @@ def write_tty(tty: str, line: str) -> None:
         os.close(fd)
 
 
-def spawn_after(
-    step: dict, pid: int, fork: Callable[[], int] | None = None
-) -> bool:
+def spawn_after(step: dict, pid: int, fork: Callable[[], int] | None = None) -> bool:
     """Fork the after-exit child, in its own session so the client's end
     does not take it, its standard streams on ``/dev/null`` so the caller's
     pipe closes with this process. Whether a child started."""

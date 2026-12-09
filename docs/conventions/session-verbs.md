@@ -345,8 +345,9 @@ naming table.)
   cannot fire) and the judged memories, each applied only where the operator
   ticks it. Two acts sit outside the ask: the unasked prune and the daily memory
   judge, below. The session ends on a stand-down ask, put only once the
-  scheduler's tab is open; a yes closes its tab, client and all
-  (`close_session.py --end --close-tab`); "Keep it open" leaves it.
+  scheduler's tab is open; a yes ends the session
+  (`close_session.py --end`), the tab left green at the left edge for the
+  operator to close; "Keep it open" leaves it running.
 
   **Done means prune.** An issue marked Done or Canceled releases
   everything attached to it, and the analyst prunes it without

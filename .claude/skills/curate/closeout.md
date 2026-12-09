@@ -4,7 +4,7 @@
 
 The close-out branch of [`SKILL.md`](SKILL.md) → "Lifecycle". Read
 this file on the scheduler's "closed out, notes written", or when
-the operator closes this tab by hand. The curator owns the Planning
+the operator closes out by hand. The curator owns the Planning
 document: the bootstrap rewrite and this one are both its
 writes.
 
@@ -44,15 +44,22 @@ writes.
 1. Session metrics, unprompted (`session-metrics`), and the day's
    cost in one line.
 
-1. Print one line, so the tab goes yellow once:
+1. **End the session**, the last tool call. On the scheduler's
+   "closed out, notes written" it runs unasked, that message being
+   the day's last hand-over; closed out by hand with no such
+   message, ask "end this session?" via `AskUserQuestion` first:
 
-   ```text
-   CLEAR TO CLOSE — close this window
+   ```sh
+   python3 .claude/tools/close_session.py --end
    ```
 
-If this session is not live at the close, nothing is lost: the
-notes are already in the document, carried unread by the next
-bootstrap and swept at the next close-out.
+   No issue and no state: the cost line is only printed. The tab
+   stays, green at the left edge, for the operator to close; the
+   outcome is on the tab and in the close log.
+
+If this session is not live at the close, nothing ends it and
+nothing is lost: the notes are already in the document, carried
+unread by the next bootstrap and swept at the next close-out.
 
 ## The deliverable: the whole document, section-patched
 

@@ -1798,8 +1798,9 @@ class LastStepTests(unittest.TestCase):
         ):
             with self.subTest(misses):
                 result, _ = self._step(misses)
-                self.assertEqual((result["tab"]["marked"], result["tab"]["moved"]),
-                                 (False, False))
+                self.assertEqual(
+                    (result["tab"]["marked"], result["tab"]["moved"]), (False, False)
+                )
                 self.assertNotIn("green", result["notes"][-1])
                 last = self.log.read_text().splitlines()[-1]
                 self.assertEqual(json.loads(last)["misses"], misses)
@@ -1878,9 +1879,7 @@ class LastStepTests(unittest.TestCase):
         other = json.loads(lines[1])
         other["id"] = "other"
         self.log.write_text(lines[0] + "\n" + json.dumps(other) + "\nnot json\n")
-        self.assertTrue(
-            close_session.mark_exit(self.log, first["record"]["id"], True)
-        )
+        self.assertTrue(close_session.mark_exit(self.log, first["record"]["id"], True))
         entries = self.log.read_text().splitlines()
         self.assertEqual(len(entries), 3)
         self.assertIs(json.loads(entries[0])["client_exited"], True)
@@ -2066,7 +2065,9 @@ class EndClientTests(unittest.TestCase):
         boom.assert_called_once()
         end.assert_called_once_with(4242)
         self.assertIn("tab signal failed: RuntimeError: iterm exploded", err.getvalue())
-        self.assertEqual((result["tab"]["marked"], result["tab"]["moved"]), (False, False))
+        self.assertEqual(
+            (result["tab"]["marked"], result["tab"]["moved"]), (False, False)
+        )
 
     def test_main_signals_no_tab_off_a_park_or_on_a_dry_run(self):
         for result in (

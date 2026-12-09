@@ -161,11 +161,9 @@ when its session exits), is not a refusal: the park releases it, says so, and
 ends no client, as `--no-exit` does; a Done or Canceled close releases one the
 same way before its removal. A pauser with no PR parks on the brief alone, which
 must then be the issue body's last paragraph (there is no PR number to tie it
-to). Its last acts mark the tab green, move it to the leftmost position in its
-window (best-effort, silent on failure) and end the client, so the operator sees
-one green tab at the left edge per parked session and closes it. No park closes
-its tab (the analyst's stand-down, `--end --close-tab`, is the one close a tool
-makes). The mark outlives the client: it is a parked mark
+to). It ends through the close tool's shared last step, as every session kind
+does (below): the operator sees one green tab at the left edge per parked
+session and closes it. The mark outlives the client: it is a parked mark
 (`iterm-attend.sh --mark --parked`), so the client's SessionEnd hook re-asserts
 it rather than clearing it, and a park with `--no-exit` or over a stale lock
 keeps it through that client's later exit. The attend shortcut or any plain
@@ -192,17 +190,37 @@ refuses the base checkout; only a finished session's `--end` runs there):
   `python3 .claude/tools/iterm_api.py --signal-parked`, the tab left
   for the operator to close. The same call is the handed-off chore's
   exit tail.
-- **The curator** is never stood down by the listing: it is the last
-  session of the day. Once every other session has stood down, the
-  scheduler messages it "closed out, notes written"; it writes the
-  close-out rewrite of the Planning document and its tail ends in
-  `CLEAR TO CLOSE` (`curate` → `closeout.md`). The rewrite deletes
-  history rather than archiving it: a passage whose issues are all
-  Done or canceled, or that a later state of play supersedes, goes,
-  and what a design decided stays on its issue. Each section or total
-  the upkeep report marks over its advisory size target gets a
-  delete or a one-line reason. The curator carries no resume brief;
-  tomorrow's curator is a fresh session.
+- **The curator** is never stood down by the listing: it is the last session of
+  the day. Once every other session has stood down, the scheduler messages it
+  "closed out, notes written"; it writes the close-out rewrite of the Planning
+  document and its tail ends in `close_session.py --end`, unasked (`curate` →
+  `closeout.md`). The rewrite deletes history rather than archiving it: a
+  passage whose issues are all Done or canceled, or that a later state of play
+  supersedes, goes, and what a design decided stays on its issue. Each section
+  or total the upkeep report marks over its advisory size target gets a delete
+  or a one-line reason. The curator carries no resume brief; tomorrow's curator
+  is a fresh session.
+
+## The day's end order
+
+**Every session kind ends itself through one last step**, the close tool's
+(`close_session.py`): a task or architect `--state Done`, a chore
+`--end --state Done --issue ENG-<n>`, a park `--park`, and the analyst,
+scheduler and curator a bare `--end` (no issue, no state, the cost line only
+printed). The step signals the tab (the green parked mark, then the move
+leftmost), records the outcome, then ends the client. **The tab stays; the
+operator closes it. No tool closes a tab.** The outcome is in two records: one
+line in `.claude/scratch/close-log.jsonl` in the main checkout (marked, moved,
+each miss, whether the client exited), and a line a detached child writes onto
+the tab once the client is gone (`session ended: tab green, leftmost`, or the
+misses by name). A failed color or move is recorded and never stops the end.
+
+The order falls out of the hand-over, and no session waits on another's end:
+fleet sessions park or finish at the wind-down; the scheduler, once every
+session messaged has stood down, ends after its hand-over message and the
+`day_totals.py` line (one unreachable or not stood down, it asks first); the
+curator ends last, on "closed out, notes written". A curator not live at the
+hand-over is ended by nothing; its notes stand.
 
 ## The fleet resume
 
