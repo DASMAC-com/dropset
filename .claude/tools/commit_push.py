@@ -105,6 +105,7 @@ LINT_CONFIG = "cfg/pre-commit-lint.yml"
 #: The checkers stay ``make lint``'s.
 FIXER_HOOKS = frozenset(
     {
+        "biome",
         "end-of-file-fixer",
         "file-contents-sorter",
         "markdownlint-fix",
@@ -113,6 +114,7 @@ FIXER_HOOKS = frozenset(
         "pretty-format-json",
         "ruff-check",
         "ruff-format",
+        "rustfmt",
         "shfmt",
         "taplo",
     }
@@ -208,9 +210,11 @@ def _names(*args: str) -> list[str]:
 def run_fixers(files: list[str]) -> str | None:
     """Run :data:`FIXER_HOOKS` over ``files`` in one pre-commit run, every
     other hook of :data:`LINT_CONFIG` in ``SKIP`` (a skipped hook installs no
-    environment). ``None`` when they ran — a fixer's non-zero exit is its
-    rewrite, and anything else it fails is ``make lint``'s to report — else
-    why they did not."""
+    environment). ``None`` when they ran — exit 1 is a fixer's rewrite (or a
+    failure ``make lint`` reports) — else why they did not run whole: absent,
+    timed out, or pre-commit's own failure (exit 3, an environment that will
+    not install). A timeout stops only pre-commit itself, not a fixer it
+    spawned; a rewrite either made is still restaged."""
     config = Path(LINT_CONFIG)
     if not config.is_file():
         return f"no {LINT_CONFIG}"
@@ -220,8 +224,11 @@ def run_fixers(files: list[str]) -> str | None:
     prior = [s for s in os.environ.get("SKIP", "").split(",") if s]
     env = {**os.environ, "SKIP": ",".join(prior + sorted(ids - FIXER_HOOKS))}
     argv = ["pre-commit", "run", "--config", LINT_CONFIG, "--files", *files]
-    if _run(argv, FIXER_TIMEOUT_S, env).returncode == 124:
+    done = _run(argv, FIXER_TIMEOUT_S, env)
+    if done.returncode == 124:
         return f"timed out after {FIXER_TIMEOUT_S}s"
+    if done.returncode not in (0, 1):
+        return f"pre-commit failed: {_tail(done, 100)}"
     return None
 
 
@@ -239,16 +246,23 @@ def format_staged(fix: Callable[[list[str]], str | None] | None = None) -> str:
     if not whole:
         return f"fixers: nothing wholly staged{tail}"
     why_not = (fix or run_fixers)(whole)
-    if why_not:
-        return f"fixers skipped ({why_not}){tail}"
-    rewrote = _names("diff", "--name-only", "-z", "--", *whole)
+    # Literal: a staged name is a path, never a glob that could sweep in a
+    # partly staged file's unstaged hunks.
+    literal = "--literal-pathspecs"
+    rewrote = _names(literal, "diff", "--name-only", "-z", "--", *whole)
     if rewrote:
-        added = _git("add", "--", *rewrote)
+        added = _git(literal, "add", "--", *rewrote)
         if added.returncode != 0:
             raise Stop(2, f"restaging the fixers' rewrite failed ({_tail(added)})")
         if _git("diff", "--cached", "--quiet").returncode == 0:
             raise Stop(2, "nothing staged once the fixers ran; nothing committed")
     note = f"fixers rewrote {len(rewrote)} file(s)" if rewrote else "fixers clean"
+    if why_not:
+        note = (
+            f"fixers skipped ({why_not})"
+            if not rewrote
+            else f"{note}, then stopped ({why_not})"
+        )
     return note + tail
 
 

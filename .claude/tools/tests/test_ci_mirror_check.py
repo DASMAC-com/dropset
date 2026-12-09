@@ -389,7 +389,7 @@ def reach(
     partial=frozenset(),
     every_closure=None,
     queue=None,
-    local_tools=(".claude/**",),
+    local_tools=(".claude/**", "tool.py"),
 ):
     return cmc.check_reach(
         {"lint.yml": workflow},
@@ -428,18 +428,24 @@ class ReachTest(unittest.TestCase):
 
     def test_a_local_tools_reach_narrower_than_the_remote_class(self):
         self.assertOne(
-            reach(local_tools=(".claude/tools/**",)),
+            reach(local_tools=(".claude/tools/**", "tool.py")),
             "TOOLS_TESTS_REACH lacks",
             "'.claude/**'",
         )
 
-    def test_a_wider_local_tools_reach_is_clean(self):
-        self.assertEqual(reach(local_tools=(".claude/**", "keys/**")), [])
-
-    def test_the_real_local_reach_holds_the_remote_tools_class(self):
-        self.assertLessEqual(
-            set(cmc.REMOTE_CLASSES["tools"]), set(cmc.review_diff.TOOLS_TESTS_REACH)
+    def test_a_local_tools_reach_missing_an_every_path(self):
+        self.assertOne(
+            reach(local_tools=(".claude/**",)), "TOOLS_TESTS_REACH lacks", "tool.py"
         )
+
+    def test_a_wider_local_tools_reach_is_clean(self):
+        self.assertEqual(reach(local_tools=(".claude/**", "**/*.py")), [])
+
+    def test_the_real_local_reach_holds_the_remote_tools_and_every_classes(self):
+        local = cmc.review_diff.TOOLS_TESTS_REACH
+        self.assertLessEqual(set(cmc.REMOTE_CLASSES["tools"]), set(local))
+        for path in cmc.REMOTE_CLASSES["every"]:
+            self.assertTrue(cmc.review_diff.matches_any(path, local), path)
 
     def test_a_class_with_no_filter(self):
         classes = {**CLASSES, "frontend": ("frontend/**",)}

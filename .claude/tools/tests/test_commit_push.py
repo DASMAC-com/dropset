@@ -99,6 +99,24 @@ class CheckpointTests(unittest.TestCase):
         self.assertIn("| fixers skipped (pre-commit not on PATH) |", line)
         self.assertEqual(self.git("show", "HEAD:a.txt"), "a\n")
 
+    def test_a_fixer_run_that_stopped_still_restages_its_rewrite(self):
+        def stopped(files):
+            self.upcase(files)
+            return "timed out after 300s"
+
+        line = self.run_checkpoint("a.txt", fix=stopped)
+        self.assertIn("fixers rewrote 1 file(s), then stopped (timed out", line)
+        self.assertEqual(self.git("show", "HEAD:a.txt"), "A\n")
+
+    def test_a_glob_shaped_staged_name_never_sweeps_in_a_partly_staged_file(self):
+        (self.repo / "b.txt").write_text("b\n", encoding="utf-8")
+        self.git("add", "b.txt")
+        (self.repo / "b.txt").write_text("b\nmore\n", encoding="utf-8")
+        (self.repo / "*.txt").write_text("star\n", encoding="utf-8")
+        self.git("--literal-pathspecs", "add", "*.txt")
+        self.run_checkpoint(fix=lambda files: None)
+        self.assertEqual(self.git("show", "HEAD:b.txt"), "b\n")
+
     def test_no_lint_config_skips_the_fixers(self):
         line = self.run_checkpoint("a.txt")
         self.assertIn(f"fixers skipped (no {cp.LINT_CONFIG})", line)
@@ -121,6 +139,12 @@ class CheckpointTests(unittest.TestCase):
         argv, _, env = run.call_args.args
         self.assertEqual(argv[-2:], ["--files", "a.md"])
         self.assertEqual(env["SKIP"], "tsc,cspell")
+        broken = subprocess.CompletedProcess([], 3, "", "An unexpected error")
+        with (
+            mock.patch.object(cp.shutil, "which", return_value="/bin/pre-commit"),
+            mock.patch.object(cp, "_run", return_value=broken),
+        ):
+            self.assertIn("pre-commit failed", cp.run_fixers(["a.md"]))
 
     def test_a_locked_signer_commits_unsigned_with_the_trailer_and_pushes(self):
         line = self.run_checkpoint("a.txt")
@@ -408,6 +432,14 @@ class CheckpointTests(unittest.TestCase):
             code = cp.main(["--message", str(self.msg), "a.txt"])
         self.assertEqual(code, 2)
         self.assertTrue(err.getvalue().startswith(cp.PREFIX))
+
+
+class FixerHooksTests(unittest.TestCase):
+    def test_every_fixer_is_a_hook_of_the_real_lint_config(self):
+        # A renamed fixer would otherwise fall into SKIP and stop running.
+        root = Path(__file__).resolve().parents[3]
+        text = (root / cp.LINT_CONFIG).read_text(encoding="utf-8")
+        self.assertLessEqual(cp.FIXER_HOOKS, set(cp._HOOK_ID.findall(text)))
 
 
 if __name__ == "__main__":

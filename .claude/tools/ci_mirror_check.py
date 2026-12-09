@@ -659,8 +659,9 @@ def check_reach(
 
     The local tools-tests reach (``local_tools``, which the review's target
     list and the merge gate both read) must hold every glob of the remote
-    ``tools`` class, so no diff runs ``Lint (tools-tests)`` remotely that
-    skipped it locally.
+    ``tools`` class and cover every ``every`` path; a remotely unclaimed path
+    is ``review_diff.reaches_tools_tests``'s own rule. So no diff runs
+    ``Lint (tools-tests)`` remotely that skipped it locally.
 
     The action's ``claimed`` filters must hold exactly each class's globs,
     and its ``unclaimed`` filter must be ``**`` less every claimed glob under
@@ -682,11 +683,16 @@ def check_reach(
             f"REMOTE_CLASSES `every` must be {HOOK_ENTRY}.py's import closure "
             f"{every_closure}"
         )
-    narrow = sorted(set(classes.get("tools", ())) - set(local_tools))
+    narrow = sorted(set(classes.get("tools", ())) - set(local_tools)) + sorted(
+        p
+        for p in classes.get("every", ())
+        if not review_diff.matches_any(p, local_tools)
+    )
     if narrow:
         problems.append(
-            f"review_diff.TOOLS_TESTS_REACH lacks the remote `tools` glob(s) "
-            f"{narrow}: a diff there runs tools-tests in CI but not locally"
+            f"review_diff.TOOLS_TESTS_REACH lacks the remote `tools` / `every` "
+            f"path(s) {narrow}: a diff there runs tools-tests in CI but not "
+            f"locally"
         )
     filters, quantifier = parse_reach_action(action)
     for name, globs in {**classes, **queue}.items():

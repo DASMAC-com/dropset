@@ -216,8 +216,9 @@ changes here belong to this session.
      carrying attribution (exit 2, nothing
      committed).
    - **The fixers.** Before committing it runs the
-     lint config's fixers (ruff, mdformat, the
-     markdown and file fixers, taplo, shfmt) over
+     lint config's fixers (ruff, mdformat, rustfmt,
+     biome, the markdown and file fixers, taplo,
+     shfmt) over
      the wholly staged files in one pre-commit run
      and restages what they rewrote, so a formatter
      rewrite never lands after a green lint as its

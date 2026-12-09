@@ -21,7 +21,9 @@ class ClaimsTest(unittest.TestCase):
             ("docs/ci.md", {"tools", "always"}),
             ("README.md", {"tools", "always"}),
             ("cfg/dictionary.txt", {"tools", "always"}),
-            ("infra/aws/node.yml", {"always"}),
+            # No remote class claims a template, so CI's unclaimed filter
+            # runs the tools tests for it.
+            ("infra/aws/node.yml", {"tools", "always"}),
             (".claude/settings.json", {"tools", "always"}),
             (".claude/tools/upkeep.py", {"tools", "always"}),
             (".claude/skills/init-pr/SKILL.md", {"tools", "always"}),
@@ -62,8 +64,10 @@ class ReachedTest(unittest.TestCase):
     def test_the_gate_and_the_review_share_one_tools_reach(self):
         self.assertIs(ci_reach.TOOLS_PATHS, ci_reach.review_diff.TOOLS_TESTS_REACH)
 
-    def test_a_template_only_change_reaches_always(self):
-        self.assertEqual(ci_reach.reached(["infra/aws/node.yml"]), {"always"})
+    def test_a_frontend_only_change_reaches_no_tools_tests(self):
+        self.assertEqual(
+            ci_reach.reached(["frontend/src/app.tsx"]), {"frontend", "always"}
+        )
 
     def test_an_unclaimed_path_or_no_file_list_reaches_everything(self):
         for files in (None, [], ["docs/a.md", "cfg/pre-commit-lint.yml"]):
