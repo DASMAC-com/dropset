@@ -41,22 +41,19 @@ fn state(f: &Fixture, taker: &Pubkey) -> [u64; 7] {
     ]
 }
 
+/// One arm's send result.
+type Sent = Result<litesvm::types::TransactionMetadata, String>;
+
 /// Run `swap_exact_in`, then rewind and run `swap` (with `min_out = 0`) on
 /// the identical state. Returns each arm's result and the state after it,
 /// leaving the fixture at the `swap` arm's outcome.
-#[allow(clippy::type_complexity)]
 fn both(
     f: &mut Fixture,
     taker: &Keypair,
     side: u8,
     amount_in: u64,
     limit: u32,
-) -> (
-    Result<litesvm::types::TransactionMetadata, String>,
-    [u64; 7],
-    Result<litesvm::types::TransactionMetadata, String>,
-    [u64; 7],
-) {
+) -> (Sent, [u64; 7], Sent, [u64; 7]) {
     let snapshot = f.svm.clone();
     let exact = f.swap_exact_in_meta(taker, side, amount_in, limit);
     let exact_state = state(f, &taker.pubkey());

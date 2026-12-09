@@ -28,7 +28,6 @@ extern crate alloc;
 
 use anchor_lang::prelude::*;
 // `token` is the namespace the `token::*` account constraints resolve in.
-#[allow(unused_imports)]
 use anchor_spl::{
     token,
     token_2022::{transfer_checked, TransferChecked},
