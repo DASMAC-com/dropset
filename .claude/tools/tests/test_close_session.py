@@ -1451,7 +1451,8 @@ class DoneEndsClientTests(unittest.TestCase):
     def test_no_exit_on_a_done_close_names_no_client(self):
         rc, result, _, _ = run_close(ns(no_exit=True))
         self.assertEqual(rc, 0, result)
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        # The last step still runs (end); only the client is kept.
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
 
     def test_a_handoff_ends_no_client(self):
         rc, result, _, _ = run_close(ns(state="In Review", keep_worktree=True))
@@ -1469,7 +1470,8 @@ class DoneEndsClientTests(unittest.TestCase):
         )
         self.assertEqual(rc, 0, result)
         self.assertTrue(result["state_written"])
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        # The client is kept; the tab is still signalled and the close logged.
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
         self.assertIn(close_session.KEPT_ALIVE, result["notes"])
 
 
@@ -1543,7 +1545,7 @@ class EndTests(unittest.TestCase):
         )
         self.assertEqual(rc, 0, result)
         self.assertEqual(len(writer.calls), 1)
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
 
     def test_a_failed_write_or_append_exits_1_so_the_client_stays(self):
         rc, result, _ = run_end(
@@ -1814,7 +1816,7 @@ class LastStepTests(unittest.TestCase):
     def test_an_unwritable_log_is_a_note_never_a_refusal(self):
         (self.tmp / ".claude").write_text("a file, not a directory")
         result, step = self._step([])
-        self.assertNotIn("close_log", result)
+        self.assertIsNone(result.get("close_log"))
         self.assertIn("close log not written", " ".join(result["notes"]))
         self.assertIsNone(step["log"])
 
@@ -1895,7 +1897,13 @@ class LastStepTests(unittest.TestCase):
             started = close_session.spawn_after({}, os.getpid(), fork=no_fork)
         self.assertFalse(started)
         self.assertIn("fork failed", err.getvalue())
-        self.assertTrue(close_session.spawn_after({}, os.getpid(), fork=lambda: 1))
+        # The parent reaps the intermediate before the kill goes on.
+        reaped = []
+        started = close_session.spawn_after(
+            {}, os.getpid(), fork=lambda: 77, wait=lambda p, f: reaped.append(p)
+        )
+        self.assertTrue(started)
+        self.assertEqual(reaped, [77])
 
 
 class StillOursTests(unittest.TestCase):
@@ -2006,13 +2014,15 @@ class EndClientTests(unittest.TestCase):
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
             mock.patch.object(close_session, "parse_args"),
-            mock.patch.object(close_session, "end_client", return_value=True),
+            mock.patch.object(close_session, "end_client", order.end),
             mock.patch.object(close_session, "signal_tab", order.signal),
             mock.patch.object(close_session, "spawn_after"),
             mock.patch.object(close_session, "still_ours", return_value=True),
             mock.patch.object(close_session.sys, "stdout", out),
         ):
             self.assertEqual(close_session.main(), 0)
+        # A missed move never stops the end.
+        order.end.assert_called_once_with(4242)
         printed = json.loads(out.getvalue())
         self.assertEqual(
             printed["tab"],

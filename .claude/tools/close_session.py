@@ -6,6 +6,7 @@
 # cspell:word getsid
 # cspell:word setsid
 # cspell:word RDWR
+# cspell:word waitpid
 """Atomic session close — write the issue's closing state, then remove the
 worktree, as one act a session runs as its **last** tool call on the operator's
 explicit ratification in its own tab.
@@ -1193,6 +1194,9 @@ def close(
                 lock = reason
             elif lock_verdict(reason, ancestors, alive):
                 lock = reason
+        # Every Done or Canceled close runs the last step; --no-exit only
+        # keeps the client, as on a park.
+        result["end"] = closing
         if closing and not getattr(args, "no_exit", False):
             # The operator's Done yes is the session's end: name the client
             # now, before any write, so an unknown one refuses with nothing
@@ -1204,7 +1208,6 @@ def close(
             result["client_pid"] = client_pid(
                 reason, set(chain), alive, run, chain, worktree
             )
-            result["end"] = True
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1233,7 +1236,9 @@ def close(
             result["notes"].append(f"cost line not appended: {e}")
             if result["client_pid"] is not None:
                 result["notes"].append(KEPT_ALIVE)
-                result["client_pid"], result["end"] = None, False
+                # The client stays to show why; the tab is still signalled
+                # and the close still logged.
+                result["client_pid"] = None
     dismiss_threads(run, prs, result)
     if closing:
         reclaim_private(result["issue"], True, result, target_root)
@@ -1318,6 +1323,8 @@ def ended(
                 "--state Done (or --park)"
             )
         result["main_checkout"] = trees[0]
+        # The last step runs with --no-exit too; it only keeps the client.
+        result["end"] = True
         if not getattr(args, "no_exit", False):
             chain = ancestor_chain(run, os.getpid() if pid is None else pid)
             own = client_pid(None, set(chain), alive, run, chain, result["worktree"])
@@ -1329,7 +1336,7 @@ def ended(
                     f"the client (pid {own}) runs in the worktree {cwd}; close "
                     "it there with --state Done (or --park)"
                 )
-            result["client_pid"], result["end"] = own, True
+            result["client_pid"] = own
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1627,30 +1634,45 @@ def write_tty(tty: str, line: str) -> None:
         os.close(fd)
 
 
-def spawn_after(step: dict, pid: int, fork: Callable[[], int] | None = None) -> bool:
-    """Fork the after-exit child, in its own session so the client's end
-    does not take it, its standard streams on ``/dev/null`` so the caller's
-    pipe closes with this process. Whether a child started."""
+def spawn_after(
+    step: dict,
+    pid: int,
+    fork: Callable[[], int] | None = None,
+    wait: Callable[[int, int], object] | None = None,
+) -> bool:
+    """Start the after-exit child by a double fork: the intermediate takes
+    its own session and exits at once, so init adopts the child,
+    outside this process's group, session and descendant tree before the
+    client is signalled — a teardown that kills either cannot reach it. The
+    parent reaps the intermediate before going on, which closes the race
+    with the SIGTERM. The child's standard streams go to ``/dev/null`` so
+    the caller's pipe closes with this process. Whether a child started."""
     try:
         leader = os.getsid(pid)
     except OSError:
         leader = None
     try:
-        child = (fork or os.fork)()
+        middle = (fork or os.fork)()
     except OSError as e:
         _warn(f"no after-exit line: fork failed: {e}")
         return False
-    if child:
+    if middle:
+        try:
+            (wait or os.waitpid)(middle, 0)
+        except OSError:
+            pass
         return True
-    code = 0  # pragma: no cover - the forked child
+    code = 0  # pragma: no cover - the forked processes
     try:  # pragma: no cover
         os.setsid()
+        if os.fork():
+            os._exit(0)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         null = os.open(os.devnull, os.O_RDWR)
         for fd in (0, 1, 2):
             os.dup2(null, fd)
         after_exit(step, pid, leader)
-    except BaseException:  # noqa: BLE001 — the child must exit, never return
+    except BaseException:  # noqa: BLE001 — a forked process must exit, never return
         code = 1
     finally:
         os._exit(code)

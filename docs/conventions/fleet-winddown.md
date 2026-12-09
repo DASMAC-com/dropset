@@ -212,8 +212,12 @@ leftmost), records the outcome, then ends the client. **The tab stays; the
 operator closes it. No tool closes a tab.** The outcome is in two records: one
 line in `.claude/scratch/close-log.jsonl` in the main checkout (marked, moved,
 each miss, whether the client exited), and a line a detached child writes onto
-the tab once the client is gone (`session ended: tab green, leftmost`, or the
-misses by name). A failed color or move is recorded and never stops the end.
+the tab once the client is gone (`session ended: tab green, leftmost`, the
+misses by name, or that the client outlived the SIGTERM). The tab line is
+skipped once the tab's own shell no longer holds its tty (no tty, a closed or a
+reused tab), the log alone then carrying the outcome; `client_exited` left
+`null` means no child recorded an exit (a kept client, or a child that died).
+A failed color or move is recorded and never stops the end.
 
 The order falls out of the hand-over, and no session waits on another's end:
 fleet sessions park or finish at the wind-down; the scheduler, once every
