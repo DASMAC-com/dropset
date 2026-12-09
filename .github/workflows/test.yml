@@ -231,7 +231,9 @@ jobs:
     # holds the `anchor build` recipes and their feature flags — and the pinned
     # toolchain), so an exact hit means the cached .so is valid and the build
     # step below is skipped; any program change misses and rebuilds. Restored
-    # after rust-cache so it lands on top of the restored target/.
+    # after rust-cache so it lands on top of the restored target/. It also
+    # holds the test-only calling program `cpi_caller.so`, which
+    # `make program` builds beside it and the CPI suite loads.
     - id: 'sbf-cache'
       if: |
         needs.changes.outputs.code == 'true'
@@ -241,10 +243,13 @@ jobs:
       with:
         key: 'sbf-default-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
               env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
-              hashFiles(''programs/dropset/**'', ''sdk/math-core/**'',
-              ''Cargo.lock'', ''Cargo.toml'', ''Anchor.toml'', ''Makefile'')
+              hashFiles(''programs/dropset/**'', ''programs/cpi-caller/**'',
+              ''sdk/math-core/**'', ''Cargo.lock'', ''Cargo.toml'',
+              ''Anchor.toml'', ''Makefile'')
               }}'
-        path: 'target/deploy/dropset.so'
+        path: |
+          target/deploy/dropset.so
+          target/deploy/cpi_caller.so
     # target/deploy/ is git-ignored, so materialize the program keypair from
     # its canonical home (keys/AAAA.json) before the build and tests run.
     # This step is unconditional — on an SBF-cache hit the build step below

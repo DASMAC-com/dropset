@@ -2233,6 +2233,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dropset-cpi-caller"
+version = "0.1.0"
+dependencies = [
+ "pinocchio",
+]
+
+[[package]]
 name = "dropset-db-schema"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,26 @@
+# A test-only calling program: it forwards one `swap_exact_in` to dropset
+# by CPI, signing for a program-derived taker, so
+# `programs/dropset/tests/swap_exact_in_cpi.rs` can measure the take under
+# a router-shaped caller. Never deployed: it has no keypair and no declared
+# id, and the litesvm test loads it at an address of its own. `make program`
+# builds it beside `dropset.so`.
+
+[dependencies]
+# The bare entrypoint and the signed CPI, nothing else: no allocator, no
+# Anchor, no IDL. Already in the lock through `anchor-lang`.
+pinocchio = { version = "0.11", default-features = false, features = ["cpi"] }
+
+[lib]
+# `cdylib` only: no test links it, so there is no rlib to build on the host.
+crate-type = ["cdylib"]
+name = "cpi_caller"
+
+[lints.rust.unexpected_cfgs]
+check-cfg = ['cfg(target_os, values("solana"))', 'cfg(target_arch, values("bpf"))']
+level = "warn"
+
+[package]
+name = "dropset-cpi-caller"
+publish = false
+edition.workspace = true
+version.workspace = true

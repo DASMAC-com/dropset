@@ -16,6 +16,9 @@ pub mod fixture;
 /// transaction's inner instructions. See [`events`].
 pub mod events;
 
+/// The ten-vault cold book and the max-CU sender. See [`cold_book`].
+pub mod cold_book;
+
 const PROGRAM_SO_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/deploy/dropset.so"

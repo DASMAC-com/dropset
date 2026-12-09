@@ -409,6 +409,10 @@ class AffectedClosure(unittest.TestCase):
                 cs.affected_closure(["dropset"], GRAPH_METADATA), ["dropset", "feeds"]
             )
 
+    def test_the_cpi_caller_pulls_in_the_program_suite_that_loads_it(self):
+        self.assertEqual(cs.ARTIFACT_CONSUMERS[cs.CPI_CALLER_CRATE], ("dropset",))
+        self.assertNotIn(cs.CPI_CALLER_CRATE, cs.ARTIFACT_BUILDS)
+
     def test_every_member_is_the_workspace(self):
         self.assertIs(
             cs.affected_closure(["util", "feeds"], GRAPH_METADATA), cs.WORKSPACE

@@ -228,11 +228,21 @@ SBF_BUILD := python3 $(CURDIR)/programs/dropset/release/sbf_build.py --
 # `dropset_ref.so` (see `program-parity`): it was built from whatever
 # tree was checked out then, and a rebase since turns it into a false
 # asm_parity regression. Absent, the parity tests skip instead;
-# `make test-parity` rebuilds the pair.
+# `make test-parity` rebuilds the pair. Builds the test-only calling
+# program first (`program-cpi-caller`), which the litesvm suite also loads.
 .PHONY: program
-program: check-toolchain program-keypair
+program: check-toolchain program-keypair program-cpi-caller
 	rm -f target/deploy/dropset_ref.so
 	anchor keys sync && $(SBF_BUILD) anchor build $(ANCHOR_OUT)
+
+# Build the test-only calling program `cpi_caller.so` (programs/cpi-caller),
+# which `tests/swap_exact_in_cpi.rs` loads to take on dropset by CPI. A plain
+# `cargo build-sbf`, not an Anchor workspace member: it has no IDL and no
+# keypair, so nothing can deploy it. Its `.so` lands beside `dropset.so` via
+# SBF_OUT_PATH.
+.PHONY: program-cpi-caller
+program-cpi-caller: check-toolchain
+	$(SBF_BUILD) cargo build-sbf --manifest-path programs/cpi-caller/Cargo.toml
 
 # Build the program .so WITHOUT either default feature (`admin-teardown` off,
 # Rust entrypoint rather than `asm-entrypoint`): the feature-off dispatcher
