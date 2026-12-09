@@ -144,6 +144,11 @@ DEFAULT_SINCE_HOURS = 24
 # so a block stays a few lines; the full tables are `session_metrics.py`'s.
 BLOCK_TOP_N = 3
 
+# A finished session with no account and fewer turns than this is one row of
+# the closing `## Trivial sessions` table, its block kept behind
+# `--digest-full`: most such blocks read "no account" and nothing else.
+TRIVIAL_TURNS = 5
+
 # The slug segment `claude --worktree` checkouts add after the base's slug.
 WORKTREE_SLUG = "--claude-worktrees-"
 
@@ -849,6 +854,49 @@ def session_block(s: SessionDigest) -> list[str]:
     return lines
 
 
+def is_trivial(s: SessionDigest) -> bool:
+    """A finished session under :data:`TRIVIAL_TURNS` turns whose block
+    carries nothing the fold reads — no account, hardening candidate or
+    resident-prose lever — collapses to one row of the closing table. A
+    private target dir is cargo-pool evidence, so that block always stays."""
+    return (
+        not s.live
+        and not s.head.account
+        and not s.head.private_target
+        and not s.report["hardening_candidates"]
+        and not s.report["resident_prose"].is_lever()
+        and s.report["totals"].turns < TRIVIAL_TURNS
+    )
+
+
+def trivial_section(sessions: list[SessionDigest]) -> list[str]:
+    """The closing ``## Trivial sessions`` table: issue, verb, cost, turns."""
+    lines = [
+        "## Trivial sessions",
+        "",
+        f"_Under {TRIVIAL_TURNS} turns, nothing for the fold; "
+        "full blocks: `--digest-full`._",
+        "",
+        "| Issue | Verb | Cost | Turns |",
+        "| --- | --- | --- | --- |",
+    ]
+    for s in sessions:
+        unrated = s.report["unpriced_models"]
+        if s.cumulative is None and unrated:
+            cost = sm.withheld(unrated)
+        else:
+            # As the block's Cumulative line: a partial rating says so.
+            cost = _dollars(s.cumulative, s.substrate != sm.SUBSTRATE_BEDROCK)
+            if unrated:
+                cost += f", {sm.excluding(unrated)}"
+        lines.append(
+            f"| {_label(s)} | {s.head.verb or 'no verb'} | {cost} | "
+            f"{s.report['totals'].turns} |"
+        )
+    lines.append("")
+    return lines
+
+
 def render(
     date: str,
     since: str,
@@ -861,12 +909,15 @@ def render(
     flows: list[str] | None = None,
     denials_full: bool = False,
     record: list[dict] | None = RECORD_NOT_READ,
+    digest_full: bool = False,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
     :func:`wait_ledger.digest_section` lines and ``flows`` the
     :func:`flow_shapes.digest_section` lines; ``denials_full`` adds the
-    per-session denial rows; ``record`` is the true-up record's rows."""
+    per-session denial rows; ``record`` is the true-up record's rows;
+    ``digest_full`` keeps a full block for every :func:`is_trivial`
+    session instead of the closing table."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     # The latest settled day: a complete UTC day at least two days old.
@@ -977,8 +1028,14 @@ def render(
     out += ["## Instruction load", "", *load_lines, ""]
     out.append("## Sessions")
     out.append("")
+    trivial = []
     for s in sorted(sessions, key=lambda s: -(s.window_dollars or 0.0)):
-        out += session_block(s)
+        if not digest_full and is_trivial(s):
+            trivial.append(s)
+        else:
+            out += session_block(s)
+    if trivial:
+        out += trivial_section(trivial)
     return "\n".join(out).rstrip("\n") + "\n", flags
 
 
@@ -1132,6 +1189,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="add the per-session permission-denial rows",
     )
+    parser.add_argument(
+        "--digest-full",
+        action="store_true",
+        help="a full block for every session, trivial ones included",
+    )
     parser.add_argument("--now", help="override the current instant (testing)")
     parser.add_argument(
         "--projects", help="the Claude projects directory (default: the Claude home's)"
@@ -1209,6 +1271,7 @@ def main(argv: list[str] | None = None) -> int:
         flow_lines,
         args.denials_full,
         true_up.read(true_up.record_path(base)),
+        args.digest_full,
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")

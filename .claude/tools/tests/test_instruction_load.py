@@ -348,8 +348,15 @@ class DigestRow(unittest.TestCase):
         )
         figures = sd.header_figures([session])
         self.assertEqual(figures[il.HISTORY_KEY], {"init-pr": 5_000.0})
+        # A 0-turn session is trivial; the block line needs `digest_full`.
         text, flags = sd.render(
-            "2026-12-04", "2026-12-03T00:00:00", [session], figures, [], None
+            "2026-12-04",
+            "2026-12-03T00:00:00",
+            [session],
+            figures,
+            [],
+            None,
+            digest_full=True,
         )
         self.assertIn("## Instruction load", text)
         self.assertIn("| `init-pr` | 1 | 5.0 KB | 5.0 KB |", text)
