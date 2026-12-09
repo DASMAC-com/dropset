@@ -185,18 +185,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
-      "default": "us-west-2",
-      "kind": "knob",
-      "name": "DS_BEDROCK_REGION",
-      "required": false,
-      "successor": "DROPSET_BEDROCK_REGION",
-      "verbs": [
-        "every Bedrock launch",
-        "models check"
-      ]
-    },
-    {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": null,
       "kind": "knob",

@@ -1246,6 +1246,73 @@ class PassTests(unittest.TestCase):
         self.assertFalse(local["ok"])
         self.assertEqual(local["line"], "fleet_cost.py failed: local broke")
 
+    def _guard_steps(self, guard_rc, guard):
+        base_run = FakeRun()
+
+        def run(cmd, timeout, cwd=None):
+            name = Path(cmd[1]).name if len(cmd) > 1 else ""
+            if name == "fleet_cost.py" and cmd[2] == "guard":
+                return guard_rc, json.dumps(guard) if guard else "", "guard broke"
+            if name == "fleet_cost.py" and cmd[2] == "local":
+                return 0, self.local_out(), ""
+            if name == "fleet_cost.py":
+                return 0, json.dumps({"tolerance": 0.15, "days": {}}), ""
+            return base_run(cmd, timeout, cwd)
+
+        ctx = make_ctx(run)
+        result = run_pass(ctx)
+        self.report = render(result)
+        steps = {s["step"]: s for s in ctx.steps}
+        return steps["spend-cap"], steps["rate-ceiling"]
+
+    #: `fleet_cost.py guard --json`'s shape, a short ceiling.
+    GUARD = {
+        "spend_line": "10-07 provisional (UTC): $120.50 Bedrock before credits, "
+        "estimate $410.00, cap $300.00",
+        "ceiling": {
+            "flagged": True,
+            "line": "rate ceiling BELOW the dearest configured model on "
+            "TokenRateOutput",
+            "steps": [
+                "enter these four values: CloudFormation console, the "
+                "dropset-bedrock-agent stack, Update, use the current template",
+                "TokenRateInput 10",
+                "TokenRateOutput 50 (now 25)",
+                "TokenRateCacheRead 1",
+                "TokenRateCacheWrite 12.5",
+            ],
+        },
+    }
+
+    def test_the_spend_line_and_a_short_ceilings_walk_through_are_reported(self):
+        spend, ceiling = self._guard_steps(1, self.GUARD)
+        self.assertTrue(spend["ok"])
+        self.assertEqual(spend["line"], self.GUARD["spend_line"])
+        self.assertEqual(ceiling["kind"], upkeep.ATTENTION)
+        look = self.report.split("NEEDS A LOOK")[1].split("\n\n")[0]
+        self.assertIn("rate ceiling BELOW", look)
+        # The walk-through prints whole: where, then all four values (the
+        # report wraps a long item, so compare its words).
+        words = " ".join(look.split())
+        for step in self.GUARD["ceiling"]["steps"]:
+            self.assertIn(step, words)
+
+    def test_a_ceiling_at_the_dearest_model_is_clean(self):
+        guard = {
+            **self.GUARD,
+            "ceiling": {"flagged": False, "line": "rate ceiling ok", "steps": []},
+        }
+        _, ceiling = self._guard_steps(0, guard)
+        self.assertEqual(ceiling["kind"], upkeep.CLEAN)
+        self.assertEqual(ceiling["findings"], [])
+
+    def test_a_failed_guard_read_fails_both_lines(self):
+        spend, ceiling = self._guard_steps(2, None)
+        self.assertFalse(spend["ok"])
+        self.assertIn("guard broke", spend["line"])
+        self.assertFalse(ceiling["ok"])
+        self.assertIn("did not run", ceiling["line"])
+
     def _lanes_step(self, armed, out):
         base_run = FakeRun()
 
@@ -2336,6 +2403,9 @@ class PreflightTests(unittest.TestCase):
             run_pass(ctx, ("cost",))
         lines = {s["step"]: s["line"] for s in ctx.steps}
         self.assertTrue(lines["fleet-cost"].startswith("skipped — aws sts"))
+        # The spend line and the ceiling check each say they did not run.
+        for step in ("spend-cap", "rate-ceiling"):
+            self.assertTrue(lines[step].startswith("did not run — aws sts"), step)
         cost_calls = [c for c in calls if len(c) > 1 and c[1].endswith("fleet_cost.py")]
         self.assertEqual([c[2] for c in cost_calls], ["local"])
 

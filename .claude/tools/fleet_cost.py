@@ -39,7 +39,17 @@ bucketed by the machine's own day:
     billed gross: the four Bedrock token metrics summed over the UTC day and
     priced at the deployed stack's ``TokenRate*`` parameters, exactly as the
     alarms do. Billed above the estimate means the cap is leaking; the estimate
-    far above billed means it trips early.
+    far above billed is by design, since the rates are a ceiling.
+
+``guard``
+    The upkeep pass's two spend-guard lines. Yesterday's (UTC) Bedrock gross,
+    before credits, beside the estimate and the stack's ``SpendCapUsd``; and
+    the **rate ceiling** check: the deployed ``TokenRate*`` values against the
+    dearest rate, per counter, among the models the runtime config names for
+    its tiers (``DS_MODEL_<TIER>``), priced through
+    ``session_metrics.rates_for``. A deployed rate below that prints the four
+    values to enter and where; a configured model with no rates line is named
+    unpriced. Reads only, and writes nothing.
 
 ``rates``
     For one day, the per-million rate each Bedrock-edition service billed per
@@ -115,6 +125,7 @@ Usage::
     python3 .claude/tools/fleet_cost.py meter [--day YYYY-MM-DD]... [--top N]
     python3 .claude/tools/fleet_cost.py reconcile [--day YYYY-MM-DD]...
     python3 .claude/tools/fleet_cost.py spend-cap [--day YYYY-MM-DD]...
+    python3 .claude/tools/fleet_cost.py guard [--day YYYY-MM-DD] [--json]
     python3 .claude/tools/fleet_cost.py rates YYYY-MM-DD
     python3 .claude/tools/fleet_cost.py local [--json] [--by verb]
 
@@ -148,16 +159,37 @@ SPEND_CAP_STACK = "dropset-bedrock-agent"
 # The four metrics the spend-cap alarms sum, keyed by the stack parameter that
 # prices each. Dimensionless, so every model counts, as in the alarms.
 #
-# The stack's parameters price every token at one model's rates whatever model
-# spent it, so a day heavy on a dearer model than the one they mirror
-# under-estimates and can leak past the cap. Changing them is an operator
-# deploy decision.
+# The stack's parameters price every token at one ceiling rate set whatever
+# model spent it, so the estimate runs above the bill by design; it leaks past
+# the cap only when a configured model is dearer than the ceiling on some
+# counter, which `guard` checks. Changing them is an operator deploy decision.
 SPEND_CAP_METRICS = {
     "InputTokenCount": "TokenRateInput",
     "OutputTokenCount": "TokenRateOutput",
     "CacheReadInputTokenCount": "TokenRateCacheRead",
     "CacheWriteInputTokenCount": "TokenRateCacheWrite",
 }
+# Each rate parameter's field on `session_metrics.Rates`.
+RATE_FIELD_OF = {
+    "TokenRateInput": "input",
+    "TokenRateOutput": "output",
+    "TokenRateCacheRead": "cache_read",
+    "TokenRateCacheWrite": "cache_write_1h",
+}
+SPEND_CAP_PARAM = "SpendCapUsd"
+# The tiers whose models a Bedrock launch can run, by the runtime-config
+# variable naming each. The upkeep launcher hands them over; a by-hand run
+# sees them only when the profile exports them.
+TIER_VARS = {
+    "advisor": "DS_MODEL_ADVISOR",
+    "executor": "DS_MODEL_EXECUTOR",
+    "helper": "DS_MODEL_HELPER",
+    "background": "DS_MODEL_BACKGROUND",
+}
+CEILING_WHERE = (
+    f"CloudFormation console, the {SPEND_CAP_STACK} stack, Update, "
+    "use the current template"
+)
 DEFAULT_TOLERANCE = 0.15
 # Below this many dollars on both sides of a comparison, a day is reported but
 # never judged: a quiet day carrying only cents of harness calls would otherwise
@@ -1007,20 +1039,29 @@ def check_rates(model: str | None, derived: dict) -> dict:
     }
 
 
-def fetch_estimate(days: list[str]) -> dict[str, float]:
-    """The spend-cap alarms' estimate per UTC day, at the deployed rates."""
+def fetch_stack_params(wanted: list[str]) -> dict[str, float]:
+    """The deployed agent stack's ``wanted`` parameters, as numbers."""
     stacks = aws(["cloudformation", "describe-stacks", "--stack-name", SPEND_CAP_STACK])
     try:
         params = {
             p["ParameterKey"]: float(p["ParameterValue"])
             for p in stacks["Stacks"][0]["Parameters"]
-            if p["ParameterKey"] in SPEND_CAP_METRICS.values()
+            if p["ParameterKey"] in wanted
         }
     except SHAPE_ERRORS as exc:
         raise _shape_error(SPEND_CAP_STACK, exc) from exc
-    missing = sorted(set(SPEND_CAP_METRICS.values()) - set(params))
+    missing = sorted(set(wanted) - set(params))
     if missing:
         raise AwsError(f"{SPEND_CAP_STACK} carries no {', '.join(missing)}")
+    return params
+
+
+def fetch_estimate(
+    days: list[str], params: dict[str, float] | None = None
+) -> dict[str, float]:
+    """The spend-cap alarms' estimate per UTC day, at the deployed rates."""
+    if params is None:
+        params = fetch_stack_params(list(SPEND_CAP_METRICS.values()))
     queries = [
         {
             "Id": f"m{i}",
@@ -1199,22 +1240,145 @@ def render_split(split: dict, tripped: bool) -> str:
 
 def spend_cap_day(estimate: float, gross: float, tolerance: float) -> dict:
     """The cap's estimate against the billed gross for one day. Billed past the
-    estimate by more than ``tolerance`` means the cap leaks; the estimate past
-    billed by more than it means the cap trips early — including an estimate
-    against a zero bill, which `reconcile_day` flags the same way.
+    estimate by more than ``tolerance`` means the cap leaks. The estimate past
+    billed by more than it is by design: every token is priced at the ceiling
+    rate set, so that reads as such and is never flagged. A judged estimate
+    against a zero bill is flagged apart: no ceiling explains it, and a broken
+    billed read looks exactly like it (`reconcile_day` flags it too).
     """
     d = drift(estimate, gross)
     judged = max(estimate, gross) >= MIN_JUDGED_DOLLARS
     leaking = judged and gross > estimate * (1 + tolerance)
-    early = judged and (gross == 0 or (d is not None and d > tolerance))
-    verdict = "cap LEAKING" if leaking else "trips EARLY" if early else "ok"
+    no_bill = judged and gross == 0
+    above = judged and d is not None and d > tolerance
+    verdict = (
+        "cap LEAKING"
+        if leaking
+        else "NO BILL against the estimate"
+        if no_bill
+        else "ok, estimate priced at the ceiling"
+        if above
+        else "ok"
+    )
     return {
         "estimate": estimate,
         "billed": gross,
         "drift": d,
         "verdict": verdict,
-        "flagged": leaking or early,
+        "flagged": leaking or no_bill,
     }
+
+
+def bare_model(model: str) -> str:
+    """The id a rates line keys: any context-window suffix (``[1m]``) dropped,
+    the Bedrock spelling normalized."""
+    return sm.normalize_model_id(model.split("[", 1)[0].strip())
+
+
+def configured_models(env: dict[str, str] | None = None) -> dict[str, str]:
+    """``{tier: model}`` for every tier the runtime config names a model for."""
+    env = os.environ if env is None else env
+    out = {}
+    for tier, name in TIER_VARS.items():
+        model = env.get(name, "").strip()
+        if model:
+            out[tier] = model
+    return out
+
+
+def ceiling_check(
+    deployed: dict[str, float],
+    models: dict[str, str],
+    lookup: Callable[[str], sm.Rates | None] = sm.rates_for,
+) -> dict:
+    """The deployed rate set against the dearest configured model per counter.
+
+    ``needed`` is, per rate parameter, the highest rate among the priced
+    models; ``enter`` is the value to deploy (the higher of the two), so a
+    counter already above the need keeps its value. ``short`` names each
+    parameter below its need; ``unpriced`` each model with no rates line.
+    """
+    priced: dict[str, sm.Rates] = {}
+    unpriced = []
+    for tier, model in models.items():
+        bare = bare_model(model)
+        rates = lookup(bare)
+        if rates is None:
+            unpriced.append(f"{bare} ({tier})")
+        else:
+            priced[bare] = rates
+    needed = {
+        param: max((getattr(r, field) for r in priced.values()), default=None)
+        for param, field in RATE_FIELD_OF.items()
+    }
+    short = [p for p, need in needed.items() if need is not None and deployed[p] < need]
+    enter = {
+        p: deployed[p] if needed[p] is None else max(deployed[p], needed[p])
+        for p in RATE_FIELD_OF
+    }
+    return {
+        "deployed": deployed,
+        "needed": needed,
+        "enter": enter,
+        "short": short,
+        "unpriced": unpriced,
+        "models": sorted(priced),
+        # No priced model means the check never ran: a line to look at.
+        "flagged": bool(short or unpriced or not priced),
+    }
+
+
+def render_ceiling(check: dict) -> tuple[str, list[str]]:
+    """The ceiling check's line and, when a rate is short, its walk-through."""
+    unpriced = check["unpriced"]
+    tail = f"; unpriced: {', '.join(unpriced)}" if unpriced else ""
+    if not check["short"]:
+        if not check["models"]:
+            return f"rate ceiling not checked: no configured model is priced{tail}", []
+        return (
+            f"rate ceiling ok for {len(check['models'])} priced model(s), at or "
+            f"under the deployed rates{tail}",
+            [],
+        )
+    line = (
+        f"rate ceiling BELOW the dearest configured model on "
+        f"{', '.join(check['short'])}{tail}"
+    )
+    steps = [f"enter these four values: {CEILING_WHERE}"]
+    for param, value in check["enter"].items():
+        now = check["deployed"][param]
+        steps.append(f"{param} {value:g}" + (f" (now {now:g})" if value != now else ""))
+    return line, steps
+
+
+def guard_main(day: str, provisional: bool, as_json: bool) -> int:
+    """The upkeep pass's spend line and rate-ceiling check, for one UTC day."""
+    try:
+        params = fetch_stack_params([*SPEND_CAP_METRICS.values(), SPEND_CAP_PARAM])
+        estimate = fetch_estimate([day], params)[day]
+        gross = sum(fetch_billed([day])[day].values())
+    except AwsError as exc:
+        print(f"fleet_cost: {exc}", file=sys.stderr)
+        return 2
+    deployed = {p: params[p] for p in RATE_FIELD_OF}
+    check = ceiling_check(deployed, configured_models())
+    spend = (
+        f"{day[5:]}{' provisional' if provisional else ''} (UTC): "
+        f"{money(gross)} Bedrock before credits, estimate {money(estimate)}, "
+        f"cap {money(params[SPEND_CAP_PARAM])}"
+    )
+    line, steps = render_ceiling(check)
+    report = {
+        "day": day,
+        "provisional": provisional,
+        "billed": gross,
+        "estimate": estimate,
+        "cap": params[SPEND_CAP_PARAM],
+        "spend_line": spend,
+        "ceiling": {**check, "line": line, "steps": steps},
+    }
+    print(json.dumps(report, indent=2) if as_json else "\n".join([spend, line, *steps]))
+    return 1 if check["flagged"] else 0
 
 
 def money(dollars: float) -> str:
@@ -1713,6 +1877,9 @@ def main(argv: list[str] | None = None) -> int:
     cmd = sub.add_parser("rates")
     cmd.add_argument("day", help="a complete UTC day")
     cmd.add_argument("--json", action="store_true", help="emit the full breakdown")
+    cmd = sub.add_parser("guard")
+    cmd.add_argument("--day", help="a complete UTC day (default: D-1)")
+    cmd.add_argument("--json", action="store_true", help="emit the full breakdown")
     cmd = sub.add_parser("local")
     cmd.add_argument("--json", action="store_true", help="emit the full breakdown")
     cmd.add_argument(
@@ -1725,6 +1892,14 @@ def main(argv: list[str] | None = None) -> int:
         return local_main(args.json, by_verb=args.by == "verb")
 
     today = datetime.datetime.now(datetime.timezone.utc).date()
+    yesterday = (today - datetime.timedelta(days=1)).isoformat()
+    if args.command == "guard":
+        try:
+            day = resolve_days([args.day or yesterday], today)[0]
+        except ValueError as exc:
+            print(f"fleet_cost: {exc}", file=sys.stderr)
+            return 2
+        return guard_main(day, day == yesterday, args.json)
     try:
         days = resolve_days([args.day] if args.command == "rates" else args.day, today)
     except ValueError as exc:

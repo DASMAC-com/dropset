@@ -254,9 +254,9 @@ bootstrap reads its per-day `reconcile` lines out loud, and only the
 settled reconcile is judged. Two rules bind beyond the tool: the bare
 `Amazon Bedrock` service reads zero every day, a convincing false
 negative (the bill is one Marketplace service per model), and the spend
-cap's `TokenRate*` stack parameters mirror one model's configured
-rate and must move with it. The rest of what it encodes —
-the exact rates, the classifier's ~8% gap, the cap's 1% margin,
+cap's `TokenRate*` stack parameters are a ceiling, per counter at least
+the dearest configured model's rate, checked daily by `guard`. The rest —
+the exact rates, the classifier's ~8% gap, the cap's all-Opus margin,
 substrate attribution and the local daily view — is in the same-named
 section of the [evidence ledger](context-economy-evidence.md).
 

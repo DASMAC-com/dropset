@@ -847,9 +847,11 @@ class UnitTest(unittest.TestCase):
         cases = [
             ((192.44, 190.88), "ok", False),
             ((100.0, 130.0), "cap LEAKING", True),
-            ((130.0, 100.0), "trips EARLY", True),
-            # A real estimate against no bill trips early, as reconcile flags it.
-            ((50.0, 0.0), "trips EARLY", True),
+            # Every token is priced at the ceiling, so an estimate far above
+            # the bill is by design and never flags.
+            ((130.0, 100.0), "ok, estimate priced at the ceiling", False),
+            # No ceiling explains a zero bill: a broken billed read looks so.
+            ((50.0, 0.0), "NO BILL against the estimate", True),
             # Below the judging floor, a day is reported but never flagged.
             ((2.0, 0.0), "ok", False),
             ((0.5, 3.0), "ok", False),
@@ -868,6 +870,178 @@ class UnitTest(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             fc.resolve_days(["2026-10-15"], today)
+
+
+#: A fixture rate table: placeholder ids and prices, none of them real.
+_GUARD_RATES = """
+claude-dear-1 10 50 1 12.5
+claude-cheap-1 1 5 0.1 2
+"""
+_DEPLOYED = {
+    "TokenRateInput": 10.0,
+    "TokenRateOutput": 50.0,
+    "TokenRateCacheRead": 1.0,
+    "TokenRateCacheWrite": 12.5,
+}
+_STACK = {
+    "Stacks": [
+        {
+            "Parameters": [
+                {"ParameterKey": k, "ParameterValue": str(v)}
+                for k, v in {**_DEPLOYED, "SpendCapUsd": 300}.items()
+            ]
+            + [{"ParameterKey": "AllowedSourceCidr", "ParameterValue": "x"}]
+        }
+    ]
+}
+
+
+class GuardTest(unittest.TestCase):
+    """The upkeep pass's spend line and rate-ceiling check."""
+
+    _MODELS = {
+        "DS_MODEL_ADVISOR": "claude-dear-1[1m]",
+        "DS_MODEL_EXECUTOR": "us.anthropic.claude-cheap-1-v1:0",
+    }
+
+    def test_configured_models_read_each_set_tier(self) -> None:
+        env = {
+            "DS_MODEL_ADVISOR": "a",
+            "DS_MODEL_EXECUTOR": "b",
+            "DS_MODEL_HELPER": " ",
+        }
+        self.assertEqual(fc.configured_models(env), {"advisor": "a", "executor": "b"})
+
+    def test_a_ceiling_at_the_dearest_model_passes(self) -> None:
+        with rates_fixture.rates(_GUARD_RATES):
+            check = fc.ceiling_check(
+                dict(_DEPLOYED), fc.configured_models(self._MODELS)
+            )
+        self.assertFalse(check["flagged"])
+        self.assertEqual(check["models"], ["claude-cheap-1", "claude-dear-1"])
+        line, steps = fc.render_ceiling(check)
+        self.assertIn("rate ceiling ok for 2 priced model(s)", line)
+        self.assertEqual(steps, [])
+
+    def test_a_short_counter_prints_the_four_values_and_where(self) -> None:
+        deployed = {**_DEPLOYED, "TokenRateOutput": 25.0}
+        with rates_fixture.rates(_GUARD_RATES):
+            check = fc.ceiling_check(deployed, fc.configured_models(self._MODELS))
+        self.assertTrue(check["flagged"])
+        self.assertEqual(check["short"], ["TokenRateOutput"])
+        line, steps = fc.render_ceiling(check)
+        self.assertIn("BELOW the dearest configured model on TokenRateOutput", line)
+        self.assertIn(
+            "CloudFormation console, the dropset-bedrock-agent stack", steps[0]
+        )
+        self.assertIn("Update, use the current template", steps[0])
+        self.assertEqual(
+            steps[1:],
+            [
+                "TokenRateInput 10",
+                "TokenRateOutput 50 (now 25)",
+                "TokenRateCacheRead 1",
+                "TokenRateCacheWrite 12.5",
+            ],
+        )
+
+    def test_a_model_with_no_rates_line_is_named_unpriced(self) -> None:
+        models = {**self._MODELS, "DS_MODEL_HELPER": "claude-new-2[1m]"}
+        with rates_fixture.rates(_GUARD_RATES):
+            check = fc.ceiling_check(dict(_DEPLOYED), fc.configured_models(models))
+        self.assertTrue(check["flagged"])
+        self.assertEqual(check["unpriced"], ["claude-new-2 (helper)"])
+        line, _ = fc.render_ceiling(check)
+        self.assertIn("unpriced: claude-new-2 (helper)", line)
+
+    def test_no_priced_model_is_not_checked_and_flagged(self) -> None:
+        with rates_fixture.rates(_GUARD_RATES):
+            none = fc.ceiling_check(dict(_DEPLOYED), {})
+            only = fc.ceiling_check(dict(_DEPLOYED), {"helper": "claude-new-2"})
+        for check in (none, only):
+            self.assertTrue(check["flagged"])
+            self.assertEqual(check["short"], [])
+            self.assertEqual(check["enter"], _DEPLOYED)
+            line, steps = fc.render_ceiling(check)
+            self.assertIn("rate ceiling not checked", line)
+            self.assertEqual(steps, [])
+        self.assertIn("unpriced: claude-new-2 (helper)", fc.render_ceiling(only)[0])
+
+    def test_guard_defaults_to_yesterday_marked_provisional(self) -> None:
+        real = datetime.datetime
+
+        class Frozen(real):
+            @classmethod
+            def now(cls, tz=None):
+                return real(2026, 10, 15, 12, tzinfo=tz)
+
+        with mock.patch.object(fc.datetime, "datetime", Frozen):
+            rc, report = self._guard(self._MODELS, argv=["guard", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["day"], "2026-10-14")
+        self.assertTrue(report["spend_line"].startswith("10-14 provisional (UTC)"))
+
+    def _guard(self, env: dict, deployed: dict | None = None, argv=None):
+        stack = _STACK
+        if deployed is not None:
+            stack = {
+                "Stacks": [
+                    {
+                        "Parameters": [
+                            {"ParameterKey": k, "ParameterValue": str(v)}
+                            for k, v in {**deployed, "SpendCapUsd": 300}.items()
+                        ]
+                    }
+                ]
+            }
+
+        def fake_aws(args):
+            return stack if args[0] == "cloudformation" else {}
+
+        # The operator's own tier ids must not reach the case.
+        tier_env = dict.fromkeys(fc.TIER_VARS.values(), "")
+        out = io.StringIO()
+        with (
+            rates_fixture.rates(_GUARD_RATES),
+            mock.patch.dict(os.environ, {**tier_env, **env}),
+            mock.patch.object(fc, "aws", side_effect=fake_aws),
+            mock.patch.object(fc, "fetch_estimate", return_value={"2026-10-14": 410.0}),
+            mock.patch.object(
+                fc,
+                "fetch_billed",
+                return_value={"2026-10-14": {"Claude (Amazon Bedrock Edition)": 120.5}},
+            ),
+            contextlib.redirect_stdout(out),
+        ):
+            rc = fc.main(argv or ["guard", "--day", "2026-10-14", "--json"])
+        return rc, json.loads(out.getvalue())
+
+    def test_guard_reports_the_spend_line_beside_the_estimate_and_cap(self) -> None:
+        rc, report = self._guard(self._MODELS)
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            report["spend_line"],
+            "10-14 (UTC): $120.50 Bedrock before credits, estimate $410.00, cap $300.00",
+        )
+        self.assertFalse(report["ceiling"]["flagged"])
+
+    def test_guard_exits_one_on_a_short_ceiling(self) -> None:
+        rc, report = self._guard(
+            self._MODELS, deployed={**_DEPLOYED, "TokenRateCacheWrite": 3.75}
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(report["ceiling"]["short"], ["TokenRateCacheWrite"])
+        self.assertIn("TokenRateCacheWrite 12.5 (now 3.75)", report["ceiling"]["steps"])
+
+    def test_guard_exits_two_on_an_aws_error(self) -> None:
+        err = io.StringIO()
+        with (
+            mock.patch.object(fc, "aws", side_effect=fc.AwsError("expired")),
+            contextlib.redirect_stderr(err),
+        ):
+            rc = fc.main(["guard", "--day", "2026-10-14"])
+        self.assertEqual(rc, 2)
+        self.assertIn("expired", err.getvalue())
 
 
 try:

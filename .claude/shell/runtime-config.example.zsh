@@ -24,15 +24,17 @@
 # (which nothing reads yet).
 
 # --- Model tiers (required; no model id is committed) -----------------------
-DROPSET_MODEL_ADVISOR='<model-id>'
-DS_MODEL_ADVISOR='<model-id>'
-DROPSET_MODEL_EXECUTOR='<model-id>'
-DS_MODEL_EXECUTOR='<model-id>'
-DROPSET_MODEL_HELPER='<model-id>'
-DS_MODEL_HELPER='<model-id>'
+# Exported: the upkeep pass's rate-ceiling check (`fleet_cost.py guard`) reads
+# each tier's model.
+export DROPSET_MODEL_ADVISOR='<model-id>'
+export DS_MODEL_ADVISOR='<model-id>'
+export DROPSET_MODEL_EXECUTOR='<model-id>'
+export DS_MODEL_EXECUTOR='<model-id>'
+export DROPSET_MODEL_HELPER='<model-id>'
+export DS_MODEL_HELPER='<model-id>'
 # Optional: Bedrock's background slot. Unset, Bedrock routes to the session's.
-DROPSET_MODEL_BACKGROUND='<model-id>'
-DS_MODEL_BACKGROUND='<model-id>'
+export DROPSET_MODEL_BACKGROUND='<model-id>'
+export DS_MODEL_BACKGROUND='<model-id>'
 # Optional advisor substrate override (default anthropic). A task's or chore's
 # substrate is its issue token's, so those tiers take none.
 # DROPSET_MODEL_ADVISOR_SUBSTRATE='bedrock'
@@ -90,8 +92,6 @@ export CARGO_BUILD_JOBS=8
 # export DROPSET_GATE_SLOTS=4           # heavy check runs at once; `off` for none
 # export DROPSET_GATE_START_TOGETHER=1  # gate: trigger, then race; 0 local first
 # export DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS=12 # queued-run fallback; 0 never
-# DROPSET_BEDROCK_REGION='us-west-2'
-# DS_BEDROCK_REGION='us-west-2'
 # DROPSET_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
 # DS_OP_READ_TIMEOUT=60            # seconds a launch's 1Password read may wait
 # DROPSET_HANDOFF_READ_TIMEOUT=5        # seconds a dispatched tab waits for its hand-off
