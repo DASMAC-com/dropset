@@ -2924,7 +2924,8 @@ _ds_plan_cycle() {
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name; the daily id seed, the cycle counter and markers
 # and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# No `plan` alias remains: a stale name is what the rename removed.
+# `plan` (below) is back as the one alias, on the operator's word (2026-12-06):
+# the verb they type to start the session.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -2941,6 +2942,11 @@ schedule() {
   _ds_disk_report
   _ds_daily_role plan schedule "$1"
 }
+
+# `plan [anthropic|bedrock]` is `schedule`, arguments and all: the same
+# pre-launch, tabs, display name and tier. The operator's start verb; nothing
+# else is renamed, so the skill, the session name and the tools stay `schedule`.
+plan() { schedule "$@"; }
 
 # Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
 # snapshots, the five biggest claimable buckets of 5 GB or more with the

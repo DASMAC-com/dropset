@@ -297,6 +297,15 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
+    def test_the_plan_verb_is_schedule_with_its_arguments(self):
+        # The operator's start verb: every form `schedule` takes or refuses,
+        # `plan` takes or refuses the same way, to the same launch.
+        for words in ("", " bedrock", " anthropic", " local", " anthropic extra"):
+            with self.subTest(words=words):
+                _, want = self._launch("schedule" + words, env=self._TOKEN)
+                _, got = self._launch("plan" + words, env=self._TOKEN)
+                self.assertEqual(got, want)
+
     def _plan_transcript(self):
         """Write a transcript for today's first `plan` id, so the launch reopens."""
         return (
