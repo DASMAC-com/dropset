@@ -23,6 +23,7 @@ members = [
   "indexer",
   "market-data",
   "node",
+  "programs/cpi-caller",
   "programs/dropset",
   "sdk/math-core",
   "sdk/interface",

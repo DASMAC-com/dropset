@@ -3019,6 +3019,29 @@ How it differs from `swap`:
 `swap` itself is unchanged: its arguments, accounts and soft-revert
 behavior are exactly as described above.
 
+**Under a calling program.** `tests/swap_exact_in_cpi.rs` takes the
+instruction by CPI from a test-only calling program
+(`programs/cpi-caller`, never deployed) whose taker is its own derived
+account, signing with its seeds, over plain token accounts that account
+owns. On the ten-vault cold book (every vault flushed in the same
+transaction), measured per side:
+
+| Take                 | Transaction | Caller  | Dropset |
+| -------------------- | ----------- | ------- | ------- |
+| 1 leg (buy and sell) | 104,423     | 104,273 | 102,260 |
+| 19 legs, buy         | 217,048     | 216,898 | 214,885 |
+| 19 legs, sell        | 216,994     | 216,844 | 214,831 |
+
+Dropset's own reading is identical to the same take sent directly, so
+the CPI costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP`
+(19 legs) completes under the caller, so the cap's bound on the 32 KiB
+default program heap holds one invocation deeper. The capped take needs
+a compute budget past the 200k default, well within the
+`SWAP_COMPUTE_UNIT_LIMIT` (600k) clients send. Sent directly, a take the
+book could fill only across more than 19 legs fails with
+`ExactInShortFill` and moves nothing, while `swap` on the same state
+fills exactly 19 legs and keeps the change.
+
 ## Events and emission
 
 The protocol emits structured events on its **cold paths** so off-chain

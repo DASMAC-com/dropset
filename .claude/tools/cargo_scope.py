@@ -133,9 +133,12 @@ DOC_ENV = {"RUSTDOCFLAGS": "-Dwarnings"}
 # affected set is built first (`ARTIFACT_BUILDS`) and pulls its consumers in.
 # Only the program crate's own `tests/` read `target/deploy/dropset.so` today
 # (the litesvm suites and the SDK conformance replay); a crate that starts
-# reading it joins the tuple.
+# reading it joins the tuple. They read the test-only calling program's
+# `cpi_caller.so` too, which the program crate's own `make program` builds,
+# so that crate needs no build entry of its own.
 PROGRAM_CRATE = "dropset"
-ARTIFACT_CONSUMERS = {PROGRAM_CRATE: ("dropset",)}
+CPI_CALLER_CRATE = "dropset-cpi-caller"
+ARTIFACT_CONSUMERS = {PROGRAM_CRATE: ("dropset",), CPI_CALLER_CRATE: ("dropset",)}
 ARTIFACT_BUILDS = {PROGRAM_CRATE: ["make", "program"]}
 # Paths outside the crate that its artifact build reads, so a change there
 # seeds the producer: `make program`'s recipe and Anchor's build settings.
