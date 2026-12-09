@@ -1336,7 +1336,7 @@ def render_ceiling(check: dict) -> tuple[str, list[str]]:
         if not check["models"]:
             return f"rate ceiling not checked: no configured model is priced{tail}", []
         return (
-            f"rate ceiling ok: {len(check['models'])} configured model(s) at or "
+            f"rate ceiling ok for {len(check['models'])} priced model(s), at or "
             f"under the deployed rates{tail}",
             [],
         )

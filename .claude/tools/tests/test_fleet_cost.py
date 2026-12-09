@@ -920,7 +920,7 @@ class GuardTest(unittest.TestCase):
         self.assertFalse(check["flagged"])
         self.assertEqual(check["models"], ["claude-cheap-1", "claude-dear-1"])
         line, steps = fc.render_ceiling(check)
-        self.assertIn("rate ceiling ok: 2 configured model(s)", line)
+        self.assertIn("rate ceiling ok for 2 priced model(s)", line)
         self.assertEqual(steps, [])
 
     def test_a_short_counter_prints_the_four_values_and_where(self) -> None:
