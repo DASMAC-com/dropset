@@ -34,7 +34,7 @@ export function getSwapExactInInstructionDataCodec(): FixedSizeCodec<SwapExactIn
 }
 
 export type SwapExactInAsyncInput<TAccountTaker extends string = string, TAccountMarket extends string = string, TAccountBaseMint extends string = string, TAccountQuoteMint extends string = string, TAccountBaseTokenProgram extends string = string, TAccountQuoteTokenProgram extends string = string, TAccountTakerBaseAccount extends string = string, TAccountTakerQuoteAccount extends string = string, TAccountMarketBaseTreasury extends string = string, TAccountMarketQuoteTreasury extends string = string, TAccountClock extends string = string, TAccountEventAuthority extends string = string, TAccountProgram extends string = string> =  {
-  /** Taker. Signs the input transfer; pays for nothing, so read-only. */
+  /** Taker. Signs the input transfer; pays no lamports, so read-only. */
 taker: TransactionSigner<TAccountTaker>;
 /** Market the book lives on. */
 market: Address<TAccountMarket>;
@@ -87,7 +87,7 @@ return Object.freeze({ accounts: [getAccountMeta(accounts.taker), getAccountMeta
 }
 
 export type SwapExactInInput<TAccountTaker extends string = string, TAccountMarket extends string = string, TAccountBaseMint extends string = string, TAccountQuoteMint extends string = string, TAccountBaseTokenProgram extends string = string, TAccountQuoteTokenProgram extends string = string, TAccountTakerBaseAccount extends string = string, TAccountTakerQuoteAccount extends string = string, TAccountMarketBaseTreasury extends string = string, TAccountMarketQuoteTreasury extends string = string, TAccountClock extends string = string, TAccountEventAuthority extends string = string, TAccountProgram extends string = string> =  {
-  /** Taker. Signs the input transfer; pays for nothing, so read-only. */
+  /** Taker. Signs the input transfer; pays no lamports, so read-only. */
 taker: TransactionSigner<TAccountTaker>;
 /** Market the book lives on. */
 market: Address<TAccountMarket>;
@@ -138,7 +138,7 @@ return Object.freeze({ accounts: [getAccountMeta(accounts.taker), getAccountMeta
 
 export type ParsedSwapExactInInstruction<TProgram extends string = typeof DROPSET_PROGRAM_ADDRESS, TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[]> = { programAddress: Address<TProgram>;
 accounts: {
-/** Taker. Signs the input transfer; pays for nothing, so read-only. */
+/** Taker. Signs the input transfer; pays no lamports, so read-only. */
 taker: TAccountMetas[0];
 /** Market the book lives on. */
 market: TAccountMetas[1];

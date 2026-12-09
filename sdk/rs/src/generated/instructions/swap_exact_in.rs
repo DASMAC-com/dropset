@@ -13,7 +13,7 @@ pub const SWAP_EXACT_IN_DISCRIMINATOR: [u8; 1] = [34];
 /// Accounts.
 #[derive(Debug)]
 pub struct SwapExactIn {
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     pub taker: solana_pubkey::Pubkey,
     /// Market the book lives on.
     pub market: solana_pubkey::Pubkey,
@@ -229,7 +229,7 @@ impl SwapExactInBuilder {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     #[inline(always)]
     pub fn taker(&mut self, taker: solana_pubkey::Pubkey) -> &mut Self {
         self.taker = Some(taker);
@@ -439,7 +439,7 @@ impl SwapExactInBuilder {
 
 /// `swap_exact_in` CPI accounts.
 pub struct SwapExactInCpiAccounts<'a, 'b> {
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     pub taker: &'b solana_account_info::AccountInfo<'a>,
     /// Market the book lives on.
     pub market: &'b solana_account_info::AccountInfo<'a>,
@@ -472,7 +472,7 @@ pub struct SwapExactInCpiAccounts<'a, 'b> {
 pub struct SwapExactInCpi<'a, 'b> {
     /// The program to invoke.
     pub __program: &'b solana_account_info::AccountInfo<'a>,
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     pub taker: &'b solana_account_info::AccountInfo<'a>,
     /// Market the book lives on.
     pub market: &'b solana_account_info::AccountInfo<'a>,
@@ -692,7 +692,7 @@ impl<'a, 'b> SwapExactInCpiBuilder<'a, 'b> {
         });
         Self { instruction }
     }
-    /// Taker. Signs the input transfer; pays for nothing, so read-only.
+    /// Taker. Signs the input transfer; pays no lamports, so read-only.
     #[inline(always)]
     pub fn taker(&mut self, taker: &'b solana_account_info::AccountInfo<'a>) -> &mut Self {
         self.instruction.taker = Some(taker);
