@@ -850,7 +850,8 @@ class UnitTest(unittest.TestCase):
             # Every token is priced at the ceiling, so an estimate far above
             # the bill is by design and never flags.
             ((130.0, 100.0), "ok, estimate priced at the ceiling", False),
-            ((50.0, 0.0), "ok, estimate priced at the ceiling", False),
+            # No ceiling explains a zero bill: a broken billed read looks so.
+            ((50.0, 0.0), "NO BILL against the estimate", True),
             # Below the judging floor, a day is reported but never flagged.
             ((2.0, 0.0), "ok", False),
             ((0.5, 3.0), "ok", False),
@@ -953,7 +954,34 @@ class GuardTest(unittest.TestCase):
         line, _ = fc.render_ceiling(check)
         self.assertIn("unpriced: claude-new-2 (helper)", line)
 
-    def _guard(self, env: dict, deployed: dict | None = None):
+    def test_no_priced_model_is_not_checked_and_flagged(self) -> None:
+        with rates_fixture.rates(_GUARD_RATES):
+            none = fc.ceiling_check(dict(_DEPLOYED), {})
+            only = fc.ceiling_check(dict(_DEPLOYED), {"helper": "claude-new-2"})
+        for check in (none, only):
+            self.assertTrue(check["flagged"])
+            self.assertEqual(check["short"], [])
+            self.assertEqual(check["enter"], _DEPLOYED)
+            line, steps = fc.render_ceiling(check)
+            self.assertIn("rate ceiling not checked", line)
+            self.assertEqual(steps, [])
+        self.assertIn("unpriced: claude-new-2 (helper)", fc.render_ceiling(only)[0])
+
+    def test_guard_defaults_to_yesterday_marked_provisional(self) -> None:
+        real = datetime.datetime
+
+        class Frozen(real):
+            @classmethod
+            def now(cls, tz=None):
+                return real(2026, 10, 15, 12, tzinfo=tz)
+
+        with mock.patch.object(fc.datetime, "datetime", Frozen):
+            rc, report = self._guard(self._MODELS, argv=["guard", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(report["day"], "2026-10-14")
+        self.assertTrue(report["spend_line"].startswith("10-14 provisional (UTC)"))
+
+    def _guard(self, env: dict, deployed: dict | None = None, argv=None):
         stack = _STACK
         if deployed is not None:
             stack = {
@@ -985,7 +1013,7 @@ class GuardTest(unittest.TestCase):
             ),
             contextlib.redirect_stdout(out),
         ):
-            rc = fc.main(["guard", "--day", "2026-10-14", "--json"])
+            rc = fc.main(argv or ["guard", "--day", "2026-10-14", "--json"])
         return rc, json.loads(out.getvalue())
 
     def test_guard_reports_the_spend_line_beside_the_estimate_and_cap(self) -> None:

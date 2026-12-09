@@ -1240,17 +1240,22 @@ def render_split(split: dict, tripped: bool) -> str:
 
 def spend_cap_day(estimate: float, gross: float, tolerance: float) -> dict:
     """The cap's estimate against the billed gross for one day. Billed past the
-    estimate by more than ``tolerance`` means the cap leaks, the one flag. The
-    estimate past billed by more than it is by design: every token is priced
-    at the ceiling rate set, so that reads as such and is never flagged.
+    estimate by more than ``tolerance`` means the cap leaks. The estimate past
+    billed by more than it is by design: every token is priced at the ceiling
+    rate set, so that reads as such and is never flagged. A judged estimate
+    against a zero bill is flagged apart: no ceiling explains it, and a broken
+    billed read looks exactly like it (`reconcile_day` flags it too).
     """
     d = drift(estimate, gross)
     judged = max(estimate, gross) >= MIN_JUDGED_DOLLARS
     leaking = judged and gross > estimate * (1 + tolerance)
-    above = judged and (gross == 0 or (d is not None and d > tolerance))
+    no_bill = judged and gross == 0
+    above = judged and d is not None and d > tolerance
     verdict = (
         "cap LEAKING"
         if leaking
+        else "NO BILL against the estimate"
+        if no_bill
         else "ok, estimate priced at the ceiling"
         if above
         else "ok"
@@ -1260,7 +1265,7 @@ def spend_cap_day(estimate: float, gross: float, tolerance: float) -> dict:
         "billed": gross,
         "drift": d,
         "verdict": verdict,
-        "flagged": leaking,
+        "flagged": leaking or no_bill,
     }
 
 
@@ -1318,7 +1323,8 @@ def ceiling_check(
         "short": short,
         "unpriced": unpriced,
         "models": sorted(priced),
-        "flagged": bool(short or unpriced),
+        # No priced model means the check never ran: a line to look at.
+        "flagged": bool(short or unpriced or not priced),
     }
 
 
