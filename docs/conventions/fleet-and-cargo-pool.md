@@ -19,8 +19,9 @@ so the session — and every Bash command its agent runs — inherits the pool
   different branches coexist, because
   cargo keys each by its exact version and features; the final binaries it
   copies to the top of `debug/` or `release/` are last-build-wins (see the
-  carve-outs below). Cargo locks the directory for
-  each compile's length, so two worktrees building at once in one lane
+  carve-outs and "A binary an integration test runs" below). Cargo locks
+  the directory for each compile's length, so two worktrees building at
+  once in one lane
   take turns at full width. The only visible change is cargo's one-line
   `Blocking waiting for file lock on …` message. **The lock covers
   compilation only**: `cargo test` releases it before running its
@@ -281,6 +282,30 @@ way, not through an inherited environment, so the digest sees it.
 **The editor is not in the pool.** VS Code launched from the Dock does
 not inherit shell exports, so its rust-analyzer checks into each
 worktree's `target/` with an unbounded job count.
+
+### A binary an integration test runs
+
+`CARGO_BIN_EXE_<name>` names the lane's top-level binary (for the node,
+`debug/dropset-node`), which the per-checkout keys do not reach: each checkout
+compiles into its own `deps/` slot, but every build copies its result to the one
+top-level path, and the last build wins. A test that starts the binary this way
+(the node's process tests, `node/tests/`) runs a sibling checkout's build
+whenever that build lands between this test's build and its run, and fails on
+output its own branch never prints. It reproduces with two checkouts on one
+lane, each under its own key: compile one's tests (`cargo test --no-run`), build
+the other's binary, then run the first's test executable, which starts the
+second's binary.
+
+**Re-run the test first.** A plain re-run copies this checkout's binary back to
+the top-level path even when nothing is compiled, so it clears a one-off race. A
+rebuild under the right key adds nothing, since the path is shared whatever the
+key. When the race recurs (a sibling building the same binary in a loop), run
+under the private `CARGO_TARGET_DIR` of "A false error" above, which no sibling
+reaches. The checks those tests make on what the node prints, shared in
+`node/tests/common/`, name this case. No in-test check detects it soundly: cargo
+does not relink a test when only its binary changed, so a binary newer than its
+test is a normal state, and the top-level `.d` file beside the binary is written
+only for a requested build, never for one a test pulls in.
 
 ### Gate slots
 

@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX};
+use common::{
+    kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX, SIBLING_BINARY,
+};
 
 fn assert_signal_shuts_down(signal: &str, test: &str) {
     let msgs = tabled_msgs();
@@ -34,8 +36,15 @@ fn assert_signal_shuts_down(signal: &str, test: &str) {
     let mut line = String::new();
     stdout.read_line(&mut line).expect("read the start line");
     let started = log_line(line.trim_end(), &msgs);
-    assert_eq!(started["msg"], "started", "first line: {line:?}");
-    assert_eq!(started["pid"], node.0.id(), "the pid on {line:?}");
+    assert_eq!(
+        started["msg"], "started",
+        "first line: {line:?}: {SIBLING_BINARY}"
+    );
+    assert_eq!(
+        started["pid"],
+        node.0.id(),
+        "the pid on {line:?}: {SIBLING_BINARY}"
+    );
 
     let sent = Instant::now();
     kill(signal, node.0.id());
@@ -58,7 +67,7 @@ fn assert_signal_shuts_down(signal: &str, test: &str) {
     assert!(
         lines[..settings]
             .contains(&"dropset-node setting DROPSET_NODE_DB_HOST localhost set".to_owned()),
-        "no DB_HOST setting line after {signal}: {lines:?}"
+        "no DB_HOST setting line after {signal}: {lines:?}: {SIBLING_BINARY}"
     );
     let logged: Vec<Value> = lines[settings..]
         .iter()
@@ -66,9 +75,15 @@ fn assert_signal_shuts_down(signal: &str, test: &str) {
         .collect();
     let last = logged
         .last()
-        .unwrap_or_else(|| panic!("no line after the settings: {lines:?}"));
-    assert_eq!(last["msg"], "shutting down", "after {signal}: {lines:?}");
-    assert_eq!(last["records_unwritten"], 0);
+        .unwrap_or_else(|| panic!("no line after the settings: {lines:?}: {SIBLING_BINARY}"));
+    assert_eq!(
+        last["msg"], "shutting down",
+        "after {signal}: {lines:?}: {SIBLING_BINARY}"
+    );
+    assert_eq!(
+        last["records_unwritten"], 0,
+        "records unwritten: {SIBLING_BINARY}"
+    );
 
     let exit = node.0.wait().expect("wait for dropset-node");
     assert!(
@@ -82,7 +97,7 @@ fn assert_signal_shuts_down(signal: &str, test: &str) {
         .expect("piped stderr")
         .read_to_string(&mut stderr)
         .expect("read stderr");
-    assert_eq!(stderr, "", "nothing on standard error");
+    assert_eq!(stderr, "", "nothing on standard error: {SIBLING_BINARY}");
     // Prompt means well inside the 60 s default heartbeat interval.
     assert!(
         sent.elapsed() < Duration::from_secs(10),
@@ -110,12 +125,17 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
     .output()
     .expect("run dropset-node");
     assert_eq!(out.status.code(), Some(2), "exit status");
-    assert!(out.stdout.is_empty(), "no log line: {:?}", out.stdout);
+    assert!(
+        out.stdout.is_empty(),
+        "no log line: {:?}: {SIBLING_BINARY}",
+        out.stdout
+    );
     assert_eq!(
         String::from_utf8(out.stderr).expect("utf-8 stderr"),
         "dropset-node: settings: DROPSET_NODE_DB_HOST is required and not set\n\
          dropset-node: settings: DROPSET_NODE_DB_NAME is required and not set\n\
-         dropset-node: settings: DROPSET_NODE_QUEUE_MB: expected a whole number, got \"big\"\n"
+         dropset-node: settings: DROPSET_NODE_QUEUE_MB: expected a whole number, got \"big\"\n",
+        "standard error: {SIBLING_BINARY}"
     );
 }
 
@@ -138,8 +158,8 @@ fn the_heartbeat_follows_its_setting() {
         .skip_while(|line| line.starts_with(SETTING_PREFIX))
         .map(|line| log_line(&line, &msgs))
         .find(|line| line["msg"] == "heartbeat")
-        .expect("a heartbeat line");
-    assert_eq!(beat["n"], 1);
+        .unwrap_or_else(|| panic!("no heartbeat line: {SIBLING_BINARY}"));
+    assert_eq!(beat["n"], 1, "the first heartbeat's n: {SIBLING_BINARY}");
     assert!(
         started.elapsed() < Duration::from_secs(10),
         "a 1 s heartbeat took {:?}",
