@@ -773,7 +773,7 @@ more, or a `rust-cache` restore under five seconds). A job a head cancel
 stopped before any runner took it is in no wait, so a local red's waits
 read low when GitHub is busy. The digest's **Gate tuning** section
 (`.claude/tools/gate_tuning.py`) is a list over the trailing seven days,
-no line over 80 columns, that the analyst prints whole each morning:
+no line over 80 columns, that the analyst prints whole at session start:
 
 - **The start flag: two facts, no suggestion.** The minutes saved, for
   each green gate that started together the finish time of the side that

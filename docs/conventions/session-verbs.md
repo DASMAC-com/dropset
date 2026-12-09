@@ -322,7 +322,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
-  the start-up chores: the **executor** tier, Bedrock by default, `anthropic`
+  the start-up work: the **executor** tier, Bedrock by default, `anthropic`
   by word, a reopen keeping the substrate its session recorded; the base repo,
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
