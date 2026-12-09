@@ -834,14 +834,26 @@ class RemoteFactsTest(unittest.TestCase):
         return ci_runs.remote_facts(FakeRunner(facts_rules(jobs)), REPO, HEAD)
 
     def test_a_warm_run_is_not_cold(self):
-        warm = [dict(GATE_JOBS[0], steps=[step(
-            "Run ./.github/actions/install-toolchain", at("01:40"), at("02:00"))]),
-            GATE_JOBS[1]]
+        warm = [
+            dict(
+                GATE_JOBS[0],
+                steps=[
+                    step(
+                        "Run ./.github/actions/install-toolchain",
+                        at("01:40"),
+                        at("02:00"),
+                    )
+                ],
+            ),
+            GATE_JOBS[1],
+        ]
         self.assertFalse(self.facts(warm)["cold"])  # fmt: skip
 
     def test_a_cache_restore_that_restored_nothing_is_cold(self):
-        empty = dict(GATE_JOBS[1], steps=[step("Run Swatinem/rust-cache@d15",
-                                               at("00:40"), at("00:42"))])
+        empty = dict(
+            GATE_JOBS[1],
+            steps=[step("Run Swatinem/rust-cache@d15", at("00:40"), at("00:42"))],
+        )
         self.assertTrue(self.facts([empty])["cold"])  # fmt: skip
 
     def test_a_running_job_has_no_remote_duration(self):

@@ -92,6 +92,12 @@ It prints the line the scheduler's bootstrap will say. Stamp a fold
 that filed nothing too (`--batches 0`): the stamp means the fold
 **ran**.
 
+**Print the digest's Gate tuning section whole**, in this tab, from
+the file the `digest` line names
+(`read_result.py <digest> --section '^Gate tuning$'`): the operator's
+evidence for the gate knobs (`docs/ci.md` → "Measuring it"). File
+nothing from it.
+
 **Gather the kill and merge candidates** while folding, since the
 fold already reads the evidence: a Backlog issue the title dedup
 (`linear_issue.py find`) shows to be the same work as another (a

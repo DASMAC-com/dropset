@@ -107,7 +107,9 @@ def rows(gates: list[dict], threshold: int) -> list[tuple[str, int, int, float]]
     return out
 
 
-def lower_rule(table: list[tuple[str, int, int, float]], threshold: int) -> tuple | None:
+def lower_rule(
+    table: list[tuple[str, int, int, float]], threshold: int
+) -> tuple | None:
     """The smallest count below the threshold, never 0 (which turns the
     fallback off), whose :data:`MIN_GATES` or more gates waited a median of
     :data:`SLOW_WAIT_S` or more: ``(suggested, row)``."""
@@ -132,9 +134,7 @@ def raise_rule(gates: list[dict]) -> tuple[float, float, int, int] | None:
     if len(fallback) < MIN_GATES or not cancelled:
         return None
     cost = sum(
-        (first_finish_s(g) or 0.0) / 60
-        for g in fallback
-        if g.get("outcome") == "green"
+        (first_finish_s(g) or 0.0) / 60 for g in fallback if g.get("outcome") == "green"
     )
     red = sum(1 for g in fallback if g.get("outcome") == "red-local")
     spared = red * statistics.median(cancelled)
@@ -145,9 +145,7 @@ def _minutes(seconds: float) -> str:
     return f"{seconds / 60:.0f} min" if seconds >= 60 else f"{seconds:.0f}s"
 
 
-def block(
-    records: list[dict], now: datetime, env: Mapping[str, str]
-) -> list[str]:
+def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[str]:
     """The block's lines over the :data:`WINDOW_DAYS` before ``now``."""
     since = (now - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     recent = [r for r in records if str(r.get("at", "")) >= since]
@@ -213,9 +211,7 @@ def _suggestions(table: list, threshold: int, gates: list[dict]) -> list[str]:
             f" {cost:.0f} min to green gates and spared {spared:.0f}"
             f" runner-min on {red} local red(s)"
         ]
-    return [
-        f"Threshold: no suggestion (each rule needs {MIN_GATES} gates behind it)"
-    ]
+    return [f"Threshold: no suggestion (each rule needs {MIN_GATES} gates behind it)"]
 
 
 def _fit(lines: list[str]) -> list[str]:

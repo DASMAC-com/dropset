@@ -457,7 +457,11 @@ def queued_runs(runner: Runner, repo: str, now: datetime | None = None) -> int |
 
 def _seconds(start: object, end: object) -> float | None:
     began, ended = _when(start), _when(end)
-    return None if began is None or ended is None else max(0.0, (ended - began).total_seconds())
+    return (
+        None
+        if began is None or ended is None
+        else max(0.0, (ended - began).total_seconds())
+    )
 
 
 def _cold(job: dict) -> bool:
