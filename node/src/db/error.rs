@@ -48,11 +48,15 @@ pub enum DbError {
         target: Target,
         source: sqlx::migrate::MigrateError,
     },
-    /// A down file failed; the versions above it are already reverted.
+    /// A down file failed and rolled back alone: the versions above it are
+    /// already reverted, so the database rests at `version`. `above` names
+    /// the ones this revert ran, newest first.
     Revert {
         target: Target,
         version: i64,
-        source: sqlx::migrate::MigrateError,
+        above: Vec<i64>,
+        // Boxed, so the list does not make every `DbError` larger.
+        source: Box<sqlx::migrate::MigrateError>,
     },
 }
 
@@ -89,12 +93,16 @@ impl fmt::Display for DbError {
             DbError::Revert {
                 target,
                 version,
+                above,
                 source,
-            } => write!(
-                f,
-                "reverting migration {version} on {target} failed, and it is \
-                 still applied: {source}"
-            ),
+            } => {
+                write!(f, "reverting migration {version} on {target} failed")?;
+                if !above.is_empty() {
+                    let list: Vec<String> = above.iter().map(i64::to_string).collect();
+                    write!(f, " after reverting {}", list.join(", "))?;
+                }
+                write!(f, "; the database rests at {version}: {source}")
+            }
         }
     }
 }
@@ -104,7 +112,8 @@ impl std::error::Error for DbError {
         match self {
             DbError::Token { source, .. } => Some(source.as_ref()),
             DbError::Connect { source, .. } => Some(source),
-            DbError::Migrate { source, .. } | DbError::Revert { source, .. } => Some(source),
+            DbError::Migrate { source, .. } => Some(source),
+            DbError::Revert { source, .. } => Some(source.as_ref()),
             DbError::ConnectTimeout { .. } | DbError::Changed { .. } | DbError::Ahead { .. } => {
                 None
             }

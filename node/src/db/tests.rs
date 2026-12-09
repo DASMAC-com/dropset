@@ -178,7 +178,8 @@ async fn no_error_prints_a_password_or_a_token() {
         DbError::Revert {
             target,
             version: 1,
-            source: MigrateError::VersionMissing(1),
+            above: vec![2],
+            source: Box::new(MigrateError::VersionMissing(1)),
         },
         refused_with_token,
     ];
@@ -244,6 +245,47 @@ fn the_ahead_error_names_both_versions_and_the_revert_line() {
 }
 
 #[test]
+fn only_a_first_line_comment_marks_a_down_file() {
+    let marked = migrate::marked_rows_not_restored;
+    assert!(marked("-- revert: rows not restored\nDROP TABLE t;"));
+    assert!(marked("-- revert: rows not restored  \r\nDROP TABLE t;"));
+    assert!(!marked("DROP TABLE t;\n-- revert: rows not restored"));
+    assert!(!marked("-- revert: rows restored\nDROP TABLE t;"));
+    assert!(!marked(""));
+}
+
+#[test]
+fn a_failed_down_file_names_where_the_database_rests() {
+    let target = target(&password_db("localhost", 5432));
+    let error = DbError::Revert {
+        target: target.clone(),
+        version: 2,
+        above: vec![4, 3],
+        source: Box::new(MigrateError::VersionMissing(2)),
+    };
+    assert!(
+        error.to_string().starts_with(
+            "reverting migration 2 on postgres@localhost:5432 failed after \
+             reverting 4, 3; the database rests at 2: "
+        ),
+        "{error}"
+    );
+    let first = DbError::Revert {
+        target,
+        version: 2,
+        above: Vec::new(),
+        source: Box::new(MigrateError::VersionMissing(2)),
+    };
+    assert!(
+        first.to_string().starts_with(
+            "reverting migration 2 on postgres@localhost:5432 failed; the \
+             database rests at 2: "
+        ),
+        "{first}"
+    );
+}
+
+#[test]
 fn every_migration_is_a_pair_and_they_ascend() {
     let ups: Vec<i64> = MIGRATOR
         .iter()
@@ -258,7 +300,10 @@ fn every_migration_is_a_pair_and_they_ascend() {
     assert!(!ups.is_empty(), "no migration embedded");
     assert!(ups.windows(2).all(|w| w[0] < w[1]), "ascending: {ups:?}");
     assert_eq!(ups, downs, "every up file has its down file");
-    assert_eq!(migrate::known_version(), *ups.last().expect("non-empty"));
+    assert_eq!(
+        migrate::known_version_of(&MIGRATOR),
+        *ups.last().expect("non-empty")
+    );
 }
 
 mod container;

@@ -3,16 +3,18 @@
 //! default suite skips it; `make test-postgres` runs it (docs/ci.md, "Tests
 //! (Postgres)").
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-use sqlx::migrate::Migrate;
+use sqlx::migrate::{Migrate, Migration, MigrationType, Migrator};
 use sqlx::{Connection, PgConnection};
 use testcontainers::core::{IntoContainerPort, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 
 use super::{password_db, PASSWORD};
-use crate::db::{self, DbError, Reverted};
+use crate::db::migrate::{migrate_with, plan_with, revert_with, status_with, ROWS_NOT_RESTORED};
+use crate::db::{self, DbError, PlanStep, RevertDone, Reverted, Status, Verdict, MIGRATOR};
 use crate::settings::{Db, DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER};
 
 /// Pinned by tag; bump it by hand.
@@ -267,19 +269,218 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     exec(&mut conn, "DELETE FROM _sqlx_migrations WHERE version = 7").await;
 
     // Revert to 0 leaves no table; migrating again restores them.
-    assert_eq!(db::revert(&db, 1).await.expect("nothing above 1"), []);
+    let none = db::revert(&db, 1).await.expect("nothing above 1");
+    assert_eq!(
+        none,
+        RevertDone {
+            reverted: Vec::new(),
+            rests_at: 1,
+        }
+    );
     let done = db::revert(&db, 0).await.expect("revert");
     assert_eq!(
         done,
-        [Reverted {
-            version: 1,
-            description: "manifest".to_owned(),
-        }]
+        RevertDone {
+            reverted: vec![Reverted {
+                version: 1,
+                description: "manifest".to_owned(),
+            }],
+            rests_at: 0,
+        }
     );
     assert!(tables(&mut conn).await.is_empty());
     assert_eq!(db::schema_version(&mut conn).await.expect("version"), None);
-    assert_eq!(db::revert(&db, 0).await.expect("nothing left"), []);
+    let left = db::revert(&db, 0).await.expect("nothing left");
+    assert!(left.reverted.is_empty(), "{left:?}");
     db::migrate(&db).await.expect("migrate after the revert");
     assert_eq!(tables(&mut conn).await, TABLES);
+    conn.close().await.expect("close");
+}
+
+/// This binary's migrations plus `extra`, each `(version, description, up,
+/// down)`: a newer binary's set, standing in for a second image.
+fn set_with(extra: &[(i64, &'static str, &'static str, &'static str)]) -> Migrator {
+    let mut migrations: Vec<Migration> = MIGRATOR.iter().cloned().collect();
+    for &(version, description, up, down) in extra {
+        for (kind, sql) in [
+            (MigrationType::ReversibleUp, up),
+            (MigrationType::ReversibleDown, down),
+        ] {
+            migrations.push(Migration::new(
+                version,
+                Cow::Borrowed(description),
+                kind,
+                Cow::Borrowed(sql),
+                false,
+            ));
+        }
+    }
+    Migrator {
+        migrations: Cow::Owned(migrations),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    }
+}
+
+/// The bookkeeping rows as they stand, or none when the table is absent.
+async fn applied(conn: &mut PgConnection) -> Vec<(i64, bool, Vec<u8>)> {
+    if !probe_exists(conn, "_sqlx_migrations").await {
+        return Vec::new();
+    }
+    sqlx::query_as("SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version")
+        .fetch_all(conn)
+        .await
+        .expect("applied")
+}
+
+async fn probe_exists(conn: &mut PgConnection, table: &str) -> bool {
+    sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
+        .bind(table)
+        .fetch_one(conn)
+        .await
+        .expect("to_regclass")
+}
+
+const FILLS_DOWN: &str = "-- revert: rows not restored\nDROP TABLE fill_probe;\n";
+
+/// The refusal proof: two sets stand in for the binaries at N+1 and N, in
+/// one database, through the whole sequence the rollback runs.
+#[tokio::test]
+#[ignore = "requires a Docker daemon: starts PostgreSQL 18 in a container"]
+async fn an_older_set_refuses_until_the_plan_is_applied() {
+    let (_container, db) = start().await;
+    let mut conn = db::connect(&db).await.expect("connect");
+    let newer = set_with(&[(
+        2,
+        "fills",
+        "CREATE TABLE fill_probe (id bigint PRIMARY KEY);\
+         INSERT INTO fill_probe VALUES (1);",
+        FILLS_DOWN,
+    )]);
+    assert!(FILLS_DOWN.starts_with(ROWS_NOT_RESTORED));
+
+    // On an empty database the plan does not even create the bookkeeping.
+    assert_eq!(plan_with(&db, &newer, 0).await.expect("empty plan"), []);
+    assert!(applied(&mut conn).await.is_empty());
+    let empty = status_with(&db, &newer).await.expect("status on empty");
+    assert_eq!(
+        empty,
+        Status {
+            database: 0,
+            binary: 2,
+        }
+    );
+    assert_eq!(empty.verdict(), Verdict::DatabaseBehind);
+
+    // The newer set migrates to 2, and matches.
+    migrate_with(&db, &newer)
+        .await
+        .expect("migrate the newer set");
+    let both = Status {
+        database: 2,
+        binary: 2,
+    };
+    assert_eq!(status_with(&db, &newer).await.expect("status"), both);
+
+    // The older set refuses, with the exact refusal message, and reads the
+    // database as ahead of it.
+    let error = migrate_with(&db, &MIGRATOR).await.expect_err("ahead");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the database postgres@127.0.0.1:{} is at 2, this binary knows up to 1; \
+             run `dropset-node db revert --to 1` from the newer image",
+            db.port()
+        )
+    );
+    let older = status_with(&db, &MIGRATOR).await.expect("status");
+    assert_eq!(older.verdict(), Verdict::DatabaseAhead);
+
+    // The plan names version 2 with its marked down file and changes nothing.
+    let before = applied(&mut conn).await;
+    let plan = plan_with(&db, &newer, 1).await.expect("plan");
+    assert_eq!(
+        plan,
+        [PlanStep {
+            version: 2,
+            description: "fills".to_owned(),
+            sql: FILLS_DOWN.to_owned(),
+            rows_not_restored: true,
+        }]
+    );
+    assert_eq!(applied(&mut conn).await, before, "the plan wrote nothing");
+    assert!(probe_exists(&mut conn, "fill_probe").await);
+
+    // The apply reverts to 1; the older set then matches and starts.
+    let done = revert_with(&db, &newer, 1).await.expect("apply");
+    assert_eq!(
+        done,
+        RevertDone {
+            reverted: vec![Reverted {
+                version: 2,
+                description: "fills".to_owned(),
+            }],
+            rests_at: 1,
+        }
+    );
+    assert!(!probe_exists(&mut conn, "fill_probe").await);
+    let status = status_with(&db, &MIGRATOR).await.expect("status");
+    assert_eq!(status.verdict(), Verdict::Match, "{status:?}");
+    let newer_status = status_with(&db, &newer).await.expect("status");
+    assert_eq!(newer_status.verdict(), Verdict::DatabaseBehind);
+    migrate_with(&db, &MIGRATOR)
+        .await
+        .expect("the older set starts");
+    assert_eq!(tables(&mut conn).await, TABLES);
+    conn.close().await.expect("close");
+}
+
+/// A revert across two versions whose second down file fails: the first
+/// stays reverted, the second rolls back whole, and the error names where
+/// the database rests.
+#[tokio::test]
+#[ignore = "requires a Docker daemon: starts PostgreSQL 18 in a container"]
+async fn a_revert_failing_partway_rests_at_a_whole_version() {
+    let (_container, db) = start().await;
+    let mut conn = db::connect(&db).await.expect("connect");
+    let set = set_with(&[
+        (
+            2,
+            "two",
+            "CREATE TABLE probe_two (id bigint);",
+            "DROP TABLE probe_two; DROP TABLE no_such_table;",
+        ),
+        (
+            3,
+            "three",
+            "CREATE TABLE probe_three (id bigint);",
+            "DROP TABLE probe_three;",
+        ),
+    ]);
+    migrate_with(&db, &set).await.expect("migrate to 3");
+
+    let error = revert_with(&db, &set, 1).await.expect_err("2's down fails");
+    assert!(
+        matches!(&error, DbError::Revert { version: 2, above, .. } if above == &[3]),
+        "{error}"
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("failed after reverting 3; the database rests at 2: "),
+        "{error}"
+    );
+    assert_eq!(
+        db::schema_version(&mut conn).await.expect("version"),
+        Some(2)
+    );
+    assert!(!probe_exists(&mut conn, "probe_three").await);
+    assert!(
+        probe_exists(&mut conn, "probe_two").await,
+        "rolled back whole"
+    );
+    let status = status_with(&db, &set).await.expect("status");
+    assert_eq!(status.verdict(), Verdict::DatabaseBehind);
     conn.close().await.expect("close");
 }
