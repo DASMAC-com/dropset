@@ -10,11 +10,12 @@ and prints a list, one fact a line, no line over :data:`WIDTH` columns:
 - the gates, their orders and how many fell back, and their median wall time;
 - each knob's value in force, read from the runtime config as the gate does;
 - the start flag's two facts, no suggestion: the minutes it saved (for each
-  green gate, whichever side finished first, which is what local first would
-  have added) and the runner-minutes spent on runs a local red cancelled;
+  green gate that started together, whichever side finished first, which is
+  what local first would have added) and the runner-minutes spent on runs a
+  local red cancelled;
 - the threshold's table, one row per queued count read below the threshold
-  (gates that started together) and one row for the fallback gates at or
-  over it: the gates and their median runner wait;
+  (gates that started together) and one row for the fallback gates: the
+  gates and their median runner wait;
 - the threshold's two rules, each needing :data:`MIN_GATES` gates behind it
   (:func:`lower_rule`, :func:`raise_rule`), as a suggestion line naming the
   variable, the value in force, the value suggested and the rows it rests
@@ -46,12 +47,14 @@ QUEUED_ENV = "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS"
 START_DEFAULT, QUEUED_DEFAULT = "1", "12"
 
 
-def in_force(env: Mapping[str, str]) -> tuple[str, int | None]:
-    """The start flag and the threshold as the gate reads them; a threshold
+def in_force(env: Mapping[str, str]) -> tuple[str | None, int | None]:
+    """The start flag and the threshold as the gate reads them; a value
     the gate would refuse is ``None``."""
     flag = env.get(START_ENV, START_DEFAULT).strip()
     raw = env.get(QUEUED_ENV, QUEUED_DEFAULT).strip()
-    return flag, int(raw) if raw.isdecimal() else None
+    return (flag if flag in ("0", "1") else None), (
+        int(raw) if raw.isdecimal() else None
+    )
 
 
 def _num(value: object) -> float | None:
@@ -84,26 +87,26 @@ def flake_count(races: list[dict]) -> int:
 def rows(gates: list[dict], threshold: int) -> list[tuple[str, int, int, float]]:
     """``(label, queued, gates, median runner wait s)``: one row per queued
     count read below ``threshold`` by a gate that started together, then
-    one for every gate that read ``threshold`` or more. A gate with no
-    queued count or no runner wait is in no row."""
+    one for the fallback gates, bucketed by each record's own flag (the
+    threshold may have changed during the week). A together gate at or
+    above today's threshold, or one with no queued count or runner wait,
+    is in no row."""
     exact: dict[int, list[float]] = {}
     over: list[float] = []
     for gate in gates:
         queued, wait = gate.get("queued"), _num(gate.get("runner_wait_s"))
         if not isinstance(queued, int) or wait is None:
             continue
-        if threshold and queued >= threshold:
+        if gate.get("fallback"):
             over.append(wait)
-        elif not gate.get("fallback"):
+        elif queued < threshold:
             exact.setdefault(queued, []).append(wait)
     out = [
         (f"{q} queued", q, len(w), statistics.median(w))
         for q, w in sorted(exact.items())
     ]
     if over:
-        out.append(
-            (f">={threshold} queued", threshold, len(over), statistics.median(over))
-        )
+        out.append(("fallback", threshold, len(over), statistics.median(over)))
     return out
 
 
@@ -160,18 +163,22 @@ def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[st
         f"Gates over {WINDOW_DAYS} days: {len(gates)} ({together} together,"
         f" {len(gates) - together} local first, {fallback} by fallback)",
         f"Median gate wall time, the gate's call to its verdict: {wall}",
-        f"In force: {START_ENV}={flag}",
+        f"In force: {START_ENV}=" + (flag or "refused by the gate"),
         f"In force: {QUEUED_ENV}="
         + (str(threshold) if threshold is not None else "refused by the gate"),
     ]
-    green = [g for g in gates if g.get("outcome") == "green"]
+    # Only a gate that started together saved anything: on a local-first
+    # one, the shorter side is time the order added.
+    green = [
+        g for g in gates if g.get("outcome") == "green" and g.get("order") == "together"
+    ]
     saved = [s for g in green if (s := first_finish_s(g)) is not None]
     cancelled = [
         c for g in gates if (c := _num(g.get("cancelled_runner_min"))) is not None
     ]
     out += [
         f"Start flag: {sum(saved) / 60:.0f} min saved over {len(saved)} green"
-        " gate(s), the side that finished first",
+        " together gate(s), the side that finished first",
         f"Start flag: {sum(cancelled):.1f} runner-min on {len(cancelled)} run(s)"
         " a local red cancelled",
         "Slot waits the remote settled first: "
@@ -181,7 +188,7 @@ def block(records: list[dict], now: datetime, env: Mapping[str, str]) -> list[st
         out.append(f"Threshold: {QUEUED_ENV} is 0 or refused, no queue read")
     else:
         table = rows(gates, threshold)
-        out.append("Queued at the trigger: gates, median runner wait")
+        out.append("Queued as the gate started: gates, median runner wait")
         out += [f"  - {label}: {n} gate(s), {wait:.0f}s" for label, _, n, wait in table]
         out += _suggestions(table, threshold, gates)
     out += [
@@ -206,12 +213,15 @@ def _suggestions(table: list, threshold: int, gates: list[dict]) -> list[str]:
     if raised:
         cost, spared, n, red = raised
         return [
-            f"Suggest {QUEUED_ENV} {threshold} -> {threshold + 1}, rows"
-            f" >={threshold} ({n} fallback gates): the fallback added"
+            f"Suggest {QUEUED_ENV} {threshold} -> {threshold + 1}, row"
+            f" fallback ({n} gates): the fallback added"
             f" {cost:.0f} min to green gates and spared {spared:.0f}"
             f" runner-min on {red} local red(s)"
         ]
-    return [f"Threshold: no suggestion (each rule needs {MIN_GATES} gates behind it)"]
+    return [
+        f"Threshold: no suggestion (neither rule held with {MIN_GATES} or more"
+        " gates behind it)"
+    ]
 
 
 def _fit(lines: list[str]) -> list[str]:

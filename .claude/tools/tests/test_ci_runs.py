@@ -685,10 +685,12 @@ def at(clock):
 GATE_JOBS = [
     {"created_at": at("00:00"), "started_at": at("01:30"),
      "completed_at": at("11:30"), "conclusion": "success",
+     "runner_name": "GitHub Actions 1",
      "steps": [step("Run ./.github/actions/install-toolchain",
                     at("01:40"), at("04:40"))]},
     {"created_at": at("00:00"), "started_at": at("00:30"),
      "completed_at": at("05:30"), "conclusion": "success",
+     "runner_name": "GitHub Actions 2",
      "steps": [step("Run Swatinem/rust-cache@d15", at("00:40"), at("01:00")),
                step("Post Run Swatinem/rust-cache@d15", at("05:00"),
                     at("05:01"))]},
@@ -728,6 +730,17 @@ class GateFallbackTest(unittest.TestCase):
         self.assertEqual((rec["order"], rec["fallback"], rec["queued"]),
                          ("local-first", True, 3))  # fmt: skip
         self.assertEqual(rec["flag"], 1)
+        # Read once, as the gate started, and never again mid-gate.
+        reads = [c for c in self.fake.calls if "status=queued" in " ".join(c)]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(self.fake.calls.index(reads[0]), 0)
+
+    def test_a_triggered_gate_that_cannot_read_head_is_recorded(self):
+        rules = trigger_rules()
+        rules[5] = ("rev-parse HEAD", [(0, HEAD + "\n", ""), (1, "", "fatal: x")])
+        code, _ = self.gate((0, "resign-branch | x"), fake=FakeRunner(rules))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.records[-1]["outcome"], ci_runs.OTHER)
 
     def test_below_the_threshold_the_gate_starts_together(self):
         self.fallback_gate(queued_reply(2, new=5), {ci_runs.QUEUED_ENV: "3"})
@@ -856,16 +869,29 @@ class RemoteFactsTest(unittest.TestCase):
         )
         self.assertTrue(self.facts([empty])["cold"])  # fmt: skip
 
-    def test_a_running_job_has_no_remote_duration(self):
+    def test_a_running_job_is_pending_and_counted_to_now(self):
         from datetime import datetime, timezone
 
         running = dict(GATE_JOBS[1], completed_at=None, conclusion=None)
         now = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
         fake = FakeRunner(facts_rules([GATE_JOBS[0], running]))
         facts = ci_runs.remote_facts(fake, REPO, HEAD, now=now)
-        self.assertNotIn("remote_s", facts)
+        # A job the wait did not block on can still run: the duration is
+        # over the completed jobs, and the pending one is counted.
+        self.assertEqual((facts["remote_s"], facts["pending_jobs"]), (690, 1))
         # 10 min for the finished job, 59.5 for the one counted to now.
         self.assertEqual(facts["runner_min"], 69.5)
+
+    def test_a_queued_job_with_no_runner_is_in_no_wait(self):
+        # GitHub stamps a queued job's started_at at about its creation,
+        # with no runner_name yet: a 0 s wait and runner-minutes it never
+        # spent, unless it is left out.
+        queued = dict(GATE_JOBS[1], started_at=at("00:00"), completed_at=None,
+                      conclusion=None, runner_name=None)  # fmt: skip
+        facts = self.facts([GATE_JOBS[0], queued])
+        self.assertEqual(facts["runner_wait_s"], 90)
+        self.assertEqual(facts["runner_min"], 10.0)
+        self.assertEqual(facts["pending_jobs"], 1)
 
     def test_a_failed_read_is_empty(self):
         fake = FakeRunner([("head_sha=", [(1, "", "HTTP 500")])])

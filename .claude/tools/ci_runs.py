@@ -485,11 +485,16 @@ def remote_facts(
     runner: Runner, repo: str, sha: str, now: datetime | None = None
 ) -> dict:
     """The gate record's remote facts for the ``pull_request`` runs on
-    ``sha``: ``runner_wait_s``, the median over the jobs that ran of start
-    minus creation; ``remote_s``, first creation to last completion;
-    ``runner_min``, the runner-minutes the jobs spent (a running job counted
-    to ``now``); ``cold`` (:func:`_cold`). A failed read is ``{}``, never a
-    raise: the record is best-effort."""
+    ``sha``: ``runner_wait_s``, the median of start minus creation over the
+    jobs a runner picked up; ``runner_min``, the runner-minutes those jobs
+    spent (a running one counted to ``now``); ``remote_s``, first creation to
+    last completion over the jobs completed, with ``pending_jobs`` naming
+    how many were not (a check the wait does not block on can still run);
+    ``cold`` (:func:`_cold`). A queued job already carries a ``started_at``
+    but no ``runner_name``, so only a named runner counts as picked up; a
+    job cancelled before pickup is in no wait, which biases a wait read
+    right after a head cancel low. A failed read is ``{}``, never a raise:
+    the record is best-effort."""
     try:
         data = _json(
             runner,
@@ -512,21 +517,25 @@ def remote_facts(
     if not ran:
         return {}
     now = now or datetime.now(timezone.utc)
+    picked = [j for j in ran if j.get("runner_name")]
     waits = [
-        w for j in ran if (w := _seconds(j.get("created_at"), j.get("started_at")))
-        is not None
+        w for j in picked
+        if (w := _seconds(j.get("created_at"), j.get("started_at"))) is not None
     ]  # fmt: skip
     spent = sum(
         _seconds(j.get("started_at"), j.get("completed_at") or now.isoformat()) or 0.0
-        for j in ran
-        if j.get("started_at")
+        for j in picked
     )
     made = [t for j in ran if (t := _when(j.get("created_at")))]
     ended = [t for j in ran if (t := _when(j.get("completed_at")))]
-    facts: dict = {"runner_min": round(spent / 60, 1), "cold": any(map(_cold, ran))}
+    facts: dict = {
+        "runner_min": round(spent / 60, 1),
+        "cold": any(map(_cold, ran)),
+        "pending_jobs": len(ran) - len(ended),
+    }
     if waits:
         facts["runner_wait_s"] = round(statistics.median(waits))
-    if made and ended and len(ended) == len(ran):
+    if made and ended:
         facts["remote_s"] = round((max(ended) - min(made)).total_seconds())
     return facts
 
@@ -720,6 +729,7 @@ def _gate(
         try:
             head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
         except Refused as exc:
+            facts["outcome"] = OTHER  # triggered, so recorded
             return 2, f"gate | {signed} | {triggered} | cannot read HEAD | {exc}"
         began = clock()
         code, verdict = local(repo, pr, True)

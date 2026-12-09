@@ -43,7 +43,7 @@ class Block(unittest.TestCase):
             self.assertLessEqual(len(line), gt.WIDTH, line)
             self.assertTrue(line.startswith(("- ", "  ")), line)
         self.assertIn("  - 2 queued: 5 gate(s), 75s", lines)
-        self.assertIn("  - >=12 queued: 3 gate(s), 90s", lines)
+        self.assertIn("  - fallback: 3 gate(s), 90s", lines)
         # A suggestion wraps under its item rather than running past 80.
         self.assertTrue(any(line.startswith("- Suggest") for line in lines))
 
@@ -52,17 +52,22 @@ class Block(unittest.TestCase):
         self.assertIn(f"- In force: {gt.START_ENV}=0", body)
         self.assertIn(f"- In force: {gt.QUEUED_ENV}=4", body)
         self.assertIn(f"{gt.QUEUED_ENV}=12", text([], {}))  # the gate's default
+        bad = text([], {gt.START_ENV: "yes", gt.QUEUED_ENV: "-1"})
+        self.assertIn(f"- In force: {gt.START_ENV}=refused by the gate", bad)
+        self.assertIn(f"- In force: {gt.QUEUED_ENV}=refused by the gate", bad)
 
     def test_the_start_flags_two_facts(self):
         records = [
             gate(local_s=120, remote_s=600),  # 2 min, local finished first
             gate(local_s=900, remote_s=480),  # 8 min
             gate(outcome="red-remote"),  # not green: saves nothing
+            gate(fallback=True),  # local first: the order added it, saved none
+            gate(order="local-first", queued=None),  # flag 0, the same
             gate(outcome="red-local", cancelled_runner_min=3.5),
             gate(outcome="red-local", cancelled_runner_min=1.5),
         ]
         body = text(records)
-        self.assertIn("- Start flag: 10 min saved over 2 green gate(s)", body)
+        self.assertIn("- Start flag: 10 min saved over 2 green together gate(s)", body)
         self.assertIn("- Start flag: 5.0 runner-min on 2 run(s)", body)
 
     def test_the_window_is_the_trailing_seven_days(self):
@@ -97,9 +102,17 @@ class LowerRule(unittest.TestCase):
     def test_never_suggests_0(self):
         self.assertNotIn("Suggest", text([gate(0, 300) for _ in range(9)]))
 
-    def test_a_fallback_gate_is_in_no_count_row(self):
-        table = gt.rows([gate(2, 75, fallback=True)], 12)
-        self.assertEqual(table, [])
+    def test_a_gate_is_bucketed_by_its_own_fallback_flag(self):
+        # The threshold was 2 when this gate fell back, 12 today: it is
+        # still a fallback gate, and a together gate that read 15 under a
+        # higher threshold is in no row.
+        records = [gate(2, 75, fallback=True), gate(15, 40), gate(3, 20)]
+        self.assertEqual(
+            gt.rows(records, 12), [("3 queued", 3, 1, 20), ("fallback", 12, 1, 75)]
+        )
+
+    def test_the_no_suggestion_line_names_both_reasons(self):
+        self.assertIn("neither rule held with 5 or more gates", text([gate(2, 59)] * 9))
 
 
 class RaiseRule(unittest.TestCase):
