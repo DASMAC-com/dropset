@@ -678,7 +678,7 @@ class DenyRuleTests(RepoFixture):
         """The doc's block and this tool's table must not drift apart: an
         operator pastes the one, and the upkeep checks the other."""
         text = CONVENTION.read_text(encoding="utf-8")
-        section = text.split("## The private-key guard hook", 1)[1]
+        section = text.split("## Wiring the private-key guard", 1)[1]
         section = section.split("\n## ", 1)[0]
         blocks = [
             json.loads(chunk.split("```", 1)[0])

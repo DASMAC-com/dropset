@@ -70,8 +70,8 @@ benefit of the doubt — the narrowing is only where the answer is knowable.
 
 A further line, `DENY-MISSING`, is about no guard script: it names a
 private-key or inline-code `permissions.deny` rule that is in no
-settings file (see `guard-hooks-edit-attribution-keys.md` → "The
-private-key guard hook" and "The inline-code deny rules"), and exits 1
+settings file (see `guard-hooks-edit-attribution-keys.md` → "Wiring the
+private-key guard" and "The inline-code deny rules"), and exits 1
 the same way.
 
 ## Wiring fails open
