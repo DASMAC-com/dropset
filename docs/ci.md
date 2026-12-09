@@ -1002,7 +1002,7 @@ under the same lease. Either way `prod` only names a commit main
 reaches: the move checks it again, against the full
 `refs/remotes/origin/main`. `point` holds `contents: write` and no
 secret, and the ordinary workflow token pushes; only the build job holds
-the two Docker Hub secrets. Only the operator runs or approves it; a
+the Docker Hub token. Only the operator runs or approves it; a
 session waits for the sync with `deploy_wait.py sync`
 (`docs/conventions/aws-infra.md` → "Waiting on a Git sync deploy").
 
@@ -1014,11 +1014,11 @@ anonymously whether `dasmac/dropset-node:<tag>` exists. If it does, the
 job pushes nothing and reports that image's digest: a tag is written
 once, so a deployment-file change that keeps the version builds nothing.
 Only a 404 counts as absent; any other reply fails the job rather than
-risk overwriting a published tag. Otherwise it logs in with the two
-Docker Hub secrets, confirms through the registry that the tag is
-absent (the anonymous API answers 404 for a private repository's tags),
-builds `node/Dockerfile` from the repo root with
-`BUILD_COMMIT` set to the full commit, and pushes the tag. Either way it
+risk overwriting a published tag. Otherwise it logs in to Docker Hub
+(the username variable, the token secret), confirms through the
+registry that the tag is absent (the anonymous API answers 404 for a
+private repository's tags), builds `node/Dockerfile` from the repo root
+with `BUILD_COMMIT` set to the full commit, and pushes the tag. Either way it
 prints the image, the commit, the digest and whether it pushed, and
 writes them to the run summary. The workflow's outputs carry the commit,
 the digest and `pushed` for a caller; when nothing was pushed, the
@@ -1064,7 +1064,7 @@ Three jobs, and no job holding a write token or a secret checks out the PR:
   `prod` and main, the holder record), never from the event, so a lost or
   repeated event does no harm.
 - `build`, on a stage only, calls `node-image-build.yml` with the PR's head
-  and the candidate tag. It holds the two Docker Hub secrets and a read-only
+  and the candidate tag. It holds the Docker Hub token and a read-only
   token; the PR's code runs only inside the image build.
 - `point` runs in the `staging` environment with `contents: write` and
   `deployments: write` and no secret. It moves `staging` with
@@ -1089,3 +1089,45 @@ deployments from `main` only**: a hand dispatch runs the workflow file of the
 ref it names, so without that rule a writer could run an edited `point`, which
 holds the write token. Creating the environment and that rule is the stack
 chore's.
+
+## 13. Action pins
+
+Every `uses:` naming an action outside this repo is fixed to a full
+40-character commit, GitHub-owned actions included, with no exception. A
+tag can be moved, and the next run then executes different code in jobs
+that hold the Docker Hub token, a `contents: write` token, the fee
+wallet secret, or caches that main's runs restore. A local reference
+(`./.github/actions/…`, `./.github/workflows/…`) is not pinned: it runs
+at the workflow's own commit. The rule covers `.github/workflows/*.yml`
+and every `action.yml` under `.github/actions/`.
+
+A pin is a folded scalar, with the full release version (never a major
+tag) in a comment on the `uses:` line and the reference on the next:
+
+```yaml
+- uses: >- # v6.1.0
+    actions/checkout@<40-character commit>
+```
+
+The `action-pins` lint hook (`.claude/tools/action_pins.py`) holds it in
+`make lint` and the Lint workflow. It reads lines, not YAML, and accepts
+the value on the `uses:` line or folded onto the next, refusing any
+other shape, a tag, a branch, a short commit, a `docker://` reference
+and a missing or major-only comment. It makes no network call, so a pin
+to the wrong commit (a fork's, or another release's) passes it: the PR
+that writes a pin lists each action's version and commit for the
+reviewer to check against the action's repository.
+
+**Raising a pin is by hand.** Resolve the release tag to its commit in
+the action's own repository
+(`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; an object of type
+`tag` is annotated, so read its `object.sha` through
+`git/tags/<sha>`), edit every reference to that action in one change,
+and update each comment to the new version. Prefer a release a few days
+old over one published that day. Nothing raises a pin on a schedule and
+no bot opens a PR for one: `.github/dependabot.yml` covers only the
+node's Docker base images. GitHub raises no Dependabot alert for an
+action pinned to a commit, so a vulnerable pinned version is found only
+by looking. The repository setting "Require actions to be pinned to a
+full-length commit SHA" is the server-side backstop, refusing at run
+time any reference not fixed to a full commit.

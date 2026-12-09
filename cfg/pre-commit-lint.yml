@@ -172,6 +172,16 @@ repos:
     types:
     - 'file'
   repo: 'local'
+# Every external `uses:` is fixed to a full commit with its release version in
+# a comment (docs/ci.md, "Action pins"), since a tag can be moved under a job
+# that holds a secret. Reads lines, makes no network call.
+- hooks:
+  - entry: 'python3 .claude/tools/action_pins.py'
+    files: '^\.github/(workflows/[^/]+\.ya?ml|actions/.+/action\.ya?ml)$'
+    id: 'action-pins'
+    language: 'system'
+    name: 'External actions are pinned to a full commit'
+  repo: 'local'
 # Every Rust service in infra/localnet/docker-compose.yml builds with its
 # context set to the repo root and its Dockerfile does `COPY . .`, so the root
 # `.dockerignore` is the only thing standing between a build and the whole

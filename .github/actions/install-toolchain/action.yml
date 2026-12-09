@@ -43,7 +43,8 @@ runs:
   # never fully restores.
   - id: 'cache-toolchain'
     name: 'Restore toolchain components'
-    uses: 'actions/cache/restore@v5'
+    uses: >- # v5.1.0
+      actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
     with:
       key: '${{ env.TOOLCHAIN_CACHE_KEY }}'
       path: |
@@ -114,7 +115,8 @@ runs:
       && github.event_name == 'push'
       && github.ref == 'refs/heads/main'
     name: 'Save toolchain components'
-    uses: 'actions/cache/save@v5'
+    uses: >- # v5.1.0
+      actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
     with:
       key: '${{ env.TOOLCHAIN_CACHE_KEY }}'
       path: |

@@ -28,7 +28,8 @@ jobs:
       pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"),
     # for the decks build only: every hook below runs on every change. The
     # `decks` class gates the merge queue too, the decided exception.
@@ -73,7 +74,8 @@ jobs:
     # the cache, and the pnpm it needs, are off on `push`; frontend.yml and
     # sdk.yml save the same store key from main.
     - id: 'setup-node'
-      uses: 'actions/setup-node@v6'
+      uses: >- # v6.5.0
+        actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         cache: >-
           ${{ github.event_name != 'push' && 'pnpm' || '' }}
@@ -83,7 +85,8 @@ jobs:
     - if: >-
         github.event_name != 'push'
       run: 'pnpm install --frozen-lockfile'
-    - uses: 'actions/setup-python@v6'
+    - uses: >- # v6.3.0
+        actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         cache: 'pip'
         cache-dependency-path: '.github/workflows/lint/requirements.txt'
@@ -123,7 +126,8 @@ jobs:
     - id: 'runner-image'
       run: 'echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"'
     - id: 'pre-commit-cache'
-      uses: 'actions/cache/restore@v5'
+      uses: >- # v5.1.0
+        actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
       with:
         key: 'pre-commit-lint-${{ steps.runner-image.outputs.os }}-${{
               runner.arch }}-node-${{
@@ -143,7 +147,8 @@ jobs:
         --config ${{ env.CONFIG_PATH }}
     - if: |
         always() && steps.pre-commit-cache.outputs.cache-hit != 'true'
-      uses: 'actions/cache/save@v5'
+      uses: >- # v5.1.0
+        actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
       with:
         key: 'pre-commit-lint-${{ steps.runner-image.outputs.os }}-${{
               runner.arch }}-node-${{
@@ -170,7 +175,8 @@ jobs:
       pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
     # every step below runs only when the PR's files reach the Rust build.
     - id: 'reach'
@@ -237,7 +243,8 @@ jobs:
         shared-key: 'rust-test-${{ runner.os }}'
     - if: |
         steps.reach.outputs.hit == 'true'
-      uses: 'actions/setup-python@v6'
+      uses: >- # v6.3.0
+        actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         cache: 'pip'
         cache-dependency-path: '.github/workflows/lint/requirements.txt'
@@ -277,7 +284,8 @@ jobs:
       pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
     # every step below runs only when the PR's files reach the tools tests.
     - id: 'reach'
@@ -299,12 +307,14 @@ jobs:
         package_json_file: 'frontend/package.json'
     - if: |
         steps.reach.outputs.hit == 'true'
-      uses: 'actions/setup-node@v6'
+      uses: >- # v6.5.0
+        actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         node-version-file: 'frontend/.node-version'
     - if: |
         steps.reach.outputs.hit == 'true'
-      uses: 'actions/setup-python@v6'
+      uses: >- # v6.3.0
+        actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         cache: 'pip'
         cache-dependency-path: '.github/workflows/lint/requirements.txt'

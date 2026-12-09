@@ -148,7 +148,8 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # Compiler version from the workspace `rust-toolchain.toml`; see the note
     # in lint.yml for the action choice and the neutralized defaults.
     - if: |
@@ -236,7 +237,8 @@ jobs:
       if: |
         needs.changes.outputs.code == 'true'
       name: 'Cache program .so'
-      uses: 'actions/cache@v5'
+      uses: >- # v5.1.0
+        actions/cache@caa296126883cff596d87d8935842f9db880ef25
       with:
         key: 'sbf-default-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
               env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
@@ -323,7 +325,8 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # Compiler version from the workspace `rust-toolchain.toml`; see the note
     # in lint.yml for the action choice and the neutralized defaults.
     - if: |
@@ -378,7 +381,8 @@ jobs:
       if: |
         needs.changes.outputs.code == 'true'
       name: 'Cache program .so'
-      uses: 'actions/cache@v5'
+      uses: >- # v5.1.0
+        actions/cache@caa296126883cff596d87d8935842f9db880ef25
       with:
         key: 'sbf-no-teardown-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
               env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
@@ -452,7 +456,8 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # Compiler version from the workspace `rust-toolchain.toml`; see the note
     # in lint.yml for the action choice and the neutralized defaults.
     - if: |
@@ -495,7 +500,8 @@ jobs:
       if: |
         needs.changes.outputs.code == 'true'
       name: 'Cache parity program .so pair'
-      uses: 'actions/cache@v5'
+      uses: >- # v5.1.0
+        actions/cache@caa296126883cff596d87d8935842f9db880ef25
       with:
         key: 'sbf-parity-${{ runner.os }}-${{ env.SOLANA_VERSION }}-${{
               env.ANCHOR_VERSION }}-${{ env.SBF_VERSION }}-${{
@@ -576,7 +582,8 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The crate selection is the Makefile's `POSTGRES_TEST_CRATES`, the one
     # owner a local run and review-pr also use; `postgres_ci_wiring.py` fails
     # lint when a crate gains a Docker-gated test the list does not name, or

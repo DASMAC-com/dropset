@@ -42,7 +42,8 @@ jobs:
       pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
     # The step-level change gate (docs/ci.md, "9. Step-level change gates"):
     # every step below runs only when the PR's files reach the frontend, and
     # always on merge_group and push.
@@ -58,7 +59,8 @@ jobs:
         package_json_file: 'frontend/package.json'
     - if: |
         steps.reach.outputs.hit == 'true'
-      uses: 'actions/setup-node@v6'
+      uses: >- # v6.5.0
+        actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         cache: 'pnpm'
         cache-dependency-path: 'pnpm-lock.yaml'
