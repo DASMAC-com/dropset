@@ -114,19 +114,17 @@ skipped (operator ruling, 2026-10-29: Done means prune):
 python3 .claude/tools/upkeep.py prune --apply --no-notifications
 ```
 
-`--no-notifications` skips the dismissal the pre-launch pass already
-ran (re-walking every settled PR took minutes for a sub-second prune).
-Its names' issues are completed or canceled with no PR open, so
-everything attached goes — the checkout, its `.git/worktrees`
-registration and the local branch — dirty or unpushed work included,
-since Done is the operator's own word. It runs after the pre-launch
-pass's digest step, and a tree whose session the digest has not read
-yet is held (`held: not yet digested`) until the next session start. Say in
-one line per name what it removed, **with each tip** — the only
-restore handle, via `git branch <name> <tip>` — then what it held: a
-live session's lock (`skipped`) or the digest hold, reported,
-never asked and never retried. Linear unreachable prunes nothing;
-say so.
+`--no-notifications` skips the dismissal the pre-launch pass already ran
+(re-walking every settled PR took minutes for a sub-second prune). Its names'
+issues are completed or canceled with no PR open, so everything attached goes —
+the checkout, its `.git/worktrees` registration and the local branch — dirty or
+unpushed work included, since Done is the operator's own word. It runs after the
+pre-launch pass's digest step, and a tree whose session the digest has not read
+yet is held (`held: not yet digested`) until the next development session. Say
+in one line per name what it removed, **with each tip** — the only restore
+handle, via `git branch <name> <tip>` — then what it held: a live session's lock
+(`skipped`) or the digest hold, reported, never asked and never retried. Linear
+unreachable prunes nothing; say so.
 
 **Then file the dependency bumps, unasked**, from the advisory list
 the pre-launch pass wrote beside its stamp:

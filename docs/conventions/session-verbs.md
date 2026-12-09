@@ -136,7 +136,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   no PR" for the shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
-  session; `plan` is its one alias, same arguments. It derives the session name
+  session; `dev` is its one alias, same arguments. It derives the session name
   `schedule-<day-of-month>` from today's date (run on the 14th → `schedule-14`;
   the daily id seed, the cycle counter and markers and the iTerm role stay keyed
   `plan`, the skill's old name, so existing ids keep resolving), `cd`s to the

@@ -425,10 +425,10 @@ to sign out would end it for every tab after.
 its own approval prompt, and an unattended launch would wait out its bound and
 refuse. The two givers, `session_dispatch.py` and `fleet_resume.py`, hand each
 tab they open whichever session secrets their own process holds, so after the
-operator's session-start approval a dispatched tab, Bedrock or subscription,
-needs no prompt for a secret its dispatcher holds. The mechanism lives in
-`.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take` in the
-shell init (the taker):
+operator's development-session approval a dispatched tab, Bedrock or
+subscription, needs no prompt for a secret its dispatcher holds. The mechanism
+lives in `.claude/tools/secrets_handoff.py` (the giver) and `_ds_handoff_take`
+in the shell init (the taker):
 
 - **One named pipe per launch**, `handoff/<key>.fifo` under the
   session-substrate directory beside the kick-off files, in a directory only the

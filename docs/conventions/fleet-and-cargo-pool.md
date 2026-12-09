@@ -215,12 +215,12 @@ close-out wipe, or the upkeep wipe when there is none. **The wipe applies
 whether or not upkeep is armed**: it is a cache clean, not a destructive item,
 so `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process table
 missed fails and reruns; the lane is a cache. The `schedule` pre-launch runs
-upkeep, so a bare `schedule` triggers the wipe at session start. The first build
-on each lane that day pays a cold dependency build of about five minutes, and
-every later build is incremental. The localnet program keypair in the lane's
-`deploy/` is re-staged from the committed file by `make program-keypair`, which
-`make program`, `make idl`, `make tui-prebuild` and the other program targets
-run first.
+upkeep, so a bare `schedule` triggers the wipe each development session. The
+first build on each lane that day pays a cold dependency build of about five
+minutes, and every later build is incremental. The localnet program keypair in
+the lane's `deploy/` is re-staged from the committed file by
+`make program-keypair`, which `make program`, `make idl`, `make tui-prebuild`
+and the other program targets run first.
 
 **There are two wipes; the upkeep one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last

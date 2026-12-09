@@ -1490,7 +1490,7 @@ skill-size:
 hook-wiring:
 	python3 .claude/tools/hook_wiring.py $(ARGS)
 
-# The model-free session-start upkeep pass, from the base repo root:
+# The model-free development-session upkeep pass, from the base repo root:
 # fast-forward, CLI upgrade, board-gated worktree/branch/notification cleanup,
 # the settings and memory checks, and the purge dry-run. Destructive steps
 # dry-run until DS_UPKEEP_ARMED=1; the report replaces one heading of the

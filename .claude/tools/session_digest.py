@@ -142,7 +142,7 @@ LIVE_SECONDS = 3600
 # time while the fleet runs, so the newest minutes are left to the next digest.
 UNTIL_MARGIN = datetime.timedelta(minutes=5)
 DEFAULT_SINCE_HOURS = 24
-# Rows per ranked list in a session block. The digest is read at every session start,
+# Rows per ranked list in a session block. The digest is read every development session,
 # so a block stays a few lines; the full tables are `session_metrics.py`'s.
 BLOCK_TOP_N = 3
 

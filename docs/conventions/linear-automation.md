@@ -39,45 +39,38 @@ them re-prompt. A new Linear-filing skill must follow the same
 pattern: reference the variable **names**, and keep the resolved
 UUIDs out of every committed file.
 
-**The trim-lever pipeline runs on the daily digest.** Sessions
-**report**; the analyst **judges**. A session ends by writing what it
-kept running into in its own `Session account` block (the
-`session-metrics` tail) and the daily upkeep pass's digest lifts each
-block verbatim beside
-that session's numbers (`docs/conventions/context-economy.md` → "The
-daily digest"). `trim-context` is the **fold analyst**: it reads the
-whole day's digest at once — every session's sinks, hardening
-candidates and account, plus its flagged lines, `## Wait` causes,
-`## Flows` shapes and `## Permission denials` — and judges which levers
-clear the reservoir bar
-(turn-eliminating, prose-subtracting or hardening, roughly 3k per
-occurrence; a planning-derived lever must be quality-preserving). A
-**wait lever** subtracts a recurring, named wait cause and files under
-its `wait:` fingerprint; a cause-less wait is reported, never filed.
-Each candidate is deduped twice: by fingerprint
-(`trim_levers.py probe` — a canceled match is a recorded rejection),
-and against the open Backlog **by title** (`linear_issue.py find`),
-since a near-duplicate under a different fingerprint is the likelier
-miss. A near-match is **folded into the existing issue as a new part**
-through the zero-echo append, never filed as a sibling, so the Backlog
-does not accumulate similar trim tasks. The rest file as **small
-themed** propose-only `Claude:` batches — roughly 4–5 parts each, one
-`**Fingerprint**:` per part, composed by `trim_levers.py compose` —
-**straight into Backlog with no milestone**: the fold runs in the
-**analyst**'s own tab at session start (`.claude/skills/analyze/SKILL.md`,
-or a by-hand run of it) and its output is already
-folded, so the park-then-promote hop executor filings take does not
-apply. The analyst hands the new batches, with the kill and merge
-candidates it gathered, to the curator as its first message, and
-writes a fold stamp the scheduler's bootstrap says
-(`upkeep.py fold-today`); the batches are reviewed from the
-curator's pool like any other un-parked Backlog task. A candidate
-rejected on judgment is filed `Canceled` with its reason, which
-suppresses it permanently. The coherence floor still governs product
-filings, and the meta-work fold is **size-bound too**, because session
-cost is roughly quadratic in session length — see
-`docs/conventions/context-economy.md` → "Session length is itself a
-cost lever".
+**The trim-lever pipeline runs on the daily digest.** Sessions **report**; the
+analyst **judges**. A session ends by writing what it kept running into in its
+own `Session account` block (the `session-metrics` tail) and the daily upkeep
+pass's digest lifts each block verbatim beside that session's numbers
+(`docs/conventions/context-economy.md` → "The daily digest"). `trim-context` is
+the **fold analyst**: it reads the whole day's digest at once — every session's
+sinks, hardening candidates and account, plus its flagged lines, `## Wait`
+causes, `## Flows` shapes and `## Permission denials` — and judges which levers
+clear the reservoir bar (turn-eliminating, prose-subtracting or hardening,
+roughly 3k per occurrence; a planning-derived lever must be quality-preserving).
+A **wait lever** subtracts a recurring, named wait cause and files under its
+`wait:` fingerprint; a cause-less wait is reported, never filed. Each candidate
+is deduped twice: by fingerprint (`trim_levers.py probe` — a canceled match is a
+recorded rejection), and against the open Backlog **by title**
+(`linear_issue.py find`), since a near-duplicate under a different fingerprint
+is the likelier miss. A near-match is **folded into the existing issue as a new
+part** through the zero-echo append, never filed as a sibling, so the Backlog
+does not accumulate similar trim tasks. The rest file as **small themed**
+propose-only `Claude:` batches — roughly 4–5 parts each, one `**Fingerprint**:`
+per part, composed by `trim_levers.py compose` — **straight into Backlog with no
+milestone**: the fold runs in the **analyst**'s own tab each development session
+(`.claude/skills/analyze/SKILL.md`, or a by-hand run of it) and its output is
+already folded, so the park-then-promote hop executor filings take does not
+apply. The analyst hands the new batches, with the kill and merge candidates it
+gathered, to the curator as its first message, and writes a fold stamp the
+scheduler's bootstrap says (`upkeep.py fold-today`); the batches are reviewed
+from the curator's pool like any other un-parked Backlog task. A candidate
+rejected on judgment is filed `Canceled` with its reason, which suppresses it
+permanently. The coherence floor still governs product filings, and the
+meta-work fold is **size-bound too**, because session cost is roughly quadratic
+in session length — see `docs/conventions/context-economy.md` → "Session length
+is itself a cost lever".
 
 **Trims are the analyst's, not a session's.** A session files deferred
 *implementation* work into the curator's pool and files nothing that

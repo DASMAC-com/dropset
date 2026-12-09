@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """File dependency bump tasks from the upkeep pass's advisory list — the
-analyst's session-start step. It files tasks; it bumps nothing.
+analyst's development-session step. It files tasks; it bumps nothing.
 
 Usage (from the base repo):
 
@@ -20,7 +20,7 @@ tasks"):
   filed — the report lists it as awaiting a fix.
 - **Batching.** One task per ecosystem (``rust``, ``javascript``,
   ``python``), never across them. The title is fixed per ecosystem, so the
-  next session start finds it.
+  next development session finds it.
 - **Dedup.** Each advisory is one part carrying
   ``**Fingerprint**: deps-<ecosystem>:<advisory id>``. An advisory already
   fingerprinted in any open bump task files nothing. A new one is appended to
@@ -125,7 +125,8 @@ def body_for(ecosystem: str, parts: list[dict]) -> str:
             f"Filed by the analyst from the upkeep pass's dependency advisories"
             f" (`deps_bumps.py`). Bump each {name} package below to its fixed"
             " version, then confirm `make deps-audit` no longer lists it. A later"
-            " session start appends a new advisory in this ecosystem as a new part.",
+            " development session appends a new advisory in this ecosystem"
+            " as a new part.",
             "## Parts",
             *[part(a) for a in parts],
         ]

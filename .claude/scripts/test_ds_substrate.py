@@ -297,13 +297,13 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
-    def test_the_plan_verb_is_schedule_with_its_arguments(self):
+    def test_the_dev_verb_is_schedule_with_its_arguments(self):
         # The operator's start verb: every form `schedule` takes or refuses,
-        # `plan` takes or refuses the same way, to the same launch.
+        # `dev` takes or refuses the same way, to the same launch.
         for words in ("", " bedrock", " anthropic", " local", " anthropic extra"):
             with self.subTest(words=words):
                 _, want = self._launch("schedule" + words, env=self._TOKEN)
-                _, got = self._launch("plan" + words, env=self._TOKEN)
+                _, got = self._launch("dev" + words, env=self._TOKEN)
                 self.assertEqual(got, want)
 
     def _plan_transcript(self):
@@ -1705,7 +1705,7 @@ class BedrockGateHint(SubstrateHarness):
 class VerbSurface(unittest.TestCase):
     """The retired verbs are gone and the new ones exist — a clean cut.
 
-    Ratified as one alias (`plan`, for `schedule`, on the operator's word):
+    Ratified as one alias (`dev`, for `schedule`, on the operator's word):
     the family is small and every launcher is the operator's own muscle
     memory, so any other second name for a verb is the outcome to avoid.
     """
@@ -1723,7 +1723,7 @@ class VerbSurface(unittest.TestCase):
         for verb in (
             "issue",
             "schedule",
-            "plan",
+            "dev",
             "fleet",
             "cdds",
             "models",
@@ -1734,10 +1734,10 @@ class VerbSurface(unittest.TestCase):
     def test_retired_verbs_are_gone(self):
         # `housekeeping` too: deleted, not aliased, once the scheduler's verb
         # absorbed it; `explore`, retired into `architect` with no alias or
-        # stub; and `task`, `chore` and `architect`, which `issue <n>`
-        # replaced outright. (`plan`, renamed `schedule`, is back as its alias.)
+        # stub; `plan`, renamed `schedule` with no alias; and `task`, `chore`
+        # and `architect`, which `issue <n>` replaced outright.
         retired = ("aps", "raps", "naps", "rnaps", "paps", "haps", "caps", "faps")
-        old = ("housekeeping", "explore", "task", "chore", "architect")
+        old = ("housekeeping", "explore", "plan", "task", "chore", "architect")
         for verb in (*retired, *old):
             with self.subTest(verb=verb):
                 self.assertFalse(

@@ -35,7 +35,7 @@ batch at the end.
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
 It is advisor tier, **Bedrock** by default; `curate anthropic` is
-the escape. The fresh-day `schedule` pre-launch opens it at session start
+the escape. The `schedule` pre-launch opens it each development session
 beside the analyst's tab (the analyst dispatches it when that tab
 did not open), or the operator types `curate`. The `curate` shell
 verb pins the

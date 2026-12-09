@@ -515,7 +515,7 @@ typeset -ga _ds_handed=()
 # named pipe per launch, `handoff/<key>.fifo` beside the kick-off files, in a
 # directory only the user can enter, and writes the secrets its own process
 # holds into it once this side opens it. That way a dispatched tab raises no
-# 1Password prompt of its own, and the operator approves once at session start.
+# 1Password prompt of its own, and the operator approves once per development session.
 #
 # The key is `_ds_launch_key` (dynamic scope): the issue number `issue` sets,
 # or the daily verb's name. It is cleared once read, so the take happens once
@@ -2675,7 +2675,7 @@ _ds_task_resume() {
   return $rc
 }
 
-# Internal: the model-free session-start upkeep pass (.claude/tools/upkeep.py), run in
+# Internal: the model-free development-session upkeep pass (.claude/tools/upkeep.py), run in
 # the operator's terminal by the `schedule` pre-launch, so a hung step is
 # visible here rather than buried in a session. The tool writes the Planning
 # document's upkeep heading, which the bootstrap reads; destructive items wait
@@ -2755,7 +2755,7 @@ _ds_upkeep() {
 # Internal: the pre-launch's own lines, one per check, printed above the
 # upkeep report's first block (bare, when the pass is skipped). This is the ONE
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
-# line: print it here, one line each, so the session-start tab reads top to bottom
+# line: print it here, one line each, so the development session's tab reads top to bottom
 # as header, these lines, then NEEDS A LOOK. None yet.
 _ds_prelaunch_notes() {
   :
@@ -2924,8 +2924,9 @@ _ds_plan_cycle() {
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name; the daily id seed, the cycle counter and markers
 # and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# `plan` (below) is back as the one alias, on the operator's word (2026-12-06):
-# the verb they type to start the session.
+# No `plan` alias remains: a stale name is what the rename removed. `dev`
+# (below) is the one alias, on the operator's word (2026-12-09): the verb
+# they type to start the development session.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -2943,10 +2944,10 @@ schedule() {
   _ds_daily_role plan schedule "$1"
 }
 
-# `plan [anthropic|bedrock]` is `schedule`, arguments and all: the same
+# `dev [anthropic|bedrock]` is `schedule`, arguments and all: the same
 # pre-launch, tabs, display name and tier. The operator's start verb; nothing
 # else is renamed, so the skill, the session name and the tools stay `schedule`.
-plan() { schedule "$@"; }
+dev() { schedule "$@"; }
 
 # Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
 # snapshots, the five biggest claimable buckets of 5 GB or more with the
@@ -3014,7 +3015,7 @@ _ds_plan_fresh_day() {
 # never overridden by a fallback here. On a clean dispatch the per-tab,
 # roll-call and client-count lines fold into two closing lines (a hold or a
 # driver failure still prints as the tool wrote it): `Opened:` with each tab's
-# tty and the client count, then what the session start waits on — once an analyst is
+# tty and the client count, then what the development session waits on — once an analyst is
 # up; a held analyst is itself the wait.
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
@@ -3317,8 +3318,8 @@ _ds_analyze() {
   fi
   local scheduler="${DS_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
-  # A marker written before the verb's rename records `plan`; read it as
-  # `schedule`, the name the pre-launch writes and the dispatcher types.
+  # A marker written before the verb's rename records `plan`, which no
+  # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
   [[ "${DROPSET_DAILY_TABS_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role analyze
   # The promotion cap rides on the tab whatever the switch: a waiting analyst

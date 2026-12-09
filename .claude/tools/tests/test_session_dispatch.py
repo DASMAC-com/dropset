@@ -244,7 +244,7 @@ class Grammar(unittest.TestCase):
             session_dispatch.validate(["housekeeping"])
 
     def test_the_renamed_plan_verb_is_unknown(self):
-        # The dispatcher types `schedule`; `plan` is a shell alias only.
+        # Renamed `schedule` with no alias, so the old word is refused.
         for argv in (["plan"], ["plan", "anthropic"]):
             with self.subTest(argv=argv), self.assertRaises(ValueError) as caught:
                 session_dispatch.validate(argv)

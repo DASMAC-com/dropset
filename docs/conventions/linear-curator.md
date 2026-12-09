@@ -203,7 +203,7 @@ notes and the board, states the inbox remaining (count and ids), runs its
 session-metrics tail with its cost, and prints
 `CLEAR TO CLOSE — close this window`, so its tab goes yellow once (`curate` →
 `closeout.md`). With no curator live at the close the notes stand, and the
-session-start bootstrap's rewrite consolidates them. (The order before
+next bootstrap's rewrite consolidates them. (The order before
 2026-12-02 ran the other way: the scheduler sent "closing for the day", the
 curator stopped, and the scheduler wrote the close-out rewrite and the day
 report.)

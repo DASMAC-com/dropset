@@ -2,7 +2,7 @@
 """The digest's gate tuning block: what the merge gates did, and the knobs.
 
 ``session_digest.py`` calls :func:`block` with every record of
-``ci_verdicts.py``'s log; the analyst prints the block whole at session start.
+``ci_verdicts.py``'s log; the analyst prints the block whole each development session.
 It reads the ``gate`` records ``ci_runs.py gate`` appends and the ``race``
 records ``verify_head.py`` appends, over the trailing :data:`WINDOW_DAYS`,
 and prints a list, one fact a line, no line over :data:`WIDTH` columns:

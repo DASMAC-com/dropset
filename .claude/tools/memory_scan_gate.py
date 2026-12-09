@@ -14,7 +14,7 @@ lever proposed — "at most once per day, *or* when the store changed"):
 * the memory store changed since the last scan (a memory added / removed /
   edited — detected by a content signature over every ``*.md`` in the store);
 * at least ``--min-interval-hours`` have elapsed since the last scan (default
-  20h) — the daily floor, so the session-start pass still re-scans to catch
+  20h) — the daily floor, so each development session's pass still re-scans to catch
   staleness the repo introduced around otherwise-unchanged memories, while an
   early next-day pass still inside that window skips.
 
