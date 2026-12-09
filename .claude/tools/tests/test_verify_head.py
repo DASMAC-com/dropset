@@ -694,8 +694,12 @@ class FullModeTest(unittest.TestCase):
         stages, _ = vh.full_plan(rows, frozenset(plan.targets), tuple(plan.hooks))
         return dict(stages), plan
 
-    def test_a_docs_only_branch_runs_the_file_level_hooks_and_nothing_else(self):
-        stages, plan = self.plan(["docs/ci.md", "README.md"])
+    def test_a_docs_only_branch_adds_the_tools_tests_as_ci_does(self):
+        stages, _ = self.plan(["docs/ci.md", "README.md"])
+        self.assertEqual(list(stages), ["lint", "tools-tests"])
+
+    def test_a_template_only_branch_runs_the_file_level_hooks_and_nothing_else(self):
+        stages, plan = self.plan(["infra/aws/node.yml"])
         self.assertEqual(
             stages,
             {"lint": ["env", "SKIP=biome,clippy,rustdoc,tsc,tsc-sdk", "make", "lint"]},
