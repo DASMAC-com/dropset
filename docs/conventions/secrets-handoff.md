@@ -21,7 +21,8 @@ gate's re-read) and points here.
   (`issue`, `schedule` and `dev`, `curate`, `analyze`) unsets
   `_DS_HANDOFF_BEDROCK` in an `always` block (`_ds_handoff_drop`), so a launch
   refused before the client leaves no Bedrock token parked in the tab, and
-  nothing is printed. A retyped verb in that tab reads 1Password again,
+  nothing is printed. The handed Linear and GitHub values stay exported, as a
+  typed launch's do. A retyped verb in that tab reads 1Password again,
   prompting once the tab's sign-in has ended; keeping the token for a
   prompt-free retry was the road not taken.
 - **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
