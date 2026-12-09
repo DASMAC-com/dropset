@@ -265,16 +265,16 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::ECR::Repository'
-  # The node's five plain settings per environment, read by the service
-  # stack's task definition from /<env>/<setting>. Each value is the node's
-  # own default (docs/node.md); a change is a commit and a foundation deploy,
-  # never a put-parameter, so the stack never drifts. ECS reads a value only
-  # at a task's start, and stops a new container that names a missing
-  # parameter.
-  # C3. Each secret is created empty and filled by hand; ECS stops a new
-  # container whose secret is missing or empty. The names are the ones
-  # node-service.yml reads, <env>/rpc/<chain> and <env>/<exchange>/key-id
-  # and /secret, each behind that stack's switch.
+  # The node's per-environment config, in key order: secrets and plain
+  # settings interleave. C3. Each secret is created empty and filled by hand;
+  # ECS stops a new container whose secret is missing or empty. The names are
+  # the ones node-service.yml reads, <env>/rpc/<chain> and
+  # <env>/<exchange>/key-id and /secret, each behind that stack's switch. The
+  # five plain settings are read by the service stack's task definition from
+  # /<env>/<setting>. Each value is the node's own default (docs/node.md); a
+  # change is a commit and a foundation deploy, never a put-parameter, so the
+  # stack never drifts. ECS reads a value only at a task's start, and stops a
+  # new container that names a missing parameter.
   ProdCoinbaseKeyIdSecret:
     Properties:
       Description: 'DROPSET_NODE_COINBASE_KEY_ID: the Coinbase API key id.'
