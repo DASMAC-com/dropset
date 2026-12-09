@@ -21,8 +21,8 @@ infra/aws/
   node-connection.yml the node's GitHub connection, which the deploy
                       watcher's repository link reads
   node-foundation.yml the node's Docker Hub pull-through cache and image
-                      repository, its secrets, its task roles (prod and
-                      staging)
+                      repository, its secrets and settings parameters,
+                      its task roles (prod and staging)
   node-network.yml    the node's VPC, subnets, routing, security groups
   node-database.yml   the node's prod Aurora PostgreSQL Serverless v2
                       cluster, its subnet group and instance
@@ -260,7 +260,13 @@ What each holds:
   and the cache repository `docker-hub/dasmac/dropset-node`, created
   ahead of the first pull so that it is immutable and keeps the newest 50
   images. The node's secrets, `<env>/solana/rpc-url` and
-  `<env>/evm/rpc-urls`, for prod and staging. A task execution role and a
+  `<env>/evm/rpc-urls`, for prod and staging. The node's five plain
+  settings in Parameter Store, per environment, each at the node's own
+  default (`docs/node.md`): `/<env>/enable` `ingest,record`,
+  `/<env>/queue-mb` `256`, `/<env>/fee-refresh-secs` `3600`,
+  `/<env>/heartbeat-secs` `60` and `/<env>/sample-secs` `10`. A value
+  changes by a commit and a foundation deploy, never a `put-parameter`,
+  so the stack never drifts. A task execution role and a
   task role per environment: the first pulls the image, writes the
   environment's log group (`/dropset-node/<env>`) and reads its secrets
   and parameters; the second carries the ECS Exec channel. A service
@@ -439,9 +445,9 @@ and in `prod` mode the database host and name are plain values. The five
 plain settings (`DROPSET_NODE_ENABLE`, `_QUEUE_MB`, `_FEE_REFRESH_SECS`,
 `_HEARTBEAT_SECS`, `_SAMPLE_SECS`) are read from Parameter Store at
 `/<env>/enable`, `/<env>/queue-mb`, `/<env>/fee-refresh-secs`,
-`/<env>/heartbeat-secs` and `/<env>/sample-secs`. Create them by hand,
-once per environment, before the first tag is set; the template creates
-none, and ECS does not start a container that names a missing one. The
+`/<env>/heartbeat-secs` and `/<env>/sample-secs`, which the foundation
+creates for each environment (above); this template only names them,
+and ECS does not start a container that names a missing one. The
 secrets come from Secrets Manager, each behind a switch that stays
 `false` until the secret is filled, since an empty listed secret also
 stops the container: `SolanaRpcSecret`, `EthereumRpcSecret` and
