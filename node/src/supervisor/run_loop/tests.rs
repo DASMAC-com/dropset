@@ -646,7 +646,7 @@ fn beats(journal: &Journal) -> Vec<crate::logger::Beat> {
 
 /// The supervisor with a heartbeat every `every`, counted from now.
 fn beating(journal: &Journal, every: Duration) -> (Supervisor, Handle) {
-    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     let heartbeat = Heartbeat::new(every, Instant::now());
     (supervisor.with_heartbeat(heartbeat), handle)
 }
