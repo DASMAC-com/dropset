@@ -14,9 +14,13 @@ first step that fails::
    hook on Bash, so it never sees a commit this tool makes; the scan here is
    its stand-in, and an attribution refuses the commit.
 2. **Stage** each ``<path>`` given (``git add -- <path> ...``, never ``-A``),
-   then refuse when nothing is staged, or when a staged skill file's
-   rendered region differs from its ``.claude/shared/`` source
-   (:func:`render_drift`, which names the source to edit instead).
+   then refuse when nothing is staged. **Format** the wholly staged files
+   with the lint config's fixers (:data:`FIXER_HOOKS`, one pre-commit run)
+   and restage what they rewrote (:func:`format_staged`; ``--no-format``
+   skips it), so a formatter rewrite lands here, never as a commit after a
+   green lint. Then refuse when a staged skill file's rendered region
+   differs from its ``.claude/shared/`` source (:func:`render_drift`, which
+   names the source to edit instead).
 3. **Commit** ``-S --cleanup=verbatim -F <file>``; when the signed commit
    fails, commit again with ``--no-gpg-sign``. A locked signer defers signing
    to the merge gate (``docs/conventions/commits-and-prs.md`` → "Signing
@@ -52,6 +56,9 @@ tooling"). Tests: ``tests/test_commit_push.py``, via ``make tools-tests``.
 from __future__ import annotations
 
 import argparse
+import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -89,6 +96,34 @@ _sleep = time.sleep
 #: The guard that scans authored text; this tool reuses its patterns.
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
 
+#: The lint config whose fixers run over the staged files before the commit.
+LINT_CONFIG = "cfg/pre-commit-lint.yml"
+
+#: The fix-then-fail hooks of :data:`LINT_CONFIG`: each rewrites a file it
+#: would otherwise fail, so running them first means a formatter rewrite
+#: lands in this commit instead of surfacing after a green run as its own.
+#: The checkers stay ``make lint``'s.
+FIXER_HOOKS = frozenset(
+    {
+        "end-of-file-fixer",
+        "file-contents-sorter",
+        "markdownlint-fix",
+        "mdformat",
+        "mixed-line-ending",
+        "pretty-format-json",
+        "ruff-check",
+        "ruff-format",
+        "shfmt",
+        "taplo",
+    }
+)
+
+#: A hook's ``id:`` key in the config's lint-enforced block style.
+_HOOK_ID = re.compile(r"^\s+(?:- )?id: '([\w-]+)'$", re.M)
+
+#: Seconds the fixer run may take; a first run installs its environments.
+FIXER_TIMEOUT_S = 300
+
 
 class Stop(Exception):
     """A failed step; ``code`` is the exit, the message the line's tail."""
@@ -102,6 +137,14 @@ class Stop(Exception):
 
 def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
     """Run git; a timeout is a failed call (exit 124), never a traceback.
+    See :func:`_run`."""
+    return _run(["git", *args], timeout)
+
+
+def _run(
+    argv: list[str], timeout: int = 120, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    """Run ``argv``; a timeout is a failed call (exit 124), never a traceback.
 
     A signed commit blocked on a locked signer's prompt must fall through to
     the unsigned retry, not escape with an exit code that reads "pushed".
@@ -110,11 +153,12 @@ def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
     no lock that refuses the retry; the grace period is a courtesy.)
     """
     proc = subprocess.Popen(
-        ["git", *args],
+        argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         errors="replace",
+        env=env,
     )
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -125,10 +169,8 @@ def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.communicate()
-        return subprocess.CompletedProcess(
-            ["git", *args], 124, "", f"timed out after {timeout}s"
-        )
-    return subprocess.CompletedProcess(["git", *args], proc.returncode, out, err)
+        return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
 def _tail(proc: subprocess.CompletedProcess, width: int = 160) -> str:
@@ -156,6 +198,58 @@ def shape(path: Path) -> str:
         raise Stop(2, f"{path} carries {'; '.join(hits)}; strip it, nothing committed")
     path.write_text(text, encoding="utf-8")
     return text.splitlines()[0]
+
+
+def _names(*args: str) -> list[str]:
+    """The paths a ``-z`` git listing prints."""
+    return [n for n in _git(*args).stdout.split("\0") if n]
+
+
+def run_fixers(files: list[str]) -> str | None:
+    """Run :data:`FIXER_HOOKS` over ``files`` in one pre-commit run, every
+    other hook of :data:`LINT_CONFIG` in ``SKIP`` (a skipped hook installs no
+    environment). ``None`` when they ran — a fixer's non-zero exit is its
+    rewrite, and anything else it fails is ``make lint``'s to report — else
+    why they did not."""
+    config = Path(LINT_CONFIG)
+    if not config.is_file():
+        return f"no {LINT_CONFIG}"
+    if shutil.which("pre-commit") is None:
+        return "pre-commit not on PATH"
+    ids = set(_HOOK_ID.findall(config.read_text(encoding="utf-8")))
+    prior = [s for s in os.environ.get("SKIP", "").split(",") if s]
+    env = {**os.environ, "SKIP": ",".join(prior + sorted(ids - FIXER_HOOKS))}
+    argv = ["pre-commit", "run", "--config", LINT_CONFIG, "--files", *files]
+    if _run(argv, FIXER_TIMEOUT_S, env).returncode == 124:
+        return f"timed out after {FIXER_TIMEOUT_S}s"
+    return None
+
+
+def format_staged(fix: Callable[[list[str]], str | None] | None = None) -> str:
+    """Run the fixers over the fully staged files and restage what they
+    rewrote, so a formatter's rewrite lands in this commit rather than
+    surfacing after a green lint as a commit of its own. A file with unstaged
+    changes too is left alone (restaging it would commit those changes), and
+    so is a deleted one. Returns the line's note."""
+    staged = _names("diff", "--cached", "--name-only", "--diff-filter=d", "-z")
+    unstaged = set(_names("diff", "--name-only", "-z"))
+    whole = [n for n in staged if n not in unstaged]
+    partial = len(staged) - len(whole)
+    tail = f", {partial} partly staged file(s) left to lint" if partial else ""
+    if not whole:
+        return f"fixers: nothing wholly staged{tail}"
+    why_not = (fix or run_fixers)(whole)
+    if why_not:
+        return f"fixers skipped ({why_not}){tail}"
+    rewrote = _names("diff", "--name-only", "-z", "--", *whole)
+    if rewrote:
+        added = _git("add", "--", *rewrote)
+        if added.returncode != 0:
+            raise Stop(2, f"restaging the fixers' rewrite failed ({_tail(added)})")
+        if _git("diff", "--cached", "--quiet").returncode == 0:
+            raise Stop(2, "nothing staged once the fixers ran; nothing committed")
+    note = f"fixers rewrote {len(rewrote)} file(s)" if rewrote else "fixers clean"
+    return note + tail
 
 
 def render_drift() -> list[str]:
@@ -320,6 +414,8 @@ def checkpoint(
     base: str = "main",
     cancel: Callable[[str, str], str] | None = None,
     count: Callable[[str], tuple[int, str]] | None = None,
+    fix: Callable[[list[str]], str | None] | None = None,
+    format_first: bool = True,
 ) -> str:
     """Run the checkpoint; return the success line's tail or raise ``Stop``."""
     import resign_branch
@@ -333,6 +429,7 @@ def checkpoint(
             raise Stop(2, f"`git add` failed ({_tail(added)}); nothing committed")
     if _git("diff", "--cached", "--quiet").returncode == 0:
         raise Stop(2, "nothing staged; name the paths to commit")
+    formatted = format_staged(fix) if format_first else "fixers off"
     drift = render_drift()
     if drift:
         raise Stop(
@@ -345,7 +442,7 @@ def checkpoint(
         raise Stop(2, "HEAD is detached; check out the branch, nothing committed")
     signed = commit(message, sign)
     head = _git("rev-parse", "HEAD").stdout.strip()
-    done = f"{head[:12]} {subject} | {signed}"
+    done = f"{head[:12]} {subject} | {signed} | {formatted}"
     try:
         pushed = push(branch)
     except Stop as exc:
@@ -380,11 +477,22 @@ def main(argv: list[str] | None = None) -> int:
         "--no-sign", action="store_true", help="skip the signed attempt (signer locked)"
     )
     parser.add_argument("--base", default="main", help="the PR's base branch")
+    parser.add_argument(
+        "--no-format",
+        action="store_true",
+        help="skip the fixer run over the staged files",
+    )
     args = parser.parse_args(argv)
     try:
         code, line = (
             0,
-            checkpoint(args.message, args.paths, not args.no_sign, args.base),
+            checkpoint(
+                args.message,
+                args.paths,
+                not args.no_sign,
+                args.base,
+                format_first=not args.no_format,
+            ),
         )
     except Stop as exc:
         code, line = exc.code, str(exc)

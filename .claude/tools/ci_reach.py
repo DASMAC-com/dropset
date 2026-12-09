@@ -57,43 +57,17 @@ FRONTEND_PATHS = (
     "package.json",
 )
 
-#: The dependency audits' standing exceptions. Only ``deps_audit.py`` reads
-#: them (``make deps-audit``, which no CI gate runs) and only its tests check
-#: them, so they reach the tools tests alone. The remote ``tools`` class
-#: claims them too (``ci_mirror_check.REMOTE_CLASSES``).
-AUDIT_IGNORE_FILES = (
-    "cfg/audit.toml",
-    "cfg/pnpm-audit.toml",
-)
+#: The dependency audits' standing exceptions and the frontend manifest's
+#: pnpm pin, which the remote ``tools`` class claims too
+#: (``ci_mirror_check.REMOTE_CLASSES``); defined beside the tools reach.
+AUDIT_IGNORE_FILES = review_diff.AUDIT_IGNORE_FILES
+FRONTEND_PIN_FILES = review_diff.FRONTEND_PIN_FILES
 
-#: The frontend manifest, whose ``packageManager`` pin a tools test resolves
-#: on the real tree. The remote ``tools`` class claims it too
-#: (``ci_mirror_check.REMOTE_CLASSES``), since the remote ``frontend`` class
-#: alone would skip the tools tests.
-FRONTEND_PIN_FILES = ("frontend/package.json",)
-
-#: What ``make tools-tests`` reads: the Python trees it discovers, the shell
-#: helpers its substrate tests source, the rendered skills and their shared
-#: prose (the render and size checks), the agent-convention prose its tests
-#: read from the real tree (the hook-wiring paste blocks, the size caps, the
-#: convention citations), the audit ignore files, and three files other
-#: classes claim that a tools test also reads from the real tree: the reach
-#: action (the mirror check), ``.gitignore`` (the scratch-path check) and the
-#: frontend manifest's pnpm pin (the init-pr branch helper). Other docs stay
-#: file-level only.
-TOOLS_PATHS = (
-    *review_diff.TOOLS_TESTS_INPUTS,
-    *AUDIT_IGNORE_FILES,
-    *FRONTEND_PIN_FILES,
-    ".github/actions/reach/action.yml",
-    ".gitignore",
-    "programs/dropset/release/**",
-    ".claude/shell/**",
-    ".claude/skills/**",
-    ".claude/shared/**",
-    "docs/conventions/**",
-    "CLAUDE.md",
-)
+#: What ``make tools-tests`` is run for: ``review_diff.TOOLS_TESTS_REACH``,
+#: the one tuple the review's target list reads too, so the gate and the
+#: review never disagree on the tools tests. It holds CI's remote ``tools``
+#: class whole, every doc and markdown file included.
+TOOLS_PATHS = review_diff.TOOLS_TESTS_REACH
 
 #: Paths that need only the file-level lint hooks: prose, the dictionary and
 #: the CloudFormation templates (``cfn-lint`` is file-level).

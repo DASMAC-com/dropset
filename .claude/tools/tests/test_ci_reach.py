@@ -17,9 +17,12 @@ ROOT = Path(__file__).resolve().parents[3]
 class ClaimsTest(unittest.TestCase):
     def test_each_class_claims_its_paths(self):
         for path, want in (
-            ("docs/ci.md", {"always"}),
-            ("README.md", {"always"}),
-            ("cfg/dictionary.txt", {"always"}),
+            # CI's remote tools class claims every doc and markdown file.
+            ("docs/ci.md", {"tools", "always"}),
+            ("README.md", {"tools", "always"}),
+            ("cfg/dictionary.txt", {"tools", "always"}),
+            ("infra/aws/node.yml", {"always"}),
+            (".claude/settings.json", {"tools", "always"}),
             (".claude/tools/upkeep.py", {"tools", "always"}),
             (".claude/skills/init-pr/SKILL.md", {"tools", "always"}),
             (".claude/shell/init.zsh", {"tools", "always"}),
@@ -53,8 +56,14 @@ class ClaimsTest(unittest.TestCase):
 
 
 class ReachedTest(unittest.TestCase):
-    def test_docs_only_reaches_always(self):
-        self.assertEqual(ci_reach.reached(["docs/ci.md"]), {"always"})
+    def test_docs_only_reaches_the_tools_tests_as_ci_does(self):
+        self.assertEqual(ci_reach.reached(["docs/ci.md"]), {"tools", "always"})
+
+    def test_the_gate_and_the_review_share_one_tools_reach(self):
+        self.assertIs(ci_reach.TOOLS_PATHS, ci_reach.review_diff.TOOLS_TESTS_REACH)
+
+    def test_a_template_only_change_reaches_always(self):
+        self.assertEqual(ci_reach.reached(["infra/aws/node.yml"]), {"always"})
 
     def test_an_unclaimed_path_or_no_file_list_reaches_everything(self):
         for files in (None, [], ["docs/a.md", "cfg/pre-commit-lint.yml"]):
@@ -67,7 +76,7 @@ class ReachedTest(unittest.TestCase):
         ) as seeds:
             got = ci_reach.reached(["docs/fixture.md"], root="/r")
         seeds.assert_called_once_with(["docs/fixture.md"], "/r")
-        self.assertEqual(got, {"always", "rust"})
+        self.assertEqual(got, {"always", "tools", "rust"})
 
     def test_a_failed_tree_read_reaches_rust(self):
         with mock.patch.object(
@@ -79,7 +88,8 @@ class ReachedTest(unittest.TestCase):
         rows = ci_mirror.load()
         docs = ci_reach.reached(["docs/a.md"])
         self.assertNotIn("lint", ci_reach.unreached_targets(rows, docs))
-        self.assertIn("tools-tests", ci_reach.unreached_targets(rows, docs))
+        self.assertNotIn("tools-tests", ci_reach.unreached_targets(rows, docs))
+        self.assertIn("test", ci_reach.unreached_targets(rows, docs))
         self.assertEqual(
             ci_reach.skipped_hooks({"clippy": "rust", "tsc": "frontend"}, docs),
             ["clippy", "tsc"],
@@ -128,7 +138,7 @@ class EveryTrackedFileTest(unittest.TestCase):
     def test_a_docs_only_branch_reaches_no_rust_on_the_real_tree(self):
         # The production path: the fixture scan reads the real tree.
         got = ci_reach.reached(["docs/ci.md", "README.md"], str(ROOT))
-        self.assertEqual(got, {"always"})
+        self.assertEqual(got, {"tools", "always"})
 
 
 if __name__ == "__main__":

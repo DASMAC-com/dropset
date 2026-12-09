@@ -67,8 +67,9 @@ HOOK_ENTRY = "cargo_scope"
 #: action's ``claimed`` filter. ``every`` is the tool sources the clippy and
 #: rustdoc hooks run through, which reach every class. A path none of them
 #: claims reaches every class, the action's ``unclaimed`` filter. ``frontend``
-#: is the local gate's own class (``ci_reach.FRONTEND_PATHS``); ``tools`` and
-#: ``every`` stay remote-only (docs/ci.md, "9. Step-level change gates").
+#: is the local gate's own class (``ci_reach.FRONTEND_PATHS``); ``tools`` is a
+#: subset of the local ``review_diff.TOOLS_TESTS_REACH`` (:func:`check_reach`),
+#: and ``every`` stays remote-only (docs/ci.md, "9. Step-level change gates").
 REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     "every": (
         ".claude/tools/cargo_scope.py",
@@ -652,8 +653,14 @@ def check_reach(
     partial: frozenset[str] = REMOTE_PARTIAL,
     every_closure: list[str] | None = None,
     queue: dict[str, tuple[str, ...]] = QUEUE_CLASSES,
+    local_tools: tuple[str, ...] = review_diff.TOOLS_TESTS_REACH,
 ) -> list[str]:
     """Every drift between the step-level change gate and its tables.
+
+    The local tools-tests reach (``local_tools``, which the review's target
+    list and the merge gate both read) must hold every glob of the remote
+    ``tools`` class, so no diff runs ``Lint (tools-tests)`` remotely that
+    skipped it locally.
 
     The action's ``claimed`` filters must hold exactly each class's globs,
     and its ``unclaimed`` filter must be ``**`` less every claimed glob under
@@ -674,6 +681,12 @@ def check_reach(
         problems.append(
             f"REMOTE_CLASSES `every` must be {HOOK_ENTRY}.py's import closure "
             f"{every_closure}"
+        )
+    narrow = sorted(set(classes.get("tools", ())) - set(local_tools))
+    if narrow:
+        problems.append(
+            f"review_diff.TOOLS_TESTS_REACH lacks the remote `tools` glob(s) "
+            f"{narrow}: a diff there runs tools-tests in CI but not locally"
         )
     filters, quantifier = parse_reach_action(action)
     for name, globs in {**classes, **queue}.items():

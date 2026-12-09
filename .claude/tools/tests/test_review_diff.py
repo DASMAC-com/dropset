@@ -1617,6 +1617,22 @@ class ResolveTargetsTests(unittest.TestCase):
             rd.matches_any("market-data/grafana/dash.json", rd.TOOLS_TESTS_INPUTS)
         )
 
+    def test_a_docs_only_change_runs_the_tools_tests_as_ci_does(self):
+        # CI's remote tools class reaches every doc, markdown file and
+        # `.claude/` path; the local list must not skip what CI will run.
+        for path in (
+            "docs/ci.md",
+            "docs/conventions/shell-commands.md",
+            "README.md",
+            "CLAUDE.md",
+            ".claude/skills/init-pr/SKILL.md",
+            "cfg/dictionary.txt",
+            "market-data/grafana/dash.json",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(rd.matches_any(path, rd.TOOLS_TESTS_REACH))
+        self.assertFalse(rd.matches_any("infra/aws/node.yml", rd.TOOLS_TESTS_REACH))
+
 
 class RustTestRangeTests(unittest.TestCase):
     """Finding the inline `#[cfg(test)]` regions a category split cannot see."""

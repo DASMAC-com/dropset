@@ -389,6 +389,7 @@ def reach(
     partial=frozenset(),
     every_closure=None,
     queue=None,
+    local_tools=(".claude/**",),
 ):
     return cmc.check_reach(
         {"lint.yml": workflow},
@@ -398,6 +399,7 @@ def reach(
         partial,
         every_closure,
         QUEUE if queue is None else queue,
+        local_tools,
     )
 
 
@@ -423,6 +425,21 @@ class ReachTest(unittest.TestCase):
 
     def test_in_sync_fixture_is_clean(self):
         self.assertEqual(reach(), [])
+
+    def test_a_local_tools_reach_narrower_than_the_remote_class(self):
+        self.assertOne(
+            reach(local_tools=(".claude/tools/**",)),
+            "TOOLS_TESTS_REACH lacks",
+            "'.claude/**'",
+        )
+
+    def test_a_wider_local_tools_reach_is_clean(self):
+        self.assertEqual(reach(local_tools=(".claude/**", "keys/**")), [])
+
+    def test_the_real_local_reach_holds_the_remote_tools_class(self):
+        self.assertLessEqual(
+            set(cmc.REMOTE_CLASSES["tools"]), set(cmc.review_diff.TOOLS_TESTS_REACH)
+        )
 
     def test_a_class_with_no_filter(self):
         classes = {**CLASSES, "frontend": ("frontend/**",)}
