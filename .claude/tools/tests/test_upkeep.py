@@ -2171,6 +2171,15 @@ class PassTests(unittest.TestCase):
                 {"advisories": [{"severity": "high", "ignored": False}], "delta": old},
                 upkeep.ATTENTION,
             ),
+            # A pin whose comment hides its advisories needs a look too.
+            (
+                {"findings": [], "delta": old, "mismatched_pins": ["w:4"]},
+                upkeep.ATTENTION,
+            ),
+            (
+                {"findings": [], "delta": old, "unchecked_pins": ["w:8"]},
+                upkeep.ATTENTION,
+            ),
         ]
         for payload, kind in cases:
             _calls, step = self._deps_step(1, {"line": "x", "errors": [], **payload})

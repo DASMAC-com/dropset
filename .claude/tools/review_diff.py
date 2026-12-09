@@ -489,6 +489,7 @@ TOOLS_TESTS_INPUTS = (
 AUDIT_IGNORE_FILES = (
     "cfg/audit.toml",
     "cfg/pnpm-audit.toml",
+    "cfg/actions-audit.toml",
 )
 
 #: The frontend manifest, whose ``packageManager`` pin a tools test resolves

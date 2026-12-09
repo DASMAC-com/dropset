@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Dependency advisories across the workspace — ``cargo audit`` over
-``Cargo.lock`` and ``pnpm audit --prod`` over ``pnpm-lock.yaml`` — reduced to a
-ranked summary. ``make deps-audit`` runs it by hand; the daily upkeep pass runs
-it for its one ``deps`` line.
+``Cargo.lock``, ``pnpm audit --prod`` over ``pnpm-lock.yaml``, and GitHub's
+advisory database over the pinned actions — reduced to a ranked summary.
+``make deps-audit`` runs it by hand; the daily upkeep pass runs it for its one
+``deps`` line.
 
 Usage (from the repo root):
 
@@ -15,35 +16,50 @@ advisories, each with its crate or package, the locked version and the fixed
 range. ``--full`` lists every advisory, with the dependency path pnpm reports;
 ``--json`` prints the structured twin, which carries the upkeep ``line``.
 
-**Severity.** pnpm's own (critical / high / moderate / low / info). A cargo
+**Severity.** pnpm's own (critical / high / moderate / low / info), and
+GitHub's for an action (its ``medium`` read as ``moderate``). A cargo
 vulnerability carries a CVSS vector, not a rating, so its rating is the CVSS 3.x
 base score's band; a vector this tool cannot score reads ``unrated``. cargo's
 unmaintained / unsound / yanked warnings rank last, as ``warning``.
 
+**Pinned actions.** Every pin in the files the pin lint's hook covers (each
+workflow under ``.github/workflows/`` and each ``action.yml`` under
+``.github/actions/``, ``.yaml`` included), read with its line reader
+(``action_pins.read_uses``): the action and the version in its ``# vX.Y.Z``
+comment. One unauthenticated request to GitHub's global advisory database
+(``ecosystem=actions``, ``affects`` listing each ``owner/repo@version``, and
+each subpath action's full name too, since an advisory may name one) finds the
+advisories; the lookup trusts the comment, so the same run resolves each
+version's tag in the action's repository (``git ls-remote``, no token) and lists
+a pin whose commit differs as a **pin mismatch** — a wrong comment, or a tag
+that moved. A pin with no full version in its comment cannot be looked up and
+is listed by line as **unchecked**. A failed request, tag lookup or file read
+is a failed scanner, under the rule below.
+
 **Standing exceptions.** ``cfg/audit.toml`` (cargo-audit's own format,
-``[advisories] ignore = [...]``, RUSTSEC ids) and ``cfg/pnpm-audit.toml`` (the
-same shape, GHSA ids). Every id carries a trailing
-``# until YYYY-MM-DD: reason`` comment on its own line; ``check-ignores`` exits
-1 naming any with no reason or no expiry, and the tests run it over the
-committed files. An ignored advisory still counts as ``ignored``; one past its
-expiry is **due** — listed as such and counted live again, so the analyst files
-it like any other — and an ignore matching nothing is reported ``stale`` so the
-list shrinks when a fix lands. The tool applies both lists itself, so the two
-audits share one rule.
+``[advisories] ignore = [...]``, RUSTSEC ids), ``cfg/pnpm-audit.toml`` and
+``cfg/actions-audit.toml`` (the same shape, GHSA ids). Every id carries a
+trailing ``# until YYYY-MM-DD: reason`` comment on its own line;
+``check-ignores`` exits 1 naming any with no reason or no expiry, and the tests
+run it over the committed files. An ignored advisory still counts as
+``ignored``; one past its expiry is **due** — listed as such and counted live
+again, so the analyst files it like any other — and an ignore matching nothing
+is reported ``stale`` so the list shrinks when a fix lands. The tool applies
+every list itself, so the three audits share one rule.
 
 **The advisory list.** ``--json`` always carries ``advisories``: every finding,
-ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript``),
-``severity``, ``package``, ``fixed`` (``null`` with no patched release) and
-``ignored``, plus ``version`` and ``title``. ``--advisories-out PATH`` writes
-the same list, stamped, for ``deps_bumps.py``; the upkeep pass keeps PATH
-beside its stamp. A live high or critical advisory with no fix is listed under
-the head as **awaiting a fix**: it is never filed, and becomes an ignore only
-on the operator's word.
+ignored ones included, as ``id``, ``ecosystem`` (``rust`` / ``javascript`` /
+``actions``), ``severity``, ``package``, ``fixed`` (``null`` with no patched
+release) and ``ignored``, plus ``version`` and ``title``.
+``--advisories-out PATH`` writes the same list, stamped, for ``deps_bumps.py``;
+the upkeep pass keeps PATH beside its stamp. A live high or critical advisory
+with no fix is listed under the head as **awaiting a fix**: it is never filed,
+and becomes an ignore only on the operator's word.
 
 **Delta.** ``--state PATH`` reads the previous run's advisory ids from PATH and
 reports what is new and what resolved since — an id that merely joined an
-ignore list is not counted resolved — then rewrites PATH, but only when both
-audits ran. A failed scanner never resets the baseline and reports no delta,
+ignore list is not counted resolved — then rewrites PATH, but only when every
+audit ran. A failed scanner never resets the baseline and reports no delta,
 since half the ids would read as resolved. A scanner fails when it exits
 outside 0 / 1 **or** prints JSON without its findings key: pnpm reports a
 registry failure as exit 1 with an ``error`` object, which would otherwise read
@@ -55,8 +71,9 @@ prerequisite. Under ``--install`` (which ``make deps-audit`` passes) an absent
 ``--locked``; without it — the upkeep pass — absence is a failed-scanner line
 naming the make target, so no crate build script runs unwatched.
 
-Exit status: 0 no unignored advisory, 1 advisories found, 2 a scanner failed
-(the output names it; the other scanner's findings still print).
+Exit status: 0 no unignored advisory, 1 advisories found (or a pin mismatched
+or unchecked), 2 a scanner failed (the output names it; the other scanners'
+findings still print).
 
 Stdlib only; a skill-tool under ``.claude/tools/``, deliberately **not** a Cargo
 workspace member. Tests live in ``tests/test_deps_audit.py``.
@@ -65,18 +82,26 @@ workspace member. Tests live in ``tests/test_deps_audit.py``.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+import action_pins
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CARGO_IGNORES = Path("cfg/audit.toml")
 PNPM_IGNORES = Path("cfg/pnpm-audit.toml")
+ACTIONS_IGNORES = Path("cfg/actions-audit.toml")
+IGNORE_FILES = (CARGO_IGNORES, PNPM_IGNORES, ACTIONS_IGNORES)
 
 # Ranked most-severe first; anything else sorts after `warning`.
 SEVERITIES = ("critical", "high", "moderate", "low", "info", "unrated", "warning")
@@ -85,7 +110,7 @@ TOP = 5
 # The bands a bump task is filed for; the rest stay a count in the report.
 FILED_SEVERITIES = ("critical", "high")
 # The ecosystem each scanner covers, the bump tasks' batching key.
-ECOSYSTEMS = {"cargo": "rust", "pnpm": "javascript"}
+ECOSYSTEMS = {"cargo": "rust", "pnpm": "javascript", "actions": "actions"}
 # The advisory list's contract with `deps_bumps.py`; `version` and `title`
 # ride along for the task body.
 ADVISORY_FIELDS = ("id", "ecosystem", "severity", "package", "fixed", "ignored")
@@ -98,8 +123,24 @@ CARGO_AUDIT_VERSION = "0.22.2"
 # cargo-audit is built from source on first use, which takes minutes.
 TIMEOUT_INSTALL = 900
 TIMEOUT_AUDIT = 300
+TIMEOUT_HTTP = 30
+TIMEOUT_TAG = 60
+
+# GitHub's global advisory database: unauthenticated, about one request a day.
+ADVISORY_API = "https://api.github.com/advisories"
+# One page; a fuller answer fails closed rather than drop the rest.
+ADVISORY_PAGE = 100
+# GitHub's severity words onto this tool's bands.
+GITHUB_SEVERITY = {"medium": "moderate", "unknown": "unrated"}
+# The pin lint hook's file set (`cfg/pre-commit-lint.yml`, `action-pins`), its
+# twin: a workflow or action file it covers and this misses goes unaudited.
+WORKFLOWS = Path(".github/workflows")
+ACTIONS = Path(".github/actions")
+YAML_SUFFIXES = (".yml", ".yaml")
 
 Runner = Callable[[list[str], float, "str | None"], "tuple[int, str, str]"]
+# `(status, body)` for a GET; status 0 is a transport failure, body its reason.
+Fetcher = Callable[[str, float], "tuple[int, str]"]
 
 
 def real_run(cmd: list[str], timeout: float, cwd: str | None = None):
@@ -113,6 +154,37 @@ def real_run(cmd: list[str], timeout: float, cwd: str | None = None):
     except OSError as e:
         return 127, "", str(e)
     return proc.returncode, proc.stdout, proc.stderr
+
+
+def real_fetch(url: str, timeout: float) -> tuple[int, str]:
+    """An unauthenticated GET; an HTTP error is its status and GitHub's
+    message (a rate limit says so), a transport failure status 0."""
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "deps-audit",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        return e.code, _error_message(e)
+    # A truncated body or a malformed status line is an `HTTPException`,
+    # which neither `URLError` nor `OSError` covers.
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        return 0, str(e) or type(e).__name__
+
+
+def _error_message(error: urllib.error.HTTPError) -> str:
+    """GitHub's ``message`` from an error body, else the HTTP reason."""
+    try:
+        message = json.loads(error.read().decode("utf-8", "replace")).get("message")
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        message = None
+    return str(message or error.reason or "")
 
 
 def first_line(text: str) -> str:
@@ -333,6 +405,53 @@ def parse_pnpm(data: dict) -> list[dict]:
     return found
 
 
+def _patched(vuln: dict) -> str | None:
+    """``first_patched_version``: a string, or ``{"identifier": ...}`` in the
+    API's older shape."""
+    patched = vuln.get("first_patched_version")
+    if isinstance(patched, dict):
+        patched = patched.get("identifier")
+    return patched if isinstance(patched, str) and patched else None
+
+
+def parse_actions(data: list, pins: list[dict]) -> list[dict]:
+    """Findings from the advisory database's answer, one per advisory and
+    pinned action it names, by its repository or a subpath action's full name.
+    A withdrawn advisory is dropped."""
+    by_name: dict[str, list[dict]] = {}
+    for pin in pins:
+        for name in pin_names(pin):
+            by_name.setdefault(name.lower(), []).append(pin)
+    found: dict[tuple[str, str], dict] = {}
+    for adv in data:
+        if adv.get("withdrawn_at"):
+            continue
+        ident = adv.get("ghsa_id") or "?"
+        severity = (adv.get("severity") or "unknown").lower()
+        for vuln in adv.get("vulnerabilities") or []:
+            pkg = vuln.get("package") or {}
+            name = pkg.get("name") or ""
+            mine = by_name.get(name.lower())
+            if pkg.get("ecosystem") != "actions" or not mine:
+                continue
+            # Keyed by the pins matched, not the name: an advisory naming both
+            # `owner/repo` and a subpath of it is one finding per pin set.
+            found.setdefault(
+                (ident, tuple(sorted(p["where"] for p in mine))),
+                {
+                    "source": "actions",
+                    "id": ident,
+                    "package": name,
+                    "version": ", ".join(sorted({p["version"] for p in mine})),
+                    "severity": GITHUB_SEVERITY.get(severity, severity),
+                    "fixed": _patched(vuln) or NO_FIX,
+                    "title": adv.get("summary") or "",
+                    "paths": sorted({p["where"] for p in mine}),
+                },
+            )
+    return list(found.values())
+
+
 def rank(findings: list[dict]) -> list[dict]:
     order = {s: i for i, s in enumerate(SEVERITIES)}
     return sorted(
@@ -401,6 +520,135 @@ def audit_pnpm(run: Runner, root: Path, install: bool = False) -> dict:
     return _findings_of(out, "advisories")
 
 
+def pin_files(root: Path) -> list[Path]:
+    """The files the pin lint covers: the workflows and every local action."""
+    workflows = (root / WORKFLOWS).glob("*")
+    actions = [p for s in YAML_SUFFIXES for p in (root / ACTIONS).rglob(f"action{s}")]
+    return sorted(p for p in workflows if p.suffix in YAML_SUFFIXES) + sorted(actions)
+
+
+def read_pins(root: Path) -> tuple[list[dict], list[str]]:
+    """``(pins, unchecked)``: each external pin as ``repo`` (``owner/repo``),
+    ``action`` (with any subpath), ``version`` (its comment, no ``v``),
+    ``tag``, ``commit`` and ``where`` (``path:line``); and, by line, every
+    external reference the advisory lookup cannot read — no full version in
+    its comment, or not a full-commit pin at all. An unreadable file raises,
+    so the caller names a failed scanner."""
+    pins: list[dict] = []
+    unchecked: list[str] = []
+    for path in pin_files(root):
+        rel = path.relative_to(root).as_posix()
+        for uses in action_pins.read_uses(path.read_text("utf-8")):
+            where = f"{rel}:{uses.line}"
+            if uses.ref is not None and uses.ref.startswith("./"):
+                continue
+            if action_pins.judge(uses) is not None:
+                unchecked.append(where)
+                continue
+            # `judge` passed, so the reference matches the lint's grammar.
+            rev = action_pins.EXTERNAL.match(uses.ref).group("rev")
+            action = uses.ref.removesuffix(f"@{rev}")
+            pins.append(
+                {
+                    "repo": "/".join(action.split("/")[:2]),
+                    "action": action,
+                    "version": uses.comment.removeprefix("v"),
+                    "tag": uses.comment,
+                    "commit": rev,
+                    "where": where,
+                }
+            )
+    return pins, unchecked
+
+
+def pin_names(pin: dict) -> set[str]:
+    """The package names an advisory may give a pin: its repository, and a
+    subpath action's full name (``owner/repo/path``)."""
+    return {pin["repo"], pin.get("action") or pin["repo"]}
+
+
+def audit_actions(fetch: Fetcher, pins: list[dict]) -> list:
+    """The advisory database's answer for every pinned name at its version,
+    in one request; none at all with no pin."""
+    affects = sorted({f"{n}@{p['version']}" for p in pins for n in pin_names(p)})
+    if not affects:
+        return []
+    query = urllib.parse.urlencode(
+        {
+            "ecosystem": "actions",
+            "affects": ",".join(affects),
+            "per_page": ADVISORY_PAGE,
+        }
+    )
+    status, body = fetch(f"{ADVISORY_API}?{query}", TIMEOUT_HTTP)
+    if status != 200:
+        what = f"answered {status}" if status else "failed"
+        raise RuntimeError(f"advisory lookup {what}: {first_line(body)}")
+    data = json.loads(body)
+    if not isinstance(data, list):
+        raise ValueError("advisory lookup printed JSON that is not a list")
+    if len(data) >= ADVISORY_PAGE:
+        raise RuntimeError(f"advisory lookup filled a {ADVISORY_PAGE}-row page")
+    return data
+
+
+def tag_commit(run: Runner, repo: str, tag: str) -> str | None:
+    """The commit ``tag`` names in ``repo`` (an annotated tag peeled), or
+    ``None`` when the repository has no such tag."""
+    ref = f"refs/tags/{tag}"
+    rc, out, err = run(
+        [
+            "env",
+            "GIT_TERMINAL_PROMPT=0",
+            "git",
+            "ls-remote",
+            "--tags",
+            f"https://github.com/{repo}.git",
+            ref,
+            f"{ref}^{{}}",
+        ],
+        TIMEOUT_TAG,
+        None,
+    )
+    if rc != 0:
+        raise RuntimeError(f"git ls-remote exited {rc}: {first_line(err)}")
+    refs = {}
+    for line in out.splitlines():
+        sha, _, name = line.partition("\t")
+        refs[name.strip()] = sha.strip()
+    return refs.get(f"{ref}^{{}}") or refs.get(ref)
+
+
+def check_pins(run: Runner, pins: list[dict]) -> tuple[list[str], list[str]]:
+    """``(mismatched, errors)``: each pin whose commit is not its comment's
+    tag, by line; and the failed tag lookups, as one failed-scanner line."""
+    mismatched: list[str] = []
+    failures: list[str] = []
+    resolved: dict[tuple[str, str], str | None] = {}
+    failed: set[tuple[str, str]] = set()
+    for pin in pins:
+        key = (pin["repo"], pin["tag"])
+        if key not in resolved and key not in failed:
+            try:
+                resolved[key] = tag_commit(run, *key)
+            except RuntimeError as e:
+                failures.append(f"{pin['repo']} {pin['tag']}: {e}")
+                failed.add(key)
+        if key in failed:
+            continue
+        actual = resolved[key]
+        if actual is None:
+            mismatched.append(f"{pin['where']} (no tag {pin['tag']})")
+        elif actual != pin["commit"]:
+            mismatched.append(f"{pin['where']} ({pin['tag']} is {actual[:12]})")
+    errors = (
+        [f"actions tags: {len(failures)} lookup(s) failed, first {failures[0]}"]
+        if failures
+        else []
+    )
+    return mismatched, errors
+
+
 # --- summary -----------------------------------------------------------------
 
 
@@ -441,6 +689,8 @@ def summarize(
     errors: list[str],
     top: int = TOP,
     today: date | None = None,
+    mismatched_pins: list[str] | None = None,
+    unchecked_pins: list[str] | None = None,
 ) -> dict:
     # An ignore past its expiry is due: it stops hiding its advisory.
     due = due_ignores(ignores, today) if today else []
@@ -476,6 +726,9 @@ def summarize(
             if f["severity"] in FILED_SEVERITIES and f["fixed"] == NO_FIX
         ],
         "advisories": [advisory(f, f["id"] in ignores) for f in rank(findings)],
+        # The advisory lookup trusts each pin's comment; these it cannot.
+        "mismatched_pins": mismatched_pins or [],
+        "unchecked_pins": unchecked_pins or [],
         "delta": delta,
         "errors": errors,
     }
@@ -518,6 +771,13 @@ def upkeep_parts(summary: dict) -> list[str]:
         parts.append(f"awaiting a fix: {', '.join(summary['awaiting_fix'])}")
     if summary["stale_ignores"]:
         parts.append(f"stale ignores: {', '.join(summary['stale_ignores'])}")
+    if summary["mismatched_pins"]:
+        parts.append(f"pin mismatch: {', '.join(summary['mismatched_pins'])}")
+    if summary["unchecked_pins"]:
+        parts.append(
+            "unchecked pin (no full version in its comment): "
+            + ", ".join(summary["unchecked_pins"])
+        )
     parts += [f"FAILED: {e}" for e in summary["errors"]]
     return parts
 
@@ -551,7 +811,7 @@ def render(summary: dict, full: bool) -> str:
 
 def check_ignores(root: Path) -> int:
     bad = []
-    for rel in (CARGO_IGNORES, PNPM_IGNORES):
+    for rel in IGNORE_FILES:
         _reasons, unreasoned = load_ignores(root, rel)
         bad += [f"{rel}: {problem}" for problem in unreasoned]
     for line in bad:
@@ -584,25 +844,48 @@ def run_audit(
     top: int = TOP,
     install: bool = False,
     advisories_out: Path | None = None,
+    fetch: Fetcher = real_fetch,
 ) -> dict:
     now = now or datetime.now(timezone.utc)
     findings: list[dict] = []
     errors: list[str] = []
+    # An unexpected JSON shape is one scanner's failure, not the tool's.
+    shape_errors = (RuntimeError, ValueError, AttributeError, TypeError)
     for name, audit, parse in (
         ("cargo", audit_cargo, parse_cargo),
         ("pnpm", audit_pnpm, parse_pnpm),
     ):
         try:
             findings += parse(audit(run, root, install))
-        # An unexpected JSON shape is one scanner's failure, not the tool's.
-        except (RuntimeError, ValueError, AttributeError, TypeError) as e:
+        except shape_errors as e:
             errors.append(f"{name}: {first_line(str(e))}")
-    ignores = {
-        **load_ignores(root, CARGO_IGNORES)[0],
-        **load_ignores(root, PNPM_IGNORES)[0],
-    }
+    pins: list[dict] = []
+    unchecked: list[str] = []
+    try:
+        # A workflow that is not UTF-8 is a `ValueError`, an unreadable one an
+        # `OSError`: either is the scanner's failure, never a traceback.
+        pins, unchecked = read_pins(root)
+        findings += parse_actions(audit_actions(fetch, pins), pins)
+    except (*shape_errors, OSError) as e:
+        errors.append(f"actions: {first_line(str(e))}")
+    mismatched, tag_errors = check_pins(run, pins)
+    errors += tag_errors
+    ignores: dict[str, dict] = {}
+    for rel in IGNORE_FILES:
+        ignores.update(load_ignores(root, rel)[0])
     previous = read_state(state) if state else None
-    summary = summarize(findings, ignores, previous, errors, top, today=now.date())
+    summary = summarize(
+        findings,
+        ignores,
+        previous,
+        errors,
+        top,
+        today=now.date(),
+        mismatched_pins=mismatched,
+        unchecked_pins=unchecked,
+    )
+    # Evidence the lookup read the pins: an empty glob would also look clean.
+    summary["pins_checked"] = len(pins)
     if state and not errors:
         write_state(state, summary["ids"], now)
     if advisories_out:
@@ -642,7 +925,8 @@ def main(argv: list[str] | None = None) -> int:
         print(render(summary, args.full))
     if summary["errors"]:
         return 2
-    return 1 if summary["total"] else 0
+    pin_problems = summary["mismatched_pins"] or summary["unchecked_pins"]
+    return 1 if summary["total"] or pin_problems else 0
 
 
 if __name__ == "__main__":

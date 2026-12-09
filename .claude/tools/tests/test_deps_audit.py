@@ -5,10 +5,13 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import json
 import tempfile
 import unittest
+import unittest.mock
+import urllib.error
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -258,7 +261,7 @@ class IgnoreTests(unittest.TestCase):
     def test_every_committed_ignore_carries_a_reason(self):
         # The standing-exception rule itself: an ignore without a reason fails.
         root = Path(deps_audit.__file__).resolve().parents[2]
-        for rel in (deps_audit.CARGO_IGNORES, deps_audit.PNPM_IGNORES):
+        for rel in deps_audit.IGNORE_FILES:
             with self.subTest(file=str(rel)):
                 self.assertTrue((root / rel).is_file())
                 _reasons, unreasoned = deps_audit.load_ignores(root, rel)
@@ -506,6 +509,427 @@ class RunTests(unittest.TestCase):
             path = Path(tmp) / "state.json"
             path.write_text(json.dumps({"ids": ["A", [1], 2]}))
             self.assertEqual(deps_audit.read_state(path), ["A"])
+
+
+CHECKOUT = "a" * 40
+CHANGED = "b" * 40
+CACHE = "c" * 40
+MOVED = "d" * 40
+
+# A workflow in both pin shapes, a local action, and a pin whose comment is
+# not a full version; and a composite action pinning the same checkout.
+WORKFLOW = f"""\
+jobs:
+  build:
+    steps:
+      - uses: >- # v6.0.1
+          actions/checkout@{CHECKOUT}
+      - uses: 'tj-actions/changed-files@{CHANGED}' # v44.0.0
+      - uses: ./.github/actions/setup
+      - uses: 'actions/cache@{CACHE}' # v4
+"""
+COMPOSITE = f"""\
+runs:
+  using: composite
+  steps:
+    - uses: 'actions/checkout@{CHECKOUT}' # v6.0.1
+"""
+
+# A trimmed answer from the advisory database: one live advisory with a fix,
+# one with none, one withdrawn, and one naming an action not pinned here.
+ADVISORIES = [
+    {
+        "ghsa_id": "GHSA-ac00-0000-0001",
+        "summary": "changed-files leaks secrets in its logs",
+        "severity": "high",
+        "withdrawn_at": None,
+        "vulnerabilities": [
+            {
+                "package": {"ecosystem": "actions", "name": "tj-actions/changed-files"},
+                "first_patched_version": "46.0.1",
+            },
+            {
+                "package": {"ecosystem": "actions", "name": "someone/else"},
+                "first_patched_version": "2.0.0",
+            },
+        ],
+    },
+    {
+        "ghsa_id": "GHSA-aaaa-bbbb-cccc",
+        "summary": "checkout: an unfixed flaw",
+        "severity": "medium",
+        "vulnerabilities": [
+            {
+                "package": {"ecosystem": "actions", "name": "actions/checkout"},
+                "first_patched_version": None,
+            }
+        ],
+    },
+    {
+        "ghsa_id": "GHSA-wwww-xxxx-yyyy",
+        "summary": "withdrawn",
+        "severity": "critical",
+        "withdrawn_at": "2026-01-01T00:00:00Z",
+        "vulnerabilities": [
+            {
+                "package": {"ecosystem": "actions", "name": "actions/checkout"},
+                "first_patched_version": "7.0.0",
+            }
+        ],
+    },
+]
+
+
+def write_pins(tmp: str) -> Path:
+    root = Path(tmp)
+    (root / ".github/workflows").mkdir(parents=True)
+    (root / ".github/workflows/ci.yml").write_text(WORKFLOW)
+    (root / ".github/actions/setup").mkdir(parents=True)
+    (root / ".github/actions/setup/action.yml").write_text(COMPOSITE)
+    return root
+
+
+def fake_fetch(status=200, body=None):
+    urls = []
+
+    def fetch(url, timeout):
+        urls.append(url)
+        return status, json.dumps(ADVISORIES if body is None else body)
+
+    fetch.urls = urls
+    return fetch
+
+
+def tags_run(tags=None, rc=0, **kw):
+    """``fake_run`` answering ``git ls-remote`` from ``tags`` (repo -> lines),
+    every pin matching its tag by default."""
+    inner = fake_run(**kw)
+    tags = tags or {
+        "actions/checkout": f"{CHECKOUT}\trefs/tags/v6.0.1",
+        "tj-actions/changed-files": (
+            f"{'e' * 40}\trefs/tags/v44.0.0\n{CHANGED}\trefs/tags/v44.0.0^{{}}"
+        ),
+    }
+
+    def run(cmd, timeout, cwd=None):
+        if "ls-remote" in cmd:
+            inner.calls.append(cmd)
+            repo = cmd[cmd.index("--tags") + 1].removeprefix("https://github.com/")
+            out = tags.get(repo.removesuffix(".git"), "")
+            return rc, out if rc == 0 else "", "fatal: unable to access" if rc else ""
+        return inner(cmd, timeout, cwd)
+
+    run.calls = inner.calls
+    return run
+
+
+class ActionsTests(unittest.TestCase):
+    def test_pins_are_read_from_workflows_and_actions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pins, unchecked = deps_audit.read_pins(write_pins(tmp))
+        self.assertEqual(
+            [(p["repo"], p["version"], p["where"]) for p in pins],
+            [
+                ("actions/checkout", "6.0.1", ".github/workflows/ci.yml:4"),
+                ("tj-actions/changed-files", "44.0.0", ".github/workflows/ci.yml:6"),
+                ("actions/checkout", "6.0.1", ".github/actions/setup/action.yml:4"),
+            ],
+        )
+        self.assertEqual(unchecked, [".github/workflows/ci.yml:8"])
+
+    def test_one_request_lists_each_pinned_version_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pins, _ = deps_audit.read_pins(write_pins(tmp))
+        fetch = fake_fetch()
+        deps_audit.audit_actions(fetch, pins)
+        self.assertEqual(len(fetch.urls), 1)
+        query = deps_audit.urllib.parse.parse_qs(fetch.urls[0].split("?", 1)[1])
+        self.assertEqual(query["ecosystem"], ["actions"])
+        self.assertEqual(
+            query["affects"],
+            ["actions/checkout@6.0.1,tj-actions/changed-files@44.0.0"],
+        )
+
+    def test_no_pin_makes_no_request(self):
+        fetch = fake_fetch()
+        self.assertEqual(deps_audit.audit_actions(fetch, []), [])
+        self.assertEqual(fetch.urls, [])
+
+    def test_advisories_parse_into_the_shared_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pins, _ = deps_audit.read_pins(write_pins(tmp))
+        found = {f["id"]: f for f in deps_audit.parse_actions(ADVISORIES, pins)}
+        self.assertEqual(set(found), {"GHSA-ac00-0000-0001", "GHSA-aaaa-bbbb-cccc"})
+        leak = found["GHSA-ac00-0000-0001"]
+        self.assertEqual(
+            (leak["package"], leak["version"], leak["severity"], leak["fixed"]),
+            ("tj-actions/changed-files", "44.0.0", "high", "46.0.1"),
+        )
+        unfixed = found["GHSA-aaaa-bbbb-cccc"]
+        self.assertEqual(
+            (unfixed["severity"], unfixed["fixed"]), ("moderate", "no fix")
+        )
+        self.assertEqual(len(unfixed["paths"]), 2)
+
+    def test_the_older_patched_version_shape_is_read(self):
+        vuln = {"first_patched_version": {"identifier": "1.2.3"}}
+        self.assertEqual(deps_audit._patched(vuln), "1.2.3")
+
+    def test_a_failed_or_odd_answer_raises(self):
+        for fetch, needle in (
+            (fake_fetch(status=403), "answered 403"),
+            (fake_fetch(status=0, body="timed out"), "failed"),
+            (fake_fetch(body={"message": "x"}), "not a list"),
+            (fake_fetch(body=[{}] * deps_audit.ADVISORY_PAGE), "page"),
+        ):
+            pin = {"repo": "a/b", "version": "1.0.0"}
+            with self.subTest(needle=needle):
+                with self.assertRaisesRegex((RuntimeError, ValueError), needle):
+                    deps_audit.audit_actions(fetch, [pin])
+
+    def test_a_tag_resolves_peeled_and_a_moved_or_missing_tag_mismatches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pins, _ = deps_audit.read_pins(write_pins(tmp))
+        self.assertEqual(deps_audit.check_pins(tags_run(), pins), ([], []))
+        moved = tags_run(tags={"actions/checkout": f"{MOVED}\trefs/tags/v6.0.1"})
+        mismatched, errors = deps_audit.check_pins(moved, pins)
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            mismatched,
+            [
+                ".github/workflows/ci.yml:4 (v6.0.1 is dddddddddddd)",
+                ".github/workflows/ci.yml:6 (no tag v44.0.0)",
+                ".github/actions/setup/action.yml:4 (v6.0.1 is dddddddddddd)",
+            ],
+        )
+        # Each repository's tag is looked up once, however many pins share it.
+        self.assertEqual(sum("ls-remote" in c for c in moved.calls), 2)
+
+    def test_a_failed_tag_lookup_is_one_failed_scanner_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pins, _ = deps_audit.read_pins(write_pins(tmp))
+        mismatched, errors = deps_audit.check_pins(tags_run(rc=128), pins)
+        self.assertEqual(mismatched, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("2 lookup(s) failed", errors[0])
+
+    def run_in(self, tmp, fetch, run, state=None):
+        return run_audit(
+            Path(tmp),
+            run=run,
+            fetch=fetch,
+            state=state,
+            now=datetime(2026, 10, 29, tzinfo=timezone.utc),
+        )
+
+    def test_an_actions_advisory_joins_the_list_and_pins_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            s = self.run_in(tmp, fake_fetch(), tags_run())
+        self.assertEqual(s["errors"], [])
+        rows = {a["id"]: a for a in s["advisories"]}
+        self.assertEqual(rows["GHSA-ac00-0000-0001"]["ecosystem"], "actions")
+        self.assertEqual(rows["GHSA-ac00-0000-0001"]["fixed"], "46.0.1")
+        self.assertIsNone(rows["GHSA-aaaa-bbbb-cccc"]["fixed"])
+        self.assertEqual(s["unchecked_pins"], [".github/workflows/ci.yml:8"])
+        self.assertIn("unchecked pin", s["line"])
+        self.assertEqual(s["pins_checked"], 3)
+
+    def test_an_actions_ignore_hides_its_advisory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            (Path(tmp) / "cfg").mkdir()
+            (Path(tmp) / deps_audit.ACTIONS_IGNORES).write_text(
+                'ignore = [\n  "GHSA-ac00-0000-0001", # until 2027-01-01: test\n]\n'
+            )
+            s = self.run_in(tmp, fake_fetch(), tags_run())
+        self.assertEqual(s["ignored"], ["GHSA-ac00-0000-0001"])
+
+    def test_a_rate_limit_is_a_failed_scanner_that_keeps_the_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            state = Path(tmp) / "state.json"
+            self.run_in(tmp, fake_fetch(), tags_run(), state)
+            baseline = state.read_text()
+            s = self.run_in(tmp, fake_fetch(status=403), tags_run(), state)
+            self.assertEqual(state.read_text(), baseline)
+        self.assertEqual(s["errors"][0][:8], "actions:")
+        self.assertIsNone(s["delta"])
+        self.assertTrue(any(f["source"] == "cargo" for f in s["findings"]))
+        self.assertFalse(any(f["source"] == "actions" for f in s["findings"]))
+
+
+class ActionsEdgeTests(unittest.TestCase):
+    """The review's gaps: the lint's file set, subpath advisories, the exit
+    code, and failures that must stay a failed-scanner line."""
+
+    def audit(self, tmp, fetch=None, run=None, state=None):
+        return run_audit(
+            Path(tmp),
+            run=run or tags_run(),
+            fetch=fetch or fake_fetch(),
+            state=state,
+            now=datetime(2026, 10, 29, tzinfo=timezone.utc),
+        )
+
+    def test_yaml_suffixes_are_read_as_the_lint_reads_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_pins(tmp)
+            (root / ".github/workflows/ci.yml").rename(
+                root / ".github/workflows/ci.yaml"
+            )
+            (root / ".github/workflows/notes.txt").write_text(WORKFLOW)
+            (root / ".github/actions/setup/action.yml").rename(
+                root / ".github/actions/setup/action.yaml"
+            )
+            files = [p.name for p in deps_audit.pin_files(root)]
+        self.assertEqual(files, ["ci.yaml", "action.yaml"])
+
+    def test_an_advisory_naming_a_repo_and_its_subpath_is_one_finding(self):
+        pin = {
+            "repo": "super-linter/super-linter",
+            "action": "super-linter/super-linter/slim",
+            "version": "6.0.0",
+            "where": "w:1",
+        }
+        vuln = {"first_patched_version": "7.0.0"}
+        advisory = {
+            "ghsa_id": "GHSA-sub0-0000-0002",
+            "severity": "high",
+            "vulnerabilities": [
+                {**vuln, "package": {"ecosystem": "actions", "name": pin["repo"]}},
+                {**vuln, "package": {"ecosystem": "actions", "name": pin["action"]}},
+            ],
+        }
+        self.assertEqual(len(deps_audit.parse_actions([advisory], [pin])), 1)
+
+    def test_a_subpath_action_is_asked_and_matched_by_its_full_name(self):
+        pin = {
+            "repo": "super-linter/super-linter",
+            "action": "super-linter/super-linter/slim",
+            "version": "6.0.0",
+            "where": "w:1",
+        }
+        fetch = fake_fetch()
+        deps_audit.audit_actions(fetch, [pin])
+        query = deps_audit.urllib.parse.parse_qs(fetch.urls[0].split("?", 1)[1])
+        self.assertEqual(
+            query["affects"],
+            ["super-linter/super-linter/slim@6.0.0,super-linter/super-linter@6.0.0"],
+        )
+        advisory = {
+            "ghsa_id": "GHSA-sub0-0000-0001",
+            "severity": "high",
+            "vulnerabilities": [
+                {
+                    "package": {
+                        "ecosystem": "actions",
+                        "name": "Super-Linter/Super-Linter/Slim",
+                    },
+                    "first_patched_version": "7.0.0",
+                },
+                {
+                    # Another ecosystem's package of the same name is no hit.
+                    "package": {
+                        "ecosystem": "npm",
+                        "name": "super-linter/super-linter",
+                    },
+                    "first_patched_version": "1.0.0",
+                },
+            ],
+        }
+        (found,) = deps_audit.parse_actions([advisory], [pin])
+        self.assertEqual(found["package"], "Super-Linter/Super-Linter/Slim")
+        self.assertEqual(found["fixed"], "7.0.0")
+
+    def test_an_unknown_severity_is_unrated(self):
+        pin = {"repo": "a/b", "action": "a/b", "version": "1.0.0", "where": "w:1"}
+        advisory = {
+            "ghsa_id": "GHSA-unk0-0000-0001",
+            "severity": "unknown",
+            "vulnerabilities": [{"package": {"ecosystem": "actions", "name": "a/b"}}],
+        }
+        (found,) = deps_audit.parse_actions([advisory], [pin])
+        self.assertEqual((found["severity"], found["fixed"]), ("unrated", "no fix"))
+
+    def test_a_mismatched_pin_is_a_part_of_the_line(self):
+        moved = tags_run(tags={"actions/checkout": f"{MOVED}\trefs/tags/v6.0.1"})
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            s = self.audit(tmp, run=moved)
+        self.assertIn("pin mismatch: .github/workflows/ci.yml:4", s["line"])
+        self.assertEqual(s["errors"], [])
+
+    def test_a_failed_tag_lookup_keeps_the_baseline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_pins(tmp)
+            state = Path(tmp) / "state.json"
+            self.audit(tmp, state=state)
+            baseline = state.read_text()
+            s = self.audit(tmp, run=tags_run(rc=128), state=state)
+            self.assertEqual(state.read_text(), baseline)
+        self.assertIn("actions tags: 2 lookup(s) failed", s["errors"][0])
+        self.assertIsNone(s["delta"])
+
+    def test_a_workflow_that_is_not_utf8_is_a_failed_scanner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_pins(tmp)
+            (root / ".github/workflows/bad.yml").write_bytes(b"uses: \xff\xfe\n")
+            s = self.audit(tmp)
+        self.assertEqual(s["errors"][0][:8], "actions:")
+        self.assertEqual(s["pins_checked"], 0)
+
+    def test_a_non_json_answer_is_a_failed_scanner(self):
+        pin = {"repo": "a/b", "action": "a/b", "version": "1.0.0"}
+
+        def fetch(url, timeout):
+            return 200, "<html>busy</html>"
+
+        with self.assertRaises(ValueError):
+            deps_audit.audit_actions(fetch, [pin])
+
+    def test_a_pin_problem_alone_exits_1(self):
+        clean = {"errors": [], "total": 0, "line": "x", "findings": []}
+        for extra, code in (
+            ({"mismatched_pins": [], "unchecked_pins": []}, 0),
+            ({"mismatched_pins": ["w:4"], "unchecked_pins": []}, 1),
+            ({"mismatched_pins": [], "unchecked_pins": ["w:8"]}, 1),
+        ):
+            summary = {**clean, **extra}
+            with self.subTest(extra=extra):
+                with unittest.mock.patch.object(
+                    deps_audit, "run_audit", return_value=summary
+                ):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(deps_audit.main(["--json"]), code)
+
+    def test_a_truncated_response_is_status_0_not_a_traceback(self):
+        truncated = http.client.IncompleteRead(b"[")
+        with unittest.mock.patch.object(
+            deps_audit.urllib.request, "urlopen", side_effect=truncated
+        ):
+            status, body = deps_audit.real_fetch("https://example.invalid", 1)
+        self.assertEqual(status, 0)
+        self.assertTrue(body)
+
+    def test_an_http_error_carries_the_api_message(self):
+        error = urllib.error.HTTPError(
+            "https://example.invalid",
+            403,
+            "Forbidden",
+            {},
+            io.BytesIO(b'{"message": "API rate limit exceeded"}'),
+        )
+        with unittest.mock.patch.object(
+            deps_audit.urllib.request, "urlopen", side_effect=error
+        ):
+            status, body = deps_audit.real_fetch("https://example.invalid", 1)
+        self.assertEqual((status, body), (403, "API rate limit exceeded"))
+
+    def test_the_tag_lookup_never_prompts_for_credentials(self):
+        run = tags_run()
+        deps_audit.tag_commit(run, "actions/checkout", "v6.0.1")
+        self.assertEqual(run.calls[0][:2], ["env", "GIT_TERMINAL_PROMPT=0"])
 
 
 if __name__ == "__main__":
