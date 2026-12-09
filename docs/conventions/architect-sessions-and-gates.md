@@ -1,5 +1,8 @@
 # Architect sessions and the launch gates
 
+`schedule`, a base-repo verb, **gates its launch on a usable
+AWS session** — see "The AWS login gate" below. No other verb does.
+
 ## Architect sessions: temporary worktree, no PR
 
 **Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
@@ -10,9 +13,6 @@ a **follow-up worker task**. The filing and ratification procedure is the
 `architect` skill's (stage 2, `ratify-staged`). This section and the four after
 it are the canonical statement of the mechanism; the `architect` and `schedule`
 skills point here rather than redescribing it.
-
-`schedule`, a base-repo verb, **gates its launch on a usable
-AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## Session and worktree naming
 

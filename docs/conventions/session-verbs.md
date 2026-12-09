@@ -124,8 +124,8 @@ naming table.)
 
 - **There is no `explore` verb** — research is the `architect` skill's survey
   shape, chosen by the issue body, and web research takes the
-  `[Architect/Anthropic]` token (see `CLAUDE.md` → "Session substrate:
-  capability, not attendance"). A session launched with no
+  `[Architect/Anthropic]` token (see `session-helpers.md` → "Substrate: which
+  provider a session runs against"). A session launched with no
   initial prompt **sits idle until a human types something**, silently, which
   is why every issue verb passes its skill as the prompt.
 

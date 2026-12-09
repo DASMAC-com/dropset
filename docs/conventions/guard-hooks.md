@@ -84,9 +84,9 @@ blocks **every** call the moment `$CLAUDE_PROJECT_DIR` names a removed worktree
 — leaving the session only Read and MCP. The script layer catches slips (see
 "The destructive-command guard hook" below) and the private-key guard's boundary
 is its deny rules, so a missing script must not brick a session. Every paste
-block below, in `guard-hooks-edit-attribution-keys.md` → "The worktree
-edit-path guard hook" on and in `node-staging.md` therefore probes the path
-first:
+block therefore probes the path first: those below, those in
+`guard-hooks-edit-attribution-keys.md` → "The worktree edit-path guard hook"
+on, and the one in `node-staging.md`:
 
 <!-- markdownlint-disable MD013 -->
 
