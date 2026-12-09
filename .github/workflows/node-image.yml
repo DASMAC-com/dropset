@@ -1,24 +1,49 @@
 ---
 # On a merge to main that touches the node's code or deployment paths, build
-# the image the prod deployment file names and push it to Docker Hub, through
-# the reusable node-image-build.yml. The tag is the deployment file's
-# `ImageTag` at the pushed commit, which the `Dropset node version` check
-# holds equal to the node's version (docs/node.md, "The version"); a tag that
-# already has an image builds nothing.
+# the image the prod deployment file names, then, on the operator's approval,
+# move the `prod` branch that the prod stack's Git sync watches to the merged
+# commit. Run by hand (`workflow_dispatch`) with a commit, it is the rollback:
+# the same approval, then a forced move to that earlier commit.
+#
+# The `target` job reads the deployment file's `ImageTag` at the commit,
+# which the `Dropset node version` check holds equal to the node's version
+# (docs/node.md, "The version"), and asks Docker Hub whether that tag has an
+# image (.github/scripts/node_prod_target.py). A merge builds only an absent
+# tag, through the reusable node-image-build.yml, so a merge that changed only
+# the template builds nothing. A rollback rebuilds nothing: its commit must be
+# reachable from main and its tag already published, both checked before the
+# wait. The `point` job waits in the `node-prod` environment for the approval,
+# then moves `prod` with .github/scripts/move_branch.py: a merge's move is a
+# fast-forward, refused for a commit `prod` is already at or past; a
+# rollback's is forced. Every move is leased on the `prod` tip `target` read
+# before the wait: a rollback needs `prod` still there, and a merge refuses
+# if it moved other than forward, so a late approval cannot undo a rollback.
+# Either way `prod` only names a commit main reaches.
+#
+# These checks guard against a bad input, not a writer: the dispatcher picks
+# the ref the workflow runs from. What protects `prod` is the `node-prod`
+# environment (required reviewers, deployments from `main` only) and a ruleset
+# on `prod`, neither configured here. A job naming an environment that does
+# not exist creates it unprotected, so a run before `node-prod` is configured
+# moves `prod` without an approval.
 #
 # The paths are the node code paths of docs/node.md ("The version"), the
 # service template and the deployment files, plus the two workflow files
 # (held to the version check's list by
-# .github/scripts/test_node_version_check.py). This workflow only builds: it
-# moves no branch, deploys nothing and holds no AWS secret, variable or
-# identity. It is not a required check and runs on no pull request.
+# .github/scripts/test_node_version_check.py). Only the build job holds a
+# secret, the two Docker Hub ones; `point` holds `contents: write` and no
+# secret, and the ordinary workflow token makes the move. The workflow holds
+# no AWS secret, variable or identity, is not a required check and runs on no
+# pull request.
 #
-# No concurrency block here: the build job serializes per tag itself
-# (docs/ci.md, "11. The node image").
+# No concurrency block here: each run waits for its own approval, and the
+# move refuses a stale one (the lease, and a commit `prod` is past). The
+# build job serializes per tag itself (docs/ci.md, "11. The node image").
 jobs:
   build:
+    if: 'needs.target.outputs.build == ''true'''
     name: 'Build'
-    needs: 'tag'
+    needs: 'target'
     permissions:
       contents: 'read'
     secrets:
@@ -26,25 +51,88 @@ jobs:
       DOCKERHUB_USERNAME: '${{ secrets.DOCKERHUB_USERNAME }}'
     uses: './.github/workflows/node-image-build.yml'
     with:
-      ref: '${{ github.sha }}'
-      tag: '${{ needs.tag.outputs.tag }}'
-  tag:
-    name: 'Read the image tag'
+      ref: '${{ needs.target.outputs.commit }}'
+      tag: '${{ needs.target.outputs.tag }}'
+  point:
+    environment: 'node-prod'
+    # A skipped build (the image exists) still points; a failed one does not.
+    if: >-
+      ${{ !cancelled() && needs.target.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.build.result) }}
+    name: 'Point prod at the commit'
+    needs:
+    - 'build'
+    - 'target'
+    permissions:
+      contents: 'write'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # Full history, so the fast-forward and reachability checks see both
+    # tips. The persisted workflow token makes the push.
+    - uses: 'actions/checkout@v6'
+      with:
+        fetch-depth: 0
+    - env:
+        COMMIT: '${{ needs.target.outputs.commit }}'
+        DIGEST: >-
+          ${{ needs.build.outputs.digest || needs.target.outputs.digest }}
+        IMAGE: 'dasmac/dropset-node:${{ needs.target.outputs.tag }}'
+      name: 'State the target'
+      run: |
+        {
+        echo "| Commit | Image | Digest |"
+        echo "| --- | --- | --- |"
+        echo "| \`${COMMIT}\` | \`${IMAGE}\` | \`${DIGEST}\` |"
+        } >>"$GITHUB_STEP_SUMMARY"
+    # The inputs reach the script through env, never interpolated into the
+    # shell line. The lease is the `prod` tip read before the wait (empty:
+    # absent), so a move made meanwhile refuses this one. The full ref keeps
+    # a tag named `origin/main` from standing in for main. If GitHub refuses
+    # a workflow-token push whose commits change .github/workflows/, the
+    # script reports a refused push.
+    - env:
+        ALLOWED_BRANCHES: 'prod'
+        COMMIT: '${{ needs.target.outputs.commit }}'
+        LEASE: '${{ needs.target.outputs.prod_tip }}'
+        ROLLBACK: '${{ github.event_name == ''workflow_dispatch'' }}'
+      name: 'Move prod'
+      run: >-
+        python3 .github/scripts/move_branch.py
+        --branch prod
+        --commit "$COMMIT"
+        --allowed "$ALLOWED_BRANCHES"
+        --reachable-from refs/remotes/origin/main
+        --force "$ROLLBACK"
+        --lease "$LEASE"
+        --summary "$GITHUB_STEP_SUMMARY"
+  target:
+    name: 'Read the target'
     outputs:
-      tag: '${{ steps.tag.outputs.tag }}'
+      build: '${{ steps.target.outputs.build }}'
+      commit: '${{ steps.target.outputs.commit }}'
+      digest: '${{ steps.target.outputs.digest }}'
+      prod_tip: '${{ steps.target.outputs.prod_tip }}'
+      tag: '${{ steps.target.outputs.tag }}'
     permissions:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
+    # Full history for the ancestry check; the read-only token, persisted,
+    # lets the script read the `prod` tip.
     - uses: 'actions/checkout@v6'
       with:
-        persist-credentials: false
-    # yq ships on the runner. The build job checks the tag's shape.
-    - id: 'tag'
-      run: |
-        tag="$(yq -r '.parameters.ImageTag' infra/aws/deploy/node-prod.yml)"
-        echo "tag=${tag}" >>"$GITHUB_OUTPUT"
-        echo "Image tag: ${tag}"
+        fetch-depth: 0
+    - env:
+        COMMIT: '${{ inputs.commit || github.sha }}'
+        ROLLBACK: '${{ github.event_name == ''workflow_dispatch'' }}'
+      id: 'target'
+      name: 'Check the target'
+      run: >-
+        python3 .github/scripts/node_prod_target.py
+        --commit "$COMMIT"
+        --rollback "$ROLLBACK"
+        --output "$GITHUB_OUTPUT"
+        --summary "$GITHUB_STEP_SUMMARY"
 name: 'Node image'
 'on':
   push:
@@ -59,4 +147,12 @@ name: 'Node image'
     - 'infra/aws/node-service.yml'
     - 'node/**'
     - 'rust-toolchain.toml'
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: >-
+          Roll back: the commit on main to point prod at. Its tag must
+          already have an image; nothing is rebuilt.
+        required: true
+        type: 'string'
 ...

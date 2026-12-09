@@ -100,18 +100,16 @@ merge-queue exposure it was built to remove.
 
 **`Explorer image` and `Node image` are non-required by construction.**
 The first runs on `pull_request` behind a `paths` filter, the second
-only on a push to main, so most PRs, or every PR, never emit the context;
-made required, either would hang the queue (the hazard `test.yml`'s
-`changes` job is designed around). Keep both out of the ruleset.
+only on a push to main or by hand, so most PRs, or every PR, never emit
+the context; made required, either would hang the queue (the hazard
+`test.yml`'s `changes` job is designed around). Keep both out of the
+ruleset.
 
-**`Git sync branch move` is hand-run, never a check.**
-`gitsync-branch-move.yml` triggers only on `workflow_dispatch`, moving a
-branch CloudFormation Git sync watches to a named commit (refusing `main`
-and any branch off its allow-list). It never runs
-on a PR or in the queue, so it has no concurrency block
-(`test_ci_concurrency.py` requires one only of a `pull_request`
-workflow). Keep it out of the ruleset: a required context that only a
-hand dispatch emits would leave every PR pending.
+**`Node image`'s `prod` move is never a check.** Its `point` job waits
+for approval in the `node-prod` environment, then moves `prod` (refusing
+`main` and any other branch). It never runs on a PR or in the queue, so
+it has no concurrency block (`test_ci_concurrency.py` requires one only
+of a `pull_request` workflow; `docs/ci.md`, "11. The node image").
 
 ## Token permissions
 
@@ -127,8 +125,8 @@ grants**. The first is
 `install-toolchain` action delete a cache entry that restored
 incomplete, so the run that reinstalls republishes a good entry rather
 than leaving a poisoned one; the probe spends it only on a push to
-`main`. The second is `contents: write` on the hand-run
-`Git sync branch move` job, which pushes the one branch it moves. A new
+`main`. The second is `contents: write` on `Node image`'s `point`
+job, which pushes the one branch it moves. A new
 job adds its own block at the narrowest grant it uses.
 
 ## Forks get no secrets — so a secret-dependent required check is fork-hostile

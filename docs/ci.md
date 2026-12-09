@@ -705,8 +705,9 @@ stops the remote run early, nothing more.
   exceptions are deliberate. `explorer-image.yml`'s group is
   ref-keyed: its main run publishes the image tag and `latest`, so a
   newer publish supersedes a pending one. `node-image-build.yml`'s
-  build job's group is tag-keyed, so one tag's pushes are serialized
-  (section 11).
+  build job's group is tag-keyed, so one tag's pushes are serialized,
+  and `node-image.yml` has no group at all: each run waits for its own
+  approval, and the move's lease refuses a stale one (section 11).
 
 Why the skip sits at the trigger and never in a job: a job skipped by an
 `if:` reports success and satisfies a required check, so a job-level
@@ -902,12 +903,42 @@ usual concurrency backstop (section 8).
 `node-image.yml` runs on a push to main that touches a node code path
 (`docs/node.md`, "The version"), the service template
 `infra/aws/node-service.yml`, a deployment file under `infra/aws/deploy/`
-or either image workflow, and on nothing else: no pull request, no merge
-group. Its first job reads `ImageTag` from
-`infra/aws/deploy/node-prod.yml` at the pushed commit; its second calls
-the reusable `node-image-build.yml` with that commit and tag.
+or either image workflow, and by hand (`workflow_dispatch`) for a
+rollback; on nothing else: no pull request, no merge group. Its `target`
+job (`.github/scripts/node_prod_target.py`) reads `ImageTag` from
+`infra/aws/deploy/node-prod.yml` at the commit and asks Docker Hub
+whether that tag has an image. On a merge, an absent tag calls the
+reusable `node-image-build.yml` with the commit and tag, and a present
+one builds nothing (a merge that changed only the template).
 `test_node_version_check.py` holds the trigger paths to the version
 check's node code paths.
+
+Then the `point` job waits in the `node-prod` environment for the operator's
+approval and moves the `prod` branch, the one the prod stack's Git sync watches,
+to the commit, through `.github/scripts/move_branch.py` with `prod` its only
+allowed branch. A merge's move is a fast-forward, creating `prod` when it is
+absent; a commit `prod` is already at or past is refused and the run ends red.
+Every move is leased on the `prod` tip `target` read before the wait. A merge's
+move still goes ahead when `prod` has only moved forward since (another merge
+approved first), and is refused when it moved any other way, so a merge approved
+late cannot undo a rollback. The run summary states the commit, the tag and the
+image digest. The `node-prod` environment's required reviewers and main-only
+deployments, and a ruleset on `prod`, are what protect the branch, since the
+dispatcher picks the ref a run executes; this workflow configures neither.
+GitHub creates a missing environment unprotected when a job names it, so a run
+before it is configured moves `prod` without an approval.
+
+A rollback is the same workflow run by hand with a `commit` input.
+Before the wait, `target` checks that main's tip reaches the commit and
+that the tag the deployment file names there already has an image; it
+rebuilds nothing. After the same approval, `point` makes a forced move
+under the same lease. Either way `prod` only names a commit main
+reaches: the move checks it again, against the full
+`refs/remotes/origin/main`. `point` holds `contents: write` and no
+secret, and the ordinary workflow token pushes; only the build job holds
+the two Docker Hub secrets. Only the operator runs or approves it; a
+session waits for the sync with `deploy_wait.py sync`
+(`docs/conventions/aws-infra.md` → "Waiting on a Git sync deploy").
 
 The build job runs on GitHub's ARM runner (`ubuntu-24.04-arm`), so the
 `linux/arm64` compile is native. It checks the tag is a plain
@@ -935,9 +966,10 @@ second finds the first's image. A third arrival for that tag evicts the
 pending second, which would have pushed nothing anyway. The group is the
 second exception to section 8's run-id rule, beside `explorer-image.yml`.
 
-The workflow holds no AWS secret, variable or identity, moves no branch
-and deploys nothing. It is not a required check and is never added to the
-ruleset (`docs/conventions/github-actions.md` → "Required status checks").
+The workflow holds no AWS secret, variable or identity; it deploys only by
+moving `prod`. It has no concurrency group (section 8). It is not a
+required check and is never added to the ruleset
+(`docs/conventions/github-actions.md` → "Required status checks").
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
 image's base pins weekly; each such PR touches `node/**`, so it fails
 the node version check until its version is raised.

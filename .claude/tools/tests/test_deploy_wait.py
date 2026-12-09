@@ -79,10 +79,10 @@ def run_list(*ids: int) -> str:
 
 RUN_ARGS = [
     "run",
-    "--workflow", "gitsync-branch-move.yml",
-    "--field", "branch=gitsync-probe",
+    "--workflow", "node-image.yml",
+    "--branch", "prod",
     "--field", f"commit={NEW_SHA}",
-    "--stack", "gitsync-probe",
+    "--stack", "dropset-node-prod",
     "--interval", "10",
     "--timeout", "100",
 ]  # fmt: skip
@@ -131,7 +131,7 @@ class RunTests(unittest.TestCase):
         # newest of yesterday's.
         self.assertTrue(lines[1].startswith("RUN 101 success"))
         self.assertTrue(
-            lines[3].startswith(f"SYNC gitsync-probe SUCCEEDED at {'b' * 12}")
+            lines[3].startswith(f"SYNC dropset-node-prod SUCCEEDED at {'b' * 12}")
         )
         dispatch = next(c for c in shell.calls if c[:2] == ["gh", "workflow"])
         self.assertIn("--raw-field", dispatch)
@@ -168,7 +168,7 @@ class RunTests(unittest.TestCase):
         shell = happy_shell(list=[run_list(100)])
         code, _, err = main(shell, RUN_ARGS)
         self.assertEqual(code, dw.EXIT_TIMEOUT)
-        self.assertIn("no gitsync-branch-move.yml run appeared", err)
+        self.assertIn("no node-image.yml run appeared", err)
 
     def test_an_expired_aws_session_is_an_error_not_a_poll(self):
         shell = happy_shell(sync=[(255, "", "Error when retrieving token from sso")])
@@ -208,7 +208,7 @@ class RunTests(unittest.TestCase):
         shell = happy_shell(tip=[OLD_SHA + "\n", OLD_SHA + "\n", NEW_SHA + "\n"])
         code, lines, _ = main(shell, RUN_ARGS)
         self.assertEqual(code, dw.EXIT_OK)
-        self.assertIn(f"TARGET gitsync-probe at {'b' * 12}", lines)
+        self.assertIn(f"TARGET prod at {'b' * 12}", lines)
 
     def test_a_tip_not_at_the_commit_field_fails(self):
         other = "c" * 40
@@ -259,7 +259,7 @@ class RunTests(unittest.TestCase):
         shell = happy_shell(tip=["\n"])
         code, _, err = main(shell, RUN_ARGS)
         self.assertEqual(code, dw.EXIT_ERROR)
-        self.assertIn("returned no sha for gitsync-probe", err)
+        self.assertIn("returned no sha for prod", err)
 
     def test_a_short_expect_sha_is_refused(self):
         for bad in ("", "b", "bbbbbb", "zzzzzzz"):
@@ -305,7 +305,7 @@ class SyncTests(unittest.TestCase):
     def test_sync_alone_passes_profile_and_region(self):
         shell = happy_shell()
         argv = [
-            "sync", "--stack", "gitsync-probe", "--expect-sha", NEW_SHA,
+            "sync", "--stack", "dropset-node-prod", "--expect-sha", NEW_SHA,
             "--profile", "p", "--region", "us-east-1",
         ]  # fmt: skip
         code, lines, _ = main(shell, argv)

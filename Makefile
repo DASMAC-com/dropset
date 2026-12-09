@@ -1592,7 +1592,7 @@ deps-audit:
 # `.claude/tools/tests/`), the Python under `.claude/scripts/` (the iTerm
 # tab-ordering logic), the `keys/` vanity-key grinder, the
 # `programs/dropset/release/` artifact recorder and the workflow scripts under
-# `.github/scripts/` (the Git sync branch move, the node version check). The
+# `.github/scripts/` (the `prod` move and target, the node version check). The
 # tools tests import their modules bare (`import firm_core`), so discovery
 # runs with the tests dir as start and the tool home as top-level (`-t`) to
 # keep those imports resolving. Run in CI's lint job.

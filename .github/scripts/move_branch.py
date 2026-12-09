@@ -1,34 +1,39 @@
 #!/usr/bin/env python3
 """Move a branch that CloudFormation Git sync watches to a named commit.
 
-This is the core of the hand-run `Git sync branch move` workflow
-(`.github/workflows/gitsync-branch-move.yml`), kept as a tested script rather
-than inline shell so other workflows can reuse it. It needs nothing beyond
-stdlib and `git`. The ordinary workflow token, persisted by
-`actions/checkout`, authenticates the push.
+This is the core of the `point` job in `.github/workflows/node-image.yml`,
+which moves `prod`. It is kept as a tested script rather than inline shell,
+and needs nothing beyond stdlib and `git`. The ordinary workflow token,
+persisted by `actions/checkout`, authenticates the push.
 
-    move_branch.py --branch gitsync-probe --commit <rev> \
-        --allowed gitsync-probe [--force true] [--summary <path>]
+    move_branch.py --branch prod --commit <rev> --allowed prod \
+        [--reachable-from refs/remotes/origin/main] [--force true] \
+        [--lease <sha>] [--summary <path>]
 
 The rules:
 
 - `main` is always refused, and so is any branch not on `--allowed`. The
   allow-list is held in the workflow, never taken from an input.
 - `--commit` takes any revision and is resolved to a full commit id before
-  anything else happens.
+  anything else happens. With `--reachable-from`, a commit that ref cannot
+  reach is refused.
 - The remote tip is read once, at the start, and every push carries a lease
   against it. A branch that does not exist yet is created under a lease that
-  it is still absent.
-- A plain move is a fast-forward push. A move that is not a fast-forward is
-  refused without `--force true`.
+  it is still absent. `--lease` names the tip the caller read earlier (empty:
+  absent). A forced move is refused if the branch has moved off it since; a
+  plain one only if it moved other than forward (a rollback in between).
+- A move to the branch's current tip is refused: there is nothing to move.
+- A plain move is a fast-forward push. Without `--force true`, a move that
+  is not a fast-forward is refused (a commit the branch is already past is
+  refused as such).
 - A forced move is pushed with `--force-with-lease` against the tip read at
   the start. If anything moved the branch since then, the push is refused and
   the run fails cleanly.
 
 A Markdown report (old tip, new tip, whether the move was forced, the
 outcome) goes to `--summary`, which the workflow points at
-`$GITHUB_STEP_SUMMARY`, and to stdout. The exit code is 0 on a move or a
-no-op and 1 on any refusal.
+`$GITHUB_STEP_SUMMARY`, and to stdout. The exit code is 0 on a move and 1 on
+any refusal.
 """
 
 from __future__ import annotations
@@ -122,6 +127,14 @@ def is_ancestor(git: GitRunner, remote: str, branch: str, old: str, new: str) ->
     return proc.returncode == 0
 
 
+def reachable(git: GitRunner, commit: str, ref: str) -> bool:
+    """Whether `ref` reaches `commit`; refused if git cannot tell."""
+    proc = git("merge-base", "--is-ancestor", commit, ref)
+    if proc.returncode not in (0, 1):
+        raise Refused(f"cannot compare {commit} with `{ref}`: {proc.stderr.strip()}")
+    return proc.returncode == 0
+
+
 def push(git: GitRunner, remote: str, branch: str, new: str, lease: str) -> None:
     """Push `new` to the branch, only while the remote holds `lease`.
 
@@ -146,23 +159,40 @@ def move(
     *,
     allowed: set[str],
     force: bool = False,
+    lease: str | None = None,
+    reachable_from: str | None = None,
     remote: str = "origin",
 ) -> Result:
     state: dict[str, str | None] = {}
     try:
         check_branch(branch, allowed)
         new = state["new"] = resolve(git, commit)
+        if reachable_from and not reachable(git, new, reachable_from):
+            raise Refused(f"{new} is not reachable from `{reachable_from}`")
         old = state["old"] = remote_tip(git, remote, branch)
+        if lease is not None and (old or "") != lease:
+            # A plain move tolerates a branch that only moved forward since
+            # (another run's approved merge); a forced one never does.
+            forward = (
+                not force
+                and bool(lease and old)
+                and is_ancestor(git, remote, branch, lease, old)
+            )
+            if not forward:
+                was = lease or "absent"
+                raise Refused(f"`{branch}` moved since the run read it (it was {was})")
         if old is None:
             push(git, remote, branch, new, lease="")
             return Result(branch, None, new, False, "created")
         if old == new:
-            return Result(branch, old, new, False, "already at the commit")
+            raise Refused(f"`{branch}` is already at {new}")
         if is_ancestor(git, remote, branch, old, new):
             # The ancestry check makes this a fast-forward; the lease keeps
             # the reported old tip exact if the branch moved meanwhile.
             push(git, remote, branch, new, lease=old)
             return Result(branch, old, new, False, "fast-forwarded")
+        if not force and is_ancestor(git, remote, branch, new, old):
+            raise Refused(f"`{branch}` at {old} is already past {new}")
         if not force:
             raise Refused(
                 f"`{branch}` at {old} is not an ancestor of {new}; "
@@ -186,7 +216,7 @@ def report(branch: str, state: dict, forced: str, outcome: str, moved: bool) -> 
     new = f"`{state['new']}`" if moved else "(unchanged)"
     return "\n".join(
         [
-            f"## Git sync branch move: `{branch}`",
+            f"## Branch move: `{branch}`",
             "",
             "| | |",
             "| --- | --- |",
@@ -213,6 +243,14 @@ def main(argv: list[str] | None = None, git: GitRunner | None = None) -> int:
         help="space- or comma-separated branch names that may be moved",
     )
     parser.add_argument("--force", choices=("true", "false"), default="false")
+    parser.add_argument(
+        "--lease",
+        help="the tip the caller read earlier (empty: absent); refused if moved",
+    )
+    parser.add_argument(
+        "--reachable-from",
+        help="a ref that must reach the commit, such as refs/remotes/origin/main",
+    )
     parser.add_argument("--remote", default="origin")
     parser.add_argument("--summary", type=Path)
     args = parser.parse_args(argv)
@@ -225,6 +263,8 @@ def main(argv: list[str] | None = None, git: GitRunner | None = None) -> int:
             args.commit,
             allowed=parse_allowed(args.allowed),
             force=force,
+            lease=args.lease,
+            reachable_from=args.reachable_from,
             remote=args.remote,
         )
         state = {"old": result.old, "new": result.new}
