@@ -855,14 +855,16 @@ def session_block(s: SessionDigest) -> list[str]:
 
 
 def is_trivial(s: SessionDigest) -> bool:
-    """A finished session with no account and fewer than
-    :data:`TRIVIAL_TURNS` turns: its full block carries nothing the fold
-    reads, so it collapses to one row of the closing table. A private target
-    dir is cargo-pool evidence, so that block always stays."""
+    """A finished session under :data:`TRIVIAL_TURNS` turns whose block
+    carries nothing the fold reads — no account, hardening candidate or
+    resident-prose lever — collapses to one row of the closing table. A
+    private target dir is cargo-pool evidence, so that block always stays."""
     return (
         not s.live
         and not s.head.account
         and not s.head.private_target
+        and not s.report["hardening_candidates"]
+        and not s.report["resident_prose"].is_lever()
         and s.report["totals"].turns < TRIVIAL_TURNS
     )
 
@@ -872,7 +874,8 @@ def trivial_section(sessions: list[SessionDigest]) -> list[str]:
     lines = [
         "## Trivial sessions",
         "",
-        f"_No account and under {TRIVIAL_TURNS} turns; full blocks: `--digest-full`._",
+        f"_Under {TRIVIAL_TURNS} turns, nothing for the fold; "
+        "full blocks: `--digest-full`._",
         "",
         "| Issue | Verb | Cost | Turns |",
         "| --- | --- | --- | --- |",
@@ -882,7 +885,10 @@ def trivial_section(sessions: list[SessionDigest]) -> list[str]:
         if s.cumulative is None and unrated:
             cost = sm.withheld(unrated)
         else:
+            # As the block's Cumulative line: a partial rating says so.
             cost = _dollars(s.cumulative, s.substrate != sm.SUBSTRATE_BEDROCK)
+            if unrated:
+                cost += f", {sm.excluding(unrated)}"
         lines.append(
             f"| {_label(s)} | {s.head.verb or 'no verb'} | {cost} | "
             f"{s.report['totals'].turns} |"

@@ -941,5 +941,39 @@ class PrivateTargetTests(DigestFixture):
         self.assertEqual(self.twin()["sessions"][0]["private_target"], "dropset-2170")
 
 
+class TrivialTests(unittest.TestCase):
+    def _digest(self, head=None, live=False, **report):
+        base = sm.SessionAggregator().finish(sm.SUBSTRATE_BEDROCK)
+        return sd.SessionDigest(
+            session_id="44444444-dddd",
+            head=head or sd.Head(),
+            substrate=sm.SUBSTRATE_BEDROCK,
+            live=live,
+            report={**base, **report},
+            estimate=None,
+        )
+
+    def test_only_a_finished_short_session_with_nothing_for_the_fold(self):
+        self.assertTrue(sd.is_trivial(self._digest()))
+        kept = {
+            "live": self._digest(live=True),
+            "account": self._digest(head=sd.Head(account=["Shipped it."])),
+            "private target": self._digest(head=sd.Head(private_target="d-1")),
+            "hardening": self._digest(hardening_candidates=[object()]),
+        }
+        for why, digest in kept.items():
+            with self.subTest(why=why):
+                self.assertFalse(sd.is_trivial(digest))
+
+    def test_a_partly_rated_row_names_its_exclusion(self):
+        digest = self._digest(unpriced_models=["claude-x"])
+        with mock.patch.object(
+            sd.SessionDigest, "cumulative", new_callable=mock.PropertyMock
+        ) as cumulative:
+            cumulative.return_value = 1.0
+            row = sd.trivial_section([digest])[-2]
+        self.assertIn(f"$1.00, {sm.excluding(['claude-x'])}", row)
+
+
 if __name__ == "__main__":
     unittest.main()

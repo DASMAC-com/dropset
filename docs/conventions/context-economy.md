@@ -313,18 +313,19 @@ dollars, flagged lines, and the path.
   (`permission_denials.py`).
 - **A `## Instruction load` section follows the denials section** (when
   present): one row per verb (see "The instruction-load meter" below).
-- **One block per session.** Each block gives the session's per-UTC-day
-  slices and its cumulative cost, the exit-time estimate when the session
-  left one, its sinks, instruction load and hardening candidates, and
-  its own `Session account` block (or "no account"). A session still running is
-  marked `live` and digested again the next day. A session resumed
-  across days shows up in each day's digest with only that window's
-  slice, so no message is counted twice. The first request of each later
-  day re-writes the cached prefix, and that cost gets its own line.
-- **A trivial session is one row instead.** A finished session with no
-  account, under five turns and no private target dir goes into a
-  closing `## Trivial sessions` table (issue, verb, cost, turns);
-  `--digest-full` keeps its block.
+- **One block per session** (a trivial one excepted, below). Each block gives
+  the session's per-UTC-day slices and its cumulative cost, the exit-time
+  estimate when the session left one, its sinks, instruction load and hardening
+  candidates, and its own `Session account` block (or "no account"). A session
+  still running is marked `live` and digested again the next day. A session
+  resumed across days shows up in each day's digest with only that window's
+  slice, so no message is counted twice. The first request of each later day
+  re-writes the cached prefix, and that cost gets its own line.
+- **A trivial session is one row instead.** A finished session under
+  five turns with no account, hardening candidate, resident-prose lever
+  or private target dir goes into a closing `## Trivial sessions` table
+  (issue, verb, cost, turns); `--digest-full` keeps its block, and the
+  JSON twin carries it either way.
 - **The allowlist-refresh mining reads the digests** instead of
   re-running the metrics tool once per session. The purge ages the
   `digest-*` files out with the transcripts. The medians' `history.jsonl`
