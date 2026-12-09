@@ -550,30 +550,105 @@ REASON_PATHS = 3
 #: The attribute an `#[ignore]`d test carries, with or without a reason.
 IGNORE_ATTR = "#[ignore"
 
-#: What `make test-postgres` selects — the trees of the crates its
-#: `POSTGRES_TEST_CRATES` names, less any test file it filters out. An ignored
-#: test outside this set runs in no CI job, so its change triggers nothing.
-#: Both are empty while that list is. Mirror the target when it changes;
-#: `postgres_ci_wiring.py` keeps the target itself honest.
-POSTGRES_TEST_ROOTS: tuple[str, ...] = ()
+#: Test files `make test-postgres` filters out of its crates. Empty while the
+#: target filters none; mirror a file-level filter here when one is added.
 POSTGRES_TEST_EXCLUDES: tuple[str, ...] = ()
 
+#: The Makefile variable that owns `make test-postgres`'s crate selection.
+POSTGRES_TEST_CRATES_VAR = "POSTGRES_TEST_CRATES"
 
-def ignored_test_files(paths, read=None) -> list[str]:
+_PACKAGE_NAME_RE = re.compile(r"""^\s*name\s*=\s*["']([^"']+)["']""", re.MULTILINE)
+
+
+def package_name(cargo_toml: str) -> str | None:
+    """The ``name`` in a manifest's ``[package]`` table, or ``None``.
+
+    Read from that table only: a ``[[bin]]`` or ``[lib]`` table also carries a
+    ``name``, and in this tree one often precedes ``[package]``.
+    """
+    match = re.search(
+        r"^\[package\][ \t]*(?:#[^\n]*)?$(.*?)(?=^\[|\Z)", cargo_toml, re.M | re.S
+    )
+    if not match:
+        return None
+    name = _PACKAGE_NAME_RE.search(match.group(1))
+    return name.group(1) if name else None
+
+
+def makefile_logical_lines(makefile: str) -> list[str]:
+    """The Makefile's lines with backslash continuations joined."""
+    return re.sub(r"\\\n[ \t]*", " ", makefile).splitlines()
+
+
+def makefile_variable(makefile: str, name: str) -> list[str] | None:
+    """The words of a simple ``name := …`` (or ``=``) assignment, or ``None``.
+
+    A trailing ``#`` comment is not part of the value, so its words are never
+    read as list entries.
+    """
+    for line in makefile_logical_lines(makefile):
+        match = re.match(rf"^{re.escape(name)}\s*:?=(.*)$", line)
+        if match:
+            return match.group(1).split("#", 1)[0].split()
+    return None
+
+
+def postgres_test_roots(root: Path | None = None) -> tuple[str, ...]:
+    """What `make test-postgres` selects: the tree of each crate the Makefile's
+    `POSTGRES_TEST_CRATES` names, as `<dir>/**` globs.
+
+    Read from the Makefile and the tracked manifests on every run, never a
+    hand-kept mirror: the mirror stayed empty after the list named a crate, so
+    an added file of Docker-gated tests resolved no Postgres target. An ignored
+    test outside this set runs in no CI job, so its change triggers nothing. A
+    missing Makefile or variable, or a name no manifest declares, selects
+    nothing; `postgres_ci_wiring.py` keeps the target itself honest.
+    """
+    root = root or repo_root()
+    try:
+        makefile = (root / "Makefile").read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    names = set(makefile_variable(makefile, POSTGRES_TEST_CRATES_VAR) or ())
+    if not names:
+        return ()
+    manifests = _git(
+        ["ls-files", "-z", "--full-name", "--", ":(top,glob)**/Cargo.toml"]
+    )
+    roots = []
+    for rel in sorted(p for p in manifests.split("\0") if p):
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if package_name(text) in names:
+            crate = posixpath.dirname(rel)
+            roots.append(f"{crate}/**" if crate else "**")
+    return tuple(roots)
+
+
+def ignored_test_files(paths, read=None, roots=None) -> list[str]:
     """The changed `.rs` files under `make test-postgres`'s selection whose
     post-image holds an `#[ignore]`d test.
 
     Every other local Rust target skips ignored tests, so a change to one can
     otherwise only ever fail in CI's Tests (Postgres) job. Keyed on the FILE,
     not on the attribute line: editing an ignored test's body leaves the
-    attribute untouched, and the over-broad direction costs one suite run.
+    attribute untouched, and the over-broad direction costs one suite run. The
+    post-image is what is read, so an added file and a modified file gaining
+    its first ignored test both count. ``roots`` defaults to
+    :func:`postgres_test_roots`.
     """
     read = read or _read_post_image
+    rs = [p for p in paths if p.endswith(".rs")]
+    if not rs:
+        return []
+    if roots is None:
+        roots = postgres_test_roots()
     return sorted(
         p
-        for p in paths
-        if p.endswith(".rs")
-        and matches_any(p, POSTGRES_TEST_ROOTS)
+        for p in rs
+        if matches_any(p, roots)
         and p not in POSTGRES_TEST_EXCLUDES
         and IGNORE_ATTR in (read(p) or "")
     )
