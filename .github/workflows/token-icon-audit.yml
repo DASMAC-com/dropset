@@ -48,8 +48,10 @@ jobs:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    - uses: 'actions/checkout@v6'
-    - uses: 'actions/setup-node@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+    - uses: >- # v6.5.0
+        actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         node-version-file: 'frontend/.node-version'
     - name: 'Committed icons match their declared upstream sources'

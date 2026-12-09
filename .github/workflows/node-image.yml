@@ -31,7 +31,7 @@
 # service template and the deployment files, plus the two workflow files
 # (held to the version check's list by
 # .github/scripts/test_node_version_check.py). Only the build job holds a
-# secret, the two Docker Hub ones; `point` holds `contents: write` and no
+# secret, the Docker Hub token; `point` holds `contents: write` and no
 # secret, and the ordinary workflow token makes the move. The workflow holds
 # no AWS secret, variable or identity, is not a required check and runs on no
 # pull request.
@@ -48,7 +48,6 @@ jobs:
       contents: 'read'
     secrets:
       DOCKERHUB_TOKEN: '${{ secrets.DOCKERHUB_TOKEN }}'
-      DOCKERHUB_USERNAME: '${{ secrets.DOCKERHUB_USERNAME }}'
     uses: './.github/workflows/node-image-build.yml'
     with:
       ref: '${{ needs.target.outputs.commit }}'
@@ -69,7 +68,8 @@ jobs:
     steps:
     # Full history, so the fast-forward and reachability checks see both
     # tips. The persisted workflow token makes the push.
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         fetch-depth: 0
     - env:
@@ -119,7 +119,8 @@ jobs:
     steps:
     # Full history for the ancestry check; the read-only token, persisted,
     # lets the script read the `prod` tip.
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         fetch-depth: 0
     - env:

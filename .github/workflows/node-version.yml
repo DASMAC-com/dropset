@@ -33,7 +33,8 @@ jobs:
     # Full history, so both commits and their merge base are present. Git
     # makes no network call, so the token is not left in .git/config; the
     # queue rule's API reads take it from env.
-    - uses: 'actions/checkout@v6'
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         fetch-depth: 0
         persist-credentials: false

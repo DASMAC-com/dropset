@@ -6,17 +6,18 @@ per-PR folklore.
 
 ## Repository secrets
 
-Three are configured, and the whole set is worth naming because a
-secret is invisible from the checkout:
+Two are consumed, and the set is worth naming because a secret is
+invisible from the checkout:
 
 | Secret                | Consumed by      | For                |
 | --------------------- | ---------------- | ------------------ |
-| `DOCKERHUB_USERNAME`  | the image builds | Docker Hub login   |
 | `DOCKERHUB_TOKEN`     | the image builds | Docker Hub login   |
 | `PLATFORM_FEE_WALLET` | `frontend.yml`   | the fee-vault gate |
 
 The image builds are `explorer-image.yml` and `node-image-build.yml`
-(handed both by its caller, `node-image.yml`). Values never appear here.
+(handed the token by its callers, `node-image.yml` and
+`node-staging.yml`); the login username is the variable
+`DOCKERHUB_USERNAME`. Values never appear here.
 `secrets.GITHUB_TOKEN` (in `semantic-pr.yml`) is **not** one of these:
 Actions provides it per run, with no configuration.
 
