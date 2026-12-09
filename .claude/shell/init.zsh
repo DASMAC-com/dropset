@@ -96,7 +96,8 @@ fi
 # override shape as `_ds_secrets`. The directory sits under Cargo
 # home, beside the registry, so it is cleaned with the rest of Cargo's state,
 # and the upkeep pass wipes every idle lane daily (`cargo_lanes.py`).
-# See docs/conventions/fleet-and-cargo-pool.md → "The cargo pool".
+# See docs/conventions/fleet-and-cargo-pool.md → "Where a lane lives, why it
+# grows, and the daily wipe".
 # Each variable the hook exported, mapped to the value it exported. Leaving a
 # checkout unsets a variable only while it still holds that value, so a pin
 # made by hand after the export survives too. Declared, never reset:

@@ -6,7 +6,7 @@
   },
   "variables": [
     {
-      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The cargo pool",
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": null,
       "kind": "knob",
       "name": "CARGO_BUILD_JOBS",
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "knob",
       "name": "DROPSET_FLEET_ARCHITECT_TOTAL",
@@ -200,7 +200,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 The cargo pool",
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
       "default": "1",
       "kind": "toggle",
       "name": "DS_CARGO_POOL",
@@ -211,7 +211,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "launcher-set",
       "name": "DS_CONFIG_UNEXPORTED",
@@ -235,7 +235,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": "120",
       "kind": "knob",
       "name": "DS_FLEET_BUILD_WAIT_S",
@@ -247,7 +247,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "retired",
       "name": "DS_FLEET_CAP",
@@ -255,7 +255,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "knob",
       "name": "DS_FLEET_CPU_LOAD_MAX",
@@ -267,7 +267,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "retired",
       "name": "DS_FLEET_LOAD_PER_CORE",
@@ -275,7 +275,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": "physical memory \u00f7 8",
       "kind": "knob",
       "name": "DS_FLEET_RESERVE_GB",
@@ -287,7 +287,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
       "kind": "knob",
       "name": "DS_FLEET_TOTAL",
@@ -310,7 +310,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
       "default": null,
       "kind": "toggle",
       "name": "DS_SECRETS_VERIFY",
@@ -321,7 +321,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
       "default": "60",
       "kind": "knob",
       "name": "DS_OP_READ_TIMEOUT",
@@ -332,7 +332,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The hand-off to a dispatched tab",
       "default": "5",
       "kind": "knob",
       "name": "DS_HANDOFF_READ_TIMEOUT",
@@ -449,7 +449,7 @@
       "verbs": []
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_ACCOUNT",
@@ -460,7 +460,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_BEDROCK_REF",
@@ -471,7 +471,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_GITHUB_REF",
@@ -482,7 +482,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "secret-ref",
       "name": "DS_OP_LINEAR_REF",
@@ -552,7 +552,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Session helpers (`.claude/shell/init.zsh`)",
+      "anchor": "docs/conventions/session-verbs.md \u2192 The outcome is recorded",
       "default": null,
       "kind": "toggle",
       "name": "DS_PULL_DEBUG",
@@ -629,7 +629,7 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 Session secrets",
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
       "default": null,
       "kind": "launcher-set",
       "name": "LINEAR_API_KEY",

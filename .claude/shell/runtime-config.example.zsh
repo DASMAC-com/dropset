@@ -9,7 +9,8 @@
 # its kind, whether it is required, and its repo default. Check a profile with
 # `python3 .claude/tools/runtime_config_check.py --live` (it reads only
 # exported variables; the development-session upkeep pass hands it the rest).
-# See docs/conventions/session-helpers.md → "Session helpers".
+# See docs/conventions/session-secrets.md → "The config's shape is committed;
+# its values are not".
 #
 # EXPORT every variable a hook, the dispatcher, the machine-load probe or any
 # Python tool reads: a plain profile assignment satisfies the shell's own check

@@ -333,6 +333,22 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
         self.assertEqual(result["dangling"][0]["citer"], "Makefile")
         self.assertEqual(result["dangling"][0]["kind"], "missing-anchor")
 
+    def test_shell_crate_and_runbook_comments_are_scanned(self):
+        """A section rename strands these comments as silently as a tool's."""
+        bodies = {
+            ".claude/shell/init.zsh": '# See docs/conventions/thing.md → "Gone".\n',
+            "indexer/Cargo.toml": '# See docs/conventions/thing.md → "Gone".\n',
+            "infra/aws/README.md": 'See `docs/conventions/thing.md` → "Gone".\n',
+        }
+        for rel, body in bodies.items():
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8")
+        result = cr.scan(self.repo)
+        self.assertEqual(
+            sorted(item["citer"] for item in result["dangling"]), sorted(bodies)
+        )
+
     def test_an_anchor_borrowed_across_string_literals_is_refused(self):
         """The shape that passed vacuously: a literal ending `→ "` lends the
         next literal's quotes, so the captured anchor is the seam between
@@ -700,6 +716,15 @@ class Budget(_Fixture, unittest.TestCase):
         result = cr.budget_scan(self.repo)
         self.assertEqual(self._kinds(result), ["over-budget"])
         self.assertEqual(result["over"][0]["key"], "docs/conventions/big.md")
+
+    def test_a_whole_file_pointer_in_a_skill_side_file_fails(self):
+        """A side file is read as instructions as surely as its entry file."""
+        side = self.repo / ".claude" / "skills" / "demo" / "close.md"
+        side.parent.mkdir(parents=True, exist_ok=True)
+        side.write_text("Detail: `docs/conventions/big.md`.\n", encoding="utf-8")
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(self._kinds(result), ["over-budget"])
+        self.assertEqual(result["faults"][0]["citer"], ".claude/skills/demo/close.md:1")
 
     def test_a_frozen_entry_passes_and_its_growth_fails(self):
         self._skill('See `big.md` → "Huge".\n')

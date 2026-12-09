@@ -451,8 +451,8 @@ cross its cap or ceiling makes room for the addition: move evidence or
 history to a cold sibling, compress, or split a section into a new
 bounded file. A new exception is not an option.
 
-**A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, an
-entry file, a shared fragment or a convention doc) to a bounded file
+**A pointer is bounded too.** A pointer (a citation in `CLAUDE.md`, a
+skill file, a shared fragment or a convention doc) to a bounded file
 costs its target extent when followed: a heading's block down to the
 next heading of the same or a shallower level; a bold lead-in's
 paragraph down to the next bold lead-in or heading; for a file named
