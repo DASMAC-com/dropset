@@ -544,8 +544,10 @@ class Deploy:
         match = _REFUSAL.search(text)
         if not match:
             return None
+        image = next((c.get("image") or "" for c in newest.get("containers") or []
+                      if c.get("name") == CONTAINER), "")  # fmt: skip
         return {"task": newest.get("taskArn"), "at": match.group(1),
-                "knows": match.group(2)}  # fmt: skip
+                "knows": match.group(2), "image": image}  # fmt: skip
 
     def notes(self, facts: dict[str, Fact]) -> list[str]:
         """The lines that say what to run next, after the facts."""
@@ -569,6 +571,11 @@ class Deploy:
             return [*lines, f"note: the stopped tasks were not read ({exc})"]
         if refusal:
             tag = branch.values.get("image_tag") if branch.state == "ok" else ""
+            # The branch names the newer image until the rollback run moves
+            # it. Once moved, it names the refusing (older) image, which holds
+            # no down files, so no tag is offered.
+            if tag and refusal["image"].endswith(f":{tag}"):
+                tag = ""
             lines.append(
                 f"note: the newest stopped task refused the schema (the database "
                 f"is at {refusal['at']}, its binary knows up to "
@@ -638,8 +645,12 @@ class Deploy:
             raise
         return True
 
-    def stop_service(self) -> int:
-        """Set the desired count to 0 and wait until no task runs; the count."""
+    def stop_service(self, on_written: Callable[[], None]) -> int:
+        """Set the desired count to 0 and wait until no task runs; the count.
+
+        ``on_written`` is called once the count is written, before the wait,
+        so a failed wait is still reported with the node left stopped.
+        """
         n = self.names
         arns = self.running_tasks()
         self._aws(
@@ -647,6 +658,7 @@ class Deploy:
              n.service, "--desired-count", "0"],
             "the desired count write",
         )  # fmt: skip
+        on_written()
         if arns:
             self._aws(
                 ["ecs", "wait", "tasks-stopped", "--cluster", n.cluster,
@@ -734,8 +746,13 @@ class Deploy:
             (c for c in task.get("containers") or [] if c.get("name") == CONTAINER),
             {},
         )
-        return (container.get("exitCode"), self.task_output(arn),
-                task.get("stoppedReason") or "")  # fmt: skip
+        # A container that never ran has no log stream, and a failed log read
+        # must not hide the exit code: the apply's says whether it reverted.
+        try:
+            output = self.task_output(arn)
+        except ReadFailed as exc:
+            output = f"(the task's log was not read: {exc})"
+        return container.get("exitCode"), output, task.get("stoppedReason") or ""
 
     def revert(self, tag: str, to: int) -> int:
         """The revert procedure's first step, printing as it goes; the exit."""
@@ -743,7 +760,7 @@ class Deploy:
         if not _IMAGE_TAG_SHAPE.match(tag):
             print(f"REFUSED: {tag!r} is not an image tag", file=sys.stderr)
             return EXIT_REFUSED
-        stopped = False
+        state = {"stopped": False, "applying": False}
         try:
             service, definition = self.service_and_definition()
             image = self.image_for(definition, tag)
@@ -752,8 +769,7 @@ class Deploy:
                       file=sys.stderr)  # fmt: skip
                 return EXIT_REFUSED
             print(f"stop: setting {n.service}'s desired count to 0")
-            count = self.stop_service()
-            stopped = True
+            count = self.stop_service(lambda: state.update(stopped=True))
             print(f"stop: no task of {n.service} runs ({count} stopped); the "
                   "rollback run sets the count back, this tool never does")  # fmt: skip
             for line in self.restore_lines():
@@ -784,6 +800,7 @@ class Deploy:
                         print(f"STOPPED: {typed!r} is not {to}; nothing was applied "
                               f"and the node is left stopped", file=sys.stderr)  # fmt: skip
                         return EXIT_REFUSED
+                    state["applying"] = True
                 command = node_command("db", "revert", "--to", str(to), *extra)
                 code, out, reason = self.run_one_off(arn, service, command)
                 print(f"{step}: {shlex.join(command)} exited {code}")
@@ -794,17 +811,26 @@ class Deploy:
                           f"{f' ({reason})' if reason else ''}; the node is left "
                           "stopped", file=sys.stderr)  # fmt: skip
                     return EXIT_ERROR
+            state["applying"] = False
             code, out, _ = self.run_one_off(arn, service, node_command("db", "status"))
             print(f"version: {BINARY} db status on {tag} exited {code}")
             if out:
                 print(out)
         except ReadFailed as exc:
-            left = "; the node is left stopped" if stopped else ""
+            left = "; the node is left stopped" if state["stopped"] else ""
+            if state["applying"]:
+                left += ("; the apply task may have run, so read the database "
+                         "version with a one-off db status before going on")  # fmt: skip
             prefix = "DENIED" if exc.state == "denied" else "FAILED"
             print(f"{prefix}: {exc}{left}", file=sys.stderr)
             return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
         print(f"next: run the rollback, {ROLLBACK_RUN}; then "
               f"python3 .claude/tools/node_deploy.py status {n.env}")  # fmt: skip
+        if code not in DB_STATUS_EXITS:
+            print(f"FAILED: the revert applied, but the version read exited "
+                  f"{code}; check the version before the rollback run",
+                  file=sys.stderr)  # fmt: skip
+            return EXIT_ERROR
         return EXIT_OK
 
     def _typed(self, to: int) -> str:

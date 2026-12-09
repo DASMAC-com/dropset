@@ -436,4 +436,6 @@ image rollback alone. The schema goes back first, on the newer image,
 with `node_deploy.py revert`; then the ordinary rollback run brings the
 older image back. The procedure, as tool lines and as the plain AWS CLI
 lines they issue, is in [`node-deploy.md`](node-deploy.md), "Rolling
-back past a migration".
+back past a migration", with what a revert deletes and the rule for a
+PR that changes the revert path (the node's `db revert` or `db status`
+included): it repeats the staging rehearsal before it merges.

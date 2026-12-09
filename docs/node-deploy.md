@@ -68,7 +68,9 @@ neither the verdict nor the exit:
 - No task is running healthy, and the newest stopped task of the service
   refused the schema: the note prints the whole `revert` line to run,
   with the image tag the branch's deploy file names and the version the
-  refusing binary knows.
+  refusing binary knows. Until the rollback run moves the branch it
+  names the newer image; once it names the refusing image itself, which
+  holds no down files, the note prints `<newer tag>` instead.
 
 ## `exec`
 
@@ -157,10 +159,14 @@ In order, it:
    `status`.
 
 A failed one-off task is reported with its exit code, or ECS's stop
-reason when the container never ran, and the node is left stopped. It
-reads nothing from the CloudFormation stack, so it works while the
-stack is stuck in a failed rollback; `status` prints the line that
-continues one.
+reason when the container never ran, and the node is left stopped; a
+failure while the apply task runs says it may have applied. A version
+read that fails after an applied revert exits 3, saying the revert
+applied. It reads nothing from the CloudFormation stack, so it works
+while the stack is stuck in a failed rollback. Continue that rollback
+after the revert, at step 2 (`status` prints the line): an update
+rollback goes back to the stack's prior settings, the older image at
+desired count 1, so the older node starts against the reverted schema.
 
 **What a revert deletes.** Whatever the migrations above `<n>` added,
 rows included. Those rows can be had back for the retention window only
@@ -187,13 +193,19 @@ of the prod run to file.
 ### The same steps without the tool
 
 For the day the tool is broken, these are the AWS CLI lines it issues,
-for prod (`staging` in each name for staging):
+for prod (`staging` in each name for staging). List the running tasks
+first, stop the service, wait on those tasks, and list again to see
+none:
 
 ```sh
+aws ecs list-tasks --cluster dropset-node-prod-cluster \
+  --service-name dropset-node-prod-node --desired-status RUNNING
 aws ecs update-service --cluster dropset-node-prod-cluster \
   --service dropset-node-prod-node --desired-count 0
-aws ecs wait services-stable --cluster dropset-node-prod-cluster \
-  --services dropset-node-prod-node
+aws ecs wait tasks-stopped --cluster dropset-node-prod-cluster \
+  --tasks <each task arn listed>
+aws ecs list-tasks --cluster dropset-node-prod-cluster \
+  --service-name dropset-node-prod-node --desired-status RUNNING
 aws rds describe-db-clusters --db-cluster-identifier dropset-node-prod \
   --query 'DBClusters[0].BackupRetentionPeriod'
 aws ecs describe-task-definition --task-definition \
@@ -202,42 +214,48 @@ aws ecs describe-task-definition --task-definition \
   --output text)" --query taskDefinition > revert.json
 ```
 
-Edit `revert.json`: keep only the fields a registration takes
-(`containerDefinitions`, `cpu`, `memory`, `networkMode`,
-`requiresCompatibilities`, `runtimePlatform`, `executionRoleArn`,
-`taskRoleArn`), set `family` to `dropset-node-prod-revert`, and in the
-`node` container set `image` to the newer tag, `command` to
+Edit `revert.json`: keep only the fields the tool's `REGISTER_KEYS`
+names, those a registration takes (`containerDefinitions`, `cpu`,
+`ephemeralStorage`, `executionRoleArn`, `ipcMode`, `memory`,
+`networkMode`, `pidMode`, `placementConstraints`, `proxyConfiguration`,
+`requiresCompatibilities`, `runtimePlatform`, `taskRoleArn`, `volumes`,
+each where present), set `family` to `dropset-node-prod-revert`, and in
+the `node` container set `image` to the newer tag, `command` to
 `["dropset-node", "db", "revert", "--to", "<n>"]`, and delete
-`healthCheck`. Then:
+`healthCheck`. Register it, then run each one-off task this way, with
+its command in the override, waiting and reading its log:
 
 ```sh
 aws ecs register-task-definition --cli-input-json file://revert.json
 aws ecs run-task --cluster dropset-node-prod-cluster \
   --task-definition dropset-node-prod-revert --launch-type FARGATE \
-  --network-configuration '<the service networkConfiguration, as JSON>'
+  --network-configuration '<the service networkConfiguration, as JSON>' \
+  --overrides '{"containerOverrides": [{"name": "node",
+  "command": <the command>}]}'
 aws ecs wait tasks-stopped --cluster dropset-node-prod-cluster \
   --tasks <task arn>
+aws ecs describe-tasks --cluster dropset-node-prod-cluster \
+  --tasks <task arn> --query 'tasks[0].containers[0].exitCode'
 aws logs get-log-events --log-group-name /dropset-node/dropset-node-prod \
   --log-stream-name node/node/<task id> --start-from-head
 ```
 
-Read the plan, then run the same task again with this override, wait
-and read its log the same way:
+The commands, in order:
 
-```sh
---overrides '{"containerOverrides": [{"name": "node",
-  "command": ["dropset-node", "db", "revert", "--to", "<n>", "--apply"]}]}'
-```
+1. `["dropset-node", "db", "status"]`, the release check: go on only
+   when it exits 0 or 4, since a node without it may apply at the plan.
+1. `["dropset-node", "db", "revert", "--to", "<n>"]`, the plan. Read it.
+1. `["dropset-node", "db", "revert", "--to", "<n>", "--apply"]`.
+1. `["dropset-node", "db", "status"]`, the database version.
 
-Run it once more with the command `["dropset-node", "db", "status"]` to
-read the database version. Then the rollback run.
+Then the rollback run.
 
 ## Exit codes
 
-| Exit | Meaning                                                                      |
-| ---- | ---------------------------------------------------------------------------- |
-| 0    | `AGREE`, the exec session ran, or the revert applied                         |
-| 1    | `DISAGREE`, or not exactly one task to exec into                             |
-| 2    | The exec command or the revert was refused, a usage error, or no `<n>` typed |
-| 3    | A read, a tool, the login, the plugin, the exec or a one-off task failed     |
-| 4    | AWS denied a call                                                            |
+| Exit | Meaning                                                                       |
+| ---- | ----------------------------------------------------------------------------- |
+| 0    | `AGREE`, the exec session ran, or the revert applied                          |
+| 1    | `DISAGREE`, or not exactly one task to exec into                              |
+| 2    | The exec command or the revert was refused, a usage error, or `<n>` not typed |
+| 3    | A read, a tool, the login, the plugin, the exec or a one-off task failed      |
+| 4    | AWS denied a call                                                             |

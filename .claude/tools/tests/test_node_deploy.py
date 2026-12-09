@@ -519,9 +519,13 @@ class RevertShell(FakeShell):
 
     def _describe(self, argv):
         step = argv[argv.index("--tasks") + 1].rsplit("/", 1)[-1]
+        # A list gives each run of the step its own exit, in order.
+        code = self.exits[step]
+        if isinstance(code, list):
+            code = code.pop(0)
         return json.dumps({"tasks": [{
             "stoppedReason": "Essential container in task exited",
-            "containers": [{"name": "node", "exitCode": self.exits[step]}],
+            "containers": [{"name": "node", "exitCode": code}],
         }]})  # fmt: skip
 
     def _logs(self, argv):
@@ -712,6 +716,85 @@ class RevertTests(unittest.TestCase):
         code, _, err = run_revert(shell)
         self.assertEqual(code, nd.EXIT_DENIED)
         self.assertIn("DENIED", err)
+        self.assertNotIn("left stopped", err)
+
+    def test_a_failed_wait_after_the_stop_says_the_node_is_left_stopped(self) -> None:
+        timed_out = (255, "", "Waiter TasksStopped failed: Max attempts exceeded")
+        shell = RevertShell(wait=timed_out)
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("left stopped", err)
+        self.assertIsNone(shell.registered)
+
+    def test_a_failed_version_read_after_the_apply_is_reported(self) -> None:
+        shell = RevertShell(exits={"status": [0, 1]})
+        code, out, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("the revert applied, but the version read exited 1", err)
+        self.assertIn("next: run the rollback", out)
+
+    def test_a_failed_log_read_keeps_the_exit_and_stop_reason(self) -> None:
+        def logs(argv):
+            stream = argv[argv.index("--log-stream-name") + 1]
+            if stream.endswith("plan"):
+                return (254, "", "An error occurred (ResourceNotFoundException): "
+                        "The specified log stream does not exist.")  # fmt: skip
+            return json.dumps({"events": []})
+
+        shell = RevertShell(exits={"plan": None}, logs=logs)
+        code, out, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("the task's log was not read", out)
+        self.assertIn("plan task exited None (Essential container", err)
+
+    def test_a_failure_during_the_apply_says_it_may_have_run(self) -> None:
+        def wait(argv):
+            if argv[argv.index("--tasks") + 1].endswith("apply"):
+                return (255, "", "Waiter TasksStopped failed: Max attempts exceeded")
+            return ""
+
+        code, _, err = run_revert(RevertShell(wait=wait))
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("the apply task may have run", err)
+
+    def test_a_registration_with_no_arn_stops(self) -> None:
+        shell = RevertShell(**{"register-task-definition": "{}"})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("no ARN", err)
+        self.assertEqual(shell.steps(), [])
+
+    def test_a_one_off_that_does_not_start_stops(self) -> None:
+        shell = RevertShell(**{"run-task": json.dumps(
+            {"tasks": [], "failures": [{"reason": "RESOURCE:CPU"}]})})  # fmt: skip
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("did not start", err)
+        self.assertIn("left stopped", err)
+
+
+def refusing_shell(image: str = "") -> FakeShell:
+    """No running task; the newest stopped task refused the schema."""
+
+    def tasks(argv):
+        stopped = "STOPPED" in argv
+        return json.dumps({"taskArns": [TASK_ARN + "-old", TASK_ARN]
+                           if stopped else []})  # fmt: skip
+
+    def described(argv):
+        return json.dumps({"tasks": [
+            {"taskArn": TASK_ARN + "-old", "stoppedAt": "2026-12-08T09:00:00Z"},
+            {"taskArn": TASK_ARN, "stoppedAt": "2026-12-08T10:00:00Z",
+             "containers": [{"name": "node", "image": image}]},
+        ]})  # fmt: skip
+
+    def logs(argv):
+        stream = argv[argv.index("--log-stream-name") + 1]
+        text = "starting" if stream.endswith("-old") else REFUSAL
+        return json.dumps({"events": [{"message": text}]})
+
+    return FakeShell(**{"list-tasks": tasks, "describe-tasks": described,
+                        "logs": logs})  # fmt: skip
 
 
 class StatusNoteTests(unittest.TestCase):
@@ -728,31 +811,24 @@ class StatusNoteTests(unittest.TestCase):
         )  # fmt: skip
 
     def test_a_refusing_stopped_task_prints_the_whole_revert_line(self) -> None:
-        def tasks(argv):
-            stopped = "STOPPED" in argv
-            return json.dumps({"taskArns": [TASK_ARN + "-old", TASK_ARN]
-                               if stopped else []})  # fmt: skip
-
-        def described(argv):
-            return json.dumps({"tasks": [
-                {"taskArn": TASK_ARN + "-old", "stoppedAt": "2026-12-08T09:00:00Z"},
-                {"taskArn": TASK_ARN, "stoppedAt": "2026-12-08T10:00:00Z"},
-            ]})  # fmt: skip
-
-        def logs(argv):
-            stream = argv[argv.index("--log-stream-name") + 1]
-            text = "starting" if stream.endswith("-old") else REFUSAL
-            return json.dumps({"events": [{"message": text}]})
-
-        shell = FakeShell(**{"list-tasks": tasks, "describe-tasks": described,
-                             "logs": logs})  # fmt: skip
-        code, out = run_status(shell)
+        code, out = run_status(refusing_shell(f"{REPO_URI}:0.1.1"))
         self.assertEqual(code, nd.EXIT_DISAGREE)
         self.assertIn("the database is at 7, its binary knows up to 6", out)
         self.assertIn(
             f"python3 .claude/tools/node_deploy.py revert prod --image {TAG} --to 6",
             out,
         )
+
+    def test_a_branch_naming_the_refusing_image_offers_no_tag(self) -> None:
+        _, out = run_status(refusing_shell(f"{REPO_URI}:{TAG}"))
+        self.assertIn("revert prod --image <newer tag> --to 6", out)
+
+    def test_a_failed_stopped_task_read_is_noted(self) -> None:
+        shell = refusing_shell()
+        shell.replies["describe-tasks"] = DENIED
+        code, out = run_status(shell)
+        self.assertEqual(code, nd.EXIT_DISAGREE)
+        self.assertIn("note: the stopped tasks were not read", out)
 
     def test_a_healthy_task_reads_no_stopped_tasks(self) -> None:
         shell = FakeShell()
