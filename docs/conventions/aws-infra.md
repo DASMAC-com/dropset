@@ -48,8 +48,8 @@ Every stack takes an `EnvironmentName` parameter and prefixes its
 resource names, tags, and exports with it. The sibling stacks pass
 **`dropset-dev`**, giving `dropset-dev-<thing>`.
 
-**The node's stacks (us-east-1) use `dropset-node`** instead. The two shared
-stacks, `dropset-node-foundation` and `dropset-node-network`, pass
+**The node's stacks (us-east-1) use `dropset-node`** instead. The three shared
+stacks, `dropset-node-connection`, `-foundation` and `-network`, pass
 `dropset-node`, and what exists once per environment inside them appends `-prod`
 or `-staging`; the per-environment service stacks pass `dropset-node-prod` and
 `dropset-node-staging` (the only values `node-service.yml` allows; the
@@ -58,8 +58,8 @@ import the shared stacks' exports through a `SharedStackName` parameter pinned
 to `dropset-node`. Every node resource that takes tags carries
 `project=dropset-node`. Three foundation names carry no prefix, by decision: AWS
 fixes the pull-through cache's `ecr-pullthroughcache/` secret prefix, and the
-cache rule and repository names follow the Docker Hub path. Both shared stacks
-are created and changed from the admin login, the foundation because it is the
+cache rule and repository names follow the Docker Hub path. All three are
+created and changed from the admin login, the foundation because it is the
 only node stack that creates IAM. The network's `NodeSubnetMode` is `public`
 (the node has a public address, no NAT gateway) or `private` (no public address,
 one NAT gateway); `infra/aws/README.md` → "The node's shared stacks" carries the

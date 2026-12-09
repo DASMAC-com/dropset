@@ -4,8 +4,9 @@ Description: >-
   Dropset node GitHub connection: the CodeConnections connection the deploy
   watcher's repository link reads. Its own stack, apart from the foundation,
   because it is created pending and made available only by the organization
-  owner's handshake in the console; a change to any property but its tags
-  replaces it, under a new ARN, and the handshake must be done again.
+  owner's handshake in the console. A change to any property but its tags
+  needs a new name, and comes back under a new ARN with the handshake to
+  redo.
 Outputs:
   ConnectionArn:
     Description: >-

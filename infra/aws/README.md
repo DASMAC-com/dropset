@@ -200,12 +200,17 @@ other two create none and a PowerUser could deploy them, but they go
 from the same login so that the chore runs under one identity.
 
 **The connection comes first, and its handshake is a console step.**
-The connection is `dropset-node`, provider GitHub, in its own stack
-because a change to any of its properties but its tags replaces it
-under a new ARN, which a foundation IAM change must never cause. A
-connection name is unique in the account, so delete any connection
-already named `dropset-node` (one made by hand in the console) before
-the first deploy. CloudFormation creates the connection **pending**;
+The connection is `dropset-node`, provider GitHub, in its own stack so
+that no foundation change, IAM included, can touch it: a change to any
+of its properties but its tags needs a replacement, which CloudFormation
+refuses under a fixed name, and a renamed connection comes back under a
+new ARN with the handshake to redo. A connection name is unique in the
+account, so delete any connection already named `dropset-node` (one made
+by hand in the console) before the first deploy, once nothing uses it:
+the live foundation's `ProdSyncEnabled` and `StagingSyncEnabled` both
+`false` (then no repository link exists) and
+`aws codestar-connections list-repository-links --region us-east-1`
+naming no link to it. CloudFormation creates the connection **pending**;
 the organization owner then makes it available in the console
 (Developer Tools → Settings → Connections → `dropset-node` → Update
 pending connection), choosing the AWS Connector for GitHub app already
@@ -214,7 +219,9 @@ connection, so a replaced connection needs only the handshake, not a
 new install. Then read the stack's `ConnectionArn` output and write it
 as the `ConnectionArn` value in `params/node-foundation.prod.json`; the
 foundation takes it as a parameter, with no default, and passes it to
-every deploy:
+every deploy. Its rule refuses a sync switch only while the ARN is
+empty, not while the connection is pending, so set a switch `true` only
+once the connection reads `AVAILABLE`. The deploy and the output read:
 
 ```sh
 aws cloudformation deploy \
@@ -475,6 +482,14 @@ aws s3 rb s3://dropset-dev-cloudtrail-ACCOUNT_ID --force
 Because the one deterministic name is reused each cycle, this never
 accumulates orphan buckets; `Retain` only makes the delete explicit
 rather than automatic.
+
+**The node's connection stack deletes cleanly but never recreates the
+same connection.** A deleted connection's ARN is never reused, so a
+redeploy of `dropset-node-connection` makes a new, pending connection:
+the organization owner redoes the handshake, and the foundation is
+redeployed with the new ARN, per "The node's shared stacks". Delete it
+only with both sync switches `false`, since the foundation's repository
+link and Git sync role read its ARN.
 
 ## Bedrock agent identity
 
