@@ -16,8 +16,7 @@ use crate::settings::Db;
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// The first line of a down file that cannot give back the rows its up file
-/// removed. The plan warns on each one; the seeded migration test reads the
-/// same line.
+/// removed. The plan warns on each one.
 pub const ROWS_NOT_RESTORED: &str = "-- revert: rows not restored";
 
 /// The limit on one statement of a migration. A constant: a migration that
@@ -195,22 +194,26 @@ async fn revert_on(
         conn.revert(down).await.map_err(|source| DbError::Revert {
             target: target.clone(),
             version: down.version,
-            source,
+            above: reverted.iter().map(|r: &Reverted| r.version).collect(),
+            source: Box::new(source),
         })?;
         reverted.push(Reverted {
             version: down.version,
             description: down.description.to_string(),
         });
     }
-    let fail = |source| DbError::Migrate {
-        target: target.clone(),
-        source,
-    };
-    let rests_at = schema_version(conn)
-        .await
-        .map_err(|e| fail(MigrateError::Execute(e)))?
+    // Known without a query: the lock is held and the applied set was read
+    // under it, so nothing a later read could fail on stands between the
+    // committed down files and the report of them.
+    let rests_at = applied
+        .iter()
+        .map(|row| row.version)
+        .filter(|version| !reverted.iter().any(|r| r.version == *version))
+        .max()
         .unwrap_or(0);
-    conn.unlock().await.map_err(fail)?;
+    // Every down file has committed; closing the connection releases the
+    // lock anyway, so a failed unlock must not report the revert as failed.
+    let _ = conn.unlock().await;
     Ok(RevertDone { reverted, rests_at })
 }
 
@@ -237,10 +240,7 @@ pub(super) async fn status_with(db: &Db, set: &Migrator) -> Result<Status, DbErr
     let mut conn = connect(db).await?;
     let database = schema_version(&mut conn)
         .await
-        .map_err(|e| DbError::Migrate {
-            target,
-            source: MigrateError::Execute(e),
-        });
+        .map_err(|e| execute_failed(&target, e));
     let _ = conn.close().await;
     Ok(Status {
         database: database?.unwrap_or(0),
@@ -286,7 +286,7 @@ async fn lock_and_check(
         Bookkeeping::Read => {
             if !bookkeeping_exists(conn)
                 .await
-                .map_err(|e| fail(MigrateError::Execute(e)))?
+                .map_err(|e| execute_failed(target, e))?
             {
                 return Ok(Vec::new());
             }
@@ -358,6 +358,14 @@ pub async fn schema_version(conn: &mut PgConnection) -> Result<Option<i64>, sqlx
     sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
         .fetch_one(&mut *conn)
         .await
+}
+
+/// A bookkeeping query of the node's own that failed.
+fn execute_failed(target: &Target, source: sqlx::Error) -> DbError {
+    DbError::Migrate {
+        target: target.clone(),
+        source: MigrateError::Execute(source),
+    }
 }
 
 /// Whether the bookkeeping table exists. `to_regclass` makes a missing table

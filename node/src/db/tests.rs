@@ -178,7 +178,8 @@ async fn no_error_prints_a_password_or_a_token() {
         DbError::Revert {
             target,
             version: 1,
-            source: MigrateError::VersionMissing(1),
+            above: vec![2],
+            source: Box::new(MigrateError::VersionMissing(1)),
         },
         refused_with_token,
     ];
@@ -255,17 +256,32 @@ fn only_a_first_line_comment_marks_a_down_file() {
 
 #[test]
 fn a_failed_down_file_names_where_the_database_rests() {
+    let target = target(&password_db("localhost", 5432));
     let error = DbError::Revert {
-        target: target(&password_db("localhost", 5432)),
+        target: target.clone(),
         version: 2,
-        source: MigrateError::VersionMissing(2),
+        above: vec![4, 3],
+        source: Box::new(MigrateError::VersionMissing(2)),
     };
     assert!(
         error.to_string().starts_with(
-            "reverting migration 2 on postgres@localhost:5432 failed, and it is \
-             still applied: the database rests at 2: "
+            "reverting migration 2 on postgres@localhost:5432 failed after \
+             reverting 4, 3; the database rests at 2: "
         ),
         "{error}"
+    );
+    let first = DbError::Revert {
+        target,
+        version: 2,
+        above: Vec::new(),
+        source: Box::new(MigrateError::VersionMissing(2)),
+    };
+    assert!(
+        first.to_string().starts_with(
+            "reverting migration 2 on postgres@localhost:5432 failed; the \
+             database rests at 2: "
+        ),
+        "{first}"
     );
 }
 

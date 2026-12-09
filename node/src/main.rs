@@ -193,6 +193,8 @@ fn plan_lines(plan: &[db::PlanStep], to: i64) -> Vec<String> {
     let mut lines = Vec::new();
     if plan.is_empty() {
         lines.push(format!("{REVERT}: nothing above {to} to revert"));
+        lines.push(format!("{REVERT}: nothing was changed"));
+        return lines;
     }
     for step in plan {
         lines.push(format!(
@@ -448,8 +450,7 @@ mod tests {
             plan_lines(&[], 1),
             [
                 "dropset-node db revert: nothing above 1 to revert",
-                "dropset-node db revert: nothing was changed; add --apply to run \
-                 this plan",
+                "dropset-node db revert: nothing was changed",
             ]
         );
     }

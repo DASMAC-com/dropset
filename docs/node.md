@@ -263,8 +263,9 @@ and exits. It loads none of the node's settings, starts no async
 runtime and opens no connection: it reads `DROPSET_NODE_RUN_DIR` (`/tmp`
 by default) and nothing else, so it answers with every required setting
 unset. With no argument the node runs; with exactly `health` the check
-runs; anything else that is not a `db revert` line ("The database") is
-one usage line on standard error, exit 3, and no node starts.
+runs; anything else that is not a `db revert` or `db status` line ("The
+database") is one usage line on standard error, exit 3, and no node
+starts.
 
 | Exit | Printed line                                              | When                                                        |
 | ---- | --------------------------------------------------------- | ----------------------------------------------------------- |
@@ -529,7 +530,8 @@ Starting the node does not call it yet; that belongs to the runtime.
   migration the binary does not know. Every applied migration is checked before
   anything runs. The last names both versions and the line to run: "the
   database is at 7, this binary knows up to 6; run
-  `dropset-node db revert --to 6` from the newer image".
+  `dropset-node db revert --to 6` from the newer image". That line prints the
+  plan; adding `--apply` runs it.
 - **`dropset-node db revert --to <version>`** prints the plan and changes
   nothing: each applied migration above that version, newest first, with the
   full text of its down file, then a line saying nothing was changed. It does
@@ -537,8 +539,8 @@ Starting the node does not call it yet; that belongs to the runtime.
   files, newest first, each in its own transaction, prints one line per file it
   ran and the version the database now rests at, and exits. A down file that
   fails rolls back alone, so the database rests at that file's version, which
-  the error names. A down file deletes whatever its up file added: reverting
-  migration 1 drops the manifest.
+  the error names with the versions already reverted. A down file deletes
+  whatever its up file added: reverting migration 1 drops the manifest.
 - **The marked line.** A down file whose first line is the comment
   `-- revert: rows not restored` cannot give back the rows its up file removed;
   the plan prints a warning line for each one.
@@ -549,7 +551,7 @@ Starting the node does not call it yet; that belongs to the runtime.
 - **The `db` commands** never start the node and write no pid file. They read
   only the database variables, and `db revert` refuses like migrating does.
   Exit status: 0 on success (for `db status`, a match), 4 when `db status`
-  finds the versions differ, 2 for bad settings, 3 for a command line it does
+  finds the versions differ, 2 for bad settings, 3 for a command line they do
   not know, 1 for a database failure.
 
 Migration 1 creates the eight `manifest_` tables and their checks. The

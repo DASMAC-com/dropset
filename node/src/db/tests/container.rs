@@ -363,6 +363,15 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
     // On an empty database the plan does not even create the bookkeeping.
     assert_eq!(plan_with(&db, &newer, 0).await.expect("empty plan"), []);
     assert!(applied(&mut conn).await.is_empty());
+    let empty = status_with(&db, &newer).await.expect("status on empty");
+    assert_eq!(
+        empty,
+        Status {
+            database: 0,
+            binary: 2,
+        }
+    );
+    assert_eq!(empty.verdict(), Verdict::DatabaseBehind);
 
     // The newer set migrates to 2, and matches.
     migrate_with(&db, &newer)
@@ -374,14 +383,16 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
     };
     assert_eq!(status_with(&db, &newer).await.expect("status"), both);
 
-    // The older set refuses, with 2586's message, and reads as behind it.
+    // The older set refuses, with the exact refusal message, and reads the
+    // database as ahead of it.
     let error = migrate_with(&db, &MIGRATOR).await.expect_err("ahead");
-    assert!(
-        error.to_string().ends_with(
-            "is at 2, this binary knows up to 1; run `dropset-node db revert --to 1` \
-             from the newer image"
-        ),
-        "{error}"
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "the database postgres@127.0.0.1:{} is at 2, this binary knows up to 1; \
+             run `dropset-node db revert --to 1` from the newer image",
+            db.port()
+        )
     );
     let older = status_with(&db, &MIGRATOR).await.expect("status");
     assert_eq!(older.verdict(), Verdict::DatabaseAhead);
@@ -451,11 +462,13 @@ async fn a_revert_failing_partway_rests_at_a_whole_version() {
 
     let error = revert_with(&db, &set, 1).await.expect_err("2's down fails");
     assert!(
-        matches!(error, DbError::Revert { version: 2, .. }),
+        matches!(&error, DbError::Revert { version: 2, above, .. } if above == &[3]),
         "{error}"
     );
     assert!(
-        error.to_string().contains("the database rests at 2"),
+        error
+            .to_string()
+            .contains("failed after reverting 3; the database rests at 2: "),
         "{error}"
     );
     assert_eq!(
