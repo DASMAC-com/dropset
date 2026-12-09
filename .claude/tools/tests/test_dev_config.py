@@ -17,6 +17,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -127,7 +128,14 @@ class Fixture(unittest.TestCase):
 
     def run_cli(self, *argv: str, environ: dict | None = None) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
+        # Another suite's garbage collected mid-capture can print a
+        # ResourceWarning to stderr; only this tool's own output counts.
+        with (
+            warnings.catch_warnings(),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            warnings.simplefilter("ignore", ResourceWarning)
             code = dc.main(["--manifest", str(self.manifest), *argv], environ=environ)
         return code, out.getvalue(), err.getvalue()
 
