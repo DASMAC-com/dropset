@@ -284,52 +284,13 @@ It writes an untracked
 with a JSON twin beside it, and puts one line in the report: sessions,
 dollars, flagged lines, and the path.
 
-- **It opens with rate calibration**: the last settled day's reconcile
-  drift, then each configured rate priced against that day's
-  `fleet_cost.py rates` read. A rate past tolerance is flagged; the true-up
-  record's lines follow.
-- **The window's figures follow, each next to its rolling median**:
-  dollars per substrate and per model, the sub-agent share, and the cost
-  of re-warming caches across days. A figure over twice its median is
-  flagged.
-- **A `## Wait` section follows the CI section.** It ranks the day's
-  waiting in hours from every session's wait ledger: the pool lock by
-  step (the make target or cargo verb), CI checks and the merge queue,
-  the verify race, the operator, and idle. Beside that it shows the
-  fleet log's build-queue profile by hour and the launch records'
-  figures. Then come the ranked
-  causes for the analyst, each with a `wait:<dimension>:<cause>`
-  fingerprint. Wall clock is the same currency as tokens once
-  translated: time per PR is session length.
-- **A `## Flows` section follows the wait section.** It ranks the
-  day's sessions together for repeated runs of judgment-free turns, by
-  the prefix replay one tool run in their place would save — the top
-  five (`--flows-full` lists every one), each with a
-  `flow:<first>-to-<last>-<n>-<hash>` fingerprint (`flow_shapes.py`).
-- **A `## Permission denials` section follows.** One line per UTC day
-  counts permission-mode denials (error results only) by denied tool; a
-  denied review tool names an owed attended probe, also flagged, for the
-  curator. `--denials-full` adds per-session rows
-  (`permission_denials.py`).
-- **A `## Instruction load` section follows the denials section** (when
-  present): one row per verb (see "The instruction-load meter" below).
-- **One block per session** (a trivial one excepted, below). Each block gives
-  the session's per-UTC-day slices and its cumulative cost, the exit-time
-  estimate when the session left one, its sinks, instruction load and hardening
-  candidates, and its own `Session account` block (or "no account"). A session
-  still running is marked `live` and digested again the next day. A session
-  resumed across days shows up in each day's digest with only that window's
-  slice, so no message is counted twice. The first request of each later day
-  re-writes the cached prefix, and that cost gets its own line.
-- **A trivial session is one row instead.** A finished session under
-  five turns with no account, hardening candidate, resident-prose lever
-  or private target dir goes into a closing `## Trivial sessions` table
-  (issue, verb, cost, turns); `--digest-full` keeps its block, and the
-  JSON twin carries it either way.
-- **The allowlist-refresh mining reads the digests** instead of
-  re-running the metrics tool once per session. The purge ages the
-  `digest-*` files out with the transcripts. The medians' `history.jsonl`
-  is never pruned.
+It opens with rate calibration, then the window's figures beside their rolling
+medians, the ranked `## Wait`, `## Flows`, `## Permission denials` and
+`## Instruction load` sections, and one block per session (a trivial one is a
+table row). Each section's contents:
+[`context-economy-digest.md`](context-economy-digest.md) → "The digest's
+sections". The allowlist-refresh mining reads the digests; the purge ages them
+out with the transcripts, never `history.jsonl`.
 
 **Subscription sessions are quoted at Bedrock rates, labelled "at Bedrock rates,
 not billed"**, on every surface: the session report, the digest and

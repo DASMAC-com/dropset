@@ -175,7 +175,8 @@ Otherwise, the full bootstrap:
    an edge whose blocker is already closed, an unblocked Urgent
    issue sitting behind one — and propose each fix in the first
    ask. The legacy `Audit findings` drain rides that ask too
-   (`linear-curator.md` → "The curator's branch procedures").
+   (`linear-curator-procedures.md` → "The curator's branch
+   procedures").
 
 1. **Cut the collision clusters from file overlap**, per
    `docs/conventions/linear-filing.md` → "Overlap is a
@@ -591,8 +592,8 @@ notwithstanding: read the `Collision clusters` section and the two
 bodies, rule, reply to the executor, and **message the
 scheduler** when the ruling changes an
 in-flight issue's scope. The ruling is never a body write. The
-steps: `docs/conventions/linear-curator.md` → "The curator's
-branch procedures".
+steps: `docs/conventions/linear-curator-procedures.md` → "The
+curator's branch procedures".
 
 ## The architecture spin-off
 

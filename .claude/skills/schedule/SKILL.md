@@ -268,11 +268,9 @@ sessions append, and an abrupt close skips the close-out. So:
 
 **Reconcile file collisions as you dispatch — by reading.** The
 curator's bootstrap records a **first cut** of the collision
-clusters per `docs/conventions/linear-filing.md` → "Overlap is
-a cluster, never an ordering" — per shared area, never by
-connected component, never as an ordering, as prose, never a
-`related` link. The automated machinery and the `**Touches**:`
-field are retired. **Revise the cut** from the prose you hold as
+clusters, as prose per shared area
+(`docs/conventions/linear-filing.md` → "Overlap is a cluster,
+never an ordering"). **Revise the cut** from the prose you hold as
 each wave is chosen; the revision lands in the next checkpoint's
 notes. Step 2 uses the clusters for merge proposals, step 5 for
 file-disjoint waves.
@@ -328,10 +326,9 @@ its own task. "Startable if you also do X first" is a scheduling
 bug.
 
 **Propose merge groups aggressively** to the curator, to minimize
-open PRs: Backlog clusters that would land as one PR (same
-subsystem, crate, language-domain) fold via `/merge-tasks`. Step
-1's collision clusters are the raw material. The **coherence
-floor** binds: never across separate apps, languages, or deploy
+open PRs: Backlog clusters that would land as one PR fold via
+`/merge-tasks`, step 1's collision clusters the raw material. The
+**coherence floor** binds: never across apps, languages or deploy
 units.
 
 **3. Propose blocking edges; place only the overlap edge.** Edges
@@ -347,39 +344,11 @@ collision cluster — it costs a rebase, not an ordering);
 suspicion** (an unsure edge costs more than a missing one).
 
 **4. File the one filing to house convention.** This session
-files exactly one kind of issue, created in Backlog with no
-milestone or edge: a chore, defect or `[Operator]` item
-met in the live day, its number sent to the curator; a ruling goes
-to the curator (step 1 of "Where a ruling or finding goes"). A
-write to an issue on the board — a fold, a re-scope, a retired
-framing swept, a split — is the curator's. Every rule binding a
-filing skill binds it:
-
-- **Dedup first** — search the open Backlog by title with
-  `linear_issue.py find <words>` (zero echo). The parked listing
-  (`board_batch.py list --include-milestoned`) is the daily meta
-  review's, never a one-issue dedup check.
-
-- **Fewest coherent PRs, each sized to a SHORT session**
-  (`CLAUDE.md`), the `Claude:` class included (`history.md`).
-
-- **State a scope posture when staging an issue** — **hold**
-  (build what is specified), **expand** (under-scoped; here is
-  what is missing), or **cut** (over-scoped; here is the smaller
-  thing). Default it from context and **say which you took**: an
-  unstated posture is hold by inertia, which silently endorses
-  whatever the filer wrote. It is one issue at staging time; whether
-  to build it is `architect`'s.
-
-- **Count the declared parts against the scope band** and stamp
-  nothing: no cost or size is forecast on the issue. The only cost
-  statement is the session's own block at its close
-  (`docs/conventions/context-economy.md` → "Cost at close").
-
-- **The Todo / Backlog split** (step 1), **the `Claude:` prefix**,
-  **the mandatory `**Fingerprint**:` line** and a `**Grows**:` line
-  where it applies — as `CLAUDE.md` states them. **File no
-  relations**: overlap is step 1's prose, an edge a proposal (step 3).
+files exactly one kind of issue — a chore, defect or `[Operator]`
+item met in the live day, in Backlog with no milestone or edge, its
+number sent to the curator; every other board write is the
+curator's. Read [`filing.md`](filing.md) first: dedup, size, scope
+posture, house fields.
 
 **5. Coordinate with in-flight sessions.** When a decision
 invalidates an implementation session's ground truth — a
@@ -393,12 +362,9 @@ ratified spec file to copy into an implementing issue. Context for a
 session not yet launched goes in its kick-off file, never on its
 frozen Todo body.
 
-**A mid-flight split is the curator's.** The worker
-messages the curator the remainder and copies this session; the
-curator files the units, chains them and re-points the
-dependents' edges to the chain's tail. **Hold the dependents**
-— dispatch none — until the curator's message says the re-point
-landed, since the board briefly shows them free.
+**A mid-flight split is the curator's.** **Hold the dependents**
+until its message says the re-point to the chain's tail landed,
+since the board shows them free.
 
 **Dispatching is the other half; Todo is its standing authorization, once the
 day is started.** The start is the operator's: `fleet resume` and the first wave
@@ -543,11 +509,9 @@ notes written" message that hands the curator the rewrite.
 before the last checkpoint — its id and cost line are in
 [`closeout.md`](closeout.md).
 
-**A planning-derived lever must be quality-preserving.** Fidelity
-is the point and is never traded for tokens: a cheaper fetch, a
-narrower echo, a hoisted survey or a removed re-read qualifies; a
-model downgrade, a skipped bootstrap read, or anything that thins
-the decision context does not — the analyst rejects those.
+**A planning-derived lever must be quality-preserving**: a cheaper
+fetch or a removed re-read qualifies; a model downgrade or a thinner
+decision context never does.
 
 **8. Ask once: the start trigger.** The counts are the curator's,
 said in its tab and read here from the state of play — never

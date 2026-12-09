@@ -231,8 +231,8 @@ deciding one.
 edge on an issue already on the board — placed, re-pointed or removed —
 is the curator's write, on the operator's tick. Its one edge write with
 no tick is a mid-flight split's re-point to the chain's tail
-(`linear-curator.md` → "The curator's branch procedures"), which
-preserves the meaning of edges a human already placed.
+(`linear-curator-procedures.md` → "The curator's branch procedures"),
+which preserves the meaning of edges a human already placed.
 The scheduler writes no edge, save the pinch and its overlap edge: it
 **proposes** one by message (`linear-curator.md` → "The scheduler's
 proposals").
