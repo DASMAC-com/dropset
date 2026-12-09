@@ -5,8 +5,8 @@
 //! `started`, a `heartbeat` from beat 0 at the configured interval, and on
 //! the terminate or interrupt signal `stopping`, the stop stages and
 //! `shutting down`, after which it exits with success. It removes the pid
-//! file just before that last line. A failure is one `fatal` line and the
-//! exit status it names. See `docs/node.md`.
+//! file just before that last line. A failure after the settings are read
+//! is one `fatal` line and the exit status it names. See `docs/node.md`.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -56,7 +56,8 @@ fn build_from(raw: Option<&str>) -> &str {
     }
 }
 
-/// Setup is everything before `started`; its failures exit 2.
+/// Setup is everything before `started`; its failures, a panic aside,
+/// exit 2.
 fn main() -> ExitCode {
     let log = Arc::new(Logger::stdout());
     // First of all, so a panic anywhere from here on is a `fatal` line

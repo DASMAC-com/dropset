@@ -22,10 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::effects::{FatalLine, TaskLog};
 use super::task::current_note_slot;
-
-/// The exit code Rust gives a process whose `main` panicked, the one a
-/// `fatal` line from the hook names.
-pub const PANIC_EXIT_CODE: u8 = 101;
+use crate::logger::PANIC_EXIT_CODE;
 
 /// The most characters of a panic's message the log keeps, counted
 /// after the scrubber has run, so a cut never splits a secret the

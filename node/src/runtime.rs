@@ -3,7 +3,8 @@
 //! stop and the exit codes".
 
 use std::io;
-use std::process::ExitCode;
+use std::panic::{self, AssertUnwindSafe};
+use std::process::{self, ExitCode};
 use std::thread;
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use signal_hook::iterator::Signals;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::time::Instant;
 
-use crate::logger::{FatalError, Line, Logger, StopSignal};
+use crate::logger::{FatalError, Line, Logger, StopSignal, PANIC_EXIT_CODE};
 use crate::pid_file::{PidFile, WriteError};
 use crate::settings::{Module, Modules, Settings};
 use crate::supervisor::heartbeat::Heartbeat;
@@ -37,15 +38,24 @@ pub fn install_signals() -> io::Result<UnboundedReceiver<Signal>> {
     thread::Builder::new()
         .name("dropset-node-signals".into())
         .spawn(move || {
-            for number in signals.forever() {
-                let signal = match number {
-                    SIGTERM => Signal::Stop(StopSignal::Term),
-                    SIGINT => Signal::Stop(StopSignal::Int),
-                    _ => Signal::Reload,
-                };
-                if sender.send(signal).is_err() {
-                    return;
+            let forward = panic::catch_unwind(AssertUnwindSafe(|| {
+                for number in signals.forever() {
+                    let signal = match number {
+                        SIGTERM => Signal::Stop(StopSignal::Term),
+                        SIGINT => Signal::Stop(StopSignal::Int),
+                        _ => Signal::Reload,
+                    };
+                    if sender.send(signal).is_err() {
+                        return;
+                    }
                 }
+            }));
+            // A panic here is outside every task, so the hook has already
+            // written its `fatal` line, naming 101. The node ends with that
+            // code at once, rather than running on and writing a second
+            // `fatal` once it sees the stream end.
+            if forward.is_err() {
+                process::exit(i32::from(PANIC_EXIT_CODE));
             }
         })?;
     Ok(received)
@@ -212,9 +222,9 @@ async fn stop(log: &Logger, handle: &Handle, modules: &Modules, signal: Option<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::Settings;
 
-    fn modules(enable: &str) -> Settings {
+    /// The least valid settings with `DROPSET_NODE_ENABLE` set to `enable`.
+    fn settings(enable: &str) -> Settings {
         let vars = [
             ("DROPSET_NODE_DB_HOST", "localhost"),
             ("DROPSET_NODE_DB_NAME", "dropset"),
@@ -226,14 +236,14 @@ mod tests {
 
     #[test]
     fn stage_three_stops_the_writer_only_with_the_record_module() {
-        let [one, two, three] = stage_kinds(modules("ingest,record").modules());
+        let [one, two, three] = stage_kinds(settings("ingest,record").modules());
         assert!(one.is_empty());
         assert_eq!(
             two,
             [TaskKind::Ingest, TaskKind::Refresher, TaskKind::Sampler]
         );
         assert_eq!(three, [TaskKind::Writer]);
-        let [_, _, three] = stage_kinds(modules("ingest").modules());
+        let [_, _, three] = stage_kinds(settings("ingest").modules());
         assert!(three.is_empty());
     }
 

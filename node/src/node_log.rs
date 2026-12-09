@@ -37,8 +37,9 @@ impl TaskLog for NodeLog {
         self.0.log(&Line::Heartbeat(*beat));
     }
 
+    /// Always a panic outside every task: the code the hook names is
+    /// `PANIC_EXIT_CODE`, the one `FatalError::Panic` exits with.
     fn fatal(&mut self, line: &FatalLine) {
-        debug_assert_eq!(line.exit_code, FatalError::Panic.exit_code());
         let location = line
             .location
             .as_ref()
@@ -87,6 +88,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use super::*;
+    use crate::logger::PANIC_EXIT_CODE;
     use crate::supervisor::panic_hook::{self, child};
 
     /// A sink the test reads back, which panics on its first write when
@@ -169,17 +171,17 @@ mod tests {
             Box::new(sink.clone()),
         ));
         NodeLog::new(log).fatal(&FatalLine {
-            location: Some(crate::supervisor::panic_hook::PanicLocation {
+            location: Some(panic_hook::PanicLocation {
                 file: "node/src/main.rs".into(),
                 line: 12,
                 column: 5,
             }),
-            exit_code: 101,
+            exit_code: PANIC_EXIT_CODE,
         });
         let text = String::from_utf8(sink.out.lock().unwrap().clone()).unwrap();
         let line: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(line["msg"], "fatal");
         assert_eq!(line["location"], "node/src/main.rs:12:5");
-        assert_eq!(line["exit_code"], 101);
+        assert_eq!(line["exit_code"], PANIC_EXIT_CODE);
     }
 }

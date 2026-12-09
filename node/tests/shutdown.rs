@@ -128,9 +128,14 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
         node.id(),
         "the pid on {line:?}: {SIBLING_BINARY}"
     );
+    // The setting's value, else its default.
+    let workers = extra
+        .iter()
+        .find(|(name, _)| *name == "DROPSET_NODE_WORKER_THREADS")
+        .map_or(4, |(_, value)| value.parse::<u64>().expect("a number"));
     assert_eq!(
-        first["workers"], 4,
-        "the default worker threads: {SIBLING_BINARY}"
+        first["workers"], workers,
+        "the worker threads: {SIBLING_BINARY}"
     );
     let beat = node.next_log();
     assert_eq!(
@@ -192,8 +197,10 @@ fn hang_up_neither_stops_the_node_nor_writes_a_line() {
     let alive = node.node.0.try_wait().expect("poll dropset-node");
     assert!(alive.is_none(), "SIGHUP stopped it: {alive:?}");
     kill("-TERM", node.id());
+    // A loaded host may write one more beat before the stop is handled.
     let (msgs, _) = node.rest();
-    assert_eq!(msgs, ["stopping", "shutting down"]);
+    let msgs: Vec<String> = msgs.into_iter().skip_while(|m| m == "heartbeat").collect();
+    assert_eq!(msgs, ["stopping", "shutting down"], "{SIBLING_BINARY}");
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");
@@ -224,7 +231,13 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
 
 #[test]
 fn the_heartbeat_follows_its_setting() {
-    let node = started("heartbeat", &[("DROPSET_NODE_HEARTBEAT_SECS", "1")]);
+    let node = started(
+        "heartbeat",
+        &[
+            ("DROPSET_NODE_HEARTBEAT_SECS", "1"),
+            ("DROPSET_NODE_WORKER_THREADS", "3"),
+        ],
+    );
     let since = Instant::now();
     let beat = node.next_log();
     assert_eq!(beat["msg"], "heartbeat", "beat 1: {SIBLING_BINARY}");

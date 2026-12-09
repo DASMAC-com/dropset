@@ -24,7 +24,7 @@ use std::time::SystemTime;
 
 #[cfg(test)]
 pub use line::Msg;
-pub use line::{Beat, FatalError, Line, StopSignal, SETUP_EXIT_CODE};
+pub use line::{Beat, FatalError, Line, StopSignal, PANIC_EXIT_CODE, SETUP_EXIT_CODE};
 
 thread_local! {
     /// Whether this thread is inside `Logger::log`, on any logger.

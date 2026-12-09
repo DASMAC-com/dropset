@@ -323,17 +323,13 @@ impl Supervisor {
     /// from now: a late beat is never followed by a short one, and a beat
     /// missed is never made up.
     fn beat(&mut self) {
-        let counts = self.counts();
+        let counts = self.counters.read();
         let Some((heartbeat, due)) = &mut self.heartbeat else {
             return;
         };
         let beat = heartbeat.beat(Instant::now(), counts);
         self.effects.log.heartbeat(&beat);
         *due = Instant::now() + heartbeat.every();
-    }
-
-    fn counts(&self) -> Counts {
-        self.counters.read()
     }
 
     fn command(&mut self, command: Command) {

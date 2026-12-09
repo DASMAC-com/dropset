@@ -128,7 +128,7 @@ impl FatalError {
     }
 
     /// The exit status the node ends with; the line names it too: 2 for
-    /// setup, 1 for the runtime's own machinery, 101 for a panic.
+    /// setup, 1 for a failure while running, 101 for a panic.
     pub fn exit_code(self) -> u8 {
         match self {
             FatalError::SignalHandler | FatalError::Runtime => SETUP_EXIT_CODE,
