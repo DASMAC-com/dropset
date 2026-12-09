@@ -724,17 +724,17 @@ signer pays, in every case.
 
 **The stops** — each refuses with nothing sent, unless noted:
 
-| Failure                              | What the tool does                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------ |
-| An address no SSH agent serves       | refused before any plan                                                              |
-| Agent locked, or a prompt declined   | stops; names the key and the count signed                                            |
-| Wrong cluster, or genesis mismatch   | refused before the plan, and again after `yes`                                       |
-| State changed between plan and `yes` | refused; run it again                                                                |
-| The work is already done             | refused (a cancel on a zero profile)                                                 |
-| The program would reject it          | refused at the simulation, with its logs                                             |
-| Payer short of the fee               | refused, naming the lamports to add                                                  |
-| RPC down or rate-limited             | one bounded retry per call, then stops                                               |
-| Send lands, confirmation lost        | reports `unknown` with the signature (exit 3); a re-run re-reads and refuses if done |
+| Failure                              | What the tool does                                                                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| An address no SSH agent serves       | refused before any plan                                                                                                                |
+| Agent locked, or a prompt declined   | stops; names the key and the count signed                                                                                              |
+| Wrong cluster, or genesis mismatch   | refused before the plan, and again after `yes`                                                                                         |
+| State changed between plan and `yes` | refused; run it again                                                                                                                  |
+| The work is already done             | refused (a cancel on a zero profile)                                                                                                   |
+| The program would reject it          | refused at the simulation, with its logs                                                                                               |
+| Payer short of the fee               | refused, naming the lamports to add                                                                                                    |
+| RPC down or rate-limited             | one bounded retry per call, then stops                                                                                                 |
+| Send lands, confirmation lost        | reports `unknown` with the signature (exit 3) and the block height it can land until; a re-run after that re-reads and refuses if done |
 
 `make admin-localnet-test` runs every command end to end against a local
 validator with the program preloaded, signed through a throwaway `ssh-agent`.

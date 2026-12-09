@@ -380,9 +380,23 @@ fn send_one(
         }
         Ok(Status::Pending) | Err(_) => {
             record(io, "unknown");
+            // A re-run is safe only once the blockhash has expired: before
+            // that the first transaction can still land after a second one.
+            let expired = matches!(chain.block_height(), Ok(h) if h > last_valid);
+            let next = if expired {
+                "Its blockhash has expired, so it can no longer land. Run the command again: \
+                 it re-reads and refuses if the work is done."
+                    .to_string()
+            } else {
+                format!(
+                    "It can still land until block height {last_valid}: wait until that has \
+                     passed, then run the command again (it re-reads and refuses if the work \
+                     is done)."
+                )
+            };
             io.say(&format!(
-                "{}: sent, but its confirmation was lost — it may or may not have landed: \
-                 {signature}. Run the command again: it re-reads and refuses if the work is done.",
+                "{}: its confirmation was lost — it may or may not have landed: {signature}. \
+                 {next}",
                 tx.label
             ));
             Ok(Sent::Unknown(signature))

@@ -310,41 +310,68 @@ def _flag_values(args, short, long):
     return values
 
 
-def _runs_admin(args, cwd):
-    """Whether cargo `args` run the admin package, binary or manifest.
+# Cargo's global flags that take a value as the next word, so the value is
+# never read as the subcommand.
+CARGO_VALUE_FLAGS = frozenset({"--config", "-C", "-Z", "--color", "--manifest-path"})
 
-    Read before any `--`, and without trusting the first bare word to be the
-    subcommand: `cargo +nightly run` and `cargo --config k=v run` put another
-    word first. A package spec may carry a version (`dropset-admin@0.1.0`).
-    With no package or manifest named, a cwd inside `admin/` selects it.
+
+def _cargo_subcommand(args):
+    """Cargo's subcommand: the first word that is not a `+toolchain`, a flag,
+    or a value-taking global flag's value (`cargo --config k=v run`)."""
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok.startswith("+") or (tok.startswith("-") and "=" in tok):
+            i += 1
+        elif tok in CARGO_VALUE_FLAGS:
+            i += 2
+        elif tok.startswith("-"):
+            i += 1
+        else:
+            return tok
+    return None
+
+
+def _runs_admin(args, cwd):
+    """Whether a `cargo run` runs the admin package, binary or manifest.
+
+    Read before any `--`. A package spec may carry a version
+    (`dropset-admin@0.1.0`); a manifest is resolved against the cwd and
+    judged by its contents; with no package or manifest named, a cwd inside
+    the crate selects it. A `cd` earlier in the same command is not tracked —
+    the binary's own agent-shell refusal holds there.
     """
-    head = args[: args.index("--")] if "--" in args else args
-    if not any(tok in ("run", "r") for tok in head):
+    if _cargo_subcommand(args) not in ("run", "r"):
         return False
+    head = args[: args.index("--")] if "--" in args else args
     packages = _flag_values(head, "-p", "--package")
     named = [v.split("@", 1)[0] for v in packages + _flag_values(head, "", "--bin")]
     manifests = _flag_values(head, "", "--manifest-path")
-    if ADMIN_BINARY in named or any(
-        m.replace("\\", "/").rstrip("/").endswith("admin/Cargo.toml") for m in manifests
-    ):
+    for manifest in manifests:
+        path = _resolve(manifest, cwd)
+        if path.replace("\\", "/").endswith("/admin/Cargo.toml") or _in_admin_crate(
+            os.path.dirname(path), walk=False
+        ):
+            return True
+    if ADMIN_BINARY in named:
         return True
     return not packages and not manifests and _in_admin_crate(_resolve(".", cwd))
 
 
-def _in_admin_crate(path):
-    """Whether `path` is inside a directory whose Cargo.toml names the admin
-    package — read, not guessed from a path segment, so a home directory
-    called `admin` does not block every `cargo run`."""
+def _in_admin_crate(path, walk=True):
+    """Whether `path` (or, with `walk`, an ancestor) holds a Cargo.toml naming
+    the admin package — read, not guessed from a path segment, so a home
+    directory called `admin` does not block every `cargo run`."""
     while True:
         manifest = os.path.join(path, "Cargo.toml")
         try:
-            with open(manifest, encoding="utf-8") as fh:
+            with open(manifest, encoding="utf-8", errors="replace") as fh:
                 if 'name = "%s"' % ADMIN_BINARY in fh.read():
                     return True
         except OSError:
-            pass
+            pass  # no readable manifest here: not the crate
         parent = os.path.dirname(path)
-        if parent == path:
+        if not walk or parent == path:
             return False
         path = parent
 
@@ -399,8 +426,7 @@ def _cargo_reason(args, cwd):
     """
     if _runs_admin(args, cwd):
         return ADMIN_REASON % "`cargo run` of dropset-admin"
-    subcommand = next((a for a in args if not a.startswith("-")), None)
-    if subcommand not in ("run", "r"):
+    if _cargo_subcommand(args) not in ("run", "r"):
         return None
     for i, tok in enumerate(args):
         binary = None
@@ -745,6 +771,10 @@ BASH_CASES = [
     ("cargo --config build.jobs=2 run -p dropset-admin", True),
     ("cargo run -p dropset-admin@0.1.0 -- --config x", True),
     ("cargo run -p dropset-tui -- --note -p dropset-admin", False),
+    ("cargo nextest run -p dropset-admin", False),
+    ("cargo test -p dropset-admin run", False),
+    ("cargo +nightly run -p dropset-tui -- --cluster mainnet", True),
+    ("cargo --config k=v run -p dropset-tui -- --keys-file x", True),
     ("dropset-admin --help", False),
     ("cargo test -p dropset-admin", False),
     ("cargo build -p dropset-admin --release", False),

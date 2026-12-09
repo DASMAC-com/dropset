@@ -305,9 +305,11 @@ fn a_lost_confirmation_reports_unknown_with_the_signature() {
     };
     assert!(confirmed.is_empty());
     assert!(run.out.contains(&signature.to_string()), "{}", run.out);
+    assert!(run.out.contains("blockhash has expired"), "{}", run.out);
     assert!(run.out.contains("Run the command again"), "{}", run.out);
     assert!(run.log.contains("status=unknown"), "{}", run.log);
-    // Two status reads failing in a row is lost too.
+    // Two status reads failing in a row is lost too — and with the blockhash
+    // still live, a re-run is not yet advised: the first could still land.
     let chain = Fake::new(&config);
     chain.statuses.replace([Err(())].into());
     let run = run_with(&config, &chain, &quote, "yes\n");
@@ -316,6 +318,12 @@ fn a_lost_confirmation_reports_unknown_with_the_signature() {
         "{:?}",
         run.result
     );
+    assert!(
+        run.out.contains("still land until block height 100"),
+        "{}",
+        run.out
+    );
+    assert!(!run.out.contains("blockhash has expired"), "{}", run.out);
 }
 
 #[test]

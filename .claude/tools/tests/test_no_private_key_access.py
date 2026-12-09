@@ -315,11 +315,8 @@ class CockpitTests(Base):
     def test_a_bare_cargo_run_inside_the_admin_crate_is_blocked(self):
         import tempfile
 
-        def run_in(cwd):
-            payload = {
-                "tool_name": "Bash",
-                "tool_input": {"command": "cargo run -- --config x"},
-            }
+        def run_in(cwd, command="cargo run -- --config x"):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
             return guard.evaluate(payload, ENV, cwd)[0]
 
         with tempfile.TemporaryDirectory() as root:
@@ -329,6 +326,11 @@ class CockpitTests(Base):
                 fh.write('[package]\nname = "dropset-admin"\n')
             self.assertEqual(run_in(crate), 2)
             self.assertEqual(run_in(os.path.join(crate, "src")), 2)
+            # A relative manifest is resolved against the cwd and read.
+            self.assertEqual(
+                run_in(crate, "cargo run --manifest-path Cargo.toml -- x"), 2
+            )
+            self.assertEqual(run_in(crate, "cargo run --manifest-path ./Cargo.toml"), 2)
             # A directory merely called `admin` is not the crate.
             other = os.path.join(root, "home", "admin")
             os.makedirs(other)
