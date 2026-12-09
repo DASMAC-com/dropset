@@ -4,7 +4,9 @@
 //! with its fixture, and first written by the build that creates its
 //! event.
 
-use super::{Level, Value};
+use std::time::SystemTime;
+
+use super::{time, Level, Value};
 
 /// Every line the node writes, with its fields.
 #[derive(Clone, Debug)]
@@ -58,6 +60,14 @@ pub enum Line {
     /// The health file could not be written.
     #[cfg_attr(not(test), expect(dead_code, reason = "written by the health file"))]
     HealthFileFailed { path: String, error: String },
+    /// Each time the storage signal goes down, and at the first failed
+    /// write of a run never up. `error` is the failure's text; `since` is
+    /// when storage went down, the run's start if it was never up.
+    StorageDown { error: String, since: SystemTime },
+    /// Each time the storage signal goes up, the first time in a run
+    /// included, with the whole seconds it was down.
+    #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
+    StorageUp { down_secs: u64 },
 }
 
 /// One heartbeat's numbers. A count with no ending covers the time since
@@ -75,6 +85,8 @@ pub struct Beat {
     pub parked: u64,
     pub restarts: u64,
     pub restarts_total: u64,
+    /// Whole seconds storage has been down, `None` while it is up.
+    pub storage_down_secs: Option<u64>,
 }
 
 /// The two signals that stop the node.
@@ -174,6 +186,8 @@ msgs! {
     Fatal => "fatal",
     StopAlreadyInProgress => "stop already in progress",
     HealthFileFailed => "health file failed",
+    StorageDown => "storage down",
+    StorageUp => "storage up",
 }
 
 impl Line {
@@ -189,6 +203,8 @@ impl Line {
             Line::Fatal { .. } => Msg::Fatal,
             Line::StopAlreadyInProgress { .. } => Msg::StopAlreadyInProgress,
             Line::HealthFileFailed { .. } => Msg::HealthFileFailed,
+            Line::StorageDown { .. } => Msg::StorageDown,
+            Line::StorageUp { .. } => Msg::StorageUp,
         }
     }
 
@@ -198,12 +214,13 @@ impl Line {
             | Line::Heartbeat(_)
             | Line::Stopping { .. }
             | Line::ShuttingDown { .. }
-            | Line::StopAlreadyInProgress { .. } => Level::Info,
+            | Line::StopAlreadyInProgress { .. }
+            | Line::StorageUp { .. } => Level::Info,
             Line::ShutdownStageOverran { .. }
             | Line::PidFileFailed { .. }
             | Line::PidFileRemovalFailed { .. }
             | Line::HealthFileFailed { .. } => Level::Warn,
-            Line::Fatal { .. } => Level::Error,
+            Line::Fatal { .. } | Line::StorageDown { .. } => Level::Error,
         }
     }
 
@@ -224,21 +241,33 @@ impl Line {
                 ("pid", number(u64::from(*pid))),
                 ("workers", number(*workers)),
             ],
-            Line::Heartbeat(beat) => vec![
-                ("n", number(beat.n)),
-                ("uptime_secs", number(beat.uptime_secs)),
-                ("interval_ms", number(beat.interval_ms)),
-                (
-                    "tasks",
-                    Value::Counts(vec![
-                        ("running", beat.running),
-                        ("backoff", beat.backoff),
-                        ("parked", beat.parked),
-                    ]),
-                ),
-                ("restarts", number(beat.restarts)),
-                ("restarts_total", number(beat.restarts_total)),
-            ],
+            Line::Heartbeat(beat) => {
+                let storage = if beat.storage_down_secs.is_some() {
+                    "down"
+                } else {
+                    "up"
+                };
+                let mut fields = vec![
+                    ("n", number(beat.n)),
+                    ("uptime_secs", number(beat.uptime_secs)),
+                    ("interval_ms", number(beat.interval_ms)),
+                    (
+                        "tasks",
+                        Value::Counts(vec![
+                            ("running", beat.running),
+                            ("backoff", beat.backoff),
+                            ("parked", beat.parked),
+                        ]),
+                    ),
+                    ("restarts", number(beat.restarts)),
+                    ("restarts_total", number(beat.restarts_total)),
+                    ("storage", text(storage)),
+                ];
+                if let Some(secs) = beat.storage_down_secs {
+                    fields.push(("storage_down_secs", number(secs)));
+                }
+                fields
+            }
             Line::Stopping { signal } => vec![("signal", text(signal.as_str()))],
             Line::ShutdownStageOverran {
                 stage,
@@ -272,6 +301,11 @@ impl Line {
             | Line::HealthFileFailed { path, error } => {
                 vec![("path", text(path)), ("error", text(error))]
             }
+            Line::StorageDown { error, since } => vec![
+                ("error", text(error)),
+                ("since", Value::Text(time::rfc3339_micros(*since))),
+            ],
+            Line::StorageUp { down_secs } => vec![("down_secs", number(*down_secs))],
         }
     }
 }

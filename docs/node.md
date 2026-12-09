@@ -137,7 +137,7 @@ before any log line, with exit status 2.
 | Line                       | Level | Fields, in order                     | When                                                    |
 | -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
 | `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
-| `heartbeat`                | info  | the six below                        | from beat 0, at each heartbeat interval                 |
+| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                 |
 | `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
 | `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
 | `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
@@ -146,6 +146,8 @@ before any log line, with exit status 2.
 | `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
 | `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
 | `health file failed`       | warn  | `path`, `error`                      | the health file cannot be written                       |
+| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                |
+| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                  |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -164,9 +166,10 @@ before any log line, with exit status 2.
   for the failure as `error`, which names no secret ("The pid file").
 - A line whose event does not exist yet is listed, with its fixture,
   and first written by the build that creates the event: the health
-  file writes `health file failed`, and a stop that can take time
-  `stop already in progress`. The node writes `shutdown stage overran`
-  already, but it needs a task to abort, and none is registered yet.
+  file writes `health file failed`, a stop that can take time
+  `stop already in progress`, and the writer's loop the two storage
+  lines. The node writes `shutdown stage overran` already, but it needs
+  a task to abort, and none is registered yet.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -228,14 +231,16 @@ node stopped before `started` writes no beat, and none is written after
 worker threads are what make the loop's timer fire, so with all of them
 blocked no beat is written.
 
-| Field            | Meaning                                             |
-| ---------------- | --------------------------------------------------- |
-| `n`              | the beat's number, from 0                           |
-| `uptime_secs`    | whole seconds since `started`, rounded down         |
-| `interval_ms`    | milliseconds since the previous beat, or `started`  |
-| `tasks`          | `running`, `backoff` and `parked`, always all three |
-| `restarts`       | restarts made since the previous beat               |
-| `restarts_total` | restarts made since start                           |
+| Field               | Meaning                                                 |
+| ------------------- | ------------------------------------------------------- |
+| `n`                 | the beat's number, from 0                               |
+| `uptime_secs`       | whole seconds since `started`, rounded down             |
+| `interval_ms`       | milliseconds since the previous beat, or `started`      |
+| `tasks`             | `running`, `backoff` and `parked`, always all three     |
+| `restarts`          | restarts made since the previous beat                   |
+| `restarts_total`    | restarts made since start                               |
+| `storage`           | `up` or `down`, the storage signal now                  |
+| `storage_down_secs` | whole seconds since storage went down; left out when up |
 
 The counting rule every later field follows: a count with no ending
 covers the time since the previous beat, and one ending `_total` the
@@ -245,8 +250,39 @@ of the node keeps only a running total that is never reset, and the
 heartbeat prints the difference from what it last printed. Values are
 whole numbers, one flat object of them, or a string from a short fixed
 set; the line never carries a list, free text or anything that grows
-with venues, markets or tasks. Both durations come from a clock that
-never steps. A task told to stop counts as running.
+with venues, markets or tasks. `uptime_secs` and `interval_ms` come from
+a clock that never steps; `storage_down_secs` comes from the wall clock,
+a step back reading as 0. A task told to stop counts as running.
+
+## The storage signal
+
+`node/src/writer/signal.rs` holds whether storage is up: `Up`, or
+`Down` with `since`, when it went down. The supervisor makes it once, at
+start, and it outlives every run of the writer task.
+
+- It starts `Down`, `since` the run's start.
+- It goes `Up` when a sink accepts a batch. Only the writer sets `Up`.
+- It goes `Down` at the first unavailable or timed-out write after it
+  was up, `since` that failure. Later failures of the same outage leave
+  `since` where it is. A rejected batch changes nothing.
+- When the writer task fails (not when it is stopped), the supervisor
+  marks it `Down`, `since` the failure, unless it is down already.
+- With the `record` module off there is no writer, and it stays `Down`
+  for the whole run. No writer is built yet, so every run reads this
+  way.
+
+Every task's context carries a reader, which returns the state now or
+waits for the next change, a slow reader seeing only the latest. The
+writing side is a separate handle the supervisor lends to the writer:
+one call marks an accepted batch, the other a failed write with its
+error text. The runtime only publishes the signal, logs its changes and
+reports it on the heartbeat; nothing in it stops or slows on it.
+
+`storage down` is written each time it goes down, and at the first
+failed write of a run never up, with the failure's text as `error` and
+`since` in the form of `ts`: at worst one per outage. `storage up` is
+written each time it goes up, the first time in a run included, with
+`down_secs`, the whole seconds it was down.
 
 ## Signals, the stop and the exit codes
 

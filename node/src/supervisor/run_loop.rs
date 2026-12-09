@@ -20,6 +20,7 @@ use super::panic_hook::NoteSlot;
 use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskError, TaskId, TaskKind, TaskState};
+use crate::writer::StorageMarks;
 
 /// Why a task was refused. The caller turns either into a setup failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -161,6 +162,16 @@ impl Handle {
     }
 }
 
+/// The `storage down` line's `error` for a writer failure: the returned
+/// error's text, or what ended the run.
+fn writer_failure(event: &Event) -> String {
+    match event {
+        Event::Failed(error) => format!("the writer failed: {}", error.text()),
+        Event::Panicked => "the writer panicked".to_owned(),
+        _ => "the writer returned".to_owned(),
+    }
+}
+
 /// One registered task and what the loop holds for it.
 struct Slot {
     spec: TaskSpec,
@@ -196,6 +207,8 @@ pub struct Supervisor {
     counters: Arc<Counters>,
     /// The heartbeat and when its next beat is due, until it is ended.
     heartbeat: Option<(Heartbeat, Instant)>,
+    /// Made once, here, so it outlives every run of the writer.
+    storage: StorageMarks,
 }
 
 impl Supervisor {
@@ -214,6 +227,7 @@ impl Supervisor {
             commands: sender,
             counters: Arc::clone(&counters),
         };
+        let storage = StorageMarks::new(effects.storage.clone());
         let supervisor = Self {
             slots: vec![],
             running: JoinSet::new(),
@@ -227,8 +241,15 @@ impl Supervisor {
             restart_total: RestartTotal::default(),
             counters,
             heartbeat: None,
+            storage,
         };
         (supervisor, handle)
+    }
+
+    /// The storage signal's writing side, to lend to the writer when its
+    /// task is built.
+    pub fn storage_marks(&self) -> StorageMarks {
+        self.storage.clone()
     }
 
     /// Writes a heartbeat once `run` begins, as its first act, and then
@@ -324,10 +345,11 @@ impl Supervisor {
     /// missed is never made up.
     fn beat(&mut self) {
         let counts = self.counters.read();
+        let storage_down_secs = self.storage.down_secs();
         let Some((heartbeat, due)) = &mut self.heartbeat else {
             return;
         };
-        let beat = heartbeat.beat(Instant::now(), counts);
+        let beat = heartbeat.beat(Instant::now(), counts, storage_down_secs);
         self.effects.log.heartbeat(&beat);
         *due = Instant::now() + heartbeat.every();
     }
@@ -504,6 +526,11 @@ impl Supervisor {
                 Action::ExcludeMarkets => {
                     let markets = &slot.spec.markets;
                     self.effects.excluder.exclude(&slot.spec.id, markets);
+                    // The table excludes on a failure and only then, so a
+                    // failed writer marks storage down here, never on a stop.
+                    if slot.spec.kind == TaskKind::Writer {
+                        self.storage.failed(&writer_failure(&event));
+                    }
                 }
                 Action::Log(line) => self.effects.log.write(&TaskLine {
                     id: slot.spec.id.clone(),
@@ -556,6 +583,7 @@ impl Supervisor {
         let context = TaskContext {
             id: slot.spec.id.clone(),
             stop: slot.stop.clone(),
+            storage: self.storage.signal(),
         };
         let run = Arc::clone(&slot.spec.run);
         slot.panic = NoteSlot::default();

@@ -29,6 +29,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
             vec![
                 Line::Heartbeat(Beat {
                     interval_ms: 2,
+                    storage_down_secs: Some(0),
                     ..Beat::default()
                 }),
                 Line::Heartbeat(Beat {
@@ -40,6 +41,7 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                     parked: 2,
                     restarts: 3,
                     restarts_total: 17,
+                    storage_down_secs: None,
                 }),
             ],
             include_str!("fixtures/heartbeat.jsonl"),
@@ -115,6 +117,17 @@ fn sample(msg: Msg) -> (Vec<Line>, &'static str) {
                 error: "no space left on device".into(),
             }],
             include_str!("fixtures/health_file_failed.jsonl"),
+        ),
+        Msg::StorageDown => (
+            vec![Line::StorageDown {
+                error: "connection refused".to_owned(),
+                since: fixed() - Duration::from_secs(30),
+            }],
+            include_str!("fixtures/storage_down.jsonl"),
+        ),
+        Msg::StorageUp => (
+            vec![Line::StorageUp { down_secs: 30 }],
+            include_str!("fixtures/storage_up.jsonl"),
         ),
     }
 }

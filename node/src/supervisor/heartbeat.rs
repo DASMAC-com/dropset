@@ -44,9 +44,10 @@ impl Heartbeat {
         self.every
     }
 
-    /// The next beat, written at `now` with the loop's `counts`. The
+    /// The next beat, written at `now` with the loop's `counts` and the
+    /// whole seconds storage has been down, `None` while it is up. The
     /// number rises by exactly one per beat, however late it is.
-    pub fn beat(&mut self, now: Instant, counts: Counts) -> Beat {
+    pub fn beat(&mut self, now: Instant, counts: Counts, storage_down_secs: Option<u64>) -> Beat {
         let millis = now.saturating_duration_since(self.last_at).as_millis();
         let beat = Beat {
             n: self.next_n,
@@ -57,6 +58,7 @@ impl Heartbeat {
             parked: counts.parked,
             restarts: counts.restarts.saturating_sub(self.restarts_printed),
             restarts_total: counts.restarts,
+            storage_down_secs,
         };
         self.next_n += 1;
         self.last_at = now;
@@ -73,11 +75,13 @@ mod tests {
     fn beat_zero_counts_from_started() {
         let started = Instant::now();
         let mut heart = Heartbeat::new(Duration::from_secs(60), started);
-        let beat = heart.beat(started + Duration::from_millis(2), Counts::default());
+        let at = started + Duration::from_millis(2);
+        let beat = heart.beat(at, Counts::default(), Some(0));
         assert_eq!(
             beat,
             Beat {
                 interval_ms: 2,
+                storage_down_secs: Some(0),
                 ..Beat::default()
             }
         );
@@ -99,7 +103,7 @@ mod tests {
             .enumerate()
             .map(|(i, &total)| {
                 let at = started + Duration::from_millis(1_500 * i as u64);
-                heart.beat(at, counts(total))
+                heart.beat(at, counts(total), None)
             })
             .collect();
         let restarts: Vec<(u64, u64)> = beats
