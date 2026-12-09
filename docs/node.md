@@ -390,9 +390,9 @@ with the worker-thread setting, and the pid file.
 
 ## The model
 
-`node/src/model/` holds the types the rest of the node counts in, and the
-label, status and error every market and task carries; so far only the
-storage signal uses one, `UnixMicros`. It is not named `core`, since a
+`node/src/model/` holds the types the rest of the node counts in, the
+label and status every market carries and the error every task returns;
+so far only the storage signal uses one, `UnixMicros`. It is not named `core`, since a
 module of that name in the crate root hides Rust's own `core` there.
 
 - **`Amount(pub u128)`** is a count of a token's smallest units, as one
