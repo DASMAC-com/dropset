@@ -32,9 +32,12 @@ change; a closed tab is numbered by when it closed. Clear position 1 and the
 next slides into it.
 
 PROMOTION counts only present time: a waiting tab's clock runs while the
-operator answered something (a tab leaving yellow or green, or a closed tab
-being closed) within `PRESENT_SECONDS`. It is held in memory, so a restart
-resets it.
+operator answered something within `PRESENT_SECONDS`. An answer is the
+operator-prompt stamp the painter writes (`OPERATOR_PROMPT_STAMP`: a prompt
+the operator typed, or a selector answered), a tab leaving yellow, or a closed
+tab being closed. A tab leaving green is not one: an automated wake-up (a
+task notification, a cross-session message) turns a green tab neutral too.
+The clock is held in memory, so a restart resets it.
 
 This reads the per-TTY color state the bash hooks already write to
 `/tmp/iterm-color-<tty>` (see `iterm-colors.sh`) and maps each tab to it via the
@@ -136,6 +139,11 @@ PROMOTE_VARIABLE = "user.ds_promote_min"
 #: How long after the operator's last answer they still count as present, the
 #: only time a waiting tab's promotion clock runs.
 PRESENT_SECONDS = 120.0
+
+#: The global stamp whose mtime is the operator's last prompt or selector
+#: answer, written by `iterm-paint.sh` (`OPERATOR_PROMPT_STAMP` in
+#: `iterm-colors.sh`, whose default this must match).
+OPERATOR_PROMPT_STAMP = "/tmp/iterm-operator-prompt"
 
 POLL_SECONDS = 0.3
 
@@ -257,6 +265,15 @@ def _read_state(tty: str, session_uuid: str | None = None) -> tuple[str | None, 
     return _group_for_color(color), closed
 
 
+def operator_prompt_age(path: str = OPERATOR_PROMPT_STAMP) -> float | None:
+    """Seconds since the operator-prompt stamp was written, or None when there
+    is none (no prompt since boot) or it cannot be read."""
+    try:
+        return max(0.0, time.time() - Path(path).stat().st_mtime)
+    except OSError:
+        return None
+
+
 def promote_cap(raw) -> float | None:
     """The promotion cap in seconds from a `user.ds_promote_min` value, or None
     for no promotion: unset, empty, zero, negative or not a number."""
@@ -336,6 +353,12 @@ class Queue:
             self.last_answer is not None and now - self.last_answer <= PRESENT_SECONDS
         )
 
+    def note_answer(self, at: float) -> None:
+        """Record an answer at monotonic time ``at``, never moving the last one
+        back: the stamp is re-read every poll at the same age."""
+        if self.last_answer is None or at > self.last_answer:
+            self.last_answer = at
+
     def _tick(self, now: float) -> None:
         # Every waiting tab's clock runs for the interval since the last call,
         # whichever window it is in, but only while the operator is present.
@@ -351,9 +374,10 @@ class Queue:
         held = self.held.get(view.tab_id)
         if held is None:
             held = self.held[view.tab_id] = _Held(view.color, None)
-        elif held.color in WAITING_COLORS and view.color != held.color:
-            # A tab leaving yellow or green is the operator answering it.
-            self.last_answer = now
+        elif held.color == "yellow" and view.color != "yellow":
+            # A tab leaving yellow is the operator answering its dialog. Leaving
+            # green is not: a wake-up clears green too, so the stamp decides.
+            self.note_answer(now)
         held.color = view.color
         held.closed = view.closed
         if phase != held.phase:
@@ -405,7 +429,7 @@ class Queue:
         closing it, which counts as an answer."""
         for tab_id in [t for t in self.held if t not in live]:
             if self.held.pop(tab_id).closed:
-                self.last_answer = now
+                self.note_answer(now)
 
 
 def _first(values, order):
@@ -476,6 +500,9 @@ async def main(connection):
         live: set = set()
         clean = True
         now = time.monotonic()
+        age = operator_prompt_age()
+        if age is not None:
+            queue.note_answer(now - age)
         for window in app.terminal_windows:
             # A tab or window closing between the snapshot and async_set_tabs is a
             # real race; isolate it so one bad window never kills the daemon.

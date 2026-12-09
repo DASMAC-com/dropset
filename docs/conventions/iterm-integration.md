@@ -322,27 +322,26 @@ like any other, a waiting one as an executor. The old name,
 `DS_PLAN_TAB_RIGHTMOST`, is not read: left in the config, it is ignored and the
 switch reads as on.
 
-**Promotion** is set by `DROPSET_TAB_PROMOTE_MINUTES`. The `issue` and
-`analyze` launchers pass it to the tab as `user.ds_promote_min`, since
-iTerm starts the reorderer with no shell environment; a changed value
-reaches a tab at its next launch or reopen. Unset, `0` or not a number
-means no promotion. A tab's waited time accrues **only while the
-operator is present**: within two minutes (a constant, not a knob) of
-the last answer in any tab of any window, an answer being a tab leaving
-yellow or green, or a closed tab being closed. Like seniority, waited
-time survives a yellow-to-green change, so time spent at a prompt
-counts toward the cap. It is held in memory, so a restart of the
-reorderer resets it.
+**Promotion** is set by `DROPSET_TAB_PROMOTE_MINUTES`, which the `issue`
+and `analyze` launchers pass to the tab as `user.ds_promote_min` (iTerm
+starts the reorderer with no shell environment), so a change reaches a
+tab at its next launch or reopen. Unset, `0` or not a number means none.
+A tab's waited time accrues **only while the operator is present**:
+within two minutes (a constant) of the last answer: the painter's
+`/tmp/iterm-operator-prompt` stamp (an operator prompt or an answered
+selector), a tab leaving yellow, or a closed tab closed. A tab leaving
+green is **not** one, since `UserPromptSubmit` fires for a wake-up too;
+the painter skips a prompt opening `<task-notification` or
+`<cross-session-message`. Waited time survives a yellow-to-green change,
+and a reorderer restart resets it.
 
-Failure paths, none of which breaks the order: a tab with no kind sorts
-as an executor, a session resumed through the `issue resume` picker
-included (it carries the cap, but no kind); a stale sentinel on a reused
-tty is deleted by the reorderer, so no false closed tab, while an empty
-one cannot be proven stale and reads as closed until the next session
-start on that tty; an empty or torn state-file read holds the color the
-tab last showed, never reading as an answer; a reorderer older than the
-launcher keeps the old order, and the reverse reads every worker as an
-executor.
+Failure paths, none of which breaks the order: a tab with no kind, an
+`issue resume` session included, sorts as an executor; a stale sentinel
+on a reused tty is deleted by the reorderer, while an empty one reads as
+closed until the next session start on that tty; a torn state-file read
+holds the color last shown, never reading as an answer; a reorderer
+older than the launcher keeps the old order, and the reverse reads every
+worker as an executor.
 
 The reorderer never steals focus: every reorder goes through
 `async_set_tabs`, which preserves the selected tab, and no code path

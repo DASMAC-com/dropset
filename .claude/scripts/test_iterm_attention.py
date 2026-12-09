@@ -73,6 +73,9 @@ class Harness(unittest.TestCase):
         self.pid_prefix = str(root / "iterm-monitor-")
         self.env["ITERM_MONITOR_PID_PREFIX"] = self.pid_prefix
         self.env["CLAUDE_CONFIG_FILE"] = str(root / "claude.json")
+        # Never the live operator-prompt stamp the reorderer reads.
+        self.stamp = root / "operator-prompt"
+        self.env["ITERM_OPERATOR_PROMPT_STAMP"] = str(self.stamp)
 
     def _prefixed(self, body: str) -> str:
         return f'source "{COLORS}"; {body}'
@@ -660,6 +663,44 @@ class AnOrphanedMonitorExits(Harness):
             timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class OnlyTheOperatorStampsPresence(Harness):
+    """UserPromptSubmit fires for automated wake-ups too; only an operator's
+    prompt, or an answered selector, writes the stamp the reorderer reads."""
+
+    def prompt(self, text: str):
+        return self.paint({"hook_event_name": "UserPromptSubmit", "prompt": text})
+
+    def test_a_typed_prompt_stamps(self):
+        self.prompt("please carry on")
+        self.assertTrue(self.stamp.exists())
+
+    def test_a_task_notification_does_not_stamp(self):
+        self.prompt("<task-notification>\n<task-id>b1</task-id>")
+        self.assertFalse(self.stamp.exists())
+
+    def test_a_cross_session_message_does_not_stamp(self):
+        self.prompt('<cross-session-message from="uds:/tmp/x.sock" from-name="7">')
+        self.assertFalse(self.stamp.exists())
+
+    def test_a_wake_up_still_paints_neutral(self):
+        self.prompt("<task-notification>")
+        self.assertEqual(self.read(self.state), STATE_NEUTRAL)
+
+    def test_an_answered_selector_stamps(self):
+        self.paint({"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion"})
+        self.assertTrue(self.stamp.exists())
+
+    def test_any_other_tool_does_not_stamp(self):
+        self.paint({"hook_event_name": "PostToolUse", "tool_name": "Bash"})
+        self.assertFalse(self.stamp.exists())
+
+    def test_a_typed_prompt_refreshes_an_old_stamp(self):
+        self.stamp.write_text("", encoding="utf-8")
+        self.age(self.stamp, 600)
+        self.prompt("next")
+        self.assertLess(time.time() - self.stamp.stat().st_mtime, 60)
 
 
 class DebounceDefault(unittest.TestCase):

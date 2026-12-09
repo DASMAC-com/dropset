@@ -133,6 +133,20 @@ EVENT="$(json_field hook_event_name "$PAYLOAD")"
 NOTIFICATION_TYPE="$(json_field notification_type "$PAYLOAD")"
 MESSAGE="$(json_field message "$PAYLOAD")"
 
+# Stamp the operator's presence for the reorderer, before any tty lookup: an
+# operator prompt (never a wake-up's, see prompt_is_operator), or an answered
+# AskUserQuestion selector, which no automation answers and which ends in a
+# PostToolUse, not a prompt. A permission dialog's answer needs no stamp: the
+# reorderer reads a tab leaving yellow as one.
+case "$EVENT" in
+  UserPromptSubmit)
+    prompt_is_operator "$(json_field prompt "$PAYLOAD")" && : >"$OPERATOR_PROMPT_STAMP"
+    ;;
+  PostToolUse)
+    [ "$(json_field tool_name "$PAYLOAD")" = "AskUserQuestion" ] && : >"$OPERATOR_PROMPT_STAMP"
+    ;;
+esac
+
 # Notifications that do not repaint. When this integration owns notifications
 # (see painter_owns_notifications), these are the ones it delivers — the
 # needs-operator class. idle_prompt is the harness's "still waiting for you"
