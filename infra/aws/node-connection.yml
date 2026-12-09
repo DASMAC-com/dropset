@@ -1,0 +1,32 @@
+---
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Dropset node GitHub connection: the CodeConnections connection the deploy
+  watcher's repository link reads. Its own stack, apart from the foundation,
+  because it is created pending and made available only by the organization
+  owner's handshake in the console; a change to any property but its tags
+  replaces it, under a new ARN, and the handshake must be done again.
+Outputs:
+  ConnectionArn:
+    Description: >-
+      ARN of the GitHub connection, the foundation's ConnectionArn parameter.
+    Export:
+      Name: !Sub '${EnvironmentName}-connection-arn'
+    Value: !GetAtt 'Connection.ConnectionArn'
+Parameters:
+  EnvironmentName:
+    Default: 'dropset-node'
+    Description: >-
+      Name prefix for the shared node stacks, and the connection's name. A
+      name is unique in the account.
+    Type: 'String'
+Resources:
+  Connection:
+    Properties:
+      ConnectionName: !Ref 'EnvironmentName'
+      ProviderType: 'GitHub'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::CodeConnections::Connection'
+...

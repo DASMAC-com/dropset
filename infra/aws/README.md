@@ -18,6 +18,8 @@ infra/aws/
   cloudtrail.yml      multi-region audit trail + private log bucket
   bedrock-agent.yml   Bedrock agent IAM user, invoke policy, spend cap
                       and kill switch, monthly spend alert
+  node-connection.yml the node's GitHub connection, which the deploy
+                      watcher's repository link reads
   node-foundation.yml the node's Docker Hub pull-through cache and image
                       repository, its secrets, its task roles (prod and
                       staging)
@@ -182,19 +184,52 @@ aws cloudformation validate-template \
 
 ### The node's shared stacks
 
-The node runs in **us-east-1**, and two shared stacks sit under its
-service stacks: `dropset-node-foundation` (`node-foundation.yml`) and
-`dropset-node-network` (`node-network.yml`). Both pass
+The node runs in **us-east-1**, and three shared stacks sit under its
+service stacks: `dropset-node-connection` (`node-connection.yml`),
+`dropset-node-foundation` (`node-foundation.yml`) and
+`dropset-node-network` (`node-network.yml`). All three pass
 `EnvironmentName` `dropset-node`; the resources that exist once per
 environment inside them append `-prod` or `-staging` (the role
 `dropset-node-prod-task`, the secret `dropset-node-prod/solana/rpc-url`).
 Every node resource that takes tags carries `project=dropset-node`.
 
-**Both are created and changed from the admin login**, in the attended
-stack chore, and touched again only when their design changes. The
-foundation creates IAM, so it takes the named-IAM capability. The network
-creates none and a PowerUser could deploy it, but it goes from the same
-login so that the chore runs under one identity:
+**All three are created and changed from the admin login**, in the
+attended stack chore, and touched again only when their design changes.
+The foundation creates IAM, so it takes the named-IAM capability. The
+other two create none and a PowerUser could deploy them, but they go
+from the same login so that the chore runs under one identity.
+
+**The connection comes first, and its handshake is a console step.**
+The connection is `dropset-node`, provider GitHub, in its own stack
+because a change to any of its properties but its tags replaces it
+under a new ARN, which a foundation IAM change must never cause. A
+connection name is unique in the account, so delete any connection
+already named `dropset-node` (one made by hand in the console) before
+the first deploy. CloudFormation creates the connection **pending**;
+the organization owner then makes it available in the console
+(Developer Tools → Settings → Connections → `dropset-node` → Update
+pending connection), choosing the AWS Connector for GitHub app already
+installed on the organization. The app install outlives any one
+connection, so a replaced connection needs only the handshake, not a
+new install. Then read the stack's `ConnectionArn` output and write it
+as the `ConnectionArn` value in `params/node-foundation.prod.json`; the
+foundation takes it as a parameter, with no default, and passes it to
+every deploy:
+
+```sh
+aws cloudformation deploy \
+  --region us-east-1 \
+  --template-file infra/aws/node-connection.yml \
+  --stack-name dropset-node-connection
+
+aws cloudformation describe-stacks \
+  --region us-east-1 \
+  --stack-name dropset-node-connection \
+  --query "Stacks[0].Outputs[?OutputKey=='ConnectionArn'].OutputValue" \
+  --output text
+```
+
+Then the network and the foundation:
 
 ```sh
 aws cloudformation deploy \
