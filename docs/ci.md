@@ -892,6 +892,15 @@ group. A base where the crate states no version of its own (it inherits the
 workspace's, or has no manifest) has none to beat. The check prints one line:
 the verdict, the versions compared and the rule that failed.
 
+Two staging rules ride on it (`docs/node.md`, "Staging"). On a PR and in the
+queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked commit
+must be empty. In the queue only, while staging is held, the check fails if no
+active holder record exists, if the staging tip is in the group's history (a
+holder anywhere in a group of several PRs), or if the record names the PR the
+queue branch is for; the PR number is read from the queue branch's name, and a
+name that yields none fails too. That rule reads the API with the job's token,
+so the job holds `deployments: read` beside `contents: read`.
+
 It is not a required check yet. It becomes one by a ruleset edit made
 after the workflow is on main, so neither the required-checks mirror
 (`docs/conventions/github-actions.md` → "Required status checks") nor the
@@ -942,7 +951,8 @@ session waits for the sync with `deploy_wait.py sync`
 
 The build job runs on GitHub's ARM runner (`ubuntu-24.04-arm`), so the
 `linux/arm64` compile is native. It checks the tag is a plain
-`MAJOR.MINOR.PATCH`, resolves the commit, then asks Docker Hub's tag API
+`MAJOR.MINOR.PATCH`, or that plus `-rc.N` for a staging candidate
+(section 12), resolves the commit, then asks Docker Hub's tag API
 anonymously whether `dasmac/dropset-node:<tag>` exists. If it does, the
 job pushes nothing and reports that image's digest: a tag is written
 once, so a deployment-file change that keeps the version builds nothing.
@@ -973,3 +983,52 @@ required check and is never added to the ruleset
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
 image's base pins weekly; each such PR touches `node/**`, so it fails
 the node version check until its version is raised.
+
+## 12. Node staging
+
+`node-staging.yml`, display name `Node staging`, keeps the staging lease
+`docs/node.md` describes ("Staging"). It is **not a required check** and is
+never added to the ruleset. It runs on `pull_request_target` (labeled,
+unlabeled, synchronize, closed) and on a hand `workflow_dispatch` whose one
+boolean input, `force_release`, must be true for it to run. A job-level
+condition starts a run only for a PR carrying the `staging` label or for the
+event that removed it, so every other PR starts no runner. Its concurrency
+group is one per PR number, cancellation off, so a newer waiting run replaces
+an older one; there is no group across PRs, since GitHub keeps one waiting run
+per group and would drop a release. This is the third exception to section 8's
+run-id rule.
+
+Three jobs, and no job holding a write token or a secret checks out the PR:
+
+- `decide` holds read-only tokens (contents, pull requests, deployments) and
+  runs `.github/scripts/staging_decide.py`, which the Lint workflow's
+  `make tools-tests` tests. It decides from state read through the API (the
+  PR, the staging file and crate manifest at its head, the tips of `staging`,
+  `prod` and main, the holder record), never from the event, so a lost or
+  repeated event does no harm.
+- `build`, on a stage only, calls `node-image-build.yml` with the PR's head
+  and the candidate tag. It holds the two Docker Hub secrets and a read-only
+  token; the PR's code runs only inside the image build.
+- `point` runs in the `staging` environment with `contents: write` and
+  `deployments: write` and no secret. It moves `staging` with
+  `.github/scripts/move_branch.py`, allow-list `staging`, forced and guarded
+  by the tip `decide` read (`--lease`), creating the branch at main's tip
+  first if it is absent and skipping a move already at its target, then
+  writes or retires the holder record.
+
+Every run's summary is one line from `decide`: who holds staging, at which
+commit and tag, or why it was refused; `point` adds one more only when it fails.
+A refusal ends the run red and builds nothing. A dead holder (closed or
+unlabelled) is still released when this PR's own stage is then refused or its
+build fails, and the run ends red after the release. GitHub is expected
+(unproven) to reject a workflow-token push that adds commits changing
+`.github/workflows/`, so a PR that edits a workflow may not be stageable;
+`point` reports that as a refused push.
+
+The holder record is written as a transient deployment, so the success status
+of `point`'s own `staging` environment deployment never auto-inactivates it; a
+release retires it explicitly. **The `staging` environment must allow
+deployments from `main` only**: a hand dispatch runs the workflow file of the
+ref it names, so without that rule a writer could run an edited `point`, which
+holds the write token. Creating the environment and that rule is the stack
+chore's.

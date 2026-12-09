@@ -231,6 +231,11 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(ctx.exception.state, {"new": other, "old": side})
         self.assertEqual(self.repo.tip(BRANCH), side)
 
+    def test_a_lease_on_an_absent_branch_is_refused(self):
+        with self.assertRaisesRegex(Refused, "moved since"):
+            move(self.repo.git, BRANCH, self.base, allowed=ALLOWED, lease=self.base)
+        self.assertIsNone(self.repo.tip(BRANCH))
+
     def test_a_forced_move(self):
         side = self.repo.commit("side", parent=self.base)
         self.repo.push(side, BRANCH)

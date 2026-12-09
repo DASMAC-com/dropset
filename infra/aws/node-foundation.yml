@@ -550,6 +550,27 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::SecretsManager::Secret'
+  # The agent's shell on a staging task, through ECS Exec. A policy of its
+  # own, since the deploy-read policy grants no write. ECS Exec documents
+  # ExecuteCommand on the cluster and its tasks plus DescribeTasks, which
+  # the deploy-read policy already grants. Nothing for prod.
+  StagingExecPolicy:
+    Properties:
+      Description: 'ECS Exec into the staging node tasks, for the agent user.'
+      ManagedPolicyName: !Sub '${EnvironmentName}-staging-exec'
+      PolicyDocument:
+        Statement:
+        - Action: 'ecs:ExecuteCommand'
+          Effect: 'Allow'
+          Resource:
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${EnvironmentName}-staging-cluster
+          - !Sub >-
+                   arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${EnvironmentName}-staging-cluster/*
+        Version: '2012-10-17'
+      Users:
+      - 'dropset-bedrock-agent'
+    Type: 'AWS::IAM::ManagedPolicy'
   # I10, staging: as prod, for the staging resources and roles. Its database
   # statements belong to the staging design.
   StagingServiceStackRole:
