@@ -1,5 +1,6 @@
 """The tools test package. Importing it sets two switches for the whole run,
-inherited by every subprocess a case spawns:
+inherited by every subprocess that inherits the environment (a case passing
+its own ``env=`` gets neither):
 
 - iTerm automation off (``iterm_api.DISABLED_ENV``), so no test can open,
   type into or tint a real tab.
