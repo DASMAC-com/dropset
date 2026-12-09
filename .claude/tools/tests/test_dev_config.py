@@ -373,6 +373,7 @@ class TestManifest(Fixture):
             ([], "rows list"),
             ({"rows": ["x"]}, "not an object"),
             ({"rows": [{"key": "plain", "kind": "knob"}]}, "section.name"),
+            ({"rows": [{"key": "9x.y", "kind": "knob"}]}, "section.name"),
             ({"rows": [{"key": "a.b-c", "kind": "knob"}]}, "section.name"),
             ({"rows": [{"key": "a.b", "kind": "nope"}]}, "unknown kind"),
             (
@@ -426,6 +427,13 @@ class TestTypes(Fixture):
                 self.write(text)
                 with self.assertRaisesRegex(dc.DevConfigError, key):
                     self.config().get("cargo_pool.lanes")
+
+
+class TestScalarSection(Fixture):
+    def test_a_scalar_where_a_section_belongs_fails_every_read(self) -> None:
+        self.write("fleet = 5\n")
+        with self.assertRaisesRegex(dc.DevConfigError, r"fleet is set as a value"):
+            self.config().get("cargo_pool.lanes")
 
 
 class TestModuleReader(Fixture):
@@ -640,9 +648,16 @@ class TestImportEnv(Fixture):
 
     def test_a_failed_write_leaves_no_tmp(self) -> None:
         with mock.patch.object(dc.os, "replace", side_effect=OSError("disk")):
-            with self.assertRaises(OSError):
-                self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
+            code, out, err = self.run_cli("import-env", environ={"DS_FLEET_TOTAL": "3"})
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("nothing written", err)
         self.assertEqual(list(self.dir.glob("dev.toml*")), [])
+
+    def test_ids_are_written_without_surrounding_whitespace(self) -> None:
+        environ = {"DS_LINEAR_TEAM": " team-uuid\n", "DS_LINEAR_REF": REF + "\n"}
+        self.assertEqual(self.run_cli("import-env", environ=environ)[0], 0)
+        self.assertEqual(self.config().get("linear.team_id"), "team-uuid")
+        self.assertEqual(self.config().get("secrets.linear_api_key_ref"), REF)
 
 
 if __name__ == "__main__":

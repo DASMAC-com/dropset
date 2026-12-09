@@ -86,7 +86,7 @@ PRINTABLE = (KNOB, TOGGLE, LINEAR_ID)
 
 # A manifest key: lowercase sections and name, dot-separated, so the shell
 # name (dots to underscores) is always a valid identifier.
-KEY_SHAPE = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
+KEY_SHAPE = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z0-9_]+)+")
 
 # A rate-table entry's four fields, dollars per million tokens, in the order
 # the old packed line gives them (``session_metrics.RATE_FIELDS``).
@@ -289,9 +289,16 @@ def token_shaped(value: str) -> bool:
 
 
 def _lookup(data: dict, key: str) -> tuple[bool, Any]:
+    """``(found, value)``. A scalar where a section belongs raises, naming it."""
     node: Any = data
-    for part in key.split("."):
-        if not isinstance(node, dict) or part not in node:
+    parts = key.split(".")
+    for depth, part in enumerate(parts):
+        if not isinstance(node, dict):
+            section = ".".join(parts[:depth])
+            raise DevConfigError(
+                f"{section} is set as a value, not a [{section}] table"
+            )
+        if part not in node:
             return False, None
         node = node[part]
     return True, node
@@ -514,6 +521,8 @@ def _from_env(row: Row, text: str) -> Any:
                 raise DevConfigError(f"{row.env} has a negative or infinite rate")
             table[fields[0]] = dict(zip(RATE_FIELDS, values))
         return table
+    # An id or coordinate: a trailing newline from an export is not part of it.
+    text = text.strip()
     if row.kind == SECRET_REF and token_shaped(text):
         raise DevConfigError(
             f"{row.env} holds a token, not a 1Password coordinate; {row.key} not written"
@@ -607,17 +616,24 @@ def import_env(
         raise DevConfigError(
             "the rendered file does not parse; nothing written"
         ) from None
-    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.unlink(missing_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(tmp, flags, 0o600)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.unlink(missing_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp, flags, 0o600)
+    except OSError as err:
+        raise DevConfigError(f"cannot write {tmp}: {type(err).__name__}") from None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(body)
         os.replace(tmp, path)
-    except BaseException:
+    except BaseException as err:
         tmp.unlink(missing_ok=True)
+        if isinstance(err, OSError):
+            raise DevConfigError(
+                f"cannot write {path}: {type(err).__name__}; nothing written"
+            ) from None
         raise
     return list(values)
 
