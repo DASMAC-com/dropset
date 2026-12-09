@@ -288,8 +288,9 @@ Resources:
   # The node's five plain settings per environment, read by the service
   # stack's task definition from /<env>/<setting>. Each value is the node's
   # own default (docs/node.md); a change is a commit and a foundation deploy,
-  # never a put-parameter, so the stack never drifts. ECS stops a new
-  # container that names a missing parameter.
+  # never a put-parameter, so the stack never drifts. ECS reads a value only
+  # at a task's start, and stops a new container that names a missing
+  # parameter.
   ProdEnableParameter:
     Properties:
       Description: 'DROPSET_NODE_ENABLE: the modules the prod node runs.'

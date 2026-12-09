@@ -266,7 +266,11 @@ What each holds:
   `/<env>/queue-mb` `256`, `/<env>/fee-refresh-secs` `3600`,
   `/<env>/heartbeat-secs` `60` and `/<env>/sample-secs` `10`. A value
   changes by a commit and a foundation deploy, never a `put-parameter`,
-  so the stack never drifts. A task execution role and a
+  so the stack never drifts; ECS reads it only when a task starts, so a
+  running node takes it at its next task (a new tag or a forced new
+  deployment). CloudFormation does not adopt a parameter that already
+  exists, so delete any of the ten made by hand before the deploy that
+  creates them, while no task is starting. A task execution role and a
   task role per environment: the first pulls the image, writes the
   environment's log group (`/dropset-node/<env>`) and reads its secrets
   and parameters; the second carries the ECS Exec channel. A service
