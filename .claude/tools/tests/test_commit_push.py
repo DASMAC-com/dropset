@@ -56,6 +56,18 @@ class CheckpointTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         self.cancels = []
 
+    def clone_other(self):
+        """A second clone of ``origin`` that commits unsigned, like ``repo``."""
+        other = self.repo.parent / "other"
+        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
+        for key, value in (
+            ("user.name", "O"),
+            ("user.email", "o@example.com"),
+            ("commit.gpgsign", "false"),
+        ):
+            self.git("config", key, value, cwd=other)
+        return other
+
     def cancel(self, branch, head):
         self.cancels.append((branch, head))
         return "cancelled 0 of 0 active run(s)"
@@ -309,12 +321,9 @@ class CheckpointTests(unittest.TestCase):
     def test_a_lease_refuses_a_remote_that_moved_since_the_fetch(self):
         self.rebased()
         # Another clone pushes; this checkout's tracking ref is now stale.
-        other = self.repo.parent / "other"
-        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
+        other = self.clone_other()
         (other / "c.txt").write_text("c\n", encoding="utf-8")
         self.git("add", "c.txt", cwd=other)
-        self.git("config", "user.name", "O", cwd=other)
-        self.git("config", "user.email", "o@example.com", cwd=other)
         self.git("commit", "-q", "-m", "feat: Add c", cwd=other)
         self.git("push", "-q", cwd=other)
         theirs = self.git("rev-parse", "HEAD", cwd=other)
@@ -327,10 +336,7 @@ class CheckpointTests(unittest.TestCase):
 
     def test_a_fetched_foreign_commit_is_never_leased_over(self):
         self.run_checkpoint("a.txt")
-        other = self.repo.parent / "other"
-        self.git("clone", "-q", "-b", "eng-1", str(self.remote), str(other))
-        self.git("config", "user.name", "O", cwd=other)
-        self.git("config", "user.email", "o@example.com", cwd=other)
+        other = self.clone_other()
         (other / "c.txt").write_text("c\n", encoding="utf-8")
         self.git("add", "c.txt", cwd=other)
         self.git("commit", "-q", "-m", "feat: Add c", cwd=other)
