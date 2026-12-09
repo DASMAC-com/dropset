@@ -515,7 +515,7 @@ typeset -ga _ds_handed=()
 # named pipe per launch, `handoff/<key>.fifo` beside the kick-off files, in a
 # directory only the user can enter, and writes the secrets its own process
 # holds into it once this side opens it. That way a dispatched tab raises no
-# 1Password prompt of its own, and the operator approves once in the morning.
+# 1Password prompt of its own, and the operator approves once per development session.
 #
 # The key is `_ds_launch_key` (dynamic scope): the issue number `issue` sets,
 # or the daily verb's name. It is cleared once read, so the take happens once
@@ -1443,7 +1443,7 @@ _ds_stray_transcript() {
 # changes the exit status; the callers return `claude`'s own status. NOT A SessionEnd HOOK: a hook's stdout goes to
 # the debug log and is never shown, and its default budget is 1.5 seconds. The
 # one case this misses, the terminal closed outright, is left to the next
-# morning's digest.
+# digest.
 #
 # A session that closed its own worktree leaves this shell in a deleted
 # directory, where every Python call fails with "No such file or directory",
@@ -1526,7 +1526,7 @@ _ds_iterm_attend() {
 # Deliberately no date in the seed, which is the one substantive difference from
 # `_ds_daily_sid`: an architect session is a long-horizon thread that is meant to
 # be resumed days later. Putting the date in would silently start a fresh
-# conversation each morning and lose the thread — the exact failure the verb
+# conversation each day and lose the thread — the exact failure the verb
 # exists to prevent.
 _ds_topic_sid() {
   local raw
@@ -2675,7 +2675,7 @@ _ds_task_resume() {
   return $rc
 }
 
-# Internal: the model-free morning upkeep pass (.claude/tools/upkeep.py), run in
+# Internal: the model-free development-session upkeep pass (.claude/tools/upkeep.py), run in
 # the operator's terminal by the `schedule` pre-launch, so a hung step is
 # visible here rather than buried in a session. The tool writes the Planning
 # document's upkeep heading, which the bootstrap reads; destructive items wait
@@ -2755,7 +2755,7 @@ _ds_upkeep() {
 # Internal: the pre-launch's own lines, one per check, printed above the
 # upkeep report's first block (bare, when the pass is skipped). This is the ONE
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
-# line: print it here, one line each, so the morning's tab reads top to bottom
+# line: print it here, one line each, so the development session's tab reads top to bottom
 # as header, these lines, then NEEDS A LOOK. None yet.
 _ds_prelaunch_notes() {
   :
@@ -2924,7 +2924,9 @@ _ds_plan_cycle() {
 # beside the curator's `curate-<day>` (operator, 2026-10-26). The verb and its
 # skill followed the name; the daily id seed, the cycle counter and markers
 # and the iTerm role are still keyed `plan`, the old name, so no resume breaks.
-# No `plan` alias remains: a stale name is what the rename removed.
+# No `plan` alias remains: a stale name is what the rename removed. `dev`
+# (below) is the one alias, on the operator's word (2026-12-09): the verb
+# they type to start the development session.
 schedule() {
   if [[ -n "$2" || ( -n "$1" && "$1" != (anthropic|bedrock) ) ]]; then
     print -u2 'Usage: schedule [anthropic|bedrock]   (the name is derived from the date)'
@@ -2942,6 +2944,11 @@ schedule() {
   _ds_daily_role plan schedule "$1"
 }
 
+# `dev [anthropic|bedrock]` is `schedule`, arguments and all: the same
+# pre-launch, tabs, display name and tier. The operator's start verb; nothing
+# else is renamed, so the skill, the session name and the tools stay `schedule`.
+dev() { schedule "$@"; }
+
 # Internal: the advisory DISK DIGEST (`disk_report.py`) — free space, local
 # snapshots, the five biggest claimable buckets of 5 GB or more with the
 # command that clears each, and a count of the rest, printed and never run.
@@ -2956,7 +2963,7 @@ _ds_disk_report() {
 
 # Internal: is $1 (YYYYMMDD) a FRESH day for `schedule`? Never once a scheduler
 # session of today's exists. Otherwise a day whose pre-launch ran
-# (`plan-prelaunch-<day>`) is warm only once that morning LEFT a session — a
+# (`plan-prelaunch-<day>`) is warm only once that pre-launch LEFT a session — a
 # curator or analyst transcript of today's — and fresh again if it left none
 # (every tab refused, or a launch that recorded no reply, which
 # `_ds_stray_transcript` sets aside), whatever the pass stamped: that is the
@@ -2964,7 +2971,7 @@ _ds_disk_report() {
 # no curator or analyst behind it. A curator or analyst still STARTING — its
 # shell alive but its client not yet up, most often waiting on a 1Password
 # prompt — counts as a session (`_ds_morning_run`), so a `schedule` typed then
-# never starts a second morning. With no marker, the day is fresh while the
+# never starts a second pre-launch. With no marker, the day is fresh while the
 # upkeep pass has not stamped it. The marker still makes a pass that failed to
 # stamp cost one pre-launch, not one per `schedule` — the scheduler tab's own
 # `schedule`, typed by a running analyst, among them.
@@ -2988,9 +2995,9 @@ _ds_plan_fresh_day() {
   [[ "$seen" != *'"ran_today": true'* ]]
 }
 
-# Internal: the morning PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
+# Internal: the fresh-day PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
 # word or "". The AWS gate and the pass run in this tab (the gate first, so a
-# refused login stops the morning before the minutes-long pass, and in the
+# refused login stops the pre-launch before the minutes-long pass, and in the
 # operator's own environment: inherited Bedrock exports are cleared first, as
 # the subscription guard would). The day's marker is written only after the
 # pass, so a refused login or a Ctrl-C at the gate leaves the day fresh for a
@@ -3008,7 +3015,7 @@ _ds_plan_fresh_day() {
 # never overridden by a fallback here. On a clean dispatch the per-tab,
 # roll-call and client-count lines fold into two closing lines (a hold or a
 # driver failure still prints as the tool wrote it): `Opened:` with each tab's
-# tty and the client count, then what the morning waits on — once an analyst is
+# tty and the client count, then what the development session waits on — once an analyst is
 # up; a held analyst is itself the wait.
 # FALLBACKS, for a tab that neither opened nor was held: an analyst that did
 # not open runs in this tab instead; a curator that did not open is dispatched
@@ -3230,13 +3237,13 @@ curate() {
   _ds_morning_run curate _ds_daily_role curate curate "$1"
 }
 
-# Internal: run "$@" — a morning role's launch, $1 its kind — holding the
+# Internal: run "$@" — a pre-launch role's launch, $1 its kind — holding the
 # day's STARTING mark, `<kind>-starting-<YYYYMMDD>` beside the substrate
 # markers, which holds this shell's pid and is removed on every way out. From
 # the verb typed until the client's transcript exists there is nothing else
 # for `_ds_plan_fresh_day` to see — longest while the sign-in gate or a key
 # read waits on a 1Password prompt — and a `schedule` typed then would start a
-# second morning. A tab closed outright leaves the file behind, which is why
+# second pre-launch. A tab closed outright leaves the file behind, which is why
 # the check also asks whether the pid still runs.
 _ds_morning_run() {
   local mark="$_DS_SUBSTRATE_DIR/$1-starting-$(date +%Y%m%d)"
@@ -3255,7 +3262,7 @@ if (( $+commands[curate] )); then
   print -u2 "dropset: the curate helper shadows $commands[curate]."
 fi
 
-# Start OR resume today's ANALYST session — the morning's dispatcher, which the
+# Start OR resume today's ANALYST session — the day's dispatcher, which the
 # `schedule` pre-launch opens beside the curator's tab:
 #
 #   analyze            the executor tier on Bedrock

@@ -377,7 +377,7 @@ day's row with its figure so far.
 
 **Who acts.** The digest flags a verb whose median is more than 20%
 over its trailing median, and every session with a nonzero side count;
-a day with no change flags nothing. The analyst's morning fold
+a day with no change flags nothing. The analyst's daily fold
 (`trim-context`) reads each flag as a candidate under its existing
 rules. The meter is reported and trended, **never a gate**: no session
 files a trim from it, and it adds no ask.

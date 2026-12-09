@@ -295,7 +295,7 @@ def issue_of_prompt(text: str) -> str | None:
 
 # The bootstrap prompt of a launch with no issue at all: the scheduler's
 # `schedule` types `/schedule` in the base checkout, the curator's `curate`
-# types `/curate` and the morning analyst's `analyze` types `/analyze`, as the
+# types `/curate` and the analyst's `analyze` types `/analyze`, as the
 # retired `housekeeping` typed `/housekeeping`, the scheduler's old `plan` verb
 # typed `/plan` and the analyst's old `launch` verb typed `/launch`.
 PROMPT_VERB_RE = re.compile(

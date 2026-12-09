@@ -1,4 +1,4 @@
-"""The column cap the morning reports print under, and the wrap that holds it.
+"""The column cap the development session's reports print under, and the wrap that holds it.
 
 The upkeep report (`upkeep.py`, its terminal print and its Planning-document
 copy) and the disk digest (`disk_report.py`) both print into the launch tab,

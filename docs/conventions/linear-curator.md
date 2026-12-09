@@ -9,7 +9,7 @@ rules it reviews against live in [`linear-backlog.md`](linear-backlog.md).
 
 Everything between Backlog and Todo belongs to the **curator**, a daily
 advisor-tier session in the base repo (the `curate` skill, opened by the
-fresh-day `schedule` pre-launch each morning or by hand with `curate`). It has
+fresh-day `schedule` pre-launch or by hand with `curate`). It has
 no governing issue: it runs every day, named by its date. The division of
 labour, cut for load (2026-10-30), with **one board writer**
 (2026-12-02):
@@ -25,7 +25,7 @@ labour, cut for load (2026-10-30), with **one board writer**
   or by message; the ruling on a rebase whose two intents cannot both
   stand, messaged to the scheduler when it changes an in-flight issue's
   scope; and every task it is handed to file (see "Who files what"
-  below). It owns the Planning document, morning and evening.
+  below). It owns the Planning document, start to close.
 - **The scheduler reads the board and dispatches** — the `schedule` session
   warm-boots from that write and dispatches the unblocked Todo by
   priority as read: sessions, kick-offs, messages, the wind-down. Its
@@ -37,7 +37,7 @@ labour, cut for load (2026-10-30), with **one board writer**
 - **Creators write their own new issues**, edges included, on the
   operator's filing yes; the filer's one-line message naming the
   priorities and edges goes to the curator.
-- **The analyst runs the mechanical morning** beside the curator — it
+- **The analyst runs the start-up work** beside the curator — it
   runs the lever fold, then sends the curator one hand-off message
   carrying the batches filed and the kill and merge candidates with
   their evidence, and opens the scheduler's tab on the curator's
@@ -203,9 +203,10 @@ notes and the board, states the inbox remaining (count and ids), runs its
 session-metrics tail with its cost, and prints
 `CLEAR TO CLOSE — close this window`, so its tab goes yellow once (`curate` →
 `closeout.md`). With no curator live at the close the notes stand, and the
-morning bootstrap's rewrite consolidates them. (The order before 2026-12-02 ran
-the other way: the scheduler sent "closing for the day", the curator stopped,
-and the scheduler wrote the close-out rewrite and the day report.)
+next bootstrap's rewrite consolidates them. (The order before
+2026-12-02 ran the other way: the scheduler sent "closing for the day", the
+curator stopped, and the scheduler wrote the close-out rewrite and the day
+report.)
 
 ### Where a ruling or finding goes
 

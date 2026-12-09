@@ -14,11 +14,11 @@ start-of-day bootstrap that writes the state of play, owns
 everything between Backlog and Todo — what to promote, kill or
 merge — rules on a rebase whose two intents cannot both stand, and
 is the one session that writes an issue already on the board. It
-owns the Planning document, morning and evening. The
+owns the Planning document, start to close. The
 **scheduler** (the `schedule` session) warm-boots from that write,
 reads the board and dispatches, and sends here what it needs
 changed (below). The **analyst**
-runs the mechanical morning beside this tab: the lever fold, whose
+runs the start-up work beside this tab: the lever fold, whose
 kill and merge candidates it hands here, and the scheduler's tab,
 opened on this session's `state of play written`. Todo means
 "should this be done", and the
@@ -35,7 +35,7 @@ batch at the end.
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
 It is advisor tier, **Bedrock** by default; `curate anthropic` is
-the escape. The fresh-day `schedule` pre-launch opens it each morning
+the escape. The fresh-day `schedule` pre-launch opens it
 beside the analyst's tab (the analyst dispatches it when that tab
 did not open), or the operator types `curate`. The `curate` shell
 verb pins the
@@ -193,7 +193,7 @@ Otherwise, the full bootstrap:
    runs either way; `planning_doc.py stamps` picks the write:
 
    - **`closed`**: a **delta** — the preamble plus only the
-     sections the morning's reads changed, the rest carried byte for
+     sections the session's reads changed, the rest carried byte for
      byte; a foreign note that arrived overnight makes
      `Notes for the next planning session` changed.
    - **`open`**: the **wholesale** rewrite — the preamble, then

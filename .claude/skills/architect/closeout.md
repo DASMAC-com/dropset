@@ -29,7 +29,7 @@ empty task list writes In Review when its findings comment is
 posted.
 
 Nothing refuses a park and no tool refuses a state write: this is
-prose. The morning resume reopens every In Review session, and a
+prose. The fleet resume reopens every In Review session, and a
 resumed parent's first act is the filing ask or the review ask if
 one is open, otherwise the close ask.
 

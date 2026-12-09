@@ -258,7 +258,7 @@ class VerbLaunch(SubstrateHarness):
         "_ds_base() { :; }; _ds_secrets() { :; }; _ds_aws_login() { :; }; "
         "_ds_pull() { :; }; "
         # A warm day: these cases test the scheduler's own launch, not the
-        # morning pre-launch (`test_plan_cycle_loop.PreLaunch`).
+        # fresh-day pre-launch (`test_plan_cycle_loop.PreLaunch`).
         "_ds_plan_fresh_day() { return 1; }; "
         # A warm `schedule` would otherwise run the real disk digest.
         "_ds_disk_report() { :; }; "
@@ -297,6 +297,15 @@ class VerbLaunch(SubstrateHarness):
         self.assertIn("RC=1", out)
         self.assertNotIn("MODEL=", out)
 
+    def test_the_dev_verb_is_schedule_with_its_arguments(self):
+        # The operator's start verb: every form `schedule` takes or refuses,
+        # `dev` takes or refuses the same way, to the same launch.
+        for words in ("", " bedrock", " anthropic", " local", " anthropic extra"):
+            with self.subTest(words=words):
+                _, want = self._launch("schedule" + words, env=self._TOKEN)
+                _, got = self._launch("dev" + words, env=self._TOKEN)
+                self.assertEqual(got, want)
+
     def _plan_transcript(self):
         """Write a transcript for today's first `plan` id, so the launch reopens."""
         return (
@@ -306,7 +315,7 @@ class VerbLaunch(SubstrateHarness):
         )
 
     def test_a_plan_reopen_lands_on_the_mornings_substrate(self):
-        # The morning's `schedule anthropic` recorded the subscription; a bare reopen must
+        # The day's `schedule anthropic` recorded the subscription; a bare reopen must
         # not drift onto the Bedrock default mid-day.
         self._launch("schedule anthropic")
         result, out = self._launch(
@@ -1696,9 +1705,9 @@ class BedrockGateHint(SubstrateHarness):
 class VerbSurface(unittest.TestCase):
     """The retired verbs are gone and the new ones exist — a clean cut.
 
-    Ratified as "no aliases": the family is small and every launcher is the
-    operator's own muscle memory, so a half-migration that leaves both names
-    working is the outcome to avoid.
+    Ratified as one alias (`dev`, for `schedule`, on the operator's word):
+    the family is small and every launcher is the operator's own muscle
+    memory, so any other second name for a verb is the outcome to avoid.
     """
 
     def _defined(self, name):
@@ -1714,6 +1723,7 @@ class VerbSurface(unittest.TestCase):
         for verb in (
             "issue",
             "schedule",
+            "dev",
             "fleet",
             "cdds",
             "models",

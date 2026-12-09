@@ -360,7 +360,7 @@ with the timed-out wording.
   typed word is `anthropic`. The pre-launch probes **always**, since the
   curator's and analyst's tabs it opens are new shells.
 - **It runs first in the pre-launch**, before the AWS login gate, so a
-  signed-out CLI stops the morning before the interactive login and the
+  signed-out CLI stops the pre-launch before the login and the
   minutes-long upkeep pass.
 - **A launch that fails after the gate leaves the day fresh.** Once a
   daily-role client exits, a transcript recording no successful
@@ -368,14 +368,14 @@ with the timed-out wording.
   deleted; a successful reply anywhere keeps it), so it neither makes
   the day read warm nor gets resumed. And the day's
   `plan-prelaunch-<day>` marker makes the day warm only once the
-  morning **left a session** — a curator or analyst transcript of that
+  pre-launch **left a session** — a curator or analyst transcript of that
   day, or one still starting — so a pre-launch whose tabs all failed
   reads as fresh, whatever the upkeep pass stamped, and the next `schedule`
   is a pre-launch again. "Still starting" is the
   `<kind>-starting-<day>` mark a `curate` or `analyze` launch holds,
   with its shell's pid, from the verb typed until it returns
   (`_ds_morning_run`): without it, a `schedule` typed while those tabs wait
-  on their 1Password prompts would start a second morning. A mark
+  on their 1Password prompts would start a second pre-launch. A mark
   whose pid no longer runs (a tab closed outright) is ignored. Of
   `.claude/session-substrate`, only those files and the
   `plan-cycle-<day>` counter bear on freshness; the rest of the

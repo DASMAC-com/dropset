@@ -136,14 +136,15 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   no PR" for the shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
-  session. It derives the session name `schedule-<day-of-month>` from today's
-  date (run on the 14th → `schedule-14`; the daily id seed, the cycle counter
-  and markers and the iTerm role stay keyed `plan`, the skill's old name, so
-  existing ids keep resolving), `cd`s to the base repo, and launches
-  Claude Code on the advisor tier with `/schedule` as the initial prompt, on
-  Bedrock. The optional word is the substrate override — `schedule anthropic`
-  for the subscription; a reopen keeps the substrate its session recorded. See
-  `session-helpers.md` → "The substrate override" for the retention line.
+  session; `dev` is its one alias, same arguments. It derives the session name
+  `schedule-<day-of-month>` from today's date (run on the 14th → `schedule-14`;
+  the daily id seed, the cycle counter and markers and the iTerm role stay keyed
+  `plan`, the skill's old name, so existing ids keep resolving), `cd`s to the
+  base repo, and launches Claude Code on the advisor tier with `/schedule` as
+  the initial prompt, on Bedrock. The optional word is the substrate override —
+  `schedule anthropic` for the subscription; a reopen keeps the substrate its
+  session recorded. See `session-helpers.md` → "The substrate override" for the
+  retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
@@ -206,7 +207,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   returns with the log in its scrollback. A tab the machine gate **holds** is
   said out loud and never overridden here. For a tab that neither opened nor was
   held: an analyst runs in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act. A morning that
+  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
   left no curator or analyst session reads as fresh again despite the marker
   (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
   is a pre-launch. The report lands under the Planning document's upkeep heading
@@ -321,7 +322,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
-  the mechanical morning: the **executor** tier, Bedrock by default, `anthropic`
+  the start-up work: the **executor** tier, Bedrock by default, `anthropic`
   by word, a reopen keeping the substrate its session recorded; the base repo,
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
@@ -336,7 +337,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   `.claude/.fold-last-run.json`, written by `upkeep.py fold-stamp` and said by
   the scheduler through `upkeep.py fold-today`), the fold's hand-off to the
   already-running curator, the scheduler's dispatch on the curator's
-  `state of play written` message, and the morning's one destructive ask — the
+  `state of play written` message, and the session's one destructive ask — the
   transcript purge, the upkeep report's fixable items (allowlist cruft,
   permission-refresh candidates, missing inline-code deny rules, guards that
   cannot fire) and the judged memories, each applied only where the operator
@@ -358,7 +359,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   the digest has read its session** — one whose transcript was
   written at or after the latest digest window's close (the digest
   directory's `history.jsonl`) is held `not yet digested` and goes
-  the next morning — and Linear unreachable prunes nothing. The
+  at the next start — and Linear unreachable prunes nothing. The
   analyst reports each removed name with its tip
   (`git branch <name> <tip>` restores a branch). Uncommitted edits
   in a tree still present on a Done issue are lost; Done is the
@@ -397,7 +398,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   It keys on the **issue, not the date**, which is the one substantive
   difference from `schedule`: a design thread outlives a day, so
   `_ds_topic_sid` omits the date from the seed. Putting the date in
-  would silently start a fresh conversation each morning and lose the
+  would silently start a fresh conversation each day and lose the
   thread — the failure the verb exists to prevent. Each issue gets its
   own resumable session, so parallel threads never share context, and a
   thread first launched as `architect 1572` keeps its id, since its

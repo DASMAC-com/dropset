@@ -47,7 +47,7 @@ the launch marker, never from the transcript's model id.
 - **Close block**: `session_metrics.py --cost-line`, which `close_session.py`
   appends to the issue. Its first row names each priced model's standing
   in the true-up record.
-- **Digest**: `session_metrics.py digest`, written each morning by the
+- **Digest**: `session_metrics.py digest`, written by the
   upkeep pass. It prices every session since the last digest, and its
   header carries the rate calibration.
 - **Reconcile**: `fleet_cost.py reconcile` compares the metered Bedrock

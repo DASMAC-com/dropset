@@ -625,7 +625,7 @@ class AnalyzeHelper(unittest.TestCase):
         self.assertEqual(self._scheduler(), "schedule anthropic")
 
     def test_a_marker_from_before_the_rename_names_the_new_verb(self):
-        # The morning's pre-launch ran the old code; `plan` launches nothing now.
+        # A pre-launch from before the rename ran the old code; `plan` launches nothing now.
         self.marker.write_text("plan anthropic\n")
         self.assertEqual(self._scheduler(), "schedule anthropic")
         (self.state / "calls").unlink()
@@ -765,7 +765,7 @@ class SignInGate(unittest.TestCase):
                 _, calls = self._run(verb)
                 self.assertIn(f"starting {verb}", calls)
                 self.assertEqual(list(self.state.glob("*-starting-*")), [])
-        # The scheduler is no morning role, and a refusal clears the mark too.
+        # The scheduler is no tab the pre-launch opens, and a refusal clears the mark too.
         (self.state / "calls").unlink()
         _, calls = self._run("schedule")
         self.assertIn("starting ", calls)

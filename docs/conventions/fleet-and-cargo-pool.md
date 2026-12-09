@@ -202,34 +202,31 @@ gone. And a dependency bump leaves the old version's artifacts beside the
 new, since cargo never removes what it no longer needs.
 
 **The bound is a daily wipe.** The upkeep pass's `lanes` step
-(`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry
-under the target root, with its size and whether a cargo build is running
-on it right now. The build-queue read is the load probe's own, each
-cargo root attributed to the entry its `CARGO_TARGET_DIR` names. It
-removes every lane with no build running, and every non-lane entry but a
-private target directory (below): the stale two-hex-character
-directories of an older layout, a lane above the current count, a
-`.wipe-` tombstone left by an interrupted wipe. A lane
-with a build running is skipped and the line says so. A session that
-opened before the pre-launch and started a build is the usual cause, and
-that lane waits for the close-out wipe that evening, or the next
-morning's when there is none. **The wipe applies whether or not upkeep
-is armed**: it is a cache clean, not a destructive item, so
-`DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
-table missed fails and reruns; the lane is a cache.
-The `schedule` pre-launch runs upkeep, so a bare `schedule` triggers the wipe
-each morning. The first build on each lane that day pays a cold
-dependency build of about five minutes, and every later build is
-incremental. The localnet program keypair in the lane's `deploy/` is
-re-staged from the committed file by `make program-keypair`, which
-`make program`, `make idl`, `make tui-prebuild` and the other program
-targets run first.
+(`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry under
+the target root, with its size and whether a cargo build is running on it right
+now. The build-queue read is the load probe's own, each cargo root attributed to
+the entry its `CARGO_TARGET_DIR` names. It removes every lane with no build
+running, and every non-lane entry but a private target directory (below): the
+stale two-hex-character directories of an older layout, a lane above the current
+count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
+running is skipped and the line says so. A session that opened before the
+pre-launch and started a build is the usual cause, and that lane waits for the
+close-out wipe, or the upkeep wipe when there is none. **The wipe applies
+whether or not upkeep is armed**: it is a cache clean, not a destructive item,
+so `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process table
+missed fails and reruns; the lane is a cache. The `schedule` pre-launch runs
+upkeep, so a bare `schedule` triggers the wipe each development session. The
+first build on each lane that day pays a cold dependency build of about five
+minutes, and every later build is incremental. The localnet program keypair in
+the lane's `deploy/` is re-staged from the committed file by
+`make program-keypair`, which `make program`, `make idl`, `make tui-prebuild`
+and the other program targets run first.
 
-**There are two wipes; the morning one is the backstop.** The
+**There are two wipes; the upkeep one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last
 step of the fleet wind-down, after the roll-call and before the day
 report (`fleet-winddown.md` → "The lane wipe"), the one moment every
-lane is known idle. The morning wipe still covers a day with no
+lane is known idle. The upkeep wipe still covers a day with no
 close-out, a lane the wind-down held, and anything built by hand
 overnight.
 
@@ -239,7 +236,7 @@ false error" below) is held while its issue lives or its status cannot
 be read, so the close-out wipe, which passes no issue status
 (`--closed-issues`), holds every one. An **orphan**, whose issue's status
 type is completed or canceled (the worktree rule, never PR-merged), goes
-at the morning wipe only when upkeep is armed. Disarmed, it is a
+at the upkeep wipe only when upkeep is armed. Disarmed, it is a
 `would remove` row. The closing session's own goes first, at
 `close_session.py`'s Done or Canceled close, which removes it before the
 worktree and reports the bytes freed. The prune is the backstop for a

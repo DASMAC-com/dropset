@@ -1,7 +1,7 @@
 {
   "files": {
     ".claude/skills/architect/closeout.md": {
-      "ceiling": 9192,
+      "ceiling": 9190,
       "issue": "ENG-2798"
     },
     ".claude/skills/init-pr/history.md": {
@@ -9,11 +9,11 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md": {
-      "ceiling": 26272,
+      "ceiling": 26269,
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions and the launch gates": {
-      "ceiling": 26272,
+      "ceiling": 26269,
       "issue": "ENG-2798"
     },
     "docs/conventions/architect-sessions-and-gates.md#architect sessions: temporary worktree, no pr": {
@@ -53,7 +53,7 @@
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {
-      "ceiling": 29338,
+      "ceiling": 29328,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-backlog.md": {
@@ -65,7 +65,7 @@
       "issue": "ENG-2782"
     },
     "docs/conventions/linear-filing.md": {
-      "ceiling": 23911,
+      "ceiling": 23910,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-filing.md#blocking relations": {

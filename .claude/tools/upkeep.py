@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # cspell:word defang
-"""The model-free morning upkeep pass — what the retired ``housekeeping`` skill
+"""The model-free development-session upkeep pass — what the retired ``housekeeping`` skill
 did, composed from the committed helpers it drove one call at a time. The
 ``schedule`` pre-launch runs it; its approvals ride the analyst's one prune ask.
 
@@ -44,8 +44,8 @@ refuses the whole pass, since every later step assumes it.
     worktree whose session the digest has not read yet — a transcript written
     at or after the last digest window's close, or one it cannot read
     (:func:`undigested`) — is held
-    out of the set and reported ``held: not yet digested``; it goes the next
-    morning;
+    out of the set and reported ``held: not yet digested``; it goes at the next
+    development session;
  7. dismiss every PR's notifications (``pr_notifications dismiss --all``) —
     the scheduler's startup sweep, open PRs included, whatever the issue's
     state: one ``DELETE`` per thread (never mark-all), a merged PR's thread
@@ -252,7 +252,7 @@ TIMEOUT_GIT = 120
 # not a pass hung on a prompt.
 TIMEOUT_PREFLIGHT = 15
 # The attended scope refresh waits for the operator's browser step, but an
-# abandoned one must not hold the morning: past this it is the NEEDS A LOOK line.
+# abandoned one must not hold the development session's start: past this it is the NEEDS A LOOK line.
 TIMEOUT_REFRESH = 300
 # A step past this many seconds draws the in-place bar on a tty, redrawn every
 # BAR_TICK seconds across BAR_CELLS cells.
@@ -645,7 +645,7 @@ def undigested(ctx: Ctx, targets: list[str]) -> list[str]:
     """The targets whose worktree's session the digest has not read yet: a
     transcript written at or after the latest digest window's close (or any
     transcript, when no digest has run). A tree goes only once its session
-    metrics are in a digest; a held one goes the next morning. A branch with
+    metrics are in a digest; a held one goes at the next development session. A branch with
     no tree has no transcript to read, so it is never held. An unreadable
     transcript holds the tree: the guard fails closed."""
     projects = ctx.projects or prune_conversations.projects_root()
@@ -2384,7 +2384,7 @@ def run(argv: list[str]) -> int:
     p_prune.add_argument(
         "--no-notifications",
         action="store_true",
-        help="skip the notifications dismissal (the morning pass already ran it)",
+        help="skip the notifications dismissal (the development session's pass already ran it)",
     )
     args = parser.parse_args(argv[1:])
 
@@ -2433,7 +2433,7 @@ def run(argv: list[str]) -> int:
         )
         ctx.data["trees"] = trees
         wire_terminal(ctx, base)
-        # The analyst's prune follows the morning pass, which already
+        # The analyst's prune follows the development session's pass, which already
         # dismissed: re-walking every PR's threads there cost minutes for a
         # 0.2s prune, so it opts the step out.
         steps = tuple(
