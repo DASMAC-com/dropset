@@ -38,6 +38,7 @@ class ClaimsTest(unittest.TestCase):
             ("CLAUDE.md", {"tools", "always"}),
             ("cfg/audit.toml", {"tools", "always"}),
             ("cfg/pnpm-audit.toml", {"tools", "always"}),
+            ("cfg/actions-audit.toml", {"tools", "always"}),
             ("frontend/package.json", {"frontend", "tools", "always"}),
             (".gitignore", {"program", "tools", "always"}),
             (".github/actions/reach/action.yml", {"program", "tools", "always"}),
