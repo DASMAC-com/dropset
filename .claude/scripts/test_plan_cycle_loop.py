@@ -625,7 +625,7 @@ class AnalyzeHelper(unittest.TestCase):
         self.assertEqual(self._scheduler(), "schedule anthropic")
 
     def test_a_marker_from_before_the_rename_names_the_new_verb(self):
-        # That day's pre-launch ran the old code; `plan` launches nothing now.
+        # A pre-launch from before the rename ran the old code; `plan` launches nothing now.
         self.marker.write_text("plan anthropic\n")
         self.assertEqual(self._scheduler(), "schedule anthropic")
         (self.state / "calls").unlink()
