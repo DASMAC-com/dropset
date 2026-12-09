@@ -118,6 +118,34 @@ async fn a_beat_and_a_write_due_together_come_beat_first() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The first write comes after beat 0's line and before any task starts:
+/// the clock `ts` is read from counts what the journal holds by then.
+#[tokio::test(start_paused = true)]
+async fn the_first_write_follows_beat_zero_and_precedes_the_tasks() {
+    let dir = scratch("first");
+    let journal = Journal::new();
+    let seen_at_write = Arc::<Mutex<Vec<(usize, usize)>>>::default();
+    let kept = Arc::clone(&seen_at_write);
+    let watched = journal.clone();
+    let clock = move || {
+        let all = effects(&watched);
+        let beats = all.iter().filter(|seen| is_beat(seen)).count();
+        let runs = all.iter().filter(|seen| is_ran(seen)).count();
+        kept.lock().unwrap().push((beats, runs));
+        SystemTime::now()
+    };
+    let (mut supervisor, _handle) = beating(&journal, 60 * SECOND);
+    let id = ingest("kraken");
+    supervisor
+        .register(forever(&journal, &id, vec![Act::UntilStop(Ok(()))]))
+        .unwrap();
+    let file = HealthFile::with(&dir, WRITE_EVERY, clock);
+    tokio::spawn(supervisor.with_health_file(file).run());
+    journal.until(1, is_ran).await;
+    assert_eq!(seen_at_write.lock().unwrap()[0], (1, 0));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_file_is_not_rewritten_once_the_heartbeat_is_ended_and_stays() {
     let dir = scratch("ended");

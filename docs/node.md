@@ -143,20 +143,20 @@ check").
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                     | When                                                    |
-| -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
-| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                 |
-| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
-| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
-| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed |
-| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                           |
-| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
-| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
-| `health file failed`       | warn  | `path`, `error`                      | a health file write failed, not just after another      |
-| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                |
-| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                  |
+| Line                       | Level | Fields, in order                     | When                                                       |
+| -------------------------- | ----- | ------------------------------------ | ---------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                         |
+| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                    |
+| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                             |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                           |
+| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written      |
+| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed    |
+| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                              |
+| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                              |
+| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                       |
+| `health file failed`       | warn  | `path`, `error`                      | a health file write failed, first or after one that worked |
+| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                   |
+| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                     |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -241,7 +241,7 @@ written (Unix time, whole seconds, wall clock), `n` the number of the
 last heartbeat logged, and `max_age_secs` how old it may be and still
 count as healthy, always 30.
 
-- It is written on its own timer, a second arm of the loop beside the
+- It is written on its own timer, in the loop's timer arm beside the
   heartbeat's, never by a task or another thread. The first write
   follows beat 0's line; each next one comes 10 seconds after the
   previous, with no catch-up after a late one. When a beat and a write
@@ -297,7 +297,7 @@ line is how to find the cause.
 
 ## The heartbeat
 
-The supervisor's own loop writes the heartbeat, as one arm of the loop;
+The supervisor's own loop writes the heartbeat, in its timer arm;
 it is not a task. Beat 0 is the loop's first act, right after the start
 lines, and each next one comes `DROPSET_NODE_HEARTBEAT_SECS` after the
 previous was written: a late beat is never followed by a short one, and
@@ -443,8 +443,9 @@ serialized.
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the
 loop that carries them out on the `tokio` runtime. `main` runs the loop on its
 own thread, never spawned, with no task kind registered yet, so it supervises
-nothing but writes the heartbeat. Each task (`ingest:<name>`,
-`refresher:<name>`, `writer`, `sampler`) is in one of four states:
+nothing but writes the heartbeat and the health file. Each task
+(`ingest:<name>`, `refresher:<name>`, `writer`, `sampler`) is in one of four
+states:
 
 | State     | Meaning                                                    |
 | --------- | ---------------------------------------------------------- |

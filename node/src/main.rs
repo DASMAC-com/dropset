@@ -51,6 +51,7 @@ mod supervisor;
 #[cfg_attr(not(test), expect(dead_code, reason = "set by the writer's loop"))]
 mod writer;
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -148,7 +149,9 @@ fn revert(to: i64) -> ExitCode {
 /// else; loads no settings, installs nothing and starts no runtime.
 fn health() -> ExitCode {
     let verdict = health::answer(settings::env::snapshot(), SystemTime::now());
-    println!("{verdict}");
+    // Not `println!`, which panics on a closed standard output and would
+    // exit 101: the check only ever exits 0 or 1.
+    let _ = writeln!(std::io::stdout(), "{verdict}");
     ExitCode::from(verdict.exit_code())
 }
 
