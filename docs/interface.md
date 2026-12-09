@@ -682,7 +682,7 @@ signature. It talks to one RPC endpoint and the SSH agent and nothing else, and
 nothing runs on a timer except the confirmation wait.
 
 ```sh
-dropset-admin --config <path> <command> [--vault <n>] [inputs]
+dropset-admin --config <path> <command> [flags]
 ```
 
 **The config** is one TOML file of non-secrets, always named by `--config`;
@@ -708,19 +708,21 @@ roles, or the two mints, sharing one address are refused. The RPC URL is
 resolved through `op` at launch, never printed, and redacted from every error.
 
 **Every command** refuses inside an AI agent's shell (any cluster), loads the
-config, resolves the URL, checks the genesis, reads the market once and prints
-its plan: the state read, each transaction and its signers, and `PERMANENT` on
-a command that cannot be undone. It sends only on a typed `yes` (no flag skips
-it), after re-reading and refusing if the vault's sequence or state changed.
+config, resolves the URL, checks the genesis, reads the registry and the market
+as the command needs, once each, and prints its plan: the state read, each
+transaction and its signers, and `PERMANENT` on a command that cannot be
+undone. It sends only on a typed `yes` (no flag skips it), after re-reading and
+refusing if the state the plan rests on changed (the vault's number and flags,
+or the admin set).
 Each signature is verified against its address before the send, and each send
 is appended to the log as `sent`, then `confirmed`, `failed` or `unknown`. The
 signer pays, in every case.
 
 **The commands**, each signed and paid by one key, `open-vault`'s two
 transactions by one key each. The admin commands also read the registry and
-refuse when the configured admin key is not in its admin set; the vault setters
-pin the vault number read at plan time, so the program refuses a sector reused
-before the send:
+refuse when the configured admin key is not in its admin set; the admin-signed
+vault instructions pin the vault number read at plan time, so the program
+refuses a sector reused before the send:
 
 - `create-market --base-mint <pubkey> --quote-mint <pubkey>`: create the market
   for the two mints, signed and paid by the admin key, its fee waived.
@@ -733,7 +735,9 @@ before the send:
   re-run after a failure sends only the missing half.
 - `set-leader-share --vault <n> --share-ppm <ppm>`: set vault `#n`'s minimum
   leader share, in parts per million of its shares; the admin key signs.
-- `freeze-vault --vault <n>`: freeze vault `#n`; the admin key signs.
+- `freeze-vault --vault <n>`: freeze vault `#n`; the admin key signs. Matching
+  skips it, and its leader's key is barred from leading a vault on the market
+  until the sector is reclaimed (freezing a closed vault puts that bar back).
   `PERMANENT`: there is no unfreeze. It is the one stop that needs neither the
   leader nor the quote key.
 - `add-admin --address <pubkey>`, `remove-admin --address <pubkey>`: change the

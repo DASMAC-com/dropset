@@ -4,7 +4,7 @@
 //! canonical account ordering, so each one's only job is to derive the right
 //! PDA or token account for each field.
 //!
-//! Every builder takes the [`Cluster`], because the program id is per
+//! Every program-instruction builder takes the [`Cluster`], because the program id is per
 //! cluster: a PDA derived from the localnet id would point at localnet on
 //! mainnet.
 

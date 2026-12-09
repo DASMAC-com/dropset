@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::market::MarketRead;
 use crate::registry::RegistryRead;
 use crate::shell::{Operation, Plan, PlanError, PlannedTx};
-use crate::vault_admin::PPM;
+use crate::vault_admin::{percent, PPM};
 use anyhow::anyhow;
 use solana_pubkey::Pubkey;
 
@@ -30,8 +30,9 @@ pub struct CreateVault {
 }
 
 impl CreateVault {
-    /// The program's name rule: printable ASCII, at most
-    /// [`VAULT_NAME_LEN`] bytes, stored zero-padded.
+    /// The program's name rule (printable ASCII, at most
+    /// [`VAULT_NAME_LEN`] bytes, stored zero-padded), plus the tool's own:
+    /// not empty, since an unset name is the program's empty string.
     fn packed_name(&self) -> Option<[u8; VAULT_NAME_LEN]> {
         let bytes = self.name.as_bytes();
         if bytes.is_empty()
@@ -123,11 +124,15 @@ impl Operation for CreateVault {
                 format!("vault #{seq} `{}`, to be created", self.name),
                 format!("leader {}", self.leader),
                 format!("quote authority {}", self.quote_authority),
-                format!("performance fee {} ppm", self.perf_fee_ppm),
+                format!(
+                    "performance fee {} ppm ({})",
+                    self.perf_fee_ppm,
+                    percent(self.perf_fee_ppm)
+                ),
                 "outside deposits start closed; the create fee is waived".to_string(),
                 format!(
                     "the admin key also tops the market up by {RENT_TOPUP_LAMPORTS} lamports of \
-                     rent"
+                     rent, reclaimed when it closes"
                 ),
             ],
             permanent: false,

@@ -15,7 +15,7 @@ pub const ADD_ADMIN_HELP: &str = "add-admin --address <pubkey>: add an address t
 
 /// The help text `remove-admin` prints.
 pub const REMOVE_ADMIN_HELP: &str = "remove-admin --address <pubkey>: remove an address from \
-     the registry's admin set, signed by the admin key, which takes the rent refund. Refuses \
+     the registry's admin set, signed and paid by the admin key, which takes the rent refund. Refuses \
      the configured admin key itself and the last admin.";
 
 pub struct AddAdmin {

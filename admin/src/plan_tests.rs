@@ -3,7 +3,9 @@
 //! setters pin.
 
 use crate::admin_set::{AddAdmin, RemoveAdmin};
-use crate::builders::{freeze_vault_ix, registry_pda, set_min_leader_share_ix};
+use crate::builders::{
+    freeze_vault_ix, registry_pda, set_min_leader_share_ix, set_outside_deposits_approved_ix,
+};
 use crate::chain::{Chain, FreshAccount, Simulation, Status};
 use crate::config::Config;
 use crate::create_market::CreateMarket;
@@ -96,6 +98,13 @@ impl Accounts {
                 .map(|data| FreshAccount { owner, data })
                 .collect(),
         );
+        self
+    }
+
+    fn with_owned(self, address: Pubkey, owner: Pubkey, data: Vec<u8>) -> Self {
+        self.by_address
+            .borrow_mut()
+            .insert(address, [FreshAccount { owner, data }].into());
         self
     }
 
@@ -240,12 +249,23 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
                 market(&[vault(SEQ + 1, leader, "A", |_| {})]),
             ],
         );
+    let text = refused_run(&FreezeVault { vault: SEQ }, &config, &chain);
+    assert!(
+        text.contains("nothing sent") && text.contains("no vault #7"),
+        "{text}"
+    );
+    assert!(chain.sent.borrow().is_empty());
+}
+
+/// Run `op` through the shell with a typed `yes` and no signers, returning
+/// the error it stopped on.
+fn refused_run(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
     let dir = tempfile::tempdir().unwrap();
     let log = SendLog::open(&dir.path().join("admin.log"), config.cluster).unwrap();
     let mut input = "yes\n".as_bytes();
     let mut out = Vec::new();
     let mut io = Io {
-        chain: &chain,
+        chain,
         signers: &[],
         input: &mut input,
         out: &mut out,
@@ -256,12 +276,30 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
             confirm_timeout: Duration::ZERO,
         },
     };
-    let err = run(&FreezeVault { vault: SEQ }, &config, &mut io).unwrap_err();
-    let text = format!("{err:#}");
-    assert!(
-        text.contains("nothing sent") && text.contains("no vault #7"),
-        "{text}"
-    );
+    format!("{:#}", run(op, config, &mut io).unwrap_err())
+}
+
+#[test]
+fn a_fingerprinted_field_changed_under_the_same_vault_number_refuses() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let leader = Pubkey::new_unique();
+    // The re-read finds the same vault #SEQ with its floor changed.
+    let chain = Accounts::new(&config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with(
+            config.market(),
+            vec![
+                market(&[vault(SEQ, leader, "A", |_| {})]),
+                market(&[vault(SEQ, leader, "A", |v| v.min_leader_share = 9.into())]),
+            ],
+        );
+    let op = SetLeaderShare {
+        vault: SEQ,
+        share_ppm: 50_000,
+    };
+    let text = refused_run(&op, &config, &chain);
+    assert!(text.contains("the state changed since the plan"), "{text}");
     assert!(chain.sent.borrow().is_empty());
 }
 
@@ -269,23 +307,40 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
 fn freeze_and_set_leader_share_refuse_work_already_done() {
     let admin = Pubkey::new_unique();
     let config = config(admin, Pubkey::new_unique());
-    let frozen = vault(SEQ, Pubkey::new_unique(), "A", |v| {
-        v.frozen = 1;
-        v.min_leader_share = 40.into();
-    });
+    let frozen = vault(SEQ, Pubkey::new_unique(), "A", |v| v.frozen = 1);
     let chain = Accounts::standard(&config, &[admin], &[frozen]);
     let why = refusal(&FreezeVault { vault: SEQ }, &config, &chain);
     assert!(why.contains("already frozen"), "{why}");
-    let same = SetLeaderShare {
+    let share = |share_ppm| SetLeaderShare {
         vault: SEQ,
-        share_ppm: 40,
+        share_ppm,
     };
-    assert!(refusal(&same, &config, &chain).contains("already 40 ppm"));
-    let over = SetLeaderShare {
-        vault: SEQ,
-        share_ppm: 1_000_001,
-    };
-    assert!(refusal(&over, &config, &chain).contains("over 100%"));
+    let why = refusal(&share(50), &config, &chain);
+    assert!(why.contains("floor no longer applies"), "{why}");
+
+    let live = vault(SEQ, Pubkey::new_unique(), "A", |v| {
+        v.min_leader_share = 40.into()
+    });
+    let chain = Accounts::standard(&config, &[admin], &[live]);
+    assert!(refusal(&share(40), &config, &chain).contains("already 40 ppm"));
+    assert!(refusal(&share(1_000_001), &config, &chain).contains("over 100%"));
+}
+
+#[test]
+fn freeze_vault_on_a_closed_vault_says_it_only_bars_the_leader_again() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let closed = vault(SEQ, Pubkey::new_unique(), "", |v| v.tombstoned = 1);
+    let chain = Accounts::standard(&config, &[admin], &[closed]);
+    let p = plan(&FreezeVault { vault: SEQ }, &config, &chain);
+    assert!(p.permanent);
+    assert!(
+        p.lines
+            .iter()
+            .any(|l| l.contains("only effect is to bar its leader again")),
+        "{:?}",
+        p.lines
+    );
 }
 
 #[test]
@@ -306,6 +361,9 @@ fn open_vault_plans_only_the_missing_half() {
     let rest = plan(&OpenVault { vault: SEQ }, &config, &chain);
     assert_eq!(rest.txs.len(), 1);
     assert_eq!(rest.txs[0].signers, vec![("admin", admin)]);
+    let pinned =
+        set_outside_deposits_approved_ix(config.cluster, &admin, &config.market(), 0, SEQ, true);
+    assert_eq!(rest.txs[0].instructions, vec![pinned]);
 
     let open = vault(SEQ, leader, "A", |v| {
         v.allow_outside_depositors = 1;
@@ -378,4 +436,69 @@ fn create_market_refuses_an_existing_market() {
     };
     let why = refusal(&op, &config, &chain);
     assert!(why.contains("already exists"), "{why}");
+}
+
+#[test]
+fn create_market_refuses_a_non_mint_and_takes_a_prefunded_address_as_absent() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let (base, quote) = (Pubkey::new_unique(), Pubkey::new_unique());
+    let market = crate::builders::market_pda(config.cluster, &base, &quote);
+    let mut mint = vec![0u8; 82];
+    mint[45] = 1;
+    let token = dropset_util::localnet::SPL_TOKEN_PROGRAM_ID;
+    let system = dropset_util::localnet::SYSTEM_PROGRAM_ID;
+    let op = CreateMarket {
+        base_mint: base,
+        quote_mint: quote,
+    };
+    // The base "mint" is owned by the Dropset program, not a token program.
+    let chain = Accounts::new(&config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with(base, vec![mint.clone()])
+        .with_owned(quote, token, mint.clone());
+    let why = refusal(&op, &config, &chain);
+    assert!(
+        why.contains("the base mint") && why.contains("not an initialized"),
+        "{why}"
+    );
+
+    // Lamports sent to the market address ahead of the create: planned.
+    let chain = Accounts::new(&config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with_owned(base, token, mint.clone())
+        .with_owned(quote, token, mint.clone())
+        .with_owned(market, system, Vec::new());
+    assert_eq!(plan(&op, &config, &chain).txs.len(), 1);
+
+    // An account some other program owns there is refused.
+    let chain = Accounts::new(&config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with_owned(base, token, mint.clone())
+        .with_owned(quote, token, mint)
+        .with_owned(market, token, vec![1]);
+    let why = refusal(&op, &config, &chain);
+    assert!(why.contains("the create would fail"), "{why}");
+}
+
+#[test]
+fn create_vault_refuses_a_market_at_the_registry_vault_cap() {
+    let admin = Pubkey::new_unique();
+    let config = config(admin, Pubkey::new_unique());
+    let mut data = market(&[]);
+    let mut header = <MarketHeader as bytemuck::Zeroable>::zeroed();
+    header.active_count = 10.into();
+    let at = ACCOUNT_DISCRIMINATOR_LEN;
+    data[at..at + std::mem::size_of::<MarketHeader>()].copy_from_slice(bytemuck::bytes_of(&header));
+    let chain = Accounts::new(&config)
+        .with(registry_pda(config.cluster), vec![registry(&[admin])])
+        .with(config.market(), vec![data]);
+    let op = CreateVault {
+        name: "Desk".into(),
+        leader: Pubkey::new_unique(),
+        quote_authority: Pubkey::new_unique(),
+        perf_fee_ppm: 0,
+    };
+    let why = refusal(&op, &config, &chain);
+    assert!(why.contains("the registry's cap of 10"), "{why}");
 }

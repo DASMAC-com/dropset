@@ -75,13 +75,14 @@ impl MarketRead {
             })
     }
 
-    /// Vault `#seq` for an admin setter: refused when it is closed, since
-    /// nothing reads a closed vault's settings again.
-    pub fn open_vault(&self, seq: u64) -> Result<(u32, Vault), PlanError> {
+    /// Vault `#seq` for `set-leader-share`: refused when it is frozen or
+    /// closed, since neither takes a deposit and the leader's withdrawal
+    /// skips the floor of either, so nothing reads the setting again.
+    pub fn live_vault(&self, seq: u64) -> Result<(u32, Vault), PlanError> {
         let (idx, vault) = self.vault(seq)?;
-        if vault.tombstoned != 0 {
+        if vault.frozen != 0 || vault.tombstoned != 0 {
             return Err(PlanError::Refused(anyhow!(
-                "vault #{seq} is closed — nothing to change"
+                "vault #{seq} is frozen or closed — its leader-share floor no longer applies"
             )));
         }
         Ok((idx, vault))

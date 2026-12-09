@@ -134,7 +134,7 @@ const COMMANDS: [&str; 8] = [
     "cancel-quote",
 ];
 
-/// Every flag that takes a value, the config's aside.
+/// Every value-taking flag but `--config`.
 const FLAGS: [&str; 9] = [
     "--vault",
     "--base-mint",
@@ -179,7 +179,9 @@ impl Flags {
         let raw = self.take(command, flag, what)?;
         raw.parse()
             .ok()
-            .with_context(|| format!("{flag} takes a {what}, not `{raw}`"))
+            // The value is not echoed: a pasted secret is the one wrong
+            // input whose text must not reach the terminal.
+            .with_context(|| format!("{flag} takes a {what} (value not shown)"))
     }
 
     fn address(&mut self, command: &str, flag: &str) -> Result<Pubkey> {

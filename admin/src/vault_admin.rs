@@ -14,12 +14,12 @@ use crate::shell::{Operation, Plan, PlanError, PlannedTx};
 use anyhow::anyhow;
 use solana_pubkey::Pubkey;
 
-/// Parts per million: a leader share of 100%.
+/// 100%, in parts per million.
 pub const PPM: u32 = 1_000_000;
 
 /// The help text `set-leader-share` prints.
 pub const SET_LEADER_SHARE_HELP: &str = "set-leader-share --vault <n> --share-ppm <ppm>: set \
-     vault #n's minimum leader share, in parts per million of its shares (1000000 is a \
+     vault #n's minimum leader share, in parts per million of total shares (1000000 is a \
      leader-only vault), signed and paid by the admin key.";
 
 /// The help text `freeze-vault` prints.
@@ -52,7 +52,7 @@ impl Operation for SetLeaderShare {
         }
         let registry = RegistryRead::read_as_admin(config, chain)?;
         let market = MarketRead::read(config, chain)?;
-        let (idx, vault) = market.open_vault(self.vault)?;
+        let (idx, vault) = market.live_vault(self.vault)?;
         let now = vault.min_leader_share.get();
         if now == self.share_ppm {
             return Err(refuse(format!(
@@ -122,20 +122,23 @@ impl Operation for FreezeVault {
         }
         let mut state = vault_state(idx, &vault);
         state.extend(registry.admin_bytes());
+        let leader = Pubkey::new_from_array(vault.leader);
+        // A closed vault no longer bars its leader; freezing it puts the
+        // bar back, which is the freeze's only effect there.
+        let effect = if vault.tombstoned != 0 {
+            "already closed: the freeze's only effect is to bar its leader again".to_string()
+        } else {
+            "stops matching against it, and blanks and locks its name".to_string()
+        };
         Ok(Plan {
             lines: vec![
                 format!("market {}", market.address),
+                format!("vault #{} (sector {idx}), leader {leader}", self.vault),
+                effect,
                 format!(
-                    "vault #{} (sector {idx}), leader {}{}",
-                    self.vault,
-                    Pubkey::new_from_array(vault.leader),
-                    if vault.tombstoned != 0 {
-                        ", closed"
-                    } else {
-                        ""
-                    }
+                    "bars {leader} from leading a vault on this market until the sector is \
+                     reclaimed; there is no unfreeze"
                 ),
-                "freezes the vault and locks its name blank; there is no unfreeze".to_string(),
             ],
             permanent: true,
             txs: vec![PlannedTx {
@@ -156,6 +159,6 @@ impl Operation for FreezeVault {
 }
 
 /// `ppm` as a percentage, to two places.
-fn percent(ppm: u32) -> String {
+pub fn percent(ppm: u32) -> String {
     format!("{}.{:02}%", ppm / 10_000, (ppm % 10_000) / 100)
 }

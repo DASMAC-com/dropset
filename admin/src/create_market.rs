@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::registry::RegistryRead;
 use crate::shell::{Operation, Plan, PlanError, PlannedTx};
 use anyhow::anyhow;
+use dropset_util::localnet::SYSTEM_PROGRAM_ID;
 use solana_pubkey::Pubkey;
 
 /// The help text the command prints.
@@ -25,28 +26,21 @@ pub struct CreateMarket {
     pub quote_mint: Pubkey,
 }
 
-impl CreateMarket {
-    /// The token program that owns `mint`, refused unless it is an
-    /// initialized mint of a token program a market leg may use.
-    fn token_program(
-        &self,
-        chain: &dyn Chain,
-        leg: &str,
-        mint: &Pubkey,
-    ) -> Result<Pubkey, PlanError> {
-        let account = chain
-            .account(mint)
-            .map_err(|e| PlanError::Read(e.context(format!("read the {leg} mint"))))?
-            .ok_or_else(|| PlanError::Refused(anyhow!("the {leg} mint {mint} does not exist")))?;
-        let initialized = account.data.len() >= MINT_LEN && account.data[MINT_INITIALIZED_AT] == 1;
-        if !is_token_program(&account.owner) || !initialized {
-            return Err(PlanError::Refused(anyhow!(
-                "the {leg} mint {mint} is not an initialized token mint (owner {})",
-                account.owner
-            )));
-        }
-        Ok(account.owner)
+/// The token program that owns `mint`, refused unless it is an initialized
+/// mint of a token program a market leg may use.
+fn token_program(chain: &dyn Chain, leg: &str, mint: &Pubkey) -> Result<Pubkey, PlanError> {
+    let account = chain
+        .account(mint)
+        .map_err(|e| PlanError::Read(e.context(format!("read the {leg} mint"))))?
+        .ok_or_else(|| PlanError::Refused(anyhow!("the {leg} mint {mint} does not exist")))?;
+    let initialized = account.data.len() >= MINT_LEN && account.data[MINT_INITIALIZED_AT] == 1;
+    if !is_token_program(&account.owner) || !initialized {
+        return Err(PlanError::Refused(anyhow!(
+            "the {leg} mint {mint} is not an initialized token mint (owner {})",
+            account.owner
+        )));
     }
+    Ok(account.owner)
 }
 
 impl Operation for CreateMarket {
@@ -69,13 +63,27 @@ impl Operation for CreateMarket {
         let existing = chain
             .account(&market)
             .map_err(|e| PlanError::Read(e.context("read the market")))?;
-        if existing.is_some() {
-            return Err(PlanError::Refused(anyhow!(
-                "the market {market} for these mints already exists — nothing to send"
-            )));
+        // Lamports sent to the address ahead of the create leave a
+        // System-owned account with no data, which the program's `init`
+        // takes over; anything else there is a market, or an account the
+        // create would fail on.
+        match existing {
+            Some(a) if a.owner == config.cluster.program_id() => {
+                return Err(PlanError::Refused(anyhow!(
+                    "the market {market} for these mints already exists — nothing to send"
+                )));
+            }
+            Some(a) if a.owner != SYSTEM_PROGRAM_ID || !a.data.is_empty() => {
+                return Err(PlanError::Refused(anyhow!(
+                    "{market}, these mints' market address, holds an account owned by {} — the \
+                     create would fail",
+                    a.owner
+                )));
+            }
+            _ => {}
         }
-        let base_program = self.token_program(chain, "base", &self.base_mint)?;
-        let quote_program = self.token_program(chain, "quote", &self.quote_mint)?;
+        let base_program = token_program(chain, "base", &self.base_mint)?;
+        let quote_program = token_program(chain, "quote", &self.quote_mint)?;
         let fee = &registry.header.default_fee_config;
         let mut lines = vec![
             format!("market {market}, to be created"),

@@ -165,7 +165,9 @@ fn create_vault_seats_the_leader_with_outside_deposits_closed() {
         quote_authority: quote,
         perf_fee_ppm: 25_000,
     };
-    let leader_balance = world.balance(&world.leader);
+    // The configured leader and quote keys play no part: the admin alone pays.
+    let (leader_balance, quote_balance) =
+        (world.balance(&world.leader), world.balance(&world.quote));
     let (outcome, out) = drive(&world, &op, &[&world.admin], "yes\n");
     assert_eq!(confirmed(outcome, &out).len(), 1);
     let vault = world.read_vault_seq(2).expect("vault #2 exists");
@@ -180,7 +182,10 @@ fn create_vault_seats_the_leader_with_outside_deposits_closed() {
         ),
         (0, 0)
     );
-    assert_eq!(world.balance(&world.leader), leader_balance);
+    assert_eq!(
+        (world.balance(&world.leader), world.balance(&world.quote)),
+        (leader_balance, quote_balance)
+    );
     // The leader now leads a vault here, so the same create refuses.
     let (again, out) = drive(&world, &op, &[&world.admin], "yes\n");
     assert!(refused(again, &out).contains("already leads vault #2"));

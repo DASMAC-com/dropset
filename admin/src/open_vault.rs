@@ -1,7 +1,7 @@
 //! `open-vault`: open one vault to outside depositors through the program's
 //! two-key gate, after the existing cockpit's `outside` module.
 //!
-//! Both halves start unset at `create_vault`. The leader's half
+//! Both halves start unset at an admin `create-vault`. The leader's half
 //! (`set_allow_outside_depositors`) is one transaction the leader key signs
 //! and pays; the admin's (`set_outside_deposits_approved`, pinned to the
 //! vault's number) is a second, the admin key's. Each half already set is
@@ -18,8 +18,8 @@ use anyhow::anyhow;
 use solana_pubkey::Pubkey;
 
 /// The help text the command prints.
-pub const HELP: &str = "open-vault --vault <n>: open vault #n to outside depositors: the \
-     leader's allow, signed and paid by the leader key, then the admin's approval, signed and \
+pub const HELP: &str = "open-vault --vault <n>: open vault #n to outside depositors in two \
+     transactions, the leader's allow, signed and paid by the leader key, then the admin's approval, signed and \
      paid by the admin key. Run again after a failure, it sends only the missing half.";
 
 pub struct OpenVault {
