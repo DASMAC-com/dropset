@@ -995,8 +995,8 @@ def run_snapshot(command: str, argv: list[str]) -> int:
         try:
             os.remove(counter)
         except FileNotFoundError:
-            # Already zero: no read-back has found edits since the counter
-            # was last reset or created (an outline whose
+            # Already zero: no read-back has found edits since the last
+            # reset, or ever (an outline whose
             # altitude was answered in the tab, say). Only a missing snapshot
             # too hints at a mistyped spec or store, so only then is it named.
             note = (
