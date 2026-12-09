@@ -835,6 +835,33 @@ class HandoffTakeTest(unittest.TestCase):
         self.assertIn("parked=none", got.stdout)
         self.assertEqual(calls, ["op read op://vault/bedrock/credential"])
 
+    def test_a_refused_launch_leaves_no_parked_token(self) -> None:
+        """Every verb that takes the hand-off clears the parked Bedrock token
+        on a refusal before the client, so none stays exported in the tab."""
+        for key, command in (
+            ("1234", "_ds_issue_line() { return 1; }; issue 1234"),
+            (
+                "schedule",
+                "_ds_plan_fresh_day() { return 1; }; _ds_disk_report() { :; }; "
+                "_ds_daily_role() { return 1; }; schedule",
+            ),
+            # The fresh-day pre-launch, refused at its sign-in gate.
+            (
+                "schedule",
+                "_ds_plan_fresh_day() { :; }; _ds_op_gate() { return 1; }; schedule",
+            ),
+            ("curate", "_ds_daily_role() { return 1; }; curate"),
+            ("analyze", "_ds_op_gate() { return 1; }; analyze"),
+        ):
+            with self.subTest(command):
+                got, _, _ = self.launch(
+                    f"{command}; print -r -- rc=$?; {PARKED}",
+                    key=key,
+                    env=HANDED_ALL,
+                )
+                self.assertIn("rc=1\n", got.stdout)
+                self.assertIn("parked=none type=\n", got.stdout)
+
     def test_the_issue_verb_takes_its_pipe_before_anything_else(self) -> None:
         got, calls, _ = self.launch(
             f"_ds_issue_line() {{ {HELD}; return 1; }}; issue 1234"

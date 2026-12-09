@@ -1,6 +1,6 @@
 # Secrets hand-off: the Bedrock token and the off switch
 
-Two rules of the session secrets hand-off, kept apart from
+Three rules of the session secrets hand-off, kept apart from
 `docs/conventions/session-secrets.md` → "The hand-off to a dispatched tab",
 which holds the rest of the mechanism (the pipe, the fixed list, the taker, the
 gate's re-read) and points here.
@@ -17,6 +17,14 @@ gate's re-read) and points here.
   pre-launch and `fleet go` read it into a function-local export
   (`_ds_handoff_bedrock_read`), scoped to the dispatch call. The destructive
   guard refuses a named read of the hand-over variable too.
+- **A refusal drops the parked token.** Every verb that takes the hand-off
+  (`issue`, `schedule` and `dev`, `curate`, `analyze`) unsets
+  `_DS_HANDOFF_BEDROCK` in an `always` block (`_ds_handoff_drop`), so a launch
+  refused before the client leaves no Bedrock token parked in the tab, and
+  nothing is printed. The handed Linear and GitHub values stay exported, as a
+  typed launch's do. A retyped verb in that tab reads 1Password again,
+  prompting once the tab's sign-in has ended; keeping the token for a
+  prompt-free retry was the road not taken.
 - **The off switch** is `DS_SECRETS_HANDOFF=0`, an optional knob, default on,
   read by both sides (the shell init exports it, so the giver sees it): no pipe
   is made or read, and every launch reads 1Password itself.
