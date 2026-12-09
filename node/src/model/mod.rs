@@ -1,7 +1,8 @@
 //! The types every other part of the node counts in: an amount of a
 //! token's smallest unit and its two rounding functions, a fee rate, a
 //! time, a side, and the parser that turns a venue's decimal text into a
-//! whole number and back (`docs/node.md`, "The model").
+//! whole number and back; and the label on each copy of a market, its
+//! status and the error a task returns (`docs/node.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
 //! crate's own settings it refuses plain integer arithmetic that could
@@ -25,15 +26,24 @@
 
 mod amount;
 mod decimal;
+mod error;
 mod fee;
 mod side;
+mod status;
 mod time;
+mod version;
 
 pub use amount::Amount;
 #[expect(unused_imports, reason = "used by the adapters")]
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
+#[expect(unused_imports, reason = "returned by the task kinds")]
+pub use error::AdapterError;
 #[expect(unused_imports, reason = "used by the manifest and the book")]
 pub use fee::FeeRate;
 #[expect(unused_imports, reason = "used by the book and the quote")]
 pub use side::Side;
+#[expect(unused_imports, reason = "used by the market state and the store")]
+pub use status::{Reason, Status};
 pub use time::UnixMicros;
+#[expect(unused_imports, reason = "used by the market state and the store")]
+pub use version::{Mark, StateVersion};

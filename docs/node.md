@@ -390,8 +390,9 @@ with the worker-thread setting, and the pid file.
 
 ## The model
 
-`node/src/model/` holds the types the rest of the node counts in; so far only
-the storage signal uses one, `UnixMicros`. It is not named `core`, since a
+`node/src/model/` holds the types the rest of the node counts in, and the
+label, status and error every market and task carries; so far only the
+storage signal uses one, `UnixMicros`. It is not named `core`, since a
 module of that name in the crate root hides Rust's own `core` there.
 
 - **`Amount(pub u128)`** is a count of a token's smallest units, as one
@@ -432,6 +433,36 @@ module of that name in the crate root hides Rust's own `core` there.
   and `format_decimal` writes a value back with all its decimals, so parsing its
   output gives the same number up to 78 decimals (past that the text is over 80
   bytes).
+- **`StateVersion`** is the label on each copy of a market the node
+  keeps: `generation`, the number of the market's rebuild (0 for the
+  first copy in a run), `count`, how many labels that generation handed
+  out before this one, and `mark`, the venue's own label. A **`Mark`**
+  is Coinbase's `Sequence` number, the Kraken `Checksum` the node
+  reproduced, the highest Solana `Slot` of any account in the copy, or
+  the last EVM log applied (`Block`: number, hash and log index).
+  Neither type is ordered: `newer_than` is the only comparison, `None`
+  across generations and the higher `count` inside one. The state store
+  hands the values out.
+- **`Status`** is `Syncing`, `Live` or `Excluded(Reason)`. A
+  **`Reason`** carries no text, and `as_str` gives its snake-case name:
+  `disconnected` (the connection is down, or the adapter failed or is
+  being started again), `gap` (a sequence number was skipped),
+  `checksum_mismatch` (the node's book does not reproduce the venue's
+  checksum), `reorg` (the chain rolled back further than the node can
+  undo, or the undo did not match), `silent` (nothing arrived for longer
+  than the venue's limit on a connection that claims to be up), `crossed`
+  (best bid at or above best ask), `invalid_message` (a message that
+  cannot be read or breaks a rule), `model_error` (a pool model returned
+  an error), `reconcile_mismatch` (a full re-read differs from the
+  node's copy), `unsupported` (a pool the node refuses) or `halted` (the
+  venue says the market is not trading). The adapter raises every
+  reason; the supervisor also raises `disconnected` once an adapter has
+  ended. A missing fee excludes no market.
+- **`AdapterError`** is what every kind of task returns: `Config` (the
+  manifest entry cannot be run as written), `Auth` (the venue refused
+  the credentials) or `Failed` (anything else the task cannot recover
+  from). Its text is the node's own words, never a venue's bytes, and
+  `Display` prints it.
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only
