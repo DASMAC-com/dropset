@@ -419,6 +419,19 @@ module of that name in the crate root hides Rust's own `core` there.
   clock before 1970 reads as zero.
 - **`Side`** is `SellBase` (base in, quote out, against the bids) or
   `BuyBase` (quote in, base out, against the asks).
+- **`parse_decimal(text, decimals)`** is the one way a venue's text becomes a
+  whole number: `"1.25"` at 2 decimals is 125, exactly or not at all. It takes
+  digits (only the ten plain ones) with an optional point (`12`, `.5`, `5.`,
+  `007`), then optionally `e` or `E`, an optional sign and one or more digits
+  (`1e-7`, `2.5E3`); anything else is refused. More decimals than asked for is
+  `TooPrecise` unless the extra digits are all zeros, and nothing is ever
+  rounded; a value past 128 bits is `TooLarge`. Text over 80 bytes is `TooLong`
+  before any of it is read, and an exponent never becomes a power of ten, so a
+  hostile number costs at most 80 bytes of work. Its error has fixed text and
+  carries none of the input. `parse_amount` and `parse_price` (64 bits) wrap it,
+  and `format_decimal` writes a value back with all its decimals, so parsing its
+  output gives the same number up to 78 decimals (past that the text is over 80
+  bytes).
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only
