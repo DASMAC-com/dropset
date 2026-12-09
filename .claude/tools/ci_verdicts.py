@@ -16,6 +16,13 @@ tree: a local green the remote run failed (with the failing jobs), the
 reverse, or agreement. The digest writes the two disagreement counts beside
 the day's pairs (``wait_ledger.digest_section``).
 
+A race record also carries ``sides`` (which side settled each check) and,
+when the remote settled the race while the local side waited for a gate
+slot, ``slot_abandoned``. ``ci_runs.py gate`` appends a third kind,
+:data:`GATE`, once per gate (``ci_runs.record_gate``), lifting those two from
+its own race via :func:`latest_race`; ``gate_tuning.py`` reads the gate and
+race records for the digest's tuning block.
+
 A record is written best-effort: a failed write is one stderr line, never a
 changed verdict or exit code. Stdlib only; tests in
 ``tests/test_ci_verdicts.py``.
@@ -34,6 +41,7 @@ import machine_load
 LOG = "ci-verdicts.jsonl"
 RACE = "race"
 CHECKS = "checks"
+GATE = "gate"
 LOCAL_GREEN_REMOTE_RED = "local-green-remote-red"
 LOCAL_RED_REMOTE_GREEN = "local-red-remote-green"
 PAIRINGS = (LOCAL_GREEN_REMOTE_RED, LOCAL_RED_REMOTE_GREEN)
@@ -57,19 +65,49 @@ def head_tree(ref: str = "HEAD") -> str | None:
     return tree or None
 
 
-def race_record(outcome: str, sha: str, local: dict[str, bool]) -> dict | None:
-    """The race verdict's record, or ``None`` when no check settled locally.
-    ``local`` maps each locally settled check to green. Local green is a
-    GREEN with every local check green; local red is any local red."""
-    if not local:
-        return None
-    if not all(local.values()):
+def race_record(
+    outcome: str,
+    sha: str,
+    local: dict[str, bool],
+    sides: dict[str, str] | None = None,
+    slot_abandoned: bool = False,
+) -> dict | None:
+    """The race verdict's record. ``local`` maps each locally settled check
+    to green. Local green is a GREEN with every local check green; local
+    red is any local red; otherwise ``local`` is ``None``, which pairs with
+    nothing. ``sides`` maps every settled check to ``local`` or ``ci``.
+    ``None`` when neither a local state nor a side is known."""
+    state = None
+    if local and not all(local.values()):
         state = "red"
-    elif outcome == "GREEN":
+    elif local and outcome == "GREEN":
         state = "green"
-    else:
+    if state is None and not sides:
         return None
-    return {"tool": RACE, "sha": sha[:12], "outcome": outcome, "local": state}
+    record = {"tool": RACE, "sha": sha[:12], "outcome": outcome, "local": state}
+    if sides:
+        record["sides"] = dict(sorted(sides.items()))
+    if slot_abandoned:
+        record["slot_abandoned"] = True
+    return record
+
+
+def latest_race(
+    tree: str, since: str, state_dir: Path | None = None, now: str = "9999"
+) -> dict | None:
+    """The newest race record on ``tree`` stamped at or after ``since``."""
+    try:
+        path = (state_dir or machine_load.default_state_dir()) / LOG
+    except Exception:  # noqa: BLE001 — a lookup never changes a verdict
+        return None
+    races = [
+        r
+        for r in read(path, now)
+        if r.get("tool") == RACE
+        and r.get("tree") == tree
+        and str(r.get("at", "")) >= since
+    ]
+    return races[-1] if races else None
 
 
 def checks_record(verdict: dict) -> dict | None:

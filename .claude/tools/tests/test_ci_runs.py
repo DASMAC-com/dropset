@@ -427,9 +427,13 @@ class GateTest(unittest.TestCase):
 
         self.fake = fake or FakeRunner(trigger_rules())
         self.resign_prefix = resign_branch.PREFIX
+        self.records = []
+        ticks = iter(range(0, 10_000, 30))  # each clock read is 30 s on
         return ci_runs.gate(
             self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
             ready=ready, local=racer, env={} if env is None else env,
+            record=lambda facts, since: self.records.append(facts),
+            clock=lambda: next(ticks),
         )  # fmt: skip
 
     GREEN_VERDICT = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
@@ -655,6 +659,233 @@ class GateTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("no verdict (boom)", line)
+
+
+OLD_STAMP, NEW_STAMP = "2020-01-01T00:00:00Z", "2999-01-01T00:00:00Z"
+
+
+def queued_reply(old, new=0):
+    """``old`` runs queued long enough to count, ``new`` just created."""
+    runs = [{"id": i, "created_at": OLD_STAMP} for i in range(old)]
+    runs += [{"id": 100 + i, "created_at": NEW_STAMP} for i in range(new)]
+    return 0, json.dumps({"workflow_runs": runs}), ""
+
+
+def step(name, start, end, conclusion="success"):
+    return {"name": name, "started_at": start, "completed_at": end,
+            "conclusion": conclusion}  # fmt: skip
+
+
+def at(clock):
+    return f"2026-12-08T00:{clock}Z"
+
+
+#: Two jobs that ran (90 s and 30 s waits) and one skipped; the first's
+#: toolchain install took three minutes, so the run was cold.
+GATE_JOBS = [
+    {"created_at": at("00:00"), "started_at": at("01:30"),
+     "completed_at": at("11:30"), "conclusion": "success",
+     "steps": [step("Run ./.github/actions/install-toolchain",
+                    at("01:40"), at("04:40"))]},
+    {"created_at": at("00:00"), "started_at": at("00:30"),
+     "completed_at": at("05:30"), "conclusion": "success",
+     "steps": [step("Run Swatinem/rust-cache@d15", at("00:40"), at("01:00")),
+               step("Post Run Swatinem/rust-cache@d15", at("05:00"),
+                    at("05:01"))]},
+    {"created_at": at("00:00"), "started_at": at("00:00"),
+     "completed_at": at("00:00"), "conclusion": "skipped", "steps": []},
+]  # fmt: skip
+
+
+def facts_rules(jobs=None, queued=None):
+    jobs = GATE_JOBS if jobs is None else jobs
+    rules = [] if queued is None else [("status=queued", [queued])]
+    return rules + [
+        ("head_sha=", [runs_reply({"id": 9})]),
+        ("/jobs", [(0, json.dumps({"jobs": jobs}), "")]),
+    ]
+
+
+class GateFallbackTest(unittest.TestCase):
+    """The queued-run fallback and the gate record, on ``GateTest``'s
+    harness (borrowed, so its own cases do not run twice)."""
+
+    GREEN = GateTest.GREEN_VERDICT
+    gate = GateTest.gate
+    setUp = GateTest.setUp
+
+    def fallback_gate(self, queued, env, **kw):
+        fake = FakeRunner([*facts_rules(queued=queued), *trigger_rules()])
+        return self.gate((0, "resign-branch | x"), verdict=self.GREEN, fake=fake,
+                         env=env, **kw)  # fmt: skip
+
+    def test_at_the_threshold_the_gate_runs_local_first(self):
+        code, line = self.fallback_gate(queued_reply(3), {ci_runs.QUEUED_ENV: "3"})
+        self.assertEqual(code, 0, line)
+        self.assertEqual(self.events, [("local", False), "resign", "wait"])
+        self.assertIn("3 queued >= 3, local first", line)
+        rec = self.records[-1]
+        self.assertEqual((rec["order"], rec["fallback"], rec["queued"]),
+                         ("local-first", True, 3))  # fmt: skip
+        self.assertEqual(rec["flag"], 1)
+
+    def test_below_the_threshold_the_gate_starts_together(self):
+        self.fallback_gate(queued_reply(2, new=5), {ci_runs.QUEUED_ENV: "3"})
+        self.assertEqual(self.events[0], "resign")
+        rec = self.records[-1]
+        # The five runs created just now are a neighbor's, not counted.
+        self.assertEqual((rec["order"], rec["fallback"], rec["queued"]),
+                         ("together", False, 2))  # fmt: skip
+
+    def test_the_threshold_is_read_per_gate(self):
+        env = {ci_runs.QUEUED_ENV: "3"}
+        self.fallback_gate(queued_reply(3), env)
+        self.assertTrue(self.records[-1]["fallback"])
+        env[ci_runs.QUEUED_ENV] = "4"  # changed between gates, no relaunch
+        self.fallback_gate(queued_reply(3), env)
+        self.assertFalse(self.records[-1]["fallback"])
+
+    def test_no_queue_read_under_flag_0_or_threshold_0(self):
+        for env in ({ci_runs.START_ENV: "0"}, {ci_runs.QUEUED_ENV: "0"}):
+            self.fallback_gate(queued_reply(50), env)
+            self.assertFalse(any("status=queued" in " ".join(c)
+                                 for c in self.fake.calls))  # fmt: skip
+            self.assertIsNone(self.records[-1]["queued"])
+            self.assertFalse(self.records[-1]["fallback"])
+
+    def test_a_failed_read_counts_as_zero_and_starts_together(self):
+        self.fallback_gate((1, "", "HTTP 502"), {ci_runs.QUEUED_ENV: "1"})
+        self.assertEqual(self.events[0], "resign")
+        self.assertIsNone(self.records[-1]["queued"])
+        self.assertFalse(self.records[-1]["fallback"])
+
+    def test_a_green_gate_records_its_facts(self):
+        self.fallback_gate(queued_reply(0), {})
+        rec = self.records[-1]
+        self.assertEqual(rec["outcome"], ci_runs.GREEN)
+        self.assertEqual((rec["pr"], rec["threshold"]), (7, 12))
+        self.assertEqual(rec["local_s"], 30)  # one clock tick
+        self.assertGreater(rec["wall_s"], rec["local_s"])
+        self.assertEqual(rec["runner_wait_s"], 60)  # median of 90 and 30
+        self.assertEqual(rec["remote_s"], 690)
+        self.assertEqual(rec["runner_min"], 15.0)
+        self.assertTrue(rec["cold"])
+        self.assertNotIn("cancelled_runner_min", rec)
+
+    def test_a_raced_local_red_records_the_cancelled_runner_minutes(self):
+        self.fallback_gate(queued_reply(0), {}, local=(1, LOCAL_RED))
+        rec = self.records[-1]
+        self.assertEqual(rec["outcome"], ci_runs.RED_LOCAL)
+        self.assertEqual(rec["cancelled_runner_min"], 15.0)
+
+    def test_a_raced_remote_red_is_not_a_cancel_on_a_local_red(self):
+        self.fallback_gate(queued_reply(0), {}, local=(1, REMOTE_RED))
+        rec = self.records[-1]
+        self.assertEqual(rec["outcome"], ci_runs.RED_REMOTE)
+        self.assertNotIn("cancelled_runner_min", rec)
+
+    def test_a_fallback_gate_red_locally_triggers_and_records(self):
+        self.fallback_gate(queued_reply(5), {ci_runs.QUEUED_ENV: "2"},
+                           local=(1, LOCAL_RED))  # fmt: skip
+        rec = self.records[-1]
+        self.assertEqual((rec["outcome"], rec["fallback"]),
+                         (ci_runs.RED_LOCAL, True))  # fmt: skip
+        self.assertNotIn("runner_wait_s", rec)  # nothing triggered
+        self.assertTrue(no_commit_or_push(self.fake))
+
+    def test_a_refusal_before_anything_ran_records_nothing(self):
+        import resign_branch
+
+        self.gate(resign_branch.Refused("a merge commit"))
+        self.assertEqual(self.records, [])
+
+    def test_a_failing_remote_verdict_records_a_remote_red(self):
+        fake = FakeRunner([*facts_rules(), *trigger_rules()])
+        verdict = {"conclusion": "fail", "hint": {"gate": "blocking", "do": "fix"}}
+        self.gate((0, "resign-branch | x"), verdict=verdict, fake=fake)
+        self.assertEqual(self.records[-1]["outcome"], ci_runs.RED_REMOTE)
+
+
+class QueuedRunsTest(unittest.TestCase):
+    def test_only_runs_queued_long_enough_count(self):
+        fake = FakeRunner([("status=queued", [queued_reply(4, new=3)])])
+        self.assertEqual(ci_runs.queued_runs(fake, REPO), 4)
+        call = fake.calls[0]
+        self.assertIn(f"repos/{REPO}/actions/runs", call)
+        self.assertIn("status=queued", call)
+
+    def test_the_age_is_measured_from_now(self):
+        from datetime import datetime, timezone
+
+        fake = FakeRunner([("status=queued", [queued_reply(1)])])
+        then = datetime(2020, 1, 1, 0, 0, 29, tzinfo=timezone.utc)
+        self.assertEqual(ci_runs.queued_runs(fake, REPO, now=then), 0)
+        later = datetime(2020, 1, 1, 0, 0, 30, tzinfo=timezone.utc)
+        self.assertEqual(ci_runs.queued_runs(fake, REPO, now=later), 1)
+
+    def test_a_failed_or_shapeless_read_is_none(self):
+        for reply in ((1, "", "x"), (0, "{}", ""), (0, "nope", "")):
+            fake = FakeRunner([("status=queued", [reply])])
+            self.assertIsNone(ci_runs.queued_runs(fake, REPO))
+
+
+class RemoteFactsTest(unittest.TestCase):
+    def facts(self, jobs):
+        return ci_runs.remote_facts(FakeRunner(facts_rules(jobs)), REPO, HEAD)
+
+    def test_a_warm_run_is_not_cold(self):
+        warm = [dict(GATE_JOBS[0], steps=[step(
+            "Run ./.github/actions/install-toolchain", at("01:40"), at("02:00"))]),
+            GATE_JOBS[1]]
+        self.assertFalse(self.facts(warm)["cold"])  # fmt: skip
+
+    def test_a_cache_restore_that_restored_nothing_is_cold(self):
+        empty = dict(GATE_JOBS[1], steps=[step("Run Swatinem/rust-cache@d15",
+                                               at("00:40"), at("00:42"))])
+        self.assertTrue(self.facts([empty])["cold"])  # fmt: skip
+
+    def test_a_running_job_has_no_remote_duration(self):
+        from datetime import datetime, timezone
+
+        running = dict(GATE_JOBS[1], completed_at=None, conclusion=None)
+        now = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
+        fake = FakeRunner(facts_rules([GATE_JOBS[0], running]))
+        facts = ci_runs.remote_facts(fake, REPO, HEAD, now=now)
+        self.assertNotIn("remote_s", facts)
+        # 10 min for the finished job, 59.5 for the one counted to now.
+        self.assertEqual(facts["runner_min"], 69.5)
+
+    def test_a_failed_read_is_empty(self):
+        fake = FakeRunner([("head_sha=", [(1, "", "HTTP 500")])])
+        self.assertEqual(ci_runs.remote_facts(fake, REPO, HEAD), {})
+
+
+class RecordGateTest(unittest.TestCase):
+    def test_the_gates_own_race_lends_its_sides(self):
+        import ci_verdicts
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state = Path(tmp.name)
+        from datetime import datetime, timezone
+
+        old = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        new = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
+        stale = {"tool": "race", "local": "red", "sides": {"lint": "local"}}
+        own = {"tool": "race", "local": None, "sides": {"lint": "ci"},
+               "slot_abandoned": True}  # fmt: skip
+        ci_verdicts.append(stale, "t1", state, old)
+        ci_verdicts.append(own, "t1", state, new)
+        with mock.patch.object(ci_verdicts, "head_tree", return_value="t1"):
+            ci_runs.record_gate({"outcome": "green"}, "2026-12-08T00:00:00", state)
+        rec = ci_verdicts.read(state / ci_verdicts.LOG, "9999")[-1]
+        self.assertEqual(rec["tool"], ci_verdicts.GATE)
+        self.assertEqual(rec["sides"], {"lint": "ci"})
+        self.assertTrue(rec["slot_abandoned"])
+        # A race from before the gate started lends nothing.
+        with mock.patch.object(ci_verdicts, "head_tree", return_value="t1"):
+            ci_runs.record_gate({"outcome": "red"}, "2026-12-09T00:00:00", state)
+        self.assertNotIn("sides", ci_verdicts.read(state / ci_verdicts.LOG, "9999")[-1])
 
 
 class WaitChecksTest(unittest.TestCase):

@@ -948,6 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         result = remote_ended(sha, [n for n, _ in stages], watch.states)
         result.skipped = plan.verdict
         print(render(result, watch.waited), flush=True)
+        record_race(result, sha, slot_abandoned=True)
         return 0 if result.outcome == "GREEN" else 1
 
 
@@ -1159,17 +1160,23 @@ def _verify(
     print(render(result, time.monotonic() - began), flush=True)
     if memory is not None:
         memory.record(result)
-    # Keyed by the raced commit's tree, which the gate's re-sign and trigger
-    # commit both keep, so the checks verdict that follows can pair with it.
-    # A dirty tree raced content no commit holds, so it records nothing.
-    local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
-    if not _git(["status", "--porcelain"]):
-        ci_verdicts.append(
-            ci_verdicts.race_record(result.outcome, sha, local),
-            ci_verdicts.head_tree(sha),
-        )
+    record_race(result, sha)
     sample_fleet()
     return 0 if result.outcome == "GREEN" else 1
+
+
+def record_race(result: Race, sha: str, slot_abandoned: bool = False) -> None:
+    """Append the race's record, keyed by the raced commit's tree, which the
+    gate's re-sign and trigger commit both keep, so the checks verdict that
+    follows can pair with it. A dirty tree raced content no commit holds, so
+    it records nothing."""
+    local = {n: s.green for n, s in result.settled.items() if s.side == "local"}
+    sides = {n: s.side for n, s in result.settled.items()}
+    if not _git(["status", "--porcelain"]):
+        ci_verdicts.append(
+            ci_verdicts.race_record(result.outcome, sha, local, sides, slot_abandoned),
+            ci_verdicts.head_tree(sha),
+        )
 
 
 if __name__ == "__main__":
