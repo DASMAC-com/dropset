@@ -473,7 +473,7 @@ def _display_name_drift():
         path = os.path.join(root, ".github", "workflows", stem + ".yml")
         with open(path, encoding="utf-8") as f:
             m = re.search(r"^name:\s*['\"]?(.+?)['\"]?\s*$", f.read(), re.M)
-        if not m or m.group(1).casefold() not in NODE_WORKFLOWS:
+        if not m or not _is_node_workflow(m.group(1)):
             missing.append("  %s name %r" % (stem, m and m.group(1)))
     return missing
 
