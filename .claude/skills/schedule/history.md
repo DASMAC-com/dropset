@@ -77,11 +77,10 @@ estimated (not measured) at order tens of cents in a short
 session, against the quadratic a long one costs.
 
 **Why 4–5 parts.** The batch size rests on the measurement and the
-**\$155–198 versus \$455** modeling in
-`docs/conventions/context-economy-evidence.md` → "Session length is
-itself a cost lever". The same 2026-09-11 rule retired the `Claude:`
-class's earlier no-size-bound exemption, so meta folds are bound
-like any other filing.
+**\$155–198 versus \$455** modeling in the context-economy evidence
+file, under its section on session length as a cost lever. The same
+2026-09-11 rule retired the `Claude:` class's earlier no-size-bound
+exemption, so meta folds are bound like any other filing.
 
 **Ungated assembly and live specs.** With assembly ungated, the
 never-fold-In-Progress

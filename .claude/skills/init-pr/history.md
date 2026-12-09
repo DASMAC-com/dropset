@@ -5,9 +5,8 @@
 The measured incidents behind the rules in [`SKILL.md`](SKILL.md),
 kept here so the entry file states each rule once. Read on demand,
 never on invocation. The entry file grew 12k → 15k → 45k → 83k bytes
-from July to October before this split. A figure
-`docs/conventions/context-economy.md` already carries lives there and
-is not repeated here.
+from July to October before this split. A figure the context-economy
+convention already carries lives there and is not repeated here.
 
 ## Pre-checks
 

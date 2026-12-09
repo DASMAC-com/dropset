@@ -86,13 +86,22 @@ from skill_size import ENTRY_NAME, dump_baseline, is_cold, load_baseline
 #: tool's docstring and the Makefile cite convention sections too, and a doc
 #: split strands theirs just as silently: the context-economy split left a
 #: dangling docstring citation and two Makefile comments behind a green run.
+#: A skill's side files, the shell setup, the crate manifests and the AWS
+#: runbook cite sections the same way, so a section rename strands their
+#: citations as silently. Each glob names a text file family: the shell entries
+#: are named, so a stray binary or dotfile there is never read as a citer.
 CITER_GLOBS = (
     "CLAUDE.md",
     ".claude/skills/*/SKILL.md",
+    ".claude/skills/*/**/*.md",
     ".claude/shared/*.md",
     "docs/conventions/*.md",
     ".claude/tools/*.py",
     "Makefile",
+    ".claude/shell/*.zsh",
+    ".claude/shell/rustc-workspace-wrapper",
+    "*/Cargo.toml",
+    "infra/aws/README.md",
 )
 
 #: The citer families whose absence is always a fault rather than a choice.
@@ -136,10 +145,13 @@ LINK_TEXT_RE = re.compile(r"\[([^\]]*)\]\(")
 
 #: Where a pointer lives: the files a session reads as instructions. A tool's
 #: docstring or a Makefile comment cites a section for its maintainer, not as
-#: an order to load it, so those citers are checked for drift only.
+#: an order to load it, so those citers are checked for drift only. A skill's
+#: side files, nested ones included, are read as instructions as surely as its
+#: entry file, so they are pointer citers too (and drift citers, above).
 POINTER_CITER_GLOBS = (
     "CLAUDE.md",
     ".claude/skills/*/SKILL.md",
+    ".claude/skills/*/**/*.md",
     ".claude/shared/*.md",
     "docs/conventions/*.md",
 )

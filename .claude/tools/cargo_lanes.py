@@ -6,8 +6,9 @@ The pool (``_ds_cargo_pool`` in ``.claude/shell/init.zsh``) points every dropset
 checkout's cargo at one of ``DS_CARGO_LANES`` directories under the cargo target
 root — ``dropset`` for lane 0, ``dropset-<i>`` for lane ``i``. Nothing else ever
 removes from them, and they grow without bound (see
-``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool"), so the daily
-upkeep pass runs this tool and the wipe is the bound.
+``docs/conventions/fleet-and-cargo-pool.md`` → "Where a lane lives, why it
+grows, and the daily wipe"), so the daily upkeep pass runs this tool and the
+wipe is the bound.
 
 Usage::
 

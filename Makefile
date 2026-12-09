@@ -19,7 +19,7 @@ all: lint test
 # clean` would wipe the POOL (every worktree's build), not this one's outputs,
 # and `cargo clean -p <crate>` removes that crate for every checkout on the
 # lane. Never clean the pool from a worktree; see
-# docs/conventions/fleet-and-cargo-pool.md → "The cargo pool".
+# docs/conventions/fleet-and-cargo-pool.md → "Cleaning".
 .PHONY: clean
 clean:
 	rm -rf target
@@ -188,10 +188,11 @@ check-nextest:
 # single committed source; target/deploy/ is a pure build artifact.
 #
 # Under the shared cargo pool (CARGO_TARGET_DIR, exported by the shell init;
-# docs/conventions/fleet-and-cargo-pool.md → "The cargo pool") anchor looks
-# for the keypair in the POOL's deploy/, a path no flag overrides, so the
-# localnet key is staged there too. Every worktree stages the same committed
-# file, so sharing it is harmless; without the pool both paths are one.
+# docs/conventions/fleet-and-cargo-pool.md → "the Anchor build and the
+# TUI's bots") anchor looks for the keypair in the POOL's deploy/, a path no
+# flag overrides, so the localnet key is staged there too. Every worktree
+# stages the same committed file, so sharing it is harmless; without the pool
+# both paths are one.
 CARGO_TARGET := $(abspath $(or $(CARGO_TARGET_DIR),$(CURDIR)/target))
 .PHONY: program-keypair
 program-keypair:
