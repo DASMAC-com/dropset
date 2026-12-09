@@ -3,7 +3,7 @@
 The section-by-section reference for the daily digest that
 [`context-economy.md`](context-economy.md) → "The daily digest: the
 telemetry check-in" introduces: what each part of
-`digest-<YYYY-MM-DD>.md` holds, in order.
+`digest-<YYYY-MM-DD>.md` holds, and how the digests are used.
 
 ## The digest's sections
 

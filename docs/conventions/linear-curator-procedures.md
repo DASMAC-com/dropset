@@ -66,8 +66,8 @@ the remainder as pullable units, copying the scheduler. The curator:
 from the scheduler's consolidated ask on 2026-12-02). List the pool
 **field-selected** (title, priority); promote a finding by **clearing the
 milestone** in one `board_batch.py fields` write, never by closing and
-refiling, or offer it for a kill by the necessity gate as a question 2
-checkbox. Every kill on the operator's tick is one
+refiling, or offer it for a kill by the necessity gate as a checkbox in
+the review batch's question 2. Every kill on the operator's tick is one
 `board_batch.py fields --updates <file>` call whose entries carry
 `{"state": "Canceled", "reason": "<why>"}` (`--dry-run` first names the
 reason per issue). **Do not re-adjudicate a finding** — it was

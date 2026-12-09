@@ -1,10 +1,11 @@
-# `schedule`: the one filing
+# `schedule`: the one filing and a directed cancel
 
 Step 4 of [`SKILL.md`](SKILL.md), read when the live day meets a chore,
 defect or `[Operator]` item to file. This session files exactly one kind
 of issue, created in Backlog with no milestone or edge, its number sent
-to the curator; a ruling goes to the curator (step 1 of "Where a ruling
-or finding goes"). A write to an issue on the board — a fold, a
+to the curator; a ruling goes to the curator (step 1 of
+`docs/conventions/linear-curator.md` → "Where a ruling or finding
+goes"). A write to an issue on the board — a fold, a
 re-scope, a retired framing swept, a split — is the curator's. Every
 rule binding a filing skill binds it:
 
@@ -33,3 +34,14 @@ rule binding a filing skill binds it:
   **the mandatory `**Fingerprint**:` line** and a `**Grows**:` line
   where it applies — as `CLAUDE.md` states them. **File no
   relations**: overlap is step 1's prose, an edge a proposal (step 3).
+
+- **The issue token.** File operator-attended agent work (a key file,
+  a local deploy) `[Chore/Bedrock]` — helper tier, no PR, In Review at
+  handoff — and an item the operator executes by hand `[Operator]`.
+
+## A cancel or Done the operator directs
+
+Step 8 of [`SKILL.md`](SKILL.md): a cancel or Done the operator directs
+first-hand in this session's tab is this session's write. Make it one
+`board_batch.py fields --updates <file>` call whose entries carry
+`{"state": "Canceled", "reason": "<why>"}`, `--dry-run` first.

@@ -153,7 +153,7 @@ created in Backlog with no milestone or edge — a chore, defect or `[Operator]`
 item it meets while running the day, whose number it messages the curator for
 review with the operator (a ruling goes to the curator, as below); a mid-flight
 scope change and a mid-flight split go to the curator. The filing steps are
-under "The curator's branch procedures".
+in `linear-curator-procedures.md` → "The curator's branch procedures".
 
 **No edit outside a ratified body; a merged PR closes its worktree.**
 The scheduler never directs a worker to edit beyond its ratified issue

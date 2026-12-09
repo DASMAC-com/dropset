@@ -326,8 +326,9 @@ its own task. "Startable if you also do X first" is a scheduling
 bug.
 
 **Propose merge groups aggressively** to the curator, to minimize
-open PRs: Backlog clusters that would land as one PR fold via
-`/merge-tasks`, step 1's collision clusters the raw material. The
+open PRs: Backlog clusters that would land as one PR (same subsystem,
+crate, language-domain) fold via `/merge-tasks`, step 1's collision
+clusters the raw material. The
 **coherence floor** binds: never across apps, languages or deploy
 units.
 
@@ -346,9 +347,9 @@ suspicion** (an unsure edge costs more than a missing one).
 **4. File the one filing to house convention.** This session
 files exactly one kind of issue — a chore, defect or `[Operator]`
 item met in the live day, in Backlog with no milestone or edge, its
-number sent to the curator; every other board write is the
-curator's. Read [`filing.md`](filing.md) first: dedup, size, scope
-posture, house fields.
+number sent to the curator; a fold, re-scope or split of an issue on
+the board is the curator's. Read [`filing.md`](filing.md) first:
+dedup, size, scope posture, house fields.
 
 **5. Coordinate with in-flight sessions.** When a decision
 invalidates an implementation session's ground truth — a
@@ -362,9 +363,10 @@ ratified spec file to copy into an implementing issue. Context for a
 session not yet launched goes in its kick-off file, never on its
 frozen Todo body.
 
-**A mid-flight split is the curator's.** **Hold the dependents**
-until its message says the re-point to the chain's tail landed,
-since the board shows them free.
+**A mid-flight split is the curator's** (`linear-curator-procedures.md`
+→ "The curator's branch procedures"); the worker copies this session.
+**Hold the dependents** until the curator's message says the re-point
+to the chain's tail landed, since the board briefly shows them free.
 
 **Dispatching is the other half; Todo is its standing authorization, once the
 day is started.** The start is the operator's: `fleet resume` and the first wave
@@ -431,10 +433,8 @@ architect is free, a chore is as its body says), and **refuses the
 batch** on a title with no token, an `[Operator]` mark (leading or
 after a launch token), or one Linear cannot read — a reopen of a
 recorded session excepted, which reads no title. A bare title is
-the curator's to retoken, never this session's. File
-operator-attended agent work (a key file, a local deploy)
-`[Chore/Bedrock]` — helper tier, no PR, In Review at handoff — and
-an item the operator executes by hand `[Operator]`.
+the curator's to retoken, never this session's; a filing's token is
+in [`filing.md`](filing.md).
 
 - **Best effort.** If iTerm's Python API or Automation access is
   off, the tool fails loudly and prints the verbs — relay them
@@ -510,8 +510,8 @@ before the last checkpoint — its id and cost line are in
 [`closeout.md`](closeout.md).
 
 **A planning-derived lever must be quality-preserving**: a cheaper
-fetch or a removed re-read qualifies; a model downgrade or a thinner
-decision context never does.
+fetch or a removed re-read qualifies; a model downgrade, a skipped
+bootstrap read or a thinner decision context never does.
 
 **8. Ask once: the start trigger.** The counts are the curator's,
 said in its tab and read here from the state of play — never
@@ -526,9 +526,8 @@ waves"** or **"Not yet"**, the question naming the count of Todo
 carries one per batch until Done (step 5 runs each answer). The
 holds' edges and the legacy `Audit findings` drain are the
 curator's first ask, never this one. A cancel or Done the operator
-directs first-hand here is this session's write: one
-`board_batch.py fields --updates <file>` call whose entries carry
-`{"state": "Canceled", "reason": "<why>"}`, `--dry-run` first.
+directs first-hand here is this session's write
+([`filing.md`](filing.md)).
 
 **`Session pending` is never promoted here**: a count is an advisor
 session that died mid-review — offer to resume it.

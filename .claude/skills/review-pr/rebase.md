@@ -34,12 +34,15 @@ conflict (exit 3's `next` command, or exit 4) or the triage prints a
 
 ## Acting on the `rerun` block
 
-The block's fields are in `rebase_overlap.py`'s docstring. `lint: false`
-asserts "base moved to `<sha>`; overlap empty; results from `<sha>`
-still stand", `true` re-runs `review_diff.py` too; a `warning` on a
-rebase not triaged first re-runs the triage with its `--from` (after
-one triaged here it is noise); `program` and
-`frontend_install` run `make program` and
-`pnpm --dir frontend install` quietly first (pnpm off PATH:
-`npx --yes pnpm@<pin>`, the version in `frontend/package.json`'s
-`packageManager`). A hot surface advises a narrower next PR.
+Each field's `run` and `reason` say what to do; their meanings are
+`rebase_overlap.py`'s docstring, never restated here. What the
+docstring leaves to the session:
+
+- On `lint: false`, say "base moved to `<sha>`; overlap empty; results
+  from `<sha>` still stand" in the summary.
+- A `warning` on a rebase not triaged first re-runs the triage with its
+  `--from`; after one triaged here it is noise.
+- Run the `program` and `frontend_install` commands quietly, before any
+  suite (pnpm off PATH: `npx --yes pnpm@<pin>`, the version in
+  `frontend/package.json`'s `packageManager`).
+- A hot surface advises a narrower next PR.
