@@ -57,10 +57,12 @@ points here. Do this, in order, and start nothing new:
    stands you down at once. Once merged, run `post-merge` through the whole
    close, its Done question included: on the operator's yes, send the scheduler
    `Closed Done; nothing to resume.`, then run the close tool, which writes
-   Done, removes the worktree and ends the session, with no park. A no, or a
-   checklist that is not clear, leaves the issue In Review and stands you down
-   (step 3). An `architect` parent follows [its own
-   rule](#the-parents-finisher-rule) instead.
+   Done, removes the worktree unless kept and ends the session, with no park.
+   A no, a check the dry run refuses (fixing it is local work, so tomorrow's),
+   or a close call that refuses leaves the issue In Review and stands you down
+   (step 3), whose line supersedes any `Closed Done`. The operator answers the
+   question in your tab or parks you from it, as with a parent. An `architect`
+   parent follows [its own rule](#the-parents-finisher-rule) instead.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
@@ -90,12 +92,12 @@ operator has left. A finisher mid-queue when the message arrives
 waits, since that path is linear, and a dequeue during the wait is a
 stand-down. A finisher that merges finishes the close that night:
 with `post-merge`'s checklist clear it asks the Done question, and a
-yes closes Done and removes the worktree rather than parking, since a
-parked, merged session is reopened on a cold cache only to ask it.
-Done stays the operator's yes, never self-marked; a no, or a checklist
-that is not clear, parks at In Review, and tomorrow's `fleet go`
-reopens it. Normal-hours behavior (`review-pr`'s queue watch) is
-unchanged.
+yes closes Done (removing the worktree unless kept) rather than
+parking, since a parked, merged session is reopened on a cold cache
+only to ask it. Done stays the operator's yes, never self-marked; a
+no, or a checklist that is not clear, parks at In Review, and
+tomorrow's `fleet go` reopens it. Normal-hours behavior (`review-pr`'s
+queue watch) is unchanged.
 
 ## The parent's finisher rule
 
@@ -112,7 +114,8 @@ again and pauses. There is no time limit.
 The reason: such a session is normally a few turns from its end,
 and a parked one is reopened the next morning on a cold cache to
 spend those same turns. It differs from a PR finisher on purpose: it
-may still do work after the message, since a fold is done with the
+may still do local work after the message, where a PR finisher stands
+down at the first event needing it, since a fold is done with the
 operator present in the tab, so it is not unattended work as a rebase
 is, and its Done is what unblocks the children. The stand-down's
 step 1 and the linear-path rule above are the PR finisher's and are
