@@ -34,9 +34,9 @@ pub enum DecimalError {
     TooLong,
     /// A minus sign before an otherwise well-formed number, `-0` included.
     Negative,
-    /// Not a plain decimal: a sign other than a leading minus, a space, a
-    /// comma, a second point, no digit, an exponent with no digit, or a
-    /// digit outside the ten plain ones.
+    /// Not a plain decimal: anything else, such as a leading plus, a space,
+    /// a comma, an underscore, a second point, no digit, an exponent with
+    /// no digit, `NaN`, `0x10`, or a digit outside the ten plain ones.
     Malformed,
     /// More decimals than asked for, and the extra digits are not all
     /// zeros. Nothing is rounded.

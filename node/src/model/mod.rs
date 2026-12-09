@@ -1,7 +1,7 @@
 //! The types every other part of the node counts in: an amount of a
 //! token's smallest unit and its two rounding functions, a fee rate, a
 //! time, a side, and the parser that turns a venue's decimal text into a
-//! whole number (`docs/node.md`, "The model").
+//! whole number and back (`docs/node.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
 //! crate's own settings it refuses plain integer arithmetic that could
