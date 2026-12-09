@@ -406,25 +406,6 @@ def signal_parked(tty: str | None = None) -> list[str]:
     return misses
 
 
-def close_own_tab(tty: str | None = None) -> list[str]:
-    """Close the caller's own tab, ending every process on its tty — the
-    analyst's stand-down yes, whose operator asked for the close rather than
-    a green tab to close by hand. Forced, so iTerm asks no confirmation for
-    the running client. Best-effort like :func:`signal_parked`: returns what
-    could not be done, ``[]`` on success; never raises. A caller falls back to
-    the parked signal on any miss, which marks the tab where a tty is known.
-    """
-    tty = tty or caller_tty()
-    if not tty:
-        return ["no caller tty: the tab is left open"]
-    try:
-        if _call({"op": "close_tab", "tty": tty}).get("closed"):
-            return []
-    except ItermUnavailable as exc:
-        return [f"could not close {tty}: {exc}"]
-    return [f"could not close {tty}"]
-
-
 def first_order(tabs: list, target) -> list | None:
     """``tabs`` with ``target`` moved to the front, or None when it is absent or
     already first (no reorder is owed)."""
@@ -775,17 +756,6 @@ async def _driver_body(connection, request, result):  # pragma: no cover
             # Preserves the selected tab, as the reorderer relies on.
             await window.async_set_tabs(desired)
         result["moved"] = True
-        result["ok"] = True
-        return
-
-    if op == "close_tab":
-        app = await iterm2.async_get_app(connection)
-        _, tab = await _caller_window(app.terminal_windows, request.get("tty"))
-        if tab is None:
-            result["error"] = "no tab holds the session on that tty"
-            return
-        await tab.async_close(force=True)
-        result["closed"] = True
         result["ok"] = True
         return
 
