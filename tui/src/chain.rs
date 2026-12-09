@@ -110,7 +110,7 @@ pub fn rpc(url: &str) -> RpcClient {
 pub fn genesis_hash(client: &RpcClient) -> Result<String> {
     Ok(client
         .get_genesis_hash()
-        .context("get_genesis_hash")?
+        .map_err(described("get_genesis_hash"))?
         .to_string())
 }
 
@@ -805,7 +805,8 @@ pub fn create_mint(
     // 0x0) — which aborted the multi-market bootstrap at the second market — so
     // reuse an existing mint rather than recreating it.
     if client
-        .get_account_with_commitment(&mint.pubkey(), client.commitment())?
+        .get_account_with_commitment(&mint.pubkey(), client.commitment())
+        .map_err(described("mint account"))?
         .value
         .is_some()
     {
@@ -814,7 +815,7 @@ pub fn create_mint(
 
     let lamports = client
         .get_minimum_balance_for_rent_exemption(MINT_LEN)
-        .context("rent for mint account")?;
+        .map_err(described("rent for mint account"))?;
 
     // SystemProgram::CreateAccount (index 0): lamports, space, owner.
     let mut create_data = Vec::with_capacity(4 + 8 + 8 + 32);
