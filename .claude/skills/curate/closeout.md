@@ -51,7 +51,7 @@ writes.
 
 If this session is not live at the close, nothing is lost: the
 notes are already in the document, carried unread by the next
-session's bootstrap and swept at the next close-out.
+bootstrap and swept at the next close-out.
 
 ## The deliverable: the whole document, section-patched
 
@@ -100,7 +100,7 @@ makes the tool write the preamble's `Close-out stamp: <today>` line
 what the next bootstrap's `stamps` reads as `closed`, its delta
 write. Pass it on this write alone. Each bootstrap drops the stamp,
 so a close-out that stops before this write leaves it absent and
-the next start `open`, the wholesale rewrite. A section owns its
+the next bootstrap `open`, the wholesale rewrite. A section owns its
 subsections: re-supply each one changed, `--keep` one carried
 unchanged (always the machine-written upkeep report, so the live
 copy is written, never a stale paste), or `--drop` it, else the

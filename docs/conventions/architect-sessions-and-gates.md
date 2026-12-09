@@ -360,7 +360,7 @@ with the timed-out wording.
   typed word is `anthropic`. The pre-launch probes **always**, since the
   curator's and analyst's tabs it opens are new shells.
 - **It runs first in the pre-launch**, before the AWS login gate, so a
-  signed-out CLI stops the session start before the login and the
+  signed-out CLI stops the pre-launch before the login and the
   minutes-long upkeep pass.
 - **A launch that fails after the gate leaves the day fresh.** Once a
   daily-role client exits, a transcript recording no successful

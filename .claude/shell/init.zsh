@@ -2994,9 +2994,9 @@ _ds_plan_fresh_day() {
   [[ "$seen" != *'"ran_today": true'* ]]
 }
 
-# Internal: the session-start PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
+# Internal: the fresh-day PRE-LAUNCH — $1 the day, $2 the scheduler's substrate
 # word or "". The AWS gate and the pass run in this tab (the gate first, so a
-# refused login stops the session start before the minutes-long pass, and in the
+# refused login stops the pre-launch before the minutes-long pass, and in the
 # operator's own environment: inherited Bedrock exports are cleared first, as
 # the subscription guard would). The day's marker is written only after the
 # pass, so a refused login or a Ctrl-C at the gate leaves the day fresh for a
@@ -3261,7 +3261,7 @@ if (( $+commands[curate] )); then
   print -u2 "dropset: the curate helper shadows $commands[curate]."
 fi
 
-# Start OR resume today's ANALYST session — the session start's dispatcher, which the
+# Start OR resume today's ANALYST session — the day's dispatcher, which the
 # `schedule` pre-launch opens beside the curator's tab:
 #
 #   analyze            the executor tier on Bedrock

@@ -2,8 +2,8 @@
 
 When the operator says the fleet is closing out, the scheduler winds it down:
 sessions In Review try to merge, everything else pauses, every worktree session
-parks (a chore and the curator stand down in their own way, below), and the next
-session's `fleet go` resumes the fleet from the closed tabs. No client stays
+parks (a chore and the curator stand down in their own way, below), and at the
+next start `fleet go` resumes the fleet from the closed tabs. No client stays
 running overnight. Sessions already resume from their transcripts, so a closed
 tab costs nothing once each session has written its resume brief and pushed its
 checkpoint; this document is the protocol, and `fleet down` is the verb.

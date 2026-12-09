@@ -111,11 +111,11 @@ DIGEST_DIR = Path(".claude") / "session-metrics"
 HISTORY_NAME = "history.jsonl"
 DIGEST_GLOB = "digest-*.json"
 # The CI section's per-run job cache (`ci_metrics.py --cache-dir`), so each
-# session start's baseline re-reads only the runs since the last digest.
+# digest's baseline re-reads only the runs since the last digest.
 CI_CACHE_NAME = "ci-cache"
 # How long the CI job reads may run, inside upkeep's TIMEOUT_DIGEST (600s)
 # with the transcript walk's minute to spare. A cold cache past it is one
-# "unavailable" session start; the reads it made stay cached for the next.
+# "unavailable" digest; the reads it made stay cached for the next.
 CI_BUDGET_SECONDS = 300
 # Where the launcher epilogue leaves a session's exit-time estimate
 # (`session_metrics.py --estimate-out`): one `<session-id>.estimate` beside the

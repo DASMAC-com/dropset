@@ -765,7 +765,7 @@ class SignInGate(unittest.TestCase):
                 _, calls = self._run(verb)
                 self.assertIn(f"starting {verb}", calls)
                 self.assertEqual(list(self.state.glob("*-starting-*")), [])
-        # The scheduler is no pre-launch role, and a refusal clears the mark too.
+        # The scheduler is no tab the pre-launch opens, and a refusal clears the mark too.
         (self.state / "calls").unlink()
         _, calls = self._run("schedule")
         self.assertIn("starting ", calls)

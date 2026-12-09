@@ -37,7 +37,7 @@ labour, cut for load (2026-10-30), with **one board writer**
 - **Creators write their own new issues**, edges included, on the
   operator's filing yes; the filer's one-line message naming the
   priorities and edges goes to the curator.
-- **The analyst runs the mechanical session start** beside the curator — it
+- **The analyst runs the start-up chores** beside the curator — it
   runs the lever fold, then sends the curator one hand-off message
   carrying the batches filed and the kill and merge candidates with
   their evidence, and opens the scheduler's tab on the curator's

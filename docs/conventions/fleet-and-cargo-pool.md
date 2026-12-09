@@ -202,28 +202,25 @@ gone. And a dependency bump leaves the old version's artifacts beside the
 new, since cargo never removes what it no longer needs.
 
 **The bound is a daily wipe.** The upkeep pass's `lanes` step
-(`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry
-under the target root, with its size and whether a cargo build is running
-on it right now. The build-queue read is the load probe's own, each
-cargo root attributed to the entry its `CARGO_TARGET_DIR` names. It
-removes every lane with no build running, and every non-lane entry but a
-private target directory (below): the stale two-hex-character
-directories of an older layout, a lane above the current count, a
-`.wipe-` tombstone left by an interrupted wipe. A lane
-with a build running is skipped and the line says so. A session that
-opened before the pre-launch and started a build is the usual cause, and
-that lane waits for the close-out wipe, or the next session
-start's when there is none. **The wipe applies whether or not upkeep
-is armed**: it is a cache clean, not a destructive item, so
-`DS_UPKEEP_ARMED` gates only the worktree prune. A build the process
-table missed fails and reruns; the lane is a cache.
-The `schedule` pre-launch runs upkeep, so a bare `schedule` triggers the wipe
-at session start. The first build on each lane that day pays a cold
-dependency build of about five minutes, and every later build is
-incremental. The localnet program keypair in the lane's `deploy/` is
-re-staged from the committed file by `make program-keypair`, which
-`make program`, `make idl`, `make tui-prebuild` and the other program
-targets run first.
+(`.claude/tools/cargo_lanes.py`) lists each lane and every non-lane entry under
+the target root, with its size and whether a cargo build is running on it right
+now. The build-queue read is the load probe's own, each cargo root attributed to
+the entry its `CARGO_TARGET_DIR` names. It removes every lane with no build
+running, and every non-lane entry but a private target directory (below): the
+stale two-hex-character directories of an older layout, a lane above the current
+count, a `.wipe-` tombstone left by an interrupted wipe. A lane with a build
+running is skipped and the line says so. A session that opened before the
+pre-launch and started a build is the usual cause, and that lane waits for the
+close-out wipe, or the upkeep wipe when there is none. **The wipe applies
+whether or not upkeep is armed**: it is a cache clean, not a destructive item,
+so `DS_UPKEEP_ARMED` gates only the worktree prune. A build the process table
+missed fails and reruns; the lane is a cache. The `schedule` pre-launch runs
+upkeep, so a bare `schedule` triggers the wipe at session start. The first build
+on each lane that day pays a cold dependency build of about five minutes, and
+every later build is incremental. The localnet program keypair in the lane's
+`deploy/` is re-staged from the committed file by `make program-keypair`, which
+`make program`, `make idl`, `make tui-prebuild` and the other program targets
+run first.
 
 **There are two wipes; the upkeep one is the backstop.** The
 scheduler's close-out runs the same tool with `--apply` as the last

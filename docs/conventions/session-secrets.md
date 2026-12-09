@@ -413,11 +413,10 @@ the operator again — the frontend dev server and the collectors' start include
 inside the session. Commit signing is untouched: it goes through the 1Password
 SSH agent, not the CLI sign-in.
 
-**Never a day-long sign-in.** Signing the CLI in once each
-session start for the whole day would authorize every process in the login
-session against the whole account, agent shells included, and the
-launch's own sign-out could not survive it: the first launch to sign
-out would end it for every tab after.
+**Never a day-long sign-in.** Signing the CLI in once a day would authorize
+every process in the login session against the whole account, agent shells
+included, and the launch's own sign-out could not survive it: the first launch
+to sign out would end it for every tab after.
 
 ### The hand-off to a dispatched tab
 

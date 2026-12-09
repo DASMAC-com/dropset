@@ -18,7 +18,7 @@ owns the Planning document, start to close. The
 **scheduler** (the `schedule` session) warm-boots from that write,
 reads the board and dispatches, and sends here what it needs
 changed (below). The **analyst**
-runs the mechanical start beside this tab: the lever fold, whose
+runs the start-up chores beside this tab: the lever fold, whose
 kill and merge candidates it hands here, and the scheduler's tab,
 opened on this session's `state of play written`. Todo means
 "should this be done", and the

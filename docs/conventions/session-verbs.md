@@ -207,7 +207,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   returns with the log in its scrollback. A tab the machine gate **holds** is
   said out loud and never overridden here. For a tab that neither opened nor was
   held: an analyst runs in the typed tab instead, and an analyst that finds no
-  `curate-<day>` live dispatches the curator as its first act. A start that
+  `curate-<day>` live dispatches the curator as its first act. A pre-launch that
   left no curator or analyst session reads as fresh again despite the marker
   (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), so a retry
   is a pre-launch. The report lands under the Planning document's upkeep heading
@@ -322,7 +322,7 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
 
 - **`analyze [anthropic|bedrock]`** — start **or resume** the day's **analyst**,
   the session the `schedule` pre-launch opens beside the curator's tab to run
-  the mechanical start: the **executor** tier, Bedrock by default, `anthropic`
+  the start-up chores: the **executor** tier, Bedrock by default, `anthropic`
   by word, a reopen keeping the substrate its session recorded; the base repo,
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop. Its per-session
