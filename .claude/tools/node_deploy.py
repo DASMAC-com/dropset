@@ -135,6 +135,12 @@ ROLLBACK_RUN = (
 #: `dropset-node db status`'s exits: versions match, or they differ.
 DB_STATUS_EXITS = (0, 4)
 
+#: Its exit once the newer image has reverted below its own version.
+DB_STATUS_BEHIND = 4
+
+#: How a one-off task's output reads when its log could not be read.
+LOG_NOT_READ = "(the task's log was not read"
+
 #: The retention RDS gives a cluster that names none.
 DEFAULT_RETENTION_DAYS = 1
 
@@ -751,7 +757,7 @@ class Deploy:
         try:
             output = self.task_output(arn)
         except ReadFailed as exc:
-            output = f"(the task's log was not read: {exc})"
+            output = f"{LOG_NOT_READ}: {exc})"
         return container.get("exitCode"), output, task.get("stoppedReason") or ""
 
     def revert(self, tag: str, to: int) -> int:
@@ -760,7 +766,7 @@ class Deploy:
         if not _IMAGE_TAG_SHAPE.match(tag):
             print(f"REFUSED: {tag!r} is not an image tag", file=sys.stderr)
             return EXIT_REFUSED
-        state = {"stopped": False, "applying": False}
+        state = {"stopped": False, "applying": False, "applied": False}
         try:
             service, definition = self.service_and_definition()
             image = self.image_for(definition, tag)
@@ -811,7 +817,14 @@ class Deploy:
                           f"{f' ({reason})' if reason else ''}; the node is left "
                           "stopped", file=sys.stderr)  # fmt: skip
                     return EXIT_ERROR
-            state["applying"] = False
+                # The typed version confirms the plan shown, so none is asked
+                # for a plan that was not read.
+                if step == "plan" and out.startswith(LOG_NOT_READ):
+                    print("STOPPED: the plan's output was not read, so it cannot "
+                          "be confirmed; nothing was applied and the node is "
+                          "left stopped", file=sys.stderr)  # fmt: skip
+                    return EXIT_ERROR
+            state.update(applying=False, applied=True)
             code, out, _ = self.run_one_off(arn, service, node_command("db", "status"))
             print(f"version: {BINARY} db status on {tag} exited {code}")
             if out:
@@ -821,15 +834,21 @@ class Deploy:
             if state["applying"]:
                 left += ("; the apply task may have run, so read the database "
                          "version with a one-off db status before going on")  # fmt: skip
+            if state["applied"]:
+                left += ("; the revert applied, so read the database version "
+                         "before the rollback run")  # fmt: skip
             prefix = "DENIED" if exc.state == "denied" else "FAILED"
             print(f"{prefix}: {exc}{left}", file=sys.stderr)
             return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
         print(f"next: run the rollback, {ROLLBACK_RUN}; then "
               f"python3 .claude/tools/node_deploy.py status {n.env}")  # fmt: skip
-        if code not in DB_STATUS_EXITS:
-            print(f"FAILED: the revert applied, but the version read exited "
-                  f"{code}; check the version before the rollback run",
-                  file=sys.stderr)  # fmt: skip
+        # Reverted below its own version, the newer image's `db status` says
+        # the database is behind it. Exit 0 would be a database still at the
+        # newer version: the revert did not take.
+        if code != DB_STATUS_BEHIND:
+            print(f"FAILED: the revert ran, but db status exited {code}, not "
+                  f"{DB_STATUS_BEHIND} (the database behind {tag}); check the "
+                  "version before the rollback run", file=sys.stderr)  # fmt: skip
             return EXIT_ERROR
         return EXIT_OK
 

@@ -156,17 +156,39 @@ In order, it:
    output and exit code.
 1. **Prints the database version** (a one-off `dropset-node db status`
    on the newer image) and the next step: the rollback run, then
-   `status`.
+   `status`. That read must exit 4, the database behind the newer
+   image; an exit 0 means the database is still at the newer version,
+   so the revert did not take.
 
 A failed one-off task is reported with its exit code, or ECS's stop
 reason when the container never ran, and the node is left stopped; a
-failure while the apply task runs says it may have applied. A version
-read that fails after an applied revert exits 3, saying the revert
-applied. It reads nothing from the CloudFormation stack, so it works
-while the stack is stuck in a failed rollback. Continue that rollback
-after the revert, at step 2 (`status` prints the line): an update
-rollback goes back to the stack's prior settings, the older image at
-desired count 1, so the older node starts against the reverted schema.
+failure while the apply task runs says it may have applied, and one
+after it says the revert applied. A plan whose output could not be read
+is not offered for confirmation. Every such failure exits 3.
+
+The one-off task copies the service's **current** task definition, its
+environment and secrets included. After a stack rollback that may be the
+older version's: a newer version that needs a new setting fails its
+plan, and is run by hand (below) with that setting added.
+
+It reads nothing from the CloudFormation stack, so it works while the
+stack is stuck in a failed rollback. Continue that rollback after the
+revert and **before** the rollback run, since a stuck stack takes no
+update (`status` prints the line). An update rollback goes back to the
+stack's prior settings, the older image, so the older node starts
+against the reverted schema; the branch still names the newer tag, and
+`status` disagrees until the rollback run moves it.
+
+Whether the rollback run (or a continued rollback) sets a desired count
+written outside the stack back to 1 is for the staging rehearsal to
+prove: the template's count is 1 on both sides, so CloudFormation may
+see no change to make. If the service stays at 0 after it, set it by
+hand:
+
+```sh
+aws ecs update-service --cluster dropset-node-prod-cluster \
+  --service dropset-node-prod-node --desired-count 1
+```
 
 **What a revert deletes.** Whatever the migrations above `<n>` added,
 rows included. Those rows can be had back for the retention window only
@@ -246,7 +268,8 @@ The commands, in order:
    when it exits 0 or 4, since a node without it may apply at the plan.
 1. `["dropset-node", "db", "revert", "--to", "<n>"]`, the plan. Read it.
 1. `["dropset-node", "db", "revert", "--to", "<n>", "--apply"]`.
-1. `["dropset-node", "db", "status"]`, the database version.
+1. `["dropset-node", "db", "status"]`, the database version: it must
+   exit 4, the database now behind the newer image.
 
 Then the rollback run.
 

@@ -470,7 +470,9 @@ class RevertShell(FakeShell):
     """
 
     def __init__(self, exits: dict | None = None, still_running=False, **kw) -> None:
-        self.exits = {"plan": 0, "apply": 0, "status": 0, **(exits or {})}
+        # `db status`: the probe sees the newer version (0), the closing read
+        # a database reverted behind it (4).
+        self.exits = {"plan": 0, "apply": 0, "status": [0, 4], **(exits or {})}
         self.stopped = False
         self.still_running = still_running
         self.registered: dict | None = None
@@ -730,8 +732,49 @@ class RevertTests(unittest.TestCase):
         shell = RevertShell(exits={"status": [0, 1]})
         code, out, err = run_revert(shell)
         self.assertEqual(code, nd.EXIT_ERROR)
-        self.assertIn("the revert applied, but the version read exited 1", err)
+        self.assertIn("db status exited 1, not 4", err)
         self.assertIn("next: run the rollback", out)
+
+    def test_a_database_still_at_the_newer_version_is_a_failure(self) -> None:
+        shell = RevertShell(exits={"status": [0, 0]})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("db status exited 0, not 4", err)
+
+    def test_a_failed_closing_read_says_the_revert_applied(self) -> None:
+        def run(argv):
+            if "status" in argv[argv.index("--overrides") + 1] and shell.steps_seen:
+                return (255, "", "An error occurred (ServerException): boom")
+            if "status" in argv[argv.index("--overrides") + 1]:
+                shell.steps_seen = True
+            return shell._run(argv)
+
+        shell = RevertShell()
+        shell.steps_seen = False
+        shell.replies["run-task"] = run
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("the revert applied", err)
+
+    def test_an_unread_plan_is_not_confirmed(self) -> None:
+        def logs(argv):
+            stream = argv[argv.index("--log-stream-name") + 1]
+            if stream.endswith("plan"):
+                return (254, "", "An error occurred (ThrottlingException): slow")
+            return json.dumps({"events": []})
+
+        asked = []
+        shell = RevertShell(logs=logs)
+        out, err = io.StringIO(), io.StringIO()
+        deploy = nd.Deploy(nd.Names("prod"), runner=shell,
+                           ask=lambda p: asked.append(p) or "6")  # fmt: skip
+        with redirect_stdout(out), redirect_stderr(err):
+            code = nd.main(["revert", "prod", "--profile", "", "--image", NEW_TAG,
+                            "--to", "6"], deploy=deploy)  # fmt: skip
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("plan's output was not read", err.getvalue())
+        self.assertEqual(asked, [])
+        self.assertEqual(shell.steps(), ["status", "plan"])
 
     def test_a_failed_log_read_keeps_the_exit_and_stop_reason(self) -> None:
         def logs(argv):
