@@ -43,9 +43,11 @@ that reaches toward them:
    URL carrying userinfo (``http://localhost@host``) is never localnet.
    **The admin tool**: ``dropset-admin`` with ``--config`` (its cluster is in
    the file, so every config is treated as mainnet), and any ``cargo run``
-   of it (``-p`` / ``--package`` / ``--bin dropset-admin`` or
-   ``--manifest-path admin/Cargo.toml``; cargo has a ``--config`` of its own,
-   so the flag is not read there). Its tests stay allowed.
+   of it (``-p`` / ``--package`` / ``--bin dropset-admin``, a versioned
+   spec, ``--manifest-path admin/Cargo.toml``, or a cwd inside the crate,
+   with a ``+toolchain`` or cargo's own flags before ``run``; cargo has a
+   ``--config`` of its own, so the flag is not read there). Its tests stay
+   allowed.
 5. **The four reference files** — ``tui/private-keys.env``,
    ``infra/localnet/secrets.local.env``, ``frontend/.env.local`` and
    ``~/.config/1Password/ssh/agent.toml`` — may not be mutated, through
@@ -308,13 +310,43 @@ def _flag_values(args, short, long):
     return values
 
 
-def _runs_admin(args):
-    """Whether a `cargo run` names the admin package, binary or manifest."""
-    named = _flag_values(args, "-p", "--package") + _flag_values(args, "", "--bin")
-    manifests = _flag_values(args, "", "--manifest-path")
-    return ADMIN_BINARY in named or any(
+def _runs_admin(args, cwd):
+    """Whether cargo `args` run the admin package, binary or manifest.
+
+    Read before any `--`, and without trusting the first bare word to be the
+    subcommand: `cargo +nightly run` and `cargo --config k=v run` put another
+    word first. A package spec may carry a version (`dropset-admin@0.1.0`).
+    With no package or manifest named, a cwd inside `admin/` selects it.
+    """
+    head = args[: args.index("--")] if "--" in args else args
+    if not any(tok in ("run", "r") for tok in head):
+        return False
+    packages = _flag_values(head, "-p", "--package")
+    named = [v.split("@", 1)[0] for v in packages + _flag_values(head, "", "--bin")]
+    manifests = _flag_values(head, "", "--manifest-path")
+    if ADMIN_BINARY in named or any(
         m.replace("\\", "/").rstrip("/").endswith("admin/Cargo.toml") for m in manifests
-    )
+    ):
+        return True
+    return not packages and not manifests and _in_admin_crate(_resolve(".", cwd))
+
+
+def _in_admin_crate(path):
+    """Whether `path` is inside a directory whose Cargo.toml names the admin
+    package — read, not guessed from a path segment, so a home directory
+    called `admin` does not block every `cargo run`."""
+    while True:
+        manifest = os.path.join(path, "Cargo.toml")
+        try:
+            with open(manifest, encoding="utf-8") as fh:
+                if 'name = "%s"' % ADMIN_BINARY in fh.read():
+                    return True
+        except OSError:
+            pass
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
 
 
 def _teardown_reason(args):
@@ -358,18 +390,18 @@ def _make_reason(args, env_args):
     return _cockpit_reason(make_args)
 
 
-def _cargo_reason(args):
+def _cargo_reason(args, cwd):
     """Rule 4 for cargo: any `cargo run` / `cargo r`, whatever the package.
 
     `--cluster mainnet` and `--keys-file` mean the cockpit in every binary
     this repo has, so the package spelling (`-p`, `--manifest-path`, a cwd
     inside `tui/`) does not matter.
     """
+    if _runs_admin(args, cwd):
+        return ADMIN_REASON % "`cargo run` of dropset-admin"
     subcommand = next((a for a in args if not a.startswith("-")), None)
     if subcommand not in ("run", "r"):
         return None
-    if _runs_admin(args):
-        return ADMIN_REASON % "`cargo run` of dropset-admin"
     for i, tok in enumerate(args):
         binary = None
         if tok == "--bin" and i + 1 < len(args):
@@ -467,7 +499,7 @@ def _command_reason(argv, assigns, env_args, cwd):
     if name == "dropset-teardown":
         return _teardown_reason(args)
     if name == "cargo":
-        return _cargo_reason(args)
+        return _cargo_reason(args, cwd)
     for path in _mutation_candidates(name, args):
         ref = _reference_file(path, cwd)
         if ref:
@@ -709,6 +741,10 @@ BASH_CASES = [
     ("cargo r -p dropset-admin -- --help", True),
     ("cargo run --bin=dropset-admin", True),
     ("cargo run --manifest-path admin/Cargo.toml -- --config x", True),
+    ("cargo +nightly run -p dropset-admin -- --config x", True),
+    ("cargo --config build.jobs=2 run -p dropset-admin", True),
+    ("cargo run -p dropset-admin@0.1.0 -- --config x", True),
+    ("cargo run -p dropset-tui -- --note -p dropset-admin", False),
     ("dropset-admin --help", False),
     ("cargo test -p dropset-admin", False),
     ("cargo build -p dropset-admin --release", False),

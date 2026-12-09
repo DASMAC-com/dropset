@@ -704,8 +704,8 @@ at load, and a rejected value is never printed.
 `mainnet` requires the mainnet genesis hash; `rehearsal` (cloned mainnet state,
 mainnet program id) and `localnet` (localnet program id) refuse it. The program
 id comes from the SDK's deployment for the cluster, never from the file. Two
-roles sharing one address are refused. The RPC URL is resolved through `op` at
-launch, never printed, and redacted from every error.
+roles, or the two mints, sharing one address are refused. The RPC URL is
+resolved through `op` at launch, never printed, and redacted from every error.
 
 **Every command** refuses inside an AI agent's shell (any cluster), loads the
 config, resolves the URL, checks the genesis, reads the market once and prints

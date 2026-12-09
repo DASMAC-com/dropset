@@ -322,19 +322,67 @@ fn a_lost_confirmation_reports_unknown_with_the_signature() {
 fn a_rerun_after_a_lost_confirmation_refuses_when_the_work_is_done() {
     let quote = Keypair::new();
     let config = config(&quote);
+    // The first run sends, then loses the confirmation.
     let chain = Fake::new(&config);
-    chain.markets.replace(
-        [slab(&config.quote, |v| {
-            v.profile = bytemuck::Zeroable::zeroed()
-        })]
-        .into(),
-    );
-    let run = run_with(&config, &chain, &quote, "yes\n");
+    chain.statuses.replace([Ok(Status::Pending)].into());
+    chain.height.set(101);
+    let first = run_with(&config, &chain, &quote, "yes\n");
     assert!(
-        err(&run).contains("already zero — nothing to send"),
-        "{}",
-        err(&run)
+        matches!(first.result, Ok(Outcome::Unknown { .. })),
+        "{:?}",
+        first.result
     );
+    assert_eq!(chain.sent.borrow().len(), 1);
+    // It had landed: the re-run reads the zeroed profile and sends nothing.
+    let landed = slab(&config.quote, |v| v.profile = bytemuck::Zeroable::zeroed());
+    chain.markets.replace([landed].into());
+    let again = run_with(&config, &chain, &quote, "yes\n");
+    assert!(
+        err(&again).contains("already zero — nothing to send"),
+        "{}",
+        err(&again)
+    );
+    assert_eq!(chain.sent.borrow().len(), 1, "the re-run sent nothing");
+}
+
+#[test]
+fn a_send_that_fails_twice_is_unknown_not_nothing_sent() {
+    let quote = Keypair::new();
+    let config = config(&quote);
+    let chain = Fake::new(&config);
+    chain.send_fails.set(2);
+    chain.statuses.replace([Ok(Status::Pending)].into());
+    chain.height.set(101);
+    let run = run_with(&config, &chain, &quote, "yes\n");
+    let Ok(Outcome::Unknown { signature, .. }) = &run.result else {
+        panic!("{:?}\n{}", run.result, run.out);
+    };
+    assert!(
+        run.out.contains("may still have reached the node"),
+        "{}",
+        run.out
+    );
+    assert!(run.out.contains(&signature.to_string()), "{}", run.out);
+    assert!(run.log.contains("status=attempted"), "{}", run.log);
+    assert!(!run.out.contains("nothing sent"), "{}", run.out);
+}
+
+#[test]
+fn a_transaction_that_lands_and_fails_is_an_error_naming_it() {
+    let quote = Keypair::new();
+    let config = config(&quote);
+    let chain = Fake::new(&config);
+    chain
+        .statuses
+        .replace([Ok(Status::Failed("custom program error: 0x1".into()))].into());
+    let run = run_with(&config, &chain, &quote, "yes\n");
+    let e = err(&run);
+    assert!(e.contains("landed and failed on chain"), "{e}");
+    assert!(
+        e.contains(&chain.sent.borrow()[0].signatures[0].to_string()),
+        "{e}"
+    );
+    assert!(run.log.contains("status=failed"), "{}", run.log);
 }
 
 #[test]
@@ -353,20 +401,18 @@ fn an_rpc_failure_gets_one_retry_then_stops() {
         run.result
     );
     assert!(run.out.contains("retrying once"), "{}", run.out);
-    // Two in a row stop the command, nothing sent.
-    for which in ["genesis", "account", "send"] {
+    // Two in a row before the send stop the command, nothing sent. (A send
+    // failing twice is its own test: the transaction may have gone out.)
+    for which in ["genesis", "account"] {
         let chain = Fake::new(&config);
         match which {
             "genesis" => chain.genesis_fails.set(2),
-            "account" => chain.account_fails.set(2),
-            _ => chain.send_fails.set(2),
+            _ => chain.account_fails.set(2),
         }
         let run = run_with(&config, &chain, &quote, "yes\n");
         assert!(run.result.is_err(), "{which}");
         assert!(chain.sent.borrow().is_empty(), "{which}");
-        if which != "genesis" {
-            assert!(err(&run).contains("failed twice"), "{which}: {}", err(&run));
-        }
+        assert!(err(&run).contains("failed twice"), "{which}: {}", err(&run));
     }
 }
 

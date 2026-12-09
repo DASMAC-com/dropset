@@ -312,6 +312,28 @@ class CockpitTests(Base):
             "true; dropset-admin --config x cancel-quote --vault 2",
         )
 
+    def test_a_bare_cargo_run_inside_the_admin_crate_is_blocked(self):
+        import tempfile
+
+        def run_in(cwd):
+            payload = {
+                "tool_name": "Bash",
+                "tool_input": {"command": "cargo run -- --config x"},
+            }
+            return guard.evaluate(payload, ENV, cwd)[0]
+
+        with tempfile.TemporaryDirectory() as root:
+            crate = os.path.join(root, "admin")
+            os.makedirs(os.path.join(crate, "src"))
+            with open(os.path.join(crate, "Cargo.toml"), "w", encoding="utf-8") as fh:
+                fh.write('[package]\nname = "dropset-admin"\n')
+            self.assertEqual(run_in(crate), 2)
+            self.assertEqual(run_in(os.path.join(crate, "src")), 2)
+            # A directory merely called `admin` is not the crate.
+            other = os.path.join(root, "home", "admin")
+            os.makedirs(other)
+            self.assertEqual(run_in(other), 0)
+
     def test_the_admin_tool_help_tests_and_builds(self):
         self.assertAllowed(
             "dropset-admin --help",

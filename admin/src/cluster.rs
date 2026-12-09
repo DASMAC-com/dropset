@@ -41,7 +41,7 @@ impl Cluster {
             "mainnet" => Ok(Self::Mainnet),
             "rehearsal" => Ok(Self::Rehearsal),
             "localnet" => Ok(Self::Localnet),
-            other => bail!("cluster `{other}`: expected mainnet, rehearsal or localnet"),
+            _ => bail!("cluster: expected mainnet, rehearsal or localnet (value not shown)"),
         }
     }
 
@@ -71,14 +71,20 @@ impl Cluster {
     /// Check the chain behind the endpoint is this cluster, from an injected
     /// `genesis` read.
     ///
-    /// The read's own error is dropped rather than chained: it comes from the
-    /// RPC client's HTTP layer, whose text may carry the request URL, and that
-    /// URL is the one value in the process most likely to embed an API key.
+    /// The read's own error is kept only when its text carries no URL: the
+    /// shell's reads are already described without one ([`crate::chain`]),
+    /// and this check holds that by itself, since the URL is the one value in
+    /// the process most likely to embed an API key.
     pub fn check_genesis(self, genesis: impl FnOnce() -> Result<String>) -> Result<()> {
-        let seen = genesis().map_err(|_| {
+        let seen = genesis().map_err(|e| {
+            let text = format!("{e:#}");
+            let why = if text.contains("://") {
+                "the underlying error is withheld: it can carry the endpoint URL".to_string()
+            } else {
+                text
+            };
             anyhow!(
-                "could not read the genesis hash from the {} endpoint — is it reachable? \
-                 (the underlying error is withheld: it can carry the endpoint URL)",
+                "could not read the genesis hash from the {} endpoint — is it reachable? ({why})",
                 self.label()
             )
         })?;

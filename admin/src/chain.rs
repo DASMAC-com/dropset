@@ -4,8 +4,9 @@
 //!
 //! Every error is described without the endpoint. A transport failure's text
 //! appends the full request URL, and a mainnet endpoint commonly embeds an
-//! API key in it, so those kinds are reduced to a fixed message; errors the
-//! node itself returned carry no URL and pass through ([`describe_rpc_error`]).
+//! API key in it, so it is reduced to a fixed message; a node's own error
+//! passes through only when its text carries no URL at all
+//! ([`describe_rpc_error`]).
 
 use anyhow::{anyhow, Result};
 use solana_client::client_error::{ClientError, ClientErrorKind};

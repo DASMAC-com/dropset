@@ -1,4 +1,5 @@
 // cspell:word Vjcm
+// cspell:word feff
 //! The config: one TOML file of non-secrets, always named by `--config`.
 //!
 //! There is no default path, and the tool writes nothing under the home
@@ -147,7 +148,7 @@ fn parse_pairs(text: &str) -> Result<Vec<(String, String)>> {
     let mut pairs: Vec<(String, String)> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let n = n + 1;
-        let line = line.trim();
+        let line = line.trim_start_matches('\u{feff}').trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -171,7 +172,7 @@ fn parse_pairs(text: &str) -> Result<Vec<(String, String)>> {
         }
         let value = string_value(rest.trim())
             .with_context(|| format!("line {n}: `{key}` must be one plain \"string\""))?;
-        if value.is_empty() {
+        if value.trim().is_empty() {
             bail!("line {n}: `{key}` is empty — leave an optional key out instead");
         }
         pairs.push((key.to_string(), value.to_string()));
@@ -190,6 +191,10 @@ fn string_value(raw: &str) -> Result<&str> {
     let (value, tail) = (&body[..end], body[end + 1..].trim());
     if value.contains('\\') {
         bail!("escapes are not read");
+    }
+    // TOML forbids control characters in a basic string.
+    if value.chars().any(char::is_control) {
+        bail!("a control character in the string");
     }
     if !(tail.is_empty() || tail.starts_with('#')) {
         bail!("text after the string");
@@ -318,6 +323,25 @@ mod tests {
             let e = format!("{:#}", Config::parse(&body).unwrap_err());
             assert!(e.contains("plain \"string\""), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn a_control_character_or_a_blank_value_is_refused_and_a_bom_is_read() {
+        let body = text(&[("cluster", None)]) + "cluster = \"local\tnet\"\n";
+        let e = format!("{:#}", Config::parse(&body).unwrap_err());
+        assert!(e.contains("control character"), "{e}");
+        assert!(err(&[("log", Some("  "))]).contains("is empty"));
+        let bom = format!("\u{feff}{}", text(&[]));
+        assert!(Config::parse(&bom).is_ok());
+    }
+
+    #[test]
+    fn a_rejected_cluster_value_is_not_echoed() {
+        let e = err(&[("cluster", Some("SUPERSECRET"))]);
+        assert!(
+            e.contains("expected mainnet") && !e.contains("SUPERSECRET"),
+            "{e}"
+        );
     }
 
     #[test]

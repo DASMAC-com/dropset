@@ -157,9 +157,7 @@ impl Io<'_> {
             Err(first) => {
                 self.say(&format!("{what} failed ({first:#}); retrying once"));
                 std::thread::sleep(self.pacing.retry_delay);
-                call().map_err(|e| {
-                    anyhow!("{what} failed twice — stopping, nothing more sent ({e:#})")
-                })
+                call().map_err(|e| anyhow!("{what} failed twice ({e:#})"))
             }
         }
     }
@@ -338,33 +336,50 @@ fn send_one(
 
     sign(io, &mut transaction, tx).map_err(|e| nothing(format!("{e:#}")))?;
     let signature = transaction.signatures[0];
-    let record = |io: &mut Io, status: &str| -> Result<()> {
+    // A log line that cannot be written never hides what happened on chain:
+    // the signature is printed first, and the failure is a warning.
+    let record = |io: &mut Io, status: &str| {
         let mut line: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
         line.extend([("tx", tx.label.as_str()), ("status", status)]);
         let sig = signature.to_string();
         line.push(("signature", &sig));
-        io.log.append("send", &line)
+        if let Err(e) = io.log.append("send", &line) {
+            io.say(&format!(
+                "warning: {signature} is {status}, but the log line was not written ({e:#})"
+            ));
+        }
     };
-    io.retry("the send", || chain.send(&transaction))
-        .map_err(|e| nothing(format!("{e:#}")))?;
-    record(io, "sent")?;
-    io.say(&format!("{}: sent {signature}", tx.label));
+    // From the first attempt on, the signed transaction may have reached the
+    // node, so a failed send is never "nothing sent": the wait decides.
+    match io.retry("the send", || chain.send(&transaction)) {
+        Ok(_) => {
+            io.say(&format!("{}: sent {signature}", tx.label));
+            record(io, "sent");
+        }
+        Err(e) => {
+            io.say(&format!(
+                "{}: {e:#} — it may still have reached the node; waiting on {signature}",
+                tx.label
+            ));
+            record(io, "attempted");
+        }
+    }
 
     match wait(io, &signature, last_valid) {
         Ok(Status::Confirmed) => {
-            record(io, "confirmed")?;
             io.say(&format!("{}: confirmed {signature}", tx.label));
+            record(io, "confirmed");
             Ok(Sent::Confirmed(signature))
         }
         Ok(Status::Failed(err)) => {
-            record(io, "failed")?;
+            record(io, "failed");
             bail!(
                 "{} landed and failed on chain ({err}): {signature}",
                 tx.label
             )
         }
         Ok(Status::Pending) | Err(_) => {
-            record(io, "unknown")?;
+            record(io, "unknown");
             io.say(&format!(
                 "{}: sent, but its confirmation was lost — it may or may not have landed: \
                  {signature}. Run the command again: it re-reads and refuses if the work is done.",

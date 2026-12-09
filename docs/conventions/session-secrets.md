@@ -483,9 +483,9 @@ forced-exception paths.
 
 ### SSH prompts and running sessions
 
-**A 1Password SSH prompt naming a private key, raised by any process but the
-cockpit (the mainnet cockpit TUI, whose prompts the operator approves with
-biometrics; defined under `guard-hooks-edit-attribution-keys.md` → "The
+**A 1Password SSH prompt naming a private key, raised by any process but a
+mainnet signer (the cockpit TUI or `dropset-admin`, whose prompts the operator
+approves with biometrics; `guard-hooks-edit-attribution-keys.md` → "The
 private-key guard hook"), is refused** — the commit-signing key's prompt from
 git excepted.
 

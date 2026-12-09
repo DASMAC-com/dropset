@@ -3,8 +3,8 @@
 //!
 //! It never holds a role's private key: each role is an address in the
 //! config ([`config`]) and the SSH agent signs for it ([`agent_signer`]), one
-//! 1Password prompt per signature. It talks to one RPC endpoint and the SSH
-//! agent and to nothing else. Every command runs the same shape
+//! 1Password prompt per signature. It talks to one RPC endpoint, the SSH agent
+//! and the `op` CLI (to read the URL), and nothing else. Every command runs the same shape
 //! ([`shell`]): read once, print a plan, take a typed `yes`, re-read, send,
 //! confirm, log. Each command is a plan function with no terminal in it, so a
 //! screen can be laid over them later.
