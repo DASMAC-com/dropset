@@ -509,7 +509,13 @@ mod tests {
                 .map(|_| char::from(ALPHABET[usize::try_from(rng.below(26)).unwrap()]))
                 .collect();
             let decimals = u8::try_from(rng.below(256)).unwrap();
-            let _ = parse_decimal(&text, decimals);
+            // Whatever parses is a value that formats and parses back.
+            if let Ok(value) = parse_decimal(&text, decimals) {
+                let again = format_decimal(value, decimals);
+                if again.len() <= MAX_LEN {
+                    assert_eq!(parse_decimal(&again, decimals), Ok(value), "{text:?}");
+                }
+            }
         }
     }
 
