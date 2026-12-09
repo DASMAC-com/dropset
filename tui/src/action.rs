@@ -1688,7 +1688,9 @@ fn do_repeg(
     let bumped = ratio * (1.0 + bps / 10_000.0);
     let price =
         Price::from_value(bumped).with_context(|| format!("re-peg to atoms-ratio {bumped}"))?;
-    let slot = client.get_slot().context("current slot")?;
+    let slot = client
+        .get_slot()
+        .map_err(chain::described("current slot"))?;
     // A re-peg is a fresh quote, so it re-stamps the wall-clock datum too
     // — otherwise the new price would inherit the old quote's remaining
     // level life.

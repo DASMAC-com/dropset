@@ -2823,6 +2823,36 @@ mod tests {
         }
     }
 
+    /// The client wraps an account read's transport failure as an RPC error
+    /// whose text ends in the request URL; [`crate::chain::describe_rpc_error`]
+    /// withholds it on its own, so it stays out of the pane and the file even
+    /// with no endpoint registered for the sink to strip.
+    #[test]
+    fn an_rpc_error_carrying_a_url_never_reaches_the_log() {
+        use solana_client::{client_error::ClientError, rpc_request::RpcError};
+        const KEY: &str = "SUPERSECRET0123";
+        let err = ClientError::from(RpcError::ForUser(format!(
+            "AccountNotFound: pubkey=11111111111111111111111111111111: error sending \
+             request for url (https://rpc.example.com/?api-key={KEY})"
+        )));
+        assert!(err.to_string().contains(KEY), "the fixture lost the key");
+        let text = format!("send — {}", crate::chain::describe_rpc_error(&err));
+
+        let mut ring = VecDeque::new();
+        let mut file = Vec::new();
+        append_log(&mut ring, Some(&mut file), None, LogKind::Err, &text);
+
+        let file = String::from_utf8(file).unwrap();
+        for line in std::iter::once(file.as_str()).chain(ring.iter().map(|(_, l)| l.as_str())) {
+            assert!(!line.contains(KEY), "leaked the key: {line}");
+            assert!(!line.contains("rpc.example.com"), "leaked the URL: {line}");
+            assert!(
+                line.contains("withheld"),
+                "says the detail was withheld: {line}"
+            );
+        }
+    }
+
     /// A warned quit is held once, the next quit exits without reading the
     /// warning again, and any key between re-arms it.
     #[test]

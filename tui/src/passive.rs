@@ -896,7 +896,9 @@ pub fn vault_lines(
         },
     };
     // Expiry is dual-domain, so the view needs both clocks.
-    let slot = client.get_slot().context("current slot")?;
+    let slot = client
+        .get_slot()
+        .map_err(chain::described("current slot"))?;
     let now = (
         dropset_sdk::time::now_unix_u32(),
         SlotTime::new(slot.min(u64::from(u32::MAX)) as u32),
@@ -1141,7 +1143,9 @@ pub fn execute(
             profile_bytes(&profile),
         ));
     }
-    let slot = client.get_slot().context("current slot")?;
+    let slot = client
+        .get_slot()
+        .map_err(chain::described("current slot"))?;
     ixs.push(set_reference_price_ix(
         cluster.deployment(),
         ticket.quote_authority,
