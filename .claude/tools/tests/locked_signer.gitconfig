@@ -1,0 +1,18 @@
+# The global git config every tools test runs under (`tests/__init__.py`
+# points GIT_CONFIG_GLOBAL here). It turns signing on, the way a developer's
+# machine has it, with a signer that always fails, the way a locked 1Password
+# app does. A fixture repository that commits or tags without its own
+# `commit.gpgsign = false` (or `--no-gpg-sign`) fails here as it would locally,
+# rather than passing on CI, which has no global signing config. The real
+# signer is never consulted: no test signs or prompts for approval.
+[commit]
+	gpgsign = true
+[tag]
+	gpgsign = true
+[gpg]
+	format = ssh
+	program = false
+[gpg "ssh"]
+	program = false
+[user]
+	signingkey = locked-signer-fixture
