@@ -477,6 +477,29 @@ class ComposeOneTests(unittest.TestCase):
         with self.assertRaises(TrimLeversError):
             tl.compose_one(PARTS, start=0)
 
+    GROWING = (
+        "## a:one | One\n\nx\n\n**Grows**: .claude/skills/a/SKILL.md +~100\n\n"
+        "## a:two | Two\n\ny\n\n**Grows**: .claude/skills/a/SKILL.md +~50, "
+        "./CLAUDE.md +~20\n\n## a:three | Three\n\nz\n"
+    )
+
+    def test_part_grows_lines_become_one_summed_line_at_the_end(self):
+        body, _ = tl.compose_one(self.GROWING)
+        self.assertEqual(body.count("**Grows**:"), 1)
+        self.assertTrue(
+            body.endswith(
+                "\n\n**Grows**: .claude/skills/a/SKILL.md +~150, ./CLAUDE.md +~20\n"
+            )
+        )
+
+    def test_a_malformed_part_grows_line_refuses_naming_the_part(self):
+        with self.assertRaisesRegex(TrimLeversError, "part a:one"):
+            tl.compose_one("## a:one | One\n\nx\n\n**Grows**: SKILL.md +~1\n")
+
+    def test_no_part_grows_means_no_line(self):
+        body, _ = tl.compose_one(PARTS)
+        self.assertNotIn("**Grows**:", body)
+
 
 class ComposeGroupsTests(unittest.TestCase):
     def _compose(self, groups):
@@ -489,6 +512,20 @@ class ComposeGroupsTests(unittest.TestCase):
         self.assertIn("# Part 2 — Second part", tasks[0]["body"])
         self.assertIn("# Part 1 — Third part", tasks[1]["body"])
         self.assertIn("**Fingerprint**: b:third", tasks[1]["body"])
+
+    def test_each_batch_sums_only_its_own_parts_grows(self):
+        groups = [
+            {"title": "A", "parts": ["a:one", "a:two"]},
+            {"title": "B", "parts": ["a:three"]},
+        ]
+        tasks, _ = tl.compose_groups(
+            ComposeOneTests.GROWING, tl.parse_groups_spec(json.dumps(groups))
+        )
+        self.assertIn(
+            "**Grows**: .claude/skills/a/SKILL.md +~150, ./CLAUDE.md +~20",
+            tasks[0]["body"],
+        )
+        self.assertNotIn("**Grows**:", tasks[1]["body"])
 
     def test_a_part_in_no_group_is_refused(self):
         with self.assertRaises(TrimLeversError) as caught:

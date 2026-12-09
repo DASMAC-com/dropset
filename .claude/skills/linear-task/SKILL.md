@@ -121,17 +121,11 @@ what to file.
      `docs/conventions/linear-filing.md` →
      "Structured filing fields".
 
-     **A task that adds text to a size-limited file says
-     so** — `CLAUDE.md`, a `SKILL.md`, or a bounded file
-     (`docs/conventions/*.md`, a skill side file,
-     `.claude/shared/*.md`): one line
-     `**Grows**: <path> +~<bytes>`, entries
-     comma-separated, each path holding a directory
-     (`./CLAUDE.md`), never a bare `name.ext`.
-     A task that only moves or removes text omits it. The
-     curator reads it in review. Per
+     **A task that adds text to a size-limited file
+     carries a `**Grows**:` line** — which files, the
+     shape and the rule per
      `docs/conventions/linear-filing.md` → "Structured
-     filing fields".
+     filing fields". The curator reads it in review.
 
      **Two shapes Linear's writer mangles**, so keep them
      out of the body:

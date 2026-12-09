@@ -357,8 +357,8 @@ filing skill binds it:
 
 - **Dedup first** — search the open Backlog by title with
   `linear_issue.py find <words>` (zero echo). The parked listing
-  (`board_batch.py list --include-milestoned`, ≈6.1k for 186 issues)
-  is the daily meta review's, never a one-issue dedup check.
+  (`board_batch.py list --include-milestoned`) is the daily meta
+  review's, never a one-issue dedup check.
 
 - **Fewest coherent PRs, each sized to a SHORT session**
   (`CLAUDE.md`), the `Claude:` class included (`history.md`).
@@ -368,8 +368,8 @@ filing skill binds it:
   what is missing), or **cut** (over-scoped; here is the smaller
   thing). Default it from context and **say which you took**: an
   unstated posture is hold by inertia, which silently endorses
-  whatever the filer wrote. It is one issue at staging time — the
-  whether-to-build-it question is `architect`'s.
+  whatever the filer wrote. It is one issue at staging time; whether
+  to build it is `architect`'s.
 
 - **Count the declared parts against the scope band** and stamp
   nothing: no cost or size is forecast on the issue. The only cost
@@ -377,10 +377,9 @@ filing skill binds it:
   (`docs/conventions/context-economy.md` → "Cost at close").
 
 - **The Todo / Backlog split** (step 1), **the `Claude:` prefix**,
-  and **the mandatory
-  `**Fingerprint**:` line** — as `CLAUDE.md` states them. **File
-  no relations**: overlap is step 1's prose, an edge a proposal
-  (step 3).
+  **the mandatory `**Fingerprint**:` line** and a `**Grows**:` line
+  where it applies — as `CLAUDE.md` states them. **File no
+  relations**: overlap is step 1's prose, an edge a proposal (step 3).
 
 **5. Coordinate with in-flight sessions.** When a decision
 invalidates an implementation session's ground truth — a
