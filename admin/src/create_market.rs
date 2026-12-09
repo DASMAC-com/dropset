@@ -28,7 +28,12 @@ pub struct CreateMarket {
 impl CreateMarket {
     /// The token program that owns `mint`, refused unless it is an
     /// initialized mint of a token program a market leg may use.
-    fn token_program(&self, chain: &dyn Chain, leg: &str, mint: &Pubkey) -> Result<Pubkey, PlanError> {
+    fn token_program(
+        &self,
+        chain: &dyn Chain,
+        leg: &str,
+        mint: &Pubkey,
+    ) -> Result<Pubkey, PlanError> {
         let account = chain
             .account(mint)
             .map_err(|e| PlanError::Read(e.context(format!("read the {leg} mint"))))?
@@ -74,8 +79,14 @@ impl Operation for CreateMarket {
         let fee = &registry.header.default_fee_config;
         let mut lines = vec![
             format!("market {market}, to be created"),
-            format!("base mint {} (token program {base_program})", self.base_mint),
-            format!("quote mint {} (token program {quote_program})", self.quote_mint),
+            format!(
+                "base mint {} (token program {base_program})",
+                self.base_mint
+            ),
+            format!(
+                "quote mint {} (token program {quote_program})",
+                self.quote_mint
+            ),
             format!(
                 "the admin key also tops the market up by {RENT_TOPUP_LAMPORTS} lamports of \
                  rent, reclaimed when it closes"

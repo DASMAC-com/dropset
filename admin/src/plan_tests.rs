@@ -87,11 +87,11 @@ impl Accounts {
         }
     }
 
-    fn with(self, address: Pubkey, datas: Vec<Vec<u8>>) -> Self {
+    fn with(self, address: Pubkey, reads: Vec<Vec<u8>>) -> Self {
         let owner = self.owner;
         self.by_address.borrow_mut().insert(
             address,
-            datas
+            reads
                 .into_iter()
                 .map(|data| FreshAccount { owner, data })
                 .collect(),
@@ -142,10 +142,9 @@ impl Chain for Accounts {
 }
 
 fn plan(op: &dyn Operation, config: &Config, chain: &Accounts) -> Plan {
-    op.plan(config, chain)
-        .unwrap_or_else(|e| match e {
-            PlanError::Read(e) | PlanError::Refused(e) => panic!("{e:#}"),
-        })
+    op.plan(config, chain).unwrap_or_else(|e| match e {
+        PlanError::Read(e) | PlanError::Refused(e) => panic!("{e:#}"),
+    })
 }
 
 fn refusal(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
@@ -259,7 +258,10 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
     };
     let err = run(&FreezeVault { vault: SEQ }, &config, &mut io).unwrap_err();
     let text = format!("{err:#}");
-    assert!(text.contains("nothing sent") && text.contains("no vault #7"), "{text}");
+    assert!(
+        text.contains("nothing sent") && text.contains("no vault #7"),
+        "{text}"
+    );
     assert!(chain.sent.borrow().is_empty());
 }
 
@@ -294,7 +296,10 @@ fn open_vault_plans_only_the_missing_half() {
     let chain = Accounts::standard(&config, &[admin], &[closed]);
     let both = plan(&OpenVault { vault: SEQ }, &config, &chain);
     let signers: Vec<_> = both.txs.iter().map(|t| t.signers.clone()).collect();
-    assert_eq!(signers, vec![vec![("leader", leader)], vec![("admin", admin)]]);
+    assert_eq!(
+        signers,
+        vec![vec![("leader", leader)], vec![("admin", admin)]]
+    );
 
     let half = vault(SEQ, leader, "A", |v| v.allow_outside_depositors = 1);
     let chain = Accounts::standard(&config, &[admin], &[half]);
@@ -341,7 +346,11 @@ fn create_vault_refuses_a_seated_leader_a_taken_name_and_a_bad_fee() {
     assert!(why.contains("already leads vault #7"), "{why}");
     let why = refusal(&new(Pubkey::new_unique(), "dESK", 0), &config, &chain);
     assert!(why.contains("is taken by vault #7"), "{why}");
-    let why = refusal(&new(Pubkey::new_unique(), "Fresh", 1_000_001), &config, &chain);
+    let why = refusal(
+        &new(Pubkey::new_unique(), "Fresh", 1_000_001),
+        &config,
+        &chain,
+    );
     assert!(why.contains("over 100%"), "{why}");
     let why = refusal(&new(Pubkey::new_unique(), "", 0), &config, &chain);
     assert!(why.contains("printable ASCII"), "{why}");
@@ -351,7 +360,11 @@ fn create_vault_refuses_a_seated_leader_a_taken_name_and_a_bad_fee() {
     let chain = Accounts::standard(&config, &[admin], &[closed]);
     let p = plan(&new(leader, "Desk", 2_000), &config, &chain);
     assert_eq!(p.txs[0].signers, vec![("admin", admin)]);
-    assert!(p.lines.iter().any(|l| l.contains("vault #1 `Desk`")), "{:?}", p.lines);
+    assert!(
+        p.lines.iter().any(|l| l.contains("vault #1 `Desk`")),
+        "{:?}",
+        p.lines
+    );
 }
 
 #[test]

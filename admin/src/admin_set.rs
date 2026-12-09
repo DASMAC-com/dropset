@@ -94,7 +94,10 @@ impl Operation for RemoveAdmin {
         Ok(admin_plan(
             config,
             &registry,
-            format!("removes {}; the freed rent goes to the admin key", self.address),
+            format!(
+                "removes {}; the freed rent goes to the admin key",
+                self.address
+            ),
             "remove_admin",
             remove_admin_ix(config.cluster, &config.admin, &self.address),
             self.address,

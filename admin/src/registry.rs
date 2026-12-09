@@ -83,8 +83,10 @@ pub fn decode_admins(data: &[u8]) -> Option<Vec<Pubkey>> {
     let n = u32::from_le_bytes(data.get(tail..tail + 4)?.try_into().ok()?) as usize;
     let keys = data.get(tail + 4..tail + 4 + n.checked_mul(32)?)?;
     Some(
-        keys.chunks_exact(32)
-            .map(|k| Pubkey::new_from_array(k.try_into().expect("32 bytes")))
+        keys.as_chunks::<32>()
+            .0
+            .iter()
+            .map(|k| Pubkey::new_from_array(*k))
             .collect(),
     )
 }

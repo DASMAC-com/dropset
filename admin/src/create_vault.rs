@@ -69,7 +69,9 @@ impl Operation for CreateVault {
             )));
         }
         if self.quote_authority == Pubkey::default() || self.leader == Pubkey::default() {
-            return Err(refuse("the leader and quote keys must not be all zero".into()));
+            return Err(refuse(
+                "the leader and quote keys must not be all zero".into(),
+            ));
         }
         if self.leader == config.admin {
             return Err(refuse(format!(
@@ -92,7 +94,10 @@ impl Operation for CreateVault {
                 v.seq.get()
             )));
         }
-        if let Some((_, v)) = vaults.iter().find(|(_, v)| v.name.eq_ignore_ascii_case(&name)) {
+        if let Some((_, v)) = vaults
+            .iter()
+            .find(|(_, v)| v.name.eq_ignore_ascii_case(&name))
+        {
             return Err(refuse(format!(
                 "the name `{}` is taken by vault #{}",
                 self.name,
@@ -147,7 +152,10 @@ impl Operation for CreateVault {
                 ],
             }],
             state,
-            log_fields: vec![("vault", seq.to_string()), ("leader", self.leader.to_string())],
+            log_fields: vec![
+                ("vault", seq.to_string()),
+                ("leader", self.leader.to_string()),
+            ],
         })
     }
 }

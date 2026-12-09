@@ -129,7 +129,11 @@ impl Operation for FreezeVault {
                     "vault #{} (sector {idx}), leader {}{}",
                     self.vault,
                     Pubkey::new_from_array(vault.leader),
-                    if vault.tombstoned != 0 { ", closed" } else { "" }
+                    if vault.tombstoned != 0 {
+                        ", closed"
+                    } else {
+                        ""
+                    }
                 ),
                 "freezes the vault and locks its name blank; there is no unfreeze".to_string(),
             ],

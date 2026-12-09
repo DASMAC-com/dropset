@@ -85,7 +85,13 @@ impl Operation for OpenVault {
                 )],
             });
         }
-        let half = |unset: bool| if unset { "to send" } else { "already set — skipped" };
+        let half = |unset: bool| {
+            if unset {
+                "to send"
+            } else {
+                "already set — skipped"
+            }
+        };
         let mut state = vault_state(idx, &vault);
         state.extend(registry.admin_bytes());
         Ok(Plan {

@@ -174,7 +174,10 @@ fn create_vault_seats_the_leader_with_outside_deposits_closed() {
     assert_eq!(vault.perf_fee_rate.get(), 25_000);
     assert_eq!(&vault.name[..6], b"SECOND");
     assert_eq!(
-        (vault.allow_outside_depositors, vault.outside_deposits_approved),
+        (
+            vault.allow_outside_depositors,
+            vault.outside_deposits_approved
+        ),
         (0, 0)
     );
     assert_eq!(world.balance(&world.leader), leader_balance);
@@ -200,22 +203,40 @@ fn open_vault_rerun_after_a_failed_second_half_sends_only_the_admin_half() {
     );
     let (_, vault) = world.read_vault().unwrap();
     assert_eq!(
-        (vault.allow_outside_depositors, vault.outside_deposits_approved),
+        (
+            vault.allow_outside_depositors,
+            vault.outside_deposits_approved
+        ),
         (1, 0)
     );
-    assert_eq!(leader - world.balance(&world.leader), 5_000, "the leader paid its half");
+    assert_eq!(
+        leader - world.balance(&world.leader),
+        5_000,
+        "the leader paid its half"
+    );
     assert_eq!(world.balance(&world.admin), admin);
 
     let (outcome, out) = drive(&world, &op, &[&world.leader, &world.admin], "yes\n");
-    assert_eq!(confirmed(outcome, &out).len(), 1, "only the admin half: {out}");
+    assert_eq!(
+        confirmed(outcome, &out).len(),
+        1,
+        "only the admin half: {out}"
+    );
     assert!(out.contains("leader half: already set"), "{out}");
     let (_, vault) = world.read_vault().unwrap();
     assert_eq!(
-        (vault.allow_outside_depositors, vault.outside_deposits_approved),
+        (
+            vault.allow_outside_depositors,
+            vault.outside_deposits_approved
+        ),
         (1, 1)
     );
     assert_eq!(leader - world.balance(&world.leader), 5_000);
-    assert_eq!(admin - world.balance(&world.admin), 5_000, "the admin paid its half");
+    assert_eq!(
+        admin - world.balance(&world.admin),
+        5_000,
+        "the admin paid its half"
+    );
 
     let (again, out) = drive(&world, &op, &[&world.leader, &world.admin], "yes\n");
     assert!(refused(again, &out).contains("already open"));

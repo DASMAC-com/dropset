@@ -364,7 +364,9 @@ mod tests {
         let (a, b) = (Pubkey::new_unique(), Pubkey::new_unique());
         let parsed = |line: String| parse_args(&args(&line)).unwrap().unwrap().command;
         assert_eq!(
-            parsed(format!("--config c create-market --base-mint {a} --quote-mint {b}")),
+            parsed(format!(
+                "--config c create-market --base-mint {a} --quote-mint {b}"
+            )),
             Command::CreateMarket {
                 base_mint: a,
                 quote_mint: b

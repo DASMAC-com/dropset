@@ -724,11 +724,10 @@ before the send:
 
 - `create-market --base-mint <pubkey> --quote-mint <pubkey>`: create the market
   for the two mints, signed and paid by the admin key, its fee waived.
-- `create-vault --name <name> --leader <pubkey> --quote <pubkey>
-  --perf-fee-ppm <ppm>`: create a vault on the config's market for the leader,
-  the admin key passing it as an override, with its create fee waived. Outside
-  deposits start closed. Refused when the leader already leads a vault there or
-  the name is taken.
+- `create-vault`, taking `--name`, `--leader`, `--quote` and `--perf-fee-ppm`:
+  create a vault on the config's market for the leader, the admin key passing
+  it as an override, with its create fee waived. Outside deposits start closed.
+  Refused when the leader already leads a vault there or the name is taken.
 - `open-vault --vault <n>`: open vault `#n` to outside depositors in two
   transactions, the leader key's allow and then the admin key's approval. A
   re-run after a failure sends only the missing half.
