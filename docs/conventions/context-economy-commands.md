@@ -158,9 +158,8 @@ The search, read and image levers live in sibling files, indexed there.
   which the one body actually needed still takes its own `get_issue`.
   When the target id is already known, skip the list entirely; when
   genuinely scanning, budget for the follow-up fetch rather than hoping
-  the rows will suffice. Each Linear echo is a fixed cost per call, and
-  the budget it belongs to is stated in
-  `docs/conventions/linear-automation.md`.
+  the rows will suffice. Each Linear echo is a fixed cost per call,
+  budgeted in `linear-echo.md` → "The nominal budget".
 
   **Field-select it, always — the `fields` argument exists.** For a
   dedup scan or a board read, `identifier`, `title` and `priority`

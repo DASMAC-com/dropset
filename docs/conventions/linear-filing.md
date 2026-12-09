@@ -7,8 +7,7 @@ field and the filing conventions, and the rule that no automated writer
 files a blocking edge (one scheduler exception aside). Split out of
 [`linear-automation.md`](linear-automation.md), which keeps the rest:
 the destination, the access paths, the session state machine, the title
-tokens, the PR-body tag rule, the field-only and append write paths and
-the echo budget.
+tokens and the PR-body tag rule.
 
 ## Structured filing fields
 

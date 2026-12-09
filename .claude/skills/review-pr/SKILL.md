@@ -558,8 +558,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    With the ask (or in-band line), move the tag to In Review (skipped only if no
    tag resolved) in one write, no retry loop (if its result disagrees, verify
-   once, report it; `docs/conventions/linear-automation.md` → "Field-only writes
-   go through `board_batch.py`, not the MCP"), deferred ticks riding
+   once, report it; `docs/conventions/linear-echo.md` → "Field-only writes go
+   through `board_batch.py`, not the MCP"), deferred ticks riding
    `linear_issue.py tick --state "In Review"`:
 
    ```sh
