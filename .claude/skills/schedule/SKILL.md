@@ -524,8 +524,8 @@ immediately.
 
 **A checkpoint is
 `planning_doc.py append-under --heading 'In-session notes' --file <note>`**:
-no anchor, no ops file, and a note with a code span is refused
-unwritten. Any other in-session write is
+no anchor, no ops file, and a note with a code span or a bare
+`name.ext` is refused unwritten. Any other in-session write is
 `planning_doc.py patch --ops <path>` (`linear_patch.py`'s ops), never
 the MCP `save_document` `patch`. Both read the write back and
 print a hash, not the body; never re-read the document to

@@ -213,20 +213,20 @@ avoidable cost. Never compensate — re-read.
 **For the Planning document, the re-read is the tool's, not yours.** One
 scheduler session re-read the whole document five times only to confirm a patch
 had landed, because the `save_document` response kept returning a stale
-timestamp. An in-session edit goes through `planning_doc.py patch --ops <file>`:
-it applies these same ops in process, reads the write back itself (re-reading
-after a short backoff while Linear still serves the pre-write body, as it did
-two seconds after one replace-sections write), and prints only the body's hash
-and the changed headings. `patch --verify <hash>` later confirms the stored body
-is still that one, and `patch --verify-file <path>` checks a wholesale write
-against the file it came from. Neither prints the body. Another session's
-handoff note goes through `planning_doc.py append-under --file <note>`: it
-matches the heading (by default `Notes for the next planning session`) by its
-text at any depth, appends at the end of the heading's own text, before any
-subheading, and refuses, before anything is written, a note with an inline code
-span, a `*` / `**` / `~~` span open across a line break, or a bare `name.ext`.
-That is a subset of the write-mangle rules below; the rest stay the writer's to
-keep.
+timestamp. An anchored in-session edit goes through
+`planning_doc.py patch --ops <file>`: it applies these same ops in process,
+reads the write back itself (re-reading after a short backoff while Linear still
+serves the pre-write body), and prints only the body's hash and the changed
+headings. `patch --verify <hash>` later confirms the stored body is still that
+one, and `patch --verify-file <path>` checks a wholesale write against the file
+it came from. Neither prints the body. A note appended under one heading (a
+checkpoint, a ruling, a handoff) goes through
+`planning_doc.py append-under --heading <text> --file <note>`: it matches the
+heading (by default `Notes for the next planning session`) by its text at any
+depth, appends at the end of the heading's own text, before any subheading, and
+refuses, before anything is written, a note with an inline code span, a `*` /
+`**` / `~~` span open across a line break, or a bare `name.ext`. That is a
+subset of the write-mangle rules below; the rest stay the writer's to keep.
 
 **The op payload field is `text`, not `content`.** An invalid-input
 error naming the patch field is what a wrong field name looks like.

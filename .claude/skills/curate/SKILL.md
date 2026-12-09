@@ -559,7 +559,8 @@ writes that adds a new ordering, and sends, one message per turn that needs it:
 - **A ruling or finding**: a dated note, then a task to its home
   (`linear-curator.md` → "Where a ruling or finding goes"). The note
   is `planning_doc.py append-under --heading 'In-session notes' --file <note>`,
-  no anchor or ops file; a code span in it is refused unwritten.
+  no anchor or ops file; a code span or a bare `name.ext` in it is
+  refused unwritten.
 
 **What the curator never writes:**
 
