@@ -7,9 +7,12 @@ included — runs in its own worktree, but that worktree is TEMPORARY WORKING
 STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
 Durable state is captured in **Linear**, and anything repo-bound lands later via
 a **follow-up worker task**. The filing and ratification procedure is the
-`architect` skill's (stage 2, `ratify-staged`). This is the canonical statement
-of the mechanism; the `architect` and `schedule` skills point here rather than
-redescribing it.
+`architect` skill's (stage 2, `ratify-staged`). This section and the four after
+it are the canonical statement of the mechanism; the `architect` and `schedule`
+skills point here rather than redescribing it.
+
+`schedule`, a base-repo verb, **gates its launch on a usable
+AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## Session and worktree naming
 
@@ -21,7 +24,7 @@ files or names one first.
 
 **One scheme for every session kind**: every session is linked to a Linear
 issue, so its worktree, branch and purge read the same whatever the verb. This
-table is the canonical statement; the `architect` section points here.
+table is the canonical statement; the `architect` skill points here.
 
 | Launch                  | Worktree    | Branch     | Tier     | Pruned when (upkeep, `--closed`), and what holds it    |
 | ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
@@ -174,7 +177,7 @@ idempotent, so there is no `resume` word.
 
 An architect session has **no PR to open** — the worktree arrives on its
 `eng-<n>` branch (see the table above), as any git worktree must carry one;
-these sessions simply never commit to or push it. A spec file, when one is
+the session simply never commits to or pushes it. A spec file, when one is
 warranted at all, sits **untracked** in the worktree at the **worktree root**,
 never under a repo-shaped path (the `architect` skill → "The deliverable: Linear
 tasks, and optionally a spec file"), as `<issue-number>-<topic>.md` — a bare
@@ -221,9 +224,6 @@ The spec's exit (a design's fold to the curator, a survey's one comment), the
 read-back protocol, the `NEEDS-` markers, `spec_markers.py` and the
 survey-shape rules are the `architect` skill's: "Work shapes", the stage 1
 and stage 2 procedure, and `closeout.md`.
-
-`schedule`, a base-repo verb, **gates its launch on a usable
-AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## The AWS login gate
 
