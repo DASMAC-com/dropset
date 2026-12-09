@@ -51,7 +51,8 @@ infra/aws/
   ordered alphabetically to satisfy `yamllint`; this is cosmetic —
   CloudFormation is key-order agnostic.
 - **No credentials in templates.** Secrets live in Secrets Manager and
-  SSM Parameter Store; templates only reference them by ARN.
+  SSM Parameter Store; templates only reference them by ARN. A plain
+  setting that is no secret (the node's) is created with its value.
 
 ## Deploy order and identities
 
@@ -268,9 +269,10 @@ What each holds:
   changes by a commit and a foundation deploy, never a `put-parameter`,
   so the stack never drifts; ECS reads it only when a task starts, so a
   running node takes it at its next task (a new tag or a forced new
-  deployment). CloudFormation does not adopt a parameter that already
-  exists, so delete any of the ten made by hand before the deploy that
-  creates them, while no task is starting. A task execution role and a
+  deployment). A create fails on a parameter that already exists, so
+  delete any of the ten made by hand before the deploy that creates
+  them, while no task is starting, carrying first into the template any
+  hand value that differs from its default. A task execution role and a
   task role per environment: the first pulls the image, writes the
   environment's log group (`/dropset-node/<env>`) and reads its secrets
   and parameters; the second carries the ECS Exec channel. A service
