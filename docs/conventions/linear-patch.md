@@ -4,8 +4,7 @@
 
 The `patch` argument, the zero-echo carve-out, anchors, the
 write-mangle rules and the write floor's read-once assumption. Split
-out of [`linear-automation.md`](linear-automation.md), where the
-field-only writes and the echo budget stay.
+out of [`linear-automation.md`](linear-automation.md).
 
 ## Partial edits — the `patch` argument
 
@@ -63,9 +62,9 @@ the file (`--id` with `--set FIELD=VALUE` / `--priority N|name`;
 dispatch gate's calls the MCP cannot reach: `approvals` is the
 gate's read half, exiting non-zero on any state other than Todo and
 printing each issue's open-thread count as information only, never a
-refusal (the gate itself is state Todo plus unblocked — see "Backlog
-reviews, Todo pulls"); `resolve` runs `commentResolve`, the fold's last
-call.
+refusal (the gate itself is state Todo plus unblocked — see
+`linear-backlog.md` → "The dispatch gate is two checks"); `resolve` runs
+`commentResolve`, the fold's last call.
 
 **Insertions include no separator of their own.** `append`, `prepend`,
 `insert_before` and `insert_after` splice the text in *immediately*
@@ -289,10 +288,9 @@ spans for this reason.
 
 ### The write floor assumes the body is read once
 
-The per-issue floor in `linear-automation.md` ("buffer folds; write them once")
-assumes a session reads the body at the start and holds it. **Amendment breaks
-that assumption**, and the resulting extra write is expected rather than a
-lapse.
+The per-issue floor (`linear-echo.md` → "The floor is structural") assumes a
+session reads the body at the start and holds it. **Amendment breaks that
+assumption**, and the resulting extra write is expected rather than a lapse.
 
 Concretely: when a body is amended under an implementation session
 *already working from* it, that session cannot see the change until its

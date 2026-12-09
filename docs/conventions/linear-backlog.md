@@ -50,7 +50,7 @@ advisor session's tasks under review, and the legacy `Audit findings` —
 is **parked**: filed so it is not lost,
 deliberately *not* in the inbox or the queue. A filing skill sets
 **state `Backlog` plus the milestone, in the creating call** (per
-`linear-automation.md` → "Relations and state belong in the CREATING
+`linear-echo.md` → "Relations and state belong in the CREATING
 call"). **Promotion is one
 write, the milestone clear**, which lands the issue in the inbox for the
 operator's review. Nothing about parking places or implies a blocking

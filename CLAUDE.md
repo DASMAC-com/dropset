@@ -158,13 +158,13 @@ doc. Every `save_issue` call echoes the
 full body, `patch` or not, so a body **append** goes through the zero-echo
 `.claude/tools/linear_issue.py append`, a checklist tick through
 `linear_issue.py tick`, and a **fold**'s ops file through
-`.claude/tools/linear_patch.py patch --ops <path> ENG-###` (same ops,
+`linear_patch.py patch --ops <path> ENG-###` (same ops,
 same atomic abort, no echo). Other **anchored** one-off edits stay on
 the MCP `patch`, where the abort is worth the echo. Non-body field
 writes go through `board_batch.py` (`state` is a single-issue alias).
 Anchors must match the **stored** text exactly once; Linear rewrites an
 `ENG-###` into a mention node, so never anchor on one. Detail:
-`linear-patch.md` → "Partial edits — the `patch` argument".
+`linear-patch.md` → "Partial edits", `linear-echo.md` → "Field-only".
 
 ### Backlog reviews, Todo pulls
 
