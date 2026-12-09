@@ -359,41 +359,35 @@ interpreter or command-runner wildcard is never firmed").
 
 ## Local integrations and guard hooks
 
-The **user-local Claude Code configuration** the repo documents but
-does **not** commit: the compound-shell, **git-grep**, destructive-command
-and AI-attribution guards above; the **worktree
-edit-path guard** (blocks a file-mutating tool targeting a base-repo
-absolute path from a worktree session, and advises on a `Read` there);
-the **pointer-branch guard** (Node staging, above);
-and the **private-key guard**
-with its `permissions.deny` rules (no agent session or sub-agent
-touches the mainnet keys or runs a mainnet operation; no escape
-marker), beside them the **inline-code deny rules** (the literal
-`python3 -c`, `sh -c`, `node -e` and kin: a backstop under a blanket
-interpreter allow, not a boundary). The daily upkeep pass names every
-`over-broad` allow rule in the shared project-local and user-level
-settings. Also the **cycle-due hook** (the daily roles' cycle check
-after every call, not only at idle points; an auto-compaction is a defect:
-`docs/conventions/cycle-due-hook.md`),
-the iTerm2 tab-color integration and the shell setup,
-including the **session secrets**, resolved from 1Password at launch
-(a dispatched tab is handed its dispatcher's over a one-shot pipe),
-never written to a config file. A 1Password SSH prompt for a private
-key from anything but the mainnet cockpit TUI is refused, commit
-signing excepted. Both settings files are git-ignored, so all of it is opt-in;
-`settings.local.json` is **one shared file resolved
-through worktrees to the main checkout**. A committed guard is **inert
-until wired**:
-`make hook-wiring` (also run by the daily upkeep pass) names every
-guard that cannot fire and writes nothing; the analyst's one ask
-applies a ticked wiring or deny-rule fix. The **session helpers**
-(`cdds`, `fleet` and the session verbs) *are* committed, at
-`.claude/shell/init.zsh`, sourced by one guarded shell-profile line;
-only the runtime config (model ids, 1Password coordinates, Linear ids,
-fleet knobs and the like) stays untracked, in the shell profile, its
-shape the committed
-`.claude/shell/runtime-config.manifest.json`, held to the code by
-`runtime_config_check.py`. Detail: `docs/conventions/local-integrations.md`.
+The **user-local Claude Code configuration** the repo documents but does **not**
+commit: the compound-shell, **git-grep**, destructive-command and AI-attribution
+guards above; the **worktree edit-path guard** (blocks a file-mutating tool
+targeting a base-repo absolute path from a worktree session, and advises on a
+`Read` there); the **pointer-branch guard** (Node staging, above); and the
+**private-key guard** with its `permissions.deny` rules (no agent session or
+sub-agent touches the mainnet keys or runs a mainnet operation; no escape
+marker), beside them the **inline-code deny rules** (the literal `python3 -c`,
+`sh -c`, `node -e` and kin: a backstop under a blanket interpreter allow, not a
+boundary). The daily upkeep pass names every `over-broad` allow rule in the
+shared project-local and user-level settings. Also the **cycle-due hook** (the
+daily roles' cycle check after every call, not only at idle points; an
+auto-compaction is a defect: `docs/conventions/cycle-due-hook.md`), the iTerm2
+tab-color integration and the shell setup, including the **session secrets**,
+resolved from 1Password at launch (a dispatched tab is handed its dispatcher's
+over a one-shot pipe), never written to a config file. A 1Password SSH prompt
+for a private key from anything but the mainnet cockpit TUI or `dropset-admin`
+is refused, commit signing excepted. Both settings files are git-ignored, so all
+of it is opt-in; `settings.local.json` is **one shared file resolved through
+worktrees to the main checkout**. A committed guard is **inert until wired**:
+`make hook-wiring` (also run by the daily upkeep pass) names every guard that
+cannot fire and writes nothing; the analyst's one ask applies a ticked wiring or
+deny-rule fix. The **session helpers** (`cdds`, `fleet` and the session verbs)
+*are* committed, at `.claude/shell/init.zsh`, sourced by one guarded
+shell-profile line; only the runtime config (model ids, 1Password coordinates,
+Linear ids, fleet knobs and the like) stays untracked, in the shell profile, its
+shape the committed `.claude/shell/runtime-config.manifest.json`, held to the
+code by `runtime_config_check.py`. Detail:
+`docs/conventions/local-integrations.md`.
 
 ### Session substrate: capability, not attendance
 

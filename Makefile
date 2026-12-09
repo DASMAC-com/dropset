@@ -641,6 +641,14 @@ mainnet-demo:
 tui-ceremony-e2e: program
 	cargo test -p dropset-tui e2e:: -- --ignored --nocapture
 
+# Every dropset-admin command end to end on a local validator of its own
+# (ports picked per process, so it runs beside `make tui`), signed through a
+# throwaway ssh-agent holding generated test keys. Ignored by plain
+# `cargo test` because it needs the validator, ssh-agent and the artifact.
+.PHONY: admin-localnet-test
+admin-localnet-test: program
+	cargo test -p dropset-admin --test localnet -- --ignored --nocapture
+
 # Headless rent reclamation — the same teardown the TUI's "Teardown & reclaim"
 # action runs, with no UI. Defaults to localnet; pass WALLET to override the
 # admin keypair and ARGS for the rest (e.g. a real cluster, which prompts for

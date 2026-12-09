@@ -299,6 +299,54 @@ class CockpitTests(Base):
             "cargo build -p dropset-tui --release",
         )
 
+    def test_the_admin_tool_with_a_config_or_through_cargo_run(self):
+        # Its cluster is in the config file, so every config counts as mainnet.
+        self.assertBlocked(
+            "dropset-admin --config ~/admin/mainnet.toml cancel-quote --vault 1",
+            "./target/debug/dropset-admin cancel-quote --vault 1 --config=x.toml",
+            "cargo run -p dropset-admin -- --config x.toml cancel-quote --vault 1",
+            "cargo run --package=dropset-admin",
+            "cargo r -pdropset-admin -- --help",
+            "cargo run --bin dropset-admin -- --config x",
+            "cargo run --manifest-path ./admin/Cargo.toml -- --config x",
+            "true; dropset-admin --config x cancel-quote --vault 2",
+        )
+
+    def test_a_bare_cargo_run_inside_the_admin_crate_is_blocked(self):
+        import tempfile
+
+        def run_in(cwd, command="cargo run -- --config x"):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            return guard.evaluate(payload, ENV, cwd)[0]
+
+        with tempfile.TemporaryDirectory() as root:
+            crate = os.path.join(root, "admin")
+            os.makedirs(os.path.join(crate, "src"))
+            with open(os.path.join(crate, "Cargo.toml"), "w", encoding="utf-8") as fh:
+                fh.write('[package]\nname = "dropset-admin"\n')
+            self.assertEqual(run_in(crate), 2)
+            self.assertEqual(run_in(os.path.join(crate, "src")), 2)
+            # A relative manifest is resolved against the cwd and read.
+            self.assertEqual(
+                run_in(crate, "cargo run --manifest-path Cargo.toml -- x"), 2
+            )
+            self.assertEqual(run_in(crate, "cargo run --manifest-path ./Cargo.toml"), 2)
+            # A directory merely called `admin` is not the crate.
+            other = os.path.join(root, "home", "admin")
+            os.makedirs(other)
+            self.assertEqual(run_in(other), 0)
+
+    def test_the_admin_tool_help_tests_and_builds(self):
+        self.assertAllowed(
+            "dropset-admin --help",
+            "cargo test -p dropset-admin",
+            "cargo build -p dropset-admin --release",
+            "make admin-localnet-test",
+            # Cargo's own `--config` on another package is not the admin tool's.
+            "cargo run -p dropset-node --config build.jobs=2",
+            "grep -n dropset-admin Makefile",
+        )
+
 
 class ReferenceFileTests(Base):
     """Rule 5: mutation of the four reference files."""

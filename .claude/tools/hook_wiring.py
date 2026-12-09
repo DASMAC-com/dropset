@@ -188,6 +188,8 @@ REFERENCE_FILES = (
 REQUIRED_DENY_RULES = (
     "Bash(op:*)",
     "Bash(make tui-mainnet:*)",
+    "Bash(dropset-admin:*)",
+    "Bash(cargo run -p dropset-admin:*)",
     *(f"Edit({path})" for path in REFERENCE_FILES),
 )
 

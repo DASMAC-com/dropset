@@ -14,6 +14,7 @@ overflow-checks = true
 
 [workspace]
 members = [
+  "admin",
   "bots/maker-bot",
   "bots/taker-bot",
   "db-schema",

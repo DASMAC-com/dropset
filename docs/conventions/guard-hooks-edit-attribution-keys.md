@@ -195,16 +195,13 @@ brief:
    carry the `op run` the collectors and the keyed frontend need.
 1. Any `SSH_AUTH_SOCK`, `OP_SESSION_*` or `OP_SERVICE_ACCOUNT_TOKEN`
    assignment, `ssh-add`, `ssh-keygen -Y sign`, and `--session`.
-1. The **mainnet cockpit** — the TUI pointed at mainnet, which signs
-   through the 1Password SSH agent, every prompt approved by the
-   operator with biometrics — and the key-handling commands the hook
-   groups with it: `make tui-mainnet`; `make teardown` (or
-   `dropset-teardown`) with a non-localnet `--rpc-url`, `ARGS` given as
-   a make argument or set in the environment; `dropset-tui` or any
-   `cargo run` with `--cluster mainnet` or `--keys-file`.
-   `make mainnet-demo` (watch-only, ephemeral key) is allowed by the
-   hook; the cockpit binary itself refuses a mainnet run when
-   `CLAUDECODE` is non-empty.
+1. The **mainnet signers**, which sign through the 1Password SSH agent:
+   `make tui-mainnet`; `make teardown` (or `dropset-teardown`) with a
+   non-localnet `--rpc-url`, in `ARGS` or the environment; `dropset-tui`
+   or any `cargo run` with `--cluster mainnet` or `--keys-file`;
+   `dropset-admin` with `--config` (its cluster is in the file) and any
+   `cargo run` of it. `make mainnet-demo` (watch-only) is allowed; each
+   binary also refuses an agent shell itself (`CLAUDECODE` non-empty).
 1. Mutation of the four **reference files** — `tui/private-keys.env`,
    `infra/localnet/secrets.local.env`, `frontend/.env.local` and
    `~/.config/1Password/ssh/agent.toml` — through `Edit` / `Write` /
@@ -298,9 +295,8 @@ matcher selects:
 }
 ```
 
-Third, the deny rules, in the same file, in three groups — every direct
-`op`, the mainnet cockpit target, and edits to the four reference
-files:
+Third, the deny rules, in the same file: every direct `op`, the mainnet
+signers, and edits to the four reference files:
 
 ```json
 {
@@ -308,6 +304,8 @@ files:
     "deny": [
       "Bash(op:*)",
       "Bash(make tui-mainnet:*)",
+      "Bash(dropset-admin:*)",
+      "Bash(cargo run -p dropset-admin:*)",
       "Edit(//**/tui/private-keys.env)",
       "Edit(//**/infra/localnet/secrets.local.env)",
       "Edit(//**/frontend/.env.local)",
