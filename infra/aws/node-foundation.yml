@@ -27,21 +27,11 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-image-repository-uri'
     Value: !GetAtt 'NodeImageRepository.RepositoryUri'
-  ProdEvmRpcUrlsSecretArn:
-    Description: 'Prod EVM_RPC_URLS secret.'
-    Export:
-      Name: !Sub '${EnvironmentName}-prod-evm-rpc-urls-secret-arn'
-    Value: !Ref 'ProdEvmRpcUrlsSecret'
   ProdServiceStackRoleArn:
     Description: 'Prod service stack role (what CloudFormation runs it as).'
     Export:
       Name: !Sub '${EnvironmentName}-prod-service-stack-role-arn'
     Value: !GetAtt 'ProdServiceStackRole.Arn'
-  ProdSolanaRpcUrlSecretArn:
-    Description: 'Prod SOLANA_RPC_URL secret.'
-    Export:
-      Name: !Sub '${EnvironmentName}-prod-solana-rpc-url-secret-arn'
-    Value: !Ref 'ProdSolanaRpcUrlSecret'
   ProdTaskExecutionRoleArn:
     Description: 'Prod task execution role (what ECS uses to start the node).'
     Export:
@@ -52,21 +42,11 @@ Outputs:
     Export:
       Name: !Sub '${EnvironmentName}-prod-task-role-arn'
     Value: !GetAtt 'ProdTaskRole.Arn'
-  StagingEvmRpcUrlsSecretArn:
-    Description: 'Staging EVM_RPC_URLS secret.'
-    Export:
-      Name: !Sub '${EnvironmentName}-staging-evm-rpc-urls-secret-arn'
-    Value: !Ref 'StagingEvmRpcUrlsSecret'
   StagingServiceStackRoleArn:
     Description: 'Staging service stack role.'
     Export:
       Name: !Sub '${EnvironmentName}-staging-service-stack-role-arn'
     Value: !GetAtt 'StagingServiceStackRole.Arn'
-  StagingSolanaRpcUrlSecretArn:
-    Description: 'Staging SOLANA_RPC_URL secret.'
-    Export:
-      Name: !Sub '${EnvironmentName}-staging-solana-rpc-url-secret-arn'
-    Value: !Ref 'StagingSolanaRpcUrlSecret'
   StagingTaskExecutionRoleArn:
     Description: 'Staging task execution role.'
     Export:
@@ -285,12 +265,32 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::ECR::Repository'
-  # The node's five plain settings per environment, read by the service
-  # stack's task definition from /<env>/<setting>. Each value is the node's
-  # own default (docs/node.md); a change is a commit and a foundation deploy,
-  # never a put-parameter, so the stack never drifts. ECS reads a value only
-  # at a task's start, and stops a new container that names a missing
-  # parameter.
+  # The node's per-environment config, in key order: secrets and plain
+  # settings interleave. C3. Each secret is created empty and filled by hand;
+  # ECS stops a new container whose secret is missing or empty. The names are
+  # the ones node-service.yml reads, <env>/rpc/<chain> and
+  # <env>/<exchange>/key-id and /secret, each behind that stack's switch. The
+  # five plain settings are read by the service stack's task definition from
+  # /<env>/<setting>. Each value is the node's own default (docs/node.md); a
+  # change is a commit and a foundation deploy, never a put-parameter, so the
+  # stack never drifts. ECS reads a value only at a task's start, and stops a
+  # new container that names a missing parameter.
+  ProdCoinbaseKeyIdSecret:
+    Properties:
+      Description: 'DROPSET_NODE_COINBASE_KEY_ID: the Coinbase API key id.'
+      Name: !Sub '${EnvironmentName}-prod/coinbase/key-id'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  ProdCoinbaseSecretSecret:
+    Properties:
+      Description: 'DROPSET_NODE_COINBASE_SECRET: the Coinbase API secret.'
+      Name: !Sub '${EnvironmentName}-prod/coinbase/secret'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   ProdEnableParameter:
     Properties:
       Description: 'DROPSET_NODE_ENABLE: the modules the prod node runs.'
@@ -300,16 +300,6 @@ Resources:
       Type: 'String'
       Value: 'ingest,record'
     Type: 'AWS::SSM::Parameter'
-  # C3. Each secret is created empty and filled by hand; ECS stops a new
-  # container whose secret is missing or empty.
-  ProdEvmRpcUrlsSecret:
-    Properties:
-      Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
-      Name: !Sub '${EnvironmentName}-prod/evm/rpc-urls'
-      Tags:
-      - Key: 'project'
-        Value: 'dropset-node'
-    Type: 'AWS::SecretsManager::Secret'
   ProdFeeRefreshSecsParameter:
     Properties:
       Description: 'DROPSET_NODE_FEE_REFRESH_SECS for the prod node.'
@@ -328,6 +318,22 @@ Resources:
       Type: 'String'
       Value: '60'
     Type: 'AWS::SSM::Parameter'
+  ProdKrakenKeyIdSecret:
+    Properties:
+      Description: 'DROPSET_NODE_KRAKEN_KEY_ID: the Kraken API key id.'
+      Name: !Sub '${EnvironmentName}-prod/kraken/key-id'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  ProdKrakenSecretSecret:
+    Properties:
+      Description: 'DROPSET_NODE_KRAKEN_SECRET: the Kraken API secret.'
+      Name: !Sub '${EnvironmentName}-prod/kraken/secret'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   ProdQueueMbParameter:
     Properties:
       Description: 'DROPSET_NODE_QUEUE_MB for the prod node.'
@@ -337,6 +343,30 @@ Resources:
       Type: 'String'
       Value: '256'
     Type: 'AWS::SSM::Parameter'
+  ProdRpcBaseSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_BASE: the Base RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-prod/rpc/base'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  ProdRpcEthereumSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_ETHEREUM: the Ethereum RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-prod/rpc/ethereum'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  ProdRpcSolanaSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_SOLANA: the Solana RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-prod/rpc/solana'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   ProdSampleSecsParameter:
     Properties:
       Description: 'DROPSET_NODE_SAMPLE_SECS for the prod node.'
@@ -458,14 +488,6 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
-  ProdSolanaRpcUrlSecret:
-    Properties:
-      Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
-      Name: !Sub '${EnvironmentName}-prod/solana/rpc-url'
-      Tags:
-      - Key: 'project'
-        Value: 'dropset-node'
-    Type: 'AWS::SecretsManager::Secret'
   # I10, prod: Git sync watches the prod branch and updates the prod service
   # stack from its deployment file.
   ProdSyncConfiguration:
@@ -515,10 +537,17 @@ Resources:
             Effect: 'Allow'
             Resource: !Sub >-
               arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-prod:log-stream:*
+          # Each secret the service names, by its full ARN, not the prefix.
           - Action: 'secretsmanager:GetSecretValue'
             Effect: 'Allow'
-            Resource: !Sub >-
-              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}-prod/*
+            Resource:
+            - !Ref 'ProdCoinbaseKeyIdSecret'
+            - !Ref 'ProdCoinbaseSecretSecret'
+            - !Ref 'ProdKrakenKeyIdSecret'
+            - !Ref 'ProdKrakenSecretSecret'
+            - !Ref 'ProdRpcBaseSecret'
+            - !Ref 'ProdRpcEthereumSecret'
+            - !Ref 'ProdRpcSolanaSecret'
           - Action: 'ssm:GetParameters'
             Effect: 'Allow'
             Resource: !Sub >-
@@ -593,6 +622,22 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::CodeStarConnections::RepositoryLink'
+  StagingCoinbaseKeyIdSecret:
+    Properties:
+      Description: 'DROPSET_NODE_COINBASE_KEY_ID: the Coinbase API key id.'
+      Name: !Sub '${EnvironmentName}-staging/coinbase/key-id'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  StagingCoinbaseSecretSecret:
+    Properties:
+      Description: 'DROPSET_NODE_COINBASE_SECRET: the Coinbase API secret.'
+      Name: !Sub '${EnvironmentName}-staging/coinbase/secret'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   StagingEnableParameter:
     Properties:
       Description: 'DROPSET_NODE_ENABLE: the modules the staging node runs.'
@@ -602,14 +647,6 @@ Resources:
       Type: 'String'
       Value: 'ingest,record'
     Type: 'AWS::SSM::Parameter'
-  StagingEvmRpcUrlsSecret:
-    Properties:
-      Description: 'EVM_RPC_URLS: one JSON object, an RPC URL per chain.'
-      Name: !Sub '${EnvironmentName}-staging/evm/rpc-urls'
-      Tags:
-      - Key: 'project'
-        Value: 'dropset-node'
-    Type: 'AWS::SecretsManager::Secret'
   # The agent's shell on a staging task, through ECS Exec. A policy of its
   # own, since the deploy-read policy grants no write. ECS Exec documents
   # ExecuteCommand on the cluster and its tasks plus DescribeTasks, which
@@ -649,6 +686,22 @@ Resources:
       Type: 'String'
       Value: '60'
     Type: 'AWS::SSM::Parameter'
+  StagingKrakenKeyIdSecret:
+    Properties:
+      Description: 'DROPSET_NODE_KRAKEN_KEY_ID: the Kraken API key id.'
+      Name: !Sub '${EnvironmentName}-staging/kraken/key-id'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  StagingKrakenSecretSecret:
+    Properties:
+      Description: 'DROPSET_NODE_KRAKEN_SECRET: the Kraken API secret.'
+      Name: !Sub '${EnvironmentName}-staging/kraken/secret'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   StagingQueueMbParameter:
     Properties:
       Description: 'DROPSET_NODE_QUEUE_MB for the staging node.'
@@ -658,6 +711,30 @@ Resources:
       Type: 'String'
       Value: '256'
     Type: 'AWS::SSM::Parameter'
+  StagingRpcBaseSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_BASE: the Base RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-staging/rpc/base'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  StagingRpcEthereumSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_ETHEREUM: the Ethereum RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-staging/rpc/ethereum'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
+  StagingRpcSolanaSecret:
+    Properties:
+      Description: 'DROPSET_NODE_RPC_SOLANA: the Solana RPC endpoint.'
+      Name: !Sub '${EnvironmentName}-staging/rpc/solana'
+      Tags:
+      - Key: 'project'
+        Value: 'dropset-node'
+    Type: 'AWS::SecretsManager::Secret'
   StagingSampleSecsParameter:
     Properties:
       Description: 'DROPSET_NODE_SAMPLE_SECS for the staging node.'
@@ -770,14 +847,6 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
-  StagingSolanaRpcUrlSecret:
-    Properties:
-      Description: 'SOLANA_RPC_URL: the Solana RPC endpoint.'
-      Name: !Sub '${EnvironmentName}-staging/solana/rpc-url'
-      Tags:
-      - Key: 'project'
-        Value: 'dropset-node'
-    Type: 'AWS::SecretsManager::Secret'
   # I10, staging: the staging branch and service stack.
   StagingSyncConfiguration:
     Condition: 'StagingSyncEnabledSet'
@@ -823,8 +892,14 @@ Resources:
               arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/dropset-node/${EnvironmentName}-staging:log-stream:*
           - Action: 'secretsmanager:GetSecretValue'
             Effect: 'Allow'
-            Resource: !Sub >-
-              arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EnvironmentName}-staging/*
+            Resource:
+            - !Ref 'StagingCoinbaseKeyIdSecret'
+            - !Ref 'StagingCoinbaseSecretSecret'
+            - !Ref 'StagingKrakenKeyIdSecret'
+            - !Ref 'StagingKrakenSecretSecret'
+            - !Ref 'StagingRpcBaseSecret'
+            - !Ref 'StagingRpcEthereumSecret'
+            - !Ref 'StagingRpcSolanaSecret'
           - Action: 'ssm:GetParameters'
             Effect: 'Allow'
             Resource: !Sub >-

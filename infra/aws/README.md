@@ -191,7 +191,7 @@ service stacks: `dropset-node-connection` (`node-connection.yml`),
 `dropset-node-network` (`node-network.yml`). All three pass
 `EnvironmentName` `dropset-node`; the resources that exist once per
 environment inside them append `-prod` or `-staging` (the role
-`dropset-node-prod-task`, the secret `dropset-node-prod/solana/rpc-url`).
+`dropset-node-prod-task`, the secret `dropset-node-prod/rpc/solana`).
 Every node resource that takes tags carries `project=dropset-node`.
 
 **All three are created and changed from the admin login**, in the
@@ -260,8 +260,11 @@ What each holds:
   `docker-hub`), its credential secret `ecr-pullthroughcache/docker-hub`,
   and the cache repository `docker-hub/dasmac/dropset-node`, created
   ahead of the first pull so that it is immutable and keeps the newest 50
-  images. The node's secrets, `<env>/solana/rpc-url` and
-  `<env>/evm/rpc-urls`, for prod and staging. The node's five plain
+  images. The node's seven secrets, per environment, under the names the
+  service template reads: `<env>/rpc/solana`, `<env>/rpc/ethereum` and
+  `<env>/rpc/base`, and `<env>/kraken/key-id`, `<env>/kraken/secret`,
+  `<env>/coinbase/key-id` and `<env>/coinbase/secret`. The node reads no
+  other secret: the service template names only these. The node's five plain
   settings in Parameter Store, per environment, each at the node's own
   default (`docs/node.md`): `/<env>/enable` `ingest,record`,
   `/<env>/queue-mb` `256`, `/<env>/fee-refresh-secs` `3600`,
@@ -274,8 +277,9 @@ What each holds:
   them, while no task is starting, carrying first into the template any
   hand value that differs from its default. A task execution role and a
   task role per environment: the first pulls the image, writes the
-  environment's log group (`/dropset-node/<env>`) and reads its secrets
-  and parameters; the second carries the ECS Exec channel. A service
+  environment's log group (`/dropset-node/<env>`) and reads its seven
+  secrets, each by its own ARN, and its parameters; the second carries the
+  ECS Exec channel. A service
   stack role per environment (`<env>-service-stack`, trusted by
   CloudFormation only), described with the service stacks
   below. The deploy watcher, behind two switches, `ProdSyncEnabled` and
@@ -322,7 +326,9 @@ What each holds:
 fill them by hand: the credential secret takes the JSON object
 `{"username": "<docker-hub-user>", "accessToken": "<read-only token>"}`,
 the shape ECR's Docker Hub cache reads, and the node's secrets take
-their RPC values. A new container whose secret is empty does not start.
+their RPC endpoints and exchange keys. A new container whose listed
+secret is empty does not start, so each stays unlisted, behind its
+service switch, until it is filled.
 The AWS docs do not say whether the cache rule's create accepts a secret
 with no value yet, and a failed create rolls the stack back, deleting
 the secret with it. So run the foundation's **first** deploy with
