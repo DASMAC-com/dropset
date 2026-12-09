@@ -6,8 +6,8 @@
 //!
 //! On the ten-vault cold book (`common::cold_book`), it records the compute
 //! a 1-leg and a [`MAX_LEGS_PER_SWAP`]-leg take cost under the caller, and
-//! whether the 32 KiB bump heap still holds the capped take one invocation
-//! deeper. Then, directly, it pins that the leg cap ends in
+//! that the capped take still completes there, within the 32 KiB default
+//! program heap. Then, directly, it pins that the leg cap ends in
 //! `ExactInShortFill`.
 
 mod common;
@@ -212,9 +212,12 @@ fn a_take_under_a_calling_program_fits_at_the_leg_cap() {
             );
             assert_eq!(r.legs, legs, "side {side}: legs filled");
         }
-        // The capped take completing at all is the heap result: the heap
-        // is dropset's own invocation's, and a take past it aborts. It must
-        // also fit what clients send for a take.
+        // Completing at the cap shows the heap bound holds under a caller.
+        // It must also fit what clients send for a take.
+        println!(
+            "side-{side}: the 32 KiB default program heap holds a {cap}-leg take \
+             under the caller"
+        );
         assert!(
             capped.tx_cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
             "side {side}: the capped take under the caller used {} CU, over the \
@@ -240,24 +243,28 @@ fn book_state(f: &Fixture, taker: &Keypair) -> Vec<u64> {
     s
 }
 
-/// An input that needs more than [`MAX_LEGS_PER_SWAP`] legs: `swap_exact_in`
-/// fails with `ExactInShortFill` and moves nothing, while `swap` on the
-/// same snapshot fills exactly the cap and keeps the change.
+/// An input the book can fill, but only across more than
+/// [`MAX_LEGS_PER_SWAP`] legs: one leg's worth past what fills the cap.
+/// `swap_exact_in` fails with `ExactInShortFill` and moves nothing, while
+/// `swap` on the same snapshot fills exactly the cap and keeps the change,
+/// and a second `swap` for that change fills all of it, so the book was not
+/// what ran out.
 #[test]
 fn a_take_past_the_leg_cap_is_a_short_fill() {
     for side in [BUY, SELL] {
+        let amount = capped_input(side) + ONE_LEG_IN;
         let (mut f, taker) = ten_vault_book();
-        let (budget, limit) = sweep(side);
+        let (_, limit) = sweep(side);
         let before = book_state(&f, &taker);
         let snapshot = f.svm.clone();
 
-        let exact = f.swap_exact_in_ix(&taker.pubkey(), side, budget, limit);
+        let exact = f.swap_exact_in_ix(&taker.pubkey(), side, amount, limit);
         let err = send_at_max_cu(&mut f, &taker, exact).unwrap_err();
         assert_program_error(&err, DropsetError::ExactInShortFill);
         assert_eq!(book_state(&f, &taker), before, "side {side}: nothing moved");
 
         f.svm = snapshot;
-        let swap = f.swap_ix(&taker.pubkey(), side, budget, limit, 1);
+        let swap = f.swap_ix(&taker.pubkey(), side, amount, limit, 1);
         let meta = send_at_max_cu(&mut f, &taker, swap).expect("swap fills to the cap");
         assert_eq!(
             common::events::fills(&meta).len(),
@@ -267,8 +274,19 @@ fn a_take_past_the_leg_cap_is_a_short_fill() {
         let input = if side == BUY { 1 } else { 0 };
         let spent = before[input] - book_state(&f, &taker)[input];
         assert!(
-            spent > 0 && spent < budget,
-            "side {side}: swap keeps the change, spent {spent} of {budget}"
+            spent > 0 && spent < amount,
+            "side {side}: swap keeps the change, spent {spent} of {amount}"
+        );
+
+        let change = amount - spent;
+        let mid = book_state(&f, &taker)[input];
+        f.svm.expire_blockhash();
+        let rest = f.swap_ix(&taker.pubkey(), side, change, limit, 1);
+        send_at_max_cu(&mut f, &taker, rest).expect("the change fills");
+        assert_eq!(
+            mid - book_state(&f, &taker)[input],
+            change,
+            "side {side}: the book fills the input past the cap"
         );
     }
 }

@@ -8,6 +8,9 @@
 //! in order, the first being the taker. Data: the taker's bump, then
 //! `swap_exact_in`'s instruction data verbatim. Every account is forwarded
 //! with the flags it arrived with, except that the taker is marked a signer.
+//!
+//! **Never deploy it.** The callee is whatever program the first account
+//! names, unchecked, so the derived taker signs any instruction for anyone.
 
 #![no_std]
 

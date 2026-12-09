@@ -3034,11 +3034,11 @@ transaction), measured per side:
 
 Dropset's own reading is identical to the same take sent directly, so
 the CPI costs only the caller's 2,013 CU. A take at `MAX_LEGS_PER_SWAP`
-(19 legs) completes, so the 32 KiB bump heap holds at the cap one
-invocation deeper: the heap belongs to dropset's own invocation, not the
-caller's. The capped take needs a compute budget past the 200k default,
-well within the `SWAP_COMPUTE_UNIT_LIMIT` (600k) clients send. A take
-the book could fill only across more than 19 legs fails with
+(19 legs) completes under the caller, so the cap's bound on the 32 KiB
+default program heap holds one invocation deeper. The capped take needs
+a compute budget past the 200k default, well within the
+`SWAP_COMPUTE_UNIT_LIMIT` (600k) clients send. Sent directly, a take the
+book could fill only across more than 19 legs fails with
 `ExactInShortFill` and moves nothing, while `swap` on the same state
 fills exactly 19 legs and keeps the change.
 
