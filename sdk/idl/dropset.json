@@ -2881,7 +2881,7 @@
         {
           "name": "taker",
           "docs": [
-            "Taker. Signs the input transfer; pays for nothing, so read-only."
+            "Taker. Signs the input transfer; pays no lamports, so read-only."
           ],
           "signer": true
         },
