@@ -602,7 +602,9 @@ def postgres_test_roots(root: Path | None = None) -> tuple[str, ...]:
     an added file of Docker-gated tests resolved no Postgres target. An ignored
     test outside this set runs in no CI job, so its change triggers nothing. A
     missing Makefile or variable, or a name no manifest declares, selects
-    nothing; `postgres_ci_wiring.py` keeps the target itself honest.
+    nothing; `postgres_ci_wiring.py` keeps the target itself honest. Only the
+    plain `:=` / `=` line is read, so a crate added by `+=` is missed here and
+    reported by that hook, which reads the same line.
     """
     root = root or repo_root()
     try:
@@ -613,7 +615,8 @@ def postgres_test_roots(root: Path | None = None) -> tuple[str, ...]:
     if not names:
         return ()
     manifests = _git(
-        ["ls-files", "-z", "--full-name", "--", ":(top,glob)**/Cargo.toml"]
+        ["ls-files", "-z", "--full-name", "--", ":(top,glob)**/Cargo.toml"],
+        cwd=root,
     )
     roots = []
     for rel in sorted(p for p in manifests.split("\0") if p):
@@ -623,8 +626,13 @@ def postgres_test_roots(root: Path | None = None) -> tuple[str, ...]:
             continue
         if package_name(text) in names:
             crate = posixpath.dirname(rel)
-            roots.append(f"{crate}/**" if crate else "**")
+            roots.append(f"{crate}/**" if crate else EVERY_PATH)
     return tuple(roots)
+
+
+#: The root a crate at the repo root selects. `matches_any` reads a bare `**`
+#: as a literal path, never as "everything", so it is matched by equality.
+EVERY_PATH = "**"
 
 
 def ignored_test_files(paths, read=None, roots=None) -> list[str]:
@@ -637,18 +645,26 @@ def ignored_test_files(paths, read=None, roots=None) -> list[str]:
     attribute untouched, and the over-broad direction costs one suite run. The
     post-image is what is read, so an added file and a modified file gaining
     its first ignored test both count. ``roots`` defaults to
-    :func:`postgres_test_roots`.
+    :func:`postgres_test_roots`, and the default read resolves each path
+    against the repo root, so a run from a subdirectory reads the same files.
     """
-    read = read or _read_post_image
     rs = [p for p in paths if p.endswith(".rs")]
     if not rs:
         return []
-    if roots is None:
-        roots = postgres_test_roots()
+    if read is None or roots is None:
+        root = repo_root()
+        if read is None:
+
+            def read(p: str) -> str | None:
+                return _read_post_image(str(root / p))
+
+        if roots is None:
+            roots = postgres_test_roots(root)
+    every = EVERY_PATH in roots
     return sorted(
         p
         for p in rs
-        if matches_any(p, roots)
+        if (every or matches_any(p, roots))
         and p not in POSTGRES_TEST_EXCLUDES
         and IGNORE_ATTR in (read(p) or "")
     )

@@ -1498,6 +1498,16 @@ class GateTests(unittest.TestCase):
         )
         self.assert_postgres_resolved("node/src/db/mod.rs")
 
+    def test_the_ignored_test_check_reads_from_the_root_in_a_subdirectory(self):
+        # Paths are repo-relative, so a cwd-relative read would miss them all.
+        self.seed_postgres_selection()
+        self.commit("node/src/db/tests/container.rs", self.IGNORED, "Add")
+        os.chdir(self.repo / "node")
+        self.assertEqual(
+            rd.ignored_test_files(["node/src/db/tests/container.rs"]),
+            ["node/src/db/tests/container.rs"],
+        )
+
     def test_an_ignored_test_outside_the_selection_resolves_nothing(self):
         self.seed_postgres_selection()
         self.commit("feeds/tests/store.rs", self.IGNORED, "Unselected")
@@ -1663,6 +1673,24 @@ class ResolveTargetsTests(unittest.TestCase):
                 self.assertEqual(rd.postgres_test_roots(root), ("node/**",))
             (root / "Makefile").write_text("all:\n", encoding="utf-8")
             self.assertEqual(rd.postgres_test_roots(root), ())
+
+    def test_a_crate_at_the_repo_root_selects_every_file(self):
+        # `matches_any` reads a bare `**` literally, so it would select nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Makefile").write_text(
+                "POSTGRES_TEST_CRATES := top\n", encoding="utf-8"
+            )
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "top"\n', encoding="utf-8"
+            )
+            with mock.patch.object(rd, "_git", return_value="Cargo.toml"):
+                roots = rd.postgres_test_roots(root)
+        self.assertEqual(roots, (rd.EVERY_PATH,))
+        files = {"src/db.rs": "#[test]\n#[ignore]\nfn a() {}\n"}
+        self.assertEqual(
+            rd.ignored_test_files(files, read=files.get, roots=roots), ["src/db.rs"]
+        )
 
     def test_every_asm_offset_input_resolves_the_parity_target(self):
         for path in (
