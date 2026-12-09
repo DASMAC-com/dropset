@@ -136,14 +136,15 @@ CLI's `worktree-<n>`, which `init-pr` renames — see
   no PR" for the shape.
 
 - **`schedule [anthropic|bedrock]`** — start **or resume** the **scheduler**'s
-  session. It derives the session name `schedule-<day-of-month>` from today's
-  date (run on the 14th → `schedule-14`; the daily id seed, the cycle counter
-  and markers and the iTerm role stay keyed `plan`, the skill's old name, so
-  existing ids keep resolving), `cd`s to the base repo, and launches
-  Claude Code on the advisor tier with `/schedule` as the initial prompt, on
-  Bedrock. The optional word is the substrate override — `schedule anthropic`
-  for the subscription; a reopen keeps the substrate its session recorded. See
-  `session-helpers.md` → "The substrate override" for the retention line.
+  session; `plan` is its one alias, same arguments. It derives the session name
+  `schedule-<day-of-month>` from today's date (run on the 14th → `schedule-14`;
+  the daily id seed, the cycle counter and markers and the iTerm role stay keyed
+  `plan`, the skill's old name, so existing ids keep resolving), `cd`s to the
+  base repo, and launches Claude Code on the advisor tier with `/schedule` as
+  the initial prompt, on Bedrock. The optional word is the substrate override —
+  `schedule anthropic` for the subscription; a reopen keeps the substrate its
+  session recorded. See `session-helpers.md` → "The substrate override" for the
+  retention line.
 
   `schedule` is **idempotent by design** — if today's latest `schedule-<day>`
   session (see cycling below) exists it resumes it, otherwise it creates
