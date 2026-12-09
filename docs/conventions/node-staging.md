@@ -76,9 +76,9 @@ ordinary branch, and `node_staging.py` itself.
 
 **Its limit, plainly:** it reads command text, so it guards sessions
 that follow the rules, not a determined bypass. A script file, the fields
-of an `--input` request body, a workflow named by numeric id or display
-name, a merge or rerun whose target it cannot see, and a push whose
-destination is implicit all pass it. The last is the one a careful
+of an `--input` request body, a workflow named by numeric id, a merge
+or rerun whose target it cannot see, and a push whose destination is
+implicit all pass it. The last is the one a careful
 session could hit: a bare `git push` (or `git push origin HEAD`) from a
 local `staging` or `prod` checkout updates that branch, so never check
 either one out; read them as `origin/staging` and `origin/prod`. **The

@@ -15,8 +15,9 @@ could take, in a Bash command or a GitHub MCP tool call:
   either branch as a path segment or a field value — a ref update or
   deletion, a merge into it, a rename — or a GraphQL mutation naming one;
 * an approval of a waiting deployment (`pending_deployments`);
-* a hand run of `node-staging.yml` or `node-image.yml`, by `gh workflow run`,
-  the dispatch endpoint or the MCP's `run_workflow`;
+* a hand run of `node-staging.yml` or `node-image.yml`, by file or display
+  name (`Node staging`, `Node image`, any case), by `gh workflow run`, the
+  dispatch endpoint or the MCP's `run_workflow`;
 * any change of the `staging` label other than through the tool: a
   `gh pr|issue edit --add-label/--remove-label`, a `--label` at creation,
   a `gh label` write, a `labels` endpoint write, and an MCP `issue_write`
@@ -25,9 +26,9 @@ could take, in a Bash command or a GitHub MCP tool call:
 
 Its limit is plain: it reads command text, so it guards sessions that follow
 the rules, not a determined bypass (a script file, an `--input` body's
-fields, a numeric workflow id or its display name, a merge of a PR whose base
-it cannot see, a push whose destination is implicit — a bare `git push` from a
-local `staging` checkout). The wall for
+fields, a numeric workflow id, a merge of a PR whose base it cannot see, a
+push whose destination is implicit — a bare `git push` from a local `staging`
+checkout). The wall for
 prod is the operator's approval in the `node-prod` environment.
 
 There is **no escape marker**: no session task needs any of these. The guard
@@ -48,7 +49,10 @@ except Exception:  # fail open: a missing parse must never wedge the session
 MAX_DEPTH = 6
 POINTERS = frozenset({"prod", "staging"})
 LABEL = "staging"
-NODE_WORKFLOWS = frozenset({"node-staging", "node-image"})
+# Each node workflow's file stem and its `name:` display value, case-folded
+# (gh folds case when it resolves a name); the self-test checks the names
+# against the workflow files.
+NODE_WORKFLOWS = frozenset({"node-staging", "node-image", "node staging", "node image"})
 
 # git global options that consume the following token.
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
@@ -87,7 +91,7 @@ def _is_pointer(value):
 def _is_node_workflow(value):
     if not isinstance(value, str):
         return False
-    base = os.path.basename(value.strip())
+    base = os.path.basename(value.strip()).casefold()
     for ext in (".yml", ".yaml"):
         if base.endswith(ext):
             base = base[: -len(ext)]
@@ -359,6 +363,11 @@ CASES = [
     ("Bash", "gh workflow run node-staging.yml", True),
     ("Bash", "gh workflow run node-image.yml -f action=rollback", True),
     ("Bash", "gh workflow run node-image", True),
+    ("Bash", "gh workflow run 'Node staging'", True),
+    ("Bash", 'gh workflow run "node image" -f action=rollback', True),
+    ("Bash", "gh workflow run Node\\ staging", True),
+    # A long s (U+017F) case-folds to `s`, as gh's name match folds it.
+    ("Bash", "gh workflow run 'Node staging'".replace(" s", " " + chr(0x17F)), True),
     (
         "Bash",
         "gh api -X POST repos/o/r/actions/workflows/node-staging.yml/dispatches -f ref=main",
@@ -398,6 +407,7 @@ CASES = [
     ("Bash", "gh api repos/o/r/actions/runs/1/pending_deployments", False),
     ("Bash", "gh workflow view node-staging.yml", False),
     ("Bash", "gh workflow run ci.yml", False),
+    ("Bash", "gh workflow run 'Node image build'", False),
     ("Bash", "gh pr view 12 --json labels", False),
     ("Bash", "gh pr edit 12 --add-label bug", False),
     ("Bash", "gh api repos/o/r/issues/12/labels -f 'labels[]=bug'", False),
@@ -455,8 +465,21 @@ CASES = [
 ]
 
 
+def _display_name_drift():
+    """Each node workflow's `name:` on disk that `NODE_WORKFLOWS` lacks."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    missing = []
+    for stem in ("node-staging", "node-image"):
+        path = os.path.join(root, ".github", "workflows", stem + ".yml")
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r"^name:\s*['\"]?(.+?)['\"]?\s*$", f.read(), re.M)
+        if not m or not _is_node_workflow(m.group(1)):
+            missing.append("  %s name %r" % (stem, m and m.group(1)))
+    return missing
+
+
 def _self_test():
-    failures = []
+    failures = _display_name_drift()
     for name, tool_input, should_block in CASES:
         if isinstance(tool_input, str):
             tool_input = {"command": tool_input}
