@@ -434,8 +434,13 @@ REVERT_TD = (
     "arn:aws:ecs:us-east-1:111122223333:task-definition/dropset-node-prod-revert:1"
 )
 ONE_OFF = "arn:aws:ecs:us-east-1:111122223333:task/dropset-node-prod-cluster/"
-REFUSAL = ("the database is at 7, this binary knows up to 6; run "
-           "`dropset-node db revert --to 6` from the newer image")  # fmt: skip
+# The node's own refusal wording (its database error), inside a `fatal` line.
+REFUSAL = json.dumps({
+    "ts": "2026-12-08T10:00:01.000000Z", "level": "fatal", "msg": "failed",
+    "error": "the database dropset at host:5432 is at 7, this binary knows up "
+             "to 6; run `dropset-node db revert --to 6` from the newer image",
+    "exit_code": 1,
+})  # fmt: skip
 NOT_FOUND = (254, "", "An error occurred (ImageNotFoundException) when calling the "
              "DescribeImages operation: The image with imageId {imageTag:'9.9.9'} "
              "does not exist within the repository")  # fmt: skip
@@ -525,6 +530,14 @@ class RevertShell(FakeShell):
                 "apply": "undid 7", "status": "database 6, binary 7"}  # fmt: skip
         return json.dumps({"events": [{"message": text.get(step, "")}]})
 
+    def steps(self) -> list[str]:
+        """The one-off tasks run, in order, by step."""
+        return [
+            self.step(json.loads(c[c.index("--overrides") + 1])
+                      ["containerOverrides"][0]["command"])
+            for c in self.calls if c[2] == "run-task"
+        ]  # fmt: skip
+
     def families(self) -> list[str]:
         """Each call as its service and verb, the plan's order."""
         return [f"{c[1]} {c[2]}" for c in self.calls]
@@ -556,8 +569,9 @@ class RevertTests(unittest.TestCase):
             "rds describe-db-clusters",
             "ecs register-task-definition",
             *["ecs run-task", "ecs wait", "ecs describe-tasks",
-              "logs get-log-events"] * 3,
+              "logs get-log-events"] * 4,
         ])  # fmt: skip
+        self.assertEqual(shell.steps(), ["status", "plan", "apply", "status"])
         update = next(c for c in shell.calls if c[2] == "update-service")
         self.assertEqual(update[update.index("--desired-count") + 1], "0")
         self.assertIn("would undo 7", out)
@@ -652,9 +666,7 @@ class RevertTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_REFUSED)
         self.assertIn("would undo 7", out)
         self.assertIn("left stopped", err)
-        runs = [c for c in shell.calls if c[2] == "run-task"]
-        self.assertEqual(len(runs), 1)
-        self.assertNotIn("--apply", " ".join(runs[0]))
+        self.assertEqual(shell.steps(), ["status", "plan"])
 
     def test_a_failed_plan_reports_its_exit_and_leaves_the_node_stopped(self) -> None:
         shell = RevertShell(exits={"plan": 2})
@@ -662,9 +674,24 @@ class RevertTests(unittest.TestCase):
         self.assertEqual(code, nd.EXIT_ERROR)
         self.assertIn("plan task exited 2", err)
         self.assertIn("left stopped", err)
-        self.assertEqual(sum(c[2] == "run-task" for c in shell.calls), 1)
+        self.assertEqual(shell.steps(), ["status", "plan"])
         updates = [c for c in shell.calls if c[2] == "update-service"]
         self.assertEqual(len(updates), 1)
+
+    def test_a_node_without_db_status_stops_before_any_revert(self) -> None:
+        # An older node's usage error: its `db revert` would apply at once.
+        shell = RevertShell(exits={"status": 3})
+        code, _, err = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_ERROR)
+        self.assertIn("did not run db status (exit 3", err)
+        self.assertIn("nothing was reverted", err)
+        self.assertEqual(shell.steps(), ["status"])
+
+    def test_a_schema_ahead_of_the_image_still_passes_the_probe(self) -> None:
+        shell = RevertShell(exits={"status": 4})
+        code, _, _ = run_revert(shell)
+        self.assertEqual(code, nd.EXIT_OK)
+        self.assertEqual(shell.steps(), ["status", "plan", "apply", "status"])
 
     def test_a_failed_apply_reports_its_exit(self) -> None:
         shell = RevertShell(exits={"apply": 1})

@@ -110,8 +110,10 @@ _TEMPLATE_PATH = re.compile(
 _PLAIN_START = re.compile(rf"^{BINARY} (\S+) (\S+) started$")
 _SAFE_ARG = re.compile(r"^[A-Za-z0-9._=:,/@+-]+$")
 _IMAGE_TAG_SHAPE = re.compile(r"^[A-Za-z0-9._-]+$")
-# The node's refusal of a database ahead of it (the manifest design's MR5).
-_REFUSAL = re.compile(r"database is at (\d+), this binary knows up to (\d+)")
+# The node's refusal of a database ahead of it (the manifest design's MR5):
+# "the database <target> is at 7, this binary knows up to 6; ...", carried
+# in its `fatal` JSON line, so it is searched for anywhere in the line.
+_REFUSAL = re.compile(r"\bis at (\d+), this binary knows up to (\d+)")
 
 #: The stack status a rollback that could not finish leaves.
 ROLLBACK_FAILED = "UPDATE_ROLLBACK_FAILED"
@@ -129,6 +131,9 @@ ROLLBACK_RUN = (
     "the `Node image` workflow (.github/workflows/node-image.yml), run by "
     "hand with the last good commit, then its approval"
 )
+
+#: `dropset-node db status`'s exits: versions match, or they differ.
+DB_STATUS_EXITS = (0, 4)
 
 #: The retention RDS gives a cluster that names none.
 DEFAULT_RETENTION_DAYS = 1
@@ -755,6 +760,22 @@ class Deploy:
                 print(line)
             arn = self.register_revert(definition, image, to)
             print(f"plan: registered {arn}")
+            # A node that takes `db status` takes the plan-then-`--apply`
+            # revert with it. An older one, whose `db revert` applies at
+            # once, would apply at the plan step: it fails here instead,
+            # before any down file runs.
+            code, out, reason = self.run_one_off(
+                arn, service, node_command("db", "status")
+            )
+            print(f"probe: {BINARY} db status on {tag} exited {code}")
+            if out:
+                print(out)
+            if code not in DB_STATUS_EXITS:
+                print(f"FAILED: {tag}'s node did not run db status (exit {code}"
+                      f"{f', {reason}' if reason else ''}), so its db revert may "
+                      "not take --apply; nothing was reverted and the node is "
+                      "left stopped", file=sys.stderr)  # fmt: skip
+                return EXIT_ERROR
             steps = (("plan", ()), ("apply", ("--apply",)))
             for step, extra in steps:
                 if step == "apply":

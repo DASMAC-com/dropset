@@ -143,9 +143,10 @@ In order, it:
 1. **Shows the plan.** Registers a one-off task definition in its own
    family, `dropset-node-<env>-revert`: a copy of the service's current
    one with the image set to the newer tag, the command
-   `dropset-node db revert --to <n>`, and no health check. It runs it,
-   waits, and prints its output: each version to undo and its down
-   file's text.
+   `dropset-node db revert --to <n>`, and no health check. It first runs
+   it once as `dropset-node db status`, the release check below, then as
+   the plan, waits, and prints its output: each version to undo and its
+   down file's text.
 1. **Asks for `<n>` to be typed.** Anything else stops here, nothing
    applied and the node left stopped.
 1. **Applies.** Runs the same definition with
@@ -168,6 +169,13 @@ restore point the tool prints is the time to restore to.
 
 **Who may run it.** On prod, the operator's admin login, as for `exec`.
 The tool grants nothing.
+
+**Which node release it needs.** The plan step runs `db revert --to <n>`
+without `--apply` and expects it to change nothing. A node release whose
+`db revert` applies at once, with no `--apply` flag, would apply there,
+so before the plan the tool runs `db status` once on the newer image and
+stops, nothing reverted, unless it exits 0 or 4: a node that takes
+`db status` takes the plan-then-apply revert with it.
 
 **Changing the revert path.** A PR that changes the revert path (this
 tool's `revert` or `rehearse-revert`, the node's `db revert` or
