@@ -796,8 +796,8 @@ if throughput headroom ever justifies it.
 **The `issue <n>` verb does this for you** — `.claude/shell/init.zsh` exports
 the set below, resolves the key from 1Password at launch, and hands the
 model to `claude` for that one command rather than exporting it. See
-`docs/conventions/session-helpers.md` → "The verb table" for the
-verb table and the substrate rule that decides which verbs get these
+`docs/conventions/session-helpers.md` → "The verb table" for it and
+the substrate rule that decides which verbs get these
 exports at all. What follows is the equivalent by hand, for debugging a
 launch that misbehaves:
 

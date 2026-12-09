@@ -349,6 +349,13 @@ class CodeCiterScan(_Fixture, unittest.TestCase):
             sorted(item["citer"] for item in result["dangling"]), sorted(bodies)
         )
 
+    def test_a_stray_binary_in_the_shell_tree_is_not_a_citer(self):
+        """Only named shell files are read, so a Finder file cannot crash it."""
+        shell = self.repo / ".claude" / "shell"
+        shell.mkdir(parents=True, exist_ok=True)
+        (shell / ".DS_Store").write_bytes(b"\xff\xfe\x00binary")
+        self.assertEqual(cr.scan(self.repo)["dangling"], [])
+
     def test_an_anchor_borrowed_across_string_literals_is_refused(self):
         """The shape that passed vacuously: a literal ending `→ "` lends the
         next literal's quotes, so the captured anchor is the seam between
@@ -725,6 +732,23 @@ class Budget(_Fixture, unittest.TestCase):
         result = cr.budget_scan(self.repo)
         self.assertEqual(self._kinds(result), ["over-budget"])
         self.assertEqual(result["faults"][0]["citer"], ".claude/skills/demo/close.md:1")
+
+    def test_a_nested_side_file_is_a_pointer_citer(self):
+        side = self.repo / ".claude" / "skills" / "demo" / "lenses" / "one.md"
+        side.parent.mkdir(parents=True, exist_ok=True)
+        side.write_text("Detail: `docs/conventions/big.md`.\n", encoding="utf-8")
+        result = cr.budget_scan(self.repo)
+        self.assertEqual(
+            [fault["citer"] for fault in result["faults"]],
+            [".claude/skills/demo/lenses/one.md:1"],
+        )
+
+    def test_a_drift_only_citer_is_outside_the_budget(self):
+        """A shell comment cites for its maintainer, so it costs no budget."""
+        shell = self.repo / ".claude" / "shell" / "init.zsh"
+        shell.parent.mkdir(parents=True, exist_ok=True)
+        shell.write_text("# See docs/conventions/big.md.\n", encoding="utf-8")
+        self.assertEqual(cr.budget_scan(self.repo)["faults"], [])
 
     def test_a_frozen_entry_passes_and_its_growth_fails(self):
         self._skill('See `big.md` → "Huge".\n')

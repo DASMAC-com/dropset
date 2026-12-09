@@ -23,7 +23,7 @@ export LINEAR_PLANNING_DOC_ID=…
 # `Bearer` — see "Two ways to reach Linear's MCP" below; the
 # bare form 401s there. It is NOT set here, though: it is a
 # secret, so it is resolved from 1Password at session launch.
-# See session-secrets.md, "Session secrets".
+# See session-secrets.md, "Launch-time resolution".
 ```
 
 Skills read these at run time with a bare `printenv`, **one variable
