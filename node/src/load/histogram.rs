@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The number of buckets: edges at 2^(i/4) microseconds for `i` up to 103,
 /// the last at 2^25.75, about 56 seconds, then one closing at 60 seconds.
-pub const BUCKETS: usize = 105;
+const BUCKETS: usize = 105;
 
 /// The top of the last bucket, 60 seconds; every longer value lands there.
 const LAST_EDGE_MICROS: u64 = 60_000_000;
@@ -98,7 +98,8 @@ impl Taken {
 
     /// The 99th percentile in microseconds: the top of the first bucket at
     /// or under which 99 in 100 of the values fall, so at most about a
-    /// fifth above the true value. `None` when the take holds no value.
+    /// fifth above the true value up to 60 seconds; a value over 60 seconds
+    /// reads as 60 seconds. `None` when the take holds no value.
     pub fn p99_micros(&self) -> Option<u64> {
         let total = self.count();
         if total == 0 {
@@ -246,7 +247,7 @@ mod tests {
                 let histogram = Arc::clone(&histogram);
                 thread::spawn(move || {
                     for i in 0..PER_THREAD {
-                        histogram.record((t * PER_THREAD + i) % 70_000_000);
+                        histogram.record((t * PER_THREAD + i) * 1_000);
                     }
                 })
             })

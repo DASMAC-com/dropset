@@ -1,6 +1,7 @@
 //! The load counters of one venue instance, shared by every market of the
-//! venue. The state store records into them inside `publish`, so no adapter
-//! carries telemetry code; the heartbeat's loop reads them.
+//! venue. The state store will record into them inside `publish`, so no
+//! adapter carries telemetry code, and the heartbeat's loop will read them;
+//! neither caller is built yet.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -37,8 +38,8 @@ struct Counters {
 #[derive(Clone, Debug)]
 pub struct VenueLoad(Arc<Counters>);
 
-/// The heartbeat's side: not `Clone`, and taking needs `&mut`, so only the
-/// one loop holding it takes the histograms.
+/// The heartbeat's side: not `Clone`, and taking needs `&mut`, so only its
+/// one holder takes the histograms.
 #[derive(Debug)]
 pub struct VenueLoadReader(Arc<Counters>);
 
