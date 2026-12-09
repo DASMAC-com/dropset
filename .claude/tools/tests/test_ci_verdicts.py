@@ -57,6 +57,30 @@ class Records(unittest.TestCase):
             cv.race_record("GREEN", "a" * 40, {"lint": True})["sha"], "a" * 12
         )
 
+    def test_race_record_carries_the_sides_and_the_slot(self):
+        # Settled on CI only while waiting for a slot: recorded, pairs nothing.
+        rec = cv.race_record("GREEN", "a" * 40, {}, {"test": "ci", "lint": "ci"}, True)
+        self.assertEqual(rec["sides"], {"lint": "ci", "test": "ci"})
+        self.assertTrue(rec["slot_abandoned"])
+        self.assertIsNone(rec["local"])
+        self.assertEqual(cv.pair([{**rec, "at": SINCE, "tree": "t"},
+                                  checks(1, "t", "pass")], SINCE), [])  # fmt: skip
+        mixed = cv.race_record(
+            "GREEN", "a" * 40, {"lint": True}, {"lint": "local", "test": "ci"}
+        )
+        self.assertEqual(mixed["local"], "green")
+        self.assertNotIn("slot_abandoned", mixed)
+
+    def test_latest_race_is_the_newest_on_the_tree_since_a_stamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            cv.append({"tool": cv.RACE, "local": "red"}, "t", state, at(1))
+            cv.append({"tool": cv.RACE, "local": "green"}, "t", state, at(2))
+            cv.append({"tool": cv.RACE, "local": "red"}, "u", state, at(3))
+            cv.append({"tool": cv.GATE}, "t", state, at(4))
+            self.assertEqual(cv.latest_race("t", SINCE, state)["local"], "green")
+            self.assertIsNone(cv.latest_race("t", "2026-11-02T10:03:00", state))
+
     def test_checks_record_only_on_a_settled_pass_or_fail(self):
         rec = cv.checks_record(
             {"pr": 9, "conclusion": "fail", "failing": [{"name": "Tests"}, {"x": 1}]}

@@ -51,8 +51,19 @@ unfinished run on the trigger commit (:func:`cancel_head`, every workflow,
 the failed job's own run included); a failed cancel is reported on the line,
 never a refusal. A local green waits for the remote, as before; a remote
 that settles every raced check first ends the race with nothing more run
-locally. ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` is validated here and read
-by nothing else yet.
+locally.
+
+**A busy GitHub falls back to local first.** Under the together order, with
+``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` above 0, the gate reads how many of
+the repository's workflow runs have been queued :data:`QUEUED_MIN_AGE_S` or
+more (one ``gh api`` read, :func:`queued_runs`); at or above the threshold
+this one gate takes the local-first order. The choice is made once, before
+anything moves; a failed read counts as zero queued. The threshold picks an
+order and never holds a gate. Each gate that ran anything appends one
+``gate`` record to ``ci_verdicts.py``'s log (:func:`record_gate`): the order
+and whether it fell back, the queued count, wall and local time, the remote
+run's facts (:func:`remote_facts`) and the race's sides, which
+``gate_tuning.py`` turns into the digest's tuning block.
 
 ``--ready`` marks the draft ready (``gh pr ready``) after the trigger lands
 and the local gate is green, before the wait, the flip ``review-pr`` used to
@@ -100,10 +111,13 @@ import os
 import re
 import subprocess
 import sys
+import statistics
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping
+
+import ci_verdicts
 
 PREFIX = "ci-runs |"
 DEFAULT_REPO = "DASMAC-com/dropset"
@@ -117,6 +131,17 @@ LOCAL_TOOL = Path(__file__).resolve().parent / "verify_head.py"
 #: The knob choosing the gate's order, and the queued-run fallback's bound.
 START_ENV = "DROPSET_GATE_START_TOGETHER"
 QUEUED_ENV = "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS"
+
+#: A run queued at least this long counts toward the fallback, so a
+#: neighbor's just-created runs are not read as a busy GitHub.
+QUEUED_MIN_AGE_S = 30
+
+#: The job steps a cold remote run is read from: a toolchain install this
+#: long or longer missed its cache, and a Rust cache restore this short
+#: restored nothing. A composite or ``uses:`` step's API name is ``Run``
+#: plus its path, so the names match by substring.
+TOOLCHAIN_STEP, COLD_TOOLCHAIN_S = "install-toolchain", 120
+CACHE_STEP, COLD_CACHE_S = "rust-cache", 5
 
 #: The trigger commit's subject. It carries no ``skip-checks`` trailer.
 TRIGGER_SUBJECT = "ci: Run the remote checks"
@@ -148,7 +173,7 @@ def start_together(env: Mapping[str, str]) -> bool:
 
 def max_queued_remote_runs(env: Mapping[str, str]) -> int:
     """``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS``: a whole number, default 12,
-    ``0`` meaning never fall back. Only validated at the gate so far."""
+    ``0`` meaning never fall back."""
     raw = env.get("DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS", "12").strip()
     if raw.isdecimal():
         return int(raw)
@@ -404,6 +429,142 @@ def wait_checks(
     return verdict
 
 
+def queued_runs(runner: Runner, repo: str, now: datetime | None = None) -> int | None:
+    """How many of ``repo``'s workflow runs have waited for a runner
+    :data:`QUEUED_MIN_AGE_S` or more, from one ``gh api`` read; ``None``
+    when the read failed, which the gate counts as zero. A run reads as
+    queued only until its first job starts."""
+    try:
+        data = _json(
+            runner,
+            ["gh", "api", "-X", "GET", f"repos/{repo}/actions/runs",
+             "-f", "status=queued", "-f", "per_page=100"],
+        )  # fmt: skip
+    except Refused:
+        return None
+    runs = data.get("workflow_runs") if isinstance(data, dict) else None
+    if not isinstance(runs, list):
+        return None
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(seconds=QUEUED_MIN_AGE_S)
+    return sum(
+        1
+        for r in runs
+        if isinstance(r, dict)
+        and (made := _when(r.get("created_at"))) is not None
+        and made <= cutoff
+    )
+
+
+def _seconds(start: object, end: object) -> float | None:
+    began, ended = _when(start), _when(end)
+    return (
+        None
+        if began is None or ended is None
+        else max(0.0, (ended - began).total_seconds())
+    )
+
+
+def _cold(job: dict) -> bool:
+    """A job whose toolchain install ran long or whose Rust cache restore
+    restored nothing (see :data:`TOOLCHAIN_STEP`)."""
+    for step in job.get("steps") or []:
+        if not isinstance(step, dict) or step.get("conclusion") in ("skipped", None):
+            continue
+        name = str(step.get("name", ""))
+        took = _seconds(step.get("started_at"), step.get("completed_at"))
+        if took is None or name.startswith("Post "):
+            continue
+        if TOOLCHAIN_STEP in name and took >= COLD_TOOLCHAIN_S:
+            return True
+        if CACHE_STEP in name and took < COLD_CACHE_S:
+            return True
+    return False
+
+
+def remote_facts(
+    runner: Runner, repo: str, sha: str, now: datetime | None = None
+) -> dict:
+    """The gate record's remote facts for the ``pull_request`` runs on
+    ``sha``: ``runner_wait_s``, the median of start minus creation over the
+    jobs a runner picked up; ``runner_min``, the runner-minutes those jobs
+    spent (a running one counted to ``now``); ``remote_s``, first creation to
+    last completion over the jobs completed, with ``pending_jobs`` naming
+    how many were not (a check the wait does not block on can still run);
+    ``cold`` (:func:`_cold`). A queued job already carries a ``started_at``
+    but no ``runner_name``, so only a named runner counts as picked up; a
+    job cancelled before pickup is in no wait, which biases a wait read
+    right after a head cancel low. A failed read is ``{}``, never a raise:
+    the record is best-effort."""
+    try:
+        data = _json(
+            runner,
+            ["gh", "api", "-X", "GET", f"repos/{repo}/actions/runs",
+             "-f", f"head_sha={sha}", "-f", "event=pull_request",
+             "-f", "per_page=100"],
+        )  # fmt: skip
+        runs = [r for r in data.get("workflow_runs") or [] if isinstance(r, dict)]
+        jobs: list[dict] = []
+        for r in runs:
+            page = _json(
+                runner,
+                ["gh", "api", "-X", "GET",
+                 f"repos/{repo}/actions/runs/{r['id']}/jobs", "-f", "per_page=100"],
+            )  # fmt: skip
+            jobs += [j for j in page.get("jobs") or [] if isinstance(j, dict)]
+    except (Refused, AttributeError, KeyError, TypeError):
+        return {}
+    ran = [j for j in jobs if j.get("conclusion") != "skipped"]
+    if not ran:
+        return {}
+    now = now or datetime.now(timezone.utc)
+    picked = [j for j in ran if j.get("runner_name")]
+    waits = [
+        w for j in picked
+        if (w := _seconds(j.get("created_at"), j.get("started_at"))) is not None
+    ]  # fmt: skip
+    spent = sum(
+        _seconds(j.get("started_at"), j.get("completed_at") or now.isoformat()) or 0.0
+        for j in picked
+    )
+    made = [t for j in ran if (t := _when(j.get("created_at")))]
+    ended = [t for j in ran if (t := _when(j.get("completed_at")))]
+    facts: dict = {
+        "runner_min": round(spent / 60, 1),
+        "cold": any(map(_cold, ran)),
+        "pending_jobs": len(ran) - len(ended),
+    }
+    if waits:
+        facts["runner_wait_s"] = round(statistics.median(waits))
+    if made and ended:
+        facts["remote_s"] = round((max(ended) - min(made)).total_seconds())
+    return facts
+
+
+#: A gate record's ``outcome``: green, a red the local side found, a red the
+#: remote found (raced, or the wait's), and anything else that ended it.
+GREEN, RED_LOCAL, RED_REMOTE, OTHER = "green", "red-local", "red-remote", "other"
+
+
+def _red_side(verdict: str) -> str:
+    """Which side a ``verify-head: RED`` line's red is on."""
+    return RED_LOCAL if "=local:red[" in verdict else RED_REMOTE
+
+
+def record_gate(facts: dict, since: str, state_dir: Path | None = None) -> None:
+    """Append ``facts`` as a ``gate`` record keyed by ``HEAD``'s tree, with
+    the ``sides`` and ``slot_abandoned`` of the latest race record on that
+    tree stamped at or after ``since``, the gate's start (which side settled
+    each check, and whether the local side never ran because the remote
+    settled while it waited for a slot)."""
+    tree = ci_verdicts.head_tree()
+    race = ci_verdicts.latest_race(tree, since, state_dir) if tree else None
+    record = {"tool": ci_verdicts.GATE, **facts}
+    if race:
+        record["sides"] = race.get("sides") or {}
+        record["slot_abandoned"] = bool(race.get("slot_abandoned"))
+    ci_verdicts.append(record, tree, state_dir)
+
+
 def gate(
     runner: Runner,
     repo: str,
@@ -417,11 +578,22 @@ def gate(
     ready: bool = False,
     local: Callable[[str, int, bool], tuple[int, str]] = run_local,
     env: Mapping[str, str] | None = None,
+    record: Callable[[dict, str], None] = record_gate,
+    clock: Callable[[], float] = time.monotonic,
 ) -> tuple[int, str]:
     """``review-pr``'s merge gate as one call, in the order
     ``DROPSET_GATE_START_TOGETHER`` names (read here, every call): re-sign,
-    trigger, then the local gate racing the remote run; or, under ``0`` or
-    a locked signer, the local gate first.
+    trigger, then the local gate racing the remote run; or, under ``0``, a
+    busy GitHub (:func:`queued_runs` at or above
+    ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS``) or a locked signer, the local
+    gate first.
+
+    A gate that ran the local side or triggered ends by calling ``record``
+    with its facts (``order``, ``fallback``, ``flag``, ``threshold``,
+    ``queued``, ``outcome``, ``wall_s``, ``local_s``, the remote facts once
+    triggered, ``cancelled_runner_min`` for a run a local red cancelled)
+    and the gate's start stamp; a refusal before anything ran records
+    nothing.
 
     Returns ``(exit, line)``: 0 when the verdict's ``hint.gate`` is
     ``green``, 1 for any other verdict (``verdict_out`` holds it), 2 on a
@@ -437,10 +609,42 @@ def gate(
     listens on ``ready_for_review``, so the flip starts no second run. A
     failed flip is exit 2 with the run started and nothing waited on.
     """
+    since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    began = clock()
+    facts: dict = {}
+    code, line = _gate(
+        runner, repo, pr, base, snapshot, verdict_out, probe, resign, wait,
+        ready, local, os.environ if env is None else env, facts, clock,
+    )  # fmt: skip
+    if "outcome" in facts:
+        facts["wall_s"] = round(clock() - began)
+        try:
+            record({"pr": pr, **facts}, since)
+        except Exception as exc:  # noqa: BLE001 — a record never changes a verdict
+            print(f"gate: could not record the gate: {exc}", file=sys.stderr)
+    return code, line
+
+
+def _gate(
+    runner: Runner,
+    repo: str,
+    pr: int,
+    base: str,
+    snapshot: Path,
+    verdict_out: Path,
+    probe: Callable[[], tuple[int, str]],
+    resign: Callable[[str, bool], tuple[int, str]] | None,
+    wait: Callable[..., dict],
+    ready: bool,
+    local: Callable[[str, int, bool], tuple[int, str]],
+    env: Mapping[str, str],
+    facts: dict,
+    clock: Callable[[], float],
+) -> tuple[int, str]:
+    """:func:`gate`'s body; it fills ``facts`` as the gate moves."""
     import resign_branch
 
     resign = resign or resign_branch.resign
-    env = os.environ if env is None else env
     # An earlier gate run's verdict at the same path must never be read as
     # this run's: with it gone, a missing file means the wait gave none.
     # Cleared before anything moves, so a failure here triggers nothing.
@@ -450,21 +654,36 @@ def gate(
         return 2, f"gate | cannot clear {verdict_out}, nothing moved | {exc}"
     try:
         together = start_together(env)
-        max_queued_remote_runs(env)
+        threshold = max_queued_remote_runs(env)
     except Refused as exc:
         return 2, f"gate | {exc}, nothing moved"
+    # Chosen once, before anything moves; a failed read counts as zero.
+    queued = queued_runs(runner, repo) if together and threshold else None
+    fallback = (queued or 0) >= threshold > 0
+    facts.update(
+        flag=int(together), threshold=threshold, queued=queued, fallback=fallback
+    )
+    together = together and not fallback
+    facts["order"] = "together" if together else "local-first"
     ran: list[str] = []  # the local verdict, once the local gate has run
 
     def local_first(why: str) -> tuple[int, str] | None:
         """Run the local gate before any trigger; a non-green ends the gate."""
+        facts["order"] = "local-first"
+        began = clock()
         code, verdict = local(repo, pr, False)
+        facts["local_s"] = round(clock() - began)
         ran.append(f"{why} | {verdict}")
         if code != 0 or outcome(verdict) != "GREEN":
+            word = outcome(verdict)
+            facts["outcome"] = _red_side(verdict) if word == "RED" else OTHER
             return 4, f"gate | {ran[-1]} | nothing triggered"
+        facts["outcome"] = OTHER  # until the gate settles
         return None
 
     if not together:
-        if stop := local_first("local first"):
+        why = f"{queued} queued >= {threshold}, local first" if fallback else ""
+        if stop := local_first(why or "local first"):
             return stop
 
     def held(line: str) -> tuple[int, str]:
@@ -495,12 +714,27 @@ def gate(
         if locked:
             return held(f"{signed} | {exc}")
         return 2, f"gate | {signed} | trigger refused | {exc}"
+    head = ""
+
+    def remote(cancelled_on_local_red: bool = False) -> None:
+        """Fold the head's remote run into ``facts``, best-effort."""
+        if not head:
+            return
+        found = remote_facts(runner, repo, head)
+        if cancelled_on_local_red and "runner_min" in found:
+            found["cancelled_runner_min"] = found["runner_min"]
+        facts.update(found)
+
     if together:
         try:
             head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
         except Refused as exc:
+            facts["outcome"] = OTHER  # triggered, so recorded
             return 2, f"gate | {signed} | {triggered} | cannot read HEAD | {exc}"
+        began = clock()
         code, verdict = local(repo, pr, True)
+        facts["local_s"] = round(clock() - began)
+        facts["outcome"] = OTHER
         raced = f"gate | {signed} | {triggered} | raced | {verdict}"
         word = outcome(verdict)
         if word == NO_CHECKS:
@@ -510,11 +744,18 @@ def gate(
         if word == "RED":
             # Either side's red stops the other: the local side is already
             # down, so every unfinished run on the head goes too.
-            return 4, f"{raced} | {cancel_head(runner, repo, pr, head)}"
+            cancelled = cancel_head(runner, repo, pr, head)
+            facts["outcome"] = _red_side(verdict)
+            remote(facts["outcome"] == RED_LOCAL)
+            return 4, f"{raced} | {cancelled}"
         if code != 0 or word != "GREEN":
             return 4, f"{raced} | nothing cancelled"
         triggered += f" | raced | {verdict}"
     else:
+        try:
+            head = _ok(runner, ["git", "rev-parse", "HEAD"]).strip()
+        except Refused:
+            head = ""  # the record goes without the remote facts
         triggered += f" | {ran[-1]}"
     if ready:
         # After the local gate's green, so a red leaves the PR a draft.
@@ -529,6 +770,11 @@ def gate(
         return 1, f"gate | {signed} | {triggered} | no verdict written | {exc}"
     hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}
     tone = hint.get("gate", "unverified")
+    if tone == "green":
+        facts["outcome"] = GREEN
+    elif verdict.get("conclusion") == "fail":
+        facts["outcome"] = RED_REMOTE
+    remote()
     line = (
         f"gate | {signed} | {triggered} | checks {verdict.get('conclusion')} "
         f"-> {tone}: {hint.get('do', '')} | verdict: {verdict_out}"

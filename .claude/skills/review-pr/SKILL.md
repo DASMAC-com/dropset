@@ -452,9 +452,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    16 `green`. Record the reviewed fingerprint (`head` of a
    `--gate-only` run) once every disposition is committed. One
    backgrounded call signs, triggers, races `verify_head.py --full`
-   against the remote run, marks ready on its green and waits (flag
-   `0` or a locked signer: local first; `docs/ci.md` → "The merge
-   gate's race"). Say once CI is in flight:
+   against the remote run, marks ready on its green and waits (the
+   order: `docs/ci.md` → "The merge gate's race"). Say once CI is in
+   flight:
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \

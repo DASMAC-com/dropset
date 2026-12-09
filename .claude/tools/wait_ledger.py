@@ -44,8 +44,10 @@ section is written for the fold analyst: each ranked cause carries its hours,
 its median per session and a stable ``wait:<dimension>:<cause>``
 fingerprint. Beside the CI wait it writes the day's local-versus-remote
 pairs (``ci_verdicts.py``): a local green the remote run failed, fingerprinted
-``ci:local-green-remote-red``, and the reverse, ``ci:local-red-remote-green``,
-each every day against the day's pair count.
+``ci:local-green-remote-red``, every day against the day's pair count. The
+reverse is not printed: a local red cancels the remote run that could have
+contradicted it, so the gate tuning block's flake count stands in for it
+(``gate_tuning.py``).
 
 Stdlib only; no import of ``session_metrics`` (which imports this), so the
 caller hands each record in with its ``utc_stamp`` already parsed. Tests live
@@ -62,7 +64,7 @@ import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ci_verdicts import AGREED, PAIRINGS
+from ci_verdicts import AGREED, LOCAL_GREEN_REMOTE_RED, PAIRINGS
 
 LOCK = "lock"
 CHECKS = "ci-checks"
@@ -662,7 +664,9 @@ def digest_section(
         + (", ".join(f"{c} {hours(s)}" for c, s in builds) or "none"),
         f"- CI wait: {hours(totals[CHECKS] + totals[QUEUE])}"
         f" (checks {hours(totals[CHECKS])}, queue {hours(totals[QUEUE])})",
-        *(_pairing_line(kind, paired[kind], total_pairs) for kind in PAIRINGS),
+        _pairing_line(
+            LOCAL_GREEN_REMOTE_RED, paired[LOCAL_GREEN_REMOTE_RED], total_pairs
+        ),
         "- Queue profile by hour (depth / longest wait): "
         + (
             ", ".join(

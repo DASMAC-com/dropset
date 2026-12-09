@@ -82,6 +82,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import re
 import statistics
 import subprocess
@@ -95,6 +96,7 @@ import ci_metrics
 import ci_verdicts
 import fleet_cost
 import flow_shapes
+import gate_tuning
 import instruction_load
 import machine_load
 import permission_denials
@@ -910,6 +912,7 @@ def render(
     denials_full: bool = False,
     record: list[dict] | None = RECORD_NOT_READ,
     digest_full: bool = False,
+    gate: list[str] | None = None,
 ) -> tuple[str, list[str]]:
     """The digest's Markdown and its flagged lines; ``ci`` is the
     :func:`ci_report` (``None`` when not requested), ``wait`` the
@@ -917,7 +920,8 @@ def render(
     :func:`flow_shapes.digest_section` lines; ``denials_full`` adds the
     per-session denial rows; ``record`` is the true-up record's rows;
     ``digest_full`` keeps a full block for every :func:`is_trivial`
-    session instead of the closing table."""
+    session instead of the closing table; ``gate`` is the
+    :func:`gate_tuning.block` lines."""
     flags: list[str] = []
     out = [f"# Session digest — {date}", ""]
     # The latest settled day: a complete UTC day at least two days old.
@@ -1022,6 +1026,8 @@ def render(
     out.append("")
     if wait is not None:
         out += ["## Wait", "", *wait, ""]
+    if gate is not None:
+        out += ["## Gate tuning", "", *gate, ""]
     if flows is not None:
         out += ["## Flows", "", *flows, ""]
     out += ["## Permission denials", "", *denial_lines, ""]
@@ -1272,6 +1278,11 @@ def main(argv: list[str] | None = None) -> int:
         args.denials_full,
         true_up.read(true_up.record_path(base)),
         args.digest_full,
+        gate=gate_tuning.block(
+            ci_verdicts.read(base / sm.SUBSTRATE_DIR / ci_verdicts.LOG, until_text),
+            now,
+            os.environ,
+        ),
     )
     md_path = directory / f"digest-{date}.md"
     md_path.write_text(text, encoding="utf-8")

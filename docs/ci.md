@@ -681,8 +681,21 @@ stops the remote run early, nothing more.
   green, sign, trigger, wait. A locked signer takes the local-first order
   for that gate whatever the flag says: the local gate runs, so local work
   is never held on the signer, and the trigger holds for the unlock.
-  `DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS` (default 12, `0` never falls back)
-  is declared and validated at the gate; nothing reads it yet.
+- **The busy-GitHub fallback.** `DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS` (a whole
+  number, default 12, `0` never falls back), read from the runtime config at
+  each gate like the flag. Under a flag of `1`, the gate makes one `gh api` read
+  as it starts, before anything moves: how many of this repository's workflow
+  runs have been queued for a runner for 30 seconds or more (`QUEUED_MIN_AGE_S`,
+  a constant, so a neighbor's just-created runs are not counted). At or above
+  the threshold, this one gate runs local first: the remote run is triggered
+  only after a local green. The threshold picks an order and never holds a gate;
+  the choice is made once per gate and never changes mid-gate; a failed read
+  counts as zero queued. Under a flag of `0` no count is read. One gate starts
+  about six workflow runs, so the default means two whole gates' runs have
+  waited: it starts loose and is tuned down from the digest's gate tuning block
+  ("Measuring it" below). A run counts as queued only until its first job
+  starts, so a run with some jobs still waiting is missed, and the count is this
+  repository's runs only.
 - **The cancel at the push.** A run is tied to the commit it started
   on, and a stale one holds a runner to the end for a result nobody
   reads. Every push path calls the tool's stale-run cancel, which
@@ -736,11 +749,55 @@ the gate's re-sign and its empty trigger commit move the commit between
 the two verdicts and never the tree. The digest pairs each checks record
 with the latest local race on its tree and writes, in its Wait section,
 the day's count of a local green the remote run failed, with the
-failing jobs, as `ci:local-green-remote-red`, and the reverse as
-`ci:local-red-remote-green`, each every day and beside the day's pairs,
-so pairing that stopped matching reads as zero of zero rather than as a
-clean record. More than one gated PR in ten paying that loop over a
-week re-opens what the local suite runs.
+failing jobs, as `ci:local-green-remote-red`, every day and beside the
+day's pairs, so pairing that stopped matching reads as zero of zero
+rather than as a clean record. More than one gated PR in ten paying that
+loop over a week re-opens what the local suite runs. The reverse, a
+local red the remote passed, is no longer printed: a local red cancels
+the run that could have contradicted it, so the flake count below
+stands in for it.
+
+The third reading tunes the gate's two knobs. Each gate that ran
+anything appends a `gate` record to the same log, keyed by tree: the
+start order and whether it was a fallback, the queued count read, the
+gate's wall time (from its call, where the queue is read, to its
+verdict), the local side's time, which side settled each check and
+whether the local side never ran because the remote settled while it
+waited for a slot (both from the race record), and, read from the head's
+jobs, the median runner wait (a job's start minus its creation, over the
+jobs a runner picked up: a queued job already carries a start stamp), the
+remote run's duration over the jobs completed with the count still
+pending, the runner-minutes a run cancelled on a local red had spent, and
+whether the run was cold (an `install-toolchain` step of two minutes or
+more, or a `rust-cache` restore under five seconds). A job a head cancel
+stopped before any runner took it is in no wait, so a local red's waits
+read low when GitHub is busy. The digest's **Gate tuning** section
+(`.claude/tools/gate_tuning.py`) is a list over the trailing seven days,
+no line over 80 columns, that the analyst prints whole each morning:
+
+- **The start flag: two facts, no suggestion.** The minutes saved, for
+  each green gate that started together the finish time of the side that
+  finished first, which is what local first would have added; and the
+  runner-minutes spent on runs a local red cancelled.
+- **The threshold: a table and two rules.** One row per queued count read
+  below the threshold by a gate that started together, and one for the
+  gates that fell back, by each record's own flag, since the threshold
+  may have changed during the week; each row gives its gates and their
+  median runner wait. A rule needs five gates behind it. **Lower**: the
+  smallest count above zero and below the threshold whose gates waited a
+  median of a minute or more becomes the suggested threshold. **Raise by
+  one**: the fallback cost more than it spared, the cost being the
+  shorter side of each green fallback gate, and the spared amount the
+  fallback gates that went red locally times the median runner-minutes
+  of a cancelled run (silent with no cancelled run to price by). A
+  suggestion line names the variable, the value in force, the value
+  suggested and the row it rests on, with the reason in one sentence.
+- **Two more lines.** The count of cold remote runs, and the flake count:
+  a local red then a local green on the same tree, so with no change.
+
+Both values in force are read from the runtime config, as the gate reads
+them. Nothing writes the shell profile and nothing tunes itself: the
+operator changes a knob there, and the next gate reads it.
 
 ## 9. Step-level change gates
 

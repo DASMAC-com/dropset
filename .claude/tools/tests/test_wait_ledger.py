@@ -541,11 +541,8 @@ class Digest(unittest.TestCase):
             " — `**Fingerprint**: ci:local-green-remote-red`",
             text,
         )
-        self.assertIn(
-            "- Local red, remote green: 0 of 4 paired"
-            " — `**Fingerprint**: ci:local-red-remote-green`",
-            text,
-        )
+        # The reverse is the gate tuning block's flake count now.
+        self.assertNotIn("Local red, remote green", text)
         self.assertEqual(twin["local_vs_remote"][cv.AGREED]["count"], 2)
         # A day with no pairs reads as zero of zero, never a clean record.
         empty, _ = wl.digest_section([], [], {})

@@ -904,6 +904,24 @@ class FullModeTest(unittest.TestCase):
         self.assertIn("lint=ci:red[Lint]", line)
         self.assertIn("tools-tests=-:unsettled", line)
 
+    def test_the_race_record_carries_its_sides_and_the_slot_wait(self):
+        result = vh.remote_ended(SHA, ["lint", "test"], {
+            "lint": ("green", "Lint"), "test": ("pending", "")})  # fmt: skip
+        with mock.patch.object(vh, "_git", return_value=""), \
+            mock.patch.object(vh.ci_verdicts, "head_tree", return_value="t"), \
+            mock.patch.object(vh.ci_verdicts, "append") as append:  # fmt: skip
+            vh.record_race(result, SHA, slot_abandoned=True)
+        record, tree = append.call_args.args
+        self.assertEqual(tree, "t")
+        self.assertEqual(record["sides"], {"lint": "ci"})
+        self.assertTrue(record["slot_abandoned"])
+        self.assertIsNone(record["local"])
+        # A dirty tree raced content no commit holds: nothing is written.
+        with mock.patch.object(vh, "_git", return_value=" M x"), \
+            mock.patch.object(vh.ci_verdicts, "append") as append:  # fmt: skip
+            vh.record_race(result, SHA)
+        append.assert_not_called()
+
     def test_the_committed_manifest_loads_into_a_plan(self):
         stages, buckets = vh.full_plan(ci_mirror.load())
         self.assertEqual(stages[0], ("lint", ["make", "lint"]))
