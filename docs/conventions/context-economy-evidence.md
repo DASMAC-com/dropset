@@ -101,8 +101,8 @@ What `fleet_cost.py` encodes (the rule and its cadence:
 - **The spend-cap estimate tracks the bill within about 1%**, slightly
   above it (it prices every model at Opus rates), so on an Opus 5.5
   fleet the cap never leaks and trips at most about 1% early. Its
-  `TokenRate*` stack parameters mirror the configured Opus 5.5 rate
-  and must move with it.
+  `TokenRate*` parameters are now a ceiling over every configured
+  model, so the estimate runs above the bill by design.
 - **Substrate comes from the launch marker** — the session's own
   record (`sessions/<id>`, written at create) first, then its
   worktree's tag marker. A worktree session with neither is reported as

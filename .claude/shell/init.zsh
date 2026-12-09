@@ -738,6 +738,7 @@ _ds_secrets_gate() {
   fi
   if [[ -n "$out" ]]; then
     print -rlu2 -- "${(@)${(f)out}/#/dropset: }"
+    [[ "$out" == *bedrock:\ FAIL* ]] && _ds_bedrock_gate_hint
   else
     print -u2 'dropset: the secrets probe printed no verdict (see its error above).'
   fi
@@ -2002,6 +2003,9 @@ _ds_resume_tier() {
 #
 # No MODEL is exported here, nor any sub-agent slot: `_ds_claude` hands them to
 # `claude` for that one command, the same way on both substrates.
+#
+# The region is the agent stack's, not a setting: the key works only there.
+_DS_BEDROCK_REGION=us-west-2
 _ds_bedrock_env() {
   # Tracing off: a traced copy of the token prints its value.
   setopt localoptions noxtrace noverbose
@@ -2031,7 +2035,7 @@ _ds_bedrock_env() {
   fi
 
   export CLAUDE_CODE_USE_BEDROCK=1
-  export AWS_REGION="${DS_BEDROCK_REGION:-us-west-2}"
+  export AWS_REGION="$_DS_BEDROCK_REGION"
   export ENABLE_PROMPT_CACHING_1H=1
   # The slots are `_ds_claude`'s, per command; one an older copy of this file
   # exported into the tab must not reach a launch whose tier left it unbound.
@@ -2086,7 +2090,8 @@ _ds_bedrock_env() {
     if ! aws bedrock list-inference-profiles --region "$AWS_REGION" \
       --max-results 1 >/dev/null 2>&1; then
       print -u2 'dropset: Bedrock pre-flight failed (DS_BEDROCK_PROBE=1).' \
-        'Check the key and the region.'
+        'Check the key.'
+      _ds_bedrock_gate_hint
       _ds_substrate_unset
       return 1
     fi
@@ -2143,9 +2148,29 @@ _ds_model_probe() {
         "dropset: the account's Bedrock model agreement is missing — accept" \
         'it once from the admin SSO login. This is not a credential failure,' \
         "and widening the agent's policy is not the fix."
+    else
+      _ds_bedrock_gate_hint
     fi
     return 1
   fi
+}
+
+# Internal: the hint a Bedrock launch prints when it cannot reach Bedrock. The
+# agent key works from one source address only, the `AllowedSourceCidr`
+# parameter on the `dropset-bedrock-agent` stack, so a machine whose public
+# address changed is refused on every call. That is one cause among several,
+# so the hint says "may" and follows the error rather than replacing it.
+# The lookup is bounded (5 s) and best-effort: one that fails still names the
+# parameter.
+_ds_bedrock_gate_hint() {
+  local addr
+  addr="$(curl -sS --max-time 5 https://checkip.amazonaws.com 2>/dev/null)"
+  addr="${${addr%%$'\n'*}//[[:space:]]/}"
+  [[ "$addr" =~ '^[0-9a-fA-F:.]+$' ]] || addr='unknown (the lookup failed)'
+  print -ru2 -- "dropset: this machine's public address is $addr. The Bedrock" \
+    "key's source-address gate may be the cause: if that address is new, set" \
+    'AllowedSourceCidr on the dropset-bedrock-agent stack to it (CloudFormation' \
+    'console, the stack, Update, use the current template).'
 }
 
 # Clear the Bedrock exports from the calling shell.
@@ -3501,7 +3526,7 @@ models() {
       continue
     fi
     if env -u AWS_BEARER_TOKEN_BEDROCK aws bedrock get-inference-profile \
-      "${profile_flag[@]}" --region "${DS_BEDROCK_REGION:-us-west-2}" \
+      "${profile_flag[@]}" --region "$_DS_BEDROCK_REGION" \
       --inference-profile-identifier "$profile" >/dev/null 2>&1; then
       print -r -- "ok     $tier $profile"
     else

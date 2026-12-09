@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# cspell:word checkip
 """Behavior tests for the session verbs' SUBSTRATE machinery (stdlib unittest).
 
 Three ratified properties are asserted here, each of which fails silently in
@@ -1609,15 +1610,86 @@ class BedrockEnvGate(SubstrateHarness):
         )
         self.assertIn("OPUS=unset", result.stdout)
 
-    def test_the_region_is_overridable(self):
+    def test_the_region_is_the_stacks_and_no_knob_moves_it(self):
+        # The key works only in the agent stack's region, so the retired
+        # knob, under either name, is ignored.
         result = self._zsh(
             '_ds_bedrock_env; print -r -- "REGION=$AWS_REGION"',
             env={
                 "AWS_BEARER_TOKEN_BEDROCK": "placeholder-key",
                 "DS_BEDROCK_REGION": "us-east-1",
+                "DROPSET_BEDROCK_REGION": "us-east-1",
             },
         )
-        self.assertIn("REGION=us-east-1", result.stdout)
+        self.assertIn("REGION=us-west-2", result.stdout)
+
+
+class BedrockGateHint(SubstrateHarness):
+    """A launch that cannot reach Bedrock names the source-address gate."""
+
+    #: The address lookup answers one address; any other call is a refusal.
+    _CURL = (
+        'curl() { if [[ "$*" == *checkip* ]]; then '
+        'print -r -- "${ADDR_REPLY-203.0.113.7}"; '
+        "else cat >/dev/null; printf '%s\\n%s' 'User is not authorized' 403; fi; }; "
+    )
+    _ENV = {"AWS_BEARER_TOKEN_BEDROCK": "placeholder-key"}
+
+    def _probe(self, env=None):
+        return self._zsh(
+            self._CURL + "_ds_bedrock_env; _ds_model_probe 'claude-work-model[1m]'; "
+            'print -r -- "RC=$?"',
+            env={**self._ENV, **(env or {})},
+        )
+
+    def test_a_refused_probe_prints_the_address_and_the_parameter(self):
+        result = self._probe()
+        self.assertIn("RC=1", result.stdout)
+        self.assertIn("User is not authorized", result.stderr)
+        self.assertIn("public address is 203.0.113.7", result.stderr)
+        self.assertIn("AllowedSourceCidr", result.stderr)
+        self.assertIn("dropset-bedrock-agent", result.stderr)
+        # One cause among several, so it never claims to be the cause.
+        self.assertIn("may be the cause", result.stderr)
+
+    def test_a_failed_lookup_still_names_the_parameter(self):
+        result = self._probe(env={"ADDR_REPLY": "<html>error</html>"})
+        self.assertIn("public address is unknown", result.stderr)
+        self.assertIn("AllowedSourceCidr", result.stderr)
+
+    def test_a_marketplace_refusal_names_the_agreement_not_the_gate(self):
+        curl = self._CURL.replace("User is not authorized", "aws-marketplace:Subscribe")
+        result = self._zsh(
+            curl + "_ds_bedrock_env; _ds_model_probe 'claude-work-model[1m]'",
+            env=self._ENV,
+        )
+        self.assertIn("model agreement is missing", result.stderr)
+        self.assertNotIn("AllowedSourceCidr", result.stderr)
+
+    def test_a_handed_token_the_secrets_gate_fails_prints_the_hint(self):
+        tools = self.repo / ".claude/tools"
+        tools.mkdir(parents=True)
+        (tools / "secrets_probe.py").write_text(
+            "print('bedrock: FAIL — unreachable (403)')\nraise SystemExit(1)\n"
+        )
+        result = self._zsh(
+            self._CURL + "_ds_handed=(AWS_BEARER_TOKEN_BEDROCK); "
+            "export CLAUDE_CODE_USE_BEDROCK=1; _ds_secrets_gate; "
+            'print -r -- "RC=$?"',
+            env={**self._ENV, "DS_SECRETS_VERIFY": "1"},
+        )
+        self.assertIn("RC=1", result.stdout)
+        self.assertIn("bedrock: FAIL", result.stderr)
+        self.assertIn("AllowedSourceCidr", result.stderr)
+
+    def test_a_failed_pre_flight_prints_the_hint(self):
+        result = self._zsh(
+            self._CURL + 'aws() { return 1; }; _ds_bedrock_env; print -r -- "RC=$?"',
+            env={**self._ENV, "DS_BEDROCK_PROBE": "1"},
+        )
+        self.assertIn("RC=1", result.stdout)
+        self.assertIn("pre-flight failed", result.stderr)
+        self.assertIn("AllowedSourceCidr", result.stderr)
 
 
 @unittest.skipUnless(shutil.which("zsh"), _NEEDS_ZSH)

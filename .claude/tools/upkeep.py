@@ -1167,6 +1167,30 @@ def step_cost(ctx: Ctx) -> None:
             days=[cost_day_line(d, s) for d, s in days],
             drift=drift_line(report, days, flagged),
         )
+    step_spend_guard(ctx, aws_down)
+
+
+def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
+    """The spend cap's two lines: yesterday's Bedrock gross before credits
+    beside the estimate and the cap, and the rate-ceiling check against the
+    configured models. Both read through `fleet_cost.py guard`; with no AWS
+    login, each says it did not run. Neither writes anything."""
+    if aws_down:
+        for step in ("spend-cap", "rate-ceiling"):
+            ctx.record(step, f"did not run — {aws_down}", False)
+        return
+    guard = _json_tool(ctx, "spend-cap", "fleet_cost.py", "guard", "--json")
+    if guard is None:
+        ctx.record("rate-ceiling", "did not run — the spend-cap read failed", False)
+        return
+    ctx.record("spend-cap", guard.get("spend_line", "no spend line"))
+    ceiling = guard.get("ceiling") or {}
+    ctx.record(
+        "rate-ceiling",
+        ceiling.get("line", "no ceiling line"),
+        kind=ATTENTION if ceiling.get("flagged") else CLEAN,
+        findings=ceiling.get("steps") or [],
+    )
 
 
 def drift_line(report: dict, days: list, flagged: list[str]) -> str:
@@ -1538,7 +1562,7 @@ STEP_LABELS = {
     ),
     "checks": ("convention and wiring checks", f"per-call timeout {TIMEOUT_TOOL}s"),
     "cost": (
-        "fleet cost, settled and by local day",
+        "fleet cost, settled and by local day, and the spend guard",
         f"per-call timeout {TIMEOUT_COST}s",
     ),
     "digest": ("session digest", f"per-call timeout {TIMEOUT_DIGEST}s"),
