@@ -9,10 +9,11 @@ is not pinned. The hook is wired over ``.github/workflows/*.yml`` and every
 ``action.yml`` under ``.github/actions/``.
 
 The tool reads **lines, not YAML**, and accepts the two shapes the repo
-writes::
+writes: the value on the ``uses:`` line, and the value folded onto the next
+line::
 
-    uses: './.github/actions/reach'          # the value on the uses: line
-    uses: >- # v6.1.0                        # folded onto the next line
+    uses: 'owner/repo@<40 hex>' # v1.2.3
+    uses: >- # v6.1.0
       actions/checkout@<40 hex>
 
 Any other shape is refused, naming the line. It makes no network call, so it
@@ -30,8 +31,12 @@ import re
 import sys
 from dataclasses import dataclass
 
-# A `uses:` key, bare or as a list item's first key, and the rest of the line.
-USES_KEY = re.compile(r"^(?P<indent>\s*)(?:-\s+)?uses:(?P<rest>.*)$")
+# A `uses:` key, bare or as a list item's first key, quoted or not (a quoted
+# key is valid YAML and lints clean, so it is read rather than missed), and
+# the rest of the line.
+USES_KEY = re.compile(
+    r"^\s*(?:-\s+)?(?P<key>(?P<quote>['\"]?)uses(?P=quote)):(?P<rest>.*)$"
+)
 # A trailing YAML comment: whitespace, `#`, the text.
 COMMENT = re.compile(r"\s+#\s*(?P<text>.*)$")
 FOLDED = ">-"
@@ -84,8 +89,17 @@ def _unquote(value: str) -> str | None:
 
 
 def read_uses(text: str) -> list[Uses]:
-    """Every ``uses:`` reference in a workflow or action file, in order."""
-    lines = text.splitlines()
+    """Every ``uses:`` reference in a workflow or action file, in order.
+
+    Lines split on ``\\n`` alone (a trailing ``\\r`` dropped), as YAML does:
+    ``str.splitlines`` also breaks on form feeds and other characters YAML
+    treats as content, which would shift every later line number.
+
+    A line inside a block scalar (a ``run: |`` script) that starts with
+    ``uses:`` is read as a reference too, so a script writing a workflow is
+    refused; the reader fails closed rather than track YAML structure.
+    """
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
     found: list[Uses] = []
     for index, line in enumerate(lines):
         match = USES_KEY.match(line)
@@ -93,21 +107,21 @@ def read_uses(text: str) -> list[Uses]:
             continue
         value, comment = _split_comment(match.group("rest"))
         if value == FOLDED:
-            found.append(Uses(index + 1, _folded_value(lines, index), comment))
+            key_col = match.start("key")
+            found.append(Uses(index + 1, _folded_value(lines, index, key_col), comment))
         else:
             found.append(Uses(index + 1, _unquote(value), comment))
     return found
 
 
-def _folded_value(lines: list[str], index: int) -> str | None:
-    """The one-line value folded under ``lines[index]``, else ``None``."""
-    key_indent = len(lines[index]) - len(lines[index].lstrip())
+def _folded_value(lines: list[str], index: int, key_col: int) -> str | None:
+    """The one-line value folded under the key at ``key_col``, else ``None``."""
     if index + 1 >= len(lines):
         return None
     following = lines[index + 1]
     indent = len(following) - len(following.lstrip())
     value = following.strip()
-    if indent <= key_indent or not value or " " in value or "#" in value:
+    if indent <= key_col or not value or " " in value or "#" in value:
         return None
     if index + 2 < len(lines):
         after = lines[index + 2]
@@ -135,8 +149,9 @@ def judge(uses: Uses) -> str | None:
         return f"`{ref}` is not an owner/repo[/path]@<commit> reference"
     if FULL_COMMIT.match(match.group("rev")) is None:
         return (
-            f"`{ref}` names a tag, branch or short commit; pin the full "
-            "40-character commit"
+            f"`{ref}` is not pinned to a full commit (a tag, a branch, or a "
+            "short or uppercase commit); pin the full 40-character lowercase "
+            "commit"
         )
     if uses.comment is None:
         return f"`{ref}` has no `# vX.Y.Z` comment on its uses: line"

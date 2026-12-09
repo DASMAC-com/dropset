@@ -1110,24 +1110,24 @@ tag) in a comment on the `uses:` line and the reference on the next:
 ```
 
 The `action-pins` lint hook (`.claude/tools/action_pins.py`) holds it in
-`make lint` and the Lint workflow. It reads lines, not YAML, and accepts
-the value on the `uses:` line or folded onto the next, refusing any
-other shape, a tag, a branch, a short commit, a `docker://` reference
-and a missing or major-only comment. It makes no network call, so a pin
-to the wrong commit (a fork's, or another release's) passes it: the PR
-that writes a pin lists each action's version and commit for the
-reviewer to check against the action's repository.
+`make lint` and the Lint workflow. It reads lines, not YAML, and accepts the
+value on the `uses:` line or folded onto the next, refusing any other shape; it
+also refuses a tag, a branch, a short commit, a `docker://` reference and a
+missing or major-only comment. A line in a `run:` script that starts with
+`uses:` is read as a reference too, so the reader fails closed. It makes no
+network call, so a pin to the wrong commit (a fork's, or another release's)
+passes it: the PR that writes a pin lists each action's version and commit for
+the reviewer to check against the action's repository.
 
-**Raising a pin is by hand.** Resolve the release tag to its commit in
-the action's own repository
-(`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; an object of type
-`tag` is annotated, so read its `object.sha` through
-`git/tags/<sha>`), edit every reference to that action in one change,
-and update each comment to the new version. Prefer a release a few days
-old over one published that day. Nothing raises a pin on a schedule and
-no bot opens a PR for one: `.github/dependabot.yml` covers only the
-node's Docker base images. GitHub raises no Dependabot alert for an
-action pinned to a commit, so a vulnerable pinned version is found only
-by looking. The repository setting "Require actions to be pinned to a
-full-length commit SHA" is the server-side backstop, refusing at run
-time any reference not fixed to a full commit.
+**Raising a pin is by hand.** Resolve the release tag to its commit in the
+action's own repository (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; when
+its `object.type` is `tag` the tag is annotated, so fetch
+`git/tags/<object.sha>` and take that reply's `object.sha`), edit every
+reference to that action in one change, and update each comment to the new
+version. Prefer a release a few days old over one published that day. Nothing
+raises a pin on a schedule and no bot opens a PR for one:
+`.github/dependabot.yml` covers only the node's Docker base images. GitHub
+raises no Dependabot alert for an action pinned to a commit, so a vulnerable
+pinned version is found only by looking. The repository setting "Require actions
+to be pinned to a full-length commit SHA", once enabled, is the server-side
+backstop, refusing at run time any reference not fixed to a full commit.

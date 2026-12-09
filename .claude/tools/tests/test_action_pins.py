@@ -18,6 +18,7 @@ from contextlib import redirect_stderr
 import action_pins as ap
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
+UNPINNED = "not pinned to a full commit"
 
 
 def reasons(text: str) -> list[str]:
@@ -56,19 +57,32 @@ class TestRefusals(unittest.TestCase):
         self.assertIn(fragment, got[0])
 
     def test_tag(self) -> None:
-        self.assert_refused("    - uses: 'actions/checkout@v6'\n", "tag, branch")
+        self.assert_refused("    - uses: 'actions/checkout@v6'\n", UNPINNED)
 
     def test_branch(self) -> None:
-        self.assert_refused("  uses: >- # v1.0.0\n    owner/repo@main\n", "tag, branch")
+        self.assert_refused("  uses: >- # v1.0.0\n    owner/repo@main\n", UNPINNED)
 
     def test_short_commit(self) -> None:
-        self.assert_refused(f"  uses: 'owner/repo@{SHA[:7]}' # v1.0.0\n", "short")
+        self.assert_refused(f"  uses: 'owner/repo@{SHA[:7]}' # v1.0.0\n", UNPINNED)
 
     def test_uppercase_commit(self) -> None:
-        self.assert_refused(f"  uses: 'owner/repo@{SHA.upper()}' # v1.0.0\n", "short")
+        self.assert_refused(f"  uses: 'owner/repo@{SHA.upper()}' # v1.0.0\n", UNPINNED)
+
+    def test_quoted_key_is_read(self) -> None:
+        self.assert_refused("    - 'uses': 'actions/checkout@v6'\n", UNPINNED)
+        self.assert_refused('    - "uses": >-\n        actions/checkout@v6\n', UNPINNED)
 
     def test_missing_comment(self) -> None:
         self.assert_refused(f"  uses: >-\n    owner/repo@{SHA}\n", "no `# vX.Y.Z`")
+
+    def test_inline_missing_comment(self) -> None:
+        self.assert_refused(f"  uses: 'owner/repo@{SHA}'\n", "no `# vX.Y.Z`")
+
+    def test_folded_value_at_dash_column(self) -> None:
+        # The key sits at column 6, after `- `; a value at column 6 is not
+        # deeper than the key, so it is not the key's block scalar.
+        text = f"    - uses: >- # v1.0.0\n      owner/repo@{SHA}\n"
+        self.assert_refused(text, "unrecognized")
 
     def test_major_tag_comment(self) -> None:
         self.assert_refused(f"  uses: >- # v6\n    owner/repo@{SHA}\n", "full release")
@@ -99,6 +113,10 @@ class TestRefusals(unittest.TestCase):
 
 
 class TestReader(unittest.TestCase):
+    def test_form_feed_does_not_shift_lines(self) -> None:
+        text = "# a\x0cb\n- uses: './x'\r\n"
+        self.assertEqual(ap.read_uses(text), [ap.Uses(2, "./x", None)])
+
     def test_line_numbers_and_fields(self) -> None:
         text = (
             "steps:\n"
