@@ -52,10 +52,6 @@ pub enum Line {
         location: Option<String>,
     },
     /// A second stop signal arrived during the stop, which goes on.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "written once a stop can take time")
-    )]
     StopAlreadyInProgress { stage: u64, remaining_ms: u64 },
     /// The health file could not be written: at the first write, and
     /// after one that worked, never while writes keep failing.

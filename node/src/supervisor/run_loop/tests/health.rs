@@ -155,7 +155,7 @@ async fn the_file_is_not_rewritten_once_the_heartbeat_is_ended_and_stays() {
     let (file, writes) = health_file(&dir, WRITE_EVERY);
     let run = tokio::spawn(supervisor.with_health_file(file).run());
     until(origin, 15).await;
-    handle.end_heartbeat().await;
+    handle.begin_stop().await;
     let ended = writes.lock().unwrap().len();
     let last = alive(&dir);
     until(origin, 60).await;

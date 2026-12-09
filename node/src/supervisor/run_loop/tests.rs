@@ -414,6 +414,36 @@ async fn a_stop_during_the_wait_ends_it_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn once_the_stop_begins_nothing_restarts_and_no_task_is_told() {
+    let journal = Journal::new();
+    let waiting = ingest("kraken");
+    let failing = ingest("coinbase");
+    let polite = ingest("binance");
+    let specs = vec![
+        forever(&journal, &waiting, vec![failed("x")]),
+        forever(&journal, &failing, vec![Act::FailAfter(SECOND)]),
+        forever(&journal, &polite, vec![Act::UntilStop(Ok(()))]),
+    ];
+    let handle = start(&journal, specs);
+    journal.until(1, is_line).await;
+    assert_eq!(handle.counts().backoff, 1);
+    let before = lines(&journal);
+
+    handle.begin_stop().await;
+    tokio::time::sleep(60 * SECOND).await;
+    assert_eq!(times(&journal, is_ran).len(), 3, "nothing restarted");
+    assert_eq!(lines(&journal), before, "the failure after it is silent");
+    let counts = handle.counts();
+    assert_eq!(
+        (counts.running, counts.backoff, counts.parked),
+        (1, 0, 0),
+        "the polite task runs on, never told to stop"
+    );
+    assert!(handle.stage(&[TaskKind::Ingest], SECOND).await.is_empty());
+    assert_eq!(handle.counts(), Counts::default());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_run_of_two_minutes_resets_the_count() {
     let journal = Journal::new();
     let long = ingest("kraken");
@@ -684,7 +714,7 @@ async fn no_beat_is_written_once_the_heartbeat_is_ended() {
     let (supervisor, handle) = beating(&journal, SECOND);
     tokio::spawn(supervisor.run());
     journal.until(2, is_beat).await;
-    handle.end_heartbeat().await;
+    handle.begin_stop().await;
     let ended = beats(&journal).len();
     tokio::time::sleep(10 * SECOND).await;
     assert_eq!(beats(&journal).len(), ended);
