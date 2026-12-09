@@ -84,7 +84,7 @@ fn forever(journal: &Journal, id: &TaskId, acts: Vec<Act>) -> TaskSpec {
 
 /// Spawns a loop over `specs` with no random part in any wait.
 fn start(journal: &Journal, specs: Vec<TaskSpec>) -> Handle {
-    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     for spec in specs {
         supervisor.register(spec).unwrap();
     }
@@ -516,7 +516,7 @@ fn a_spec_whose_kind_is_not_its_ids_is_refused() {
 async fn the_random_part_reaches_the_wait() {
     let journal = Journal::new();
     let id = ingest("kraken");
-    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 1.0);
+    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || u32::MAX);
     let acts = vec![failed("x"), Act::UntilStop(Ok(()))];
     supervisor.register(forever(&journal, &id, acts)).unwrap();
     tokio::spawn(supervisor.run());
@@ -555,7 +555,7 @@ async fn every_run_sees_its_own_task_id() {
 async fn the_loop_returns_once_every_handle_is_gone_and_nothing_runs() {
     let journal = Journal::new();
     let id = ingest("kraken");
-    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     let acts = vec![Act::Fail(TaskError::Config("bad".into()))];
     supervisor.register(forever(&journal, &id, acts)).unwrap();
     drop(handle);
@@ -606,7 +606,7 @@ fn with_every_worker_blocked_no_restart_fires() {
             blocker(TaskKind::Writer),
             blocker(TaskKind::Sampler),
         ];
-        let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0.0);
+        let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0);
         for spec in specs {
             supervisor.register(spec).unwrap();
         }
@@ -646,7 +646,7 @@ fn beats(journal: &Journal) -> Vec<crate::logger::Beat> {
 
 /// The supervisor with a heartbeat every `every`, counted from now.
 fn beating(journal: &Journal, every: Duration) -> (Supervisor, Handle) {
-    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     let heartbeat = Heartbeat::new(every, Instant::now());
     (supervisor.with_heartbeat(heartbeat), handle)
 }
@@ -742,7 +742,7 @@ fn with_every_worker_blocked_no_beat_is_written() {
 /// A loop over one writer doing `acts`, with the storage marks lent out.
 fn writer_loop(journal: &Journal, acts: Vec<Act>) -> (Handle, StorageMarks) {
     let writer = TaskId::new(TaskKind::Writer, None).unwrap();
-    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, handle) = Supervisor::with_random(journal.effects(), || 0);
     let marks = supervisor.storage_marks();
     supervisor
         .register(forever(journal, &writer, acts))
@@ -821,7 +821,7 @@ async fn every_task_reads_the_one_signal() {
             Ok(())
         }
     });
-    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0.0);
+    let (mut supervisor, _handle) = Supervisor::with_random(journal.effects(), || 0);
     let marks = supervisor.storage_marks();
     supervisor.register(spec).unwrap();
     tokio::spawn(supervisor.run());

@@ -13,26 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 
 use crate::logger::{Line, Logger};
-
-/// Microseconds since the start of 1970, UTC. A stand-in until the core
-/// numbers build lands its own, which replaces it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct UnixMicros(pub u64);
-
-impl UnixMicros {
-    /// The gap from `earlier` to `self`, zero if `earlier` is the later.
-    pub const fn since(self, earlier: UnixMicros) -> u64 {
-        self.0.saturating_sub(earlier.0)
-    }
-
-    /// The wall clock now; a clock before 1970 reads as zero.
-    pub fn now() -> UnixMicros {
-        match SystemTime::now().duration_since(UNIX_EPOCH) {
-            Ok(elapsed) => UnixMicros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)),
-            Err(_) => UnixMicros(0),
-        }
-    }
-}
+use crate::model::UnixMicros;
 
 const MICROS_PER_SEC: u64 = 1_000_000;
 

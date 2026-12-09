@@ -197,7 +197,7 @@ pub struct Supervisor {
     slots: Vec<Slot>,
     running: JoinSet<Result<(), TaskError>>,
     effects: Effects,
-    random: Box<dyn FnMut() -> f64 + Send>,
+    random: Box<dyn FnMut() -> u32 + Send>,
     node_stop: Stop,
     kind_stops: Vec<(TaskKind, Stop)>,
     commands: mpsc::UnboundedReceiver<Command>,
@@ -213,13 +213,14 @@ pub struct Supervisor {
 
 impl Supervisor {
     pub fn new(effects: Effects) -> (Self, Handle) {
-        Self::with_random(effects, rand::random::<f64>)
+        Self::with_random(effects, rand::random::<u32>)
     }
 
-    /// As `new`, with the source of each wait's random fraction given.
+    /// As `new`, with the source of each wait's random draw given: a share
+    /// of 2^32 (`backoff::wait`).
     pub fn with_random(
         effects: Effects,
-        random: impl FnMut() -> f64 + Send + 'static,
+        random: impl FnMut() -> u32 + Send + 'static,
     ) -> (Self, Handle) {
         let (sender, commands) = mpsc::unbounded_channel();
         let counters = Arc::<Counters>::default();

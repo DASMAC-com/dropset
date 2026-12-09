@@ -109,7 +109,7 @@ pub enum Action {
     ExcludeMarkets,
     /// Write the line, with the task's id and the error's scrubbed text.
     Log(LogLine),
-    /// Restart the task after `wait(failures, <a random fraction>)`.
+    /// Restart the task after `wait(failures, <a random draw>)`.
     ScheduleRestart { failures: u32 },
     /// Send one task-state record of the transition.
     SendTaskState {
