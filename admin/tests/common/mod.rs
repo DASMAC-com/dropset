@@ -238,7 +238,8 @@ fn transfer_ix(from: &Pubkey, to: &Pubkey, lamports: u64) -> Instruction {
     )
 }
 
-fn create_mint(net: &Localnet, payer: &Keypair) -> Result<Pubkey> {
+/// A fresh 6-decimal SPL mint with `payer` as its authority.
+pub fn create_mint(net: &Localnet, payer: &Keypair) -> Result<Pubkey> {
     let mint = Keypair::new();
     let lamports = net
         .client
@@ -403,6 +404,28 @@ impl World {
             profile_bytes(&profile),
         );
         self.net.send(&[&self.quote], &[ix]).context("set a ladder")
+    }
+
+    /// `key`'s balance now, in lamports.
+    pub fn balance(&self, key: &Keypair) -> u64 {
+        self.net.client.get_balance(&key.pubkey()).unwrap()
+    }
+
+    /// The registry's admin set as the chain holds it now.
+    pub fn admins(&self) -> Vec<Pubkey> {
+        let registry = registry_pda(&DEPLOYMENT.program_id()).0;
+        let account = self.net.client.get_account(&registry).unwrap();
+        dropset_admin::registry::decode_admins(&account.data).expect("the registry decodes")
+    }
+
+    /// Vault `#seq` on the market as the chain holds it now.
+    pub fn read_vault_seq(&self, seq: u64) -> Option<dropset_sdk::layout::Vault> {
+        let account = self.net.client.get_account(&self.market).ok()?;
+        let view = dropset_sdk::layout::MarketView::load(&account.data).ok()?;
+        view.sectors()
+            .iter()
+            .find(|v| !v.is_free() && v.seq.get() == seq)
+            .copied()
     }
 
     /// The vault's sector index, from a fresh market read.
