@@ -276,27 +276,14 @@ worktree's `target/` with an unbounded job count.
 
 ### A binary an integration test runs
 
-`CARGO_BIN_EXE_<name>` names the lane's top-level binary (for the node,
-`debug/dropset-node`), which the per-checkout keys do not reach: each checkout
-compiles into its own `deps/` slot, but every build copies its result to the one
-top-level path, and the last build wins. A test that starts the binary this way
-(the node's process tests, `node/tests/`) runs a sibling checkout's build
-whenever that build lands between this test's build and its run, and fails on
-output its own branch never prints. It reproduces with two checkouts on one
-lane, each under its own key: compile one's tests (`cargo test --no-run`), build
-the other's binary, then run the first's test executable, which starts the
-second's binary.
-
-**Re-run the test first.** A plain re-run copies this checkout's binary back to
-the top-level path even when nothing is compiled, so it clears a one-off race. A
-rebuild under the right key adds nothing, since the path is shared whatever the
-key. When the race recurs (a sibling building the same binary in a loop), run
-under the private `CARGO_TARGET_DIR` of "A false error" above, which no sibling
-reaches. The checks those tests make on what the node prints, shared in
-`node/tests/common/`, name this case. No in-test check detects it soundly: cargo
-does not relink a test when only its binary changed, so a binary newer than its
-test is a normal state, and the top-level `.d` file beside the binary is written
-only for a requested build, never for one a test pulls in.
+`CARGO_BIN_EXE_<name>` names this checkout's own binary, since the lane is the
+build dir and the final artifacts stay in each checkout's `target/` (see the
+lane bullet above); `.claude/tools/tests/test_shell_cargo_pool.py` repeats the
+race against the hook's exports. The race stays open only in a session
+launched before the build-dir split, whose lane is still its target dir. There
+a test (the node's process tests, `node/tests/`) can run a sibling's build and
+fail on output its own branch never prints: relaunch the session to close the
+race, or re-run the test, which copies its own binary back first.
 
 ### Gate slots
 
