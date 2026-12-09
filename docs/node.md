@@ -121,11 +121,10 @@ file; its two files are the pid file ("The pid file") and the health
 file ("The health check"). Standard error carries only the settings
 errors of a bad environment, before any log line, with exit status 2,
 and the usage line refusing a command line it does not know, with exit
-status 3. The `db revert` and
-`health` commands are not the running node: each prints plain text,
-`db revert` writing its usage and database errors to standard error
-("The database"), `health` its one line to standard output ("The health
-check").
+status 3. The `db revert`, `db status` and `health` commands are not the
+running node: each prints plain text, `db revert` and `db status` writing
+their usage and database errors to standard error ("The database"),
+`health` its one line to standard output ("The health check").
 
 - The fields come in a fixed order: `ts`, the time of the event (UTC,
   RFC 3339, six decimal places, `Z`, so lines sort as text); `level`
@@ -531,24 +530,37 @@ Starting the node does not call it yet; that belongs to the runtime.
   anything runs. The last names both versions and the line to run: "the
   database is at 7, this binary knows up to 6; run
   `dropset-node db revert --to 6` from the newer image".
-- **`dropset-node db revert --to <version>`** runs the down file of every
-  applied migration above that version, newest first, each in its own
-  transaction, prints one plain-text line per file it ran, and exits; it never
-  starts the node. It reads only the database variables, and refuses like
-  migrating does. A down file deletes whatever its up file added: reverting
-  migration 1 drops the manifest. Exit status: 0 on success, 2 for bad settings,
-  3 for a command line it does not know, 1 for a database failure.
-- **No AWS rollback procedure exists yet.** The revert works locally
-  and in a test. On AWS, nothing yet runs it, so a deploy that migrates
-  and then fails leaves the node down until someone runs the revert by
-  hand.
+- **`dropset-node db revert --to <version>`** prints the plan and changes
+  nothing: each applied migration above that version, newest first, with the
+  full text of its down file, then a line saying nothing was changed. It does
+  not even create the bookkeeping table. **`--apply`** after it runs those down
+  files, newest first, each in its own transaction, prints one line per file it
+  ran and the version the database now rests at, and exits. A down file that
+  fails rolls back alone, so the database rests at that file's version, which
+  the error names. A down file deletes whatever its up file added: reverting
+  migration 1 drops the manifest.
+- **The marked line.** A down file whose first line is the comment
+  `-- revert: rows not restored` cannot give back the rows its up file removed;
+  the plan prints a warning line for each one.
+- **`dropset-node db status`** prints one line: the database's highest applied
+  version (0 for none), the highest this binary knows, and `match`,
+  `database-behind` or `database-ahead`. It takes no lock and applies nothing.
+  The deploy tool's revert keys on its exit status.
+- **The `db` commands** never start the node and write no pid file. They read
+  only the database variables, and `db revert` refuses like migrating does.
+  Exit status: 0 on success (for `db status`, a match), 4 when `db status`
+  finds the versions differ, 2 for bad settings, 3 for a command line it does
+  not know, 1 for a database failure.
 
 Migration 1 creates the eight `manifest_` tables and their checks. The
 SQL lint covers `node/migrations/` with one rule off there only: a
 keyword used as a column name (`name`, `quote`, `at` and the like),
-which PostgreSQL accepts unquoted. The database test (`node/src/db/tests/`)
-runs on PostgreSQL 18 in a Docker container under `make test-postgres`
-(`docs/ci.md`, "Tests (Postgres)").
+which PostgreSQL accepts unquoted. The database tests (`node/src/db/tests/`)
+run on PostgreSQL 18 in a Docker container under `make test-postgres`
+(`docs/ci.md`, "Tests (Postgres)"). The runner takes its migration set as an
+argument there, so two sets stand in for two binaries: the newer set migrates,
+the older refuses, the plan writes nothing, the apply reverts, and the older
+set then matches and starts.
 
 ## The image
 

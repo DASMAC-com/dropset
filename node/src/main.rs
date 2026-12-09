@@ -9,10 +9,13 @@
 //! is one `fatal` line and the exit status it names. The loop also
 //! rewrites a health file every 10 seconds. See `docs/node.md`.
 //!
-//! `dropset-node db revert --to <version>` instead runs the down files above
-//! that version, prints what it did in plain text and exits; it never starts
-//! the node, and writes no pid file. `dropset-node health` reads the health
-//! file without loading the settings, prints one line and exits 0 or 1.
+//! The `db` commands never start the node and write no pid file; each prints
+//! plain text and exits. `dropset-node db revert --to <version>` prints the
+//! plan, every down file above that version, and changes nothing; with
+//! `--apply` it runs them. `dropset-node db status` prints the database's
+//! version beside the binary's and exits 0 when they match, 4 when not.
+//! `dropset-node health` reads the health file without loading the
+//! settings, prints one line and exits 0 or 1.
 
 // The supervisor restarts a task that panicked only because the panic
 // unwinds into the task's join; aborting would end the whole node. A test
@@ -66,7 +69,13 @@ use supervisor::run_loop::Supervisor;
 /// The exit status for a command line the node does not know.
 const BAD_USAGE: u8 = 3;
 
-const USAGE: &str = "usage: dropset-node [health | db revert --to <version>]";
+/// The exit status of `db status` when the two versions differ. The deploy
+/// tool (`node_deploy.py`, `DB_STATUS_EXITS`) keys on it.
+const STATUS_DIFFERS: u8 = 4;
+
+const USAGE: &str = "usage: dropset-node [health | db revert --to <version> [--apply] | db status]";
+
+const REVERT: &str = "dropset-node db revert";
 
 /// The git commit the binary was built from, baked in at compile time from
 /// `DROPSET_NODE_BUILD` (the Dockerfile passes its `BUILD_COMMIT` argument
@@ -90,30 +99,37 @@ enum Command {
     Run,
     Revert {
         to: i64,
+        apply: bool,
     },
+    Status,
     /// Exactly `health`: answer the health check.
     Health,
 }
 
 fn command(args: &[String]) -> Option<Command> {
-    match args {
-        [] => Some(Command::Run),
-        [only] if only == "health" => Some(Command::Health),
-        [db, revert, flag, to] if db == "db" && revert == "revert" && flag == "--to" => {
-            // ASCII digits only, as for every whole number the node reads.
-            if to.is_empty() || !to.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            to.parse().ok().map(|to| Command::Revert { to })
-        }
-        _ => None,
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (to, apply) = match words.as_slice() {
+        [] => return Some(Command::Run),
+        ["health"] => return Some(Command::Health),
+        ["db", "status"] => return Some(Command::Status),
+        ["db", "revert", "--to", to] => (*to, false),
+        ["db", "revert", "--to", to, "--apply"] => (*to, true),
+        _ => return None,
+    };
+    // ASCII digits only, as for every whole number the node reads.
+    if to.is_empty() || !to.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    to.parse().ok().map(|to| Command::Revert { to, apply })
 }
 
-/// `db revert --to <version>`: loads only the database settings, reverts,
-/// prints each down file it ran and exits. An operator's one-shot command,
-/// so it prints plain text rather than the running node's JSON lines.
-fn revert(to: i64) -> ExitCode {
+/// A `db` command: loads only the database settings, builds a one-thread
+/// runtime and runs `body` on it. An operator's one-shot command, so it
+/// prints plain text rather than the running node's JSON lines.
+fn db_command<F>(body: impl FnOnce(settings::Db) -> F) -> ExitCode
+where
+    F: std::future::Future<Output = ExitCode>,
+{
     let db = match settings::db_from_env(settings::env::snapshot()) {
         Ok(db) => db,
         Err(errors) => {
@@ -123,25 +139,13 @@ fn revert(to: i64) -> ExitCode {
             return ExitCode::from(SETUP_EXIT_CODE);
         }
     };
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+    match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {
-        Ok(runtime) => runtime,
+        Ok(runtime) => runtime.block_on(body(db)),
         Err(err) => {
             eprintln!("dropset-node: cannot start the async runtime: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match runtime.block_on(db::revert(&db, to)) {
-        Ok(done) => {
-            for line in revert_lines(&done, to) {
-                println!("{line}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            eprintln!("dropset-node: db: {err}");
             ExitCode::FAILURE
         }
     }
@@ -157,20 +161,100 @@ fn health() -> ExitCode {
     ExitCode::from(verdict.exit_code())
 }
 
-fn revert_lines(done: &[db::Reverted], to: i64) -> Vec<String> {
-    if done.is_empty() {
-        return vec![format!(
-            "dropset-node db revert: nothing above {to} to revert"
-        )];
+fn db_failed(err: &db::DbError) -> ExitCode {
+    eprintln!("dropset-node: db: {err}");
+    ExitCode::FAILURE
+}
+
+/// `db revert --to <version>`: the plan, changing nothing; with `--apply`,
+/// the revert itself.
+fn revert(to: i64, apply: bool) -> ExitCode {
+    db_command(|db| async move {
+        let lines = if apply {
+            db::revert(&db, to).await.map(|done| apply_lines(&done, to))
+        } else {
+            db::plan(&db, to).await.map(|plan| plan_lines(&plan, to))
+        };
+        match lines {
+            Ok(lines) => {
+                for line in lines {
+                    println!("{line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(err) => db_failed(&err),
+        }
+    })
+}
+
+/// The plan: each down file newest first, a warning for each marked one,
+/// its full text, then the line saying nothing changed.
+fn plan_lines(plan: &[db::PlanStep], to: i64) -> Vec<String> {
+    let mut lines = Vec::new();
+    if plan.is_empty() {
+        lines.push(format!("{REVERT}: nothing above {to} to revert"));
     }
-    done.iter()
-        .map(|r| {
-            format!(
-                "dropset-node db revert: reverted {} ({})",
-                r.version, r.description
-            )
-        })
-        .collect()
+    for step in plan {
+        lines.push(format!(
+            "{REVERT}: would revert {} ({})",
+            step.version, step.description
+        ));
+        if step.rows_not_restored {
+            lines.push(format!(
+                "{REVERT}: warning: reverting {} does not restore the rows its \
+                 up file removed",
+                step.version
+            ));
+        }
+        lines.extend(step.sql.lines().map(str::to_owned));
+    }
+    lines.push(format!(
+        "{REVERT}: nothing was changed; add --apply to run this plan"
+    ));
+    lines
+}
+
+fn apply_lines(done: &db::RevertDone, to: i64) -> Vec<String> {
+    let mut lines: Vec<String> = done
+        .reverted
+        .iter()
+        .map(|r| format!("{REVERT}: reverted {} ({})", r.version, r.description))
+        .collect();
+    if lines.is_empty() {
+        lines.push(format!("{REVERT}: nothing above {to} to revert"));
+    }
+    lines.push(format!("{REVERT}: the database rests at {}", done.rests_at));
+    lines
+}
+
+/// `db status`: one line, the two versions and the verdict; exit 0 on a
+/// match, [`STATUS_DIFFERS`] otherwise.
+fn status() -> ExitCode {
+    db_command(|db| async move {
+        match db::status(&db).await {
+            Ok(status) => {
+                println!("{}", status_line(status));
+                status_exit(status.verdict())
+            }
+            Err(err) => db_failed(&err),
+        }
+    })
+}
+
+fn status_line(status: db::Status) -> String {
+    format!(
+        "dropset-node db status: database {}, binary {}, {}",
+        status.database,
+        status.binary,
+        status.verdict().word()
+    )
+}
+
+fn status_exit(verdict: db::Verdict) -> ExitCode {
+    match verdict {
+        db::Verdict::Match => ExitCode::SUCCESS,
+        db::Verdict::DatabaseBehind | db::Verdict::DatabaseAhead => ExitCode::from(STATUS_DIFFERS),
+    }
 }
 
 fn main() -> ExitCode {
@@ -181,7 +265,8 @@ fn main() -> ExitCode {
         .collect();
     match command(&args) {
         Some(Command::Run) => run(),
-        Some(Command::Revert { to }) => revert(to),
+        Some(Command::Revert { to, apply }) => revert(to, apply),
+        Some(Command::Status) => status(),
         Some(Command::Health) => health(),
         None => {
             eprintln!("dropset-node: {USAGE}");
@@ -295,25 +380,33 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_runs_the_node_or_reverts() {
+    fn the_command_line_runs_the_node_plans_reverts_or_reports() {
         assert_eq!(command(&args("")), Some(Command::Run));
         assert_eq!(
             command(&args("db revert --to 6")),
-            Some(Command::Revert { to: 6 })
+            Some(Command::Revert {
+                to: 6,
+                apply: false
+            })
         );
         assert_eq!(
-            command(&args("db revert --to 0")),
-            Some(Command::Revert { to: 0 })
+            command(&args("db revert --to 0 --apply")),
+            Some(Command::Revert { to: 0, apply: true })
         );
+        assert_eq!(command(&args("db status")), Some(Command::Status));
         for bad in [
             "db",
             "db revert",
             "db revert --to",
+            "db revert --apply",
+            "db revert --apply --to 6",
             "db revert --to -1",
             "db revert --to +1",
             "db revert --to six",
             "db revert --to 99999999999999999999",
             "db revert --to 6 extra",
+            "db revert --to 6 --apply --apply",
+            "db status extra",
             "db migrate",
             "start",
         ] {
@@ -322,18 +415,88 @@ mod tests {
     }
 
     #[test]
-    fn the_revert_prints_each_file_or_that_there_was_none() {
-        let done = [db::Reverted {
-            version: 1,
-            description: "manifest".to_owned(),
-        }];
+    fn the_plan_prints_each_file_newest_first_and_changes_nothing() {
+        let plan = [
+            db::PlanStep {
+                version: 2,
+                description: "fills".to_owned(),
+                sql: "-- revert: rows not restored\nDROP TABLE fills;\n".to_owned(),
+                rows_not_restored: true,
+            },
+            db::PlanStep {
+                version: 1,
+                description: "manifest".to_owned(),
+                sql: "DROP TABLE manifest_venue;\n".to_owned(),
+                rows_not_restored: false,
+            },
+        ];
         assert_eq!(
-            revert_lines(&done, 0),
-            ["dropset-node db revert: reverted 1 (manifest)"]
+            plan_lines(&plan, 0),
+            [
+                "dropset-node db revert: would revert 2 (fills)",
+                "dropset-node db revert: warning: reverting 2 does not restore \
+                 the rows its up file removed",
+                "-- revert: rows not restored",
+                "DROP TABLE fills;",
+                "dropset-node db revert: would revert 1 (manifest)",
+                "DROP TABLE manifest_venue;",
+                "dropset-node db revert: nothing was changed; add --apply to run \
+                 this plan",
+            ]
         );
         assert_eq!(
-            revert_lines(&[], 1),
-            ["dropset-node db revert: nothing above 1 to revert"]
+            plan_lines(&[], 1),
+            [
+                "dropset-node db revert: nothing above 1 to revert",
+                "dropset-node db revert: nothing was changed; add --apply to run \
+                 this plan",
+            ]
         );
+    }
+
+    #[test]
+    fn the_apply_prints_each_file_and_where_the_database_rests() {
+        let done = db::RevertDone {
+            reverted: vec![db::Reverted {
+                version: 1,
+                description: "manifest".to_owned(),
+            }],
+            rests_at: 0,
+        };
+        assert_eq!(
+            apply_lines(&done, 0),
+            [
+                "dropset-node db revert: reverted 1 (manifest)",
+                "dropset-node db revert: the database rests at 0",
+            ]
+        );
+        let none = db::RevertDone {
+            reverted: Vec::new(),
+            rests_at: 1,
+        };
+        assert_eq!(
+            apply_lines(&none, 1),
+            [
+                "dropset-node db revert: nothing above 1 to revert",
+                "dropset-node db revert: the database rests at 1",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_status_names_each_verdict_and_its_exit() {
+        let cases = [
+            (1, 1, "match", ExitCode::SUCCESS),
+            (0, 1, "database-behind", ExitCode::from(4)),
+            (2, 1, "database-ahead", ExitCode::from(4)),
+        ];
+        for (database, binary, word, exit) in cases {
+            let status = db::Status { database, binary };
+            assert_eq!(
+                status_line(status),
+                format!("dropset-node db status: database {database}, binary {binary}, {word}")
+            );
+            assert_eq!(status_exit(status.verdict()), exit, "{word}");
+        }
     }
 }

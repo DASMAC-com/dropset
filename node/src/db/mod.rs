@@ -25,7 +25,10 @@ use crate::secrets::endpoint::db_login;
 use crate::settings::{Db, DbAuth};
 
 pub use error::{DbError, Target};
-pub use migrate::{revert, Reverted};
+pub use migrate::{plan, revert, status, PlanStep, RevertDone, Status, Verdict};
+// Named only by the tests; the binary reads it off a `RevertDone`.
+#[cfg(test)]
+pub use migrate::Reverted;
 // Scaffolding, as in the settings module: the node's start sequence (the
 // runtime build) calls these, and deletes each `expect` as it does.
 #[cfg_attr(
@@ -41,12 +44,10 @@ pub const APPLICATION_NAME: &str = "dropset-node";
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The limit on one statement of the node's own.
-#[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Opens one connection to the database `db` names, with the ordinary
 /// statement limit.
-#[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
 pub async fn connect(db: &Db) -> Result<PgConnection, DbError> {
     connect_with(db, STATEMENT_TIMEOUT).await
 }

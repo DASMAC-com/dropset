@@ -1,17 +1,24 @@
-//! The migration runner and its revert. The migrations are the pairs in
-//! `node/migrations/`, compiled into the binary; nothing else applies or
-//! undoes one. See `docs/node.md`, "The database".
+//! The migration runner, its revert (planned, then applied) and the status
+//! check. The migrations are the pairs in `node/migrations/`, compiled into
+//! the binary; nothing else applies or undoes one. Each entry point has a
+//! `_with` form taking the migration set, so a test can stand two sets in
+//! for two binaries. See `docs/node.md`, "The database".
 
 use std::time::Duration;
 
-use sqlx::migrate::{AppliedMigration, Migrate, MigrateError, Migrator};
+use sqlx::migrate::{AppliedMigration, Migrate, MigrateError, Migration, Migrator};
 use sqlx::{Connection, PgConnection};
 
-use super::{connect_with, target, DbError, Target};
+use super::{connect, connect_with, target, DbError, Target};
 use crate::settings::Db;
 
 /// Every migration this binary carries, up and down files both.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// The first line of a down file that cannot give back the rows its up file
+/// removed. The plan warns on each one; the seeded migration test reads the
+/// same line.
+pub const ROWS_NOT_RESTORED: &str = "-- revert: rows not restored";
 
 /// The limit on one statement of a migration. A constant: a migration that
 /// needs longer needs its own design.
@@ -29,14 +36,75 @@ pub struct Reverted {
     pub description: String,
 }
 
-/// The highest migration this binary knows.
-pub fn known_version() -> i64 {
-    MIGRATOR
-        .iter()
+/// What an applied revert did: the down files it ran, newest first, and the
+/// highest version still applied after them (0 for none).
+#[derive(Debug, PartialEq, Eq)]
+pub struct RevertDone {
+    pub reverted: Vec<Reverted>,
+    pub rests_at: i64,
+}
+
+/// One down file the revert would run.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PlanStep {
+    pub version: i64,
+    pub description: String,
+    /// The down file's full text.
+    pub sql: String,
+    /// Its first line is [`ROWS_NOT_RESTORED`].
+    pub rows_not_restored: bool,
+}
+
+/// The database's highest applied version (0 for none) beside the highest
+/// this binary knows.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Status {
+    pub database: i64,
+    pub binary: i64,
+}
+
+/// How the two versions of a [`Status`] compare.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Verdict {
+    Match,
+    DatabaseBehind,
+    DatabaseAhead,
+}
+
+impl Status {
+    pub fn verdict(self) -> Verdict {
+        match self.database.cmp(&self.binary) {
+            std::cmp::Ordering::Equal => Verdict::Match,
+            std::cmp::Ordering::Less => Verdict::DatabaseBehind,
+            std::cmp::Ordering::Greater => Verdict::DatabaseAhead,
+        }
+    }
+}
+
+impl Verdict {
+    /// The word `db status` prints.
+    pub fn word(self) -> &'static str {
+        match self {
+            Verdict::Match => "match",
+            Verdict::DatabaseBehind => "database-behind",
+            Verdict::DatabaseAhead => "database-ahead",
+        }
+    }
+}
+
+/// The highest up migration in `set`; for `MIGRATOR`, the highest this
+/// binary knows.
+pub(super) fn known_version_of(set: &Migrator) -> i64 {
+    set.iter()
         .filter(|m| !m.migration_type.is_down_migration())
         .map(|m| m.version)
         .max()
         .unwrap_or(0)
+}
+
+/// Whether a down file carries the [`ROWS_NOT_RESTORED`] first line.
+pub(super) fn marked_rows_not_restored(sql: &str) -> bool {
+    sql.lines().next().map(str::trim_end) == Some(ROWS_NOT_RESTORED)
 }
 
 /// Applies every migration the database is missing, each in its own
@@ -49,19 +117,21 @@ pub fn known_version() -> i64 {
 /// binary does not know.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
 pub async fn migrate(db: &Db) -> Result<(), DbError> {
+    migrate_with(db, &MIGRATOR).await
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
+pub(super) async fn migrate_with(db: &Db, set: &Migrator) -> Result<(), DbError> {
     let target = target(db);
     let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
-    let outcome = match lock_and_check(&mut conn, &target).await {
+    let outcome = match lock_and_check(&mut conn, &target, set, Bookkeeping::Create).await {
         // The lock is held, so the set checked is the set SQLx applies to.
         // SQLx takes the same lock again (a session's advisory locks stack)
         // and its own checks pass, so it only applies what is missing.
-        Ok(_) => MIGRATOR
-            .run(&mut conn)
-            .await
-            .map_err(|source| DbError::Migrate {
-                target: target.clone(),
-                source,
-            }),
+        Ok(_) => set.run(&mut conn).await.map_err(|source| DbError::Migrate {
+            target: target.clone(),
+            source,
+        }),
         Err(error) => Err(error),
     };
     // Closing ends the session, and with it the advisory lock, however many
@@ -70,14 +140,45 @@ pub async fn migrate(db: &Db) -> Result<(), DbError> {
     outcome
 }
 
-/// Runs the down file of every applied migration above `to`, newest first,
-/// each in its own transaction, and returns what it ran. It refuses, running
-/// none, when the database is dirty, holds a migration this binary does not
-/// know, or holds one whose file has changed.
-pub async fn revert(db: &Db, to: i64) -> Result<Vec<Reverted>, DbError> {
+/// The revert's plan: the down file of every applied migration above `to`,
+/// newest first, with its full text. It changes nothing (it does not even
+/// create the bookkeeping table) and refuses as the revert does.
+pub async fn plan(db: &Db, to: i64) -> Result<Vec<PlanStep>, DbError> {
+    plan_with(db, &MIGRATOR, to).await
+}
+
+pub(super) async fn plan_with(db: &Db, set: &Migrator, to: i64) -> Result<Vec<PlanStep>, DbError> {
     let target = target(db);
     let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
-    let outcome = revert_on(&mut conn, &target, to).await;
+    let outcome = async {
+        let applied = lock_and_check(&mut conn, &target, set, Bookkeeping::Read).await?;
+        Ok(downs_above(set, &applied, to)
+            .map(|down| PlanStep {
+                version: down.version,
+                description: down.description.to_string(),
+                sql: down.sql.to_string(),
+                rows_not_restored: marked_rows_not_restored(&down.sql),
+            })
+            .collect())
+    }
+    .await;
+    let _ = conn.close().await;
+    outcome
+}
+
+/// Runs the plan: the down file of every applied migration above `to`,
+/// newest first, each in its own transaction. It refuses, running none, when
+/// the database is dirty, holds a migration this binary does not know, or
+/// holds one whose file has changed. A down file that fails rolls back alone,
+/// so the database rests at that file's version, which the error names.
+pub async fn revert(db: &Db, to: i64) -> Result<RevertDone, DbError> {
+    revert_with(db, &MIGRATOR, to).await
+}
+
+pub(super) async fn revert_with(db: &Db, set: &Migrator, to: i64) -> Result<RevertDone, DbError> {
+    let target = target(db);
+    let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
+    let outcome = revert_on(&mut conn, &target, set, to).await;
     let _ = conn.close().await;
     outcome
 }
@@ -85,43 +186,89 @@ pub async fn revert(db: &Db, to: i64) -> Result<Vec<Reverted>, DbError> {
 async fn revert_on(
     conn: &mut PgConnection,
     target: &Target,
+    set: &Migrator,
     to: i64,
-) -> Result<Vec<Reverted>, DbError> {
-    let applied = lock_and_check(conn, target).await?;
-    let mut done = Vec::new();
-    for down in MIGRATOR
-        .iter()
-        .rev()
-        .filter(|m| m.migration_type.is_down_migration() && m.version > to)
-        .filter(|m| applied.iter().any(|row| row.version == m.version))
-    {
+) -> Result<RevertDone, DbError> {
+    let applied = lock_and_check(conn, target, set, Bookkeeping::Create).await?;
+    let mut reverted = Vec::new();
+    for down in downs_above(set, &applied, to) {
         conn.revert(down).await.map_err(|source| DbError::Revert {
             target: target.clone(),
             version: down.version,
             source,
         })?;
-        done.push(Reverted {
+        reverted.push(Reverted {
             version: down.version,
             description: down.description.to_string(),
         });
     }
-    conn.unlock().await.map_err(|source| DbError::Migrate {
+    let fail = |source| DbError::Migrate {
         target: target.clone(),
         source,
-    })?;
-    Ok(done)
+    };
+    let rests_at = schema_version(conn)
+        .await
+        .map_err(|e| fail(MigrateError::Execute(e)))?
+        .unwrap_or(0);
+    conn.unlock().await.map_err(fail)?;
+    Ok(RevertDone { reverted, rests_at })
+}
+
+/// The down files of the applied migrations above `to`, newest first.
+fn downs_above<'a>(
+    set: &'a Migrator,
+    applied: &'a [AppliedMigration],
+    to: i64,
+) -> impl Iterator<Item = &'a Migration> {
+    set.iter()
+        .rev()
+        .filter(move |m| m.migration_type.is_down_migration() && m.version > to)
+        .filter(|m| applied.iter().any(|row| row.version == m.version))
+}
+
+/// `db status`: the database's highest applied version beside this
+/// binary's. It takes no lock and applies nothing.
+pub async fn status(db: &Db) -> Result<Status, DbError> {
+    status_with(db, &MIGRATOR).await
+}
+
+pub(super) async fn status_with(db: &Db, set: &Migrator) -> Result<Status, DbError> {
+    let target = target(db);
+    let mut conn = connect(db).await?;
+    let database = schema_version(&mut conn)
+        .await
+        .map_err(|e| DbError::Migrate {
+            target,
+            source: MigrateError::Execute(e),
+        });
+    let _ = conn.close().await;
+    Ok(Status {
+        database: database?.unwrap_or(0),
+        binary: known_version_of(set),
+    })
+}
+
+/// Whether the check may create the bookkeeping table: the plan may not,
+/// since it changes nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bookkeeping {
+    Create,
+    Read,
 }
 
 /// Takes the migration lock, then checks every applied migration before
-/// anything runs, in one order for both directions: a dirty database, then
+/// anything runs, in one order for every caller: a dirty database, then
 /// each applied version in ascending order, unknown or changed. Returns the
-/// applied set, with the lock still held.
+/// applied set, with the lock still held. With [`Bookkeeping::Read`], a
+/// database without the bookkeeping table has nothing applied.
 ///
 /// The lock wait has its own limit, [`MIGRATION_LOCK_WAIT`], rather than the
 /// statement limit: a second node waits out the first node's whole run.
 async fn lock_and_check(
     conn: &mut PgConnection,
     target: &Target,
+    set: &Migrator,
+    bookkeeping: Bookkeeping,
 ) -> Result<Vec<AppliedMigration>, DbError> {
     let fail = |source| DbError::Migrate {
         target: target.clone(),
@@ -134,18 +281,28 @@ async fn lock_and_check(
     set_statement_timeout(conn, MIGRATION_STATEMENT_TIMEOUT)
         .await
         .map_err(fail)?;
-    conn.ensure_migrations_table().await.map_err(fail)?;
+    match bookkeeping {
+        Bookkeeping::Create => conn.ensure_migrations_table().await.map_err(fail)?,
+        Bookkeeping::Read => {
+            if !bookkeeping_exists(conn)
+                .await
+                .map_err(|e| fail(MigrateError::Execute(e)))?
+            {
+                return Ok(Vec::new());
+            }
+        }
+    }
     if let Some(version) = conn.dirty_version().await.map_err(fail)? {
         return Err(fail(MigrateError::Dirty(version)));
     }
     let applied = conn.list_applied_migrations().await.map_err(fail)?;
     for row in &applied {
-        let Some(file) = MIGRATOR
+        let Some(file) = set
             .iter()
             .find(|m| m.version == row.version && !m.migration_type.is_down_migration())
         else {
             let source = MigrateError::VersionMissing(row.version);
-            return Err(unknown(conn, target.clone(), source).await);
+            return Err(unknown(conn, target.clone(), set, source).await);
         };
         if file.checksum != row.checksum {
             return Err(DbError::Changed {
@@ -175,8 +332,13 @@ async fn set_statement_timeout(
 /// database being ahead when its highest version is above the binary's,
 /// otherwise SQLx's own refusal, since a gap is not something a revert by a
 /// newer image fixes.
-async fn unknown(conn: &mut PgConnection, target: Target, source: MigrateError) -> DbError {
-    let binary = known_version();
+async fn unknown(
+    conn: &mut PgConnection,
+    target: Target,
+    set: &Migrator,
+    source: MigrateError,
+) -> DbError {
+    let binary = known_version_of(set);
     match schema_version(conn).await {
         Ok(Some(database)) if database > binary => DbError::Ahead {
             target,
@@ -190,14 +352,18 @@ async fn unknown(conn: &mut PgConnection, target: Target, source: MigrateError) 
 /// The highest successfully applied migration, or none when nothing has
 /// been applied (or the bookkeeping table does not exist yet).
 pub async fn schema_version(conn: &mut PgConnection) -> Result<Option<i64>, sqlx::Error> {
-    // `to_regclass` makes a missing table an ordinary NULL, not an error.
-    let exists: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
-        .fetch_one(&mut *conn)
-        .await?;
-    if !exists {
+    if !bookkeeping_exists(conn).await? {
         return Ok(None);
     }
     sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
+        .fetch_one(&mut *conn)
+        .await
+}
+
+/// Whether the bookkeeping table exists. `to_regclass` makes a missing table
+/// an ordinary NULL, not an error.
+async fn bookkeeping_exists(conn: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
         .fetch_one(&mut *conn)
         .await
 }

@@ -48,7 +48,8 @@ pub enum DbError {
         target: Target,
         source: sqlx::migrate::MigrateError,
     },
-    /// A down file failed; the versions above it are already reverted.
+    /// A down file failed and rolled back alone: the versions above it are
+    /// already reverted, so the database rests at `version`.
     Revert {
         target: Target,
         version: i64,
@@ -93,7 +94,7 @@ impl fmt::Display for DbError {
             } => write!(
                 f,
                 "reverting migration {version} on {target} failed, and it is \
-                 still applied: {source}"
+                 still applied: the database rests at {version}: {source}"
             ),
         }
     }
