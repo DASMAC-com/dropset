@@ -288,10 +288,9 @@ spans for this reason.
 
 ### The write floor assumes the body is read once
 
-The per-issue floor (`linear-echo.md` → "The nominal budget is three writes on
-the worktree's own issue") assumes a session reads the body at the start and
-holds it. **Amendment breaks that assumption**, and the resulting extra write
-is expected rather than a lapse.
+The per-issue floor (`linear-echo.md` → "The floor is structural") assumes a
+session reads the body at the start and holds it. **Amendment breaks that
+assumption**, and the resulting extra write is expected rather than a lapse.
 
 Concretely: when a body is amended under an implementation session
 *already working from* it, that session cannot see the change until its

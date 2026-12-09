@@ -1,7 +1,8 @@
 # Linear write paths and the echo budget
 
-The field-only write path and the per-issue, per-session echo budget
-with its structural floor. Split out of
+The field-only write path, the zero-echo append, fold and tick paths,
+and the per-issue, per-session echo budget with its structural floor.
+Split out of
 [`linear-automation.md`](linear-automation.md).
 
 ## Field-only writes go through `board_batch.py`, not the MCP
