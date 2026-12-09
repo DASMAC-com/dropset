@@ -349,5 +349,6 @@ staged PR merges:
 1. enqueue.
 
 The `Dropset node version` check holds the tag empty on every PR and in the
-merge queue, and in the queue it also refuses the PR the holder record
-names while staging is still held, so a PR cannot merge holding staging.
+merge queue. In the queue, while staging is held, it also fails a group that
+holds the staged commit or the PR the holder record names, and any group when
+no active record exists, so a PR cannot merge holding staging.

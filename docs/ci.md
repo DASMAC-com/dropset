@@ -894,11 +894,12 @@ the verdict, the versions compared and the rule that failed.
 
 Two staging rules ride on it (`docs/node.md`, "Staging"). On a PR and in the
 queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked commit
-must be empty. In the queue only, if staging is held and its holder record
-names the PR the queue branch is for, the check fails; the PR number is read
-from the queue branch's name, and a held staging with a name that yields none
-fails too. That rule reads the API with the job's token, so the job holds
-`deployments: read` beside `contents: read`.
+must be empty. In the queue only, while staging is held, the check fails if no
+active holder record exists, if the staging tip is in the group's history (a
+holder anywhere in a group of several PRs), or if the record names the PR the
+queue branch is for; the PR number is read from the queue branch's name, and a
+name that yields none fails too. That rule reads the API with the job's token,
+so the job holds `deployments: read` beside `contents: read`.
 
 It is not a required check yet. It becomes one by a ruleset edit made
 after the workflow is on main, so neither the required-checks mirror
@@ -1015,9 +1016,19 @@ Three jobs, and no job holding a write token or a secret checks out the PR:
   first if it is absent and skipping a move already at its target, then
   writes or retires the holder record.
 
-Every run's summary is one line: who holds staging, at which commit and tag,
-or why it was refused. A refusal ends the run red and builds nothing. As with
-the Git sync branch move, GitHub is expected (unproven) to reject a
-workflow-token push that adds commits changing `.github/workflows/`, so a PR
-that edits a workflow may not be stageable; `point` reports that as a refused
-push.
+Every run's summary is one line from `decide`: who holds staging, at which
+commit and tag, or why it was refused; `point` adds one more only when it fails.
+A refusal ends the run red and builds nothing. A dead holder (closed or
+unlabelled) is still released when this PR's own stage is then refused or its
+build fails, and the run ends red after the release. GitHub is expected
+(unproven) to reject a workflow-token push that adds commits changing
+`.github/workflows/`, so a PR that edits a workflow may not be stageable;
+`point` reports that as a refused push.
+
+The holder record is written as a transient deployment, so the success status
+of `point`'s own `staging` environment deployment never auto-inactivates it; a
+release retires it explicitly. **The `staging` environment must allow
+deployments from `main` only**: a hand dispatch runs the workflow file of the
+ref it names, so without that rule a writer could run an edited `point`, which
+holds the write token. Creating the environment and that rule is the stack
+chore's.

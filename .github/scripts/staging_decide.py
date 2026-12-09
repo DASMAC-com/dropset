@@ -19,7 +19,9 @@ until a release marks it inactive; it names the PR and the candidate tag.
 `decide` reads the state, never the event, so a lost or repeated event does
 no harm, and picks one action: `stage`, `release`, `nothing` or `refuse`,
 with `release_first` set when a dead holder is released before this PR
-stages. It writes the action and what the point job needs to `--output`
+stages. A dead holder is released even when this PR's own stage is then
+refused: the action is `release` with `refused` set, and the point job
+ends the run red after the release. It writes the action and what the point job needs to `--output`
 (`$GITHUB_OUTPUT`) and one line to `--summary` and stdout. The exit code is
 0 on any action but a refusal, 1 on a refusal and 2 when a read fails.
 
@@ -110,6 +112,9 @@ class Decision:
     action: str
     line: str
     release_first: bool = False
+    #: Set on a release that ends the run red: a dead holder released
+    #: before this PR's own stage was refused.
+    refused: str = ""
 
 
 def image_tag(text: str | None) -> str | None:
@@ -162,7 +167,7 @@ def decide(state: State, probe: Probe) -> Decision:
         return refuse(f"PR #{pr.number}'s branch is in another repository")
     record = state.record
     if state.held != (record is not None) or (
-        record is not None and record.sha != state.staging
+        record is not None and (record.sha != state.staging or not record.pr)
     ):
         return refuse(
             f"staging at {(state.staging or 'none')[:12]} and its holder record "
@@ -190,6 +195,13 @@ def decide(state: State, probe: Probe) -> Decision:
 
 def staged(state: State, probe: Probe, *, release_first: bool) -> Decision:
     why = stage_checks(state, probe)
+    if why is not None and release_first:
+        # The dead holder is still released; the run then ends red.
+        return Decision(
+            "release",
+            f"released the dead holder, then refused: {why}",
+            refused=why,
+        )
     if why is not None:
         return Decision("refuse", f"refused: {why}")
     pr = state.pr
@@ -277,19 +289,23 @@ class Api:
         statuses = self.call("GET", f"deployments/{newest['id']}/statuses?per_page=1")
         if not statuses or statuses[0]["state"] == "inactive":
             return None
-        payload = newest.get("payload") or {}
-        if isinstance(payload, str):
-            payload = json.loads(payload or "{}")
+        try:
+            payload = newest.get("payload") or {}
+            if isinstance(payload, str):
+                payload = json.loads(payload or "{}")
+            pr = int(payload.get("pr", 0))
+        except (AttributeError, TypeError, ValueError) as err:
+            raise Unreadable(f"holder record {newest['id']} is malformed") from err
         return Record(
             id=newest["id"],
             sha=newest["sha"],
-            pr=int(payload.get("pr", 0)),
+            pr=pr,
             tag=str(payload.get("tag", "")),
             created=newest["created_at"],
         )
 
     def image_exists(self, tag: str) -> bool:
-        url = DOCKER_TAGS + urllib.parse.quote(tag)
+        url = DOCKER_TAGS + urllib.parse.quote(tag, safe="")
         return self.call("GET", url, auth=False) is not None
 
     def write_record(self, sha: str, pr: int, tag: str) -> int:
@@ -304,6 +320,10 @@ class Api:
                 "ref": sha,
                 "required_contexts": [],
                 "task": TASK,
+                # Transient, so the success status the point job's own
+                # environment deployment gets never auto-inactivates the
+                # record; a release retires it explicitly.
+                "transient_environment": True,
             },
         )
         self.call(
@@ -358,6 +378,7 @@ def outputs(decision: Decision, state: State) -> dict[str, str]:
         "head": state.pr.head if state.pr else "",
         "main": state.main,
         "pr": str(state.pr.number) if state.pr else "",
+        "refused": decision.refused,
         "release_first": str(decision.release_first).lower(),
         "retire": str(record.id) if retire and record else "",
         "tag": state.tag or "",

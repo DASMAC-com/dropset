@@ -383,7 +383,7 @@ process, and logs through `awslogs` in non-blocking mode.
 | Parameter         | Default                | Meaning                                                                 |
 | ----------------- | ---------------------- | ----------------------------------------------------------------------- |
 | `EnvironmentName` | `dropset-node-staging` | `dropset-node-prod` or `dropset-node-staging`: every name's prefix      |
-| `ImageTag`        | empty                  | the node's version (`-rc.N` on staging); empty: no cluster or service   |
+| `ImageTag`        | empty                  | the version (`-rc.N` on staging); empty: no cluster, task def, service  |
 | `DesiredCount`    | `0`                    | 0 or 1 tasks; the prod deployment file sets 1                           |
 | `Cpu`, `Memory`   | `256`, `512`           | the task's size                                                         |
 | `DatabaseMode`    | `none`                 | `none`, `prod` (prod only) or `clone` (staging only, resources to come) |

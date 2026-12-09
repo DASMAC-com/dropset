@@ -73,6 +73,21 @@ class DecideTests(unittest.TestCase):
         got = decide(held_by(record(pr=3, sha=OTHER), holder=dead), probe())
         self.assertEqual((got.action, got.release_first), ("stage", True))
 
+    def test_a_dead_holder_is_released_even_when_this_stage_is_refused(self):
+        dead = replace(THIS, number=3, open=False, head=OTHER)
+        state = held_by(record(pr=3, sha=OTHER), holder=dead, tag="0.2.0-rc.0")
+        got = decide(state, probe())
+        self.assertEqual(got.action, "release")
+        self.assertIn("positive integer", got.refused)
+        out = staging_decide.outputs(got, state)
+        self.assertEqual(out["retire"], "11")
+        self.assertIn("positive integer", out["refused"])
+
+    def test_a_record_naming_no_pr_is_a_disagreement(self):
+        got = decide(held_by(record(pr=0, sha=OTHER)), probe())
+        self.assertEqual(got.action, "refuse")
+        self.assertIn("force-release", got.line)
+
     def test_an_unlabelled_holder_is_released_and_nothing_else(self):
         gone = replace(THIS, number=3, labelled=False, head=OTHER)
         state = held_by(record(pr=3, sha=OTHER), holder=gone, tag="")
@@ -226,6 +241,7 @@ class MainTests(unittest.TestCase):
         self.assertEqual(staging_decide.main(args, api), 0)
         url, body = api.posts[0]
         self.assertEqual((url, body["task"]), ("deployments", "staging-lease"))
+        self.assertTrue(body["transient_environment"])
         self.assertEqual(api.posts[1][1], {"state": "success"})
 
 

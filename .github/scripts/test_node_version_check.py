@@ -132,6 +132,16 @@ class StagingRules(unittest.TestCase):
         self.assertFalse(verdict.ok)
         self.assertIn("PR #42 still holds staging", verdict.line)
 
+    def test_held_with_no_record_fails(self):
+        verdict = nvc.queue_check(self.REF, held=True, holder=None)
+        self.assertFalse(verdict.ok)
+        self.assertIn("no active holder record", verdict.line)
+
+    def test_a_holder_earlier_in_the_group_fails(self):
+        verdict = nvc.queue_check(self.REF, held=True, holder=7, tip_in_head=True)
+        self.assertFalse(verdict.ok)
+        self.assertIn("in this merge group", verdict.line)
+
     def test_another_pr_in_the_queue_passes(self):
         self.assertIsNone(nvc.queue_check(self.REF, held=True, holder=7))
 

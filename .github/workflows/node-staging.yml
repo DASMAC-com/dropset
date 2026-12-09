@@ -54,6 +54,7 @@ jobs:
       head: '${{ steps.decide.outputs.head }}'
       main: '${{ steps.decide.outputs.main }}'
       pr: '${{ steps.decide.outputs.pr }}'
+      refused: '${{ steps.decide.outputs.refused }}'
       release_first: '${{ steps.decide.outputs.release_first }}'
       retire: '${{ steps.decide.outputs.retire }}'
       tag: '${{ steps.decide.outputs.tag }}'
@@ -84,11 +85,15 @@ jobs:
         --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
   point:
     environment: 'staging'
+    # `!cancelled()` keeps a release running when `build` is skipped. A stage
+    # whose build failed still runs when a dead holder is to be released
+    # first: the release is made, the stage is not, and the run ends red.
     if: >-
-      always() && needs.decide.result == 'success'
+      !cancelled() && needs.decide.result == 'success'
       && (needs.decide.outputs.action == 'release'
       || (needs.decide.outputs.action == 'stage'
-      && needs.build.result == 'success'))
+      && (needs.build.result == 'success'
+      || needs.decide.outputs.release_first == 'true')))
     name: 'Point staging'
     needs:
     - 'build'
@@ -109,10 +114,12 @@ jobs:
     # it. The PR head is fetched as an object for the push, never checked out.
     - env:
         ACTION: '${{ needs.decide.outputs.action }}'
+        BUILD: '${{ needs.build.result }}'
         GITHUB_TOKEN: '${{ github.token }}'
         HEAD: '${{ needs.decide.outputs.head }}'
         MAIN: '${{ needs.decide.outputs.main }}'
         PR: '${{ needs.decide.outputs.pr }}'
+        REFUSED: '${{ needs.decide.outputs.refused }}'
         RELEASE_FIRST: '${{ needs.decide.outputs.release_first }}'
         RETIRE: '${{ needs.decide.outputs.retire }}'
         TAG: '${{ needs.decide.outputs.tag }}'
@@ -120,7 +127,7 @@ jobs:
       name: 'Move staging and write the record'
       run: |
         set -euo pipefail
-        failed='refused: the staging move failed; see the Point staging log'
+        failed='refused: the point step failed; see the Point staging log'
         trap 'echo "$failed" >>"$GITHUB_STEP_SUMMARY"' ERR
         move() {
         python3 .github/scripts/move_branch.py --branch staging \
@@ -140,11 +147,20 @@ jobs:
         python3 .github/scripts/staging_decide.py retire --id "$RETIRE"
         fi
         fi
+        if [ "$ACTION" = 'stage' ] && [ "$BUILD" != 'success' ]; then
+        echo 'refused: the build failed; the dead holder was released' \
+        >>"$GITHUB_STEP_SUMMARY"
+        exit 1
+        fi
         if [ "$ACTION" = 'stage' ]; then
         git fetch --no-tags --quiet origin "$HEAD"
         move --commit "$HEAD" --lease "$TIP"
         python3 .github/scripts/staging_decide.py record \
         --sha "$HEAD" --pr "$PR" --tag "$TAG"
+        fi
+        # decide's summary line already names the refusal.
+        if [ -n "$REFUSED" ]; then
+        exit 1
         fi
 name: 'Node staging'
 'on':

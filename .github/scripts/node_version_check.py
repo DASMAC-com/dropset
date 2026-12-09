@@ -27,9 +27,10 @@ The rules, both read at the head:
   candidate tag never reaches main (docs/node.md, "Staging").
 
 In the merge queue the workflow also passes `--queue-ref`, the queue
-branch: if staging is held and its holder record names the PR that branch
-is for, the check fails, since the PR must give staging back first; if
-staging is held and the branch name yields no PR number, it fails too.
+branch. While staging is held the check fails if no active holder record
+exists, if the staging tip is in the group's history (a holder anywhere
+in the group), if the record names the PR that branch is for, or if the
+branch name yields no PR number: the holder must give staging back first.
 This one rule reads the GitHub API (`staging_decide.py`'s reads), with the
 workflow's read-only token.
 
@@ -180,13 +181,29 @@ def check(base: str, head: str, changed: Iterable[str], show: Show) -> Verdict:
     )
 
 
-def queue_check(queue_ref: str, held: bool, holder: int | None) -> Verdict | None:
+def queue_check(
+    queue_ref: str, held: bool, holder: int | None, tip_in_head: bool = False
+) -> Verdict | None:
     """The merge-queue staging rule: a failing verdict, or `None` to pass.
 
-    `holder` is the PR the active holder record names, `None` without one.
+    `holder` is the PR the active holder record names, `None` without one;
+    `tip_in_head` is whether the staging tip is in the group's history, which
+    catches a holder earlier in a group of several PRs.
     """
     if not held:
         return None
+    if holder is None:
+        return Verdict(
+            False,
+            "FAIL: staging is held with no active holder record; a "
+            "force-release is needed before the merge queue",
+        )
+    if tip_in_head:
+        return Verdict(
+            False,
+            f"FAIL: PR #{holder}'s staged commit is in this merge group; "
+            "release staging before the merge queue",
+        )
     match = QUEUE_REF.fullmatch(queue_ref)
     if match is None:
         return Verdict(
@@ -203,16 +220,21 @@ def queue_check(queue_ref: str, held: bool, holder: int | None) -> Verdict | Non
     return None
 
 
-def read_lease() -> tuple[bool, int | None]:
-    """Whether staging is held, and the PR its active record names."""
+def read_lease(head: str) -> tuple[bool, int | None, bool]:
+    """Whether staging is held, the PR its active record names, and whether
+    the staging tip is in `head`'s history."""
     api = staging_decide.Api(
         os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
     )
     try:
-        _, _, held, record = staging_decide.read_lease(api)
+        tip, _, held, record = staging_decide.read_lease(api)
     except staging_decide.Unreadable as err:
         raise Unreadable(str(err)) from err
-    return held, record.pr if record else None
+    # A tip absent locally is not in the head's history (exit 128).
+    in_head = (
+        bool(tip) and git("merge-base", "--is-ancestor", tip, head).returncode == 0
+    )
+    return held, record.pr if record else None, in_head
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
@@ -266,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         base, head, changed = resolve(args.base, args.head)
         verdict = check(base, head, changed, git_show)
         if verdict.ok and args.queue_ref:
-            verdict = queue_check(args.queue_ref, *read_lease()) or verdict
+            verdict = queue_check(args.queue_ref, *read_lease(head)) or verdict
     except Unreadable as err:
         print(printable(f"ERROR: {err}"))
         return 2
