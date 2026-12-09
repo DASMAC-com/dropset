@@ -264,8 +264,8 @@ and exits. It loads none of the node's settings, starts no async
 runtime and opens no connection: it reads `DROPSET_NODE_RUN_DIR` (`/tmp`
 by default) and nothing else, so it answers with every required setting
 unset. With no argument the node runs; with exactly `health` the check
-runs; anything `db revert` does not take either is one usage line on
-standard error, exit 3, and no node starts.
+runs; anything else that is not a `db revert` line ("The database") is
+one usage line on standard error, exit 3, and no node starts.
 
 | Exit | Printed line                                              | When                                                        |
 | ---- | --------------------------------------------------------- | ----------------------------------------------------------- |
