@@ -103,17 +103,19 @@ fn health_answers_with_the_nodes_required_settings_unset() {
 }
 
 #[test]
-fn an_unknown_argument_exits_2_and_starts_no_node() {
+fn an_unknown_argument_exits_3_and_starts_no_node() {
     let run_dir = RunDir::new("health-unknown");
     let dir = run_dir.path().to_str().expect("a UTF-8 path");
     let mut vars = common::VALID.to_vec();
     vars.push(("DROPSET_NODE_RUN_DIR", dir));
     for args in [&["status"][..], &["health", "now"], &["--version"]] {
         let refused = run(args, &vars);
-        assert_eq!(refused.status.code(), Some(2), "{args:?}");
+        // The usage exit, shared with `db revert`'s command line.
+        assert_eq!(refused.status.code(), Some(3), "{args:?}");
         assert_eq!(text(&refused.stdout), "", "no node started: {args:?}");
         let stderr = text(&refused.stderr);
         assert_eq!(stderr.lines().count(), 1, "one line: {stderr:?}");
+        assert!(stderr.contains("health"), "the usage names it: {stderr:?}");
         assert!(!run_dir.pid_file().exists(), "{args:?}");
     }
 }

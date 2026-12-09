@@ -119,8 +119,9 @@ The node logs to standard output, one JSON object per line (the
 settings' start lines excepted, below), and writes no log line to a
 file; its two files are the pid file ("The pid file") and the health
 file ("The health check"). Standard error carries only the settings
-errors of a bad environment, before any log line, and the line refusing
-an unknown argument, each with exit status 2. The `db revert` and
+errors of a bad environment, before any log line, with exit status 2,
+and the usage line refusing a command line it does not know, with exit
+status 3. The `db revert` and
 `health` commands are not the running node: each prints plain text,
 `db revert` writing its usage and database errors to standard error
 ("The database"), `health` its one line to standard output ("The health
@@ -263,8 +264,8 @@ and exits. It loads none of the node's settings, starts no async
 runtime and opens no connection: it reads `DROPSET_NODE_RUN_DIR` (`/tmp`
 by default) and nothing else, so it answers with every required setting
 unset. With no argument the node runs; with exactly `health` the check
-runs; anything else is one line on standard error, exit 2, and no node
-starts.
+runs; anything `db revert` does not take either is one usage line on
+standard error, exit 3, and no node starts.
 
 | Exit | Printed line                                              | When                                                        |
 | ---- | --------------------------------------------------------- | ----------------------------------------------------------- |
@@ -380,7 +381,7 @@ node exits 1, its last line `fatal`.
 | `0`   | a stop signal was received and the stages ran                                     |
 | `1`   | fatal while running: the signal stream or the supervisor's loop ended             |
 | `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime |
-| `2`   | an argument other than `health`, refused before setup, with no line logged        |
+| `3`   | a command line it does not know: one usage line, before setup, no node started    |
 | `101` | a panic outside every task: the panic hook's `fatal` line                         |
 
 Setup is everything before `started`: the panic hook first, then the
