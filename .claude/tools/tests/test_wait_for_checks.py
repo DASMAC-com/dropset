@@ -137,6 +137,99 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(wfc.summarize([check("a", "pass")])["pending_checks"], [])
 
 
+class RequiredTests(unittest.TestCase):
+    """Only a required check's red gates; a failed required read counts all."""
+
+    NODE = "Dropset node version"
+
+    def test_a_non_required_red_is_named_and_never_gates(self):
+        out = wfc.summarize(
+            [check("Lint", "pass"), check(self.NODE, "fail")], required={"Lint"}
+        )
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["failing"], [])
+        self.assertEqual(out["nonrequired_failing"], [self.NODE])
+        self.assertEqual(out["counts"], {"pass": 1, "fail": 1})
+
+    def test_a_non_required_cancel_is_not_blocked(self):
+        out = wfc.summarize(
+            [check("Lint", "pass"), check(self.NODE, "cancel")], required={"Lint"}
+        )
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["unresolved_buckets"], [])
+
+    def test_a_required_red_still_fails_beside_a_non_required_one(self):
+        out = wfc.summarize(
+            [check("Lint", "fail"), check(self.NODE, "fail")], required={"Lint"}
+        )
+        self.assertEqual(out["conclusion"], "fail")
+        self.assertEqual([f["name"] for f in out["failing"]], ["Lint"])
+        self.assertEqual(out["nonrequired_failing"], [self.NODE])
+
+    def test_a_required_pending_still_waits(self):
+        out = wfc.summarize(
+            [check("Lint", "pending"), check(self.NODE, "fail")], required={"Lint"}
+        )
+        self.assertEqual(out["conclusion"], "pending")
+
+    def test_no_required_set_counts_every_check(self):
+        for required in (None, {"Not in the list"}):
+            out = wfc.summarize(
+                [check("Lint", "pass"), check(self.NODE, "fail")], required=required
+            )
+            self.assertEqual(out["conclusion"], "fail", required)
+            self.assertEqual(out["nonrequired_failing"], [])
+
+    def test_the_green_hint_names_the_non_required_red(self):
+        verdict = {
+            "conclusion": "pass",
+            "counts": {"pass": 1, "fail": 1},
+            "nonrequired_failing": [self.NODE],
+        }
+        hint = wfc.action_hint(verdict)
+        self.assertEqual(hint["gate"], "green")
+        self.assertIn(f"red, non-required: {self.NODE}", hint["evidence"])
+
+    def _gh(self, code, out, err=""):
+        calls = []
+
+        def fake(args):
+            calls.append(args)
+            return code, out, err
+
+        real = wfc._gh
+        wfc._gh = fake
+        self.addCleanup(setattr, wfc, "_gh", real)
+        return calls
+
+    def test_read_required_reads_the_required_flag_and_trusts_the_payload(self):
+        # gh exits 1 when a listed check failed; the payload still decides.
+        calls = self._gh(1, json.dumps([{"name": "Lint"}, {"name": "SDK"}]))
+        self.assertEqual(wfc.read_required(7, "o/r"), {"Lint", "SDK"})
+        self.assertIn("--required", calls[0])
+
+    def test_a_failed_or_empty_required_read_is_none(self):
+        for out in ("", "{not json", json.dumps({}), json.dumps([])):
+            self._gh(1, out, "no required checks reported")
+            self.assertIsNone(wfc.read_required(7, "o/r"), out)
+
+    def test_the_required_set_is_read_only_when_a_check_is_red(self):
+        real = wfc.read_checks
+        self.addCleanup(setattr, wfc, "read_checks", real)
+        wfc.read_checks = lambda pr, repo: [check("Lint", "pass")]
+        calls = self._gh(0, json.dumps([{"name": "Lint"}]))
+        self.assertEqual(wfc.read_summary(7, "o/r")["conclusion"], "pass")
+        self.assertEqual(calls, [])
+        wfc.read_checks = lambda pr, repo: [
+            check("Lint", "pass"),
+            check(self.NODE, "fail"),
+        ]
+        out = wfc.read_summary(7, "o/r")
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["nonrequired_failing"], [self.NODE])
+        self.assertEqual(len(calls), 1)
+
+
 class RunIdTests(unittest.TestCase):
     def test_extracts_from_a_job_link(self):
         self.assertEqual(
@@ -266,6 +359,15 @@ class WaitTests(unittest.TestCase):
         v = wfc.wait(285, repo="o/r")
         self.assertEqual(v["conclusion"], "fail")
         self.assertEqual(v["failing"][0]["run_id"], "7")
+
+    def test_a_non_required_red_alone_is_a_green_wait(self):
+        self._stub([check("Lint", "pass"), check("Dropset node version", "fail")])
+        wfc._gh = lambda args: (1, json.dumps([{"name": "Lint"}]), "")
+        v = wfc.wait(285, repo="o/r")
+        self.assertEqual(v["conclusion"], "pass")
+        self.assertEqual(v["nonrequired_failing"], ["Dropset node version"])
+        self.assertEqual(v["hint"]["gate"], "green")
+        self.assertEqual(v["failed_steps"], [])
 
     def test_a_timed_out_watch_never_reports_pass(self):
         """It reports the state it reached, but must not claim green off a
@@ -3185,7 +3287,14 @@ class DiagnoseFailuresTests(unittest.TestCase):
         wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
         self.addCleanup(setattr, wfc, "read_checks", real_read)
-        self._stub([(0, json.dumps(job("Lint", [("Run cargo test", "failure")])), "")])
+        self._stub(
+            [
+                # The red read asks for the required set first; a failed one
+                # counts every check as required.
+                (1, "", "no required checks reported"),
+                (0, json.dumps(job("Lint", [("Run cargo test", "failure")])), ""),
+            ]
+        )
         wfc.read_checks = lambda pr, repo: [
             check("Lint", "fail", "Lint", "https://github.com/o/r/actions/runs/7/job/8")
         ]

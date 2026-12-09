@@ -207,6 +207,7 @@ newtypes
 nextest
 nohup
 nonblocking
+nonrequired
 nosniff
 notif
 numstat
