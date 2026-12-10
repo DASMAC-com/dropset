@@ -199,76 +199,76 @@ fn settings_kinds() -> BTreeSet<String> {
         | E::KrakenKeyId
         | E::KrakenSecret
         | E::CoinbaseKeyId
-        | E::CoinbaseSecret => true,
-        // The plain settings', which no secret's value reaches.
+        | E::CoinbaseSecret => Some(kind(error)),
+        // Kinds only the plain settings reach; no secret's value does.
         E::Required { .. }
         | E::NotWholeNumber { .. }
         | E::OutOfRange { .. }
         | E::UnknownModule { .. }
         | E::RepeatedModule { .. }
         | E::EmptyModuleEntry { .. }
-        | E::BadName { .. } => false,
+        | E::BadName { .. } => None,
     };
-    let var = String::new;
+    let empty = String::new;
     let (entry, of) = (1, 1);
     [
         E::Required { var: "" },
-        E::Empty { var: var() },
-        E::NotUtf8 { var: var() },
-        E::Unknown { var: var() },
+        E::Empty { var: empty() },
+        E::NotUtf8 { var: empty() },
+        E::Unknown { var: empty() },
         E::NotWholeNumber {
             var: "",
-            value: var(),
+            value: empty(),
         },
         E::OutOfRange {
             var: "",
-            value: var(),
+            value: empty(),
             min: 0,
             max: 0,
         },
-        E::UnknownModule { name: var() },
-        E::RepeatedModule { name: var() },
+        E::UnknownModule { name: empty() },
+        E::RepeatedModule { name: empty() },
         E::EmptyModuleEntry { entry },
         E::BadName {
             var: "",
             kind: NameKind::Host,
-            value: var(),
+            value: empty(),
         },
         E::MissingRegion,
         E::RpcEmpty {
-            var: var(),
+            var: empty(),
             entry,
             of,
         },
         E::RpcNotUrl {
-            var: var(),
+            var: empty(),
             entry,
             of,
         },
         E::RpcScheme {
-            var: var(),
+            var: empty(),
             entry,
             of,
         },
         E::RpcNoHost {
-            var: var(),
+            var: empty(),
             entry,
             of,
         },
         E::RpcRepeats {
-            var: var(),
+            var: empty(),
             entry,
             of,
             first: 1,
         },
         E::RpcShape {
-            var: var(),
+            var: empty(),
             entry,
             of,
         },
         E::RpcMissing {
-            var: var(),
-            chain: var(),
+            var: empty(),
+            chain: empty(),
         },
         E::HalfPair { var: "", other: "" },
         E::KrakenKeyId,
@@ -277,8 +277,7 @@ fn settings_kinds() -> BTreeSet<String> {
         E::CoinbaseSecret,
     ]
     .iter()
-    .filter(|error| driven(error))
-    .map(kind)
+    .filter_map(driven)
     .collect()
 }
 
