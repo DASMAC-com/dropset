@@ -2211,34 +2211,66 @@ class ProgressTests(unittest.TestCase):
             return 0, "", ""
 
         ticks = iter(range(0, 100, 2))
-        lines: list[str] = []
+        drawn: list[tuple[str, str]] = []
         ctx = make_ctx(run)
-        ctx.progress = lines.append
+        ctx.live = lambda a, b: drawn.append((a, b))
         ctx.clock = lambda: float(next(ticks))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            run_pass(ctx, ("pull", "cli"))
-        return lines, out.getvalue()
+            with mock.patch.object(upkeep, "BAR_TICK", 60.0):
+                result = run_pass(ctx, ("pull", "cli"))
+        return drawn, out.getvalue(), result
 
-    def test_a_start_and_an_end_line_per_step_then_a_total(self):
-        lines, out = self.run_two(cli_raises=False)
+    def test_each_step_redraws_both_lines_and_the_pass_clears_them(self):
+        drawn, out, result = self.run_two(cli_raises=False)
+        # The clock: pass 0; pull drawn from 2 at 4, run 6 to 8; cli drawn
+        # from 10 at 12. No line per step: two lines redrawn, then cleared.
         self.assertEqual(
-            lines,
+            drawn,
             [
-                "upkeep: [1/2] pull — fast-forward main (per-call timeout 120s)",
-                "upkeep: [1/2] pull — done in 2.0s",
-                "upkeep: [2/2] cli — upgrade the Claude Code CLI "
-                "(per-call timeout 60s)",
-                "upkeep: [2/2] cli — done in 2.0s",
-                "upkeep: 2 step(s) in 10.0s",
+                ("upkeep: [1/2] pull 2s", "upkeep: overall 4s"),
+                ("upkeep: [2/2] cli 2s", "upkeep: overall 12s"),
+                ("", ""),
             ],
         )
         # Progress never reaches stdout, which stays the report.
         self.assertEqual(out, "")
+        self.assertFalse(any(e["failed"] for e in result["log"]))
+        self.assertEqual(upkeep.render_log(result), "")
 
-    def test_a_crashed_step_says_so_and_the_total_counts_it(self):
-        lines, _ = self.run_two(cli_raises=True)
-        self.assertEqual(lines[3], "upkeep: [2/2] cli — crashed in 2.0s")
-        self.assertEqual(lines[4], "upkeep: 2 step(s) in 10.0s, 1 crashed")
+    def test_a_crashed_step_is_in_the_step_log_above_the_report(self):
+        _, _, result = self.run_two(cli_raises=True)
+        log = upkeep.render_log(result)
+        lines = log.splitlines()
+        self.assertEqual(lines[0], "Step log (1 failed)")
+        self.assertEqual(lines[1], "  [1/2] pull      2.0s  ok")
+        self.assertEqual(lines[2], "  [2/2] cli       2.0s  crashed")
+        self.assertIn("upgrade the Claude Code CLI (per-call timeout 60s)", lines[3])
+        self.assertIn("step crashed: RuntimeError: brew wedged", lines[4])
+        report = upkeep.with_log(result, "REPORT")
+        self.assertTrue(report.startswith("Step log") and report.endswith("\n\nREPORT"))
+
+    def test_a_preflight_skip_is_not_a_failed_step(self):
+        ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
+        with mock.patch.object(
+            upkeep, "preflight_skips", lambda auth: {"prs": "skipped — gh"}
+        ):
+            with mock.patch.object(
+                upkeep, "auth_preflight", lambda c, aws: {"gh": "x"}
+            ):
+                ctx.preflight = True
+                result = run_pass(ctx, ("prs",))
+        self.assertEqual(
+            result["log"][0] | {"first": 0, "last": 0},
+            {
+                "index": 1,
+                "step": "prs",
+                "elapsed": None,
+                "crashed": False,
+                "failed": False,
+                "first": 0,
+                "last": 0,
+            },
+        )
 
     def test_no_sink_is_silent(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
@@ -2254,9 +2286,9 @@ class ProgressTests(unittest.TestCase):
             return 0, "", ""
 
         ticks = iter(range(0, 100, 2))
-        lines: list[str] = []
+        drawn: list[tuple[str, str]] = []
         ctx = make_ctx(run)
-        ctx.progress = lines.append
+        ctx.live = lambda a, b: drawn.append((a, b))
         ctx.clock = lambda: float(next(ticks))
         # `cli` crashed last time, so it has no figure to name.
         ctx.data["previous_durations"] = {"pull": 71.0}
@@ -2264,19 +2296,20 @@ class ProgressTests(unittest.TestCase):
         # A whole pass, shortened to `pull` and `cli`: only a whole pass
         # compares against the stamped total.
         with mock.patch.object(upkeep, "STEPS", upkeep.STEPS[:2]):
-            result = run_pass(ctx)
+            with mock.patch.object(upkeep, "BAR_TICK", 60.0):
+                result = run_pass(ctx)
         self.assertEqual(
-            lines[0],
-            "upkeep: [1/2] pull — fast-forward main (per-call timeout 120s, last 71s)",
+            drawn[0],
+            (
+                "upkeep: [1/2] pull ▓░░░░░░░ 2s / ~71s",
+                "upkeep: overall ▓░░░░░░░ 4s / ~3m50s",
+            ),
         )
-        self.assertNotIn("last", lines[2])
-        self.assertEqual(
-            lines[-1], "upkeep: 2 step(s) in 10.0s (last 3m50s), 1 crashed"
-        )
+        self.assertEqual(drawn[1][0], "upkeep: [2/2] cli 2s")
         # The crashed step records no duration for the next pass.
         self.assertEqual(result["durations"], {"pull": 2.0})
-        self.assertEqual((result["elapsed"], result["last_elapsed"]), (10.0, 230.0))
-        self.assertIn(", 10s (last 3m50s)\n", render(result))
+        self.assertEqual((result["elapsed"], result["last_elapsed"]), (18.0, 230.0))
+        self.assertIn(", 18s (last 3m50s)\n", render(result))
 
     def test_the_bar_fills_against_last_time_and_stays_full_past_it(self):
         self.assertEqual(
@@ -2299,20 +2332,37 @@ class ProgressTests(unittest.TestCase):
 
     def test_a_prune_subset_names_no_whole_pass_total(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
-        lines: list[str] = []
-        ctx.progress = lines.append
+        drawn: list[tuple[str, str]] = []
+        ctx.live = lambda a, b: drawn.append((a, b))
         ctx.data["previous_elapsed"] = 250.0
         result = run_pass(ctx, ("pull",))
-        self.assertNotIn("last", lines[-1])
+        self.assertNotIn("~", drawn[0][1])
         self.assertNotIn("last_elapsed", result)
 
+    def test_overall_line_fills_against_the_last_total(self):
+        self.assertEqual(
+            upkeep.overall_line(70, 230), "upkeep: overall ▓▓▓░░░░░ 1m10s / ~3m50s"
+        )
+        self.assertEqual(upkeep.overall_line(70, None), "upkeep: overall 1m10s")
+
+    def test_the_tty_writer_redraws_two_lines_and_returns_to_the_first(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with mock.patch.object(
+                upkeep.shutil, "get_terminal_size", lambda: os.terminal_size((21, 5))
+            ):
+                upkeep.to_tty_lines("step line long and longer", "overall")
+        # Cut one short of the width, so neither line wraps.
+        self.assertEqual(
+            err.getvalue(), "\r\033[Kstep line long and l\n\r\033[Koverall\033[1A\r"
+        )
+
     def test_a_slow_step_draws_the_bar_in_place_then_clears_it(self):
-        drawn: list[str] = []
+        drawn: list[tuple[str, str]] = []
         seen = threading.Event()
 
-        def live(text):
-            drawn.append(text)
-            if text:
+        def live(first, second):
+            drawn.append((first, second))
+            if "40s" in first:
                 seen.set()
 
         def run(cmd, timeout, cwd=None):
@@ -2322,22 +2372,238 @@ class ProgressTests(unittest.TestCase):
 
         ctx = make_ctx(run)
         ctx.live = live
-        # The pass, step and bar starts read 0; every tick after reads past the
-        # bar's threshold, so the first tick draws.
+        # The pass start, the step's start and its first draw read 0; every
+        # tick after reads 40, so the side thread's redraw moves the bar.
         clock = iter([0.0] * 3 + [40.0] * 500)
         ctx.clock = lambda: next(clock)
         ctx.data["previous_durations"] = {"pull": 71.0}
         with mock.patch.object(upkeep, "BAR_TICK", 0.01):
             run_pass(ctx, ("pull",))
         self.assertTrue(seen.is_set())
-        self.assertIn("upkeep: [1/1] pull ▓▓▓▓▓░░░ 40s / ~71s", drawn)
-        self.assertEqual(drawn[-1], "")
+        self.assertEqual(drawn[0][0], "upkeep: [1/1] pull ░░░░░░░░ 0s / ~71s")
+        self.assertIn("upkeep: [1/1] pull ▓▓▓▓▓░░░ 40s / ~71s", [d[0] for d in drawn])
+        self.assertEqual(drawn[-1], ("", ""))
 
     def test_no_live_writer_draws_no_bar(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
         with mock.patch.object(upkeep.threading, "Thread") as thread:
             run_pass(ctx, ("pull",))
         thread.assert_not_called()
+
+
+def row(step, line="x", ok=True, **extra):
+    return {"step": step, "ok": ok, "line": line, **extra}
+
+
+# One record per row the pass writes, each in the state that needs something,
+# with the kind and command its item must carry. A `None` kind makes no item.
+ITEM_FIXTURE = [
+    (row("auth", "gh auth status failed: expired", ok=False), "operator", None),
+    (row("gh_scopes", "gh token lacks notifications", ok=False), "operator", None),
+    (row("pull", "git pull failed", ok=False), "failed", ["step", "pull"]),
+    (row("cli", "CLI upgrade failed", ok=False), "failed", ["step", "cli"]),
+    (row("prs", "PR list failed", ok=False), "failed", ["step", "prs"]),
+    (
+        row("notifications", "tool failed", ok=False),
+        "failed",
+        ["step", "notifications"],
+    ),
+    (row("lanes", "probe failed", ok=False), "failed", ["step", "lanes"]),
+    (row("spend-cap", "fleet_cost.py failed", ok=False), "failed", ["step", "cost"]),
+    (row("local-cost", "fleet_cost.py failed", ok=False), "failed", ["step", "cost"]),
+    (row("digest", "0 session(s)", ok=False), "failed", ["step", "digest"]),
+    (row("planning document", "not written: down", ok=False), "failed", ["run"]),
+    (row("board", flags=["eng-1: canceled, PR open"]), "hand", None),
+    (row("prune", skipped=["eng-2: live lock"], unmatched=[]), "hand", None),
+    (row("fleet-cost", kind="attention", drift="drift: 12-07 past 15%"), "hand", None),
+    (
+        row("config", "1 required missing", ok=False, config_missing=True),
+        "operator",
+        None,
+    ),
+    (row("deny-rules", kind="attention", missing=["Read(~/.k)"]), "operator", None),
+    (row("rate-ceiling", kind="attention", findings=["set X"]), "operator", None),
+    (row("true-up", parts=["DS_RATE_X=1"]), "operator", None),
+    (
+        row("hook-wiring", inert=["a.py", "b.py"]),
+        "fix",
+        ["upkeep_fixes.py", "wire", "a.py", "b.py"],
+    ),
+    (
+        row("inline-deny", missing=["Bash(python3 -c:*)"]),
+        "fix",
+        ["upkeep_fixes.py", "deny", "Bash(python3 -c:*)"],
+    ),
+    (
+        row("allowlist", cruft_rules=["Bash(ls:*)"]),
+        "fix",
+        ["allowlist.py", "remove", "Bash(ls:*)"],
+    ),
+    (
+        row("allowlist-user", over_broad=["Bash(python3:*)"], settings="/h/s.json"),
+        "fix",
+        ["allowlist.py", "--settings", "/h/s.json", "remove", "Bash(python3:*)"],
+    ),
+    (
+        row("allowlist-refresh", kind="attention", candidates=["make lint (4 calls)"]),
+        "fix",
+        ["allowlist.py", "add", "Bash(make lint:*)"],
+    ),
+    (
+        row(
+            "purge",
+            "900.0 MB to free",
+            free_mb=900.0,
+            apply_args=["--dropset-repo", "/b"],
+        ),
+        "fix",
+        ["prune_conversations.py", "--dropset-repo", "/b", "--apply"],
+    ),
+    (row("convention-refs", dangling=["a -> b"]), "hand", None),
+    (row("fail-open", closed=["g.py"]), "hand", None),
+    (row("skill-size", near=["curate 95%"]), "hand", None),
+    (row("planning", kind="attention", sections=["Notes 9000 OVER"]), "hand", None),
+    (row("memory", kind="attention", findings=["stale"]), None, None),
+    (row("parked", kind="changed"), None, None),
+    (row("deps", ok=False), None, None),
+    # A step the sign-in skipped is the sign-in's item, never its own.
+    (row("prs", "skipped — gh", ok=False, gated=True), None, None),
+    # Rows that need nothing make nothing.
+    (row("purge", "120.0 MB to free", free_mb=120.0, apply_args=[]), None, None),
+    (row("hook-wiring", inert=[]), None, None),
+    (row("fleet-cost", kind="clean"), None, None),
+    (row("prune", skipped=[], unmatched=[], held=["eng-3: held"]), None, None),
+]
+
+
+class ItemTests(unittest.TestCase):
+    def test_every_row_maps_to_its_kind_and_command(self):
+        for record, kind, command in ITEM_FIXTURE:
+            with self.subTest(row=record["step"], line=record["line"]):
+                items = upkeep.row_items(record)
+                if kind is None:
+                    self.assertEqual(items, [])
+                    continue
+                self.assertEqual([i["kind"] for i in items], [kind])
+                if command is None:
+                    self.assertNotIn("command", items[0])
+                else:
+                    tool = command[0] if command[0].endswith(".py") else "upkeep.py"
+                    rest = command[1:] if command[0].endswith(".py") else command
+                    self.assertEqual(
+                        items[0]["command"],
+                        ["python3", f".claude/tools/{tool}", *rest],
+                    )
+
+    def test_items_are_numbered_in_record_order(self):
+        items = upkeep.analyst_items(
+            [
+                row("board", flags=["one", "two"]),
+                row("pull", ok=False),
+                row("parked"),
+            ]
+        )
+        self.assertEqual([i["id"] for i in items], [1, 2, 3])
+        self.assertEqual(
+            [(i["row"], i["kind"]) for i in items],
+            [("board", "hand"), ("board", "hand"), ("pull", "failed")],
+        )
+        self.assertEqual(items[0]["text"], "board: one")
+
+    def test_the_item_list_prints_aligned_and_nests_detail_in_the_doc(self):
+        items = upkeep.analyst_items(
+            [
+                row("hook-wiring", inert=["a.py"]),
+                row("rate-ceiling", "3 rates", kind="attention", findings=["set X"]),
+            ]
+        )
+        self.assertEqual(
+            upkeep.item_lines(items, doc=False),
+            [
+                "1.  fix       hook-wiring: 1 guard(s) cannot fire",
+                "2.  operator  rate-ceiling: 3 rates",
+            ],
+        )
+        self.assertEqual(
+            upkeep.item_lines(items, doc=True),
+            [
+                "1. fix: hook-wiring: 1 guard(s) cannot fire",
+                "   - a.py",
+                "2. operator: rate-ceiling: 3 rates",
+                "   - set X",
+            ],
+        )
+        self.assertEqual(upkeep.item_lines([], doc=False), ["nothing"])
+
+
+class BriefTests(unittest.TestCase):
+    def result(self):
+        return {
+            "ran_at": "2026-12-09T13:02:00+00:00",
+            "armed": True,
+            "elapsed": 220.0,
+            "last_elapsed": 235.0,
+            "auth": {"gh": None, "linear": None, "aws": "aws sts failed: expired"},
+            "steps": [
+                row("auth", "aws down", ok=False),
+                row("pull", "main already current", kind="clean"),
+                row("parked", "Session pending 3 (up 1)", kind="changed"),
+                row("hook-wiring", inert=["a.py"]),
+                row(
+                    "fleet-cost",
+                    kind="clean",
+                    drift="drift: no settled day past 15% (12-07 at 4.5%)",
+                ),
+            ],
+        }
+
+    def test_three_blocks_in_the_operators_layout(self):
+        text = upkeep.render_brief(self.result())
+        blocks = text.split("\n\n")
+        self.assertTrue(blocks[0].startswith("Upkeep 12-09 "))
+        self.assertEqual(blocks[1], "Sign-Ins")
+        self.assertEqual(
+            blocks[2],
+            "- AWS: aws sts failed: expired; run: "
+            "aws sso login --use-device-code --no-browser\n"
+            "- GitHub: Ok\n- Linear: Ok",
+        )
+        self.assertEqual(blocks[3], "Cost")
+        self.assertIn("drift: no settled day past 15% (12-07 at 4.5%)", blocks[4])
+        self.assertEqual(blocks[5], "For the analyst")
+        self.assertEqual(
+            blocks[6],
+            "1.  operator  aws down\n2.  fix       hook-wiring: 1 guard(s) cannot fire",
+        )
+        # No DONE or CLEAN block, and no parked line: those are `--all`'s.
+        for gone in ("DONE", "CLEAN", "NEEDS A LOOK", "Session pending"):
+            self.assertNotIn(gone, text)
+
+    def test_bold_on_a_terminal_and_markdown_bold_in_the_doc(self):
+        tty = upkeep.render_brief(self.result(), bold=upkeep.terminal_bold)
+        self.assertIn("\033[1mSign-Ins\033[0m", tty)
+        self.assertNotIn("**", tty)
+        doc = upkeep.defang(upkeep.render_brief(self.result(), doc=True))
+        for heading in ("**Sign-Ins**", "**Cost**", "**For the analyst**"):
+            self.assertIn(f"\n{heading}\n", doc)
+        # The doc copy is still readable by the analyst's section read.
+        spliced = upkeep.splice_section("# Planning\n", upkeep.REPORT_HEADING, doc)
+        self.assertIn("**For the analyst**", spliced)
+
+    def test_a_missing_gh_scope_rides_the_github_line(self):
+        result = self.result()
+        result["steps"].append(
+            row("gh_scopes", "gh token lacks notifications", ok=False)
+        )
+        self.assertIn(
+            "- GitHub: Ok; gh token lacks notifications",
+            upkeep.render_brief(result),
+        )
+
+    def test_unprobed_sign_ins_say_not_checked(self):
+        text = upkeep.render_brief({"ran_at": "t", "armed": False, "steps": []})
+        self.assertIn("- AWS: not checked\n- GitHub: not checked", text)
+        self.assertTrue(text.endswith("For the analyst\n\nnothing"))
 
 
 class PreflightTests(unittest.TestCase):
@@ -2727,7 +2993,9 @@ class CliTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 upkeep.wire_terminal(ctx, base)
         self.assertTrue(ctx.preflight)
+        # Off a terminal no progress at all: no lines, no refresh chatter.
         self.assertIsNone(ctx.live)
+        self.assertIsNone(ctx.progress)
 
     def test_a_malformed_timing_reads_as_none(self):
         with tempfile.TemporaryDirectory() as d:
@@ -2775,10 +3043,48 @@ class CliTests(unittest.TestCase):
             upkeep.write_report = boom
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 upkeep.run(["upkeep.py", "run"])
-            # A failed write is a line to look at, not a roll-call name.
-            look = out.getvalue().split("NEEDS A LOOK (1)\n")[1].split("\n")[0]
-            self.assertIn("planning document  not written: Linear down", look)
+            # A failed write is a `failed` item, its retry the whole pass.
+            items = out.getvalue().split("For the analyst\n\n")[1]
+            self.assertEqual(
+                items, "1.  failed    planning document: not written: Linear down\n"
+            )
             self.assertFalse(upkeep.stamp_path(base).exists())
+            written = json.loads(upkeep.items_path(base).read_text())
+            self.assertEqual(
+                written["items"][0]["command"],
+                ["python3", ".claude/tools/upkeep.py", "run"],
+            )
+
+    def test_all_prints_the_full_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / ".claude").mkdir()
+            upkeep.check_base = lambda run, cwd: (base, [], "")
+            upkeep.run_pass = lambda ctx: {"ran_at": "t", "armed": False, "steps": []}
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                upkeep.run(["upkeep.py", "run", "--no-doc", "--all"])
+            self.assertIn("CLEAN (0): none", out.getvalue())
+            self.assertNotIn("For the analyst", out.getvalue())
+
+    def test_step_runs_one_step_after_what_it_reads_from(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            (base / ".claude").mkdir()
+            upkeep.check_base = lambda run, cwd: (base, [], "")
+            seen = []
+
+            def fake_pass(ctx, only=None):
+                seen.append(only)
+                return {"ran_at": "t", "armed": False, "steps": []}
+
+            upkeep.run_pass = fake_pass
+            upkeep.write_report = lambda report: self.fail("a step wrote the doc")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(upkeep.run(["upkeep.py", "step", "prune"]), 0)
+                upkeep.run(["upkeep.py", "step", "cost"])
+            self.assertEqual(seen, [("prs", "board", "prune"), ("cost",)])
+            self.assertFalse(upkeep.stamp_path(base).exists())
+            self.assertFalse(upkeep.items_path(base).exists())
 
     def test_if_stale_skips_a_pass_already_stamped_today(self):
         with tempfile.TemporaryDirectory() as d:

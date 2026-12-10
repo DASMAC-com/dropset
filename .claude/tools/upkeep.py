@@ -6,7 +6,8 @@ did, composed from the committed helpers it drove one call at a time. The
 
 Usage (from the base repo root; a worktree is refused):
 
-    python3 .claude/tools/upkeep.py run [--json] [--no-doc] [--if-stale]
+    python3 .claude/tools/upkeep.py run [--json] [--no-doc] [--if-stale] [--all]
+    python3 .claude/tools/upkeep.py step <name> [--json]
     python3 .claude/tools/upkeep.py ran-today
     python3 .claude/tools/upkeep.py prune [--apply] [--json]
     python3 .claude/tools/upkeep.py fold-stamp --batches N [--folds M]
@@ -16,6 +17,10 @@ Usage (from the base repo root; a worktree is refused):
 by-hand cleanup on a machine whose pass is not armed, and the analyst's apply
 on the operator's yes, applying the one rule below rather than a second one
 that drifts.
+
+``step`` runs one step alone (after the steps it reads from, ``STEP_NEEDS``),
+writing no document section and no stamp — a ``failed`` item's retry. It
+prints the full report.
 
 ``fold-stamp`` is the analyst's record that the day's lever fold ran, written
 beside this pass's stamp; ``fold-today`` prints the scheduler's line for it
@@ -113,7 +118,7 @@ The same ``gh`` output's token scopes are checked against the one needed set
 no line. A missing scope on a terminal runs ``gh auth refresh`` with every
 missing scope, attached to the terminal for the browser step and bounded by
 ``TIMEOUT_REFRESH``; with no terminal, or when the refresh fails, is abandoned
-or still leaves one missing, it is one NEEDS A LOOK line carrying the command,
+or still leaves one missing, it is one ``operator`` item carrying the command,
 and the pass carries on. A fine-grained token reports no scopes, so the auth
 line calls them unknown, never missing.
 
@@ -127,21 +132,27 @@ even when armed, and the purge never arms — its apply stays an operator
 approval at the analyst's prune ask. ``prune`` arms steps 6 and 7 only
 under ``--apply``; it never runs step 8.
 
-**Report.** Each step records one of three kinds — ``attention`` (failed, or
-a finding to act on), ``changed`` (it did something this run) or ``clean`` —
-and one renderer groups them into four blocks: NEEDS A LOOK, DONE (the parked
-counts always among them), COST (the local-day table and the drift line), and
-CLEAN, one roll-call line of names. A clean step's detail stays in ``--json``.
-One section of the Planning document — from ``REPORT_HEADING`` through its
-``REPORT_END`` line — is replaced wholesale each run with the same grouping as
-bullets, one line per cost day, bounded to ``REPORT_CHAR_CAP``, which cuts from
-the bottom. The terminal copy prints to stdout (the standalone interface, and
-the fallback when Linear is unreachable), each ``--note`` above its first
-block; ``--json`` prints the structured twin instead. Progress — a line
-as each step starts and ends, then a total — goes to stderr, so neither stdout
-form changes and the pre-launch's terminal shows which wait it is on. Each start
-line names the step's duration last time, and on a tty a step past
-``BAR_AFTER`` seconds draws one in-place bar of elapsed against that figure. A
+**Report.** The printed report is three bold blocks under the header, so the
+operator need not read it: **Sign-Ins** (AWS, GitHub, Linear, one line each,
+a failure with its re-authentication command), **Cost** (the local-day table
+and the drift line) and **For the analyst** — every row that needs something
+as one typed item (:func:`analyst_items`): ``fix`` (a tick runs its command),
+``operator`` (only the operator can act), ``hand`` (repo work for the curator
+to file) or ``failed`` (a step that did not run; a tick re-runs it with
+``step``). The list is in ``--json`` and written beside the stamp
+(``ITEMS_NAME``), each command an argument list. ``run --all`` prints the full
+report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
+grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
+``step`` print that form. One section of the Planning document — from
+``REPORT_HEADING`` through its ``REPORT_END`` line — is replaced wholesale each
+run with the three blocks, Markdown bold, each item's detail nested under it,
+bounded to ``REPORT_CHAR_CAP``, which cuts from the bottom. The terminal copy
+prints to stdout (the fallback when Linear is unreachable), each ``--note``
+above its first block, and when any step failed the step log above it (every
+step and its duration, each failed one's rows in full). Progress is two lines
+on stderr, redrawn in place and only on a tty: the current step's elapsed time
+against its last-run figure, and the whole pass's against the last total;
+cleared when the pass ends. Off a terminal nothing is drawn. A
 local stamp beside the allowlist refresh marker answers ``ran-today`` with no
 network read, and carries the parked counts the next pass measures direction
 against and each completed step's duration (a crashed or skipped step has
@@ -164,13 +175,13 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import threading
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -242,6 +253,20 @@ FINDING_KEYS = (
 # The steps the COST block draws as its table and drift line; a failed one is
 # also named under NEEDS A LOOK.
 COST_STEPS = ("local-cost", "fleet-cost")
+# The analyst's item kinds (:func:`analyst_items`): a `fix` tick runs its one
+# command; an `operator` item only the operator can act on, its tick meaning
+# done; a `hand` tick sends the curator one line to file; a `failed` step's
+# tick runs that step again (`upkeep.py step <name>`).
+FIX, OPERATOR, HAND, FAILED = "fix", "operator", "hand", "failed"
+# The rows whose failure is a sign-in, said in the Sign-Ins block.
+SIGN_IN_ROWS = ("auth", "gh_scopes")
+# The rows that never become an item: the parked counts and the advisories are
+# read elsewhere, and the memory findings feed the judged-memory question.
+QUIET_ROWS = ("parked", "deps", "memory")
+# The purge's apply is offered only once it would free at least this much.
+PURGE_FLOOR_MB = 500.0
+# The machine-readable item list, written beside the stamp each full pass.
+ITEMS_NAME = ".upkeep-items.json"
 # A live advisory at any of these bands makes the deps step `attention`; the
 # rest carry no score.
 UNRATED = ("unrated", "warning")
@@ -257,7 +282,6 @@ TIMEOUT_PREFLIGHT = 15
 TIMEOUT_REFRESH = 300
 # A step past this many seconds draws the in-place bar on a tty, redrawn every
 # BAR_TICK seconds across BAR_CELLS cells.
-BAR_AFTER = 5.0
 BAR_TICK = 1.0
 BAR_CELLS = 8
 TIMEOUT_BREW = 60
@@ -351,16 +375,18 @@ class Ctx:
     planning: Callable[[], str] | None = None
     steps: list[dict] = field(default_factory=list)
     data: dict = field(default_factory=dict)
-    # Where the per-step progress lines go — stderr from the CLI, None (silent)
-    # under test — and the clock their elapsed seconds are read from.
+    # Where the preflight's scope-refresh lines go — stderr from the CLI on a
+    # tty, None (silent) off one and under test — and the clock the progress
+    # lines' elapsed seconds are read from.
     progress: Callable[[str], None] | None = None
     clock: Callable[[], float] = time.monotonic
     # The Claude projects tree the prune's digest hold reads transcripts from;
     # None is the Claude home's.
     projects: Path | None = None
-    # The in-place bar's writer — set by the CLI only when stderr is a tty; an
-    # empty string clears the line. None draws no bar.
-    live: Callable[[str], None] | None = None
+    # The two in-place progress lines' writer (step, whole pass) — set by the
+    # CLI only when stderr is a tty; two empty strings clear them. None draws
+    # nothing.
+    live: Callable[[str, str], None] | None = None
     # Whether `run_pass` checks the credentials first — the CLI's, off under
     # test so a fake runner need not answer `gh auth status`.
     preflight: bool = False
@@ -961,6 +987,8 @@ def step_user_allowlist(ctx: Ctx) -> None:
         f"{len(broad)} over-broad rule(s) of {cruft.get('count', 0)} in the "
         "user-level settings",
         over_broad=broad,
+        # The file each item's removal names (`--settings`).
+        settings=str(path),
     )
 
 
@@ -1031,6 +1059,8 @@ def step_checks(ctx: Ctx) -> None:
             # `count` is the whole allowlist; the shortlist is `flagged`.
             f"{len(cruft['flagged'])} cruft entry(ies) of {cruft['count']} rule(s)",
             cruft=[f"{f['rule']} ({f['category']})" for f in rest],
+            # The bare rules, which each item's removal names.
+            cruft_rules=[f["rule"] for f in rest],
             over_broad=over_broad_rules(cruft),
         )
     step_user_allowlist(ctx)
@@ -1132,7 +1162,7 @@ def step_cost(ctx: Ctx) -> None:
     # above meters transcripts and only marks its billed column unread.
     aws_down = (ctx.data.get("auth") or {}).get("aws")
     if aws_down:
-        ctx.record("fleet-cost", f"skipped — {aws_down}", False)
+        ctx.record("fleet-cost", f"skipped — {aws_down}", False, gated=True)
         report = None
     else:
         report = _json_tool(
@@ -1178,7 +1208,7 @@ def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
     login, each says it did not run. Neither writes anything."""
     if aws_down:
         for step in ("spend-cap", "rate-ceiling"):
-            ctx.record(step, f"did not run — {aws_down}", False)
+            ctx.record(step, f"did not run — {aws_down}", False, gated=True)
         return
     guard = _json_tool(ctx, "spend-cap", "fleet_cost.py", "guard", "--json")
     if guard is None:
@@ -1415,8 +1445,19 @@ def step_purge(ctx: Ctx) -> None:
         ),
         "nothing",
     )
+    try:
+        free_mb = float(total.split()[0])
+    except (ValueError, IndexError):
+        free_mb = 0.0
     # Clean whatever it would free: the apply is the analyst's ask either way.
-    ctx.record("purge", f"{total} to free (apply is the analyst's ask)")
+    ctx.record(
+        "purge",
+        f"{total} to free (apply is the analyst's ask)",
+        # The figure the item's floor reads, and the dry run's own arguments,
+        # which its apply repeats.
+        free_mb=free_mb,
+        apply_args=args,
+    )
 
 
 def step_deps(ctx: Ctx) -> None:
@@ -1474,7 +1515,13 @@ def step_config(ctx: Ctx) -> None:
     if data is None:
         return
     # The tool's line leads with its own name, which the report's column says.
-    ctx.record("config", data["line"].removeprefix("config: "), ok=not data["missing"])
+    ctx.record(
+        "config",
+        data["line"].removeprefix("config: "),
+        ok=not data["missing"],
+        # A missing row is the operator's to export, not a failed read.
+        config_missing=bool(data["missing"]),
+    )
 
 
 def step_lanes(ctx: Ctx) -> None:
@@ -1733,134 +1780,161 @@ def clock_text(seconds: float) -> str:
     return f"{whole // 60}m{whole % 60:02d}s" if whole >= 60 else f"{whole}s"
 
 
-def step_start_line(
-    index: int, total: int, name: str, last: float | None = None
-) -> str:
-    what, bound = STEP_LABELS.get(name, (name, "no timeout recorded"))
-    tail = f", last {last:.0f}s" if last is not None else ""
-    return f"upkeep: [{index}/{total}] {name} — {what} ({bound}{tail})"
-
-
-def step_end_line(
-    index: int, total: int, name: str, elapsed: float, crashed: bool
-) -> str:
-    verdict = "crashed" if crashed else "done"
-    return f"upkeep: [{index}/{total}] {name} — {verdict} in {elapsed:.1f}s"
-
-
-def total_line(
-    total: int, elapsed: float, crashed: int, last: float | None = None
-) -> str:
-    tail = f", {crashed} crashed" if crashed else ""
-    before = f" (last {clock_text(last)})" if last is not None else ""
-    return f"upkeep: {total} step(s) in {elapsed:.1f}s{before}{tail}"
+def _cells(elapsed: float, expected: float) -> str:
+    # A started cell counts (32s of 71s is four cells, the spec's example), but
+    # the last one only fills once last time's figure is reached.
+    filled = math.ceil(BAR_CELLS * elapsed / expected)
+    filled = min(filled, BAR_CELLS if elapsed >= expected else BAR_CELLS - 1)
+    return "▓" * filled + "░" * (BAR_CELLS - filled)
 
 
 def bar_line(
     index: int, total: int, name: str, elapsed: float, expected: float | None
 ) -> str:
-    """The in-place line: elapsed against last time, the bar full and the
-    counter still running once past it; a bare counter with no figure."""
+    """The first in-place line, the current step: elapsed against last time,
+    the bar full and the counter still running once past it; a bare counter
+    with no figure."""
     head = f"upkeep: [{index}/{total}] {name}"
     if not expected:
         return f"{head} {elapsed:.0f}s"
-    # A started cell counts (32s of 71s is four cells, the spec's example), but
-    # the last one only fills once last time's figure is reached.
-    filled = math.ceil(BAR_CELLS * elapsed / expected)
-    filled = min(filled, BAR_CELLS if elapsed >= expected else BAR_CELLS - 1)
-    bar = "▓" * filled + "░" * (BAR_CELLS - filled)
-    return f"{head} {bar} {elapsed:.0f}s / ~{expected:.0f}s"
+    return f"{head} {_cells(elapsed, expected)} {elapsed:.0f}s / ~{expected:.0f}s"
 
 
-@contextmanager
-def live_bar(ctx: Ctx, index: int, total: int, name: str, expected: float | None):
-    """Redraw the bar on a side thread while the step runs; clear it after, so
-    the end line prints on a clean line. A no-op without ``ctx.live``."""
-    if ctx.live is None:
-        yield
-        return
-    start = ctx.clock()
-    stop = threading.Event()
-    drawn = threading.Event()
+def overall_line(elapsed: float, expected: float | None) -> str:
+    """The second in-place line: the whole pass against the last one's total."""
+    if not expected:
+        return f"upkeep: overall {clock_text(elapsed)}"
+    return (
+        f"upkeep: overall {_cells(elapsed, expected)} "
+        f"{clock_text(elapsed)} / ~{clock_text(expected)}"
+    )
 
-    def tick() -> None:
-        while not stop.wait(BAR_TICK):
-            elapsed = ctx.clock() - start
-            if elapsed >= BAR_AFTER:
-                ctx.live(bar_line(index, total, name, elapsed, expected))
-                drawn.set()
 
-    thread = threading.Thread(target=tick, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        thread.join()
-        if drawn.is_set():
-            ctx.live("")
+class Live:
+    """The two in-place lines — the current step and the whole pass — redrawn
+    on a side thread every ``BAR_TICK`` and cleared once the pass ends. Inert
+    without ``ctx.live``, which the CLI sets only on a terminal."""
+
+    def __init__(self, ctx: Ctx, total: int, expected: float | None, began: float):
+        self.ctx, self.total, self.expected, self.began = ctx, total, expected, began
+        self.state: tuple[int, str, float, float | None] | None = None
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def draw(self) -> None:
+        with self.lock:
+            if self.ctx.live is None or self.state is None:
+                return
+            index, name, start, last = self.state
+            now = self.ctx.clock()
+            self.ctx.live(
+                bar_line(index, self.total, name, now - start, last),
+                overall_line(now - self.began, self.expected),
+            )
+
+    def step(self, index: int, name: str, last: float | None) -> None:
+        with self.lock:
+            self.state = (index, name, self.ctx.clock(), last)
+        self.draw()
+        if self.ctx.live is not None and self.thread is None:
+            self.thread = threading.Thread(target=self._tick, daemon=True)
+            self.thread.start()
+
+    def _tick(self) -> None:
+        while not self.stop.wait(BAR_TICK):
+            self.draw()
+
+    def close(self) -> None:
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join()
+        if self.ctx.live is not None and self.state is not None:
+            self.ctx.live("", "")
 
 
 def run_pass(ctx: Ctx, only: tuple[str, ...] | None = None) -> dict:
-    # Progress goes to `ctx.progress` (stderr), never stdout, which stays the
-    # report or its JSON twin byte for byte.
+    # Progress is the two in-place lines (`Live`) on stderr, and only on a
+    # terminal; stdout stays the report or its JSON twin byte for byte.
     say = ctx.progress or (lambda _line: None)
     chosen = [(n, fn) for n, fn in STEPS if only is None or n in only]
     previous = ctx.data.get("previous_durations") or {}
+    # The stamped total is the whole pass's, so only a whole pass compares
+    # against it; a `prune` subset names per-step figures alone.
+    last_total = ctx.data.get("previous_elapsed") if only is None else None
     skips: dict[str, str] = {}
     if ctx.preflight:
-        # Said first: the probes can take a timeout each before any step line.
-        say("upkeep: auth — checking the gh, Linear and AWS credentials")
+        # Drawn first: the probes can take a timeout each before any step,
+        # and cleared before a scope refresh writes its own lines.
+        if ctx.live is not None:
+            ctx.live("upkeep: checking the gh, Linear and AWS sign-ins", "")
         auth = auth_preflight(ctx, aws=any(n == "cost" for n, _ in chosen))
+        if ctx.live is not None:
+            ctx.live("", "")
         ctx.data["auth"] = auth
         line, ok = auth_line(auth)
         scopes = scope_check(ctx, say)
         if ctx.data.get("gh_scopes") == "unknown":
             line += "; gh token scopes unknown (a fine-grained token reports none)"
         ctx.record("auth", line, ok)
-        say(f"upkeep: auth — {line}")
         if scopes:
             ctx.record("gh_scopes", scopes, False)
-            say(f"upkeep: auth — {scopes}")
         skips = preflight_skips(auth)
     began = ctx.clock()
-    crashes = 0
+    live = Live(ctx, len(chosen), last_total, began)
     durations: dict[str, float] = {}
-    for index, (name, fn) in enumerate(chosen, 1):
-        say(step_start_line(index, len(chosen), name, previous.get(name)))
-        if name in skips:
-            ctx.record(name, skips[name], False)
-            say(f"upkeep: [{index}/{len(chosen)}] {name} — skipped")
-            continue
-        start = ctx.clock()
-        crashed = False
-        with live_bar(ctx, index, len(chosen), name, previous.get(name)):
+    log: list[dict] = []
+    try:
+        for index, (name, fn) in enumerate(chosen, 1):
+            # `first`/`last` bound the step's rows in `steps`, which the step
+            # log prints for a failed one.
+            entry = {
+                "index": index,
+                "step": name,
+                "elapsed": None,
+                "crashed": False,
+                "first": len(ctx.steps),
+            }
+            log.append(entry)
+            if name in skips:
+                ctx.record(name, skips[name], False, gated=True)
+                entry["last"] = len(ctx.steps)
+                continue
+            live.step(index, name, previous.get(name))
+            start = ctx.clock()
             try:
                 fn(ctx)
             except Exception as e:  # noqa: BLE001 — best-effort: a crash is a line
-                crashed = True
-                crashes += 1
+                entry["crashed"] = True
                 ctx.record(
                     name,
                     f"step crashed: {type(e).__name__}: {first_line(str(e))}",
                     False,
                 )
-        elapsed = ctx.clock() - start
-        # A crashed step's figure would mislead the next bar; it has none.
-        if not crashed:
-            durations[name] = round(elapsed, 1)
-        say(step_end_line(index, len(chosen), name, elapsed, crashed))
+            elapsed = ctx.clock() - start
+            entry["elapsed"] = round(elapsed, 1)
+            entry["last"] = len(ctx.steps)
+            # A crashed step's figure would mislead the next bar; it has none.
+            if not entry["crashed"]:
+                durations[name] = round(elapsed, 1)
+    finally:
+        live.close()
     total = ctx.clock() - began
-    # The stamped total is the whole pass's, so only a whole pass compares
-    # against it; a `prune` subset names per-step figures alone.
-    last_total = ctx.data.get("previous_elapsed") if only is None else None
-    say(total_line(len(chosen), total, crashes, last_total))
+    for entry in log:
+        rows = ctx.steps[entry["first"] : entry.get("last", len(ctx.steps))]
+        # A step the sign-in preflight skipped did not fail: its sign-in did.
+        # Nor did one reporting a missing config row, the operator's to set.
+        entry["failed"] = entry["crashed"] or any(
+            not r.get("ok", True) and not r.get("gated") and not r.get("config_missing")
+            for r in rows
+        )
     result = {
         "ran_at": ctx.now.isoformat(),
         "armed": ctx.armed,
         "steps": ctx.steps,
         "durations": durations,
         "elapsed": round(total, 1),
+        "log": log,
     }
     if last_total is not None:
         result["last_elapsed"] = last_total
@@ -1883,7 +1957,18 @@ def defang(text: str) -> str:
     emphasis, so the doc copy swaps the dot for a one-dot leader (U+2024) and the
     asterisk for an operator asterisk (U+2217) — visually the same, inert to the
     markdown. Backticks are dropped (no code spans). Stdout keeps the real text.
+    A line that is wholly one of the brief's bold headings keeps its asterisks.
     """
+    return "\n".join(
+        line if _BOLD_HEADING.match(line) else _defang_line(line)
+        for line in text.split("\n")
+    )
+
+
+_BOLD_HEADING = re.compile(r"^\*\*[A-Za-z][A-Za-z -]*\*\*$")
+
+
+def _defang_line(text: str) -> str:
     text = text.replace("`", "")
     text = text.replace("*", "∗")
     return _BASENAME_DOT.sub("․", text)
@@ -2023,8 +2108,9 @@ def cost_rows(table: dict) -> list[tuple[str, list[str], dict]]:
     return out
 
 
-def cost_caption(table: dict | None) -> str:
-    """The block's title, which says once what the subscription column is."""
+def cost_caption(table: dict | None, title: str = "COST") -> str:
+    """The block's title, which says once what the subscription column is;
+    with no ``title``, the bare parenthetical the brief's heading sits over."""
     parts = ["local days"]
     if table:
         state = table.get("billed", "")
@@ -2033,16 +2119,16 @@ def cost_caption(table: dict | None) -> str:
             state = f"billed through {through[5:]}" if through else "nothing billed yet"
         parts = [f"local days, {table.get('zone')}", state]
     parts.append(f"subscription {fleet_cost.sm.NOT_BILLED}")
-    return f"COST ({'; '.join(parts)})"
+    return f"{title} ({'; '.join(parts)})".lstrip()
 
 
-def cost_lines(steps: list[dict], doc: bool) -> list[str]:
+def cost_lines(steps: list[dict], doc: bool, title: str = "COST") -> list[str]:
     """The COST block: the local-day table, then the drift line."""
     by_name = {s["step"]: s for s in steps if s["step"] in COST_STEPS}
     if not by_name:
         return []
     table = (by_name.get("local-cost") or {}).get("table")
-    lines = [cost_caption(table)]
+    lines = [cost_caption(table, title)]
     if table:
         rows = cost_rows(table)
         heads = ["billed", "metered", "subscription"]
@@ -2127,6 +2213,288 @@ def render(
     if len(text) > cap:
         text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"
     return text
+
+
+# --- analyst items ---------------------------------------------------------
+
+# The step a row's `failed` item runs again: a check or cost row is one of
+# several its step records, and the true-up row is the digest step's.
+ROW_STEP = {
+    **dict.fromkeys(
+        (
+            "convention-refs",
+            "hook-wiring",
+            "fail-open",
+            "deny-rules",
+            "inline-deny",
+            "skill-size",
+            "allowlist",
+            "allowlist-user",
+            "allowlist-refresh",
+        ),
+        "checks",
+    ),
+    **dict.fromkeys(("local-cost", "fleet-cost", "spend-cap", "rate-ceiling"), "cost"),
+    "true-up": "digest",
+}
+
+
+def tool_argv(name: str, *args: str) -> list[str]:
+    """A committed tool's command, run from the base repo root."""
+    return ["python3", f".claude/tools/{name}", *args]
+
+
+def _item(row: str, kind: str, text: str, command=None, detail=None) -> dict:
+    out = {"row": row, "kind": kind, "text": one_line(text)}
+    if command is not None:
+        out["command"] = command
+    if detail:
+        out["detail"] = [one_line(d) for d in detail]
+    return out
+
+
+def _rerun(row: str) -> list[str]:
+    # The document write is the whole pass's last act, so its retry is a pass.
+    if row == "planning document":
+        return tool_argv("upkeep.py", "run")
+    return tool_argv("upkeep.py", "step", ROW_STEP.get(row, row))
+
+
+def _hand_if(key: str):
+    """One `hand` item for a row whose ``key`` list is non-empty."""
+
+    def rule(s: dict) -> list[dict]:
+        if not s.get(key):
+            return []
+        return [_item(s["step"], HAND, f"{s['step']}: {s['line']}", detail=s[key])]
+
+    return rule
+
+
+def _allowlist(s: dict) -> list[dict]:
+    """One `fix` per flagged rule, each the rule's removal from its file."""
+    where = ["--settings", s["settings"]] if s.get("settings") else []
+    rules = list(s.get("cruft_rules") or []) + list(s.get("over_broad") or [])
+    return [
+        _item(
+            s["step"],
+            FIX,
+            f"{s['step']}: remove {rule}",
+            tool_argv("allowlist.py", *where, "remove", rule),
+        )
+        for rule in rules
+    ]
+
+
+def _refresh(s: dict) -> list[dict]:
+    """One `fix` per mined shape, its allow-rule's add; `add` itself refuses
+    an interpreter wildcard."""
+    out = []
+    for candidate in s.get("candidates") or []:
+        shape = candidate.rsplit(" (", 1)[0]
+        rule = f"Bash({shape}:*)"
+        out.append(
+            _item(
+                s["step"],
+                FIX,
+                f"allowlist-refresh: add {rule}",
+                tool_argv("allowlist.py", "add", rule),
+            )
+        )
+    return out
+
+
+def _fix_all(tool: str, verb: str, key: str, what: str):
+    """One `fix` running ``tool verb`` over every name in ``key``."""
+
+    def rule(s: dict) -> list[dict]:
+        names = s.get(key) or []
+        if not names:
+            return []
+        text = f"{s['step']}: {len(names)} {what}"
+        return [_item(s["step"], FIX, text, tool_argv(tool, verb, *names), names)]
+
+    return rule
+
+
+def _purge(s: dict) -> list[dict]:
+    if (s.get("free_mb") or 0.0) < PURGE_FLOOR_MB or "apply_args" not in s:
+        return []
+    command = tool_argv("prune_conversations.py", *s["apply_args"], "--apply")
+    return [_item("purge", FIX, f"purge: {s['line']}", command)]
+
+
+def _attention(kind: str, key: str | None = None, suffix: str = ""):
+    """One ``kind`` item for a row recorded ``attention``."""
+
+    def rule(s: dict) -> list[dict]:
+        if step_kind(s) != ATTENTION:
+            return []
+        text = s.get("drift") if s["step"] == "fleet-cost" else None
+        text = text or f"{s['step']}: {s['line']}{suffix}"
+        return [_item(s["step"], kind, text, detail=s.get(key) if key else None)]
+
+    return rule
+
+
+def _true_up(s: dict) -> list[dict]:
+    if not s.get("parts"):
+        return []
+    return [_item("true-up", OPERATOR, f"true-up: {s['line']}", detail=s["parts"])]
+
+
+def _board(s: dict) -> list[dict]:
+    return [_item("board", HAND, f"board: {f}") for f in s.get("flags") or []]
+
+
+def _prune(s: dict) -> list[dict]:
+    # What the analyst's own prune cannot clear: a live lock or a name that
+    # matches nothing. A digest hold goes at the next pass by itself.
+    left = list(s.get("skipped") or []) + list(s.get("unmatched") or [])
+    return [_item("prune", HAND, f"prune: {x}") for x in left]
+
+
+# Each healthy row's items; a row not named here makes none. A failed row is a
+# `failed` item before any rule runs.
+ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
+    "board": _board,
+    "prune": _prune,
+    "fleet-cost": _attention(HAND),
+    "rate-ceiling": _attention(OPERATOR, "findings"),
+    "true-up": _true_up,
+    "deny-rules": _attention(OPERATOR, "missing"),
+    "hook-wiring": _fix_all("upkeep_fixes.py", "wire", "inert", "guard(s) cannot fire"),
+    "inline-deny": _fix_all(
+        "upkeep_fixes.py", "deny", "missing", "inline-code deny rule(s) missing"
+    ),
+    "allowlist": _allowlist,
+    "allowlist-user": _allowlist,
+    "allowlist-refresh": _refresh,
+    "purge": _purge,
+    "convention-refs": _hand_if("dangling"),
+    "fail-open": _hand_if("closed"),
+    "skill-size": _hand_if("near"),
+    "planning": _attention(HAND, "sections", ", to the curator's close"),
+}
+
+
+def row_items(s: dict) -> list[dict]:
+    """The items one recorded row makes — none when it needs nothing."""
+    row, ok = s["step"], s.get("ok", True)
+    # A step the sign-in preflight skipped is the sign-in's item, not its own.
+    if s.get("gated") or row in QUIET_ROWS:
+        return []
+    if row in SIGN_IN_ROWS:
+        return [] if ok else [_item(row, OPERATOR, s["line"])]
+    if row == "config" and s.get("config_missing"):
+        return [_item(row, OPERATOR, f"config: {s['line']}")]
+    if not ok:
+        return [_item(row, FAILED, f"{row}: {s['line']}", _rerun(row))]
+    rule = ROW_RULES.get(row)
+    return rule(s) if rule else []
+
+
+def analyst_items(steps: list[dict]) -> list[dict]:
+    """Every row's items in record order, numbered from 1 — the id a tick
+    names."""
+    items = [i for s in steps for i in row_items(s)]
+    return [{"id": n, **i} for n, i in enumerate(items, 1)]
+
+
+def item_lines(items: list[dict], doc: bool) -> list[str]:
+    """``1.  fix       hook-wiring: …`` on a terminal; in the document a
+    numbered list, each item's detail nested under it for the analyst."""
+    if not items:
+        return ["- nothing" if doc else "nothing"]
+    out = []
+    for it in items:
+        if not doc:
+            out.append(f"{str(it['id']) + '.':<4}{it['kind']:<10}{it['text']}")
+            continue
+        out.append(f"{it['id']}. {it['kind']}: {it['text']}")
+        detail = it.get("detail") or []
+        out += [f"   - {d}" for d in detail[:LIST_CAP]]
+        if len(detail) > LIST_CAP:
+            out.append(f"   - and {len(detail) - LIST_CAP} more")
+    return out
+
+
+# The Sign-Ins block's rows, in the operator's order.
+SIGN_INS = (("aws", "AWS"), ("gh", "GitHub"), ("linear", "Linear"))
+
+
+def sign_in_lines(result: dict) -> list[str]:
+    """One line per credential, always: ``Ok``, ``not checked`` (a pass with
+    no cost step never probes AWS), or the failure with its re-authentication
+    command; a missing gh scope rides the GitHub line."""
+    auth = result.get("auth") or {}
+    scopes = next((s for s in result["steps"] if s["step"] == "gh_scopes"), None)
+    out = []
+    for family, name in SIGN_INS:
+        if family not in auth:
+            state = "not checked"
+        elif auth[family]:
+            state = f"{auth[family]}; run: {REAUTH[family]}"
+        else:
+            state = "Ok"
+        if family == "gh" and scopes and not scopes.get("ok", True):
+            state += f"; {scopes['line']}"
+        out.append(f"- {name}: {one_line(state)}")
+    return out
+
+
+def terminal_bold(text: str) -> str:
+    return f"\033[1m{text}\033[0m"
+
+
+def render_brief(
+    result: dict,
+    cap: int = REPORT_CHAR_CAP,
+    doc: bool = False,
+    notes: tuple[str, ...] | list[str] = (),
+    bold: Callable[[str], str] | None = None,
+) -> str:
+    """The report the operator need not read: the header, then Sign-Ins,
+    Cost and For the analyst. Each heading is Markdown bold in the document
+    copy and ``bold`` on a terminal (plain text when None). The cap cuts from
+    the bottom, as :func:`render`'s does."""
+    if doc:
+        bold = lambda h: f"**{h}**"  # noqa: E731
+    strong = bold or (lambda h: h)
+    items = result["items"] if "items" in result else analyst_items(result["steps"])
+    lines = [header_line(result), ""]
+    if notes:
+        lines += [one_line(n) for n in notes] + [""]
+    lines += [strong("Sign-Ins"), ""] + sign_in_lines(result) + [""]
+    cost = cost_lines(result["steps"], doc, title="")
+    if cost:
+        lines += [strong("Cost"), ""] + cost + [""]
+    lines += [strong("For the analyst"), ""] + item_lines(items, doc)
+    text = "\n".join(line_width.fit_all(lines)).rstrip("\n")
+    if len(text) > cap:
+        text = text[: cap - 40].rsplit("\n", 1)[0] + "\n(report truncated at the cap)"
+    return text
+
+
+def render_log(result: dict) -> str:
+    """The step log printed above the report when any step failed — every
+    step with its duration, and each failed one's rows in full — else empty."""
+    log = result.get("log") or []
+    if not any(e.get("failed") for e in log):
+        return ""
+    width = max(len(e["step"]) for e in log)
+    lines = [f"Step log ({sum(1 for e in log if e.get('failed'))} failed)"]
+    for e in log:
+        took = "skipped" if e["elapsed"] is None else f"{e['elapsed']:.1f}s"
+        verdict = "crashed" if e["crashed"] else "failed" if e["failed"] else "ok"
+        head = f"  [{e['index']}/{len(log)}] {e['step']:<{width}}"
+        lines.append(f"{head}  {took:>8}  {verdict}")
+        if e.get("failed"):
+            what, bound = STEP_LABELS.get(e["step"], (e["step"], "no timeout"))
+            lines.append(f"      {what} ({bound})")
+            rows = result["steps"][e["first"] : e["last"]]
+            lines += ["    " + ln for ln in entry_lines(rows, doc=False)]
+    return "\n".join(line_width.fit_all(lines))
 
 
 _HEADING2 = re.compile(r"^##\s+(.*?)\s*$")
@@ -2271,6 +2639,38 @@ def previous_run(path: Path) -> str | None:
     return last if isinstance(last, str) and last else None
 
 
+def items_path(base: Path) -> Path:
+    return base / ".claude" / ITEMS_NAME
+
+
+def write_items(base: Path, result: dict) -> None:
+    """The analyst's machine-readable item list, beside the stamp: when the
+    pass ran and each item (id, row, kind, text, and a `fix` or `failed`
+    item's command as an argument list)."""
+    body = {"ran_at": result["ran_at"], "items": result.get("items", [])}
+    items_path(base).write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+
+
+# The steps a step reads from, run before it when it runs alone: the board
+# judges the PR set, the prune the board's verdict, and the purge protects the
+# open PRs' branches. A dependency itself runs as it would in the pass.
+STEP_NEEDS = {
+    "board": ("prs",),
+    "prune": ("prs", "board"),
+    "purge": ("prs",),
+}
+
+
+def step_with_needs(name: str) -> tuple[str, ...]:
+    return (*STEP_NEEDS.get(name, ()), name)
+
+
+def with_log(result: dict, report: str) -> str:
+    """``report`` with the step log above it when any step failed."""
+    log = render_log(result)
+    return f"{log}\n\n{report}" if log else report
+
+
 def deps_state_path(base: Path) -> Path:
     return base / ".claude" / DEPS_STATE_NAME
 
@@ -2327,17 +2727,23 @@ def to_stderr(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def to_tty_line(text: str) -> None:
-    # Return, clear to end of line, redraw: one line updated in place.
-    sys.stderr.write(f"\r\033[K{text}")
+def to_tty_lines(first: str, second: str) -> None:
+    """Redraw the two progress lines in place, the cursor left at the first
+    one's start for the next redraw; two empty lines clear them. Each line is
+    cut to the terminal's width, since a wrapped one breaks the cursor-up."""
+    room = max(shutil.get_terminal_size().columns - 1, 20)
+    sys.stderr.write(f"\r\033[K{first[:room]}\n\r\033[K{second[:room]}\033[1A\r")
     sys.stderr.flush()
 
 
 def wire_terminal(ctx: Ctx, base: Path) -> None:
-    """The CLI's half of a pass: the preflight on, the bar on a tty only, and
-    the last stamped pass's timings for the start lines to name."""
+    """The CLI's half of a pass: the preflight on, progress on a tty only
+    (none at all off one), and the last stamped pass's timings for the
+    lines to compare against."""
     ctx.preflight = True
-    ctx.live = to_tty_line if sys.stderr.isatty() else None
+    tty = sys.stderr.isatty()
+    ctx.live = to_tty_lines if tty else None
+    ctx.progress = to_stderr if tty else None
     # The refresh's browser step needs the operator: a terminal on both ends.
     attended = sys.stdin.isatty() and sys.stderr.isatty()
     ctx.refresh = interactive_refresh if attended else None
@@ -2368,6 +2774,20 @@ def run(argv: list[str]) -> int:
         action="append",
         default=[],
         help="a pre-launch line for above the report's first block (repeatable)",
+    )
+    p_run.add_argument(
+        "--all",
+        action="store_true",
+        help="print the full report (every block) instead of the brief one",
+    )
+    p_step = sub.add_parser(
+        "step",
+        help="run one step alone, after the steps it reads from; "
+        "no document write and no stamp",
+    )
+    p_step.add_argument("name", choices=[n for n, _ in STEPS])
+    p_step.add_argument(
+        "--json", action="store_true", help="print the structured result"
     )
     sub.add_parser("ran-today", help="did a pass run today? (no network read)")
     p_fold = sub.add_parser(
@@ -2450,7 +2870,11 @@ def run(argv: list[str]) -> int:
             if not (args.no_notifications and s == "notifications")
         )
         result = run_pass(ctx, steps)
-        print(json.dumps(result, indent=2) if args.json else render(result))
+        print(
+            json.dumps(result, indent=2)
+            if args.json
+            else with_log(result, render(result))
+        )
         return 0
 
     ctx = Ctx(
@@ -2467,10 +2891,22 @@ def run(argv: list[str]) -> int:
     ctx.data["previous_parked"] = previous_parked(stamp_path(base))
     ctx.data["previous_run"] = previous_run(stamp_path(base))
     wire_terminal(ctx, base)
+    if args.cmd == "step":
+        # A failed item's retry: the step and what it reads from, nothing
+        # written beyond what the step itself does.
+        result = run_pass(ctx, step_with_needs(args.name))
+        result["items"] = analyst_items(result["steps"])
+        print(
+            json.dumps(result, indent=2)
+            if args.json
+            else with_log(result, render(result))
+        )
+        return 0
     result = run_pass(ctx)
     if not args.no_doc:
         try:
-            write_report(render(result, doc=True, notes=args.note))
+            result["items"] = analyst_items(result["steps"])
+            write_report(render_brief(result, doc=True, notes=args.note))
             result["doc"] = "written"
         except Exception as e:  # noqa: BLE001 — stdout is the fallback
             result["doc"] = f"not written: {first_line(str(e))}"
@@ -2485,10 +2921,20 @@ def run(argv: list[str]) -> int:
                 "line": result["doc"],
             }
         )
-    report = render(result, notes=args.note)
+    # Recounted after the write's own row, which a failed write adds.
+    result["items"] = analyst_items(result["steps"])
+    if args.all:
+        report = render(result, notes=args.note)
+    else:
+        bold = terminal_bold if sys.stdout.isatty() else None
+        report = render_brief(result, notes=args.note, bold=bold)
     # Print before stamping: stdout is the fallback when the document write
     # failed, so nothing after this point may be able to lose it.
-    print(json.dumps(result, indent=2) if args.json else report)
+    print(json.dumps(result, indent=2) if args.json else with_log(result, report))
+    try:
+        write_items(base, result)
+    except OSError as e:
+        print(f"upkeep: item list not written: {e}", file=sys.stderr)
     # Stamp only a pass whose report reached the document. "Ran today" gates the
     # day's pass, so a preview or a failed write must not answer it.
     if result.get("doc") == "written":
