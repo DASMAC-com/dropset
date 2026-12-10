@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use aws_credential_types::provider::SharedCredentialsProvider;
@@ -124,7 +125,7 @@ async fn no_error_prints_a_password_or_a_token() {
     let token = reveal(&token).to_owned();
     // Nothing listens on port 1, so this is a real refusal of a connect
     // carrying the marked password.
-    let refused = connect(&password_db("127.0.0.1", 1))
+    let refused = connect(&Opener::load(password_db("127.0.0.1", 1)).await)
         .await
         .expect_err("refused");
     // No clock in the config: a real signing failure on the token path.
@@ -215,7 +216,7 @@ async fn a_silent_server_ends_in_the_connect_limit() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("address").port();
     let started = tokio::time::Instant::now();
-    let error = connect(&password_db("127.0.0.1", port))
+    let error = connect(&Opener::load(password_db("127.0.0.1", port)).await)
         .await
         .expect_err("silent");
     assert!(
@@ -228,6 +229,39 @@ async fn a_silent_server_ends_in_the_connect_limit() {
         started.elapsed()
     );
     drop(listener);
+}
+
+/// Two IAM connects through one opener load the AWS config once: both sign
+/// a token with it and reach the server's refusal, and neither loads again.
+#[tokio::test]
+async fn two_connects_share_one_loaded_config() {
+    let loads = AtomicUsize::new(0);
+    let local_iam = db(&[
+        (DB_HOST, "127.0.0.1"),
+        (DB_PORT, "1"),
+        (DB_NAME, "dropset"),
+        (settings::AWS_REGION, "us-east-1"),
+    ]);
+    let opener = Opener::load_with(local_iam, |region| {
+        loads.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(region.as_ref(), "us-east-1");
+        async { fixed_sdk() }
+    })
+    .await;
+    for _ in 0..2 {
+        let error = connect(&opener).await.expect_err("refused");
+        assert!(matches!(error, DbError::Connect { .. }), "{error}");
+    }
+    assert_eq!(loads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_password_opener_loads_no_config() {
+    let opener = Opener::load_with(password_db("localhost", 5432), |_| async {
+        panic!("a password login loads no AWS config")
+    })
+    .await;
+    assert!(matches!(opener.login, Login::Password(_)));
 }
 
 #[test]

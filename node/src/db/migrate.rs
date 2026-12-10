@@ -9,8 +9,7 @@ use std::time::Duration;
 use sqlx::migrate::{AppliedMigration, Migrate, MigrateError, Migration, Migrator};
 use sqlx::{Connection, PgConnection};
 
-use super::{connect, connect_with, target, DbError, Target};
-use crate::settings::Db;
+use super::{connect, connect_with, target, DbError, Opener, Target};
 
 /// Every migration this binary carries, up and down files both.
 pub static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -115,14 +114,14 @@ pub(super) fn marked_rows_not_restored(sql: &str) -> bool {
 /// migration's file has changed, or the database holds a migration this
 /// binary does not know.
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
-pub async fn migrate(db: &Db) -> Result<(), DbError> {
-    migrate_with(db, &MIGRATOR).await
+pub async fn migrate(opener: &Opener) -> Result<(), DbError> {
+    migrate_with(opener, &MIGRATOR).await
 }
 
 #[cfg_attr(not(test), expect(dead_code, reason = "called by the start sequence"))]
-pub(super) async fn migrate_with(db: &Db, set: &Migrator) -> Result<(), DbError> {
-    let target = target(db);
-    let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
+pub(super) async fn migrate_with(opener: &Opener, set: &Migrator) -> Result<(), DbError> {
+    let target = target(opener.db());
+    let mut conn = connect_with(opener, MIGRATION_STATEMENT_TIMEOUT).await?;
     let outcome = match lock_and_check(&mut conn, &target, set, Bookkeeping::Create).await {
         // The lock is held, so the set checked is the set SQLx applies to.
         // SQLx takes the same lock again (a session's advisory locks stack)
@@ -142,13 +141,17 @@ pub(super) async fn migrate_with(db: &Db, set: &Migrator) -> Result<(), DbError>
 /// The revert's plan: the down file of every applied migration above `to`,
 /// newest first, with its full text. It changes nothing (it does not even
 /// create the bookkeeping table) and refuses as the revert does.
-pub async fn plan(db: &Db, to: i64) -> Result<Vec<PlanStep>, DbError> {
-    plan_with(db, &MIGRATOR, to).await
+pub async fn plan(opener: &Opener, to: i64) -> Result<Vec<PlanStep>, DbError> {
+    plan_with(opener, &MIGRATOR, to).await
 }
 
-pub(super) async fn plan_with(db: &Db, set: &Migrator, to: i64) -> Result<Vec<PlanStep>, DbError> {
-    let target = target(db);
-    let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
+pub(super) async fn plan_with(
+    opener: &Opener,
+    set: &Migrator,
+    to: i64,
+) -> Result<Vec<PlanStep>, DbError> {
+    let target = target(opener.db());
+    let mut conn = connect_with(opener, MIGRATION_STATEMENT_TIMEOUT).await?;
     let outcome = async {
         let applied = lock_and_check(&mut conn, &target, set, Bookkeeping::Read).await?;
         Ok(downs_above(set, &applied, to)
@@ -170,13 +173,17 @@ pub(super) async fn plan_with(db: &Db, set: &Migrator, to: i64) -> Result<Vec<Pl
 /// the database is dirty, holds a migration this binary does not know, or
 /// holds one whose file has changed. A down file that fails rolls back alone,
 /// so the database rests at that file's version, which the error names.
-pub async fn revert(db: &Db, to: i64) -> Result<RevertDone, DbError> {
-    revert_with(db, &MIGRATOR, to).await
+pub async fn revert(opener: &Opener, to: i64) -> Result<RevertDone, DbError> {
+    revert_with(opener, &MIGRATOR, to).await
 }
 
-pub(super) async fn revert_with(db: &Db, set: &Migrator, to: i64) -> Result<RevertDone, DbError> {
-    let target = target(db);
-    let mut conn = connect_with(db, MIGRATION_STATEMENT_TIMEOUT).await?;
+pub(super) async fn revert_with(
+    opener: &Opener,
+    set: &Migrator,
+    to: i64,
+) -> Result<RevertDone, DbError> {
+    let target = target(opener.db());
+    let mut conn = connect_with(opener, MIGRATION_STATEMENT_TIMEOUT).await?;
     let outcome = revert_on(&mut conn, &target, set, to).await;
     let _ = conn.close().await;
     outcome
@@ -231,13 +238,13 @@ fn downs_above<'a>(
 
 /// `db status`: the database's highest applied version beside this
 /// binary's. It takes no lock and applies nothing.
-pub async fn status(db: &Db) -> Result<Status, DbError> {
-    status_with(db, &MIGRATOR).await
+pub async fn status(opener: &Opener) -> Result<Status, DbError> {
+    status_with(opener, &MIGRATOR).await
 }
 
-pub(super) async fn status_with(db: &Db, set: &Migrator) -> Result<Status, DbError> {
-    let target = target(db);
-    let mut conn = connect(db).await?;
+pub(super) async fn status_with(opener: &Opener, set: &Migrator) -> Result<Status, DbError> {
+    let target = target(opener.db());
+    let mut conn = connect(opener).await?;
     let database = schema_version(&mut conn)
         .await
         .map_err(|e| execute_failed(&target, e));

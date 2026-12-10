@@ -14,8 +14,8 @@ use testcontainers::{ContainerAsync, GenericImage, ImageExt};
 
 use super::{password_db, PASSWORD};
 use crate::db::migrate::{migrate_with, plan_with, revert_with, status_with, ROWS_NOT_RESTORED};
-use crate::db::{self, DbError, PlanStep, RevertDone, Reverted, Status, Verdict, MIGRATOR};
-use crate::settings::{Db, DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER};
+use crate::db::{self, DbError, Opener, PlanStep, RevertDone, Reverted, Status, Verdict, MIGRATOR};
+use crate::settings::{DB_HOST, DB_NAME, DB_PASSWORD, DB_PORT, DB_USER};
 
 /// Pinned by tag; bump it by hand.
 const IMAGE: (&str, &str) = ("postgres", "18.1");
@@ -31,7 +31,7 @@ const TABLES: [&str; 8] = [
     "manifest_venue",
 ];
 
-async fn start() -> (ContainerAsync<GenericImage>, Db) {
+async fn start() -> (ContainerAsync<GenericImage>, Opener) {
     let container = GenericImage::new(IMAGE.0, IMAGE.1)
         .with_wait_for(WaitFor::message_on_stdout(
             "PostgreSQL init process complete; ready for start up.",
@@ -45,7 +45,7 @@ async fn start() -> (ContainerAsync<GenericImage>, Db) {
         .get_host_port_ipv4(5432)
         .await
         .expect("the mapped port");
-    let db = password_db("127.0.0.1", port);
+    let db = Opener::load(password_db("127.0.0.1", port)).await;
     // The server restarts once after its first-run setup; wait it out.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -106,14 +106,14 @@ async fn migration_1_and_the_runner_against_postgres_18() {
     // A login the server refuses names the user, never the password.
     let wrong = "MARKED-WRONG-PASSWORD-51c0";
     let mut wrong_db = vec![(DB_PASSWORD, wrong)];
-    let port = db.port().to_string();
+    let port = db.db().port().to_string();
     wrong_db.extend([
         (DB_HOST, "127.0.0.1"),
         (DB_PORT, port.as_str()),
         (DB_NAME, "postgres"),
         (DB_USER, "postgres"),
     ]);
-    let error = db::connect(&super::db(&wrong_db))
+    let error = db::connect(&Opener::load(super::db(&wrong_db)).await)
         .await
         .expect_err("wrong password");
     assert!(matches!(error, DbError::Connect { .. }), "{error}");
@@ -391,7 +391,7 @@ async fn an_older_set_refuses_until_the_plan_is_applied() {
         format!(
             "the database postgres@127.0.0.1:{} is at 2, this binary knows up to 1; \
              run `dropset-node db revert --to 1` from the newer image",
-            db.port()
+            db.db().port()
         )
     );
     let older = status_with(&db, &MIGRATOR).await.expect("status");

@@ -546,17 +546,18 @@ aborts.
 `node/src/db/` opens the node's PostgreSQL database and migrates it.
 Starting the node does not call it yet; that belongs to the runtime.
 
-- **Opening.** The connect options are built field by field from the
-  database settings; no connection URL is ever assembled. With a
-  password set, the node logs in with it and uses TLS if the server
-  offers it, without demanding it, since a local container offers none.
-  With no password (always, on AWS) it logs in with a fresh IAM token
-  per connection, from the AWS RDS crate's token generator, and TLS is
-  required. The server's certificate is not verified and no certificate
-  file is carried, so an attacker already inside the private network
-  could pose as the database and capture a token, which works as a
-  password for 15 minutes. The connect, token included, has 10 seconds;
-  each statement has 10 seconds. The connection names itself
+- **Opening.** The connect options are built field by field from the database
+  settings; no connection URL is ever assembled. With a password set, the node
+  logs in with it and uses TLS if the server offers it, without demanding it,
+  since a local container offers none. With no password (always, on AWS) it logs
+  in with a fresh IAM token per connection, from the AWS RDS crate's token
+  generator, and TLS is required. The AWS config the token is signed with is
+  loaded once, when the opener is made, so a reconnect neither reloads it nor
+  spends its connect limit on the credential endpoint. The server's certificate
+  is not verified and no certificate file is carried, so an attacker already
+  inside the private network could pose as the database and capture a token,
+  which works as a password for 15 minutes. The connect, token included, has 10
+  seconds; each statement has 10 seconds. The connection names itself
   `dropset-node`.
 - **Secrets.** The token comes back as a secret and prints as
   redacted. Nothing in the module logs a token, a password or an AWS
