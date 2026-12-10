@@ -398,7 +398,10 @@ container, so the default suite skips them. The job runs `make test-postgres`,
 which runs only the crates its `POSTGRES_TEST_CRATES` variable names: today the
 node (`dropset-node`), whose database test runs PostgreSQL 18.
 `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
-gains such a test without being named there.
+gains such a test without being named there. `.config/nextest.toml` shows the
+node's seeded migration test's output when it passes, so its line per migration
+(rows compared, or schema only) reaches the job log (`docs/node.md`, "The
+database").
 
 The Postgres-backed tests in feeds, indexer, market-data and the schema crate
 were deleted; their code stays, so a change that breaks that database code
