@@ -1,23 +1,7 @@
 {
   "files": {
-    ".claude/skills/architect/closeout.md": {
-      "ceiling": 9190,
-      "issue": "ENG-2798"
-    },
     ".claude/skills/init-pr/history.md": {
       "ceiling": 10868,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/architect-sessions-and-gates.md": {
-      "ceiling": 26269,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/architect-sessions-and-gates.md#architect sessions and the launch gates": {
-      "ceiling": 26269,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/architect-sessions-and-gates.md#architect sessions: temporary worktree, no pr": {
-      "ceiling": 14117,
       "issue": "ENG-2798"
     },
     "docs/conventions/aws-infra.md": {
@@ -34,22 +18,6 @@
     },
     "docs/conventions/docs-and-style.md#spelling (cspell)": {
       "ceiling": 10231,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/guard-hooks-edit-attribution-keys.md": {
-      "ceiling": 20084,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/guard-hooks-edit-attribution-keys.md#the private-key guard hook": {
-      "ceiling": 9875,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/guard-hooks.md": {
-      "ceiling": 29760,
-      "issue": "ENG-2798"
-    },
-    "docs/conventions/iterm-integration.md": {
-      "ceiling": 29604,
       "issue": "ENG-2798"
     },
     "docs/conventions/linear-automation.md": {

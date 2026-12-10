@@ -1,8 +1,7 @@
 # `architect` close-out
 
-The close branch of [`SKILL.md`](SKILL.md): the governing issue's
-states, the close tool and the two-channel handoff. Read this file
-when the deliverable is ready to hand off.
+The close branch of [`SKILL.md`](SKILL.md): read it when the
+deliverable is ready to hand off.
 
 ## The governing issue, and its four states
 
@@ -13,8 +12,7 @@ design or a task alike. Its governing issue reads:
 - **Todo** before the session opens.
 - **In Progress** while the spec is drafted, through every stage 1
   round.
-- **In Review** from the moment the session puts the filing ask,
-  through the filing and for as long as the filed tasks are being
+- **In Review** from the filing ask until every filed task is
   ratified.
 - **Done** once the spec (or findings record) is on the Linear
   issue and every filed task has left `Session pending` — only on
@@ -36,7 +34,7 @@ one is open, otherwise the close ask.
 The yeses are distinct: the **filing yes** licenses filing and
 the edges it names, never a Todo move; the **review ticks**, with
 no comment left, license the one batch to Todo; the **close yes**
-(see "The close ask" below) is what moves the issue to Done.
+is what moves the issue to Done.
 
 **Never self-mark Done** — an issue once marked Done while its
 read-back loop was open left live work unrecognized. Done is the
@@ -48,7 +46,7 @@ There is **no PR to close and no branch to delete**. When the work
 is dispatched, the curator folds any ratified spec file into the
 implementing issue's body and the file is deleted. The worktree is
 expendable, but it goes **through the close tool**, on the
-close ask's Done ("Close-out" → "The close ask"), so Done lands
+close ask's Done ("The close ask" below), so Done lands
 before the removal (the branch is not `eng-###`, so name the
 issue):
 
@@ -85,12 +83,11 @@ Both, not either — they fail differently.
    free-floating section, so the `schedule` bootstrap consolidates
    in one rewrite. Write it in one zero-echo call,
    `planning_doc.py append-under --file <note.md>` (that heading is
-   its default), which resolves the heading by text and refuses an
-   inline code span, an emphasis span open across a line break or a
-   bare file name with its extension before it writes.
+   its default), which refuses an inline code span, an emphasis span
+   open across a line break or a bare file name with its extension
+   before it writes.
 
-   This channel is **durable across session death**, which is
-   why it is not optional.
+   This channel is **durable across session death**.
 
 1. **Message the live scheduler and curator, each if running**
    (`ListAgents`, then `SendMessage`), so integration does not wait
@@ -98,14 +95,14 @@ Both, not either — they fail differently.
    executes any board consequence.
 
    This channel is **fast but not durable** — the message is
-   lost if that session ends without acting. Hence both.
+   lost if that session ends without acting.
 
 **Both channels carry a POINTER, not the content.** The note
 names the **governing issue**, the **Linear tasks** the session
 produced, the spec file's **path** if there is one, and the
 affected track or issue numbers — plus a few lines on what was
-decided, never restating the decisions, alternatives or
-failure paths, which live in Linear.
+decided; the decisions, alternatives and failure paths stay in
+Linear.
 
 **Both channels open with the task list** and where it stands —
 filed and moved to Todo in the batch (with the date), still
@@ -119,9 +116,8 @@ its filing ask, so once `ratify_staged.py gate` passes over every
 filed id, `/session-metrics` (the shared tail), the Planning note
 and the scheduler message go out with **no state write**, and the
 close ask follows in the same turn. A survey with an empty list
-moves the governing issue to In Review as part of the handoff
-instead, running `/session-metrics` immediately before that
-write. The curator executes every board consequence.
+moves the governing issue to In Review in the handoff instead,
+running `/session-metrics` immediately before that write.
 
 **The close ask** is the last step, never a bare stop. Put it once
 the work is gated: a parent, the gate above passes; a survey with
@@ -147,13 +143,11 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
   Done**.
 
 **For a parent, Done is always first**, labeled "(Recommended)", and park
-second: a leftover is filed, handed or dropped before the ask
-(`linear-automation.md` → "Every leftover has a disposition before the close"),
+second: a leftover is filed, handed or dropped before the ask ("Lifecycle"),
 never a reason to park. For a survey, Done is first and recommended when
 everything is done; with something left that still allows a close later (a
 follow-up awaiting the operator), park is first and recommended, and the
-question names what is left. Following the final review answer, it is a second
-ask licensing a different thing.
+question names what is left.
 
 **A session that cannot reach the operator before the spec is
 agreed parks at In Progress**, the spec written to the governing

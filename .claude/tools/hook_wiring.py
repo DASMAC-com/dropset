@@ -171,7 +171,7 @@ REQUIRE_ALL_TOOLS = frozenset(
 # deny rule is evaluated ahead of every allow and is not consulted by the
 # auto-mode classifier, so it holds with no script running — which is why its
 # absence is reported exactly like an unwired guard. The paste block in
-# guard-hooks-edit-attribution-keys.md → "The private-key guard hook" must list exactly these;
+# guard-hooks-edit-attribution-keys.md → "Wiring the private-key guard" must list exactly these;
 # `test_hook_wiring.py` pins the two together.
 #
 # Two path-rule facts shape the file rules. An `Edit(...)` rule covers every
@@ -744,7 +744,7 @@ def render(result: dict) -> str:
             f"deny-rules | {len(result['deny_missing'])} private-key deny "
             "rule(s) are in no settings file. The permissions.deny block to "
             "paste is in "
-            'docs/conventions/guard-hooks-edit-attribution-keys.md → "The private-key guard hook"; '
+            'docs/conventions/guard-hooks-edit-attribution-keys.md → "Wiring the private-key guard"; '
             "nothing was written."
         )
     else:

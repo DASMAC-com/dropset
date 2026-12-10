@@ -82,7 +82,7 @@ nothing and touches no issue but its own (a spec-tree child appending findings
 to its parent excepted). Its spec loop, spec trees, markers and close: the
 `architect` skill; the worktree mechanism:
 `docs/conventions/architect-sessions-and-gates.md` → "Architect sessions:
-temporary worktree, no PR"; the spec-tree edge defaults:
+temporary worktree, no PR" on; the spec-tree edge defaults:
 `docs/conventions/linear-filing.md` → "Spec trees: two default edge
 proposals".
 

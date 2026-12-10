@@ -1,5 +1,8 @@
 # Architect sessions and the launch gates
 
+`schedule`, a base-repo verb, **gates its launch on a usable
+AWS session** — see "The AWS login gate" below. No other verb does.
+
 ## Architect sessions: temporary worktree, no PR
 
 **Every architect session (`issue <n>` on an `[Architect/…]` title) — surveys
@@ -7,9 +10,11 @@ included — runs in its own worktree, but that worktree is TEMPORARY WORKING
 STATE and the session is READ-ONLY toward the repo: no commits, no PR.**
 Durable state is captured in **Linear**, and anything repo-bound lands later via
 a **follow-up worker task**. The filing and ratification procedure is the
-`architect` skill's (stage 2, `ratify-staged`). This is the canonical statement
-of the mechanism; the `architect` and `schedule` skills point here rather than
-redescribing it.
+`architect` skill's (stage 2, `ratify-staged`). This section and the four after
+it are the canonical statement of the mechanism; the `architect` and `schedule`
+skills point here rather than redescribing it.
+
+## Session and worktree naming
 
 **What names the worktree — the bare issue number.** Every issue-keyed session,
 its tab and its worktree directory are named by the number alone: the number is
@@ -19,7 +24,7 @@ files or names one first.
 
 **One scheme for every session kind**: every session is linked to a Linear
 issue, so its worktree, branch and purge read the same whatever the verb. This
-table is the canonical statement; the `architect` section points here.
+table is the canonical statement; the `architect` skill points here.
 
 | Launch                  | Worktree    | Branch     | Tier     | Pruned when (upkeep, `--closed`), and what holds it    |
 | ----------------------- | ----------- | ---------- | -------- | ------------------------------------------------------ |
@@ -57,6 +62,8 @@ conversation. `cdds`, `issue` and `issue resume` (and so `fleet`) and
 `resolve_session.py` look for the bare directory first and then
 each old spelling, which is the compatibility seam; a substrate
 marker written under `eng-<n>` is still read.
+
+## Worktree pruning
 
 **Pruning is one rule for every session kind.** A worktree or
 local branch survives iff it is tied to an **open PR**, or to an
@@ -133,11 +140,13 @@ Both are the same root: `<n>` is not a single-owner namespace. It
 names a worktree several session kinds can claim, with different
 substrates and different pins.
 
+## Chore sessions: no worktree
+
 **A chore is the cheap member of the family** — a minor job
 whose deliverable lands outside the repo (a key file, a local
 deploy, a one-off probe), on the **helper** tier, on the substrate
 its `[Chore/<Substrate>]` title token names (`[Chore/Anthropic]` is
-the web-research escape). It shares this section's read-only posture
+the web-research escape). It shares an architect's read-only posture
 but **not the worktree**: it never produces a PR, so it launches in
 the **base checkout** with no worktree, branch or `init-pr`, and its
 only prompt is `/chore <n>` — the `chore` skill bootstraps from the
@@ -164,16 +173,18 @@ guarantee, `issue <n>` reopens whichever role the number's marker records
 rather than starting a second one. Like every `issue <n>` launch it is
 idempotent, so there is no `resume` word.
 
-There is **no PR to open** — the worktree arrives on its `eng-<n>` branch (see
-the table above), as any git worktree must carry one; these sessions simply
-never commit to or push it. A spec file, when one is warranted at all, sits
-**untracked** in the worktree at the **worktree root**, never under a
-repo-shaped path (the `architect` skill → "The deliverable: Linear tasks, and
-optionally a spec file"), as `<issue-number>-<topic>.md` — a bare number;
-the literal token `ENG-` is not part of the filename. `close_session.py` admits
-it in every mode (park, In Review, Done / Canceled) once the issue says where
-the spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The stand-down
-act".
+## No PR, and why a worktree at all
+
+An architect session has **no PR to open** — the worktree arrives on its
+`eng-<n>` branch (see the table above), as any git worktree must carry one;
+the session simply never commits to or pushes it. A spec file, when one is
+warranted at all, sits **untracked** in the worktree at the **worktree root**,
+never under a repo-shaped path (the `architect` skill → "The deliverable: Linear
+tasks, and optionally a spec file"), as `<issue-number>-<topic>.md` — a bare
+number; the literal token `ENG-` is not part of the filename. `close_session.py`
+admits it in every mode (park, In Review, Done / Canceled) once the issue says
+where the spec lives in Linear: `docs/conventions/fleet-winddown.md` → "The
+stand-down act".
 
 **Why a worktree at all, if nothing is committed from it.** So
 the operator can iterate a spec or plan file **in a real editor**
@@ -213,9 +224,6 @@ The spec's exit (a design's fold to the curator, a survey's one comment), the
 read-back protocol, the `NEEDS-` markers, `spec_markers.py` and the
 survey-shape rules are the `architect` skill's: "Work shapes", the stage 1
 and stage 2 procedure, and `closeout.md`.
-
-`schedule`, a base-repo verb, **gates its launch on a usable
-AWS session** — see "The AWS login gate" below. No other verb does.
 
 ## The AWS login gate
 
