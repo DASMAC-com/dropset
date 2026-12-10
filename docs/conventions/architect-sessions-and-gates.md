@@ -142,36 +142,33 @@ substrates and different pins.
 
 ## Chore sessions: no worktree
 
-**A chore is the cheap member of the family** — a minor job
-whose deliverable lands outside the repo (a key file, a local
-deploy, a one-off probe), on the **helper** tier, on the substrate
-its `[Chore/<Substrate>]` title token names (`[Chore/Anthropic]` is
-the web-research escape). It shares an architect's read-only posture
-but **not the worktree**: it never produces a PR, so it launches in
-the **base checkout** with no worktree, branch or `init-pr`, and its
-only prompt is `/chore <n>` — the `chore` skill bootstraps from the
-issue, which is the whole brief, and closes by moving it to In Review
-and then asking once in the tab to mark it Done; the yes is
-`close_session.py --end`, the no-worktree end that also ends its
-client. **A Bedrock launch, resumes included, probes the model
-first** — one `maxTokens: 1` Converse call with the agent key — and
-refuses with the error on anything but an answer (an alias, which
-Bedrock cannot resolve, is skipped with a note): a tab whose identity
-may not invoke the model otherwise 403s on every turn and only looks
-alive. `models check` cannot catch that, since a control-plane read
-passes for a model the account may not invoke. When the refused body names
-Marketplace actions, the refusal adds one line naming the fix: the
-account has not yet accepted the model agreement (Bedrock subscribes on
-a first call, which needs Marketplace actions the agent key deliberately
-lacks), so it is accepted once from the admin SSO login. That is not a
-credential failure, and widening the agent's policy is not the fix. The
-launch writes a substrate marker with a `helper` `.tier` beside it, so
-`issue <n>` — and so `fleet` — reopens the chore by its computed id on the
-recorded substrate. A chore and a task are separate Linear issues, so they
-should never share a number; since that is discipline rather than a
-guarantee, `issue <n>` reopens whichever role the number's marker records
-rather than starting a second one. Like every `issue <n>` launch it is
-idempotent, so there is no `resume` word.
+**A chore is the cheap member of the family** — a minor job whose deliverable
+lands outside the repo (a key file, a local deploy, a one-off probe), on the
+**helper** tier, on the substrate its `[Chore/<Substrate>]` title token names
+(`[Chore/Anthropic]` is the web-research escape). It shares an architect's
+read-only posture but **not the worktree**: it never produces a PR, so it
+launches in the **base checkout** with no worktree, branch or `init-pr`, and its
+only prompt is `/chore <n>` — the `chore` skill bootstraps from the issue, which
+is the whole brief, and closes by moving it to In Review and then asking once in
+the tab to mark it Done; the yes is `close_session.py --end`, the no-worktree
+end that also ends its client; a no or a pause is the same call with no state.
+**A Bedrock launch, resumes included, probes the model first** — one
+`maxTokens: 1` Converse call with the agent key — and refuses with the error on
+anything but an answer (an alias, which Bedrock cannot resolve, is skipped with
+a note): a tab whose identity may not invoke the model otherwise 403s on every
+turn and only looks alive. `models check` cannot catch that, since a
+control-plane read passes for a model the account may not invoke. When the
+refused body names Marketplace actions, the refusal adds one line naming the
+fix: the account has not yet accepted the model agreement (Bedrock subscribes on
+a first call, which needs Marketplace actions the agent key deliberately lacks),
+so it is accepted once from the admin SSO login. That is not a credential
+failure, and widening the agent's policy is not the fix. The launch writes a
+substrate marker with a `helper` `.tier` beside it, so `issue <n>` — and so
+`fleet` — reopens the chore by its computed id on the recorded substrate. A
+chore and a task are separate Linear issues, so they should never share a
+number; since that is discipline rather than a guarantee, `issue <n>` reopens
+whichever role the number's marker records rather than starting a second one.
+Like every `issue <n>` launch it is idempotent, so there is no `resume` word.
 
 ## No PR, and why a worktree at all
 
