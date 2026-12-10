@@ -30,6 +30,12 @@ compile_error!(
 );
 
 mod db;
+// Scaffolding: the EVM chain client's values have no caller until the
+// connection that feeds them is built, and its build removes this. An
+// allow, not an expect: the model test uses some of them, so what is
+// unused differs between the test build and the binary.
+#[allow(dead_code, unused_imports, reason = "used by the EVM connection")]
+mod evm;
 mod health;
 // Scaffolding: the state store records into the counters and the
 // heartbeat reads them; neither is built yet, so only tests reach this.
