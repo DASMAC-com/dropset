@@ -383,6 +383,7 @@
       "env": "DS_OP_PRIVATE_KEY_ITEMS",
       "key": "mainnet_key_guard.item_names",
       "kind": "deny-list",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -395,6 +396,7 @@
       "env": "DS_OP_PRIVATE_KEYS_VAULT",
       "key": "mainnet_key_guard.vault_names",
       "kind": "deny-list",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [

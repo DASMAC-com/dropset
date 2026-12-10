@@ -645,14 +645,16 @@ def scan(repo: Path, user_settings: Path | None = None) -> dict:
     }
 
 
-def guard_env(env) -> dict | None:
-    """How many entries each private-key guard variable parses to, in ``env``.
+def guard_config(env, config=None) -> dict | None:
+    """What the private-key guard reads from the dev config, by count.
 
-    Counts only, never values: the vault name and the key titles stay out of
-    every report. It parses with the guard's own functions, so a value the
-    guard would read as nothing is reported as nothing. ``None`` when the guard
-    cannot be imported. Informational, never a gap: an unset variable turns one
-    check off, and the operator may run without it on purpose.
+    ``{"counts": {key: n}, "problem": str | None}``: never a value, so the
+    vault names and the key titles stay out of every report. It reads with the
+    guard's own :func:`deny_list`, so a value the guard would read as nothing
+    is reported as nothing, and ``problem`` is exactly what makes the guard
+    fail closed (it names a key or a reader error, never a value). ``None``
+    when the guard cannot be imported. Informational, never a gap: the guard
+    denies on a problem rather than turning a check off.
     """
     hooks = str(Path(__file__).resolve().parent.parent / "hooks")
     if hooks not in sys.path:
@@ -660,9 +662,10 @@ def guard_env(env) -> dict | None:
     try:
         import no_private_key_access as guard
 
+        vaults, titles, problem = guard.deny_list(config, env)
         return {
-            guard.VAULT_ENV: len(guard._vaults(env)),
-            guard.KEY_ITEMS_ENV: len(guard._key_titles(env)),
+            "counts": {guard.VAULTS_KEY: len(vaults), guard.ITEMS_KEY: len(titles)},
+            "problem": problem,
         }
     except Exception:
         return None
@@ -765,19 +768,18 @@ def render(result: dict) -> str:
     else:
         lines.append("inline-deny | every inline-code deny rule is in force")
 
-    counts = result.get("guard_env")
-    if counts is not None:
+    guard = result.get("guard_config")
+    if guard is not None:
         lines.append("")
-        for name, count in counts.items():
+        for name, count in guard["counts"].items():
             state = f"{count} set" if count else "UNSET"
             lines.append(f"  {state:<10} {name}")
-        off = [name for name, count in counts.items() if not count]
         lines.append(
-            f"guard-env | {len(off)} private-key guard variable(s) parse to "
-            "nothing in this session, so the name check each feeds is off; "
-            "set them in the runtime init"
-            if off
-            else "guard-env | every private-key guard variable is set"
+            "guard-config | the private-key guard cannot read its deny-list, so "
+            "it denies every `op` command and every `op://` reference: "
+            f"{guard['problem']}. Fix .claude/config/dev.toml in the base checkout"
+            if guard["problem"]
+            else "guard-config | the private-key guard's deny-list is set"
         )
 
     iterm = result["iterm"]
@@ -824,7 +826,7 @@ def run(argv: list[str]) -> int:
         raise HookWiringError(f"--repo is not a directory: {repo}")
 
     result = scan(repo)
-    result["guard_env"] = guard_env(os.environ)
+    result["guard_config"] = guard_config(os.environ)
 
     # Finding nothing is not a clean bill of health. Point `--repo` at a typo'd
     # path, a checkout predating `.claude/hooks/`, or a future rename, and the

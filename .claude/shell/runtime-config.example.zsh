@@ -56,11 +56,8 @@ DROPSET_OP_GITHUB_REF='op://<vault>/<item>/<field>'
 DS_OP_GITHUB_REF='op://<vault>/<item>/<field>'
 DROPSET_OP_BEDROCK_REF='op://<vault>/<item>/<field>'
 DS_OP_BEDROCK_REF='op://<vault>/<item>/<field>'
-# The private-key guard hook reads these two, so they must be exported.
-export DROPSET_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
-export DS_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
-export DROPSET_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
-export DS_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
+# The private-key guard's deny-list is [mainnet_key_guard] in the dev config
+# (.claude/config/dev.toml), not a variable here.
 
 # --- Linear ids (the filing skills read each with its own printenv) ---------
 export LINEAR_TEAM_ID='<team-id>'

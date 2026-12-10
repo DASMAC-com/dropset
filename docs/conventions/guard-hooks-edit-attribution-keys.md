@@ -178,14 +178,13 @@ the identity. Two layers enforce that, because they fail differently:
 The hook denies five groups. Its docstring is the full statement; in
 brief:
 
-1. A Bash command naming the private-keys **vault** (name or id, read
-   from `DS_OP_PRIVATE_KEYS_VAULT` in the session environment, comma
-   separated for both — export it in the runtime init, since the
+1. A Bash command naming the private-keys **vault** (each name or id in
+   `mainnet_key_guard.vault_names` in the dev config, since the
    committed script carries no real name), an `op://` reference to a
-   **key item** (titles read from `DS_OP_PRIVATE_KEY_ITEMS`, separated
-   by commas, semicolons or newlines, each matched on the item's leading
-   words so a wallet record's `(SSH)` signing duplicate matches too), or
-   the **1Password agent socket**. A reference is read with quotes and
+   **key item** (each title in `mainnet_key_guard.item_names`, matched
+   on the item's leading words so a wallet record's `(SSH)` signing
+   duplicate matches too), or the **1Password agent socket**. It fails
+   closed on that read (below). A reference is read with quotes and
    backslashes removed and percent escapes decoded. The titles match only
    inside an `op://` reference: their words may be ordinary here, and a
    guard that blocks `grep signer` gets turned off.
@@ -244,27 +243,25 @@ The **script** is committed with a self-test
 `make tools-tests`. Neither layer's **wiring** is committed. Wiring it
 takes three things.
 
-First, export the vault and its key items in the runtime init the
-session helpers source, so every session's hook process inherits them
-(a plain assignment never reaches it):
+First, set the deny-list in the dev config, `.claude/config/dev.toml`
+in the base checkout, which the hook reads on every Bash call:
 
-```zsh
-export DS_OP_PRIVATE_KEYS_VAULT='<vault-name>,<vault-id>'
-export DS_OP_PRIVATE_KEY_ITEMS='<key-item-title>,<key-item-title>'
+```toml
+[mainnet_key_guard]
+item_names = ["<key-item-title>", "<key-item-title>"]
+vault_names = ["<vault-name>", "<vault-id>"]
 ```
 
-The vault variable takes the name, the id, or both comma separated.
-Unset, the hook's vault-name check is off; the other four groups still
-hold. The items variable takes the key items' titles, comma separated;
-update it whenever an item is renamed: a title missing from the list
-is a key the item check cannot see, while an extra or superseded title
-only over-blocks, so keep an old spelling until the rename is
-verified. Unset, the item check is off; a reference into the vault is
-still caught by name when the vault variable is set, and dereferencing
-any reference still needs `op` (group 2). `make hook-wiring` prints a
-`guard-env` line naming each variable with the number of entries it
-parses to in that session — never a value — and `UNSET` for one that
-parses to nothing; it is informational, not a gap.
+`vault_names` takes the name, the id, or both. Update `item_names`
+whenever an item is renamed: a title missing from the list is a key
+the item check cannot see, while an extra or superseded title only
+over-blocks, so keep an old spelling until the rename is verified.
+The hook **fails closed**: with the file absent or malformed (a typo
+in any key fails the whole read), `DROPSET_DEV_CONFIG` set (refused
+outright), or either key missing or empty, it denies every `op`
+command and every `op://` reference, naming the key or the failure,
+never a value. `make hook-wiring` prints a `guard-config` line with
+each key's entry count, `UNSET` for none, and the read problem.
 
 Second, the hook entry. Unlike the other guards, this one's matcher
 names the edit tools **and** `Bash`, so it takes its own entry rather
@@ -333,9 +330,9 @@ hook covers.
 
 `make hook-wiring` reports a missing deny rule as `DENY-MISSING`, the
 way it reports an unwired guard, and the upkeep pass records it as its
-own `deny-rules` line, so the daily upkeep sees either gap. The two
-guard variables live in the shell, not a settings file, so it reports
-them only as the informational `guard-env` line, never as a gap.
+own `deny-rules` line, so the daily upkeep sees either gap. The
+guard's deny-list lives in the dev config, not a settings file, so it
+reports it only as the informational `guard-config` line, never a gap.
 Its rule table (`REQUIRED_DENY_RULES` in `.claude/tools/hook_wiring.py`)
 and the block above are pinned equal by `test_hook_wiring.py`; change
 both together. A rule in any of the three settings scopes counts, and

@@ -528,7 +528,11 @@ class CommittedTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(envs.count(name), 1)
         live = {r["name"] for r in old["variables"] if r["kind"] != "retired"}
-        self.assertEqual({e for e in envs if e} - live, set())
+        # A moved row has left the environment, so its old row is gone; it
+        # keeps its `env` name only for `import-env`.
+        moved = {r["env"] for r in new["rows"] if r.get("moved") and r.get("env")}
+        self.assertEqual(moved & live, set())
+        self.assertEqual({e for e in envs if e} - live - moved, set())
 
     def test_real_tree_passes_static(self) -> None:
         out = io.StringIO()

@@ -494,28 +494,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_PRIVATE_KEYS_VAULT",
-      "required": false,
-      "successor": "DROPSET_OP_PRIVATE_KEYS_VAULT",
-      "verbs": [
-        "every session, read by the private-key guard hook"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
-      "default": null,
-      "kind": "secret-ref",
-      "name": "DS_OP_PRIVATE_KEY_ITEMS",
-      "required": false,
-      "successor": "DROPSET_OP_PRIVATE_KEY_ITEMS",
-      "verbs": [
-        "every session, read by the private-key guard hook"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
