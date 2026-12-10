@@ -10,13 +10,16 @@
 //! the two-site rule), and the connect options are never printed: their
 //! `Debug` would show the password.
 
+mod credentials;
 mod error;
 mod migrate;
 
 use std::time::Duration;
 
 use aws_config::{BehaviorVersion, Region, SdkConfig};
+use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_sdk_rds::auth_token::{AuthTokenGenerator, Config as TokenConfig};
+use credentials::Held;
 use secrecy::SecretString;
 use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{ConnectOptions, PgConnection};
@@ -48,15 +51,16 @@ pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The database the settings name, with the AWS config its IAM login signs
 /// with. The config is loaded once, when the opener is made, so a connect or
-/// a reconnect does not reload it. Each token still asks the config's
-/// credentials provider, which nothing caches (the RDS token generator
-/// skips the config's identity cache), so on AWS every connect calls the
-/// credential endpoint inside its connect limit. A password login loads no
-/// config.
+/// a reconnect does not reload it. Its credentials provider is wrapped in
+/// `credentials::Held`, since the RDS token generator skips the config's
+/// identity cache: a connect reuses the credentials last fetched until
+/// `credentials::REFRESH_BEFORE` ahead of their expiry, so on AWS the
+/// credential endpoint is called only when they near it. A password login
+/// loads no config.
 ///
 /// The start sequence is to make one opener and pass it to every connect
-/// and reconnect; an opener made per connect would load the config each
-/// time.
+/// and reconnect; an opener made per connect would load the config and
+/// fetch the credentials each time.
 pub struct Opener {
     db: Db,
     login: Login,
@@ -90,7 +94,9 @@ impl Opener {
     {
         let login = match db.auth() {
             DbAuth::Password(password) => Login::Password(password.clone()),
-            DbAuth::Iam { region } => Login::Iam(Box::new(load(Region::new(region.clone())).await)),
+            DbAuth::Iam { region } => {
+                Login::Iam(Box::new(held(load(Region::new(region.clone())).await)))
+            }
         };
         Self { db, login }
     }
@@ -99,6 +105,18 @@ impl Opener {
     pub fn db(&self) -> &Db {
         &self.db
     }
+}
+
+/// `sdk` with its credentials provider, if it has one, wrapped so that what
+/// it fetches is held between connects, judged by `sdk`'s own clock.
+fn held(sdk: SdkConfig) -> SdkConfig {
+    let Some(inner) = sdk.credentials_provider() else {
+        return sdk;
+    };
+    let clock = sdk.time_source().unwrap_or_default();
+    sdk.into_builder()
+        .credentials_provider(SharedCredentialsProvider::new(Held::new(inner, clock)))
+        .build()
 }
 
 /// Opens one connection to the database `opener` names, with the ordinary
