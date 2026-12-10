@@ -2282,6 +2282,7 @@ dependencies = [
  "anyhow",
  "bs58",
  "bytemuck",
+ "dropset-math-core",
  "dropset-sdk",
  "dropset-util",
  "libc",

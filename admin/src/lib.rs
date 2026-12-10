@@ -20,14 +20,18 @@ pub mod config;
 pub mod create_market;
 pub mod create_vault;
 pub mod keys;
+pub mod leader_vault;
 pub mod log;
 pub mod mainnet_rpc;
 pub mod market;
 pub mod open_vault;
 pub mod registry;
+pub mod rotate;
 pub mod shell;
 pub mod vault_admin;
 
+#[cfg(test)]
+mod leader_plan_tests;
 #[cfg(test)]
 mod plan_tests;
 
@@ -87,6 +91,25 @@ pub enum Command {
     RemoveAdmin {
         address: Pubkey,
     },
+    RotateLeader {
+        vault: u64,
+        new_leader: Pubkey,
+    },
+    RotateQuote {
+        vault: u64,
+        new_quote: Pubkey,
+    },
+    CloseVault {
+        vault: u64,
+    },
+    LeaderDeposit {
+        vault: u64,
+        quote_atoms: u64,
+    },
+    LeaderWithdraw {
+        vault: u64,
+        percent: u64,
+    },
 }
 
 impl Command {
@@ -118,12 +141,25 @@ impl Command {
             Self::FreezeVault { vault } => Box::new(vault_admin::FreezeVault { vault }),
             Self::AddAdmin { address } => Box::new(admin_set::AddAdmin { address }),
             Self::RemoveAdmin { address } => Box::new(admin_set::RemoveAdmin { address }),
+            Self::RotateLeader { vault, new_leader } => {
+                Box::new(rotate::RotateLeader { vault, new_leader })
+            }
+            Self::RotateQuote { vault, new_quote } => {
+                Box::new(rotate::RotateQuote { vault, new_quote })
+            }
+            Self::CloseVault { vault } => Box::new(leader_vault::CloseVault { vault }),
+            Self::LeaderDeposit { vault, quote_atoms } => {
+                Box::new(leader_vault::LeaderDeposit { vault, quote_atoms })
+            }
+            Self::LeaderWithdraw { vault, percent } => {
+                Box::new(leader_vault::LeaderWithdraw { vault, percent })
+            }
         }
     }
 }
 
 /// Every command's name.
-const COMMANDS: [&str; 8] = [
+const COMMANDS: [&str; 13] = [
     "create-market",
     "create-vault",
     "open-vault",
@@ -131,11 +167,16 @@ const COMMANDS: [&str; 8] = [
     "freeze-vault",
     "add-admin",
     "remove-admin",
+    "rotate-leader",
+    "rotate-quote",
+    "close-vault",
+    "leader-deposit",
+    "leader-withdraw",
     "cancel-quote",
 ];
 
 /// Every value-taking flag but `--config`.
-const FLAGS: [&str; 9] = [
+const FLAGS: [&str; 13] = [
     "--vault",
     "--base-mint",
     "--quote-mint",
@@ -145,6 +186,10 @@ const FLAGS: [&str; 9] = [
     "--perf-fee-ppm",
     "--share-ppm",
     "--address",
+    "--new-leader",
+    "--new-quote",
+    "--quote-atoms",
+    "--percent",
 ];
 
 /// The full help text.
@@ -157,6 +202,11 @@ pub fn help() -> String {
         vault_admin::FREEZE_VAULT_HELP,
         admin_set::ADD_ADMIN_HELP,
         admin_set::REMOVE_ADMIN_HELP,
+        rotate::ROTATE_LEADER_HELP,
+        rotate::ROTATE_QUOTE_HELP,
+        leader_vault::CLOSE_VAULT_HELP,
+        leader_vault::LEADER_DEPOSIT_HELP,
+        leader_vault::LEADER_WITHDRAW_HELP,
         cancel_quote::HELP,
     ];
     format!("{USAGE}{}\n", lines.join("\n  "))
@@ -264,6 +314,25 @@ pub fn parse_args(args: &[String]) -> Result<Option<Cli>> {
         },
         "remove-admin" => Command::RemoveAdmin {
             address: f.address(name, "--address")?,
+        },
+        "rotate-leader" => Command::RotateLeader {
+            vault: f.vault(name)?,
+            new_leader: f.address(name, "--new-leader")?,
+        },
+        "rotate-quote" => Command::RotateQuote {
+            vault: f.vault(name)?,
+            new_quote: f.address(name, "--new-quote")?,
+        },
+        "close-vault" => Command::CloseVault {
+            vault: f.vault(name)?,
+        },
+        "leader-deposit" => Command::LeaderDeposit {
+            vault: f.vault(name)?,
+            quote_atoms: f.number(name, "--quote-atoms", "count of quote atoms")?,
+        },
+        "leader-withdraw" => Command::LeaderWithdraw {
+            vault: f.vault(name)?,
+            percent: f.number(name, "--percent", "whole percent")?,
         },
         _ => unreachable!("every name in COMMANDS has an arm"),
     };
@@ -408,6 +477,57 @@ mod tests {
             parsed(format!("--config c remove-admin --address {b}")),
             Command::RemoveAdmin { address: b }
         );
+    }
+
+    #[test]
+    fn parses_every_leader_signed_command() {
+        let a = Pubkey::new_unique();
+        let parsed = |line: String| parse_args(&args(&line)).unwrap().unwrap().command;
+        assert_eq!(
+            parsed(format!(
+                "--config c rotate-leader --vault 2 --new-leader {a}"
+            )),
+            Command::RotateLeader {
+                vault: 2,
+                new_leader: a
+            }
+        );
+        assert_eq!(
+            parsed(format!("--config c rotate-quote --new-quote {a} --vault 3")),
+            Command::RotateQuote {
+                vault: 3,
+                new_quote: a
+            }
+        );
+        assert_eq!(
+            parsed("--config c close-vault --vault 4".into()),
+            Command::CloseVault { vault: 4 }
+        );
+        assert_eq!(
+            parsed("--config c leader-deposit --vault 1 --quote-atoms 500".into()),
+            Command::LeaderDeposit {
+                vault: 1,
+                quote_atoms: 500
+            }
+        );
+        assert_eq!(
+            parsed("--config c leader-withdraw --vault 1 --percent 100".into()),
+            Command::LeaderWithdraw {
+                vault: 1,
+                percent: 100
+            }
+        );
+        let help = help();
+        assert!(
+            help.contains("A lost leader key cannot be rotated away"),
+            "{help}"
+        );
+        assert!(
+            help.contains("cancel-quote and freeze-vault are the stops that still work"),
+            "{help}"
+        );
+        assert!(help.contains("the old quote key is not needed"), "{help}");
+        assert!(help.contains("leader key. PERMANENT"), "{help}");
     }
 
     #[test]

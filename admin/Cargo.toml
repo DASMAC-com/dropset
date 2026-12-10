@@ -11,6 +11,10 @@ path = "src/main.rs"
 anyhow = "1"
 # The state fingerprint a plan compares after the `yes` (the profile's bytes).
 bytemuck = "1"
+# The program's own share math (`single_leg_basket`, `compute_pro_rata_slice`,
+# `realize_perf_fee`), so a leader deposit or withdraw is bounded as the
+# handler rounds rather than by a re-derivation.
+dropset-math-core = { path = "../sdk/math-core" }
 # The Codama instruction builders and the slab layout mirror the plans read,
 # behind the blocking `RpcClient` the `fetch` feature brings.
 dropset-sdk = { path = "../sdk/rs", features = ["fetch"] }

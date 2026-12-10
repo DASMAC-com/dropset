@@ -713,13 +713,14 @@ as the command needs, once each, and prints its plan: the state read, each
 transaction and its signers, and `PERMANENT` on a command that cannot be
 undone. It sends only on a typed `yes` (no flag skips it), after re-reading and
 refusing if the state the plan rests on changed (the vault's number and flags,
-or the admin set).
+the admin set, or a deposit's or withdraw's bounds).
 Each signature is verified against its address before the send, and each send
 is appended to the log as `sent`, then `confirmed`, `failed` or `unknown`. The
 signer pays, in every case.
 
 **The commands**, each signed and paid by one key, `open-vault`'s two
-transactions by one key each. The admin commands also read the registry and
+transactions by one key each, save `rotate-leader`, which the program asks both
+leaders to sign. The admin commands also read the registry and
 refuse when the configured admin key is not in its admin set; the admin-signed
 vault instructions pin the vault number read at plan time, so the program
 refuses a sector reused before the send:
@@ -743,6 +744,26 @@ refuses a sector reused before the send:
 - `add-admin --address <pubkey>`, `remove-admin --address <pubkey>`: change the
   registry's admin set; the admin key signs. `remove-admin` refuses the
   configured admin key itself and the last admin.
+- `rotate-leader --vault <n> --new-leader <pubkey>`: hand vault `#n` to a new
+  leader key in one transaction, the old leader paying and the new one
+  co-signing, so the SSH agent must serve both. Refused when the vault is
+  frozen, or the new key leads an open vault on the market or holds a
+  depositor position on this one; the plan warns when the new key holds no SOL.
+  `PERMANENT`: undoing it needs the new key. A lost leader key cannot be
+  rotated away; `cancel-quote` and `freeze-vault` still stop the vault.
+- `rotate-quote --vault <n> --new-quote <pubkey>`: set vault `#n`'s quote
+  authority; the leader key alone signs. The old quote key is not needed, so
+  this is the rotation for a quote key in doubt.
+- `close-vault --vault <n>`: close vault `#n`; the leader key signs. Matching
+  never visits it again, and its depositors can still withdraw. `PERMANENT`.
+- `leader-deposit --vault <n> --quote-atoms <atoms>`: top up the leader's stake
+  with that many quote atoms from its own token accounts, the program deriving
+  the base leg, capped 100 bps above the plan's figure.
+- `leader-withdraw --vault <n> --percent <1-100>`: withdraw that share of the
+  leader's stake into its token accounts (created if absent, the leader paying
+  the rent), each leg floored 100 bps below the plan's figure. 100 withdraws
+  everything; on an open vault the minimum leader share can refuse it, and on a
+  closed or frozen one the floor is waived.
 - `cancel-quote --vault <n>`: zero every level of vault `#n`'s profile, signed
   and paid by the quote key. Reversible: the node quotes again unless it is
   stopped first. The program has no pause instruction.
@@ -753,6 +774,7 @@ refuses a sector reused before the send:
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | An address no SSH agent serves       | refused before any plan                                                                                                                |
 | Agent locked, or a prompt declined   | stops; names the key and the count signed                                                                                              |
+| A rotation's second signature fails  | nothing sent: both signatures go in one transaction                                                                                    |
 | Wrong cluster, or genesis mismatch   | refused before the plan, and again after `yes`                                                                                         |
 | State changed between plan and `yes` | refused; run it again                                                                                                                  |
 | The work is already done             | refused (a cancel on a zero profile, a frozen vault frozen again)                                                                      |
