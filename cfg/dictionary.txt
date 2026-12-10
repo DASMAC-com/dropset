@@ -291,6 +291,7 @@ retuned
 retunes
 rfind
 rlib
+rlibs
 rnaps
 rollup
 rollups
@@ -370,6 +371,7 @@ unfetched
 unfillable
 unfirmable
 ungated
+unhashed
 unitless
 unjudged
 unmirrored

@@ -31,21 +31,42 @@ so the session — and every Bash command its agent runs — inherits the pool
   artifacts while a sibling builds. Distinct per-checkout slots keep a
   sibling's build out of them, but a slot deleted under a doctest
   fails it: a sibling's `cargo clean -p` gives
-  `extern location … does not exist`. An unexplained `E0463` form
-  (a transitive crate, or rustdoc's compile of the crate itself) has
-  one known site, `Doc-tests dropset_indexer`; that crate holds no
-  doctest, so its manifest sets `doctest = false` (a doctest added
-  there needs the pass back on), which keeps it off the plain
-  `cargo test` that `make test` runs. An explicit `cargo test --doc`
-  overrides the flag and still compiles it. Its cause is not found, so
-  another library crate depending on the SDK can fail the same way.
-  `E0463` is the only form `verify_head.py` retries, by re-running
-  `cargo test --doc` less every crate whose lib sets `doctest = false`
-  (read from `cargo metadata`; unreadable metadata skips none), and its
-  verdict line then records the lane, the key and each missing crate
-  (`race=lane:…,key:…,crate:…`). A key naming another checkout points
-  at a shared key; one naming its own checkout means the cause is not
-  yet found.
+  `extern location … does not exist`. A bare `E0463` naming the SDK
+  or math-core was the other form, a sibling's rewrite of a shared
+  upstream slot, and the next bullet is its fix.
+- **`__CARGO_DEFAULT_LIB_METADATA`** (value `dropset-pool`) gives the
+  three cdylib crates (`sdk/interface`, `sdk/math-core` and
+  `programs/dropset`) a hashed slot. Cargo names a dylib-type crate's
+  library output **without a hash**, so without the variable each lane
+  holds one `deps/` rlib per such crate for every checkout and flag
+  set: **the wrapper key alone does not key them**. A sibling's build
+  rewrites that file, and a crate this checkout built against the old
+  one (the SDK, `sdk/rs`, or the interface) records a hash that no
+  longer matches. A compile repairs that by rebuilding under the lock;
+  a doctest pass, run after it, fails `E0463` naming a crate on that
+  edge, which need not be the rewritten one. The site is any doctest
+  pass depending on the SDK, the interface, math-core or the program,
+  not a fixed list. Any value restores the hash and is mixed into every
+  unit's hash, so each lane rebuilds once. Only exactly `dropset-pool`
+  counts as the hook's own; any other value is a hand pin. Because the
+  value changes the program's bytes, every SBF build target and the
+  TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,
+  `tui/src/deploy.rs`), so the `.so` stays what a build outside the pool
+  makes. That reopens no race: a pooled build resolves only the hashed
+  names, never the unhashed files a stripped build writes.
+  **Provisional**: the variable is cargo-internal and undocumented,
+  pending a survey of the supported ways to share a build dir; it ends
+  in a replacement or a ruling that this stays.
+  `test_shell_cargo_pool.py` fails if a cargo release drops it. The
+  indexer's `doctest = false` predates the fix and stays.
+  `verify_head.py` still retries an `E0463`-only doctest red once, by
+  re-running `cargo test --doc` less every crate whose lib sets
+  `doctest = false` (read from `cargo metadata`; unreadable metadata
+  skips none), and its verdict line records the lane, the key and each
+  missing crate (`race=lane:…,key:…,crate:…`). A key naming another
+  checkout points at a shared key; one naming its own checkout points
+  at a slot the key cannot reach: a session launched before this fix,
+  or a cargo that dropped the variable.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.

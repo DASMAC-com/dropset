@@ -104,10 +104,11 @@ fi
 # then would orphan the exports it owns.
 typeset -gA _DS_CARGO_POOL_OWNED
 # Whether value $2 of per-checkout variable $1 has a shape the hook itself
-# exports: a lane directory for the target dir; otherwise the base repo or one
-# worktree, plus the wrapper's path for the wrapper key. A child shell inherits
-# the variables but not the map (zsh cannot export one), so the shape is how it
-# tells an inherited value from a hand pin.
+# exports: a lane directory for the target dir; the literal `dropset-pool` for
+# the hash switch; otherwise the base repo or one worktree, plus the wrapper's
+# path for the wrapper key. A child shell inherits the variables but not the
+# map (zsh cannot export one), so the shape is how it tells an inherited value
+# from a hand pin.
 _ds_cargo_pool_keyed() {
   local root="$2" rest
   # The lane is the build dir; a lane-shaped target dir is the pre-split
@@ -115,6 +116,10 @@ _ds_cargo_pool_keyed() {
   if [[ "$1" == (CARGO_BUILD_BUILD_DIR|CARGO_TARGET_DIR) ]]; then
     rest="${root#"${CARGO_HOME:-$HOME/.cargo}/target/dropset"}"
     [[ "$rest" != "$root" ]] && [[ -z "$rest" || "$rest" == -<-> ]]
+    return
+  fi
+  if [[ "$1" == __CARGO_DEFAULT_LIB_METADATA ]]; then
+    [[ "$root" == dropset-pool ]]
     return
   fi
   if [[ "$1" == RUSTC_WORKSPACE_WRAPPER ]]; then
@@ -136,7 +141,7 @@ _ds_cargo_pool() {
     done
     _DS_CARGO_POOL_OWNED=()
     for var in CARGO_BUILD_BUILD_DIR CARGO_TARGET_DIR RUSTC_WORKSPACE_WRAPPER \
-      CLIPPY_CONF_DIR
+      CLIPPY_CONF_DIR __CARGO_DEFAULT_LIB_METADATA
     do
       [[ -n "${(P)var-}" ]] && _ds_cargo_pool_keyed "$var" "${(P)var}" &&
         unset "$var"
@@ -199,10 +204,21 @@ _ds_cargo_pool() {
   # through `CARGO_BIN_EXE_<name>` could run a sibling's. The build lock is on
   # the build dir, so the lane stays serial. A lane-shaped target dir (the
   # pre-split export) is unset; a hand pin survives.
+  #
+  # HASHED DYLIB-TYPE SLOTS. Cargo names the library output of a crate with a
+  # dylib crate type WITHOUT a hash, so the three cdylib workspace crates (the
+  # interface, math-core, the program) get one `deps/` rlib per lane whatever
+  # the wrapper key: a sibling's build rewrites it, and a doctest run after the
+  # lock is released fails E0463 on a crate built against it. Any value of
+  # `__CARGO_DEFAULT_LIB_METADATA` restores the hash (and is mixed into it), so
+  # each checkout gets its own slot. PROVISIONAL: the variable is
+  # cargo-internal and undocumented, pending the build-dir sharing survey
+  # (docs/conventions/fleet-and-cargo-pool.md → "The cargo pool").
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"
   [[ -x "$wrapper" ]] || checkout="" wrapper=""
   for var value in CARGO_BUILD_BUILD_DIR "$target" CARGO_TARGET_DIR "" \
-    RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout"
+    RUSTC_WORKSPACE_WRAPPER "$wrapper" CLIPPY_CONF_DIR "$checkout" \
+    __CARGO_DEFAULT_LIB_METADATA dropset-pool
   do
     [[ -n "${(P)var-}" && "${(P)var}" != "${_DS_CARGO_POOL_OWNED[$var]-}" ]] &&
       ! _ds_cargo_pool_keyed "$var" "${(P)var}" && continue
