@@ -2447,6 +2447,29 @@ class PreflightTests(unittest.TestCase):
         aws = next(c for c in calls if c[0] == "aws")
         self.assertEqual(aws[-2:], ["--profile", "ops"])
 
+    def test_an_unreadable_dev_config_skips_the_aws_probe_naming_it(self):
+        # A string is no valid toggle, so the whole file fails validation.
+        run, calls = self.fake()
+        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
+        with mock.patch.dict(os.environ, {"LINEAR_API_KEY": "k"}):
+            found = upkeep.auth_preflight(make_ctx(run))
+        self.assertFalse([c for c in calls if c[0] == "aws"])
+        self.assertIn("upkeep.armed", found["aws"])
+
+
+class ArmedTests(unittest.TestCase):
+    def test_the_dev_config_arms_the_pass(self):
+        dev_config_fixture.use(self, {"upkeep.armed": True})
+        self.assertTrue(upkeep.armed())
+
+    def test_unset_is_a_dry_run(self):
+        dev_config_fixture.use(self, {})
+        self.assertFalse(upkeep.armed())
+
+    def test_an_unreadable_dev_config_fails_closed(self):
+        dev_config_fixture.use(self, {"upkeep.armed": "yes"})
+        self.assertFalse(upkeep.armed())
+
 
 ALL_SCOPES = "  - Token scopes: 'gist', 'notifications', 'read:org', 'repo', 'workflow'"
 NO_NOTIFY = "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'"

@@ -124,7 +124,7 @@ periodic and PR paths cannot drift),
 grows, so one measured read was a session's largest main-loop result at
 ≈7.9k for four short passages; ask a live scheduler first, use
 this when none is live; its `--headings` map prints each section's
-bytes and marks one over `DS_PLANNING_SECTION_MAX_BYTES`, so growth
+bytes and marks one over `planning.section_max_bytes`, so growth
 is visible), `check_home_paths.py` (the
 committed-agent-material hygiene guard, wired
 as a scoped pre-commit hook), and `lens_preamble.py` (composes a lens

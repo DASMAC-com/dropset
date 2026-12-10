@@ -111,12 +111,19 @@ class ScopedReads(_Stubbed):
         self.assertIn("3 section(s) over 40 B", err.getvalue())
 
     def test_a_bad_knob_falls_back_to_the_default_with_a_note(self):
-        for raw in ("lots", 0, -5, 1.5):
+        for raw in ("lots", 0, -5, 1.5, True):
             bound, note = pd.section_bound(raw)
             self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
             self.assertIn(pd.SECTION_BOUND_KEY, note)
         # Unset in the fixture: the manifest default.
         self.assertEqual(pd.section_bound(), (pd.SECTION_BOUND_DEFAULT, None))
+
+    def test_an_unreadable_config_falls_back_with_a_note(self):
+        # A bool is no valid knob, so the whole file fails validation.
+        dev_config_fixture.use(self, {pd.SECTION_BOUND_KEY: True})
+        bound, note = pd.section_bound()
+        self.assertEqual(bound, pd.SECTION_BOUND_DEFAULT)
+        self.assertIn(pd.SECTION_BOUND_KEY, note)
 
     def test_the_manifest_row_carries_the_committed_default(self):
         manifest = Path(pd.__file__).resolve().parents[1] / ("config/dev.manifest.json")

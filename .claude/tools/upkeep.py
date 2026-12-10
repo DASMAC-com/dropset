@@ -1636,8 +1636,14 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
     except linear_api.LinearApiError as e:
         found["linear"] = first_line(str(e))
     if aws:
+        try:
+            profile = str(dev_config.get("aws.profile") or "").strip()
+        except dev_config.DevConfigError as e:
+            # Never probe without the profile the operator configured: a probe
+            # under the default identity could pass for the wrong account.
+            found["aws"] = first_line(str(e))
+            return found
         cmd = ["aws", "sts", "get-caller-identity", "--output", "json"]
-        profile = str(dev_config.get("aws.profile") or "").strip()
         if profile:
             cmd += ["--profile", profile]
         rc, out, err = ctx.run(cmd, TIMEOUT_PREFLIGHT, None)
@@ -1647,6 +1653,15 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
             else _auth_reason(rc, out, err, "aws sts get-caller-identity")
         )
     return found
+
+
+def armed() -> bool:
+    """``upkeep.armed``, failing closed: an unreadable dev config is a dry run,
+    which the ``config`` step reports."""
+    try:
+        return bool(dev_config.get("upkeep.armed"))
+    except dev_config.DevConfigError:
+        return False
 
 
 def scope_check(ctx: Ctx, say: Callable[[str], None]) -> str | None:
@@ -2455,7 +2470,7 @@ def run(argv: list[str]) -> int:
 
     ctx = Ctx(
         base=base,
-        armed=bool(dev_config.get("upkeep.armed")),
+        armed=armed(),
         now=now,
         dismiss=True,
         lookup=linear_lookup,

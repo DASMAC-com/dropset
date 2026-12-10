@@ -183,7 +183,7 @@ naming table.)
   (`architect-sessions-and-gates.md` → "The 1Password sign-in gate"), the AWS
   gate and then `.claude/tools/upkeep.py run --if-stale` in the typed tab:
   fast-forward, CLI upgrade, the prune of completed or canceled issues'
-  worktrees (a dry run unless the runtime config exports `DS_UPKEEP_ARMED=1`),
+  worktrees (a dry run unless the dev config sets `upkeep.armed`),
   the dismissal of every merged or closed PR's notifications (always armed — it
   destroys nothing), the cargo-lane report and wipe (always armed — a cache
   clean; see `fleet-and-cargo-pool.md` → "There are two wipes"), the settings

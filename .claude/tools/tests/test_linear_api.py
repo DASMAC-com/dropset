@@ -25,6 +25,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import linear_api  # noqa: E402
+from tests import dev_config_fixture  # noqa: E402
 
 
 def _response(payload: dict) -> mock.MagicMock:
@@ -250,6 +251,43 @@ class EnvVarTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(Custom):
                 linear_api.env_var("X", error=Custom)
+
+
+class ConfigIdTests(unittest.TestCase):
+    """The Linear ids, from the dev config the package pins (or a case's own)."""
+
+    def test_each_getter_reads_its_key(self):
+        self.assertEqual(linear_api.team_id(), "t")
+        self.assertEqual(linear_api.project_id(), "p")
+        self.assertEqual(linear_api.assignee_id(), "a")
+        self.assertEqual(linear_api.planning_doc_id(), "doc-1")
+
+    def test_an_unset_id_raises_the_callers_error_naming_the_key(self):
+        class Custom(Exception):
+            pass
+
+        dev_config_fixture.use(self, {})
+        for getter, key in (
+            (linear_api.team_id, "linear.team_id"),
+            (linear_api.project_id, "linear.project_id"),
+            (linear_api.planning_doc_id, "linear.planning_doc_id"),
+        ):
+            with self.subTest(key=key), self.assertRaises(Custom) as caught:
+                getter(error=Custom)
+            self.assertIn(key, str(caught.exception))
+
+    def test_an_unset_assignee_is_unassigned(self):
+        dev_config_fixture.use(self, {})
+        self.assertIsNone(linear_api.assignee_id())
+
+    def test_a_non_printable_id_is_refused(self):
+        dev_config_fixture.use(self, {"linear.project_id": "p\u0007"})
+        with self.assertRaisesRegex(linear_api.LinearApiError, "printable"):
+            linear_api.project_id()
+
+    def test_a_padded_id_is_stripped(self):
+        dev_config_fixture.use(self, {"linear.team_id": "  t2  "})
+        self.assertEqual(linear_api.team_id(), "t2")
 
 
 if __name__ == "__main__":

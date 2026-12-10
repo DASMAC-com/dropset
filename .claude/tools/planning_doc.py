@@ -1049,14 +1049,22 @@ def clip_grep(out: list[str], pattern: str, window: int) -> tuple[list[str], int
 def section_bound(raw: object = None) -> tuple[int, str | None]:
     """The ``OVER`` bound in bytes, and a note when the knob was unusable.
 
-    ``raw`` is the knob's value; ``None`` reads it from the dev config.
+    ``raw`` is the knob's value; ``None`` reads it from the dev config. The
+    map only reports, so an unreadable config falls back with a note rather
+    than failing a read that was given ``--id``.
     """
     if raw is None:
-        raw = dev_config.get("planning.section_max_bytes")
+        try:
+            raw = dev_config.get("planning.section_max_bytes")
+        except dev_config.DevConfigError as err:
+            return SECTION_BOUND_DEFAULT, (
+                f"{err}; using {SECTION_BOUND_DEFAULT} for {SECTION_BOUND_KEY}"
+            )
     if raw is None:
         return SECTION_BOUND_DEFAULT, None
     try:
-        bound = int(raw) if isinstance(raw, (int, str)) else 0
+        whole = isinstance(raw, (int, str)) and not isinstance(raw, bool)
+        bound = int(raw) if whole else 0
     except ValueError:
         bound = 0
     if bound > 0:
