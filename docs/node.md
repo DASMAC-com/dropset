@@ -777,8 +777,8 @@ slim Debian runtime with certificates only.
   multi-arch index, and the image is built for ARM (`linux/arm64`). The
   runtime base also names its exact dated release; the Rust base keeps
   its major-only tag, since `rust-toolchain.toml` is the one compiler
-  pin. Dependabot's Docker updater checks both pins weekly. cargo-chef is
-  pinned to an exact version.
+  pin. No bot moves either pin; an ordinary task raises one. cargo-chef
+  is pinned to an exact version.
 - The `BUILD_COMMIT` build argument, the full commit SHA, becomes the
   start line's `<build>`.
 - The node runs as the non-root `dropset` user (uid 10001), as the
@@ -786,18 +786,24 @@ slim Debian runtime with certificates only.
   directly.
 - Its build caches are its own (`node-reg`, `node-git`).
 
-A merge to main that touches a node code or deployment path builds the
-image and pushes it to Docker Hub as `dasmac/dropset-node:<version>`,
-the `ImageTag` the prod deployment file names, unless that tag already
-has an image. The same run then waits for the operator's approval in the
-`node-prod` environment and moves the `prod` branch to the merged
-commit, stating the commit, the tag and the image's digest; a commit
-`prod` is already at or past is refused. A rollback is that workflow run
-by hand with an earlier commit on main, whose image must already exist:
-the same approval, then a forced move (`docs/ci.md`, "11. The node
-image"). The image is public, so it holds no secret or setting. It
-runs on AWS and is not part of the localnet compose project; no make
-target builds or runs it.
+Only two kinds of image exist: a staging candidate (`<version>-rc.N`,
+"Staging") and a release (`<version>`). A release is a merge to main
+whose prod deployment file names, as `ImageTag`, a version with no image
+on Docker Hub yet. That merge builds the image from its own commit and
+pushes it as `dasmac/dropset-node:<version>`, then writes the Git tag
+`dropset-node-v<version>` at the commit, once, whether or not prod is
+ever moved to it; a tag already at another commit fails the run. The same
+run then waits for the operator's approval in the `node-prod` environment
+and moves the `prod` branch to the release commit, stating the commit,
+the tag and the image's digest; a commit `prod` is already at or past is
+refused. A node merge that leaves the version unchanged is not a release:
+its tag already has an image, so it builds nothing, asks for no approval
+and leaves `prod` where it is, and main's tip gets no image between
+releases. A rollback is that workflow run by hand with an earlier commit
+on main, whose image must already exist: the same approval, then a forced
+move (`docs/ci.md`, "11. The node image"). The image is public, so it
+holds no secret or setting. It runs on AWS and is not part of the
+localnet compose project; no make target builds or runs it.
 
 ## The version
 

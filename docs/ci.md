@@ -1008,9 +1008,17 @@ or either image workflow, and by hand (`workflow_dispatch`) for a
 rollback; on nothing else: no pull request, no merge group. Its `target`
 job (`.github/scripts/node_prod_target.py`) reads `ImageTag` from
 `infra/aws/deploy/node-prod.yml` at the commit and asks Docker Hub
-whether that tag has an image. On a merge, an absent tag calls the
-reusable `node-image-build.yml` with the commit and tag, and a present
-one builds nothing (a merge that changed only the template).
+whether that tag has an image. On a merge, a present tag is nothing to
+release: the version is unchanged, so the run ends green having built
+nothing and without entering the `node-prod` environment, no approval
+asked, and its summary says so in one line. Only an absent tag is a
+release: it calls the reusable `node-image-build.yml` with the commit
+and tag, then the `tag` job (`.github/scripts/release_tag.py`) writes
+the Git tag `dropset-node-v<version>` at the commit, before the wait, so
+the tag marks what was released whether or not it is approved. The tag
+is written once: one already at the commit (a re-run) is a no-op, and one
+at another commit fails the run. A staging candidate gets no Git tag.
+`tag` holds `contents: write` and no secret.
 `test_node_version_check.py` holds the trigger paths to the node code
 paths the version check script lists.
 
@@ -1032,7 +1040,7 @@ before it is configured moves `prod` without an approval.
 A rollback is the same workflow run by hand with a `commit` input.
 Before the wait, `target` checks that main's tip reaches the commit and
 that the tag the deployment file names there already has an image; it
-rebuilds nothing. After the same approval, `point` makes a forced move
+rebuilds and tags nothing. After the same approval, `point` makes a forced move
 under the same lease. Either way `prod` only names a commit main
 reaches: the move checks it again, against the full
 `refs/remotes/origin/main`. `point` holds `contents: write` and no
@@ -1072,9 +1080,9 @@ The workflow holds no AWS secret, variable or identity; it deploys only by
 moving `prod`. It has no concurrency group (section 8). It is not a
 required check and is never added to the ruleset
 (`docs/conventions/github-actions.md` → "Required status checks").
-Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
-image's base pins weekly; each such PR changes the node's inputs but not
-its version, so it passes the node version check and ships with the next
+No bot opens a PR to move the node image's base pins; a pin is raised
+by an ordinary task, whose PR changes the node's inputs but not its
+version, so it passes the node version check and ships with the next
 release (section 10).
 
 ## 12. Node staging
@@ -1163,15 +1171,14 @@ its `object.type` is `tag` the tag is annotated, so fetch
 `git/tags/<object.sha>` and take that reply's `object.sha`), edit every
 reference to that action in one change, and update each comment to the new
 version. Prefer a release a few days old over one published that day. Nothing
-raises a pin on a schedule and no bot opens a PR for one:
-`.github/dependabot.yml` covers only the node's Docker base images. GitHub
-raises no Dependabot alert for an action pinned to a commit, so the daily
-dependency audit asks GitHub's advisory database about every pin with a full
-version in its comment (listing the rest as unchecked), and the analyst files a
-bump task for a high or critical advisory with a fix, as for the Rust and
-JavaScript ones. The repository setting "Require actions to be pinned to a
-full-length commit SHA", once enabled, is the server-side backstop, refusing at
-run time any reference not fixed to a full commit.
+raises a pin on a schedule and no bot opens a PR for one. GitHub raises no
+Dependabot alert for an action pinned to a commit, so the daily dependency audit
+asks GitHub's advisory database about every pin with a full version in its
+comment (listing the rest as unchecked), and the analyst files a bump task for a
+high or critical advisory with a fix, as for the Rust and JavaScript ones. The
+repository setting "Require actions to be pinned to a full-length commit SHA",
+once enabled, is the server-side backstop, refusing at run time any reference
+not fixed to a full commit.
 
 **The node's base images ride the same audit.** Each external `FROM` in
 `node/Dockerfile` is pinned by tag and the digest of its multi-arch index. No

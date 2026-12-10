@@ -14,16 +14,18 @@ The `target` job of `.github/workflows/node-image.yml` runs this before the
   `dasmac/dropset-node:<tag>` has an image: only a 200 with a digest is
   present (the digest must be `sha256:` and 64 hex digits) and only a 404
   absent; anything else refuses (fails closed).
-- A merge (`--rollback false`): an absent image sets `build=true`; a present one
-  builds nothing and reports its digest.
+- A merge (`--rollback false`): an absent image is a release, which sets
+  `build=true` and `point=true`. A present one is nothing to release: the
+  version is unchanged, so it builds nothing, points nothing (no approval is
+  asked) and the report is one line.
 - `--rollback true`: the commit must be reachable from `--main`, and its image
-  must already exist; there is no rebuild.
+  must already exist; there is no rebuild, and `point=true`.
 
 It also reads the `prod` tip once, before the wait, which the move takes as
-its lease. The outputs (`commit`, `tag`, `build`, `digest`, `prod_tip`) go to
-`--output` as `key=value` lines (the workflow points it at
-`$GITHUB_OUTPUT`), the report to stdout and `--summary`. Exit 0 on a target,
-1 on any refusal.
+its lease. The outputs (`commit`, `tag`, `build`, `point`, `digest`,
+`prod_tip`) go to `--output` as `key=value` lines (the workflow points it at
+`$GITHUB_OUTPUT`), the report to stdout and `--summary`. Exit 0 on a target
+or nothing to release, 1 on any refusal.
 
 `--dry-run` only changes the report's heading: every check is read-only, so a
 local run (`--rollback true --commit <sha> --dry-run`) shows what a rollback would
@@ -64,6 +66,9 @@ class Target:
     build: bool
     digest: str
     prod_tip: str
+    #: Whether the run goes on to the approval and the move: a rollback, or
+    #: a release (a merge whose image is absent).
+    point: bool
 
 
 def hub_lookup(url: str) -> tuple[int, str]:
@@ -124,7 +129,8 @@ def target(
     if rollback and digest is None:
         raise Refused(f"{IMAGE}:{tag}, named at {sha}, has no image on Docker Hub")
     prod_tip = remote_tip(git, remote, BRANCH) or ""
-    return Target(sha, tag, digest is None, digest or "", prod_tip)
+    build = digest is None
+    return Target(sha, tag, build, digest or "", prod_tip, point=rollback or build)
 
 
 def report(heading: str, rows: list[tuple[str, str]]) -> str:
@@ -163,21 +169,29 @@ def main(
         text = report(heading, [("Commit", f"`{args.commit}`"), ("Refused", str(err))])
         status = 1
     else:
-        image = "to build" if found.build else f"`{found.digest}`"
-        text = report(
-            heading,
-            [
-                ("Commit", f"`{found.commit}`"),
-                ("Tag", f"`{found.tag}`"),
-                ("Image", image),
-                ("`prod` now", f"`{found.prod_tip}`" if found.prod_tip else "absent"),
-            ],
-        )
+        if not found.point:
+            text = (
+                f"Nothing to release: `{IMAGE}:{found.tag}` already has an "
+                "image, so nothing is built and no approval is asked.\n"
+            )
+        else:
+            image = "to build" if found.build else f"`{found.digest}`"
+            tip = f"`{found.prod_tip}`" if found.prod_tip else "absent"
+            text = report(
+                heading,
+                [
+                    ("Commit", f"`{found.commit}`"),
+                    ("Tag", f"`{found.tag}`"),
+                    ("Image", image),
+                    ("`prod` now", tip),
+                ],
+            )
         if args.output is not None:
             outputs = {
                 "build": "true" if found.build else "false",
                 "commit": found.commit,
                 "digest": found.digest,
+                "point": "true" if found.point else "false",
                 "prod_tip": found.prod_tip,
                 "tag": found.tag,
             }

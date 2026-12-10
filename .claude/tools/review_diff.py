@@ -322,7 +322,6 @@ CODE_FILTER_EXCLUDES = (
     "sdk/ts/**",
     "sdk/codama/**",
     ".claude/**",
-    ".github/dependabot.yml",
     ".github/workflows/explorer-image.yml",
     ".github/workflows/frontend.yml",
     ".github/workflows/lint.yml",

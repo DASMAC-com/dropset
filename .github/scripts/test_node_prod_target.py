@@ -69,6 +69,7 @@ class RollbackTests(unittest.TestCase):
         found = target(git, PUBLISHED, "x", rollback=True)
         self.assertEqual((found.commit, found.tag), (SHA, "0.1.2"))
         self.assertFalse(found.build)
+        self.assertTrue(found.point)
         self.assertEqual((found.digest, found.prod_tip), (DIGEST, TIP))
         self.assertIn(
             ("merge-base", "--is-ancestor", SHA, "refs/remotes/origin/main"),
@@ -78,14 +79,16 @@ class RollbackTests(unittest.TestCase):
 
 
 class MergeTests(unittest.TestCase):
-    def test_an_absent_image_is_built(self):
+    def test_an_absent_image_is_a_release_built_then_pointed(self):
         found = target(stub_git(), stub_hub(404), "x", rollback=False)
         self.assertTrue(found.build)
+        self.assertTrue(found.point)
         self.assertEqual(found.digest, "")
 
-    def test_a_published_image_builds_nothing(self):
+    def test_a_published_image_is_nothing_to_release(self):
         found = target(stub_git(), PUBLISHED, "x", rollback=False)
         self.assertFalse(found.build)
+        self.assertFalse(found.point)
         self.assertEqual(found.digest, DIGEST)
 
     def test_a_merge_skips_the_ancestry_check(self):
@@ -143,20 +146,37 @@ class MainTests(unittest.TestCase):
                 )
             return status, out.read_text(), summary.read_text()
 
-    def test_a_target_writes_every_output(self):
-        status, out, text = self.run_main(["--commit", "x"], stub_git(), PUBLISHED)
+    def test_a_release_writes_every_output(self):
+        status, out, text = self.run_main(["--commit", "x"], stub_git(), stub_hub(404))
         self.assertEqual(status, 0)
         self.assertEqual(
             out.splitlines(),
             [
-                "build=false",
+                "build=true",
                 f"commit={SHA}",
-                f"digest={DIGEST}",
+                "digest=",
+                "point=true",
                 f"prod_tip={TIP}",
                 "tag=0.1.2",
             ],
         )
         self.assertIn("## `prod` target (merge)", text)
+
+    def test_nothing_to_release_is_green_with_a_one_line_summary(self):
+        status, out, text = self.run_main(["--commit", "x"], stub_git(), PUBLISHED)
+        self.assertEqual(status, 0)
+        self.assertIn("point=false", out.splitlines())
+        self.assertIn("build=false", out.splitlines())
+        self.assertEqual(len(text.strip().splitlines()), 1)
+        self.assertIn("Nothing to release", text)
+
+    def test_a_rollback_points_without_building(self):
+        argv = ["--commit", "x", "--rollback", "true"]
+        status, out, text = self.run_main(argv, stub_git(), PUBLISHED)
+        self.assertEqual(status, 0)
+        self.assertIn("point=true", out.splitlines())
+        self.assertIn("build=false", out.splitlines())
+        self.assertIn("## `prod` target (rollback)", text)
 
     def test_a_refusal_exits_1_and_writes_no_output(self):
         status, out, text = self.run_main(
