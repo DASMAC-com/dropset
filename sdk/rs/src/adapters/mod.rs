@@ -14,8 +14,9 @@
 //!   on Titan's side. Its quote must allocate nothing, average under a
 //!   microsecond, and match the on-chain output exactly.
 //!
-//! Every router builds `swap_exact_in`, which reverts unless the whole input
-//! is consumed, so the core's quote reports an input it cannot fully fill as
+//! The core builds `swap_exact_in` for every router. It reverts unless the
+//! whole input is consumed, so the core's quote reports an input it cannot
+//! fully fill as
 //! [`amm::AmmError::CannotFill`]. The swap path accepts both token programs
 //! through the token interface (classic SPL Token and Token-2022).
 //!

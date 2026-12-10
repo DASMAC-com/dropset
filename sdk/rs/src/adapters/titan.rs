@@ -19,9 +19,11 @@
 //! Titan's framework discovers fill bounds by calling `quote` with an
 //! exponential/binary search, so it requires a **zero-input-safe** quote —
 //! [`DropsetAmm::quote`] returns an empty [`DropsetQuote`] for `amount == 0`
-//! (covered by a unit test in [`super::amm`]). A search step past the depth
-//! the book can fully consume gets [`AmmError::CannotFill`], the bound of the
-//! search, because `swap_exact_in` would revert on it. Both token programs
+//! (covered by a unit test in [`super::amm`]). A search step the book cannot
+//! fully consume gets [`AmmError::CannotFill`], because `swap_exact_in` would
+//! revert on it. Whether an input fills whole is not monotone in its size (a
+//! sub-atom gap can sit at a level boundary), so the search finds an input
+//! that lands, not necessarily the largest. Both token programs
 //! are accepted through the token interface: Token-2022 legs settle through
 //! the venue program's `transfer_checked` CPIs, with the per-leg
 //! token program carried in [`DropsetSwapParams`]. On a transfer-fee

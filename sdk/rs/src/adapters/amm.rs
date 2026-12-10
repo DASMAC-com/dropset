@@ -62,11 +62,9 @@ pub const LABEL: &str = "Dropset";
 /// Constant **per fill**: the whole book is one market account, so a take
 /// never grows its account list with the number of levels or vaults it
 /// crosses (interface.md § 4, "not account-hungry"). That is the property
-/// routers depend on. It is *not* a promise the number never changes across
-/// program versions — it went 13 → 17 when the platform fee joined `swap`,
-/// and back to 13 when the router path moved to `swap_exact_in`, which has
-/// no fee group, so a router pinning a literal rather than reading this
-/// constant would break.
+/// routers depend on. It is *not* a promise the number never changes: it
+/// counts whichever take the router path builds and has changed with it, so
+/// a router pinning a literal rather than reading this constant would break.
 pub const SWAP_ACCOUNTS_LEN: usize = 13;
 
 /// Account count of the plain `swap` [`DropsetAmm::plain_swap_instruction`]
@@ -170,8 +168,11 @@ pub enum AmmError {
     /// Covers every early stop of the walk: thin or expired depth, the
     /// `MAX_LEGS_PER_SWAP` leg cap, and a remainder too small to buy one
     /// whole output atom at the next level. `fillable` is the input the
-    /// simulated walk did consume; it is a bound, not a promise that
-    /// `fillable` itself fills whole.
+    /// simulated walk consumed before it stopped. It is not an upper bound:
+    /// whether an input fills whole is not monotone in its size, since a
+    /// sub-atom gap can sit at a level boundary (100 fills, 101 cannot, 102
+    /// fills), so a
+    /// larger input can still fill whole.
     CannotFill {
         requested: u64,
         fillable: u64,
@@ -308,7 +309,11 @@ impl DropsetAmm {
     /// not consume whole is [`AmmError::CannotFill`], never a partial quote.
     /// The simulator mirrors the engine's walk, leg cap and sub-atom
     /// remainder included, so a quote that returns `Ok` names an input the
-    /// instruction will not revert on against the same book.
+    /// instruction will not short-fill on against the same book at the same
+    /// clock with no tighter limit. It can still revert on what the quote
+    /// does not model: a router `limit_price_bits` tighter than the quote's
+    /// no-bound sentinel, a level that expires before execution, a nonce
+    /// overflow, or a transfer-fee input mint.
     pub fn quote(&self, p: &DropsetQuoteParams) -> Result<DropsetQuote, AmmError> {
         let side = self.side_for(p.input_mint, p.output_mint)?;
         let view = MarketView::load(&self.data)?;
@@ -688,6 +693,10 @@ mod tests {
         let disc = crate::generated::instructions::SWAP_EXACT_IN_DISCRIMINATOR;
         assert_eq!(ix.data[..disc.len()], disc[..]);
         assert_eq!(ix.data.len(), disc.len() + 1 + 8 + 4);
+        let args = &ix.data[disc.len()..];
+        assert_eq!(args[0], SwapSide::Buy as u8, "quote in, base out is a buy");
+        assert_eq!(args[1..9], p.amount_in.to_le_bytes());
+        assert_eq!(args[9..13], p.limit_price_bits.to_le_bytes());
     }
 
     #[test]
@@ -695,7 +704,16 @@ mod tests {
         let data = one_ask_market(500_000);
         let amm = DropsetAmm::from_account(Deployment::Mainnet, MARKET, DROPSET_MAINNET_ID, &data)
             .unwrap();
-        let ix = amm.plain_swap_instruction(&swap_params(), 0).unwrap();
+        let min_out = 123_456_789u64;
+        let ix = amm.plain_swap_instruction(&swap_params(), min_out).unwrap();
+        // Args after the 1-byte discriminator: side u8, amount_in u64,
+        // limit_price_bits u32, min_out u64, platform_fee_bps u16.
+        assert_eq!(ix.data.len(), 1 + 1 + 8 + 4 + 8 + 2);
+        assert_eq!(
+            ix.data[14..22],
+            min_out.to_le_bytes(),
+            "min_out is passed through"
+        );
         assert_eq!(ix.program_id, DROPSET_MAINNET_ID);
         assert_eq!(amm.program_id(), DROPSET_MAINNET_ID);
         assert!(
