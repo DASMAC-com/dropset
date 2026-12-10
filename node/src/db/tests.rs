@@ -5,9 +5,10 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use aws_credential_types::provider::SharedCredentialsProvider;
+use aws_credential_types::provider::{future, ProvideCredentials, SharedCredentialsProvider};
 use aws_credential_types::Credentials;
 use aws_smithy_async::time::StaticTimeSource;
 use sqlx::migrate::MigrateError;
@@ -231,11 +232,39 @@ async fn a_silent_server_ends_in_the_connect_limit() {
     drop(listener);
 }
 
-/// Two IAM connects through one opener load the AWS config once: both sign
-/// a token with it and reach the server's refusal, and neither loads again.
+/// Fixed credentials that count how often they are asked for.
+#[derive(Debug)]
+struct Counted(Arc<AtomicUsize>);
+
+impl ProvideCredentials for Counted {
+    fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
+    where
+        Self: 'a,
+    {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        future::ProvideCredentials::ready(Ok(Credentials::new(
+            "AKIDEXAMPLE",
+            "MARKED-AWS-SECRET-2b8d",
+            None,
+            None,
+            "test",
+        )))
+    }
+}
+
+/// Two IAM connects through one opener load the AWS config once and both
+/// sign with that config: its credentials are asked for by each connect,
+/// which a config loaded anew per connect would never reach.
 #[tokio::test]
 async fn two_connects_share_one_loaded_config() {
     let loads = AtomicUsize::new(0);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let sdk = SdkConfig::builder()
+        .credentials_provider(SharedCredentialsProvider::new(Counted(asked.clone())))
+        .time_source(StaticTimeSource::new(
+            UNIX_EPOCH + Duration::from_secs(1_724_709_600),
+        ))
+        .build();
     let local_iam = db(&[
         (DB_HOST, "127.0.0.1"),
         (DB_PORT, "1"),
@@ -245,7 +274,7 @@ async fn two_connects_share_one_loaded_config() {
     let opener = Opener::load_with(local_iam, |region| {
         loads.fetch_add(1, Ordering::SeqCst);
         assert_eq!(region.as_ref(), "us-east-1");
-        async { fixed_sdk() }
+        async move { sdk }
     })
     .await;
     for _ in 0..2 {
@@ -253,6 +282,11 @@ async fn two_connects_share_one_loaded_config() {
         assert!(matches!(error, DbError::Connect { .. }), "{error}");
     }
     assert_eq!(loads.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        2,
+        "each connect signs with it"
+    );
 }
 
 #[tokio::test]

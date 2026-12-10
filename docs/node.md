@@ -543,8 +543,9 @@ aborts.
 
 ## The database
 
-`node/src/db/` opens the node's PostgreSQL database and migrates it.
-Starting the node does not call it yet; that belongs to the runtime.
+`node/src/db/` opens the node's PostgreSQL database and migrates it. Starting
+the node does not call it yet; that belongs to the runtime, which makes one
+opener at start and passes it to every connect and reconnect.
 
 - **Opening.** The connect options are built field by field from the database
   settings; no connection URL is ever assembled. With a password set, the node

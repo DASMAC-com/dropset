@@ -51,6 +51,9 @@ pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// a reconnect neither reloads it nor spends its connect limit on the
 /// container credential endpoint; its credential cache is shared by every
 /// connect. A password login loads none.
+///
+/// The start sequence makes one opener and passes it to every connect and
+/// reconnect; an opener made per connect would load the config each time.
 pub struct Opener {
     db: Db,
     login: Login,
