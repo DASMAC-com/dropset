@@ -11,6 +11,8 @@
 
 use anyhow::{bail, Context, Result};
 use dropset_admin::agent_signer::AgentSigner;
+use dropset_admin::builders::{seed_leader_ix, Legs};
+use dropset_admin::cluster::Cluster;
 use dropset_admin::config::Config;
 use dropset_sdk::cluster::{event_authority, market_pda, registry_pda, Deployment};
 use dropset_sdk::instructions::{
@@ -19,7 +21,8 @@ use dropset_sdk::instructions::{
 use dropset_sdk::layout::LiquidityProfile;
 use dropset_sdk::quoting::{profile_bytes, set_liquidity_profile_ix};
 use dropset_util::localnet::{
-    associated_token_address, ATA_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
+    associated_token_address, create_ata_idempotent_ix, mint_to_ix, ATA_PROGRAM_ID,
+    SPL_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
 };
 use solana_client::rpc_client::RpcClient;
 use solana_instruction::{AccountMeta, Instruction};
@@ -112,6 +115,30 @@ impl TestAgent {
         stream.read_exact(&mut reply)?;
         if reply[4] != 6 {
             bail!("ssh-agent refused the test key (reply type {})", reply[4]);
+        }
+        Ok(())
+    }
+
+    /// Drop `key` from the agent (message type 18). A signer connected
+    /// before this gets the agent's failure reply, as on a declined prompt.
+    pub fn remove(&self, key: &Pubkey) -> Result<()> {
+        fn put(out: &mut Vec<u8>, data: &[u8]) {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(data);
+        }
+        let mut blob = Vec::new();
+        put(&mut blob, b"ssh-ed25519");
+        put(&mut blob, key.as_ref());
+        let mut body = vec![18u8];
+        put(&mut body, &blob);
+        let mut framed = Vec::new();
+        put(&mut framed, &body);
+        let mut stream = UnixStream::connect(&self.socket)?;
+        stream.write_all(&framed)?;
+        let mut reply = [0u8; 5];
+        stream.read_exact(&mut reply)?;
+        if reply[4] != 6 {
+            bail!("ssh-agent did not remove the key (reply type {})", reply[4]);
         }
         Ok(())
     }
@@ -404,6 +431,71 @@ impl World {
             profile_bytes(&profile),
         );
         self.net.send(&[&self.quote], &[ix]).context("set a ladder")
+    }
+
+    /// The market's legs, both SPL mints the harness made.
+    pub fn legs(&self) -> Legs {
+        Legs {
+            base_mint: self.base_mint,
+            base_token_program: SPL_TOKEN_PROGRAM_ID,
+            base_treasury: associated_token_address(
+                &self.market,
+                &self.base_mint,
+                &SPL_TOKEN_PROGRAM_ID,
+            ),
+            quote_mint: self.quote_mint,
+            quote_token_program: SPL_TOKEN_PROGRAM_ID,
+            quote_treasury: associated_token_address(
+                &self.market,
+                &self.quote_mint,
+                &SPL_TOKEN_PROGRAM_ID,
+            ),
+        }
+    }
+
+    /// Mint `(base, quote)` atoms into `owner`'s token accounts, creating
+    /// them; the admin is both mints' authority and pays.
+    pub fn fund_tokens(&self, owner: &Pubkey, (base, quote): (u64, u64)) -> Result<()> {
+        let legs = self.legs();
+        let (base_ata, quote_ata) = legs.atas(owner);
+        let admin = self.admin.pubkey();
+        let ixs = [
+            create_ata_idempotent_ix(&admin, owner, &self.base_mint, &SPL_TOKEN_PROGRAM_ID),
+            create_ata_idempotent_ix(&admin, owner, &self.quote_mint, &SPL_TOKEN_PROGRAM_ID),
+            mint_to_ix(&admin, &self.base_mint, &base_ata, base),
+            mint_to_ix(&admin, &self.quote_mint, &quote_ata, quote),
+        ];
+        self.net.send(&[&self.admin], &ixs).context("fund tokens")
+    }
+
+    /// Seed the vault with `(base, quote)` atoms, the leader signing: the
+    /// two-leg first deposit a top-up needs.
+    pub fn seed(&self, (base, quote): (u64, u64)) -> Result<()> {
+        self.fund_tokens(&self.leader.pubkey(), (base, quote))?;
+        let ix = seed_leader_ix(
+            Cluster::Localnet,
+            &self.leader.pubkey(),
+            &self.market,
+            &self.legs(),
+            self.vault_sector()?,
+            (base, quote),
+        );
+        self.net
+            .send(&[&self.leader], &[ix])
+            .context("seed the vault")
+    }
+
+    /// `owner`'s `(base, quote)` token balances, zero for an absent account.
+    pub fn tokens(&self, owner: &Pubkey) -> (u64, u64) {
+        let (base_ata, quote_ata) = self.legs().atas(owner);
+        let amount = |ata: &Pubkey| {
+            self.net
+                .client
+                .get_token_account_balance(ata)
+                .map(|b| b.amount.parse().unwrap())
+                .unwrap_or(0)
+        };
+        (amount(&base_ata), amount(&quote_ata))
     }
 
     /// `key`'s balance now, in lamports.

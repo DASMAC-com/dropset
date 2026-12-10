@@ -6,11 +6,14 @@ mod common;
 
 use common::World;
 use dropset_admin::admin_set::{AddAdmin, RemoveAdmin};
+use dropset_admin::agent_signer::AgentSigner;
 use dropset_admin::cancel_quote::CancelQuote;
 use dropset_admin::create_market::CreateMarket;
 use dropset_admin::create_vault::CreateVault;
+use dropset_admin::leader_vault::{CloseVault, LeaderDeposit, LeaderWithdraw};
 use dropset_admin::log::SendLog;
 use dropset_admin::open_vault::OpenVault;
+use dropset_admin::rotate::{RotateLeader, RotateQuote};
 use dropset_admin::shell::{run, Io, Outcome, Pacing};
 use dropset_admin::vault_admin::{FreezeVault, SetLeaderShare};
 use dropset_sdk::cluster::Deployment;
@@ -22,11 +25,15 @@ use solana_signer::Signer;
 fn drive(
     world: &World,
     op: &dyn dropset_admin::shell::Operation,
-    roles: &[&solana_keypair::Keypair],
+    roles: &[&Keypair],
     typed: &str,
 ) -> (anyhow::Result<Outcome>, String) {
-    let config = world.config();
-    let keys: Vec<_> = roles
+    drive_with(world, op, &connect(world, roles), typed)
+}
+
+/// The agent signers for `roles`, connected now.
+fn connect(world: &World, roles: &[&Keypair]) -> Vec<AgentSigner> {
+    roles
         .iter()
         .map(|k| {
             world
@@ -34,7 +41,17 @@ fn drive(
                 .signer(&k.pubkey())
                 .expect("the agent serves the key")
         })
-        .collect();
+        .collect()
+}
+
+/// [`drive`] through signers already connected.
+fn drive_with(
+    world: &World,
+    op: &dyn dropset_admin::shell::Operation,
+    keys: &[AgentSigner],
+    typed: &str,
+) -> (anyhow::Result<Outcome>, String) {
+    let config = world.config();
     let signers: Vec<&dyn Signer> = keys.iter().map(|k| k as &dyn Signer).collect();
     let log = SendLog::open(&config.log, config.cluster).unwrap();
     let mut input = typed.as_bytes();
@@ -314,4 +331,202 @@ fn an_address_the_agent_does_not_serve_is_refused_before_any_plan() {
         text.contains("quote") && text.contains("not served"),
         "{text}"
     );
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn rotate_leader_hands_the_vault_over_both_keys_signing_the_old_paying() {
+    let world = World::up().expect("the localnet comes up");
+    let new = Keypair::new();
+    world.agent.add(&new).unwrap();
+    let op = RotateLeader {
+        vault: world.vault,
+        new_leader: new.pubkey(),
+    };
+    let leader = world.balance(&world.leader);
+    let (outcome, out) = drive(&world, &op, &[&world.leader, &new], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    assert!(out.contains("PERMANENT"), "{out}");
+    assert!(out.contains("holds no SOL"), "{out}");
+    let (_, vault) = world.read_vault().unwrap();
+    assert_eq!(vault.leader, new.pubkey().to_bytes());
+    assert_eq!(vault.quote_authority, world.quote.pubkey().to_bytes());
+    assert_eq!(
+        leader - world.balance(&world.leader),
+        10_000,
+        "the old leader pays both signatures"
+    );
+    assert_eq!(world.balance(&new), 0);
+    // The config still names the old leader, which no longer leads it.
+    let (again, out) = drive(&world, &op, &[&world.leader, &new], "yes\n");
+    assert!(refused(again, &out).contains("not the configured leader key"));
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn rotate_leader_with_the_second_signature_declined_sends_nothing() {
+    let world = World::up().expect("the localnet comes up");
+    let new = Keypair::new();
+    world.agent.add(&new).unwrap();
+    let keys = connect(&world, &[&world.leader, &new]);
+    // The agent served the key at launch, then declines its signature.
+    world.agent.remove(&new.pubkey()).unwrap();
+    let op = RotateLeader {
+        vault: world.vault,
+        new_leader: new.pubkey(),
+    };
+    let leader = world.balance(&world.leader);
+    let (outcome, out) = drive_with(&world, &op, &keys, "yes\n");
+    let text = refused(outcome, &out);
+    assert!(text.contains("the new leader key"), "{text}");
+    assert!(text.contains("1 of 2 signatures made"), "{text}");
+    assert!(text.contains("nothing sent"), "{text}");
+    let (_, vault) = world.read_vault().unwrap();
+    assert_eq!(vault.leader, world.leader.pubkey().to_bytes());
+    assert_eq!(world.balance(&world.leader), leader, "no fee was charged");
+    assert!(!std::fs::read_to_string(&world.log)
+        .unwrap_or_default()
+        .contains("status=sent"));
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn rotate_leader_refuses_an_unserved_key_a_seated_key_and_a_frozen_vault() {
+    let world = World::up().expect("the localnet comes up");
+    let new = Keypair::new();
+    let op = RotateLeader {
+        vault: world.vault,
+        new_leader: new.pubkey(),
+    };
+    // The launch resolves every role the command names, the new leader's
+    // included, before any plan: an unserved one refuses there.
+    let config = world.config();
+    let unserved = dropset_admin::shell::Operation::roles(&op, &config)
+        .into_iter()
+        .map(|(role, address)| {
+            dropset_admin::keys::agent_key(address, role, Some(&world.agent.socket))
+        })
+        .find_map(Result::err)
+        .expect("the new leader is not served");
+    assert!(
+        format!("{unserved:#}").contains("new leader"),
+        "{unserved:#}"
+    );
+
+    world.agent.add(&new).unwrap();
+    let seat = CreateVault {
+        name: "SEATED".into(),
+        leader: new.pubkey(),
+        quote_authority: world.quote.pubkey(),
+        perf_fee_ppm: 0,
+    };
+    let (outcome, out) = drive(&world, &seat, &[&world.admin], "yes\n");
+    confirmed(outcome, &out);
+    let (again, out) = drive(&world, &op, &[&world.leader, &new], "yes\n");
+    assert!(refused(again, &out).contains("already leads vault #2"));
+
+    let freeze = FreezeVault { vault: world.vault };
+    let (outcome, out) = drive(&world, &freeze, &[&world.admin], "yes\n");
+    confirmed(outcome, &out);
+    let other = Keypair::new();
+    world.agent.add(&other).unwrap();
+    let op = RotateLeader {
+        vault: world.vault,
+        new_leader: other.pubkey(),
+    };
+    let (again, out) = drive(&world, &op, &[&world.leader, &other], "yes\n");
+    assert!(refused(again, &out).contains("frozen"));
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn rotate_quote_is_signed_and_paid_by_the_leader_alone() {
+    let world = World::up().expect("the localnet comes up");
+    let new_quote = Keypair::new().pubkey();
+    let op = RotateQuote {
+        vault: world.vault,
+        new_quote,
+    };
+    let (leader, quote) = (world.balance(&world.leader), world.balance(&world.quote));
+    let (outcome, out) = drive(&world, &op, &[&world.leader], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    let (_, vault) = world.read_vault().unwrap();
+    assert_eq!(vault.quote_authority, new_quote.to_bytes());
+    assert_eq!(leader - world.balance(&world.leader), 5_000);
+    assert_eq!(
+        world.balance(&world.quote),
+        quote,
+        "the old quote key takes no part"
+    );
+    let (again, out) = drive(&world, &op, &[&world.leader], "yes\n");
+    assert!(refused(again, &out).contains("already"));
+}
+
+#[test]
+#[ignore = "needs solana-test-validator, ssh-agent and `make program`"]
+fn leader_deposit_withdraw_then_close_and_withdraw_everything() {
+    let world = World::up().expect("the localnet comes up");
+    world.seed((2_000_000, 1_000_000)).unwrap();
+    let leader = world.leader.pubkey();
+    world.fund_tokens(&leader, (1_000_000, 1_000_000)).unwrap();
+    let (_, seeded) = world.read_vault().unwrap();
+
+    let deposit = LeaderDeposit {
+        vault: world.vault,
+        quote_atoms: 100_000,
+    };
+    let (outcome, out) = drive(&world, &deposit, &[&world.leader], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    assert!(out.contains("exactly 100000 quote atoms"), "{out}");
+    assert!(out.contains("at most 202000"), "{out}");
+    let (_, v) = world.read_vault().unwrap();
+    assert_eq!(v.quote_atoms.get(), 1_100_000);
+    assert_eq!(v.base_atoms.get(), 2_200_000);
+    assert!(v.leader_shares.get() > seeded.leader_shares.get());
+
+    let half = LeaderWithdraw {
+        vault: world.vault,
+        percent: 50,
+    };
+    let before = world.tokens(&leader);
+    let (outcome, out) = drive(&world, &half, &[&world.leader], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    let (_, after_half) = world.read_vault().unwrap();
+    assert_eq!(
+        after_half.leader_shares.get(),
+        v.leader_shares.get() - v.leader_shares.get() / 2
+    );
+    let got = world.tokens(&leader);
+    assert!(
+        got.0 > before.0 && got.1 > before.1,
+        "{before:?} -> {got:?}"
+    );
+
+    let close = CloseVault { vault: world.vault };
+    let (outcome, out) = drive(&world, &close, &[&world.leader], "yes\n");
+    assert!(out.contains("PERMANENT"), "{out}");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    let (_, closed) = world.read_vault().unwrap();
+    assert_eq!(closed.tombstoned, 1);
+    let (again, out) = drive(&world, &close, &[&world.leader], "yes\n");
+    assert!(refused(again, &out).contains("already closed"));
+    let (again, out) = drive(&world, &deposit, &[&world.leader], "yes\n");
+    assert!(refused(again, &out).contains("no deposit"));
+
+    let all = LeaderWithdraw {
+        vault: world.vault,
+        percent: 100,
+    };
+    let before = world.tokens(&leader);
+    let (outcome, out) = drive(&world, &all, &[&world.leader], "yes\n");
+    assert_eq!(confirmed(outcome, &out).len(), 1);
+    let got = world.tokens(&leader);
+    assert!(
+        got.0 > before.0 && got.1 > before.1,
+        "{before:?} -> {got:?}"
+    );
+    // Emptied, the closed vault's sector is freed: it is gone, not zeroed.
+    assert!(world.read_vault_seq(world.vault).is_none());
+    let (again, out) = drive(&world, &all, &[&world.leader], "yes\n");
+    assert!(refused(again, &out).contains(&format!("no vault #{}", world.vault)));
 }

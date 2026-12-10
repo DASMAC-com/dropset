@@ -1,4 +1,4 @@
-//! The instruction builders the admin-signed commands send, copied from the
+//! The instruction builders the commands send, copied from the
 //! existing cockpit's chain module rather than shared with it: thin wrappers
 //! over the SDK's Codama-generated structs, whose field order is the
 //! canonical account ordering, so each one's only job is to derive the right
@@ -11,14 +11,17 @@
 use crate::cluster::Cluster;
 use dropset_sdk::cluster as sdk_cluster;
 use dropset_sdk::instructions::{
-    AddAdmin, AddAdminInstructionArgs, CreateMarket, CreateVault, CreateVaultInstructionArgs,
+    AddAdmin, AddAdminInstructionArgs, CloseVault, CloseVaultInstructionArgs, CreateMarket,
+    CreateVault, CreateVaultInstructionArgs, DepositLeader, DepositLeaderInstructionArgs,
     FreezeVault, FreezeVaultInstructionArgs, RemoveAdmin, RemoveAdminInstructionArgs,
-    SetAllowOutsideDepositors, SetAllowOutsideDepositorsInstructionArgs, SetMinLeaderShare,
-    SetMinLeaderShareInstructionArgs, SetOutsideDepositsApproved,
-    SetOutsideDepositsApprovedInstructionArgs,
+    SetAllowOutsideDepositors, SetAllowOutsideDepositorsInstructionArgs, SetLeader,
+    SetLeaderInstructionArgs, SetMinLeaderShare, SetMinLeaderShareInstructionArgs,
+    SetOutsideDepositsApproved, SetOutsideDepositsApprovedInstructionArgs, SetQuoteAuthority,
+    SetQuoteAuthorityInstructionArgs, WithdrawLeader, WithdrawLeaderInstructionArgs,
 };
 use dropset_util::localnet::{
-    associated_token_address, ATA_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID, SYSTEM_PROGRAM_ID,
+    associated_token_address, create_ata_idempotent_ix, ATA_PROGRAM_ID, SPL_TOKEN_PROGRAM_ID,
+    SYSTEM_PROGRAM_ID,
 };
 use solana_instruction::{AccountMeta, Instruction};
 use solana_pubkey::Pubkey;
@@ -270,6 +273,231 @@ pub fn remove_admin_ix(cluster: Cluster, admin: &Pubkey, target: &Pubkey) -> Ins
         cluster.deployment(),
         RemoveAdminInstructionArgs { target: *target },
     )
+}
+
+/// A vault depositor's PDA: seeds `[b"vault_depositor", market, idx, owner]`.
+pub fn vault_depositor_pda(
+    cluster: Cluster,
+    market: &Pubkey,
+    vault_idx: u32,
+    owner: &Pubkey,
+) -> Pubkey {
+    sdk_cluster::vault_depositor_pda(&cluster.program_id(), market, vault_idx, owner).0
+}
+
+/// `set_leader`: the vault's `leader` hands it to `new_leader`, which
+/// co-signs. The depositor PDA the new leader would hold rides along, for the
+/// program to confirm it is uninitialized.
+pub fn set_leader_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    new_leader: &Pubkey,
+    market: &Pubkey,
+    vault_idx: u32,
+) -> Instruction {
+    SetLeader {
+        leader: *leader,
+        new_leader: *new_leader,
+        market: *market,
+        new_leader_depositor: vault_depositor_pda(cluster, market, vault_idx, new_leader),
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(cluster.deployment(), SetLeaderInstructionArgs { vault_idx })
+}
+
+/// `set_quote_authority`: the vault's `leader` alone names a new quote
+/// authority; the old quote key takes no part.
+pub fn set_quote_authority_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    vault_idx: u32,
+    new_authority: &Pubkey,
+) -> Instruction {
+    SetQuoteAuthority {
+        signer: *leader,
+        market: *market,
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(
+        cluster.deployment(),
+        SetQuoteAuthorityInstructionArgs {
+            vault_idx,
+            new_authority: *new_authority,
+        },
+    )
+}
+
+/// `close_vault`: the vault's `leader` tombstones it. Matching never visits
+/// it again; its inventory and shares stay for withdrawals. Permanent.
+pub fn close_vault_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    vault_idx: u32,
+) -> Instruction {
+    CloseVault {
+        signer: *leader,
+        market: *market,
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(
+        cluster.deployment(),
+        CloseVaultInstructionArgs { vault_idx },
+    )
+}
+
+/// The market's two legs as a leader deposit or withdraw names them: each
+/// mint with its token program, and the market's treasury for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Legs {
+    pub base_mint: Pubkey,
+    pub base_token_program: Pubkey,
+    pub base_treasury: Pubkey,
+    pub quote_mint: Pubkey,
+    pub quote_token_program: Pubkey,
+    pub quote_treasury: Pubkey,
+}
+
+impl Legs {
+    /// `owner`'s token accounts for the base and the quote mint.
+    pub fn atas(&self, owner: &Pubkey) -> (Pubkey, Pubkey) {
+        (
+            associated_token_address(owner, &self.base_mint, &self.base_token_program),
+            associated_token_address(owner, &self.quote_mint, &self.quote_token_program),
+        )
+    }
+}
+
+/// `deposit_leader` as a top-up: `quote_in` atoms of the quote leg, the
+/// program deriving the base leg and refusing one above `max_base_in`. The
+/// leader's token accounts must already hold both.
+pub fn deposit_leader_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    legs: &Legs,
+    vault_idx: u32,
+    quote_in: u64,
+    max_base_in: u64,
+) -> Instruction {
+    deposit_ix(
+        cluster,
+        leader,
+        market,
+        legs,
+        DepositLeaderInstructionArgs {
+            vault_idx,
+            base_in: 0,
+            quote_in,
+            max_base_in,
+            max_quote_in: quote_in,
+        },
+    )
+}
+
+/// `deposit_leader` with both legs as given: the seeding deposit into an
+/// empty vault, which the localnet harness makes.
+pub fn seed_leader_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    legs: &Legs,
+    vault_idx: u32,
+    (base_in, quote_in): (u64, u64),
+) -> Instruction {
+    deposit_ix(
+        cluster,
+        leader,
+        market,
+        legs,
+        DepositLeaderInstructionArgs {
+            vault_idx,
+            base_in,
+            quote_in,
+            max_base_in: base_in,
+            max_quote_in: quote_in,
+        },
+    )
+}
+
+fn deposit_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    legs: &Legs,
+    args: DepositLeaderInstructionArgs,
+) -> Instruction {
+    let (base_ata, quote_ata) = legs.atas(leader);
+    DepositLeader {
+        signer: *leader,
+        market: *market,
+        base_mint: legs.base_mint,
+        quote_mint: legs.quote_mint,
+        base_token_program: legs.base_token_program,
+        quote_token_program: legs.quote_token_program,
+        signer_base_ata: base_ata,
+        signer_quote_ata: quote_ata,
+        market_base_treasury: legs.base_treasury,
+        market_quote_treasury: legs.quote_treasury,
+        system_program: SYSTEM_PROGRAM_ID,
+        associated_token_program: ATA_PROGRAM_ID,
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(cluster.deployment(), args)
+}
+
+/// `withdraw_leader`: the vault's `leader` burns `shares_in` of its stake for
+/// the pro-rata basket, refused below either floor. The program creates
+/// neither of the leader's token accounts, so [`leader_ata_creates`] rides in
+/// front.
+pub fn withdraw_leader_ix(
+    cluster: Cluster,
+    leader: &Pubkey,
+    market: &Pubkey,
+    legs: &Legs,
+    vault_idx: u32,
+    shares_in: u64,
+    (min_base_out, min_quote_out): (u64, u64),
+) -> Instruction {
+    let (base_ata, quote_ata) = legs.atas(leader);
+    WithdrawLeader {
+        signer: *leader,
+        market: *market,
+        base_mint: legs.base_mint,
+        quote_mint: legs.quote_mint,
+        base_token_program: legs.base_token_program,
+        quote_token_program: legs.quote_token_program,
+        signer_base_ata: base_ata,
+        signer_quote_ata: quote_ata,
+        market_base_treasury: legs.base_treasury,
+        market_quote_treasury: legs.quote_treasury,
+        associated_token_program: ATA_PROGRAM_ID,
+        system_program: SYSTEM_PROGRAM_ID,
+        event_authority: event_authority(cluster),
+        program: cluster.program_id(),
+    }
+    .instruction(
+        cluster.deployment(),
+        WithdrawLeaderInstructionArgs {
+            vault_idx,
+            shares_in,
+            min_base_out,
+            min_quote_out,
+        },
+    )
+}
+
+/// The idempotent creates of `leader`'s two token accounts, the leader paying.
+pub fn leader_ata_creates(leader: &Pubkey, legs: &Legs) -> Vec<Instruction> {
+    vec![
+        create_ata_idempotent_ix(leader, leader, &legs.base_mint, &legs.base_token_program),
+        create_ata_idempotent_ix(leader, leader, &legs.quote_mint, &legs.quote_token_program),
+    ]
 }
 
 /// Whether `owner` is a token program a market leg may use.

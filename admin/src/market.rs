@@ -1,6 +1,7 @@
 //! The one market read a plan rests on: the config's market account, every
 //! vault in it, found by its per-market number.
 
+use crate::builders::{is_token_program, Legs};
 use crate::chain::Chain;
 use crate::config::Config;
 use crate::shell::PlanError;
@@ -87,6 +88,71 @@ impl MarketRead {
         }
         Ok((idx, vault))
     }
+
+    /// Vault `#seq` for a leader-signed command: refused unless the
+    /// configured leader key leads it, since the program checks that signer.
+    pub fn led_vault(&self, seq: u64, leader: &Pubkey) -> Result<(u32, Vault), PlanError> {
+        let (idx, vault) = self.vault(seq)?;
+        let led_by = Pubkey::new_from_array(vault.leader);
+        if led_by != *leader {
+            return Err(PlanError::Refused(anyhow!(
+                "vault #{seq} is led by {led_by}, not the configured leader key {leader}"
+            )));
+        }
+        Ok((idx, vault))
+    }
+
+    /// The market's two legs: each mint's token program, read from the mint's
+    /// owner (either may be Token-2022), and the treasuries the header names.
+    pub fn legs(&self, chain: &dyn Chain) -> Result<Legs, PlanError> {
+        let header = self.header();
+        let base_mint = Pubkey::new_from_array(header.base_mint);
+        let quote_mint = Pubkey::new_from_array(header.quote_mint);
+        let program = |mint: &Pubkey| -> Result<Pubkey, PlanError> {
+            let account = chain
+                .account(mint)
+                .map_err(|e| PlanError::Read(e.context("read a mint")))?
+                .ok_or_else(|| PlanError::Refused(anyhow!("the mint {mint} is absent")))?;
+            if !is_token_program(&account.owner) {
+                return Err(PlanError::Refused(anyhow!(
+                    "the mint {mint} is owned by {}, not a token program",
+                    account.owner
+                )));
+            }
+            Ok(account.owner)
+        };
+        Ok(Legs {
+            base_mint,
+            base_token_program: program(&base_mint)?,
+            base_treasury: Pubkey::new_from_array(header.base_treasury),
+            quote_mint,
+            quote_token_program: program(&quote_mint)?,
+            quote_treasury: Pubkey::new_from_array(header.quote_treasury),
+        })
+    }
+}
+
+/// The byte offset of a token account's `amount`, the same for SPL Token and
+/// Token-2022.
+const TOKEN_AMOUNT_AT: usize = 64;
+
+/// The balance of the token account at `address`: `None` when it is absent,
+/// refused when it does not decode as a token account.
+pub fn token_balance(chain: &dyn Chain, address: &Pubkey) -> Result<Option<u64>, PlanError> {
+    let Some(account) = chain
+        .account(address)
+        .map_err(|e| PlanError::Read(e.context("read a token account")))?
+    else {
+        return Ok(None);
+    };
+    let amount = account
+        .data
+        .get(TOKEN_AMOUNT_AT..TOKEN_AMOUNT_AT + 8)
+        .filter(|_| is_token_program(&account.owner))
+        .ok_or_else(|| PlanError::Refused(anyhow!("{address} is not a token account")))?;
+    Ok(Some(u64::from_le_bytes(
+        amount.try_into().expect("8 bytes"),
+    )))
 }
 
 /// The state an admin vault setter's plan rests on: the sector, its vault

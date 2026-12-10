@@ -713,13 +713,14 @@ as the command needs, once each, and prints its plan: the state read, each
 transaction and its signers, and `PERMANENT` on a command that cannot be
 undone. It sends only on a typed `yes` (no flag skips it), after re-reading and
 refusing if the state the plan rests on changed (the vault's number and flags,
-or the admin set).
+the admin set, or a deposit's or withdraw's bounds).
 Each signature is verified against its address before the send, and each send
 is appended to the log as `sent`, then `confirmed`, `failed` or `unknown`. The
 signer pays, in every case.
 
 **The commands**, each signed and paid by one key, `open-vault`'s two
-transactions by one key each. The admin commands also read the registry and
+transactions by one key each, save `rotate-leader`, which the program asks both
+leaders to sign. The admin commands also read the registry and
 refuse when the configured admin key is not in its admin set; the admin-signed
 vault instructions pin the vault number read at plan time, so the program
 refuses a sector reused before the send:
@@ -743,6 +744,33 @@ refuses a sector reused before the send:
 - `add-admin --address <pubkey>`, `remove-admin --address <pubkey>`: change the
   registry's admin set; the admin key signs. `remove-admin` refuses the
   configured admin key itself and the last admin.
+- `rotate-leader --vault <n> --new-leader <pubkey>`: hand vault `#n` to a new
+  leader key in one transaction, the old leader paying and the new one
+  co-signing, so the SSH agent must serve both. Refused when the vault is
+  frozen, or the new key is the zero address, the leader already, the
+  configured admin or quote key, leads an open or frozen vault on the market,
+  or holds a depositor position on this one; the plan warns when the new key
+  holds no SOL. `PERMANENT`: undoing it needs the new key. A lost leader key
+  cannot be rotated away; `cancel-quote` and `freeze-vault` still stop the
+  vault.
+- `rotate-quote --vault <n> --new-quote <pubkey>`: set vault `#n`'s quote
+  authority; the leader key alone signs. The old quote key is not needed, so
+  this is the rotation for a quote key in doubt. Refused for the zero address,
+  the current authority, and the configured leader or admin key.
+- `close-vault --vault <n>`: close vault `#n`; the leader key signs. Matching
+  never visits it again, and its depositors can still withdraw. `PERMANENT`.
+- `leader-deposit --vault <n> --quote-atoms <atoms>`: top up the leader's stake
+  with that many quote atoms from its own token accounts, the program deriving
+  the base leg, capped 100 bps above the plan's figure. Refused when the vault
+  is frozen, closed or unseeded, or a token account holds less than its bound
+  (the base account must hold the cap).
+- `leader-withdraw --vault <n> --percent <1-100>`: withdraw that share of the
+  leader's shares as read into its token accounts (created if absent, the
+  leader paying the rent), each leg floored 100 bps below the plan's figure.
+  100 takes them all, though fee shares minted at send stay behind on an open
+  vault; there the minimum leader share can refuse it, and on a closed or
+  frozen vault the floor is waived. A closed vault emptied this way is gone:
+  the program frees its sector.
 - `cancel-quote --vault <n>`: zero every level of vault `#n`'s profile, signed
   and paid by the quote key. Reversible: the node quotes again unless it is
   stopped first. The program has no pause instruction.
@@ -753,8 +781,9 @@ refuses a sector reused before the send:
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | An address no SSH agent serves       | refused before any plan                                                                                                                |
 | Agent locked, or a prompt declined   | stops; names the key and the count signed                                                                                              |
+| A rotation's second signature fails  | nothing sent: both signatures go in one transaction                                                                                    |
 | Wrong cluster, or genesis mismatch   | refused before the plan, and again after `yes`                                                                                         |
-| State changed between plan and `yes` | refused; run it again                                                                                                                  |
+| State changed between plan and `yes` | refused; run it again (a fill on a quoted vault changes a deposit's or withdraw's bounds: `cancel-quote` first)                        |
 | The work is already done             | refused (a cancel on a zero profile, a frozen vault frozen again)                                                                      |
 | `open-vault` second half fails       | the leader half stands; a re-run sends only the admin half                                                                             |
 | Removing the admin key in use        | refused, as is removing the last admin                                                                                                 |
@@ -762,6 +791,7 @@ refuses a sector reused before the send:
 | Payer short of the fee               | refused, naming the lamports to add                                                                                                    |
 | RPC down or rate-limited             | one bounded retry per call, then stops                                                                                                 |
 | Send lands, confirmation lost        | reports `unknown` with the signature (exit 3) and the block height it can land until; a re-run after that re-reads and refuses if done |
+| Lost confirmation on a stake move    | a deposit or partial withdraw re-run sends again: check the logged signature first                                                     |
 
 `make admin-localnet-test` runs every command end to end against a local
 validator with the program preloaded, signed through a throwaway `ssh-agent`.

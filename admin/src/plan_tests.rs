@@ -25,9 +25,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-const SEQ: u64 = 7;
+pub(crate) const SEQ: u64 = 7;
 
-fn config(admin: Pubkey, leader: Pubkey) -> Config {
+pub(crate) fn config(admin: Pubkey, leader: Pubkey) -> Config {
     Config::parse(&format!(
         "cluster = \"localnet\"\nrpc_url = \"http://127.0.0.1:8899\"\n\
          base_mint = \"{}\"\nquote_mint = \"{}\"\nadmin = \"{admin}\"\nleader = \"{leader}\"\n\
@@ -52,7 +52,7 @@ fn registry(admins: &[Pubkey]) -> Vec<u8> {
 }
 
 /// A market slab holding `vaults` from sector 0 on.
-fn market(vaults: &[Vault]) -> Vec<u8> {
+pub(crate) fn market(vaults: &[Vault]) -> Vec<u8> {
     let len_at = ACCOUNT_DISCRIMINATOR_LEN + std::mem::size_of::<MarketHeader>();
     let start = (len_at + 4 + VAULT_ALIGN - 1) & !(VAULT_ALIGN - 1);
     let mut data = vec![0u8; start];
@@ -62,7 +62,7 @@ fn market(vaults: &[Vault]) -> Vec<u8> {
 }
 
 /// Vault `#seq` led by `leader`, named `name`.
-fn vault(seq: u64, leader: Pubkey, name: &str, edit: impl FnOnce(&mut Vault)) -> Vault {
+pub(crate) fn vault(seq: u64, leader: Pubkey, name: &str, edit: impl FnOnce(&mut Vault)) -> Vault {
     let mut v = <Vault as bytemuck::Zeroable>::zeroed();
     v.leader = leader.to_bytes();
     v.quote_authority = Pubkey::new_unique().to_bytes();
@@ -74,22 +74,30 @@ fn vault(seq: u64, leader: Pubkey, name: &str, edit: impl FnOnce(&mut Vault)) ->
 
 /// A chain of fixed accounts; an address with several entries plays them
 /// out in order, its last repeating.
-struct Accounts {
+pub(crate) struct Accounts {
     owner: Pubkey,
     by_address: RefCell<HashMap<Pubkey, VecDeque<FreshAccount>>>,
-    sent: RefCell<Vec<Transaction>>,
+    pub(crate) sent: RefCell<Vec<Transaction>>,
+    /// Balances other than the default of one SOL.
+    balances: HashMap<Pubkey, u64>,
 }
 
 impl Accounts {
-    fn new(config: &Config) -> Self {
+    pub(crate) fn new(config: &Config) -> Self {
         Self {
             owner: config.cluster.program_id(),
             by_address: RefCell::new(HashMap::new()),
             sent: RefCell::new(Vec::new()),
+            balances: HashMap::new(),
         }
     }
 
-    fn with(self, address: Pubkey, reads: Vec<Vec<u8>>) -> Self {
+    pub(crate) fn with_balance(mut self, address: Pubkey, lamports: u64) -> Self {
+        self.balances.insert(address, lamports);
+        self
+    }
+
+    pub(crate) fn with(self, address: Pubkey, reads: Vec<Vec<u8>>) -> Self {
         let owner = self.owner;
         self.by_address.borrow_mut().insert(
             address,
@@ -101,14 +109,14 @@ impl Accounts {
         self
     }
 
-    fn with_owned(self, address: Pubkey, owner: Pubkey, data: Vec<u8>) -> Self {
+    pub(crate) fn with_owned(self, address: Pubkey, owner: Pubkey, data: Vec<u8>) -> Self {
         self.by_address
             .borrow_mut()
             .insert(address, [FreshAccount { owner, data }].into());
         self
     }
 
-    fn standard(config: &Config, admins: &[Pubkey], vaults: &[Vault]) -> Self {
+    pub(crate) fn standard(config: &Config, admins: &[Pubkey], vaults: &[Vault]) -> Self {
         Self::new(config)
             .with(registry_pda(config.cluster), vec![registry(admins)])
             .with(config.market(), vec![market(vaults)])
@@ -129,8 +137,8 @@ impl Chain for Accounts {
             }
         }))
     }
-    fn balance(&self, _: &Pubkey) -> Result<u64> {
-        Ok(1_000_000_000)
+    fn balance(&self, address: &Pubkey) -> Result<u64> {
+        Ok(self.balances.get(address).copied().unwrap_or(1_000_000_000))
     }
     fn latest_blockhash(&self) -> Result<(Hash, u64)> {
         Ok((Hash::new_from_array([9; 32]), 100))
@@ -150,13 +158,13 @@ impl Chain for Accounts {
     }
 }
 
-fn plan(op: &dyn Operation, config: &Config, chain: &Accounts) -> Plan {
+pub(crate) fn plan(op: &dyn Operation, config: &Config, chain: &Accounts) -> Plan {
     op.plan(config, chain).unwrap_or_else(|e| match e {
         PlanError::Read(e) | PlanError::Refused(e) => panic!("{e:#}"),
     })
 }
 
-fn refusal(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
+pub(crate) fn refusal(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
     match op.plan(config, chain) {
         Err(PlanError::Refused(e)) => format!("{e:#}"),
         Err(PlanError::Read(e)) => panic!("a read failure, not a refusal: {e:#}"),
@@ -259,7 +267,7 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
 
 /// Run `op` through the shell with a typed `yes` and no signers, returning
 /// the error it stopped on.
-fn refused_run(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
+pub(crate) fn refused_run(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
     let dir = tempfile::tempdir().unwrap();
     let log = SendLog::open(&dir.path().join("admin.log"), config.cluster).unwrap();
     let mut input = "yes\n".as_bytes();
