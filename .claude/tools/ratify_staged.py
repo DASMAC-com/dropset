@@ -181,9 +181,11 @@ or not, the ledger's hash, the last read, the replies not yet shown):
   ``unmark --all``).
 
 ``resolve`` keeps a reply whose resolve failed, with its text's hash, so the
-re-run resolves by it and never replies twice. The stores are unlocked
-read-modify-write files, so two sessions writing one at once can lose an
-entry.
+re-run resolves by it and never replies twice. A kept reply whose discussion
+was deleted or moved out of the project by hand has its entry dropped by
+``mark`` and ``ask``, one ``DROPPED`` line each, never a refusal. The stores
+are unlocked read-modify-write files, so two sessions writing one at once
+can lose an entry.
 
 **The write is the operator's, executed.** ``approve`` runs only on the
 operator's final answer in the session's own tab; it never decides that a task
@@ -239,6 +241,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import TextIO
 
 import board_batch
 import machine_load
@@ -1565,6 +1568,38 @@ def read_ids() -> list[str]:
     return sorted(i for i, entry in store.items() if entry.get("moved_at"))
 
 
+def resolve_replied(
+    api_key: str, project: str, idents: list[str], out: TextIO
+) -> list[dict]:
+    """The stored-reply discussions still in the project, resolved. One
+    deleted or moved out of the project by hand has its store entry dropped,
+    with one line each on ``out``, rather than refusing the whole run: a
+    store entry is the tool's own state, never an operator's reference."""
+    by_number = board_batch.index_by_number(
+        board_batch.fetch_issues_by_number(
+            api_key, project, board_batch.referenced_numbers(idents)
+        )
+    )
+    found: list[dict] = []
+    gone: list[str] = []
+    for ident in idents:
+        try:
+            found.append(board_batch.resolve_issue(ident, by_number))
+        except board_batch.BoardBatchError:
+            gone.append(ident)
+    if gone:
+        store = read_json_store(DISCUSSION_STORE)
+        for ident in gone:
+            store.pop(ident, None)
+            print(
+                f"DROPPED {ident} | stored reply on a discussion no longer in "
+                "this project — store entry removed",
+                file=out,
+            )
+        write_json_store(DISCUSSION_STORE, store)
+    return found
+
+
 def prune_replied(issues: list[dict]) -> list[dict]:
     """The open discussions among ``issues``; a store entry for one closed or
     moved by hand is dropped, so its stale replies flag nothing."""
@@ -2019,7 +2054,10 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
         talk = replied_ids()
         if talk:
             talk = [
-                i["identifier"] for i in prune_replied(resolve_all(key, project, talk))
+                i["identifier"]
+                for i in prune_replied(
+                    resolve_replied(key, project, talk, out=sys.stdout)
+                )
             ]
         read = set(read_ids()) - set(talk)
         if read:
@@ -2189,7 +2227,10 @@ def run(argv: list[str]) -> int:
         staged = [i for i in issues if in_pool(i, pool)]
         skipped = [i["identifier"] for i in issues if not in_pool(i, pool)]
         flagged = (
-            discussion_options(prune_replied(resolve_all(key, project, replied)))
+            # stderr: the ask's stdout may be the JSON payload itself.
+            discussion_options(
+                prune_replied(resolve_replied(key, project, replied, out=sys.stderr))
+            )
             if replied
             else []
         )
