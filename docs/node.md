@@ -137,9 +137,9 @@ report from an entry it has already left.
   itself. A reconnect for any other reason starts at entry 1.
 - A round in which every entry fails hands back to the client's
   reconnect backoff, after which a new round starts at entry 1. A
-  failure reported during the backoff, or before the first round,
-  moves nothing and logs nothing. A list of one entry follows the
-  same rule.
+  failure or success reported during the backoff, or before the first
+  round, moves nothing and logs nothing. A list of one entry follows
+  the same rule.
 - Every move logs one line naming the chain, the failing side, the
   cause, the host left and the host tried (or the backoff), each host
   printed as host and port only:

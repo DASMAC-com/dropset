@@ -57,7 +57,9 @@ pub enum Next<'a> {
     /// Connect to this endpoint, both sides.
     Try(&'a RpcEndpoint),
     /// Every entry in the round failed: wait out the reconnect backoff,
-    /// then call [`Failover::start`].
+    /// then call [`Failover::start`]. Answered again, with no line, to a
+    /// failure while already backed off: keep waiting, without
+    /// restarting the backoff.
     Backoff,
 }
 
@@ -116,9 +118,12 @@ impl<'a> Failover<'a> {
         &self.endpoints[0]
     }
 
-    /// The entry being tried connected, and is now in use.
+    /// The entry being tried connected, and is now in use. While backed
+    /// off nothing is being tried, so a late success changes nothing.
     pub fn connected(&mut self) {
-        self.state = State::InUse;
+        if self.state != State::BackedOff {
+            self.state = State::InUse;
+        }
     }
 
     /// The entry in use or being tried failed on `side` with `cause`; the
@@ -324,6 +329,19 @@ mod tests {
                     Entry(3),
                     Backoff,
                 ],
+            ),
+            (
+                "a success while backed off changes nothing",
+                2,
+                vec![
+                    Start,
+                    Fail(Http, Connect),
+                    Fail(Http, Connect),
+                    Connected,
+                    Fail(Ws, Connect),
+                    Start,
+                ],
+                vec![Entry(1), Entry(2), Backoff, Backoff, Entry(1)],
             ),
             (
                 "a failure before the first start backs off",
