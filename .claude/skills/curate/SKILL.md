@@ -578,12 +578,13 @@ writes that adds a new ordering, and sends, one message per turn that needs it:
 - the Planning document, outside the bootstrap and close-out
   rewrites and its ruling notes.
 
-**It files only what it is handed** — no yes first, Backlog, no edge, the sender
-acknowledged with the number (the convention's "Who files what"), a small
-leftover joining an open task of its kind (`linear-curator-procedures.md` →
-"Filing a handed task") — plus the architect task below and a ruling note's
-task. Each body whose task adds text to a size-limited file carries the
-`**Grows**:` line (`linear-filing.md` → "Structured filing fields").
+**It files only what it is handed** — no yes first, Backlog, no
+edge, the sender acknowledged with the number (the convention's "Who files
+what"), a small leftover joining an open task of its kind
+(`linear-curator-procedures.md` → "Filing a handed task") — plus the
+architect task below and a ruling note's task. Each body whose
+task adds text to a size-limited file carries the `**Grows**:` line
+(`linear-filing.md` → "Structured filing fields").
 
 ## Rebase adjudication
 
