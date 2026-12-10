@@ -16,14 +16,14 @@ doc)" — recommended first.
 **On the yes, wind the fleet down** (`docs/conventions/fleet-winddown.md` → "The
 listing" and the sections after it): run `fleet down`, send each open-tab
 session but the curator its one-line message verbatim from the listing (its
-finish-or-pause verdict and a pointer to the doc's stand-down section, which it
-reads itself; never paste the rule), and count the stand-down replies, a merged
-finisher's `Closed Done` included (re-running the listing on each), until every
-session messaged has stood down, closed or gone unreachable. A later
-`Standing down` from a session replaces its `Closed Done`. A merged finisher
-with no reply is waiting on its Done question in its own tab: name each to the
-operator, to answer there or park, before the hand-over. The curator is never
-stood down here: it is the last session of the day.
+finish, finish-on-green or pause verdict and a pointer to the doc's stand-down
+section, which it reads itself; never paste the rule), and count the stand-down
+replies, a merged finisher's `Closed Done` included (re-running the listing on
+each), until every session messaged has stood down, closed or gone unreachable.
+A later `Standing down` from a session replaces its `Closed Done`. A merged
+finisher with no reply is waiting on its Done question in its own tab: name each
+to the operator, to answer there or park, before the hand-over. The curator is
+never stood down here: it is the last session of the day.
 
 **Then dismiss every PR's notifications** (below); then, with the roll-call
 complete, wipe the cargo lanes unasked

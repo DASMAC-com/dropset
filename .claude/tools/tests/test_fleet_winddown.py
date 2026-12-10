@@ -16,14 +16,35 @@ def issue(n: int, state: str) -> dict:
     return {"identifier": f"ENG-{n}", "title": f"t{n}", "state": {"name": state}}
 
 
-def pr(number, state="OPEN", mergeable="MERGEABLE", merge_state="CLEAN", queue=None):
+def pr(
+    number,
+    state="OPEN",
+    mergeable="MERGEABLE",
+    merge_state="CLEAN",
+    queue=None,
+    draft=False,
+    checks=None,
+    threads=(),
+):
     return {
         "number": number,
         "state": state,
+        "isDraft": draft,
         "mergeable": mergeable,
         "mergeStateStatus": merge_state,
         "mergeQueueEntry": {"state": queue} if queue else None,
+        "reviewThreads": {"nodes": [{"isResolved": r} for r in threads]},
+        "commits": {
+            "nodes": [
+                {"commit": {"statusCheckRollup": {"state": checks} if checks else None}}
+            ]
+        },
     }
+
+
+# An In Progress PR waiting only on its running checks: the finish-on-green row.
+def waiting(**kw):
+    return pr(1, **{"merge_state": "BLOCKED", "checks": "PENDING", **kw})
 
 
 class Split(unittest.TestCase):
@@ -31,6 +52,47 @@ class Split(unittest.TestCase):
         self.assertEqual(fw.split("In Review"), fw.FINISH)
         for state in ("In Progress", "Todo", None):
             self.assertEqual(fw.split(state), fw.PAUSE)
+
+    def test_one_row_per_verdict(self):
+        listed = fw.rows(
+            [issue(1, "In Review"), issue(2, "In Progress"), issue(3, "In Progress")],
+            {"1", "2", "3"},
+            {"1": [pr(10)], "2": [waiting()], "3": [pr(30)]},  # 3: no checks ran
+        )
+        self.assertEqual(
+            [(r["tag"], r["group"]) for r in listed],
+            [("1", fw.FINISH), ("2", fw.FINISH_ON_GREEN), ("3", fw.PAUSE)],
+        )
+
+    def test_finish_on_green_needs_every_part_of_the_signal(self):
+        cases = (
+            ({}, fw.FINISH_ON_GREEN),
+            ({"checks": "SUCCESS", "merge_state": "CLEAN"}, fw.FINISH_ON_GREEN),
+            ({"threads": (True,)}, fw.FINISH_ON_GREEN),  # a resolved thread
+            ({"mergeable": "UNKNOWN"}, fw.PAUSE),  # as on the night
+            ({"merge_state": "UNKNOWN"}, fw.PAUSE),
+            ({"draft": True, "merge_state": "DRAFT"}, fw.PAUSE),
+            ({"draft": True}, fw.PAUSE),  # PR 1096: a draft read as blocked
+            ({"threads": (True, False)}, fw.PAUSE),  # an open review thread
+            ({"checks": "FAILURE"}, fw.PAUSE),
+            ({"checks": "EXPECTED"}, fw.PAUSE),  # nothing may be running
+            ({"checks": None}, fw.PAUSE),  # skip-trailer head: no run started
+            ({"merge_state": "UNSTABLE"}, fw.PAUSE),  # a red non-required check
+            ({"mergeable": "CONFLICTING", "merge_state": "DIRTY"}, fw.PAUSE),
+            ({"merge_state": "BEHIND"}, fw.PAUSE),  # a rebase owed
+        )
+        for kw, want in cases:
+            with self.subTest(**{k: str(v) for k, v in kw.items()}):
+                self.assertEqual(fw.split("In Progress", waiting(**kw)), want)
+
+    def test_finish_on_green_is_for_in_progress_only(self):
+        self.assertEqual(fw.split("In Review", waiting()), fw.FINISH)
+        self.assertEqual(fw.split("Todo", waiting()), fw.PAUSE)
+
+    def test_an_unread_or_missing_pr_pauses(self):
+        self.assertEqual(fw.split("In Progress", None), fw.PAUSE)
+        row = fw.rows([issue(2, "In Progress")], {"2"}, None)[0]
+        self.assertEqual((row["group"], row["draft"]), (fw.PAUSE, "?"))
 
 
 class Rows(unittest.TestCase):
@@ -81,29 +143,41 @@ class Rows(unittest.TestCase):
 
 
 class Summary(unittest.TestCase):
-    def test_the_head_counts_and_both_messages_print(self):
+    def test_the_head_counts_and_every_message_prints(self):
         listed = fw.rows(
-            [issue(1, "In Review"), issue(2, "In Progress")],
-            {"1"},
-            {"1": [pr(9, mergeable="CONFLICTING")], "2": []},
+            [issue(1, "In Review"), issue(2, "In Progress"), issue(3, "In Progress")],
+            {"1", "3"},
+            {
+                "1": [pr(9, mergeable="CONFLICTING")],
+                "2": [],
+                "3": [waiting(threads=(False,), draft=True)],
+            },
         )
         text = "\n".join(fw.summary(listed, None))
-        self.assertIn("2 in flight | 1 tab(s) open | 1 no tab | 1 doomed", text)
+        self.assertIn("3 in flight | 2 tab(s) open | 1 no tab | 1 doomed", text)
         self.assertIn("1 [In Review] tab open |", text)
-        self.assertIn("PR #9 CONFLICTING/CLEAN DOOMED", text)
-        self.assertIn(fw.FINISH_MESSAGE, text)
-        self.assertIn(fw.PAUSE_MESSAGE, text)
+        self.assertIn("PR #9 CONFLICTING/CLEAN checks none DOOMED", text)
+        self.assertIn("checks PENDING draft 1 open thread(s)", text)
+        self.assertIn("finish-on-green (0):", text)
+        for message in fw.MESSAGES.values():
+            self.assertIn(message, text)
 
     def test_each_message_is_one_line_naming_its_verdict_and_the_doc(self):
-        for verdict, message in (
-            (fw.FINISH, fw.FINISH_MESSAGE),
-            (fw.PAUSE, fw.PAUSE_MESSAGE),
-        ):
+        for verdict, message in fw.MESSAGES.items():
             self.assertNotIn("\n", message)
-            self.assertLess(len(message), 200)  # paid once per recipient
+            self.assertLess(len(message), 260)  # paid once per recipient
             self.assertIn(f"verdict {verdict}", message)
             self.assertIn(fw.WINDDOWN_DOC, message)
             self.assertIn(fw.STAND_DOWN_SECTION, message)
+
+    def test_the_finish_on_green_message_names_both_outcomes_and_the_bound(self):
+        message = fw.FINISH_ON_GREEN_MESSAGE
+        for needle in (
+            "on green",
+            "anything else park",
+            f"--timeout {fw.CHECKS_WAIT_SECONDS}",
+        ):
+            self.assertIn(needle, message)
 
     def test_the_named_section_exists_and_carries_the_act(self):
         # The pointer is only as good as its target: the section must exist
@@ -116,6 +190,8 @@ class Summary(unittest.TestCase):
         section = doc.split(heading, 1)[1].split("\n## ", 1)[0]
         for needle in (
             "**Finish**",
+            "**Finish on green**",
+            f"--timeout {fw.CHECKS_WAIT_SECONDS}",
             "**Pause**",
             "linear",
             "first safe point",

@@ -5,9 +5,10 @@ When the operator says the fleet is closing out, the scheduler (or the
 operator) runs this. It lists every in-flight issue (state type ``started``,
 the set ``fleet_resume`` reopens tomorrow), splits it with **no time
 argument** — **finish** when the issue is In Review (``review-pr`` has handed
-off at the queue), **pause** for everything else, In Progress and chores
-included — and prints the two message texts the scheduler sends, one
-``SendMessage`` per live session.
+off at the queue), **finish-on-green** when it is In Progress with a PR that
+only waits on its checks (:func:`waits_only_on_checks`), **pause** for
+everything else, chores included — and prints the three message texts the
+scheduler sends, one ``SendMessage`` per live session.
 
 Each row carries whether the session's **tab is open** (its iTerm session name
 is the tag, as ``fleet_resume.live_tags`` reads it) and, from one GraphQL call
@@ -22,8 +23,8 @@ arrives, and nothing polls.
 
 The rule and the stand-down act live in ``docs/conventions/fleet-winddown.md``,
 whose stand-down section each recipient reads itself: the message texts below
-are one line each, the verdict plus that pointer, so no skill needs prose for
-them.
+are one line each, the verdict plus that pointer (finish-on-green's also names
+its wait bound and both outcomes), so no skill needs prose for them.
 
 Usage:
 
@@ -43,7 +44,21 @@ import sys
 
 import fleet_resume
 
-FINISH, PAUSE = "finish", "pause"
+FINISH, FINISH_ON_GREEN, PAUSE = "finish", "finish-on-green", "pause"
+VERDICTS = (FINISH, FINISH_ON_GREEN, PAUSE)
+
+# The finish-on-green signal, In Progress only. `mergeable` must read exactly
+# MERGEABLE: UNKNOWN (GitHub still computing) pauses, as on the night of the
+# ruling. A merge state outside this set wants work first: DIRTY or BEHIND a
+# rebase, UNSTABLE a red check, DRAFT a draft (`isDraft` is read too).
+GREEN_MERGE_STATES = {"BLOCKED", "CLEAN", "HAS_HOOKS"}
+# The head commit's check rollup: PENDING is checks running, SUCCESS is green
+# and only the enqueue left. EXPECTED is left out: a head pushed with the skip
+# trailer can read it with nothing running, and nothing would ever turn green.
+GREEN_CHECK_STATES = {"PENDING", "SUCCESS"}
+# How long a finish-on-green session waits for its checks before it parks, so
+# a hung check cannot hold the wind-down open (`wait_for_checks.py --timeout`).
+CHECKS_WAIT_SECONDS = 1800
 
 # What makes a finisher's path non-linear before anything else happens: a
 # rebase is owed. CI red and a dequeue are the session's own to see.
@@ -65,11 +80,56 @@ def _message(verdict: str) -> str:
 
 FINISH_MESSAGE = _message(FINISH)
 PAUSE_MESSAGE = _message(PAUSE)
+FINISH_ON_GREEN_MESSAGE = (
+    f"Fleet wind-down, verdict {FINISH_ON_GREEN}: start nothing new; one "
+    f"wait_for_checks.py --timeout {CHECKS_WAIT_SECONDS}; on green "
+    f"enqueue and finish, on anything else park. Steps: {WINDDOWN_DOC}, section "
+    f'"{STAND_DOWN_SECTION}".'
+)
+MESSAGES = {
+    FINISH: FINISH_MESSAGE,
+    FINISH_ON_GREEN: FINISH_ON_GREEN_MESSAGE,
+    PAUSE: PAUSE_MESSAGE,
+}
 
 
-def split(state: str | None) -> str:
-    """``finish`` for In Review, ``pause`` for everything else."""
-    return FINISH if state == "In Review" else PAUSE
+def checks_state(pr: dict) -> str | None:
+    """The head commit's check-rollup state, or None when no check reported."""
+    nodes = (pr.get("commits") or {}).get("nodes") or []
+    commit = (nodes[-1] if nodes else {}).get("commit") or {}
+    return (commit.get("statusCheckRollup") or {}).get("state")
+
+
+def open_threads(pr: dict) -> int:
+    """How many of the PR's review threads are unresolved."""
+    nodes = (pr.get("reviewThreads") or {}).get("nodes") or []
+    return sum(1 for t in nodes if not t.get("isResolved"))
+
+
+def waits_only_on_checks(pr: dict) -> bool:
+    """Whether an open PR's one remaining wait is its checks (or none left).
+
+    Ready (not a draft), ``MERGEABLE`` (never UNKNOWN), no rebase or red
+    check owed, its checks running or green, and no review thread open.
+    """
+    return (
+        not pr.get("isDraft")
+        and pr.get("mergeable") == "MERGEABLE"
+        and pr.get("mergeStateStatus") in GREEN_MERGE_STATES
+        and checks_state(pr) in GREEN_CHECK_STATES
+        and open_threads(pr) == 0
+    )
+
+
+def split(state: str | None, pr: dict | None = None) -> str:
+    """``finish`` for In Review; ``finish-on-green`` for In Progress with an
+    open PR that only waits on its checks; ``pause`` for everything else,
+    an unread PR (``pr`` None) included."""
+    if state == "In Review":
+        return FINISH
+    if state == "In Progress" and pr is not None and waits_only_on_checks(pr):
+        return FINISH_ON_GREEN
+    return PAUSE
 
 
 def open_pr(prs: list[dict]) -> dict | None:
@@ -101,24 +161,26 @@ def rows(issues: list[dict], live: set[str], prs: dict[str, list[dict]] | None):
         branch = (prs or {}).get(tag, [])
         pr = open_pr(branch)
         queue = (pr or {}).get("mergeQueueEntry") or {}
+        read = prs is not None
         row = {
             "tag": tag,
             "title": issue.get("title"),
             "state": state,
-            "group": split(state),
+            "group": split(state, pr),
             "live": tag in live,
             "pr": (pr or {}).get("number"),
             "merged": fleet_resume.merged_only(branch),
-            "mergeable": (pr or {}).get("mergeable") if prs is not None else "?",
-            "merge_state": (pr or {}).get("mergeStateStatus")
-            if prs is not None
-            else "?",
+            "draft": bool((pr or {}).get("isDraft")) if read else "?",
+            "mergeable": (pr or {}).get("mergeable") if read else "?",
+            "merge_state": (pr or {}).get("mergeStateStatus") if read else "?",
+            "checks": checks_state(pr) if pr else None,
+            "threads": open_threads(pr) if pr else 0,
             "queue": queue.get("state"),
         }
-        row["doomed"] = prs is not None and doomed(row)
+        row["doomed"] = read and doomed(row)
         out.append(row)
-    # Live first, finishers before pausers, then by number.
-    out.sort(key=lambda r: (not r["live"], r["group"] != FINISH, int(r["tag"])))
+    # Live first, then by verdict (finish, finish-on-green, pause), then number.
+    out.sort(key=lambda r: (not r["live"], VERDICTS.index(r["group"]), int(r["tag"])))
     return out
 
 
@@ -126,6 +188,11 @@ def line(row: dict) -> str:
     """One row as a terse line."""
     if row["pr"] is not None:
         pr = f"PR #{row['pr']} {row['mergeable']}/{row['merge_state']}"
+        pr += f" checks {row['checks'] or 'none'}"
+        if row["draft"] is True:
+            pr += " draft"
+        if row["threads"]:
+            pr += f" {row['threads']} open thread(s)"
         if row["queue"]:
             pr += f" queue {row['queue']}"
     elif row["mergeable"] == "?":
@@ -148,18 +215,22 @@ def summary(listed: list[dict], note: str | None) -> list[str]:
     out = [head]
     if note:
         out.append(f"  note: {note}")
-    for group in (FINISH, PAUSE):
+    for group in VERDICTS:
         members = [r for r in listed if r["group"] == group]
         out.append(f"{group} ({len(members)}):")
         out += [line(r) for r in members] or ["  (none)"]
-    out += ["", "finish message:", FINISH_MESSAGE, "", "pause message:", PAUSE_MESSAGE]
+    for group in VERDICTS:
+        out += ["", f"{group} message:", MESSAGES[group]]
     return out
 
 
 def run(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="fleet_winddown.py",
-        description="List the fleet for a wind-down: finish In Review, pause the rest.",
+        description=(
+            "List the fleet for a wind-down: finish In Review, finish-on-green "
+            "an In Progress PR waiting only on checks, pause the rest."
+        ),
     )
     parser.add_argument("--json", action="store_true", help="every row, as JSON")
     args = parser.parse_args(argv[1:])
@@ -180,6 +251,7 @@ def run(argv: list[str]) -> int:
             "rows": listed,
             "note": note,
             "finish_message": FINISH_MESSAGE,
+            "finish_on_green_message": FINISH_ON_GREEN_MESSAGE,
             "pause_message": PAUSE_MESSAGE,
         }
         json.dump(payload, sys.stdout, indent=2)

@@ -1,7 +1,8 @@
 # Fleet wind-down
 
 When the operator says the fleet is closing out, the scheduler winds it down:
-sessions In Review try to merge, everything else pauses, every worktree session
+sessions In Review try to merge, an In Progress PR waiting only on its checks
+tries on green, everything else pauses, every worktree session
 parks (a chore and the curator stand down in their own way, below), and at the
 next start `fleet go` resumes the fleet from the closed tabs. No client stays
 running overnight. Sessions already resume from their transcripts, so a closed
@@ -19,15 +20,23 @@ reopens) and splits it with **no time argument**:
   filing ask ([the parent's finisher rule](#the-parents-finisher-rule));
   any other `architect` session listed here (an empty-list survey at
   its close ask) parks at In Review as a pauser does;
-- **pause**: everything else, In Progress and chores included,
-  however close the session thinks it is.
+- **finish-on-green**: the issue is In Progress and its open PR only
+  waits on its checks: not a draft, `mergeable` exactly `MERGEABLE`,
+  `mergeStateStatus` `BLOCKED`, `CLEAN` or `HAS_HOOKS` (no rebase or
+  red check owed), its head commit's check rollup `PENDING` or
+  `SUCCESS`, and no review thread unresolved. An `UNKNOWN` mergeable
+  state, a draft, a head with no check run (the skip trailer) or an
+  unread PR column is pause;
+- **pause**: everything else, chores included, however close the
+  session thinks it is.
 
 Each row says whether the session's **tab is open** (its iTerm
 session name is the tag) and, from one GraphQL call over every
-branch, its open PR's `mergeable`, `mergeStateStatus` and merge-queue
-entry. A finisher with an open tab whose PR already needs a rebase
-(`CONFLICTING` or `DIRTY`) is flagged **doomed**. The tool prints both
-message texts after the listing.
+branch, its open PR's `mergeable`, `mergeStateStatus`, check rollup,
+draft flag, open threads and merge-queue entry. A finisher with an
+open tab whose PR already needs a rebase (`CONFLICTING` or `DIRTY`)
+is flagged **doomed**. The tool prints all three message texts after
+the listing.
 
 An open tab is not a live client: a parked tab stays open until the
 operator closes it, and the listing cannot tell whether its client
@@ -49,8 +58,8 @@ into ten at another.
 
 ## The stand-down (read this when messaged)
 
-A wind-down message names your verdict, **finish** or **pause**, and
-points here. Do this, in order, and start nothing new:
+A wind-down message names your verdict, **finish**, **finish-on-green**
+or **pause**, and points here. Do this, in order, and start nothing new:
 
 1. **Finish** (you are In Review): proceed only while your path to merge stays
    linear (the next section); the first event needing local work or a retry
@@ -60,11 +69,19 @@ points here. Do this, in order, and start nothing new:
    Done, removes the worktree unless kept and ends the session, with no park.
    A no, a check the dry run refuses (fixing it is local work, so tomorrow's),
    or a close call that refuses (exit 1) leaves the issue In Review and stands
-   you down (step 3), whose line supersedes any `Closed Done`. Exit 2 means Done
+   you down (step 4), whose line supersedes any `Closed Done`. Exit 2 means Done
    landed and only the removal failed: the `Closed Done` stands, relay the note,
    no park. The operator answers the question in your tab or parks you from it.
    An `architect` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
+1. **Finish on green** (In Progress, your PR waiting only on its checks):
+   start no new work and wait for the checks, one
+   `wait_for_checks.py --pr <n> --timeout 1800` call at most, so a hung check
+   cannot hold the wind-down open. On green, carry on through `review-pr`'s
+   merge gate: the mergeability re-check, In Review, the enqueue. From the
+   enqueue you are a finisher, under step 1 and the linear-path rule. A red
+   check, a timeout, a needed rebase, a dequeue, a review thread or anything
+   else wanting work: pause (step 3) and stand down.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).

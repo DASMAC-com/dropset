@@ -130,7 +130,10 @@ MERGED_NOTE = "PR merged, tail outstanding"
 _BRANCH_PRS_FIELD = (
     'b{tag}: pullRequests(headRefName: "eng-{tag}", first: 5, '
     "orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ number state "
-    "mergeable mergeStateStatus mergeQueueEntry {{ state position }} }} }}"
+    "isDraft mergeable mergeStateStatus mergeQueueEntry {{ state position }} "
+    "reviewThreads(first: 100) {{ nodes {{ isResolved }} }} "
+    "commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} "
+    "}} }}"
 )
 
 
@@ -154,8 +157,10 @@ def _gh(args: list[str]) -> tuple[int, str, str]:
 def branch_prs(tags: list[str], gh=None) -> dict[str, list[dict]]:
     """Each tag's ``eng-<tag>`` PRs, newest first, in ONE GraphQL call.
 
-    Each node carries ``number``, ``state``, ``mergeable``,
-    ``mergeStateStatus`` and ``mergeQueueEntry``. A tag that is not a digit
+    Each node carries ``number``, ``state``, ``isDraft``, ``mergeable``,
+    ``mergeStateStatus``, ``mergeQueueEntry``, its review threads'
+    ``isResolved`` and its head commit's check-rollup ``state`` (the wind-down's
+    finish-on-green signal). A tag that is not a digit
     run is dropped, never interpolated. Raises :class:`FleetResumeError` on a
     failed or unreadable call; callers treat that as best-effort.
     """
