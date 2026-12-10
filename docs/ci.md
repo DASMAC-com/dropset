@@ -1064,8 +1064,9 @@ moving `prod`. It has no concurrency group (section 8). It is not a
 required check and is never added to the ruleset
 (`docs/conventions/github-actions.md` → "Required status checks").
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
-image's base pins weekly; each such PR touches `node/**`, so it fails
-the node version check until its version is raised.
+image's base pins weekly; each such PR changes the node's inputs but not
+its version, so it passes the node version check and ships with the next
+release (section 10).
 
 ## 12. Node staging
 
