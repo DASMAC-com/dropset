@@ -453,28 +453,37 @@ class HashedDylibSlotTest(HookPool, unittest.TestCase):
             (wt / "src" / "lib.rs").write_text(f'pub const TAG: &str = "wt-{tag}";\n')
 
     def rlibs(self, pools: dict[str, dict[str, str]]) -> list[str]:
-        """Build both worktrees, then name every `unhashed` rlib on the lane."""
+        """Build both worktrees, then list every `unhashed` rlib on the lane,
+        as a path relative to it (so a failure shows where each landed)."""
         for tag in ("2", "3"):
             self.cargo(tag, pools[tag], "build")
         lane = Path(pools["2"]["CARGO_BUILD_BUILD_DIR"])
-        return sorted(p.name for p in lane.rglob("libunhashed*.rlib"))
+        return sorted(str(p.relative_to(lane)) for p in lane.rglob("libunhashed*.rlib"))
 
     def test_each_checkout_gets_its_own_hashed_slot(self) -> None:
         pools = {tag: self.hook_env(tag) for tag in ("2", "3")}
         self.assertEqual(pools["2"][LIB_METADATA], "dropset-pool")
-        names = self.rlibs(pools)
-        self.assertNotIn("libunhashed.rlib", names)
-        self.assertEqual(len(set(names)), 2, names)
-        self.assertTrue(all(re.fullmatch(r"libunhashed-\w+\.rlib", n) for n in names))
+        paths = self.rlibs(pools)
+        names = {Path(p).name for p in paths}
+        self.assertNotIn("libunhashed.rlib", names, paths)
+        self.assertEqual(len(names), 2, paths)
+        self.assertTrue(
+            all(re.fullmatch(r"libunhashed-\w+\.rlib", n) for n in names), paths
+        )
 
-    def test_without_the_variable_the_lane_holds_one_unhashed_rlib(self) -> None:
-        # The control: the pre-change shape, both checkouts on the one name.
+    def test_without_the_variable_cargo_writes_the_unhashed_name(self) -> None:
+        # The control: the pre-change shape. Only the unhashed name appears,
+        # which is what makes the alarm's "no unhashed rlib" mean something.
+        # Where it lands is cargo's layout: one shared file on the measured
+        # macOS lanes, but a Linux CI runner was seen writing one per checkout.
         pools = {}
         for tag in ("2", "3"):
             pool = self.hook_env(tag)
             pool.pop(LIB_METADATA)
             pools[tag] = pool
-        self.assertEqual(self.rlibs(pools), ["libunhashed.rlib"])
+        paths = self.rlibs(pools)
+        self.assertTrue(paths)
+        self.assertEqual({Path(p).name for p in paths}, {"libunhashed.rlib"}, paths)
 
 
 if __name__ == "__main__":
