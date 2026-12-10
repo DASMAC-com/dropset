@@ -90,8 +90,8 @@ impl fmt::Debug for TaskSpec {
 pub struct TaskContext {
     pub id: TaskId,
     pub stop: Stop,
-    /// Every topic's reader. Storage, through `topics.storage()`, a task
-    /// may read or watch, but never holds up its own work on.
+    /// Every topic's reader. A task may read or watch storage, through
+    /// `topics.storage()`, but never holds up its own work on it.
     pub topics: Topics,
 }
 

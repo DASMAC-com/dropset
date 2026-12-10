@@ -21,7 +21,8 @@ pub fn topic<T: Clone>(first: T) -> Publisher<T> {
 /// The writing end of a topic, held by its one owner. The runtime keeps
 /// it and lends a clone to each run of the owning task, so its readers
 /// outlive the owner's restarts. Every clone publishes the same topic;
-/// the topic is gone for good once the last clone is dropped.
+/// the topic is gone for good once the last clone is dropped. `T` is
+/// cheap to copy: a few words, or a pointer to shared data.
 pub struct Publisher<T>(Arc<watch::Sender<T>>);
 
 impl<T> Clone for Publisher<T> {
@@ -41,6 +42,11 @@ impl<T: Clone> Publisher<T> {
     pub fn reader(&self) -> Reader<T> {
         Reader(self.0.subscribe())
     }
+
+    /// A copy of the value now, for the owner: what it last published.
+    pub fn value(&self) -> T {
+        self.0.borrow().clone()
+    }
 }
 
 impl<T: fmt::Debug> fmt::Debug for Publisher<T> {
@@ -51,7 +57,8 @@ impl<T: fmt::Debug> fmt::Debug for Publisher<T> {
 
 /// How a task reads a topic. Cheap to clone; each clone tracks on its
 /// own which value it saw last. A new reader calls [`Reader::latest`]
-/// first.
+/// first. `T` is cheap to copy: a few words, or a pointer to shared
+/// data.
 ///
 /// The value is only ever copied out: the channel underneath is never
 /// handed out and its borrow never leaves this type, so no reader can

@@ -2,7 +2,7 @@
 //! supervisor makes it once, at start, and it outlives every run of the
 //! writer. It is a topic: every task reads it through a [`StorageSignal`],
 //! from `topics.storage()`; only the writer, and the supervisor when the
-//! writer fails, move it, through [`StorageMarks`], which hold its
+//! writer fails, move it, through [`StorageMarks`], which holds its
 //! publisher. The runtime publishes it, logs its changes and reports it on
 //! the heartbeat, and nothing in the runtime stops or slows on it.
 
@@ -112,10 +112,9 @@ struct Marks {
     log: Arc<dyn StorageLog>,
 }
 
-/// What a mark needs to know: the state now, as last published, and its
-/// past.
+/// What a mark needs to know beyond the state now.
+#[derive(Default)]
 struct History {
-    now: Storage,
     /// Up at least once this run.
     been_up: bool,
     /// The `storage down` line of a run never up has been written.
@@ -125,16 +124,11 @@ struct History {
 impl StorageMarks {
     /// The signal, down since `setup.started`.
     pub fn new(setup: StorageSetup) -> Self {
-        let first = Storage::Down {
-            since: setup.started,
-        };
         Self(Arc::new(Marks {
-            state: Mutex::new(History {
-                now: first,
-                been_up: false,
-                never_up_logged: false,
+            state: Mutex::new(History::default()),
+            publisher: topic(Storage::Down {
+                since: setup.started,
             }),
-            publisher: topic(first),
             clock: setup.clock,
             log: setup.log,
         }))
@@ -145,34 +139,28 @@ impl StorageMarks {
         StorageSignal(self.0.publisher.reader())
     }
 
-    /// The history, locked for one mark.
+    /// The history, locked across one mark.
     fn history(&self) -> MutexGuard<'_, History> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whole seconds down now, on the signal's own clock, or `None` when
-    /// up: what the heartbeat prints.
+    /// up: what the heartbeat prints. Takes no lock a mark holds.
     pub fn down_secs(&self) -> Option<u64> {
-        let storage = self.history().now;
+        let storage = self.0.publisher.value();
         storage.down_secs((self.0.clock)())
-    }
-
-    /// Sets the state now and publishes it.
-    fn set(&self, history: &mut History, storage: Storage) {
-        history.now = storage;
-        self.0.publisher.publish(storage);
     }
 
     /// A sink accepted a batch: up, and `storage up` if it was down.
     pub fn accepted(&self) {
         let marks = &self.0;
         let mut history = self.history();
-        let Storage::Down { since } = history.now else {
+        let Storage::Down { since } = marks.publisher.value() else {
             return;
         };
         let now = (marks.clock)();
         history.been_up = true;
-        self.set(&mut history, Storage::Up);
+        marks.publisher.publish(Storage::Up);
         marks.log.write(&Line::StorageUp {
             down_secs: now.since(since) / MICROS_PER_SEC,
         });
@@ -185,14 +173,14 @@ impl StorageMarks {
     pub fn failed(&self, error: &str) {
         let marks = &self.0;
         let mut history = self.history();
-        let since = match history.now {
+        let since = match marks.publisher.value() {
             Storage::Up => None,
             Storage::Down { since } => Some(since),
         };
         let since = match since {
             None => {
                 let now = (marks.clock)();
-                self.set(&mut history, Storage::Down { since: now });
+                marks.publisher.publish(Storage::Down { since: now });
                 now
             }
             Some(since) if !history.been_up && !history.never_up_logged => {
@@ -211,7 +199,7 @@ impl StorageMarks {
 impl fmt::Debug for StorageMarks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("StorageMarks")
-            .field(&self.history().now)
+            .field(&self.0.publisher.value())
             .finish()
     }
 }
