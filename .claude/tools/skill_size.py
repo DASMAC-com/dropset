@@ -466,7 +466,7 @@ def base_size(root: Path, ref: str, key: str) -> int | None:
     """The subject's size at ``ref``; ``None`` when the file is new there."""
     path = file_key(key)
     if key.endswith(DESCRIPTION_SUFFIX):
-        # The raw blob: `cat-file` applies no textconv driver, as `show` may.
+        # The raw blob: `cat-file` applies no text conversion, as `show` may.
         shown = _git(root, "cat-file", "blob", f"{ref}:{path}")
         if shown.returncode != 0:
             return None
