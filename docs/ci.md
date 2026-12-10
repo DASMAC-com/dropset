@@ -489,14 +489,23 @@ the gate with nothing signed or triggered. The race's rules there:
   failed cancel is reported on the gate's line and never fails the gate:
   the run finishes, bounded by the next push's stale cancel and the per-PR
   concurrency group.
-- **Only a required check's red counts.** The race reads only the
-  CI-mirror manifest's contexts, the required set, so a red check the
-  ruleset does not require never stops it. The wait that follows reads
-  the PR's required set (`gh pr checks --required`) when a check is red,
-  and leaves a non-required red out of its conclusion: the gate stays
-  green and its line names the check (`red, non-required: <name>`). A
-  failed required read, or one naming no listed check, counts every check
-  as required.
+- **A cancel is pending, never red.** The gate makes its head cancel only
+  once the race has ended, so a cancelled check the race reads is never
+  that race's own (a stale-commit re-run in the PR's concurrency group,
+  below, or an earlier gate run on the same commit).
+  It verified nothing, so the race leaves that stage to the local side.
+- **Only a required check counts.** The race reads only the CI-mirror manifest's
+  contexts, the required set, so a red check the ruleset does not require never
+  stops it. The wait that follows reads the PR's required set
+  (`gh pr checks --required`) when a check is red or pending, and leaves a
+  non-required red or pending check out of its conclusion: the gate stays green
+  and its line names the check (`red, non-required: <name>`, or
+  `pending, non-required: <name>`). Its watch returns once every required run
+  has completed, never held by a non-required one once every required context
+  has a run. A failed required read, or one naming no listed check, counts every
+  check as required. Neither read sees a required check that has not registered,
+  so a manifest context absent from a non-empty read is pending
+  (`unregistered_required`), never a pass.
 - **A remote green settles its local twin only**, as above. When the
   remote has settled every raced check, the race ends whatever the local
   side is doing, and a stage killed that way records no remembered pass.
@@ -727,7 +736,11 @@ stops the remote run early, nothing more.
   so a ref key would let consecutive `push: main` runs, which all share
   `refs/heads/main`, evict a queued main run. The group fires only
   when a new run starts, so on its own it is too late; it backs up the
-  cancel, never replaces it. `test_ci_concurrency.py` renders each
+  cancel, never replaces it. A **re-run** of a stale commit's run is a new
+  run in the same group, so it cancels the head's run in progress: on PR
+  1027 a re-run of an older commit's passed Lint run cancelled the four
+  Lint jobs on the gate's trigger commit. Re-run only a run on the
+  current head. `test_ci_concurrency.py` renders each
   block for the three events and holds the key and the flag. The
   exceptions are deliberate. `explorer-image.yml`'s group is
   ref-keyed: its main run publishes the image tag and `latest`, so a

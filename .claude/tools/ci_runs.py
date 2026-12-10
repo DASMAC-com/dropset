@@ -829,6 +829,9 @@ def _gate(
     # ruleset's required set.
     nonrequired = verdict.get("nonrequired_failing") or []
     named = f" | red, non-required: {', '.join(nonrequired)}" if nonrequired else ""
+    held = verdict.get("nonrequired_pending") or []
+    if held:
+        named += f" | pending, non-required: {', '.join(held)}"
     line = (
         f"gate | {signed} | {triggered} | checks {verdict.get('conclusion')} "
         f"-> {tone}: {hint.get('do', '')}{named} | verdict: {verdict_out}"

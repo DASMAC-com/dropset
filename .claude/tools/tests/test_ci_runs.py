@@ -663,6 +663,17 @@ class GateTest(unittest.TestCase):
         self.assertIn("checks pass -> green", line)
         self.assertIn("red, non-required: Dropset node version", line)
 
+    def test_a_non_required_pending_is_named_on_a_green_line(self):
+        checks = [
+            *({"name": n, "bucket": "pass"} for n in self.REQUIRED),
+            {"name": "Explorer image", "bucket": "pending"},
+        ]
+        verdict = self.wait_verdict(checks, set(self.REQUIRED))
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertEqual(code, 0, line)
+        self.assertIn("checks pass -> green", line)
+        self.assertIn("pending, non-required: Explorer image", line)
+
     def test_a_required_red_still_cancels_and_exits_4(self):
         code, line = self.gate((0, "resign-branch | x"), local=(1, REMOTE_RED))
         self.assertEqual(code, 4)

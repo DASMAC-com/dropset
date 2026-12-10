@@ -647,11 +647,17 @@ def bucket_state(
     Tests jobs as passing; a ``skipping`` one means its ``Detect changes``
     failed, so it verified nothing and stays pending for the local side to
     settle. Green also needs every ``expected`` job registered, so a passing
-    subset reads as pending. ``cancel`` reads as red, the conservative side:
-    a run cancelled on this SHA verified nothing.
+    subset reads as pending. ``cancel`` reads as pending too: a run cancelled
+    on this SHA verified nothing, and the gate's red rule cancels only once
+    the race has ended, so a cancel the race reads is never this race's
+    (an earlier gate run on the same SHA may have made it). On PR 1027 it
+    was a re-run of a stale SHA's Lint run, which shared the PR's
+    concurrency group and evicted the head's; read as red, that one
+    foreign cancel made the gate cancel the other runs and exit 4. Pending
+    leaves the stage to the local side, which still settles it.
     """
     mine = [c for c in checks if pattern.search(c.get("name") or "")]
-    red = [c for c in mine if c.get("bucket") in ("fail", "cancel")]
+    red = [c for c in mine if c.get("bucket") == "fail"]
     if red:
         return "red", ",".join(c["name"] for c in red)
     names = {c.get("name") for c in mine}
