@@ -463,6 +463,32 @@ that name in the crate root hides Rust's own `core` there.
   the credentials) or `Failed` (anything else the task cannot recover
   from). Its text is the node's own words, never a venue's bytes, and
   `Display` prints it.
+- **The quote's data** (`quote.rs`) is what a quote is asked and how it
+  fails; the answer and the trait come later. A `QuoteRequest` is a
+  side, a `Specified` amount and the caller's `now` (nothing reads a
+  clock). `ExactIn` is the most the taker gives, which no answer
+  exceeds; `ExactOut` is what the taker wants, which a full answer never
+  undershoots.
+- **A venue's fee** (`VenueFee`) is a rate, the token it is paid in
+  (`FeeToken`: `Base`, `Quote`, `Input` or `Output`, stated per market,
+  never assumed), its rounding (`Down` only where the venue's rule is
+  known exactly, else `Up`), its `FeeSource` (`Setting` from the
+  manifest, `Venue` read this run, `Stored` from an earlier run) and when
+  it was read. `FeeToken::side_for(side)` names the answer amount that
+  holds it: `Base` is the input when selling base and the output when
+  buying, `Quote` the reverse. An answer lists it as a `FeeCharge`,
+  already inside that side's amount.
+- **A partial fill** (`Fill::Partial`) means the held state ran out:
+  `BookExhausted` (the whole book was held), `DepthLimit` (the side is as
+  long as the subscribed depth, so the real book may be deeper) or
+  `TicksExhausted` (a pool's held range). Rounding to a size step is
+  never partial.
+- **`QuoteError`**, in its declared order, which is also the precedence
+  when more than one applies: `ZeroAmount`, `FeeUnknown`,
+  `FeeStale { age_secs }` (pools only), `ChainCostUnknown` (pools only),
+  `Unsupported`, `EmptyBook`, `BelowMinimum { min, unit }` (`min` is the
+  smallest amount that passes, in base or quote units), `Overflow` and
+  `Model`.
 
 The node keeps no float. Clippy denies float arithmetic for the whole
 crate (`node/Cargo.toml`), and a line outside the model may allow it only

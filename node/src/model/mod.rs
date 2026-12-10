@@ -28,6 +28,11 @@ mod amount;
 mod decimal;
 mod error;
 mod fee;
+#[cfg_attr(
+    test,
+    expect(dead_code, reason = "only the quote trait and its answer build these")
+)]
+mod quote;
 mod side;
 mod status;
 mod time;
@@ -38,9 +43,15 @@ pub use amount::Amount;
 pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, DecimalError};
 #[expect(unused_imports, reason = "returned by the task kinds")]
 pub use error::AdapterError;
-#[expect(unused_imports, reason = "used by the manifest and the book")]
 pub use fee::FeeRate;
-#[expect(unused_imports, reason = "used by the book and the quote")]
+#[expect(
+    unused_imports,
+    reason = "used by the quote trait, the book and the pools"
+)]
+pub use quote::{
+    FeeCharge, FeeRounding, FeeSide, FeeSource, FeeToken, Fill, MinUnit, PartialReason, QuoteError,
+    QuoteRequest, Specified, VenueFee,
+};
 pub use side::Side;
 #[expect(unused_imports, reason = "used by the market state and the store")]
 pub use status::{Reason, Status};
