@@ -98,14 +98,19 @@ accessing an offset 4160 bytes greater than the maximum of 4096. ...
 
 (one line in the log, wrapped here). Every program build target runs through
 `programs/dropset/release/sbf_build.py`, which streams the build log and
-fails the target when it carries that line. The check reruns on every build,
+fails the target when it carries that line. It also runs the build without
+the cargo pool's `__CARGO_DEFAULT_LIB_METADATA`, whose value would change the
+program's bytes (`docs/conventions/fleet-and-cargo-pool.md` → "The cargo
+pool"). The check reruns on every build,
 an unchanged no-op rebuild included, so a failed target stays failed. Its
 unit test pins the captured text against the scan's pattern, but it cannot
 see the toolchain reword the line: re-capture it from a scratch build on
 every toolchain bump. The TUI's in-app deploy runs `anchor build` directly;
 `make tui-prebuild` builds through the wrapper first, so that build is
 normally a no-op, but an in-app rebuild after a source edit is not scanned
-(localnet only).
+(localnet only). A TUI started from a pooled dropset shell inherits the
+pool's hash switch, so its first in-app build compiles once under that hash
+instead of reusing the prebuild.
 
 **Largest frames, measured 2026-11-30** on the default build: the stable sort
 `swap` runs over its heap entries (`driftsort_main`) addresses 2,048 bytes of

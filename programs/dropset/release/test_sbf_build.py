@@ -7,6 +7,7 @@ build with an 8 KiB local array, verbatim.
 
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -67,6 +68,18 @@ class Run(unittest.TestCase):
 
     def test_usage_with_separator_but_no_command(self):
         self.assertEqual(sbf_build.main(["--"]), 2)
+
+    def test_the_build_never_sees_the_pool_hash_switch(self):
+        # Exits 3 if the child inherited the switch, so a leak fails the run.
+        code = f"import os, sys; sys.exit(3 if {sbf_build.POOL_HASH_SWITCH!r} in os.environ else 0)"
+        with unittest.mock.patch.dict(
+            sbf_build.os.environ, {sbf_build.POOL_HASH_SWITCH: "dropset-pool"}
+        ):
+            self.assertEqual(sbf_build.run(py(code)), 0)
+
+    def test_build_env_keeps_every_other_variable(self):
+        env = {"PATH": "/bin", sbf_build.POOL_HASH_SWITCH: "dropset-pool"}
+        self.assertEqual(sbf_build.build_env(env), {"PATH": "/bin"})
 
 
 if __name__ == "__main__":

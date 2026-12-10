@@ -4,7 +4,7 @@
 
 ## The cargo pool
 
-`.claude/shell/init.zsh` exports five variables (`_ds_cargo_pool`) whenever
+`.claude/shell/init.zsh` exports four variables (`_ds_cargo_pool`) whenever
 the shell is inside a dropset checkout, so every cargo there pools its
 compile load with no Makefile or CI in the loop. Cargo reads them from the
 environment, and every session verb `cd`s into the repo before launching,
@@ -40,23 +40,31 @@ so the session — and every Bash command its agent runs — inherits the pool
   library output **without a hash**, so without the variable each lane
   holds one `deps/` rlib per such crate for every checkout and flag
   set: **the wrapper key alone does not key them**. A sibling's build
-  rewrote that file, the SDK this checkout built recorded the hash of
-  the old one, and a doctest pass run after the lock (unlike a
-  compile, which rebuilds) failed `E0463` naming the SDK, a victim,
-  never the disturbed file. The site is any doctest pass depending on
-  the SDK, the interface, math-core or the program, not a fixed list.
-  Any value restores the hash and is mixed into every unit's hash, so
-  each lane rebuilds once. **Provisional**: the variable is
-  cargo-internal and undocumented, pending a survey of the supported
-  ways to share a build dir; it ends in a replacement or a ruling that
-  this stays. `test_shell_cargo_pool.py` fails if a cargo release drops
-  it. The indexer's `doctest = false` predates the fix and stays.
+  rewrites that file, and a crate this checkout built against the old
+  one (the SDK, `sdk/rs`, or the interface) records a hash that no
+  longer matches. A compile repairs that by rebuilding under the lock;
+  a doctest pass, run after it, fails `E0463` naming a crate on that
+  edge, which need not be the rewritten one. The site is any doctest
+  pass depending on the SDK, the interface, math-core or the program,
+  not a fixed list. Any value restores the hash and is mixed into every
+  unit's hash, so each lane rebuilds once. Only exactly `dropset-pool`
+  counts as the hook's own; any other value is a hand pin. Because the
+  value changes the program's bytes, every SBF build target strips it
+  (`programs/dropset/release/sbf_build.py`): the SBF triple has its own
+  `deps/`, so the `.so` stays what a build outside the pool makes.
+  **Provisional**: the variable is cargo-internal and undocumented,
+  pending a survey of the supported ways to share a build dir; it ends
+  in a replacement or a ruling that this stays.
+  `test_shell_cargo_pool.py` fails if a cargo release drops it. The
+  indexer's `doctest = false` predates the fix and stays.
   `verify_head.py` still retries an `E0463`-only doctest red once, by
   re-running `cargo test --doc` less every crate whose lib sets
   `doctest = false` (read from `cargo metadata`; unreadable metadata
   skips none), and its verdict line records the lane, the key and each
-  missing crate (`race=lane:…,key:…,crate:…`); after this fix one
-  names a session launched before it, or the variable's loss.
+  missing crate (`race=lane:…,key:…,crate:…`). A key naming another
+  checkout points at a shared key; one naming its own checkout points
+  at a slot the key cannot reach: a session launched before this fix,
+  or a cargo that dropped the variable.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.
@@ -87,7 +95,7 @@ so the session — and every Bash command its agent runs — inherits the pool
 
 **Scoped to dropset checkouts, never machine-wide.** A `chpwd` hook
 re-evaluates on every directory change: inside the base repo or any
-worktree under it all five are exported, and leaving unsets the ones the hook
+worktree under it all four are exported, and leaving unsets the ones the hook
 set while they still hold its value (a value pinned by hand survives). The
 keys are dropset paths, and another repo's intermediates do not belong in a
 lane.

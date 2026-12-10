@@ -12,7 +12,8 @@ shape, and shows a sibling's build is never reused under per-checkout wrappers
 — and is under a shared one, which is what makes the first assertion mean
 something. The binary part repeats the build-lane binary race against the
 hook's own exports. The dylib part shows the hook's hash switch gives each
-checkout its own slot for a cdylib-plus-rlib crate. Skipped where ``zsh`` or a cargo with build-dir is absent.
+checkout its own slot for a cdylib-plus-rlib crate. Skipped where ``zsh`` or a
+cargo with build-dir is absent.
 """
 
 from __future__ import annotations
@@ -424,9 +425,9 @@ class OwnBinaryTest(HookPool, unittest.TestCase):
 @unittest.skipUnless(shutil.which("zsh"), "needs zsh")
 @unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
 class HashedDylibSlotTest(HookPool, unittest.TestCase):
-    """The three cdylib workspace crates' alarm. Cargo names a dylib-type
-    crate's library output without a hash, so without the hook's
-    `__CARGO_DEFAULT_LIB_METADATA` every checkout on a lane shares one
+    """The tripwire for the cdylib workspace crates' hashed slots. Cargo
+    names a dylib-type crate's library output without a hash, so without the
+    hook's `__CARGO_DEFAULT_LIB_METADATA` every checkout on a lane shares one
     `deps/` rlib, which a sibling's build rewrites under a doctest. Two
     worktrees on one lane each build a cdylib-plus-rlib crate under the
     hook's exports: each must get its own hashed rlib, and no unhashed one may
@@ -463,7 +464,7 @@ class HashedDylibSlotTest(HookPool, unittest.TestCase):
         self.assertEqual(pools["2"][LIB_METADATA], "dropset-pool")
         names = self.rlibs(pools)
         self.assertNotIn("libunhashed.rlib", names)
-        self.assertEqual(len(names), 2, names)
+        self.assertEqual(len(set(names)), 2, names)
         self.assertTrue(all(re.fullmatch(r"libunhashed-\w+\.rlib", n) for n in names))
 
     def test_without_the_variable_the_lane_holds_one_unhashed_rlib(self) -> None:

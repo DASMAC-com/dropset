@@ -49,7 +49,8 @@ the whole fall-through inside one Bash call::
    retry is never silent. Whenever the retry starts, the line also carries
    ``race=lane:<CARGO_BUILD_BUILD_DIR>,key:<RUSTC_WORKSPACE_WRAPPER>,crate:<name>``,
    naming the lane and key the sibling's rewrite hit and the crate rustdoc
-   then could not resolve (a victim of the rewrite, never the rewritten file).
+   then could not resolve (one on the stale edge, not necessarily the
+   rewritten file).
    ``--print-doctest-retry LOG`` prints that retry for a plain
    ``make test`` log and exits, racing nothing.
 5. **HEAD moving** ends the race (commit, then call again); ``--timeout``
@@ -363,8 +364,8 @@ def race_attribution(log: Path, env=None) -> str:
     ``CARGO_TARGET_DIR`` (a pre-split session's lane), ``key`` its
     ``RUSTC_WORKSPACE_WRAPPER`` (``-`` when unset), and ``crate`` every crate
     rustdoc could not find in the doctest section, ``+``-joined. The trigger is
-    a sibling's rewrite of a shared upstream slot; the crate named is the one
-    that depended on it. A key naming another checkout points at a shared key;
+    a sibling's rewrite of a shared upstream slot; the crate named sits on
+    the stale edge and need not be the rewritten one. A key naming another checkout points at a shared key;
     one naming this checkout points at a slot the key cannot reach, an
     unhashed cdylib rlib (a session launched before the pool's
     ``__CARGO_DEFAULT_LIB_METADATA``, or a cargo that dropped it).

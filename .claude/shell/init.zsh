@@ -104,8 +104,9 @@ fi
 # then would orphan the exports it owns.
 typeset -gA _DS_CARGO_POOL_OWNED
 # Whether value $2 of per-checkout variable $1 has a shape the hook itself
-# exports: a lane directory for the target dir; otherwise the base repo or one
-# worktree, plus the wrapper's path for the wrapper key. A child shell inherits
+# exports: a lane directory for the target dir; the literal `dropset-pool` for
+# the hash switch; otherwise the base repo or one worktree, plus the wrapper's
+# path for the wrapper key. A child shell inherits
 # the variables but not the map (zsh cannot export one), so the shape is how it
 # tells an inherited value from a hand pin.
 _ds_cargo_pool_keyed() {
@@ -206,9 +207,9 @@ _ds_cargo_pool() {
   #
   # HASHED DYLIB-TYPE SLOTS. Cargo names the library output of a crate with a
   # dylib crate type WITHOUT a hash, so the three cdylib workspace crates (the
-  # interface, math-core, the program) had one `deps/` rlib per lane whatever
-  # the wrapper key: a sibling's build rewrote it, and a doctest run after the
-  # lock was released failed E0463 on the crate depending on it. Any value of
+  # interface, math-core, the program) get one `deps/` rlib per lane whatever
+  # the wrapper key: a sibling's build rewrites it, and a doctest run after the
+  # lock is released fails E0463 on a crate built against it. Any value of
   # `__CARGO_DEFAULT_LIB_METADATA` restores the hash (and is mixed into it), so
   # each checkout gets its own slot. PROVISIONAL: the variable is
   # cargo-internal and undocumented, pending the build-dir sharing survey
