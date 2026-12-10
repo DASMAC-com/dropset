@@ -196,9 +196,12 @@ neither claude.ai connector, which is the same split the spike measured.
 
 The filing fields, the filing conventions and the edge rules live in
 the filing doc: `linear-filing.md` → "The fingerprint field",
-`linear-filing.md` → "Fold coupled findings into one issue",
-`linear-filing.md` → "Blocking relations" and `linear-filing.md` →
-"Spec trees: two default edge proposals". The write-mangle rules every
+`linear-filing.md` → "The Grows field", `linear-filing.md` → "Overlap is
+a cluster, never an ordering", `linear-filing.md` → "Fold coupled
+findings into one issue", `linear-filing.md` → "Blocking relations",
+`linear-filing.md` → "Proposals and human-placed edges" and
+`linear-filing.md` → "Spec trees: two default edge proposals". The
+write-mangle rules every
 filed body obeys live in [`linear-patch.md`](linear-patch.md) →
 "Write-mangle rules for every body you file".
 

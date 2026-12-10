@@ -275,10 +275,20 @@ So, the overlap edge aside, a human places every edge, through the
 curator's tick or an advisor's filing ask; a filing skill that notices
 a new meta issue neither chains it nor queues it.
 
+The reason is that the board's **available-vs-blocked view is a
+scheduling instrument the human drives**: a hand-built blocking queue
+expressing intended order of attack, from which the *available* set is
+then sorted by priority. An auto-filed edge silently makes that view
+untrustworthy, and a wrongly-blocked issue drops out of the available
+set altogether — so a spurious edge is strictly worse than a missing
+one. A missing edge costs at most a rebase; a spurious one costs
+scheduling.
+
 ## The edge mechanism
 
 **The mechanism is `board_batch.py edges`**, and it changes none of the
-above. There is no MCP path for relations at all, so the curator
+rules in "Blocking relations". There is no MCP path for relations at
+all, so the curator
 needs *some* tool to execute the operator's decision:
 
 ```sh
@@ -319,15 +329,6 @@ bare: auto mode denies it); after the yes, `ratify-staged` step 2 runs
 computes the pairs from Linear, writes in chunks, skips any edge already present
 (a re-run resumes a partial failure), ignores closed targets, and only creates —
 the governing issue's own edges are never removed or rewritten.
-
-The reason is that the board's **available-vs-blocked view is a
-scheduling instrument the human drives**: a hand-built blocking queue
-expressing intended order of attack, from which the *available* set is
-then sorted by priority. An auto-filed edge silently makes that view
-untrustworthy, and a wrongly-blocked issue drops out of the available
-set altogether — so a spurious edge is strictly worse than a missing
-one. A missing edge costs at most a rebase; a spurious one costs
-scheduling.
 
 ## Proposals and human-placed edges
 

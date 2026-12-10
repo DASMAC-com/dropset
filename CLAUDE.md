@@ -186,9 +186,9 @@ token only on a tick (or an `attended chore` comment). It is the **one writer**
 of issues already on the board — edges (the scheduler's overlap edge aside),
 priorities, Todo bodies — and owns the
 Planning document; what a session needs changed on the board it messages to the
-curator. Detail: `linear-backlog.md` → "Backlog reviews, Todo pulls" and
-`linear-backlog.md` → "Parking an issue", `curate` and `linear-curator.md` →
-"The curator owns review".
+curator. Detail: `linear-backlog.md` → "Backlog reviews, Todo pulls",
+`linear-backlog.md` → "Parking an issue" and `linear-backlog.md` → "Which
+milestones park", `curate` and `linear-curator.md` → "The curator owns review".
 
 ### Trims are the analyst's, not a session's
 
@@ -220,7 +220,7 @@ re-point to the chain's tail preserves them). The `Claude:` batches carry no
 edge for being one. File overlap is **not** a dependency and records no
 collision link, save the overlap edge; reconciling it is the scheduler's work,
 judged on content. Detail: `docs/conventions/linear-filing.md` → "Blocking
-relations".
+relations" and `linear-filing.md` → "Proposals and human-placed edges".
 
 ## GitHub via MCP
 
