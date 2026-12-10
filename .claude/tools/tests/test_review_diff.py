@@ -589,6 +589,9 @@ class GateTests(unittest.TestCase):
         run.assert_called_once_with(["--base", "main", "--rebase", "--verify"])
         self.assertEqual((code, v["verify"]), (6, checked))
         self.assertIn("verify", rd.gate_only(v))
+        # The exit and the verdict agree: a red verify is never ready.
+        self.assertFalse(v["ready"])
+        self.assertIn("not verified", v["blockers"][-1])
 
         held = {"outcome": "held", "conflicts": ["x"]}
         recheck = mock.Mock()

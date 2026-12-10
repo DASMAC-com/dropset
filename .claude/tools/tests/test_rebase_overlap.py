@@ -823,6 +823,10 @@ class FetchModeTests(unittest.TestCase):
         cap.assert_not_called()
         ver.assert_not_called()
 
+    def test_review_diff_restates_the_unverified_exit(self):
+        # review_diff never imports this module, so it restates the code.
+        self.assertEqual(rd.REBASE_UNVERIFIED, ro.EXIT_UNVERIFIED)
+
     def test_capture_reads_the_rebased_tree_without_a_fetch(self):
         self._git(self.clone, "fetch", "-q", "origin", "main")
         self._git(self.clone, "rebase", "-q", "origin/main")

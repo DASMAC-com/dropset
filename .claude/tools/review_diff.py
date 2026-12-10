@@ -1929,6 +1929,10 @@ def measure_drift(base_ref: str) -> dict:
 #: ``rebase_overlap`` would widen by six often-edited tools.
 REBASE_TOOL = Path(__file__).resolve().parent / "rebase_overlap.py"
 
+#: ``rebase_overlap.py``'s ``EXIT_UNVERIFIED`` (``--verify`` not green),
+#: restated since that module is never imported here.
+REBASE_UNVERIFIED = 6
+
 
 def run_rebase_tool(argv: list[str]) -> tuple[int, dict, str]:
     """Run ``rebase_overlap.py`` with ``argv``: ``(exit, JSON, summary line)``.
@@ -2032,6 +2036,15 @@ def rebase_and_recheck(
             *fresh["blockers"],
             f"the rebase merged {files} with a side's added line missing; "
             "read the merge before trusting it",
+        ]
+        fresh["ready"] = False
+    if code == REBASE_UNVERIFIED:
+        # The exit and the verdict must agree: a red verify, or a capture short
+        # of ready, is never a `ready` tree whatever the re-gate read.
+        fresh["blockers"] = [
+            *fresh["blockers"],
+            "the rebased HEAD is not verified (capture or verify_head.py not "
+            "green); read `verify`",
         ]
         fresh["ready"] = False
     return code, fresh
