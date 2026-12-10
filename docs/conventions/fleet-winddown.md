@@ -183,7 +183,7 @@ Linear home in some paragraph); a Done or Canceled close deletes the named files
 after its unlock and before its `--force`-free removal.
 
 The base-checkout sessions the wind-down reaches cannot park (the park
-refuses the base checkout; only a finished session's `--end` runs there):
+refuses the base checkout; only `--end` runs there):
 
 - **A chore** stands down with the resume brief, the printed line and
   its message to the scheduler, then the stateless

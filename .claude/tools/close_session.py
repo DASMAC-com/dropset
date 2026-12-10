@@ -118,11 +118,12 @@ clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``--state`` (with ``--issue``) and no ledger: it names the client (the nearest
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
-printed), then runs the last step — the chore's close, and the analyst's,
-scheduler's and curator's end with no issue. A failed write exits 1, so the
-client stays to show why; a failed append (the state landed) keeps the client
-too, with the tab still signalled and the close logged. A park is ended to be resumed;
-``--end`` and a Done close end a finished session.
+printed), then runs the last step — the chore's close (and, with no
+``--state``, its pause), and the analyst's, scheduler's and curator's end with
+no issue. A failed write exits 1, so the client stays to show why; a failed
+append (the state landed) keeps the client too, with the tab still signalled
+and the close logged. A park and a chore's stateless ``--end`` are ended to be
+resumed; ``--end`` with a state and a Done close end a finished session.
 
 Every gate runs **before** any write, and each fails closed:
 
@@ -1390,7 +1391,7 @@ def parse_args(
     parser.add_argument(
         "--end",
         action="store_true",
-        help="end a finished session with no worktree (base checkout)",
+        help="end a base-checkout session (finished, or a chore's pause)",
     )
     parser.add_argument("--issue", default=None, help="ENG-### when the branch is not")
     parser.add_argument(
