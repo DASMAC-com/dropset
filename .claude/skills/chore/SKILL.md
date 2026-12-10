@@ -136,7 +136,8 @@ worktree".
    — a fleet wind-down message, or a stand-down blocked on another
    task: append the next step as a resume brief, print and message the
    scheduler "Standing down; ready to resume tomorrow.", then the
-   stateless `--end` above as the last call. A tab signal alone is
+   stateless `--end` above as the last call (a refusal keeps the
+   client: say why, fix it and re-run). A tab signal alone is
    repainted by the live session's own hooks
    (`docs/conventions/fleet-winddown.md` → "The stand-down (read this
    when messaged)").

@@ -122,8 +122,9 @@ printed), then runs the last step — the chore's close (and, with no
 ``--state``, its pause), and the analyst's, scheduler's and curator's end with
 no issue. A failed write exits 1, so the client stays to show why; a failed
 append (the state landed) keeps the client too, with the tab still signalled
-and the close logged. A park and a chore's stateless ``--end`` are ended to be
-resumed; ``--end`` with a state and a Done close end a finished session.
+and the close logged. A park, and a chore's stateless ``--end`` at a pause, are
+ended to be resumed; every other ``--end`` and a Done close end a finished
+session.
 
 Every gate runs **before** any write, and each fails closed:
 
