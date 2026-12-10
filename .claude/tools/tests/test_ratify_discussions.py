@@ -8,6 +8,7 @@ it from embedded fixtures, so nothing here touches Linear.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -620,6 +621,7 @@ class MarkedAllDayTests(_Base):
     def _gone_reply(self):
         """A stored reply on ENG-99, a discussion deleted or moved out of the
         project by hand, beside a live discussion's reply."""
+        self._no_fresh_retry_sleep()
         fake = FakeTalk([_inbox(1), self.talk()])
         self._reply(fake)
         store = rs.read_json_store(rs.DISCUSSION_STORE)
@@ -644,6 +646,24 @@ class MarkedAllDayTests(_Base):
         self.assertNotIn("DROPPED", out)
         self.assertEqual(self.stored("ENG-99"), {})
         self.assertIn("ENG-9", out)
+
+    def _no_fresh_retry_sleep(self):
+        """A gone id is re-read once after a delay; skip the wait."""
+        patcher = mock.patch("board_batch.time.sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_ask_whose_every_stored_reply_is_gone_refuses_but_drops(self):
+        self._no_fresh_retry_sleep()
+        store = {"ENG-99": {"replies": [{"id": "c-x", "on": "Why?", "reply": "Held."}]}}
+        rs.write_json_store(rs.DISCUSSION_STORE, store)
+        fake = FakeTalk([_inbox(1)])
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            with self.assertRaisesRegex(RatifyError, "nothing to ask"):
+                self._run(fake, ["ask", "--pool", "inbox"])
+        self.assertIn("DROPPED ENG-99 |", err.getvalue())
+        # The drop sticks though the ask refused.
+        self.assertEqual(self.stored("ENG-99"), {})
 
     def test_a_thread_opened_after_the_fetch_waits_for_the_next(self):
         fake = FakeTalk(
