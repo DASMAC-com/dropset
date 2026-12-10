@@ -788,14 +788,14 @@ async fn a_failed_writer_marks_storage_down_and_a_stopped_one_does_not() {
     let (handle, marks) = writer_loop(&journal, acts);
     marks.accepted();
     journal.until(1, is_line).await;
-    let storage = marks.signal();
-    assert_eq!(storage.get(), Storage::Down { since: at(3) });
+    let mut storage = marks.signal();
+    assert_eq!(storage.latest(), Storage::Down { since: at(3) });
 
     // The second run, a second later, is accepted, then stopped.
     journal.until(2, is_ran).await;
     marks.accepted();
     handle.stage(&[TaskKind::Writer], 5 * SECOND).await;
-    assert_eq!(storage.get(), Storage::Up);
+    assert_eq!(storage.latest(), Storage::Up);
     let kept = journal.storage.lines();
     assert_eq!(kept.len(), 3, "{kept:?}");
     assert_eq!(kept[0], "storage up down_secs=0");
@@ -811,7 +811,7 @@ async fn a_writer_failing_while_down_keeps_since() {
     let journal = Journal::new();
     let (_handle, marks) = writer_loop(&journal, vec![Act::Panic, failed("no sink")]);
     journal.until(2, is_line).await;
-    assert_eq!(marks.signal().get(), Storage::Down { since: START });
+    assert_eq!(marks.signal().latest(), Storage::Down { since: START });
     // Never up: only the first failure of the run writes the line.
     let kept = journal.storage.lines();
     assert_eq!(kept.len(), 1, "{kept:?}");
@@ -824,7 +824,7 @@ async fn a_writer_that_returns_marks_storage_down() {
     let (_handle, marks) = writer_loop(&journal, vec![Act::ReturnOk, Act::UntilStop(Ok(()))]);
     marks.accepted();
     journal.until(1, is_line).await;
-    assert_eq!(marks.signal().get(), Storage::Down { since: START });
+    assert_eq!(marks.signal().latest(), Storage::Down { since: START });
     let kept = journal.storage.lines();
     assert!(
         kept[1].starts_with("storage down error=\"the writer returned\""),
@@ -843,8 +843,8 @@ async fn every_task_reads_the_one_signal() {
         let kept = Arc::clone(&kept);
         let ran = ran.clone();
         async move {
-            let mut storage = context.storage;
-            kept.lock().unwrap().push(storage.get());
+            let mut storage = context.topics.storage();
+            kept.lock().unwrap().push(storage.latest());
             ran.push(Seen::Ran(context.id));
             let changed = storage.changed().await;
             kept.lock().unwrap().push(changed);

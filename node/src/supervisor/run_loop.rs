@@ -21,6 +21,7 @@ use super::task::{with_current_task, Stop, TaskContext, TaskSpec};
 use super::transition::{transition, Action, Event, Task};
 use super::{TaskError, TaskId, TaskKind, TaskState};
 use crate::health::HealthFile;
+use crate::messaging::Topics;
 use crate::writer::StorageMarks;
 
 /// Why a task was refused. The caller turns either into a setup failure.
@@ -219,6 +220,8 @@ pub struct Supervisor {
     health: Option<(HealthFile, Instant)>,
     /// Made once, here, so it outlives every run of the writer.
     storage: StorageMarks,
+    /// Built once, before any task starts; every run gets a clone.
+    topics: Topics,
 }
 
 impl Supervisor {
@@ -239,6 +242,7 @@ impl Supervisor {
             counters: Arc::clone(&counters),
         };
         let storage = StorageMarks::new(effects.storage.clone());
+        let topics = Topics::new(storage.signal());
         let supervisor = Self {
             slots: vec![],
             running: JoinSet::new(),
@@ -255,6 +259,7 @@ impl Supervisor {
             last_beat: 0,
             health: None,
             storage,
+            topics,
         };
         (supervisor, handle)
     }
@@ -650,7 +655,7 @@ impl Supervisor {
         let context = TaskContext {
             id: slot.spec.id.clone(),
             stop: slot.stop.clone(),
-            storage: self.storage.signal(),
+            topics: self.topics.clone(),
         };
         let run = Arc::clone(&slot.spec.run);
         slot.panic = NoteSlot::default();

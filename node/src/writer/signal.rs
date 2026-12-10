@@ -1,18 +1,17 @@
 //! The storage signal: whether a sink is taking the node's records. The
 //! supervisor makes it once, at start, and it outlives every run of the
-//! writer. Every task reads it through a [`StorageSignal`]; only the
-//! writer, and the supervisor when the writer fails, move it, through
-//! [`StorageMarks`]. The runtime publishes it, logs its changes and
-//! reports it on the heartbeat, and nothing in the runtime stops or slows
-//! on it.
+//! writer. It is a topic: every task reads it through a [`StorageSignal`],
+//! from `topics.storage()`; only the writer, and the supervisor when the
+//! writer fails, move it, through [`StorageMarks`], which holds its
+//! publisher. The runtime publishes it, logs its changes and reports it on
+//! the heartbeat, and nothing in the runtime stops or slows on it.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tokio::sync::watch;
-
 use crate::logger::{Line, Logger};
+use crate::messaging::{topic, Closed, Publisher, Reader};
 use crate::model::UnixMicros;
 
 const MICROS_PER_SEC: u64 = 1_000_000;
@@ -43,25 +42,25 @@ impl Storage {
     }
 }
 
-/// How a task reads the signal. Cheap to clone; each clone sees changes
-/// on its own.
+/// How a task reads the signal, a topic's reader. Cheap to clone; each
+/// clone sees changes on its own.
 #[derive(Clone, Debug)]
-pub struct StorageSignal(watch::Receiver<Storage>);
+pub struct StorageSignal(Reader<Storage>);
 
 impl StorageSignal {
-    /// The state now.
-    pub fn get(&self) -> Storage {
-        *self.0.borrow()
+    /// The state now, marked seen.
+    pub fn latest(&mut self) -> Storage {
+        self.0.latest()
     }
 
     /// Waits for the next change and returns the newest state: a slow
     /// reader sees only the latest. On a signal nothing can set any more
     /// it waits for good, so a reader's `select!` arm never spins.
     pub async fn changed(&mut self) -> Storage {
-        if self.0.changed().await.is_err() {
-            std::future::pending::<()>().await;
+        match self.0.changed().await {
+            Ok(storage) => storage,
+            Err(Closed) => std::future::pending().await,
         }
-        *self.0.borrow_and_update()
     }
 }
 
@@ -108,7 +107,7 @@ struct Marks {
     /// Locked across each mark, so the lines come in the order the
     /// signal moved.
     state: Mutex<History>,
-    sender: watch::Sender<Storage>,
+    publisher: Publisher<Storage>,
     clock: Clock,
     log: Arc<dyn StorageLog>,
 }
@@ -125,12 +124,11 @@ struct History {
 impl StorageMarks {
     /// The signal, down since `setup.started`.
     pub fn new(setup: StorageSetup) -> Self {
-        let sender = watch::Sender::new(Storage::Down {
-            since: setup.started,
-        });
         Self(Arc::new(Marks {
             state: Mutex::new(History::default()),
-            sender,
+            publisher: topic(Storage::Down {
+                since: setup.started,
+            }),
             clock: setup.clock,
             log: setup.log,
         }))
@@ -138,26 +136,31 @@ impl StorageMarks {
 
     /// A new reader of the signal.
     pub fn signal(&self) -> StorageSignal {
-        StorageSignal(self.0.sender.subscribe())
+        StorageSignal(self.0.publisher.reader())
+    }
+
+    /// The history, locked across one mark.
+    fn history(&self) -> MutexGuard<'_, History> {
+        self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whole seconds down now, on the signal's own clock, or `None` when
-    /// up: what the heartbeat prints.
+    /// up: what the heartbeat prints. Takes no lock a mark holds.
     pub fn down_secs(&self) -> Option<u64> {
-        let storage = *self.0.sender.borrow();
+        let storage = self.0.publisher.value();
         storage.down_secs((self.0.clock)())
     }
 
     /// A sink accepted a batch: up, and `storage up` if it was down.
     pub fn accepted(&self) {
         let marks = &self.0;
-        let mut history = marks.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let Storage::Down { since } = *marks.sender.borrow() else {
+        let mut history = self.history();
+        let Storage::Down { since } = marks.publisher.value() else {
             return;
         };
         let now = (marks.clock)();
         history.been_up = true;
-        marks.sender.send_replace(Storage::Up);
+        marks.publisher.publish(Storage::Up);
         marks.log.write(&Line::StorageUp {
             down_secs: now.since(since) / MICROS_PER_SEC,
         });
@@ -169,15 +172,15 @@ impl StorageMarks {
     /// first failure of a run never up writes the line.
     pub fn failed(&self, error: &str) {
         let marks = &self.0;
-        let mut history = marks.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let since = match *marks.sender.borrow() {
+        let mut history = self.history();
+        let since = match marks.publisher.value() {
             Storage::Up => None,
             Storage::Down { since } => Some(since),
         };
         let since = match since {
             None => {
                 let now = (marks.clock)();
-                marks.sender.send_replace(Storage::Down { since: now });
+                marks.publisher.publish(Storage::Down { since: now });
                 now
             }
             Some(since) if !history.been_up && !history.never_up_logged => {
@@ -196,7 +199,7 @@ impl StorageMarks {
 impl fmt::Debug for StorageMarks {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("StorageMarks")
-            .field(&*self.0.sender.borrow())
+            .field(&self.0.publisher.value())
             .finish()
     }
 }
@@ -297,9 +300,9 @@ mod tests {
     async fn it_starts_down_since_the_run_started() {
         let (marks, kept) = marks();
         advance(5 * SECOND).await;
-        let signal = marks.signal();
-        assert_eq!(signal.get(), Storage::Down { since: START });
-        assert_eq!(signal.get().down_secs(at(5)), Some(5));
+        let mut signal = marks.signal();
+        assert_eq!(signal.latest(), Storage::Down { since: START });
+        assert_eq!(signal.latest().down_secs(at(5)), Some(5));
         assert!(kept.lines().is_empty());
     }
 
@@ -308,7 +311,7 @@ mod tests {
         let (marks, kept) = marks();
         advance(3 * SECOND).await;
         marks.accepted();
-        assert_eq!(marks.signal().get(), Storage::Up);
+        assert_eq!(marks.signal().latest(), Storage::Up);
         assert_eq!(Storage::Up.down_secs(at(9)), None);
         // A second accept while up changes nothing and writes nothing.
         marks.accepted();
@@ -322,7 +325,7 @@ mod tests {
         marks.failed("refused");
         advance(SECOND).await;
         marks.failed("refused again");
-        assert_eq!(marks.signal().get(), Storage::Down { since: START });
+        assert_eq!(marks.signal().latest(), Storage::Down { since: START });
         let line = format!("storage down error=\"refused\" since={}", since(0));
         assert_eq!(kept.lines(), [line]);
     }
@@ -335,7 +338,7 @@ mod tests {
         marks.failed("timed out");
         advance(4 * SECOND).await;
         marks.failed("timed out");
-        assert_eq!(marks.signal().get(), Storage::Down { since: at(10) });
+        assert_eq!(marks.signal().latest(), Storage::Down { since: at(10) });
         advance(SECOND).await;
         marks.accepted();
         assert_eq!(
@@ -349,7 +352,7 @@ mod tests {
         // The next outage logs again: every time it goes down.
         advance(SECOND).await;
         marks.failed("unavailable");
-        assert_eq!(marks.signal().get(), Storage::Down { since: at(16) });
+        assert_eq!(marks.signal().latest(), Storage::Down { since: at(16) });
         assert_eq!(kept.lines().len(), 4);
     }
 
@@ -384,7 +387,7 @@ mod tests {
         let (marks, _) = marks();
         let mut signal = marks.signal();
         drop(marks);
-        assert_eq!(signal.get(), Storage::Down { since: START });
+        assert_eq!(signal.latest(), Storage::Down { since: START });
         let waited = tokio::time::timeout(60 * SECOND, signal.changed()).await;
         assert!(waited.is_err(), "a closed signal must not wake its reader");
     }
