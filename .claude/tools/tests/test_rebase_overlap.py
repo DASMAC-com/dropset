@@ -645,22 +645,142 @@ class FetchModeTests(unittest.TestCase):
             self.upstream_tip,
         )
 
-    def test_a_predicted_conflict_holds_and_names_the_exact_command(self):
-        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
-            fh.write("this branch's lock\n")
-        self._git(self.clone, "add", "pnpm-lock.yaml")
-        self._git(self.clone, "commit", "-q", "-m", "lock", "--no-gpg-sign")
+    def test_a_predicted_conflict_rebases_into_the_stop_and_names_the_audit(self):
+        self._conflicting_commit()
         head = self._git(self.clone, "rev-parse", "HEAD")
         code, block, err, _ = self._rebase()
-        self.assertEqual(code, ro.EXIT_HELD)
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        self.assertEqual((code, block["outcome"]), (ro.EXIT_STOPPED, "stopped"))
+        self.assertEqual(block["predicted"], ["pnpm-lock.yaml"])
         self.assertEqual(block["conflicts"], ["pnpm-lock.yaml"])
-        # The locked probe already ran, so the hold names the unsigned form.
+        self.assertTrue(ro.rebase_in_progress())
         self.assertEqual(
-            block["next"], "git rebase --no-gpg-sign origin/main, then resolve"
+            block["next"],
+            "python3 .claude/tools/rebase_overlap.py --from "
+            f"{self.fork_point} --to origin/main --audit {head}",
         )
+        self.assertIn("git rebase --continue, then python3", err)
+
+    def test_a_predicted_wasm_conflict_holds_with_nothing_moved(self):
+        head = self._git(self.clone, "rev-parse", "HEAD")
+        real = ro.analyze
+
+        def overlapping(*args):
+            return {**real(*args), "overlap": [ro.WASM_BINARY]}
+
+        with (
+            mock.patch.object(ro, "analyze", side_effect=overlapping),
+            mock.patch.object(ro, "predicted_conflicts", return_value=[ro.WASM_BINARY]),
+        ):
+            code, block, err, _ = self._rebase()
+        self.assertEqual((code, block["outcome"]), (ro.EXIT_HELD, "held"))
+        # The locked probe already ran, so the hold names the unsigned form.
+        self.assertIn("then git rebase --no-gpg-sign origin/main", block["next"])
         self.assertIn("HELD", err)
         self.assertEqual(self._git(self.clone, "rev-parse", "HEAD"), head)
         self.assertFalse(ro.rebase_in_progress())
+
+    def test_audit_checks_a_resolved_rebase_against_the_named_head(self):
+        self._conflicting_commit()
+        _, block, _, _ = self._rebase()
+        # Resolve keeping both sides' lines, then finish the rebase.
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("pnpm-lock.yaml\nthis branch's lock\n")
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "-c", "core.editor=true", "rebase", "--continue")
+        argv = block["next"].split()[1:]  # drop `python3`
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = ro.run(argv)
+        audited = json.loads(out.getvalue())["rebase"]
+        self.assertEqual((code, audited["outcome"]), (0, "audited"))
+        self.assertEqual(audited["completeness"]["checked"], 1)
+        self.assertIn("audit: resolved rebase; 1 overlap file(s) merged complete",
+                      err.getvalue())  # fmt: skip
+
+    def test_audit_takes_a_resolution_that_drops_a_side_as_incomplete(self):
+        self._conflicting_commit()
+        _, block, _, _ = self._rebase()
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write("pnpm-lock.yaml\n")  # main's side only: ours is lost
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "-c", "core.editor=true", "rebase", "--continue")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = ro.run(block["next"].split()[1:])
+        self.assertEqual(code, ro.EXIT_INCOMPLETE)
+
+    def test_audit_refuses_while_the_rebase_is_still_stopped(self):
+        self._conflicting_commit()
+        _, block, _, _ = self._rebase()
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = ro.run(block["next"].split()[1:])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["rebase"]["outcome"], "in-progress")
+
+    def test_audit_and_verify_flag_misuse_is_a_usage_error(self):
+        for argv in (
+            ["--base", "main", "--audit", "abc"],
+            ["--from", "x", "--verify"],
+            ["--from", "x", "--to", "main", "--audit", "abc", "--verify"],
+        ):
+            with (
+                self.subTest(argv=argv),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                ro.run(["rebase_overlap.py", *argv])
+
+    def _verify_rebase(self, captured, verdict=(0, "verify-head: GREEN abc")):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            # Locked, so the replay never meets the host's signer.
+            mock.patch.object(ro, "signing_probe", return_value=(1, "LOCKED")),
+            mock.patch.object(ro, "capture", return_value=captured) as cap,
+            mock.patch.object(ro, "run_verify", return_value=verdict) as ver,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = ro.run(["rebase_overlap.py", "--base", "main", "--rebase",
+                           "--verify"])  # fmt: skip
+        return code, json.loads(out.getvalue()), err.getvalue(), cap, ver
+
+    READY = {"fingerprint": "f" * 64, "head": "a" * 40, "ready": True, "blockers": []}
+
+    def test_verify_captures_and_verifies_after_a_landed_rebase(self):
+        code, printed, err, cap, ver = self._verify_rebase(self.READY)
+        self.assertEqual(code, 0)
+        cap.assert_called_once_with("main")
+        ver.assert_called_once_with()
+        self.assertEqual(printed["verify"]["capture"]["fingerprint"], "f" * 64)
+        self.assertIn(f"capture: fingerprint {'f' * 64} at {'a' * 12}", err)
+        self.assertIn("verify-head: GREEN abc", err)
+
+    def test_verify_red_or_a_blocked_capture_exits_unverified(self):
+        code, *_ = self._verify_rebase(self.READY, (1, "verify-head: RED lint"))
+        self.assertEqual(code, ro.EXIT_UNVERIFIED)
+        blocked = dict(self.READY, ready=False, blockers=["empty diff"])
+        code, _, err, _, _ = self._verify_rebase(blocked)
+        self.assertEqual(code, ro.EXIT_UNVERIFIED)
+        self.assertIn("capture: NOT ready, empty diff", err)
+
+    def test_verify_never_runs_on_a_rebase_that_stopped(self):
+        self._conflicting_commit()
+        code, printed, _, cap, ver = self._verify_rebase(self.READY)
+        self.addCleanup(self._git, self.clone, "rebase", "--abort")
+        self.assertEqual(code, ro.EXIT_STOPPED)
+        self.assertNotIn("verify", printed)
+        cap.assert_not_called()
+        ver.assert_not_called()
+
+    def test_capture_reads_the_rebased_tree_without_a_fetch(self):
+        self._git(self.clone, "fetch", "-q", "origin", "main")
+        self._git(self.clone, "rebase", "-q", "origin/main")
+        captured = ro.capture("main")
+        self.assertEqual(set(captured), {"fingerprint", "head", "ready", "blockers"})
+        self.assertEqual(captured["head"], self._git(self.clone, "rev-parse", "HEAD"))
+        self.assertTrue(captured["fingerprint"])
 
     def test_a_rebase_git_refuses_is_a_failure_not_a_stop(self):
         with open("mine.md", "w", encoding="utf-8") as fh:
