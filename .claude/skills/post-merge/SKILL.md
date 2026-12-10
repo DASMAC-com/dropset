@@ -92,7 +92,8 @@ chose; an unasked one is a dropped step.
    (`curate-<day>`, via `ListAgents`; else the scheduler). Write the
    ledger the close takes, `[]` when empty:
    `<scratchpad>/leftovers.json`, one `{"item", "disposition", "ref"}`
-   each. A captured operator action is never restated; an uncaptured
+   each (`"dropped — <reason>"` fills an empty `ref`). A captured
+   operator action is never restated; an uncaptured
    one is filed first (same doc → "A close never recites a captured
    operator action").
 

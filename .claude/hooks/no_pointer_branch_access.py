@@ -13,7 +13,8 @@ could take, in a Bash command or a GitHub MCP tool call:
   `--all` / `--branches` push, which can carry either;
 * a writing `gh api` call (a method other than GET, or any field) naming
   either branch as a path segment or a field value — a ref update or
-  deletion, a merge into it, a rename — or a GraphQL mutation naming one;
+  deletion, a merge into it, a rename — or a GraphQL mutation naming one
+  (the path percent-decoded first, as GitHub decodes it);
 * an approval of a waiting deployment (`pending_deployments`);
 * a hand run of `node-staging.yml` or `node-image.yml`, by file or display
   name (`Node staging`, `Node image`, any case), by `gh workflow run`, the
@@ -40,6 +41,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 
 try:
     import _shell_tokens as sh
@@ -147,6 +149,22 @@ def _git(argv):
     return None
 
 
+def _decoded(path):
+    """`path` percent-decoded to a fixed point, before it is split or matched.
+
+    GitHub decodes a path once (`node-staging%2Eyml` resolves the workflow;
+    `%252E` is a 404), so one pass is what a dispatch can exploit. Decoding
+    until nothing changes refuses the deeper encodings too: a spurious deny
+    on a path that would 404 costs nothing, a missed one moves a pointer.
+    """
+    for _ in range(MAX_DEPTH):
+        decoded = urllib.parse.unquote(path)
+        if decoded == path:
+            break
+        path = decoded
+    return path
+
+
 def _gh_api(args):
     method = None
     fields = []
@@ -181,7 +199,7 @@ def _gh_api(args):
         method = "POST" if fields or has_input else "GET"
     if method == "GET":
         return None
-    path = positional[0] if positional else ""
+    path = _decoded(positional[0]) if positional else ""
     segments = [s for s in re.split(r"[/?&]", path) if s]
     values = [f.partition("=")[2] for f in fields]
     if "pending_deployments" in segments:
@@ -373,6 +391,20 @@ CASES = [
         "gh api -X POST repos/o/r/actions/workflows/node-staging.yml/dispatches -f ref=main",
         True,
     ),
+    # A percent-encoded path segment, which GitHub decodes once; a double
+    # encoding (a 404 there) is refused too, and so is an encoded pointer ref.
+    (
+        "Bash",
+        "gh api -X POST repos/o/r/actions/workflows/node-staging%2Eyml/dispatches -f ref=main",
+        True,
+    ),
+    (
+        "Bash",
+        "gh api -X POST repos/o/r/actions/workflows/node-staging%252Eyml/dispatches -f ref=main",
+        True,
+    ),
+    ("Bash", "gh api -X DELETE repos/o/r/git/refs/heads/%70rod", True),
+    ("Bash", "gh api repos/o/r/actions/workflows/node-staging%2Eyml", False),
     # The label, outside the tool.
     ("Bash", "gh pr edit 12 --add-label staging", True),
     ("Bash", "gh pr edit --remove-label=staging", True),
