@@ -48,21 +48,24 @@ def waiting(**kw):
 
 
 class Split(unittest.TestCase):
-    def test_in_review_finishes_and_everything_else_pauses(self):
+    def test_without_a_pr_in_review_finishes_and_everything_else_pauses(self):
         self.assertEqual(fw.split("In Review"), fw.FINISH)
         for state in ("In Progress", "Todo", None):
             self.assertEqual(fw.split(state), fw.PAUSE)
 
     def test_one_row_per_verdict(self):
+        # Tags run against verdict order, so the sort by verdict is what's seen.
         listed = fw.rows(
-            [issue(1, "In Review"), issue(2, "In Progress"), issue(3, "In Progress")],
+            [issue(3, "In Review"), issue(2, "In Progress"), issue(1, "In Progress")],
             {"1", "2", "3"},
-            {"1": [pr(10)], "2": [waiting()], "3": [pr(30)]},  # 3: no checks ran
+            {"3": [pr(30)], "2": [waiting()], "1": [pr(10)]},  # 1: no checks ran
         )
         self.assertEqual(
             [(r["tag"], r["group"]) for r in listed],
-            [("1", fw.FINISH), ("2", fw.FINISH_ON_GREEN), ("3", fw.PAUSE)],
+            [("3", fw.FINISH), ("2", fw.FINISH_ON_GREEN), ("1", fw.PAUSE)],
         )
+        text = "\n".join(fw.summary(listed, None))
+        self.assertIn("finish-on-green (1):\n  2 [In Progress]", text)
 
     def test_finish_on_green_needs_every_part_of_the_signal(self):
         cases = (
@@ -91,6 +94,9 @@ class Split(unittest.TestCase):
 
     def test_an_unread_or_missing_pr_pauses(self):
         self.assertEqual(fw.split("In Progress", None), fw.PAUSE)
+        for commits in (None, {"nodes": []}, {"nodes": [None]}):
+            bare = {**waiting(), "commits": commits}
+            self.assertEqual(fw.split("In Progress", bare), fw.PAUSE)
         row = fw.rows([issue(2, "In Progress")], {"2"}, None)[0]
         self.assertEqual((row["group"], row["draft"]), (fw.PAUSE, "?"))
 

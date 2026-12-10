@@ -82,7 +82,7 @@ FINISH_MESSAGE = _message(FINISH)
 PAUSE_MESSAGE = _message(PAUSE)
 FINISH_ON_GREEN_MESSAGE = (
     f"Fleet wind-down, verdict {FINISH_ON_GREEN}: start nothing new; one "
-    f"wait_for_checks.py --timeout {CHECKS_WAIT_SECONDS}; on green "
+    f"wait_for_checks.py --pr <n> --timeout {CHECKS_WAIT_SECONDS}; on green "
     f"enqueue and finish, on anything else park. Steps: {WINDDOWN_DOC}, section "
     f'"{STAND_DOWN_SECTION}".'
 )
@@ -96,7 +96,7 @@ MESSAGES = {
 def checks_state(pr: dict) -> str | None:
     """The head commit's check-rollup state, or None when no check reported."""
     nodes = (pr.get("commits") or {}).get("nodes") or []
-    commit = (nodes[-1] if nodes else {}).get("commit") or {}
+    commit = ((nodes[-1] if nodes else None) or {}).get("commit") or {}
     return (commit.get("statusCheckRollup") or {}).get("state")
 
 
