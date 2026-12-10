@@ -1,8 +1,9 @@
 # cspell:word binexe
+# cspell:word libunhashed
 # cspell:word nocapture
 """Tests for the cargo pool's per-checkout keys in ``.claude/shell/init.zsh``.
 
-Three parts. The launcher part sources a copy of the file placed in a
+Four parts. The launcher part sources a copy of the file placed in a
 throwaway base checkout (the file derives its repo root from its own location)
 with a stub ``claude`` that prints the keys it was handed, so it reads back
 what a real session would start under. The cargo part builds one tiny
@@ -10,7 +11,8 @@ workspace from two checkouts into one shared build directory, the lane's
 shape, and shows a sibling's build is never reused under per-checkout wrappers
 — and is under a shared one, which is what makes the first assertion mean
 something. The binary part repeats the build-lane binary race against the
-hook's own exports. Skipped where ``zsh`` or a cargo with build-dir is absent.
+hook's own exports. The dylib part shows the hook's hash switch gives each
+checkout its own slot for a cdylib-plus-rlib crate. Skipped where ``zsh`` or a cargo with build-dir is absent.
 """
 
 from __future__ import annotations
@@ -29,9 +31,12 @@ SHELL = Path(__file__).resolve().parents[2] / "shell"
 INIT = SHELL / "init.zsh"
 WRAPPER = SHELL / "rustc-workspace-wrapper"
 KEYS = ("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
-#: What a launch is probed for: the keys, and the target dir the hook must not
-#: export (the lane is the build dir, so final artifacts stay per checkout).
-PROBED = (*KEYS, "CARGO_TARGET_DIR")
+#: Restores the hash on a dylib-type crate's rlib (cargo-internal).
+LIB_METADATA = "__CARGO_DEFAULT_LIB_METADATA"
+#: What a launch is probed for: the keys, the hash switch, and the target dir
+#: the hook must not export (the lane is the build dir, so final artifacts stay
+#: per checkout).
+PROBED = (*KEYS, LIB_METADATA, "CARGO_TARGET_DIR")
 
 _PROBE = "; ".join(f'print -r -- "{k}=${{{k}-}}"' for k in PROBED)
 #: Every step of `_ds_task_start` that reaches outside the shell is stubbed,
@@ -109,6 +114,7 @@ class LaunchKeysTest(unittest.TestCase):
             "CARGO_BUILD_BUILD_DIR": f"{self.tmp.name}/.cargo/target/dropset{lane}",
             "RUSTC_WORKSPACE_WRAPPER": str(root / ".claude" / "shell" / WRAPPER.name),
             "CLIPPY_CONF_DIR": str(root),
+            LIB_METADATA: "dropset-pool",
             "CARGO_TARGET_DIR": "",
         }
 
@@ -296,33 +302,9 @@ BIN_TEST = (
 )
 
 
-@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
-@unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
-class OwnBinaryTest(unittest.TestCase):
-    """The build-lane binary race, against the hook's own exports. Two
-    worktrees of one fake base repo, on one lane, each hold package `binexe`
-    whose binary prints the worktree's tag. Worktree 2 compiles its test
-    without running it, worktree 3 builds its binary, then 2's test runs: its
-    `CARGO_BIN_EXE_binexe` must name 2's own binary. The control shares the
-    lane as the target dir, the pre-split shape, and runs 3's binary."""
-
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.repo = Path(self.tmp.name).resolve() / "repo"
-        (self.repo / ".claude" / "shell").mkdir(parents=True)
-        shutil.copy(INIT, self.repo / ".claude" / "shell" / "init.zsh")
-        for tag in ("2", "3"):
-            wt = self.repo / ".claude" / "worktrees" / tag
-            (wt / ".claude" / "shell").mkdir(parents=True)
-            shutil.copy(WRAPPER, wt / ".claude" / "shell" / WRAPPER.name)
-            (wt / "src").mkdir()
-            (wt / "tests").mkdir()
-            (wt / "Cargo.toml").write_text(
-                '[package]\nname = "binexe"\nversion = "0.1.0"\n'
-                'edition = "2021"\n\n[workspace]\n'
-            )
-            (wt / "src" / "main.rs").write_text(BIN_MAIN.format(name=f"wt-{tag}"))
-            (wt / "tests" / "which.rs").write_text(BIN_TEST)
+class HookPool:
+    """Two worktrees of one fake base repo under `self.repo`, and the pool
+    the real hook exports in each (`setUp` is the test class's)."""
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -371,6 +353,35 @@ class OwnBinaryTest(unittest.TestCase):
             check=True,
         ).stdout
 
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+@unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
+class OwnBinaryTest(HookPool, unittest.TestCase):
+    """The build-lane binary race, against the hook's own exports. Two
+    worktrees of one fake base repo, on one lane, each hold package `binexe`
+    whose binary prints the worktree's tag. Worktree 2 compiles its test
+    without running it, worktree 3 builds its binary, then 2's test runs: its
+    `CARGO_BIN_EXE_binexe` must name 2's own binary. The control shares the
+    lane as the target dir, the pre-split shape, and runs 3's binary."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name).resolve() / "repo"
+        (self.repo / ".claude" / "shell").mkdir(parents=True)
+        shutil.copy(INIT, self.repo / ".claude" / "shell" / "init.zsh")
+        for tag in ("2", "3"):
+            wt = self.repo / ".claude" / "worktrees" / tag
+            (wt / ".claude" / "shell").mkdir(parents=True)
+            shutil.copy(WRAPPER, wt / ".claude" / "shell" / WRAPPER.name)
+            (wt / "src").mkdir()
+            (wt / "tests").mkdir()
+            (wt / "Cargo.toml").write_text(
+                '[package]\nname = "binexe"\nversion = "0.1.0"\n'
+                'edition = "2021"\n\n[workspace]\n'
+            )
+            (wt / "src" / "main.rs").write_text(BIN_MAIN.format(name=f"wt-{tag}"))
+            (wt / "tests" / "which.rs").write_text(BIN_TEST)
+
     def race(self, pools: dict[str, dict[str, str]]) -> str:
         """Run the sequence and return what worktree 2's test printed."""
         built = self.cargo("2", pools["2"], "test", "--no-run", "--message-format=json")
@@ -408,6 +419,61 @@ class OwnBinaryTest(unittest.TestCase):
             pool["CARGO_TARGET_DIR"] = pool.pop("CARGO_BUILD_BUILD_DIR")
             pools[tag] = pool
         self.assertIn("wt-3", self.race(pools))
+
+
+@unittest.skipUnless(shutil.which("zsh"), "needs zsh")
+@unittest.skipUnless(HAS_BUILD_DIR, "needs cargo with build-dir")
+class HashedDylibSlotTest(HookPool, unittest.TestCase):
+    """The three cdylib workspace crates' alarm. Cargo names a dylib-type
+    crate's library output without a hash, so without the hook's
+    `__CARGO_DEFAULT_LIB_METADATA` every checkout on a lane shares one
+    `deps/` rlib, which a sibling's build rewrites under a doctest. Two
+    worktrees on one lane each build a cdylib-plus-rlib crate under the
+    hook's exports: each must get its own hashed rlib, and no unhashed one may
+    appear. A cargo release that drops the variable fails this test, never a
+    skip; the control shows the unhashed name is what cargo writes without it.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name).resolve() / "repo"
+        (self.repo / ".claude" / "shell").mkdir(parents=True)
+        shutil.copy(INIT, self.repo / ".claude" / "shell" / "init.zsh")
+        for tag in ("2", "3"):
+            wt = self.wt(tag)
+            (wt / ".claude" / "shell").mkdir(parents=True)
+            shutil.copy(WRAPPER, wt / ".claude" / "shell" / WRAPPER.name)
+            (wt / "src").mkdir()
+            (wt / "Cargo.toml").write_text(
+                '[package]\nname = "unhashed"\nversion = "0.1.0"\n'
+                'edition = "2021"\n\n[lib]\ncrate-type = ["cdylib", "rlib"]\n\n'
+                "[workspace]\n"
+            )
+            (wt / "src" / "lib.rs").write_text(f'pub const TAG: &str = "wt-{tag}";\n')
+
+    def rlibs(self, pools: dict[str, dict[str, str]]) -> list[str]:
+        """Build both worktrees, then name every `unhashed` rlib on the lane."""
+        for tag in ("2", "3"):
+            self.cargo(tag, pools[tag], "build")
+        lane = Path(pools["2"]["CARGO_BUILD_BUILD_DIR"])
+        return sorted(p.name for p in lane.rglob("libunhashed*.rlib"))
+
+    def test_each_checkout_gets_its_own_hashed_slot(self) -> None:
+        pools = {tag: self.hook_env(tag) for tag in ("2", "3")}
+        self.assertEqual(pools["2"][LIB_METADATA], "dropset-pool")
+        names = self.rlibs(pools)
+        self.assertNotIn("libunhashed.rlib", names)
+        self.assertEqual(len(names), 2, names)
+        self.assertTrue(all(re.fullmatch(r"libunhashed-\w+\.rlib", n) for n in names))
+
+    def test_without_the_variable_the_lane_holds_one_unhashed_rlib(self) -> None:
+        # The control: the pre-change shape, both checkouts on the one name.
+        pools = {}
+        for tag in ("2", "3"):
+            pool = self.hook_env(tag)
+            pool.pop(LIB_METADATA)
+            pools[tag] = pool
+        self.assertEqual(self.rlibs(pools), ["libunhashed.rlib"])
 
 
 if __name__ == "__main__":

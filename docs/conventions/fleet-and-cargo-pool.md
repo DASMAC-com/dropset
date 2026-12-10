@@ -4,7 +4,7 @@
 
 ## The cargo pool
 
-`.claude/shell/init.zsh` exports four variables (`_ds_cargo_pool`) whenever
+`.claude/shell/init.zsh` exports five variables (`_ds_cargo_pool`) whenever
 the shell is inside a dropset checkout, so every cargo there pools its
 compile load with no Makefile or CI in the loop. Cargo reads them from the
 environment, and every session verb `cd`s into the repo before launching,
@@ -31,21 +31,32 @@ so the session — and every Bash command its agent runs — inherits the pool
   artifacts while a sibling builds. Distinct per-checkout slots keep a
   sibling's build out of them, but a slot deleted under a doctest
   fails it: a sibling's `cargo clean -p` gives
-  `extern location … does not exist`. An unexplained `E0463` form
-  (a transitive crate, or rustdoc's compile of the crate itself) has
-  one known site, `Doc-tests dropset_indexer`; that crate holds no
-  doctest, so its manifest sets `doctest = false` (a doctest added
-  there needs the pass back on), which keeps it off the plain
-  `cargo test` that `make test` runs. An explicit `cargo test --doc`
-  overrides the flag and still compiles it. Its cause is not found, so
-  another library crate depending on the SDK can fail the same way.
-  `E0463` is the only form `verify_head.py` retries, by re-running
-  `cargo test --doc` less every crate whose lib sets `doctest = false`
-  (read from `cargo metadata`; unreadable metadata skips none), and its
-  verdict line then records the lane, the key and each missing crate
-  (`race=lane:…,key:…,crate:…`). A key naming another checkout points
-  at a shared key; one naming its own checkout means the cause is not
-  yet found.
+  `extern location … does not exist`. A bare `E0463` naming the SDK
+  or math-core was the other form, a sibling's rewrite of a shared
+  upstream slot, and the next bullet is its fix.
+- **`__CARGO_DEFAULT_LIB_METADATA`** (value `dropset-pool`) gives the
+  three cdylib crates (`sdk/interface`, `sdk/math-core` and
+  `programs/dropset`) a hashed slot. Cargo names a dylib-type crate's
+  library output **without a hash**, so without the variable each lane
+  holds one `deps/` rlib per such crate for every checkout and flag
+  set: **the wrapper key alone does not key them**. A sibling's build
+  rewrote that file, the SDK this checkout built recorded the hash of
+  the old one, and a doctest pass run after the lock (unlike a
+  compile, which rebuilds) failed `E0463` naming the SDK, a victim,
+  never the disturbed file. The site is any doctest pass depending on
+  the SDK, the interface, math-core or the program, not a fixed list.
+  Any value restores the hash and is mixed into every unit's hash, so
+  each lane rebuilds once. **Provisional**: the variable is
+  cargo-internal and undocumented, pending a survey of the supported
+  ways to share a build dir; it ends in a replacement or a ruling that
+  this stays. `test_shell_cargo_pool.py` fails if a cargo release drops
+  it. The indexer's `doctest = false` predates the fix and stays.
+  `verify_head.py` still retries an `E0463`-only doctest red once, by
+  re-running `cargo test --doc` less every crate whose lib sets
+  `doctest = false` (read from `cargo metadata`; unreadable metadata
+  skips none), and its verdict line records the lane, the key and each
+  missing crate (`race=lane:…,key:…,crate:…`); after this fix one
+  names a session launched before it, or the variable's loss.
 - **`CARGO_BUILD_JOBS`** comes from the runtime config, **required**
   like the lane count (see "Lanes" below); the hook does not derive
   it. Exported, it also bounds any cargo outside the lock.
@@ -76,7 +87,7 @@ so the session — and every Bash command its agent runs — inherits the pool
 
 **Scoped to dropset checkouts, never machine-wide.** A `chpwd` hook
 re-evaluates on every directory change: inside the base repo or any
-worktree under it all four are exported, and leaving unsets the ones the hook
+worktree under it all five are exported, and leaving unsets the ones the hook
 set while they still hold its value (a value pinned by hand survives). The
 keys are dropset paths, and another repo's intermediates do not belong in a
 lane.

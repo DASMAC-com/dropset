@@ -38,15 +38,18 @@ the whole fall-through inside one Bash call::
    **One exception: the E0463 doctest race.** A local test red whose only
    failures are doctests that could not find a crate (``error[E0463]``,
    every other test binary green) is taken as the unlocked doctest phase
-   racing the cargo pool, not the change. That covers rustdoc failing to
+   racing the cargo pool, not the change: a sibling's rewrite of a shared
+   upstream slot (an unhashed cdylib crate's rlib, the pool hook's
+   ``__CARGO_DEFAULT_LIB_METADATA`` aside). That covers rustdoc failing to
    compile the crate itself before any doctest ran. The doctests alone are
    rerun once, at the same scope less every crate whose lib sets
    ``doctest = false`` (an explicit ``--doc`` overrides the flag), and that
    rerun settles the check; the
    verdict line carries ``recovered=doctest-e0463`` (before ``ci=``) so the
    retry is never silent. Whenever the retry starts, the line also carries
-   ``race=lane:<CARGO_TARGET_DIR>,key:<RUSTC_WORKSPACE_WRAPPER>,crate:<name>``,
-   so the next instance names the lane, key and missing crate it hit.
+   ``race=lane:<CARGO_BUILD_BUILD_DIR>,key:<RUSTC_WORKSPACE_WRAPPER>,crate:<name>``,
+   naming the lane and key the sibling's rewrite hit and the crate rustdoc
+   then could not resolve (a victim of the rewrite, never the rewritten file).
    ``--print-doctest-retry LOG`` prints that retry for a plain
    ``make test`` log and exits, racing nothing.
 5. **HEAD moving** ends the race (commit, then call again); ``--timeout``
@@ -359,9 +362,12 @@ def race_attribution(log: Path, env=None) -> str:
     ``lane`` is the session's ``CARGO_BUILD_BUILD_DIR``, else any set
     ``CARGO_TARGET_DIR`` (a pre-split session's lane), ``key`` its
     ``RUSTC_WORKSPACE_WRAPPER`` (``-`` when unset), and ``crate`` every crate
-    rustdoc could not find in the doctest section, ``+``-joined. A key naming
-    another checkout points at a shared key; one naming this checkout means
-    the writer is not yet found.
+    rustdoc could not find in the doctest section, ``+``-joined. The trigger is
+    a sibling's rewrite of a shared upstream slot; the crate named is the one
+    that depended on it. A key naming another checkout points at a shared key;
+    one naming this checkout points at a slot the key cannot reach, an
+    unhashed cdylib rlib (a session launched before the pool's
+    ``__CARGO_DEFAULT_LIB_METADATA``, or a cargo that dropped it).
     """
     env = os.environ if env is None else env
     split = _doc_section(log)
