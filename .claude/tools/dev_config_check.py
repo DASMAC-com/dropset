@@ -17,7 +17,8 @@ migration's last step):
   ``require`` call (bare, aliased or on an instance) whose literal key starts
   with a manifest section; and every key a ``dev_config.py shell`` / ``get``
   command names in the shell init or a skill. A call split across lines is
-  not seen;
+  not seen; a non-config call shaped like one (``d.get("models.x")``) in an
+  importing file reports an unknown key, failing loud rather than open;
 * every row is read, by a getter or still by its ``env`` name (a whole name
   on a non-comment shell init line, a quoted literal in a tool or hook, a
   ``printenv`` in a skill);
@@ -89,8 +90,9 @@ PY_QUALIFIED = re.compile(rf"""\bdev_config\.(?:get|require)\(\s*["']({KEY})["']
 #: In an importing file: any get / require call, bare, aliased or on an
 #: instance, filtered to keys whose first segment is a manifest section.
 PY_ANY = re.compile(rf"""\b(?:get|require)\(\s*["']({KEY})["']""")
-#: The keys after a CLI call, up to a redirect, comment, quote or separator.
-CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#"']*)""")
+#: The keys after a CLI call, up to a redirect, comment or separator. A quote
+#: does not stop it: a key may be quoted, and `"$(...)"` already ends at `)`.
+CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#]*)""")
 CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
 #: A name segment `--live` may print; any other (a model id) is masked.
 PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*")

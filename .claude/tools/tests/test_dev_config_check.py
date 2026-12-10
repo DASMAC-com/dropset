@@ -223,6 +223,15 @@ class StaticTest(unittest.TestCase):
         code, out = self.static(skill=skill)
         self.assertEqual(code, 0, out)
 
+    def test_cli_quoted_keys_are_reads(self) -> None:
+        skill = (
+            "dev_config.py shell 'linear.tem' \"models.advisor\" fleet.nonexistent\n"
+        )
+        code, out = self.static(skill=skill)
+        self.assertIn("unknown key: linear.tem", out)
+        self.assertIn("unknown key: fleet.nonexistent", out)
+        self.assertIn("pinned read: models.advisor", out)
+
     def test_cli_with_a_quoted_path_is_a_read(self) -> None:
         skill = 'python3 "$t/dev_config.py" get linear.tem\n'
         code, out = self.static(skill=skill)
