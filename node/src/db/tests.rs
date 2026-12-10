@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use aws_credential_types::provider::{future, ProvideCredentials, SharedCredentialsProvider};
+use aws_credential_types::provider::error::CredentialsError;
+use aws_credential_types::provider::{future, ProvideCredentials};
 use aws_credential_types::Credentials;
 use aws_smithy_async::time::StaticTimeSource;
 use sqlx::migrate::MigrateError;
@@ -242,45 +243,108 @@ async fn a_silent_server_ends_in_the_connect_limit() {
     drop(listener);
 }
 
-/// Fixed credentials that count how often they are asked for.
+/// Credentials that count how often they are asked for, expire `expires_in`
+/// after the fixed clock, and fail the first `fail_first` asks.
 #[derive(Debug)]
-struct Counted(Arc<AtomicUsize>);
+struct Counted {
+    asked: Arc<AtomicUsize>,
+    expires_in: Duration,
+    fail_first: usize,
+}
+
+impl Counted {
+    fn expiring(asked: &Arc<AtomicUsize>, expires_in: Duration) -> Self {
+        Self {
+            asked: asked.clone(),
+            expires_in,
+            fail_first: 0,
+        }
+    }
+}
 
 impl ProvideCredentials for Counted {
     fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
     where
         Self: 'a,
     {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        future::ProvideCredentials::ready(Ok(fixed_credentials()))
+        let before = self.asked.fetch_add(1, Ordering::SeqCst);
+        if before < self.fail_first {
+            return future::ProvideCredentials::ready(Err(CredentialsError::not_loaded(
+                "the endpoint did not answer",
+            )));
+        }
+        let fixed = fixed_credentials();
+        let expiry = UNIX_EPOCH + Duration::from_secs(1_724_709_600) + self.expires_in;
+        future::ProvideCredentials::ready(Ok(Credentials::new(
+            fixed.access_key_id(),
+            fixed.secret_access_key(),
+            None,
+            Some(expiry),
+            "test",
+        )))
     }
 }
 
-/// Two IAM connects through one opener load the AWS config once and both
-/// sign with it: each connect asks its credentials, so `asked` reaches 2;
-/// a config loaded per connect would carry other credentials and leave it
-/// at 0.
+/// An IAM opener over `provider`, with the fixed clock.
+async fn iam_opener(provider: Counted) -> Opener {
+    let sdk = fixed_sdk_with(SharedCredentialsProvider::new(provider));
+    Opener::load_with(local_iam_db(), |_| async move { sdk }).await
+}
+
+/// Connects `times` through `opener`, each refused after signing.
+async fn refused_connects(opener: &Opener, times: usize) {
+    for _ in 0..times {
+        let error = connect(opener).await.expect_err("refused");
+        assert!(matches!(error, DbError::Connect { .. }), "{error}");
+    }
+}
+
+/// Two IAM connects through one opener load the AWS config once and ask its
+/// credentials once: the second signs with the credentials the first held.
+/// A config loaded per connect would carry other credentials and leave
+/// `asked` at 0; credentials not held would take it to 2.
 #[tokio::test]
-async fn two_connects_share_one_loaded_config() {
+async fn two_connects_share_one_config_and_one_fetch() {
     let loads = AtomicUsize::new(0);
     let asked = Arc::new(AtomicUsize::new(0));
-    let sdk = fixed_sdk_with(SharedCredentialsProvider::new(Counted(asked.clone())));
+    let provider = Counted::expiring(&asked, Duration::from_secs(3600));
+    let sdk = fixed_sdk_with(SharedCredentialsProvider::new(provider));
     let opener = Opener::load_with(local_iam_db(), |region| {
         loads.fetch_add(1, Ordering::SeqCst);
         assert_eq!(region.as_ref(), "us-east-1");
         async move { sdk }
     })
     .await;
-    for _ in 0..2 {
-        let error = connect(&opener).await.expect_err("refused");
-        assert!(matches!(error, DbError::Connect { .. }), "{error}");
-    }
+    refused_connects(&opener, 2).await;
     assert_eq!(loads.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        asked.load(Ordering::SeqCst),
-        2,
-        "each connect signs with it"
-    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "held between connects");
+}
+
+/// Credentials inside the refresh margin of their expiry are fetched again
+/// at the next connect.
+#[tokio::test]
+async fn credentials_near_expiry_are_fetched_again() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let near = credentials::REFRESH_BEFORE - Duration::from_secs(1);
+    let opener = iam_opener(Counted::expiring(&asked, near)).await;
+    refused_connects(&opener, 2).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "near expiry, asked again");
+}
+
+/// A failed fetch fails its connect and is not held: the next connect asks
+/// again, and the credentials it gets are then held.
+#[tokio::test]
+async fn a_failed_fetch_is_not_held() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let opener = iam_opener(Counted {
+        fail_first: 1,
+        ..Counted::expiring(&asked, Duration::from_secs(3600))
+    })
+    .await;
+    let error = connect(&opener).await.expect_err("no credentials");
+    assert!(matches!(error, DbError::Token { .. }), "{error}");
+    refused_connects(&opener, 2).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "the failure was not held");
 }
 
 #[tokio::test]

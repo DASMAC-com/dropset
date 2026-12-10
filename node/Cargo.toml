@@ -21,6 +21,10 @@ aws-config = { version = "1", default-features = false, features = [
 # Only for its IAM token generator (`aws_sdk_rds::auth_token`), which signs
 # locally and makes no call; no RDS client is ever built.
 aws-sdk-rds = { version = "1", default-features = false }
+# The provider trait and the clock type the IAM login's credentials are held
+# between connects with (`db::credentials`).
+aws-credential-types = "1"
+aws-smithy-async = "1"
 # Decodes the exchange secrets, which arrive as standard base64, and encodes
 # the signatures and the Coinbase token's segments.
 base64 = "0.22"
@@ -80,9 +84,6 @@ tokio-util = "0.7"
 url = "2"
 
 [dev-dependencies]
-# Fixed credentials and a fixed clock for the token test, which needs no AWS.
-aws-credential-types = "1"
-aws-smithy-async = "1"
 # Starts the PostgreSQL container the database test runs against.
 testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
