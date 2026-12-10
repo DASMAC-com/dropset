@@ -8,6 +8,7 @@ it from embedded fixtures, so nothing here touches Linear.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -124,6 +125,11 @@ class _Base(unittest.TestCase):
 
     def stored(self, ident="ENG-9"):
         return rs.read_json_store(rs.DISCUSSION_STORE).get(ident) or {}
+
+    def _reply(self, fake, cid="t-9", body="Why is the node held?", text="Held."):
+        fake.comments.setdefault("ENG-9", []).append(_thread(cid, body))
+        pairs = json.dumps([{"thread": cid, "reply": text}])
+        return self._run(fake, ["resolve", "--pairs", pairs])
 
     def write_file(self, text):
         path = Path(tempfile.mkdtemp(dir=self.records)) / "ledger.md"
@@ -425,11 +431,6 @@ class CloseTests(_Base):
 class ReviewFixTests(_Base):
     """The adversarial pass's findings, each pinned."""
 
-    def _reply(self, fake, cid="t-9", body="Why is the node held?", text="Held."):
-        fake.comments.setdefault("ENG-9", []).append(_thread(cid, body))
-        pairs = json.dumps([{"thread": cid, "reply": text}])
-        return self._run(fake, ["resolve", "--pairs", pairs])
-
     def test_a_mention_rewrite_neither_re_posts_nor_flags_the_ledger(self):
         fake = FakeTalk([self.talk()], bodies={"ENG-9": "Hold ENG-12 for now."})
         fake.rewrite, fake.body_fails = True, 1
@@ -616,6 +617,56 @@ class MarkedAllDayTests(_Base):
         self.assertEqual([w[0] for w in fake.writes], ["uuid-1"])
         # Its entry is kept, never pruned by the mark.
         self.assertTrue(self.stored("ENG-99")["moved_at"])
+
+    def _gone_reply(self):
+        """A stored reply on ENG-99, a discussion deleted or moved out of the
+        project by hand, beside a live discussion's reply."""
+        self._no_fresh_retry_sleep()
+        fake = FakeTalk([_inbox(1), self.talk()])
+        self._reply(fake)
+        store = rs.read_json_store(rs.DISCUSSION_STORE)
+        store["ENG-99"] = {"replies": [{"id": "c-x", "on": "Why?", "reply": "Held."}]}
+        rs.write_json_store(rs.DISCUSSION_STORE, store)
+        return fake
+
+    def test_a_stored_reply_gone_by_hand_is_dropped_and_the_mark_carries_on(self):
+        fake = self._gone_reply()
+        code, out = self._run(fake, ["mark", "--ids", "ENG-1"])
+        self.assertEqual(code, 0)
+        self.assertEqual(out.count("DROPPED ENG-99 |"), 1)
+        self.assertEqual(self.stored("ENG-99"), {})
+        # The rest of the batch is untouched: the live reply still rides it.
+        self.assertEqual(sorted(w[0] for w in fake.writes), ["uuid-1", "uuid-9"])
+        self.assertTrue(self.stored()["replies"])
+
+    def test_a_stored_reply_gone_by_hand_never_blocks_the_ask(self):
+        fake = self._gone_reply()
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            code, out = self._run(fake, ["ask", "--pool", "inbox"])
+        self.assertEqual(code, 0)
+        # Off stdout, which may be the JSON payload itself.
+        self.assertNotIn("DROPPED", out)
+        self.assertIn("DROPPED ENG-99 |", err.getvalue())
+        self.assertEqual(self.stored("ENG-99"), {})
+        self.assertIn("ENG-9", out)
+
+    def _no_fresh_retry_sleep(self):
+        """A gone id is re-read once after a delay; skip the wait."""
+        patcher = mock.patch("board_batch.time.sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_ask_whose_every_stored_reply_is_gone_refuses_but_drops(self):
+        self._no_fresh_retry_sleep()
+        store = {"ENG-99": {"replies": [{"id": "c-x", "on": "Why?", "reply": "Held."}]}}
+        rs.write_json_store(rs.DISCUSSION_STORE, store)
+        fake = FakeTalk([_inbox(1)])
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            with self.assertRaisesRegex(RatifyError, "nothing to ask"):
+                self._run(fake, ["ask", "--pool", "inbox"])
+        self.assertIn("DROPPED ENG-99 |", err.getvalue())
+        # The drop sticks though the ask refused.
+        self.assertEqual(self.stored("ENG-99"), {})
 
     def test_a_thread_opened_after_the_fetch_waits_for_the_next(self):
         fake = FakeTalk(
