@@ -31,7 +31,7 @@ const TABLES: [&str; 8] = [
     "manifest_venue",
 ];
 
-async fn start() -> (ContainerAsync<GenericImage>, Opener) {
+pub(super) async fn start() -> (ContainerAsync<GenericImage>, Opener) {
     let container = GenericImage::new(IMAGE.0, IMAGE.1)
         .with_wait_for(WaitFor::message_on_stdout(
             "PostgreSQL init process complete; ready for start up.",
@@ -301,7 +301,7 @@ async fn migration_1_and_the_runner_against_postgres_18() {
 
 /// This binary's migrations plus `extra`, each `(version, description, up,
 /// down)`: a newer binary's set, standing in for a second image.
-fn set_with(extra: &[(i64, &'static str, &'static str, &'static str)]) -> Migrator {
+pub(super) fn set_with(extra: &[(i64, &'static str, &'static str, &'static str)]) -> Migrator {
     let mut migrations: Vec<Migration> = MIGRATOR.iter().cloned().collect();
     for &(version, description, up, down) in extra {
         for (kind, sql) in [

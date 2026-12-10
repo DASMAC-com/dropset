@@ -894,7 +894,16 @@ opener at start and passes it to every connect and reconnect.
   whatever its up file added: reverting migration 1 drops the manifest.
 - **The marked line.** A down file whose first line is the comment
   `-- revert: rows not restored` cannot give back the rows its up file removed;
-  the plan prints a warning line for each one.
+  the plan prints a warning line for each one, and the seeded test compares
+  only its schema, saying rows were not compared.
+- **Seeds.** Every migration after the first ships a seed,
+  `node/migrations/seeds/NNNN_name.seed.sql`: inserts valid for the schema
+  just before that migration. They sit one directory down because SQLx reads
+  every `.sql` file in `node/migrations/` as a migration. The seeded test
+  migrates to the version before each one, loads its seed, records every
+  table's schema and rows, goes up, comes down and compares, failing on any
+  difference and naming the table. A missing seed fails naming the file to add,
+  as do a seed that names no migration and a seed that inserts no row.
 - **`dropset-node db status`** prints one line: the database's highest applied
   version (0 for none), the highest this binary knows, and `match`,
   `database-behind` or `database-ahead`. It takes no lock and applies nothing.
