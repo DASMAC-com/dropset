@@ -607,6 +607,16 @@ class MarkedAllDayTests(_Base):
         self._run(fake, ["mark", "--ids", "ENG-1"])
         self.assertEqual(sorted(w[0] for w in fake.writes), ["uuid-1", "uuid-9"])
 
+    def test_a_read_discussion_gone_by_hand_never_blocks_the_mark(self):
+        # Deleted, or moved out of the project: no longer on the board.
+        rs.write_json_store(rs.DISCUSSION_STORE, {"ENG-99": {"moved_at": "2026-12-07"}})
+        fake = FakeTalk([_inbox(1)])
+        code, _ = self._run(fake, ["mark", "--ids", "ENG-1"])
+        self.assertEqual(code, 0)
+        self.assertEqual([w[0] for w in fake.writes], ["uuid-1"])
+        # Its entry is kept, never pruned by the mark.
+        self.assertTrue(self.stored("ENG-99")["moved_at"])
+
     def test_a_thread_opened_after_the_fetch_waits_for_the_next(self):
         fake = FakeTalk(
             [self.talk()], comments={"ENG-9": [_thread("t-9", "Why the hold?")]}

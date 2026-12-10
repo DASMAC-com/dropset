@@ -175,7 +175,7 @@ or not, the ledger's hash, the last read, the replies not yet shown):
   ticked tasks prints its open threads under a ``DISCUSSION`` line.
   ``resolve`` on a discussion's thread keeps the reply, and ``reply --pairs``
   answers a thread and leaves it open (a point pending); ``mark`` adds each
-  discussion holding one and ``ask`` carries it as a flagged review item
+  read discussion and each holding one, and ``ask`` carries the latter as a flagged review item
   (its own question when the checklist is full, alone with no task);
   ``unmark`` on it clears the replies shown, never its mark (nor does
   ``unmark --all``).
@@ -2016,11 +2016,22 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
     elif args.cmd == "mark":
         # Every read discussion, and any holding a reply, rides the batch's
         # mark: so a stamp the move lost is restored at the next batch.
-        talk = sorted(set(replied_ids()) | set(read_ids()))
+        talk = replied_ids()
         if talk:
             talk = [
                 i["identifier"] for i in prune_replied(resolve_all(key, project, talk))
             ]
+        read = set(read_ids()) - set(talk)
+        if read:
+            # Read off the inbox, never resolved by id: a read discussion
+            # deleted or moved by hand is absent here, never a refusal, and
+            # its store entry is kept rather than pruned.
+            inbox = board_batch.fetch_issues(key, project, states=[INBOX_STATE])
+            talk += sorted(
+                i["identifier"]
+                for i in inbox
+                if i["identifier"] in read and open_discussion(i)
+            )
         if not args.ids and not talk:
             raise RatifyError("nothing to mark: no --ids and no read discussion")
         issues = resolve_all(key, project, parse_ids(list(args.ids) + talk))
