@@ -140,7 +140,7 @@ uses it, so a stack whose switches are off deploys without the
 exporter), or from the account at deploy time. The reason: anyone can
 stand the stacks up in their own account from the repo as it is. An
 ARN a template builds from the `AWS::Partition`, `AWS::Region` and
-`AWS::AccountId` pseudo parameters is not a committed value, and nor is
+`AWS::AccountId` pseudo parameters is not a committed value, nor is
 an AWS-managed policy ARN or an availability-zone id.
 
 ## Waiting on a Git sync deploy: one call

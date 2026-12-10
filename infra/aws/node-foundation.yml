@@ -574,7 +574,7 @@ Resources:
           Principal:
             Service: 'ecs-tasks.amazonaws.com'
         Version: '2012-10-17'
-      Description: 'Prod node task role: ECS Exec, and its database once set.'
+      Description: 'Prod node task role: ECS Exec, and its database if enabled.'
       Policies:
       - !If
         - 'ProdDatabaseEnabledSet'

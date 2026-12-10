@@ -217,16 +217,18 @@ the organization owner then makes it available in the console
 pending connection), choosing the AWS Connector for GitHub app already
 installed on the organization. The app install outlives any one
 connection, so a replaced connection needs only the handshake, not a
-new install. The stack exports the connection's ARN as
-`dropset-node-connection-arn` (`<EnvironmentName>-connection-arn`), and
-the foundation imports that export when a sync switch is `true`, so no
-ARN is written into a parameter file. With both switches `false` the
-foundation reads no export and deploys in an account without this
-stack. A `true` switch with no export fails the deploy, but a pending
-connection does not, so set a switch `true` only once the connection
-reads `AVAILABLE`. While the foundation imports the export, the
-connection stack cannot be deleted and its output cannot change: turn
-both switches `false` first. The deploy:
+new install, once both sync switches are `false` (below). The stack
+exports the connection's ARN as `dropset-node-connection-arn`
+(`<EnvironmentName>-connection-arn`), and the foundation imports that
+export when a sync switch is `true`, so no ARN is written into a
+parameter file. With both switches `false` the foundation reads no
+export and deploys in an account without this stack. A `true` switch
+with no export fails the deploy; nothing checks that the connection
+reads `AVAILABLE`, so set a switch `true` only once it does. While the
+foundation imports the export, the connection stack cannot be deleted
+and its output cannot change: turn both switches `false` first, which
+removes only the repository link, the sync role and the sync
+configurations. The deploy:
 
 ```sh
 aws cloudformation deploy \
@@ -383,7 +385,10 @@ cluster.
 **The data survives a delete.** Deletion protection refuses a stack
 delete until it is turned off, and the delete then snapshots the
 cluster first. A change that would replace the cluster fails instead,
-since the cluster is named. A major version upgrade (16 to 17) is a
+since the cluster is named. While the foundation's `ProdDatabaseEnabled`
+is `true` it imports the cluster's resource id, so the stack delete
+also needs that switch `false` first, which removes the prod node's
+database login. A major version upgrade (16 to 17) is a
 template change too: the cluster does not set `AllowMajorVersionUpgrade`,
 so a major `EngineVersion` alone fails the update. RDS applies minor
 upgrades itself, so the running version can be ahead of `EngineVersion`.
