@@ -54,9 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import dev_config as dc  # noqa: E402
+import dev_config as dc
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = dc.CONFIG_DIR / dc.MANIFEST_NAME
