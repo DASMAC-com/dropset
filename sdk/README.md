@@ -94,19 +94,24 @@ absolute-price book and translate it to the on-chain `LiquidityProfile`:
 ## Router adapters (`rs/src/adapters`)
 
 A router-agnostic core (`adapters::amm::DropsetAmm`: load → quote via
-`simulate_swap` → swap instruction, **no network calls**) with thin
-per-router mappings:
+`simulate_swap` → `swap_exact_in` instruction, **no network calls**) with
+thin per-router mappings. `swap_exact_in` reverts unless the whole input is
+consumed, so the quote reports an input it cannot fully fill as
+`AmmError::CannotFill`; `plain_swap_instruction` keeps the plain `swap` for
+direct callers. Both token programs are accepted through the token interface.
 
 - **jupiter** / **dflow** — the `Amm` trait. Drop-in upstream impls are
   blocked on each router forking our SDK + adding a Dropset variant to their
   closed `Swap` enum, and on solana-crate version skew (boundary byte
   conversion).
-- **titan** — the `TradingVenue` trait; closest to drop-in (no closed enum).
+- **titan** — the `TradingVenue` trait, plus an on-chain adapter module on
+  Titan's side; its quote must allocate nothing, average under a
+  microsecond, and match the on-chain output exactly.
 
-beethoven is **not** an off-chain adapter — it's an on-chain Pinocchio CPI
-integration, so per interface.md §6 it is out of this crate's scope and
-of `dropset-interface`'s (which is off-chain); no on-chain CPI crate
-exists. Blocked on a swap-context extension.
+There is no beethoven handler: beethoven is a library a calling program
+links and brings no aggregator flow. `dropset-interface` is an off-chain
+layout and simulator crate, and no on-chain CPI crate is built
+(interface.md §6).
 
 ## Verification
 
