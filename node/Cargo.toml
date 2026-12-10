@@ -10,6 +10,10 @@ name = "dropset-node"
 path = "src/main.rs"
 
 [dependencies]
+# The EVM chain client's address, hash and byte types (`src/evm/`). No
+# features: a log's fields parse from their hex text through `FromStr`, and
+# its 256-bit integer is the same `ruint` the model uses, one copy.
+alloy-primitives = { version = "1", default-features = false }
 # Loads the task's AWS credentials for the database's IAM login. On AWS they
 # come from the container's credential endpoint, so the default HTTPS client
 # is needed; the SSO and credential-process sources are not.
