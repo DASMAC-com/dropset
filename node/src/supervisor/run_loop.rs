@@ -468,10 +468,10 @@ impl Supervisor {
         }
     }
 
-    /// Marks one task stopped as far as the loop is concerned, without
+    /// Marks one task stopping as far as the loop is concerned, without
     /// telling it: a waiting or parked task stops now, its pending restart
-    /// dropped, and a running one's ending will be `Stopped`. Whether the
-    /// task was still live, so has a stop to be told.
+    /// dropped, and a running one's ending will be `Stopped`. Returns
+    /// whether the task was still live, and so has a stop to be told.
     fn mark_stopping(&mut self, index: usize) -> bool {
         let slot = &mut self.slots[index];
         if matches!(slot.task.state, None | Some(TaskState::Stopped)) {

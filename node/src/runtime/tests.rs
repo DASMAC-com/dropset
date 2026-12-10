@@ -319,6 +319,50 @@ async fn hang_up_during_the_stop_is_ignored() {
     assert_eq!(capture.msgs(), plain.msgs());
 }
 
+/// The hook's line is not written here: no hook is installed outside a
+/// child process, and the exit's path does not need it.
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_the_signal_thread_during_a_stop_exits_101_after_it() {
+    let told = Arc::default();
+    let fake = Fake::new(
+        "panic-during",
+        "ingest",
+        vec![task(&ingest(), OnStop::Ignore, &told)],
+    );
+    send_after(&fake.sender, SECOND, TERM);
+    send_after(&fake.sender, 2 * SECOND, Signal::ThreadPanicked);
+    let (exit, capture, run_dir) = fake.run().await;
+
+    assert_eq!(exit, ExitCode::from(PANIC_EXIT_CODE));
+    assert_eq!(
+        capture.msgs(),
+        ["started", "stopping", "shutdown stage overran"],
+        "the stage runs out, then no `shutting down`"
+    );
+    assert!(run_dir.join("dropset-node.pid").exists(), "the file stays");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hang_up_waiting_before_started_does_not_abandon_the_start() {
+    let told = Arc::default();
+    let fake = Fake::new(
+        "hang-up-first",
+        "ingest",
+        vec![task(&ingest(), OnStop::End, &told)],
+    );
+    fake.sender.send(Signal::Reload).unwrap();
+    send_after(&fake.sender, SECOND, TERM);
+    let (exit, capture, _) = fake.run().await;
+
+    assert_eq!(exit, ExitCode::SUCCESS);
+    assert_eq!(capture.msgs(), ["started", "stopping", "shutting down"]);
+    assert_eq!(
+        *told.lock().unwrap(),
+        ["ingest:kraken"],
+        "it ran, then stopped"
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_stop_before_started_prints_both_lines_and_exits_zero() {
     let told = Arc::default();

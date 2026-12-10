@@ -386,25 +386,30 @@ The 15, 2 and 25 seconds are constants, not settings, sized to a host that waits
 30 seconds before it kills the node. Then the pid file is removed,
 `shutting down` is written with `records_unwritten`, and the node exits 0.
 
-During the stop the signals are still read. A second SIGTERM or SIGINT is
-ignored, and the first of them writes one `stop already in progress` line with
-the stage running and the milliseconds left of the 25 seconds; SIGHUP is caught
-and can never kill the node, does nothing until the manifest module exists, and
-during the stop is ignored with no line. A stop signal already waiting once
-setup is over abandons the start: no `started`, no heartbeat and no task, just
-`stopping` and `shutting down`, and exit 0. If the signal stream itself ends,
-the stages still run and the node exits 1, its last line `fatal` and its pid
-file left in place. If the thread reading the signals panics, the hook writes
-its `fatal` line, the stages still run, and the node exits 101 with no further
-line and the pid file in place.
+During the stop the signals are still read. Every further SIGTERM or SIGINT is
+ignored, and the first such repeat writes one `stop already in progress` line
+with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
+caught and can never kill the node, does nothing until the manifest module
+exists, and during the stop is ignored with no line. If the signal stream itself
+ends, the stages still run and the node exits 1, its last line `fatal` and its
+pid file left in place. If the thread reading the signals panics, the hook
+writes its `fatal` line, the stages still run, and the node exits 101 with no
+further line and the pid file in place, a stop on a signal included.
 
-| Exit  | Meaning                                                                                           |
-| ----- | ------------------------------------------------------------------------------------------------- |
-| `0`   | a stop signal was received and the stages ran, even if one overran                                |
-| `1`   | fatal while running: the signal stream ended (after the stages) or the loop ended                 |
-| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime                 |
-| `3`   | a command line it does not know: one usage line, before setup, no node started                    |
-| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, after the stages |
+A stop already waiting once setup is over abandons the start: no `started`, no
+heartbeat and no task, so the stages have nothing to stop. A stop signal then
+writes `stopping` and `shutting down` (after `pid file failed`, if the file
+could not be written) and exits 0; a stream already ended writes `fatal` and
+exits 1, and a panic of the signal thread exits 101. A waiting SIGHUP is no
+stop, and the start goes on.
+
+| Exit  | Meaning                                                                                               |
+| ----- | ----------------------------------------------------------------------------------------------------- |
+| `0`   | a stop signal was received and the stages ran, even if one overran                                    |
+| `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended            |
+| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime                     |
+| `3`   | a command line it does not know: one usage line, before setup, no node started                        |
+| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
 
 Setup is everything before `started`: the panic hook first, then the
 signal handlers, the settings, the `tokio` multi-thread runtime, built

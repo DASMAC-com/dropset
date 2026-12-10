@@ -91,7 +91,8 @@ pub struct Node<'a> {
     pub pid_file: Result<PidFile, WriteError>,
 }
 
-/// What starts the stop, and so how the node exits once it has run.
+/// What the exit follows: what started the stop, or a panic of the
+/// signal thread during it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cause {
     /// SIGTERM or SIGINT: `stopping`, then `shutting down` and exit 0.
@@ -99,14 +100,15 @@ enum Cause {
     /// The signal stream ended, so the node can no longer be told to
     /// stop: no `stopping`, and `fatal` as the last line, exit 1.
     StreamEnded,
-    /// The signal thread panicked: no `stopping`, and no line after the
-    /// stages, the hook's `fatal` standing for the exit with 101.
+    /// The signal thread panicked: no `stopping` when this starts the
+    /// stop, and no line after the stages, the hook's `fatal` standing
+    /// for the exit with 101.
     ThreadPanicked,
 }
 
 impl Cause {
-    /// The cause a message received, or the stream's end (`None`), is, if
-    /// any: SIGHUP is none.
+    /// The cause `received` names, if any: `None`, the stream's end, is
+    /// `StreamEnded`, and SIGHUP is no cause.
     fn of(received: Option<Signal>) -> Option<Cause> {
         match received {
             None => Some(Cause::StreamEnded),
@@ -134,7 +136,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         pid_file,
     } = node;
     if let Some(cause) = waiting_cause(&mut signals) {
-        let pid_file = kept(log, pid_file);
+        let pid_file = logged_pid_file(log, pid_file);
         if let Cause::Signal(signal) = cause {
             log.log(&Line::Stopping { signal });
         }
@@ -147,7 +149,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
         pid: std::process::id(),
         workers: settings.worker_threads() as u64,
     });
-    let pid_file = kept(log, pid_file);
+    let pid_file = logged_pid_file(log, pid_file);
     // Plain text until the event-lines design gives the `setting` line its
     // fields (docs/node.md, "What it prints").
     for line in settings.log_lines() {
@@ -172,7 +174,7 @@ pub async fn run(node: Node<'_>) -> ExitCode {
 }
 
 /// The pid file, its failure logged.
-fn kept(log: &Logger, pid_file: Result<PidFile, WriteError>) -> Option<PidFile> {
+fn logged_pid_file(log: &Logger, pid_file: Result<PidFile, WriteError>) -> Option<PidFile> {
     match pid_file {
         Ok(file) => Some(file),
         Err(err) => {
@@ -264,10 +266,11 @@ fn stage_kinds(modules: &Modules) -> [Vec<TaskKind>; 3] {
 /// The stop, its clock started now, as `cause` is received: puts the loop
 /// into its stop (no beat, no health file write and no restart after
 /// this), writes `stopping` for a stop signal, and runs the three stages.
-/// Meanwhile the stream is still read: a second stop signal is ignored,
-/// the first of them logged as `stop already in progress`; SIGHUP is
-/// ignored with no line; a panic of the signal thread changes only the
-/// exit. Returns the cause the exit follows.
+/// Meanwhile the stream is still read: every further stop signal is
+/// ignored, the first such repeat logged as `stop already in progress`;
+/// SIGHUP is ignored with no line; a panic of the signal thread, even one
+/// waiting as the last stage ends, changes only the exit. Returns the
+/// cause the exit follows.
 async fn stop(
     log: &Logger,
     handle: &Handle,
@@ -288,7 +291,17 @@ async fn stop(
     let mut repeat_logged = false;
     loop {
         tokio::select! {
-            () = &mut stages => return cause,
+            () = &mut stages => {
+                // The branches are picked at random, so a panic already
+                // waiting may have lost to the stages' end: the hook has
+                // named 101, and the exit must follow it.
+                while let Ok(received) = signals.try_recv() {
+                    if received == Signal::ThreadPanicked {
+                        cause = Cause::ThreadPanicked;
+                    }
+                }
+                return cause;
+            }
             received = signals.recv(), if listening => match received {
                 Some(Signal::Stop(_)) if !repeat_logged => {
                     repeat_logged = true;
@@ -319,13 +332,13 @@ async fn stages(
         if kinds.is_empty() {
             continue;
         }
-        // The one gap in stage 3: no record type or queue exists yet, so
-        // the `Node Stopped` record is not sent and no sending side is
-        // closed before the writer is waited for. The writer and sinks
-        // build adds both here.
         let deadline = match number {
             1 => STAGE_ONE,
             2 => STAGE_TWO,
+            // The one gap in stage 3: no record type or queue exists yet,
+            // so the `Node Stopped` record is not sent and no sending side
+            // is closed before the writer is waited for. The writer and
+            // sinks build adds both here.
             _ => STOP_LIMIT.saturating_sub(clock.elapsed()),
         };
         let aborted = handle.stage(&kinds, deadline).await;
@@ -339,6 +352,8 @@ async fn stages(
     }
 }
 
+/// A duration in whole milliseconds, as the stop's lines carry it; one
+/// too long for 64 bits reads as the largest.
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
