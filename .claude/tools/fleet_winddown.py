@@ -81,9 +81,9 @@ def _message(verdict: str) -> str:
 FINISH_MESSAGE = _message(FINISH)
 PAUSE_MESSAGE = _message(PAUSE)
 FINISH_ON_GREEN_MESSAGE = (
-    f"Fleet wind-down, verdict {FINISH_ON_GREEN}: start nothing new; one "
-    f"wait_for_checks.py --pr <n> --timeout {CHECKS_WAIT_SECONDS}; on green "
-    f"enqueue and finish, on anything else park. Steps: {WINDDOWN_DOC}, section "
+    f"Fleet wind-down, verdict {FINISH_ON_GREEN}: start nothing new; wait for "
+    f"checks {CHECKS_WAIT_SECONDS}s at most (--timeout {CHECKS_WAIT_SECONDS}); on "
+    f"green enqueue and finish, on anything else pause. Steps: {WINDDOWN_DOC}, section "
     f'"{STAND_DOWN_SECTION}".'
 )
 MESSAGES = {

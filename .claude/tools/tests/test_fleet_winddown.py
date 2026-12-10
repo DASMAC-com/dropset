@@ -180,7 +180,7 @@ class Summary(unittest.TestCase):
         message = fw.FINISH_ON_GREEN_MESSAGE
         for needle in (
             "on green",
-            "anything else park",
+            "anything else pause",
             f"--timeout {fw.CHECKS_WAIT_SECONDS}",
         ):
             self.assertIn(needle, message)
@@ -206,6 +206,15 @@ class Summary(unittest.TestCase):
             "close_session.py --end --issue",
         ):
             self.assertIn(needle, section)
+
+    def test_the_worker_skills_state_the_same_wait_bound(self):
+        root = os.path.join(os.path.dirname(fw.__file__), "..", "..")
+        for skill in ("init-pr", "review-pr"):
+            path = os.path.join(root, ".claude", "skills", skill, "SKILL.md")
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            with self.subTest(skill=skill):
+                self.assertIn(f"--timeout {fw.CHECKS_WAIT_SECONDS}", text)
 
 
 class Cli(unittest.TestCase):

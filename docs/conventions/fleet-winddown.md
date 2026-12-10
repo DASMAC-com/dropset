@@ -76,13 +76,16 @@ or **pause**, and points here. Do this, in order, and start nothing new:
    An `architect` parent follows [its own rule](#the-parents-finisher-rule)
    instead.
 1. **Finish on green** (In Progress, your PR waiting only on its checks):
-   start no new work and wait for the checks, one
-   `wait_for_checks.py --pr <n> --timeout 1800` call at most, so a hung check
-   cannot hold the wind-down open. On green, carry on through `review-pr`'s
-   merge gate: the mergeability re-check, In Review, the enqueue. From the
-   enqueue you are a finisher, under step 1 and the linear-path rule. A red
-   check, a timeout, a needed rebase, a dequeue, a review thread or anything
-   else wanting work: pause (step 3) and stand down.
+   start no new work and wait for the checks until 1800 seconds after the
+   message, so a hung check cannot hold the wind-down open: await the gate's
+   backgrounded call if one is in flight, else make one
+   `wait_for_checks.py --pr <n> --timeout 1800` call. On green, carry on
+   through `review-pr` steps 19–20: the summary, the mergeability re-check, In
+   Review, the enqueue, asked unless the task is an in-band Todo (an unanswered
+   ask is answered in the tab or parked from it, as the Done question is). From
+   the enqueue you are a finisher, under step 1 and the linear-path rule. A red
+   check, a timeout, a needed rebase, uncommitted work, a dequeue, a review
+   thread or anything else wanting work: pause (step 3) and stand down.
 1. **Pause** (everything else): reach your first safe point, push a
    checkpoint and write your next step as the resume brief
    ([Pausers](#pausers)).
