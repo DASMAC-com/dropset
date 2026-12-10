@@ -11,8 +11,11 @@ mod tests;
 
 use std::mem::size_of;
 
+use bytes::Bytes;
+
 use crate::model::{Amount, Side, StateVersion, Status as MarketStatus, UnixMicros};
-use crate::supervisor::task::MarketId;
+// STAND-IN(id-types): the supervisor's ids until the core types build's.
+use crate::supervisor::task::{MarketId, VenueId};
 
 /// One record with the stamp that makes it unique: `(run, seq)` is the key
 /// of a stored record.
@@ -45,6 +48,14 @@ pub enum Record {
         /// `None` on a market's first status in a run.
         previous: Option<MarketStatus>,
         at: UnixMicros,
+    },
+    /// One message exactly as the venue sent it. No field says whether the
+    /// venue is an exchange or a chain.
+    Raw {
+        venue: VenueId,
+        market: Option<MarketId>,
+        received: UnixMicros,
+        bytes: Bytes,
     },
     /// One trade. `side` is the taker's; there is no fee field.
     Print {
@@ -101,6 +112,7 @@ impl Record {
         let heap = match self {
             Record::Node { version, build, .. } => version.len().saturating_add(build.len()),
             Record::Status { .. } => 0,
+            Record::Raw { bytes, .. } => bytes.len(),
             Record::Print { trade_id, .. } => trade_id.as_ref().map_or(0, String::len),
             Record::Gap { .. } => 0,
         };

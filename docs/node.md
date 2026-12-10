@@ -828,14 +828,17 @@ queues a record yet; the queue and the sender are built next.
 - **The kinds.** `Node` (started or stopped, with the crate's version and the
   build commit, both filled from the binary by `Record::node`); `Status` (a
   market's new status and the one before it, `None` on its first in a run);
-  `Print` (one trade, `side` the taker's, with no fee field); and `Gap` (one
-  per run of drops: exchange raw messages lost, every other record lost, the
-  bytes, and the first and last `seq` and times). The raw message and the
-  sampled book are not built yet: they wait on the venue id and the book's
-  level type.
+  `Raw` (one message exactly as the venue sent it, with no field saying
+  whether the venue is an exchange or a chain); `Print` (one trade, `side` the
+  taker's, with no fee field); and `Gap` (one per run of drops: exchange raw
+  messages lost, every other record lost, the bytes, and the first and last
+  `seq` and times). The sampled book is not built yet: it waits on the book's
+  level type. The market and venue ids are the supervisor's stand-ins until
+  the core types build lands its own.
 - **The size.** `Record::size` is the size of `Stamped` plus the length of
-  everything the record holds on the heap, each string today. It counts
-  lengths, not what the allocator set aside, and counts a shared part in full.
+  everything the record holds on the heap: the raw bytes and each string. It
+  counts lengths, not what the allocator set aside, and counts a shared part
+  in full.
   It is a `match` with no wildcard arm, so a new kind does not compile without
   a size.
 - **Stored amounts.** An amount goes to storage as a string of decimal digits

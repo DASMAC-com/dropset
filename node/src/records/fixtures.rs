@@ -1,12 +1,19 @@
 //! One fixed value of each record kind, for this module's tests and the
 //! queue's and sender's after it.
 
+use bytes::Bytes;
+
 use super::{NodeEvent, Record, Stamped};
 use crate::model::{Amount, Mark, Reason, Side, StateVersion, Status, UnixMicros};
-use crate::supervisor::task::MarketId;
+// STAND-IN(id-types): the supervisor's ids until the core types build's.
+use crate::supervisor::task::{MarketId, VenueId};
 
 pub fn market() -> MarketId {
     MarketId::new("coinbase:SOL-USDC")
+}
+
+pub fn venue() -> VenueId {
+    VenueId::new("coinbase")
 }
 
 pub fn node() -> Record {
@@ -19,6 +26,25 @@ pub fn status() -> Record {
         status: Status::Excluded(Reason::Disconnected),
         previous: Some(Status::Live),
         at: UnixMicros(2_000),
+    }
+}
+
+/// A raw message of `len` bytes from the fixture venue and market.
+pub fn raw_of(len: usize) -> Record {
+    Record::Raw {
+        venue: venue(),
+        market: Some(market()),
+        received: UnixMicros(2_500),
+        bytes: Bytes::from(vec![b'x'; len]),
+    }
+}
+
+pub fn raw() -> Record {
+    Record::Raw {
+        venue: venue(),
+        market: Some(market()),
+        received: UnixMicros(2_500),
+        bytes: Bytes::from_static(br#"{"type":"l2update"}"#),
     }
 }
 
@@ -55,7 +81,7 @@ pub fn gap() -> Record {
 
 /// Every kind once, in declaration order.
 pub fn all() -> Vec<Record> {
-    vec![node(), status(), print(), gap()]
+    vec![node(), status(), raw(), print(), gap()]
 }
 
 /// A record stamped as the first send of the run that started at 1,000.

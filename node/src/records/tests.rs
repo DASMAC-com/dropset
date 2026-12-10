@@ -53,6 +53,30 @@ fn status_holds_nothing_on_the_heap() {
 }
 
 #[test]
+fn raw_counts_its_bytes() {
+    assert_eq!(fixtures::raw_of(0).size(), BASE);
+    assert!(fixtures::raw_of(1_000).size() >= fixtures::raw_of(0).size() + 1_000);
+    assert_eq!(
+        fixtures::raw().size(),
+        BASE + r#"{"type":"l2update"}"#.len()
+    );
+}
+
+#[test]
+fn raw_counts_shared_bytes_in_full() {
+    let Record::Raw { bytes, .. } = fixtures::raw_of(64) else {
+        panic!("not a raw record");
+    };
+    let shared = Record::Raw {
+        venue: fixtures::venue(),
+        market: None,
+        received: UnixMicros(1),
+        bytes: bytes.clone(),
+    };
+    assert_eq!(shared.size(), BASE + 64);
+}
+
+#[test]
 fn print_counts_its_trade_id() {
     let Record::Print {
         market,
@@ -94,7 +118,7 @@ fn gap_holds_nothing_on_the_heap() {
 #[test]
 fn every_fixture_is_at_least_a_stamp() {
     let records = fixtures::all();
-    assert_eq!(records.len(), 4);
+    assert_eq!(records.len(), 5);
     for record in records {
         let size = record.size();
         let stamped = fixtures::stamped(record);
