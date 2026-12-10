@@ -6,8 +6,11 @@
 
 mod common;
 
-use anchor_v2_testing::Signer;
-use common::cold_book::{send_at_max_cu, ten_vault_book, VAULTS};
+use anchor_v2_testing::{Keypair, Signer};
+use common::cold_book::{
+    book_profile, send_at_max_cu, send_with_heap, ten_vault_book, vault_book, MAX_HEAP_FRAME_BYTES,
+    VAULTS,
+};
 use common::fixture::{flip_profile, ladder_profile, simple_profile, Fixture, PROFILE_BYTES};
 use dropset::{
     FillEvent, Price, Vault, LEG_KIND_FLIPPED, LEG_KIND_PRIMARY, MAX_LEGS_PER_SWAP, N_LEVELS,
@@ -416,22 +419,8 @@ fn a_one_atom_sell_ends_the_walk() {
 #[test]
 fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
     let (mut f, taker) = ten_vault_book();
-
-    // A reverted sell materializes every vault's ladder without filling,
-    // so the per-level limit prices can be read off the book. It is also
-    // the cold-book cost: every vault flushed, nothing filled.
-    let prime = f.swap_ix(&taker.pubkey(), SELL, 1, Price::ZERO.as_u32(), u64::MAX);
-    let flush_cu = send_at_max_cu(&mut f, &taker, prime)
-        .expect("priming revert")
-        .compute_units_consumed;
-    for level in 0..N_LEVELS {
-        let limit = f.vault(0).remaining.bids[level].price.as_u32();
-        let sell = f.swap_ix(&taker.pubkey(), SELL, 20_000_000, limit, 1);
-        let meta = send_at_max_cu(&mut f, &taker, sell).expect("flip one level");
-        assert_eq!(common::events::fills(&meta).len(), VAULTS as usize);
-    }
+    let flush_cu = flip_every_bid(&mut f, &taker, VAULTS);
     let entries = buy_prices(&f).len();
-    assert_eq!(entries, 2 * N_LEVELS * VAULTS as usize, "every bid flipped");
 
     let quote_ata = f.quote_ata(&taker.pubkey());
     let budget = f.token_balance(&quote_ata);
@@ -466,24 +455,7 @@ fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
         );
     }
 
-    let integrator = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);
-    let fee_bps = f.market_header().max_platform_fee_bps.get();
-    assert!(fee_bps > 0, "the fixture market allows a platform fee");
-    f.svm.expire_blockhash();
-    let buy = f.swap_ix_with_fee(
-        &taker.pubkey(),
-        BUY,
-        budget,
-        Price::INFINITY.as_u32(),
-        1,
-        Some(&integrator.pubkey()),
-        fee_bps,
-    );
-    let meta = send_at_max_cu(&mut f, &taker, buy).expect("a whole-book take completes");
-    assert!(
-        f.token_balance(&f.platform_fee_ata(&integrator.pubkey(), BUY)) > 0,
-        "the platform fee is paid"
-    );
+    let meta = fee_bearing_take(&mut f, &taker, BUY, None).expect("a whole-book take completes");
     let legs = common::events::fills(&meta).len();
     let cu = meta.compute_units_consumed;
     let spent = budget - f.token_balance(&quote_ata);
@@ -500,17 +472,26 @@ fn a_whole_book_take_on_a_fully_flipped_book_stops_at_the_leg_cap() {
         spent < budget,
         "the budget past the cap stays with the taker"
     );
+    assert!(
+        cu < FULL_FLIP_TAKE_CU,
+        "the full-flip take used {cu} CU, over its {FULL_FLIP_TAKE_CU} ceiling"
+    );
     assert_custody(&f, N_LEVELS as u64 + 1);
 }
+
+/// Ceiling on the fee-bearing full-flip take at the leg cap. It measures
+/// 236.5k CU; the ceiling keeps about two legs (~6.5k CU each) of slack.
+const FULL_FLIP_TAKE_CU: u64 = 250_000;
 
 /// Floor on the legs a cold take completes within what a bare `swap` gets
 /// with no budget instruction — the ordinary take, which must keep filling
 /// without one. Only a take that clears most of the book runs past it.
 /// Fifteen fit on either side as measured, the sixteenth crossing 200k; the
 /// floor keeps one leg (~6k CU) of slack for program changes. The reading is
-/// the same on every run because [`ten_vault_book`] grinds its keys: on
-/// fresh random ones the swap's four ATA searches swung a cold take by 11k
-/// CU or more between runs, and the floor drew 13 legs on a bad one.
+/// the least the swap's four ATA searches can cost, because
+/// [`ten_vault_book`] grinds its keys: when fixture keys were random, those
+/// searches swung a cold take by 11k CU or more between runs, and the floor
+/// drew 13 legs on a bad one.
 const DEFAULT_BUDGET_LEGS: usize = 14;
 
 /// Ceiling on a cold take that strands one atom one leg short of the cap,
@@ -727,6 +708,314 @@ fn an_honest_take_walks_past_a_sixteen_leg_dust_prefix() {
     assert_custody(&f, 1);
 }
 
+/// Build a fully flipped `vaults`-vault book on `fixture` and take it with
+/// the whole-balance Buy, declaring the platform fee when `with_fee` and
+/// behind `heap_bytes` when given: the take's legs and CU, or the error it
+/// failed with.
+fn take_a_flipped_book(
+    fixture: Fixture,
+    vaults: u32,
+    with_fee: bool,
+    heap_bytes: Option<u32>,
+) -> Result<(usize, u64), String> {
+    let (mut f, taker) = vault_book(fixture, vaults);
+    flip_every_bid(&mut f, &taker, vaults);
+    whole_balance_take(&mut f, &taker, BUY, with_fee, heap_bytes).map(|meta| {
+        (
+            common::events::fills(&meta).len(),
+            meta.compute_units_consumed,
+        )
+    })
+}
+
+/// Vaults past ten that the fee-free take at the leg cap still fits on the
+/// default heap: it fits twelve and faults at thirteen. Each vault adds its
+/// ~640 B book reservation, so this pins the headroom in book bytes, the
+/// one heap load a test can add without editing the cap. With the fee, the
+/// take fits ten and faults at eleven
+/// ([`a_heap_frame_request_raises_the_heap_bound`]), under 640 B of
+/// headroom, which agrees with the earlier one-off measurement with the cap
+/// edited (20 legs fit with the fee and 21 fault: 570 to 1,140 B). Without
+/// the fee the two disagree: that measurement's 23 legs imply about 2.3 KiB
+/// of headroom, more than these vault counts allow (under 1.9 KiB), so
+/// either a vault costs the heap more than a leg's ~570 B or the fee-free
+/// cap-edit figure has gone stale.
+const FEE_FREE_HEADROOM_VAULTS: u32 = 2;
+
+/// The leg cap's fee-free heap margin, pinned in vaults: the fee-free take
+/// at the cap completes [`FEE_FREE_HEADROOM_VAULTS`] vaults past ten. A
+/// margin in legs cannot be asserted without editing `MAX_LEGS_PER_SWAP`,
+/// a program constant. This pin is independent of the fee-bearing take's,
+/// which holds ten vaults and none more; neither is shown to fail first.
+#[test]
+fn the_take_at_the_leg_cap_keeps_its_heap_headroom() {
+    let vaults = VAULTS + FEE_FREE_HEADROOM_VAULTS;
+    let (legs, cu) = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, false, None)
+        .unwrap_or_else(|e| panic!("the fee-free take on {vaults} vaults faulted: {e}"));
+    println!("fee-free take at the cap over {vaults} flipped vaults: {legs} legs, {cu} CU");
+    assert_eq!(
+        legs, MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+}
+
+/// The fee-bearing take at the cap on a Token-2022 quote leg, whose
+/// `transfer_checked` and fee-ATA create run under the other token program,
+/// completes on the default heap like the SPL-token one, under
+/// [`TOKEN_2022_TAKE_CU`].
+#[test]
+fn a_take_at_the_leg_cap_completes_on_a_token_2022_leg() {
+    let fixture = Fixture::bootstrap_with_quote(common::TOKEN_2022_PROGRAM_ID, |svm, auth| {
+        common::create_token2022_mint(svm, auth)
+    });
+    let (legs, cu) = take_a_flipped_book(fixture, VAULTS, true, None)
+        .unwrap_or_else(|e| panic!("the Token-2022 take at the cap faulted: {e}"));
+    println!("fee-bearing take at the cap on a Token-2022 quote leg: {legs} legs, {cu} CU");
+    assert_eq!(
+        legs, MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+    assert!(
+        cu < TOKEN_2022_TAKE_CU,
+        "the Token-2022 take used {cu} CU, over its {TOKEN_2022_TAKE_CU} ceiling"
+    );
+}
+
+/// Ceiling on the Token-2022 take at the cap. It measures 245.9k CU; its
+/// taker and mints are not ground to first-bump ATAs (the grind knows only
+/// SPL-token legs), so the reading is fixed by the test's keys rather than
+/// the least its searches can cost. The ceiling keeps about two legs of
+/// slack.
+const TOKEN_2022_TAKE_CU: u64 = 260_000;
+
+/// A `RequestHeapFrame` raises the program's heap bound. The installed
+/// allocator (Pinocchio's `default_allocator!`, which Anchor v2 installs)
+/// ends at the 256 KiB maximum frame rather than the 32 KiB default, so an
+/// allocation past the default frame faults only because the VM has not
+/// mapped it, and a frame request maps it. The fee-bearing take at the cap
+/// on eleven vaults faults at the default frame's end; behind a 256 KiB
+/// request the same take completes, and measured so up to seventeen.
+#[test]
+fn a_heap_frame_request_raises_the_heap_bound() {
+    let vaults = VAULTS + 1;
+    let err = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, true, None)
+        .expect_err("the fee-bearing take on eleven vaults outgrows the default heap");
+    // The heap region is the VM's `MM_HEAP_START`, 0x3_0000_0000.
+    assert!(
+        err.contains("Access violation") && err.contains("at address 0x3000"),
+        "a heap fault, not {err}"
+    );
+    let (legs, cu) = take_a_flipped_book(
+        Fixture::bootstrap_first_bump(),
+        vaults,
+        true,
+        Some(MAX_HEAP_FRAME_BYTES),
+    )
+    .unwrap_or_else(|e| panic!("the take behind a 256 KiB frame faulted: {e}"));
+    println!(
+        "fee-bearing take on {vaults} vaults behind a 256 KiB heap frame: {legs} legs, {cu} CU"
+    );
+    assert_eq!(
+        legs, MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+}
+
+/// Ceiling on [`worst_take`]. It measures 491.9k CU: 128 skipped dust
+/// entries and 19 filled legs with the platform fee, on a book every vault
+/// of which has already flushed (a flush would reset the flipped entries).
+const WORST_TAKE_CU: u64 = 510_000;
+
+/// Ceiling on [`own_side_dust_take`], which measures 329.0k CU: ten
+/// vaults flushed, 72 dust bids skipped and eight legs filled.
+const OWN_SIDE_DUST_TAKE_CU: u64 = 345_000;
+
+/// The take that skips the most entries on its way to the leg cap, still
+/// under the limit clients send ahead of a bare `swap`. It is not shown to
+/// be the costliest shape: nine hostile vaults ahead of one honest one
+/// would skip 144 entries and fill 16 legs, about 504k CU by this take's
+/// per-skip and per-leg costs, which is also under the limit.
+#[test]
+fn the_worst_take_fits_the_swap_compute_budget() {
+    let DustTake {
+        legs,
+        honest,
+        dust_resting,
+        cu,
+    } = worst_take();
+    println!(
+        "worst take: {dust_resting} dust entries skipped, {legs} legs filled with the fee, \
+         {cu} CU"
+    );
+    assert_eq!(
+        dust_resting,
+        2 * N_LEVELS * 8,
+        "both bid-side counters of every hostile level rest as dust"
+    );
+    assert_eq!(
+        legs, MAX_LEGS_PER_SWAP as usize,
+        "the take stops at the cap"
+    );
+    assert_eq!(honest, legs, "every dust entry is skipped, none filled");
+    assert!(
+        cu < WORST_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+        "the worst take used {cu} CU, over its {WORST_TAKE_CU} ceiling or the \
+         {SWAP_COMPUTE_UNIT_LIMIT} clients send"
+    );
+}
+
+/// Nine hostile vaults' dust on the side a Sell walks costs the take a
+/// skip each, and the take still settles against the honest vault.
+#[test]
+fn an_own_side_dust_take_fits_the_swap_compute_budget() {
+    let DustTake {
+        legs,
+        honest,
+        dust_resting,
+        cu,
+    } = own_side_dust_take();
+    println!(
+        "own-side dust take: {dust_resting} dust bids skipped, {legs} honest legs filled, \
+         {cu} CU"
+    );
+    assert_eq!(
+        dust_resting,
+        N_LEVELS * 9,
+        "every hostile bid rests as dust"
+    );
+    assert_eq!(legs, N_LEVELS, "every honest bid fills");
+    assert_eq!(honest, legs, "every dust bid is skipped, none filled");
+    assert!(
+        cu < OWN_SIDE_DUST_TAKE_CU && cu < u64::from(SWAP_COMPUTE_UNIT_LIMIT),
+        "the own-side dust take used {cu} CU, over its {OWN_SIDE_DUST_TAKE_CU} ceiling \
+         or the {SWAP_COMPUTE_UNIT_LIMIT} clients send"
+    );
+}
+
+/// Every level of [`book_profile`] materializes to one atom of a leg this
+/// size (12% of nine floors to one).
+const DUST_ATOMS: u64 = 9;
+
+/// A hostile vault's reference, above the honest 1.0850, so every one of
+/// its bids (own and flipped) outranks every honest bid on a Sell's walk.
+fn hostile_reference() -> u32 {
+    Price::encode(12_000_000, 0).unwrap().as_u32()
+}
+
+/// Open `count` vaults at `reference`, each seeded with `base` / `quote`.
+fn open_vaults(f: &mut Fixture, count: u32, reference: u32, base: u64, quote: u64) {
+    let auth = f.authority.insecure_clone();
+    for _ in 0..count {
+        let sector = f.market_header().active_count.get();
+        let leader = f.funded_keypair(10 * common::SIGNER_FUNDING_LAMPORTS);
+        f.create_vault(0, auth.pubkey(), false, leader.pubkey())
+            .expect("vault");
+        f.set_reference_price(&auth, sector, reference, 0)
+            .expect("ref");
+        f.set_liquidity_profile(&auth, sector, book_profile())
+            .expect("profile");
+        f.deposit_leader_as(&leader, sector, base, quote, base, quote)
+            .expect("seed");
+        f.svm.expire_blockhash();
+    }
+}
+
+/// Buy one level of every vault on the book, the ask at `level` of
+/// sector `sector`'s ladder as the limit, with `budget` quote.
+fn buy_level(f: &mut Fixture, taker: &Keypair, sector: u32, level: usize, budget: u64) -> usize {
+    let limit = f.vault(sector).remaining.asks[level].price.as_u32();
+    f.svm.expire_blockhash();
+    let buy = f.swap_ix(&taker.pubkey(), BUY, budget, limit, 1);
+    let meta = send_at_max_cu(f, taker, buy).expect("flip one ask level");
+    common::events::fills(&meta).len()
+}
+
+/// What [`sell_the_book`] read: the take's legs, the legs that came from
+/// the honest sectors, the dust entries still resting on the hostile
+/// sectors' bid side after it, and its CU.
+#[derive(Debug)]
+struct DustTake {
+    legs: usize,
+    honest: usize,
+    dust_resting: usize,
+    cu: u64,
+}
+
+/// The fee-bearing whole-balance Sell on a book whose hostile vaults are
+/// sectors `0..honest_from`. A skip leaves an entry where it rests, so
+/// counting the hostile bid-side entries afterwards (own bids and asks
+/// flipped to bids) is what proves the take had that much dust to skip.
+fn sell_the_book(f: &mut Fixture, taker: &Keypair, honest_from: u32) -> DustTake {
+    let meta = fee_bearing_take(f, taker, SELL, None).expect("the take completes");
+    let fills = common::events::fills(&meta);
+    let honest = fills
+        .iter()
+        .filter(|e| e.sector_idx.get() >= honest_from)
+        .count();
+    let dust_resting = (0..honest_from)
+        .map(|sector| {
+            let v = f.vault(sector);
+            (0..N_LEVELS)
+                .map(|l| {
+                    usize::from(v.remaining.bids[l].size.get() > 0)
+                        + usize::from(v.remaining.asks[l].flip_size.get() > 0)
+                })
+                .sum::<usize>()
+        })
+        .sum();
+    DustTake {
+        legs: fills.len(),
+        honest,
+        dust_resting,
+        cu: meta.compute_units_consumed,
+    }
+}
+
+/// Nine hostile vaults quote one-atom levels on the bid side, ahead of one
+/// honest vault, on a cold book. A Sell skips each of the 72 dust bids
+/// (one quote atom buys no whole base atom above price 1, so guard 1f
+/// skips the level-capped leg) and fills the honest vault's eight.
+fn own_side_dust_take() -> DustTake {
+    let mut f = Fixture::bootstrap_first_bump();
+    open_vaults(&mut f, 9, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
+    open_vaults(&mut f, 1, ref_bits(), SEED_BASE, SEED_QUOTE);
+    let taker = f.first_bump_depositor(20_000_000, 50_000_000);
+    sell_the_book(&mut f, &taker, 9)
+}
+
+/// The most entries a take can skip on its way to the leg cap: eight
+/// hostile vaults, each with both bid-side counters of every level at one
+/// atom (own bids, plus asks bought one atom each so they flip to one-atom
+/// bids), ahead of two honest vaults flipped the same way. A Sell skips the
+/// 128 dust entries, then fills 19 legs on the honest vaults.
+fn worst_take() -> DustTake {
+    let mut f = Fixture::bootstrap_first_bump();
+    let taker = f.first_bump_depositor(20_000_000, 50_000_000);
+    open_vaults(&mut f, 8, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
+    let prime = f.swap_ix(&taker.pubkey(), BUY, 1, Price::INFINITY.as_u32(), u64::MAX);
+    send_at_max_cu(&mut f, &taker, prime).expect("priming revert");
+    for level in 0..N_LEVELS {
+        assert_eq!(
+            buy_level(&mut f, &taker, 0, level, 100),
+            8,
+            "one atom a vault"
+        );
+    }
+    // The honest vaults open only now, so the one-atom buys above never
+    // reached their cheaper asks.
+    open_vaults(&mut f, 2, ref_bits(), SEED_BASE, SEED_QUOTE);
+    let prime = f.swap_ix(&taker.pubkey(), BUY, 1, Price::INFINITY.as_u32(), u64::MAX);
+    send_at_max_cu(&mut f, &taker, prime).expect("priming revert");
+    for level in 0..N_LEVELS {
+        assert_eq!(buy_level(&mut f, &taker, 8, level, 50_000_000), 2);
+    }
+    sell_the_book(&mut f, &taker, 8)
+}
+
+fn ref_bits() -> u32 {
+    Price::encode(10_850_000, 0).unwrap().as_u32()
+}
+
 /// What [`cold_take_to_the_leg_cap`] measured on one side.
 #[derive(Default)]
 struct ColdCeiling {
@@ -791,11 +1080,91 @@ fn a_dust_sell_on_a_flipped_book_fits_a_bare_swap() {
     );
 }
 
+/// Flip every bid level of a `vaults`-vault [`vault_book`] to a resting
+/// ask, so a Buy then collects `2 × N_LEVELS` entries a vault. A reverted
+/// sell first materializes every ladder without filling, so the per-level
+/// limit prices can be read off the book; its CU, the cold-book cost
+/// (every vault flushed, nothing filled), is returned. The sells then go
+/// one level at a time, a leg a vault each.
+fn flip_every_bid(f: &mut Fixture, taker: &Keypair, vaults: u32) -> u64 {
+    let prime = f.swap_ix(&taker.pubkey(), SELL, 1, Price::ZERO.as_u32(), u64::MAX);
+    let flush_cu = send_at_max_cu(f, taker, prime)
+        .expect("priming revert")
+        .compute_units_consumed;
+    for level in 0..N_LEVELS {
+        let limit = f.vault(0).remaining.bids[level].price.as_u32();
+        let sell = f.swap_ix(&taker.pubkey(), SELL, 20_000_000, limit, 1);
+        let meta = send_at_max_cu(f, taker, sell).expect("flip one level");
+        assert_eq!(common::events::fills(&meta).len(), vaults as usize);
+    }
+    assert_eq!(
+        buy_prices(f).len(),
+        2 * N_LEVELS * vaults as usize,
+        "every bid flipped"
+    );
+    flush_cu
+}
+
+/// The taker's whole balance of its input leg taken on `side` with no
+/// limit, declaring the market's maximum platform fee to a new integrator,
+/// so the heap also holds the fee's ATA create, its transfer and its
+/// `PlatformFeeEvent` after the legs — the most a take allocates. Sent
+/// behind a `RequestHeapFrame` for `heap_bytes` when given. A completed
+/// take must have paid the fee.
+fn fee_bearing_take(
+    f: &mut Fixture,
+    taker: &Keypair,
+    side: u8,
+    heap_bytes: Option<u32>,
+) -> Result<TransactionMetadata, String> {
+    whole_balance_take(f, taker, side, true, heap_bytes)
+}
+
+/// [`fee_bearing_take`], declaring no platform fee unless `with_fee`.
+fn whole_balance_take(
+    f: &mut Fixture,
+    taker: &Keypair,
+    side: u8,
+    with_fee: bool,
+    heap_bytes: Option<u32>,
+) -> Result<TransactionMetadata, String> {
+    let integrator = f.funded_keypair(common::SIGNER_FUNDING_LAMPORTS);
+    let fee_bps = f.market_header().max_platform_fee_bps.get();
+    assert!(fee_bps > 0, "the fixture market allows a platform fee");
+    let (budget, limit) = if side == BUY {
+        (
+            f.token_balance(&f.quote_ata(&taker.pubkey())),
+            Price::INFINITY,
+        )
+    } else {
+        (f.token_balance(&f.base_ata(&taker.pubkey())), Price::ZERO)
+    };
+    f.svm.expire_blockhash();
+    let fee = with_fee.then(|| integrator.pubkey());
+    let take = f.swap_ix_with_fee(
+        &taker.pubkey(),
+        side,
+        budget,
+        limit.as_u32(),
+        1,
+        fee.as_ref(),
+        if with_fee { fee_bps } else { 0 },
+    );
+    let meta = send_with_heap(f, taker, heap_bytes, take)?;
+    if with_fee {
+        assert!(
+            f.token_balance(&f.platform_fee_ata(&integrator.pubkey(), side)) > 0,
+            "the platform fee is paid"
+        );
+    }
+    Ok(meta)
+}
+
 /// Every price a Buy would meet on the book, ascending: each vault's own
 /// asks and each bid level's flipped ask.
 fn buy_prices(f: &Fixture) -> Vec<u32> {
     let mut prices = Vec::new();
-    for i in 0..VAULTS {
+    for i in 0..f.market_header().active_count.get() {
         let v = f.vault(i);
         for l in 0..N_LEVELS {
             if v.remaining.asks[l].size.get() > 0 {

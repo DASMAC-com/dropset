@@ -49,6 +49,39 @@ pub const SIGNER_FUNDING_LAMPORTS: u64 = LAMPORTS_PER_SOL;
 #[allow(dead_code)]
 pub const DEFAULT_INSTRUCTION_CU: u64 = 200_000;
 
+std::thread_local! {
+    static NEXT_KEY: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A keypair fixed by the running test's name and how many keys it has
+/// drawn so far, in place of a random `Keypair::new()`.
+///
+/// Every PDA and ATA a handler re-derives by canonical search pays 1,500
+/// CU per rejected bump, so on random keys each compute reading moved in
+/// 1,500-unit steps from run to run. The test harness runs each test on a
+/// thread named after it, and the counter is per thread, so a test draws
+/// the same keys on every run, alone or beside the rest of its binary.
+/// Renaming a test, or drawing its keys in another order, moves its
+/// readings once.
+pub fn test_keypair() -> Keypair {
+    let n = NEXT_KEY.with(|next| next.replace(next.get() + 1));
+    // FNV-1a over the test name (from its 64-bit offset basis), then the
+    // SplitMix64 output mix for each word of the 32 secret bytes.
+    let name = std::thread::current().name().unwrap_or_default().to_owned();
+    let mut state = name.bytes().fold(14_695_981_039_346_656_037_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    }) ^ n.wrapping_mul(0xd605_bbb5_8c8a_bbf1);
+    let mut secret = [0u8; 32];
+    for word in secret.as_chunks_mut::<8>().0 {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        *word = (z ^ (z >> 31)).to_le_bytes();
+    }
+    Keypair::new_from_array(secret)
+}
+
 /// Real upgradeable-loader deploy (`create_buffer` → chunked `Write`s →
 /// `DeployWithMaxDataLen`) with `authority` as the upgrade authority.
 pub fn deploy_with_authority(authority: &Keypair) -> LiteSVM {
@@ -73,7 +106,7 @@ pub fn deploy_with_authority_from(authority: &Keypair, so_path: &str) -> LiteSVM
     // `minimum_balance_for_rent_exemption` — a litesvm bump that moves the
     // rate carries through with no edit here.
 
-    let payer = Keypair::new();
+    let payer = test_keypair();
     svm.airdrop(&payer.pubkey(), PAYER_FUNDING_LAMPORTS)
         .unwrap();
     svm.airdrop(&authority.pubkey(), SIGNER_FUNDING_LAMPORTS)
@@ -83,7 +116,7 @@ pub fn deploy_with_authority_from(authority: &Keypair, so_path: &str) -> LiteSVM
         .expect("program keypair (run `anchor keys sync && anchor build`)");
     assert_eq!(program_kp.pubkey(), PROGRAM_ID);
     let program_so = std::fs::read(so_path).expect("program .so (run `anchor build`)");
-    let buffer_kp = Keypair::new();
+    let buffer_kp = test_keypair();
 
     let buffer_lamports = svm.minimum_balance_for_rent_exemption(
         UpgradeableLoaderState::size_of_buffer(program_so.len()),
@@ -149,6 +182,10 @@ pub fn send_ixn_signed_meta(
     ixn: Instruction,
 ) -> Result<TransactionMetadata, String> {
     let touched: Vec<Pubkey> = ixn.accounts.iter().map(|m| m.pubkey).collect();
+    // No discriminator is longer than eight bytes; the log keeps at most
+    // that many, and a reader matches its discriminator as a prefix.
+    let discriminator =
+        (ixn.program_id == PROGRAM_ID).then(|| ixn.data[..ixn.data.len().min(8)].to_vec());
     let blockhash = svm.latest_blockhash();
     let msg = Message::new_with_blockhash(&[ixn], Some(&signers[0].pubkey()), &blockhash);
     let txn = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), signers).unwrap();
@@ -156,7 +193,29 @@ pub fn send_ixn_signed_meta(
         .send_transaction(txn)
         .map_err(|e| format!("{:?}", e.err))?;
     assert_reserves_zero(svm, &touched);
+    if let Some(discriminator) = discriminator {
+        CU_LOG.with(|log| {
+            log.borrow_mut()
+                .push((discriminator, meta.compute_units_consumed))
+        });
+    }
     Ok(meta)
+}
+
+std::thread_local! {
+    static CU_LOG: std::cell::RefCell<Vec<(Vec<u8>, u64)>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
+/// Every program instruction this test has landed through the senders
+/// above, as `(data prefix, compute units)` in send order, draining the
+/// log. The compute table (`tests/compute_table.rs`) reads one lifecycle's
+/// worth of it rather than threading a metadata return through each
+/// fixture helper.
+#[allow(dead_code)]
+pub fn take_cu_log() -> Vec<(Vec<u8>, u64)> {
+    CU_LOG.with(|log| std::mem::take(&mut *log.borrow_mut()))
 }
 
 /// The carve rule's precondition, checked after every instruction the
@@ -294,7 +353,7 @@ const TOKEN_ACCOUNT_LEN: usize = 165;
 /// Create an SPL Token mint with 6 decimals, owned by `authority`.
 /// Returns the mint address.
 pub fn create_spl_mint(svm: &mut LiteSVM, authority: &Keypair) -> Pubkey {
-    create_spl_mint_at(svm, authority, &Keypair::new())
+    create_spl_mint_at(svm, authority, &test_keypair())
 }
 
 /// [`create_spl_mint`] at a caller-chosen address — for a fixture that
@@ -337,7 +396,7 @@ pub fn create_spl_mint_at(svm: &mut LiteSVM, authority: &Keypair, mint_kp: &Keyp
 /// Returns the mint address.
 #[allow(dead_code)]
 pub fn create_token2022_mint(svm: &mut LiteSVM, authority: &Keypair) -> Pubkey {
-    let mint_kp = Keypair::new();
+    let mint_kp = test_keypair();
     let lamports = svm.minimum_balance_for_rent_exemption(MINT_LEN);
 
     let mut create_data = Vec::with_capacity(4 + 8 + 8 + 32);
@@ -384,7 +443,7 @@ pub fn create_token2022_mint_with(
 ) -> Pubkey {
     use spl_token_2022_interface::{extension::ExtensionType, instruction, state::Mint};
 
-    let mint_kp = Keypair::new();
+    let mint_kp = test_keypair();
     let mint = mint_kp.pubkey();
     let len = ExtensionType::try_calculate_account_len::<Mint>(extensions).unwrap();
     let lamports = svm.minimum_balance_for_rent_exemption(len);
@@ -464,7 +523,7 @@ pub fn create_token2022_token_account(
     authority: &Keypair,
     mint: &Pubkey,
 ) -> Pubkey {
-    let acct_kp = Keypair::new();
+    let acct_kp = test_keypair();
     let lamports = svm.minimum_balance_for_rent_exemption(TOKEN_ACCOUNT_LEN);
 
     let mut create_data = Vec::with_capacity(4 + 8 + 8 + 32);
@@ -510,7 +569,7 @@ pub fn create_token_account(
     owner: &Pubkey,
     token_program: &Pubkey,
 ) -> Pubkey {
-    let acct_kp = Keypair::new();
+    let acct_kp = test_keypair();
     let lamports = svm.minimum_balance_for_rent_exemption(TOKEN_ACCOUNT_LEN);
     let mut create_data = Vec::with_capacity(4 + 8 + 8 + 32);
     create_data.extend_from_slice(&0u32.to_le_bytes());

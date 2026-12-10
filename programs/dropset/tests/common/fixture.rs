@@ -23,9 +23,9 @@
 use super::{
     associated_token_address, create_associated_token_account, create_mock_usdc_mint,
     create_spl_mint, create_spl_mint_at, deploy_with_authority, deploy_with_authority_from,
-    mint_to, mint_to_under, send_ixn, send_ixn_meta, send_ixn_signed_meta, ATA_PROGRAM_ID,
-    CREATE_MARKET_FEE_ATOMS, PROGRAM_ID, REF_PROGRAM_SO_PATH, SIGNER_FUNDING_LAMPORTS,
-    SPL_TOKEN_PROGRAM_ID,
+    mint_to, mint_to_under, send_ixn, send_ixn_meta, send_ixn_signed_meta, test_keypair,
+    ATA_PROGRAM_ID, CREATE_MARKET_FEE_ATOMS, PROGRAM_ID, REF_PROGRAM_SO_PATH,
+    SIGNER_FUNDING_LAMPORTS, SPL_TOKEN_PROGRAM_ID,
 };
 use anchor_lang::{bytemuck, programs::System, Id, InstructionData};
 use anchor_v2_testing::{Keypair, Signer};
@@ -350,7 +350,7 @@ impl Fixture {
     /// `init` the registry and `create_market` a fresh
     /// base/quote pair. No vault yet — call [`Self::create_vault`].
     pub fn bootstrap() -> Self {
-        let authority = Keypair::new();
+        let authority = test_keypair();
         let svm = deploy_with_authority(&authority);
         Self::bootstrap_on(svm, authority)
     }
@@ -360,7 +360,7 @@ impl Fixture {
     /// default `bootstrap` now deploys the asm build, so the parity tests
     /// compare the two.
     pub fn bootstrap_ref() -> Self {
-        let authority = Keypair::new();
+        let authority = test_keypair();
         let svm = deploy_with_authority_from(&authority, REF_PROGRAM_SO_PATH);
         Self::bootstrap_on(svm, authority)
     }
@@ -373,7 +373,7 @@ impl Fixture {
         quote_token_program: Pubkey,
         make_quote: impl FnOnce(&mut LiteSVM, &Keypair) -> Pubkey,
     ) -> Self {
-        let authority = Keypair::new();
+        let authority = test_keypair();
         let mut svm = deploy_with_authority(&authority);
         let base_mint = create_spl_mint(&mut svm, &authority);
         let quote_mint = make_quote(&mut svm, &authority);
@@ -392,7 +392,7 @@ impl Fixture {
         base_token_program: Pubkey,
         make_base: impl FnOnce(&mut LiteSVM, &Keypair) -> Pubkey,
     ) -> Self {
-        let authority = Keypair::new();
+        let authority = test_keypair();
         let mut svm = deploy_with_authority(&authority);
         let base_mint = make_base(&mut svm, &authority);
         let quote_mint = create_spl_mint(&mut svm, &authority);
@@ -407,16 +407,16 @@ impl Fixture {
     /// Like [`Self::bootstrap`] but with both mints ground until each
     /// market treasury lands on its first ATA bump. A `swap` re-derives
     /// both treasuries (and the taker's two ATAs) by canonical search, and
-    /// every rejected bump costs 1,500 CU, so on fresh random keys a take
-    /// costs a different amount on every run. A test that reads an
-    /// absolute CU figure against a fixed ceiling bootstraps here and takes
-    /// with a [`Self::first_bump_depositor`], so its reading is the same on
-    /// every run.
+    /// every rejected bump costs 1,500 CU. Fixture keys are fixed per test
+    /// ([`super::test_keypair`]), so any reading is the same on every run;
+    /// a test that pins a take against a ceiling bootstraps here and takes
+    /// with a [`Self::first_bump_depositor`] as well, so its reading is the
+    /// least those searches can cost rather than whatever its keys draw.
     pub fn bootstrap_first_bump() -> Self {
-        let authority = Keypair::new();
+        let authority = test_keypair();
         let mut svm = deploy_with_authority(&authority);
         let (base, quote) = loop {
-            let (base, quote) = (Keypair::new(), Keypair::new());
+            let (base, quote) = (test_keypair(), test_keypair());
             let market = market_pda(&base.pubkey(), &quote.pubkey());
             if first_bump_ata(&market, &base.pubkey()) && first_bump_ata(&market, &quote.pubkey()) {
                 break (base, quote);
@@ -452,7 +452,7 @@ impl Fixture {
         let fee_mint = create_mock_usdc_mint(&mut svm, &authority);
         let registry = registry_pda();
         let market = market_pda(&base_mint, &quote_mint);
-        let dummy = Keypair::new();
+        let dummy = test_keypair();
         svm.airdrop(&dummy.pubkey(), SIGNER_FUNDING_LAMPORTS)
             .unwrap();
 
@@ -715,14 +715,14 @@ impl Fixture {
     // ── signer / ATA helpers ─────────────────────────────────────────
 
     pub fn funded_keypair(&mut self, lamports: u64) -> Keypair {
-        let kp = Keypair::new();
+        let kp = test_keypair();
         self.svm.airdrop(&kp.pubkey(), lamports).unwrap();
         kp
     }
 
     /// A new keypair with funded ATAs holding `base` / `quote` atoms.
     pub fn funded_depositor(&mut self, base: u64, quote: u64) -> Keypair {
-        self.fund_depositor(Keypair::new(), base, quote)
+        self.fund_depositor(test_keypair(), base, quote)
     }
 
     /// [`Self::funded_depositor`] with the key ground until both its ATAs
@@ -730,7 +730,7 @@ impl Fixture {
     /// [`Self::bootstrap_first_bump`]. The grind assumes SPL-token legs.
     pub fn first_bump_depositor(&mut self, base: u64, quote: u64) -> Keypair {
         let kp = loop {
-            let kp = Keypair::new();
+            let kp = test_keypair();
             if first_bump_ata(&kp.pubkey(), &self.base_mint)
                 && first_bump_ata(&kp.pubkey(), &self.quote_mint)
             {
@@ -2933,5 +2933,17 @@ impl Fixture {
         let off = 8 + core::mem::offset_of!(MarketHeader, nonce);
         acct.data[off..off + 8].copy_from_slice(&nonce.to_le_bytes());
         self.svm.set_account(self.market, acct).expect("set market");
+    }
+
+    /// Set `RegistryHeader.max_vaults_per_market`. `init` stamps the
+    /// default of ten and no instruction retunes it, so a measurement of
+    /// a book past ten active vaults (the heap headroom pins in
+    /// `tests/flip.rs`) raises it here.
+    pub fn poke_max_vaults_per_market(&mut self, cap: u8) {
+        let mut acct = self.svm.get_account(&self.registry).expect("registry");
+        acct.data[8 + core::mem::offset_of!(RegistryHeader, max_vaults_per_market)] = cap;
+        self.svm
+            .set_account(self.registry, acct)
+            .expect("set registry");
     }
 }

@@ -90,10 +90,12 @@ allocator end
 ([`pinocchio/sdk/src/entrypoint/mod.rs:610-621`](https://github.com/anza-xyz/pinocchio/blob/009301423f920fd105bd32a25560d127b6f0bf4f/sdk/src/entrypoint/mod.rs#L610-L621)).
 The allocator hands out addresses up to 256 KiB regardless of the
 runtime-requested frame; allocations above the actually-mapped frame
-succeed at the allocator level but fault on access. For the default
-32 KiB frame this is invisible (Dropset's usage stays well below);
-above 32 KiB you must call `RequestHeapFrame` so the VM maps the
-region.
+succeed at the allocator level but fault on access. Within the default
+32 KiB frame this is invisible, but Dropset's costliest take sits at its
+edge: the fee-bearing take at the leg cap on a fully flipped book fits
+ten vaults and faults at eleven, and behind a 256 KiB `RequestHeapFrame`
+completes (`programs/dropset/tests/flip.rs`). Above 32 KiB you must call
+`RequestHeapFrame` so the VM maps the region.
 
 **Legacy `sol_alloc_free_` is dead** for new deployments
 ([`agave/syscalls/src/lib.rs:476-481`](https://github.com/anza-xyz/agave/blob/1ad187441b53d2ffb8f41a99e06f44ae27fda219/syscalls/src/lib.rs#L476-L481), gated by
