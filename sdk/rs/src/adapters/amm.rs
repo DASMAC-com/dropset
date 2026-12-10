@@ -7,6 +7,14 @@
 //! [`crate::layout`], quotes via [`crate::matching::simulate_swap`], and
 //! the swap instruction via the generated [`crate::instructions`] builder.
 //!
+//! The router path builds **`swap_exact_in`**, never `swap`: a router hands
+//! the venue an input amount and reads the output as a balance difference,
+//! with no step that refunds unspent input, and `swap_exact_in` reverts
+//! unless the whole input is consumed. The quote agrees with it — an input
+//! the walk would not fully consume is [`AmmError::CannotFill`], never a
+//! partial amount. [`DropsetAmm::plain_swap_instruction`] keeps the `swap`
+//! builder for direct callers.
+//!
 //! Each router module ([`super::dflow`], [`super::jupiter`],
 //! [`super::titan`]) maps its trait onto this core and documents the
 //! per-router boundary (solana-sdk version skew, closed `Swap` enums).
@@ -22,43 +30,50 @@ use solana_pubkey::Pubkey;
 
 use crate::clock::{SlotTime, WallTime};
 use crate::cluster::{event_authority, Deployment};
-use crate::generated::instructions::{Swap as SwapAccounts, SwapInstructionArgs};
+use crate::generated::instructions::{
+    Swap as SwapAccounts, SwapExactIn as SwapExactInAccounts, SwapExactInInstructionArgs,
+    SwapInstructionArgs,
+};
 use crate::layout::{LayoutError, MarketView};
 use crate::matching::{simulate_swap, SwapSide};
 use crate::price::Price;
 
-/// The clock sysvar — read by `swap` for the current slot (expiry checks).
+/// The clock sysvar — read by both takes for the current slot (expiry
+/// checks).
 pub const CLOCK_SYSVAR: Pubkey =
     solana_pubkey::pubkey!("SysvarC1ock11111111111111111111111111111111");
 
-/// The SPL Associated Token Account program — `swap` carries it to create an
-/// integrator's fee ATA on first use. Required even on this no-fee path,
-/// where it is inert.
+/// The SPL Associated Token Account program — the plain `swap` carries it to
+/// create an integrator's fee ATA on first use. Required even on a no-fee
+/// `swap`, where it is inert; `swap_exact_in` takes no such account.
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
     solana_pubkey::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
 /// The System program — funds that fee ATA's rent. Same story: present and
-/// inert when no fee is declared.
+/// inert on a no-fee `swap`, absent from `swap_exact_in`.
 pub const SYSTEM_PROGRAM_ID: Pubkey = solana_pubkey::pubkey!("11111111111111111111111111111111");
 
 /// Human-readable venue label (`Amm::label` / `TradingVenue` name).
 pub const LABEL: &str = "Dropset";
 
-/// Account count of the `swap` instruction — the routers' `get_accounts_len`.
+/// Account count of the `swap_exact_in` instruction the router path builds —
+/// the routers' `get_accounts_len`.
 ///
 /// Constant **per fill**: the whole book is one market account, so a take
 /// never grows its account list with the number of levels or vaults it
 /// crosses (interface.md § 4, "not account-hungry"). That is the property
 /// routers depend on. It is *not* a promise the number never changes across
-/// program versions — it went 13 → 17 when the platform fee added its
-/// optional group and the two programs that create the fee account, so a
-/// router pinning a literal rather than reading this constant would break.
-///
-/// The optional group doesn't make it vary at runtime either: Anchor encodes
-/// an absent optional account as the program id in its slot rather than by
-/// shortening the list, so a no-fee swap and a fee-bearing one both pass
-/// exactly this many metas.
-pub const SWAP_ACCOUNTS_LEN: usize = 17;
+/// program versions — it went 13 → 17 when the platform fee joined `swap`,
+/// and back to 13 when the router path moved to `swap_exact_in`, which has
+/// no fee group, so a router pinning a literal rather than reading this
+/// constant would break.
+pub const SWAP_ACCOUNTS_LEN: usize = 13;
+
+/// Account count of the plain `swap` [`DropsetAmm::plain_swap_instruction`]
+/// builds. Anchor encodes an absent optional account as the program id in
+/// its slot rather than by shortening the list, so a no-fee swap passes
+/// exactly this many metas too.
+pub const PLAIN_SWAP_ACCOUNTS_LEN: usize = 17;
 
 /// A Dropset market presented through a router's quoting + swap surface.
 #[derive(Clone)]
@@ -107,18 +122,23 @@ pub struct DropsetQuote {
 /// Accounts + args for a swap. Mirrors the routers' swap-params structs.
 #[derive(Clone, Copy, Debug)]
 pub struct DropsetSwapParams {
+    /// The authority the router names for the token transfers — the signer
+    /// that owns both taker token accounts. Often the router's own program
+    /// authority, not the end user; nothing here assumes either.
     pub taker: Pubkey,
     pub source_mint: Pubkey,
     pub destination_mint: Pubkey,
-    pub taker_base_ata: Pubkey,
-    pub taker_quote_ata: Pubkey,
+    /// The taker's base token account. `swap_exact_in` checks only its mint
+    /// and token owner, so it need not be the associated account.
+    pub taker_base_account: Pubkey,
+    /// The taker's quote token account, on the same terms.
+    pub taker_quote_account: Pubkey,
     pub base_token_program: Pubkey,
     pub quote_token_program: Pubkey,
     pub amount_in: u64,
     /// Worst acceptable fill (raw `Price` bits). Use `Price::INFINITY` for
     /// a buy / `Price::ZERO` for a sell to disable the bound.
     pub limit_price_bits: u32,
-    pub min_out: u64,
 }
 
 /// Token metadata for a leg — Titan's `TokenInfo` / Jupiter's reserve
@@ -144,6 +164,17 @@ pub enum AmmError {
     WrongOwner {
         expected: Pubkey,
         found: Pubkey,
+    },
+    /// The book cannot fully consume the requested input, so the
+    /// `swap_exact_in` this adapter builds would revert (`ExactInShortFill`).
+    /// Covers every early stop of the walk: thin or expired depth, the
+    /// `MAX_LEGS_PER_SWAP` leg cap, and a remainder too small to buy one
+    /// whole output atom at the next level. `fillable` is the input the
+    /// simulated walk did consume; it is a bound, not a promise that
+    /// `fillable` itself fills whole.
+    CannotFill {
+        requested: u64,
+        fillable: u64,
     },
 }
 
@@ -272,6 +303,12 @@ impl DropsetAmm {
 
     /// Quote a take against the current book (`quote`). Zero-input-safe
     /// (Titan requires this): `amount == 0` yields an empty quote.
+    ///
+    /// Exact-in, as `swap_exact_in` is: an `amount` the simulated walk does
+    /// not consume whole is [`AmmError::CannotFill`], never a partial quote.
+    /// The simulator mirrors the engine's walk, leg cap and sub-atom
+    /// remainder included, so a quote that returns `Ok` names an input the
+    /// instruction will not revert on against the same book.
     pub fn quote(&self, p: &DropsetQuoteParams) -> Result<DropsetQuote, AmmError> {
         let side = self.side_for(p.input_mint, p.output_mint)?;
         let view = MarketView::load(&self.data)?;
@@ -287,8 +324,18 @@ impl DropsetAmm {
         // Declaring one as well would double-charge the taker and quote a
         // fee no one on this side is owed. A caller wanting the eCLOB's own
         // platform fee builds the `swap` instruction directly (see the
-        // frontend's eCLOB route).
+        // frontend's eCLOB route). `swap_exact_in` takes no fee anyway.
         let q = simulate_swap(&view, side, p.amount, limit, p.now_slot, p.now_unix, 0);
+        // `in_amount` already counts the sub-atom change a taker-bound last
+        // leg absorbs, so `== amount` is exactly the engine's
+        // `taker_unfilled_in == 0`. `legs == 0` is the empty-quote case,
+        // where `in_amount` is zero too.
+        if p.amount > 0 && (q.legs == 0 || q.in_amount != p.amount) {
+            return Err(AmmError::CannotFill {
+                requested: p.amount,
+                fillable: q.in_amount,
+            });
+        }
         Ok(DropsetQuote {
             in_amount: q.in_amount,
             out_amount: q.out_amount,
@@ -296,10 +343,49 @@ impl DropsetAmm {
         })
     }
 
-    /// Build the `swap` instruction (`get_swap_and_account_metas` /
-    /// `generate_swap_instruction`). Returns the ready-to-submit
-    /// `solana_instruction::Instruction`; `.accounts` are the metas.
+    /// Build the `swap_exact_in` instruction (`get_swap_and_account_metas` /
+    /// `generate_swap_instruction`), [`SWAP_ACCOUNTS_LEN`] accounts. Returns
+    /// the ready-to-submit `solana_instruction::Instruction`; `.accounts` are
+    /// the metas. The taker is `p.taker`, the transfer authority the router
+    /// names, as given.
     pub fn swap_instruction(&self, p: &DropsetSwapParams) -> Result<Instruction, AmmError> {
+        let side = self.side_for(p.source_mint, p.destination_mint)?;
+        let program = self.program_id();
+        let accounts = SwapExactInAccounts {
+            taker: p.taker,
+            market: self.market_key,
+            base_mint: self.base_mint,
+            quote_mint: self.quote_mint,
+            base_token_program: p.base_token_program,
+            quote_token_program: p.quote_token_program,
+            taker_base_account: p.taker_base_account,
+            taker_quote_account: p.taker_quote_account,
+            market_base_treasury: self.base_treasury,
+            market_quote_treasury: self.quote_treasury,
+            clock: CLOCK_SYSVAR,
+            event_authority: event_authority(&program),
+            program,
+        };
+        Ok(accounts.instruction(
+            self.deployment,
+            SwapExactInInstructionArgs {
+                side: side as u8,
+                amount_in: p.amount_in,
+                limit_price_bits: p.limit_price_bits,
+            },
+        ))
+    }
+
+    /// Build the plain `swap` instruction, [`PLAIN_SWAP_ACCOUNTS_LEN`]
+    /// accounts, for a direct caller that wants `swap`'s soft revert and
+    /// partial fills bounded by `min_out`. No platform fee (see `quote`).
+    /// `swap` requires the taker's token accounts to be its associated ones,
+    /// so pass those in `p`.
+    pub fn plain_swap_instruction(
+        &self,
+        p: &DropsetSwapParams,
+        min_out: u64,
+    ) -> Result<Instruction, AmmError> {
         let side = self.side_for(p.source_mint, p.destination_mint)?;
         let program = self.program_id();
         let accounts = SwapAccounts {
@@ -309,13 +395,11 @@ impl DropsetAmm {
             quote_mint: self.quote_mint,
             base_token_program: p.base_token_program,
             quote_token_program: p.quote_token_program,
-            taker_base_ata: p.taker_base_ata,
-            taker_quote_ata: p.taker_quote_ata,
+            taker_base_ata: p.taker_base_account,
+            taker_quote_ata: p.taker_quote_account,
             market_base_treasury: self.base_treasury,
             market_quote_treasury: self.quote_treasury,
             clock: CLOCK_SYSVAR,
-            // No integrator on this path — see `quote` above for why the
-            // router's own fee layer sits outside what we build here.
             platform_fee_authority: None,
             platform_fee_ata: None,
             associated_token_program: ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -329,7 +413,7 @@ impl DropsetAmm {
                 side: side as u8,
                 amount_in: p.amount_in,
                 limit_price_bits: p.limit_price_bits,
-                min_out: p.min_out,
+                min_out,
                 platform_fee_bps: 0,
             },
         ))
@@ -373,53 +457,151 @@ mod tests {
         buf
     }
 
-    /// A one-vault market with a single live ask at price 1.0 and
-    /// `ask_size` base available. base==quote mint set to `[1;32]`/`[2;32]`.
-    pub(crate) fn one_ask_market(ask_size: u64) -> Vec<u8> {
+    /// A market whose vaults rest the given asks, one `&[(mantissa, size)]`
+    /// per vault on one DLL in order, each price `Price::encode(mantissa,
+    /// 0)` (`10_000_000` is 1.0). base / quote mints are `[1;32]` / `[2;32]`.
+    pub(crate) fn ask_market(vaults: &[&[(u32, u64)]]) -> Vec<u8> {
+        let n = vaults.len() as u32;
         let mut header = MarketHeader::zeroed();
         header.head = 0u32.into();
-        header.active_count = 1u32.into();
+        header.tombstone_head = NULL_SECTOR.into();
+        header.free_head = NULL_SECTOR.into();
+        header.active_count = n.into();
         header.base_mint = [1u8; 32];
         header.quote_mint = [2u8; 32];
+        // Non-zero, so a treasury is never mistaken for the System program
+        // (the all-zero key).
+        header.base_treasury = [3u8; 32];
+        header.quote_treasury = [4u8; 32];
 
-        let mut v = Vault::zeroed();
-        v.next = NULL_SECTOR.into();
-        v.prev = NULL_SECTOR.into();
-        v.leader = [9u8; 32]; // non-zero => active (not on the free list)
-        v.reference_price.price = Price::encode(10_000_000, 0).unwrap().as_u32().into(); // 1.0
-        v.reference_price.stamp = 1u64.into(); // nonce 1, FLUSH_BIT clear
-        v.base_atoms = 10_000_000u64.into();
-        v.quote_atoms = 10_000_000u64.into();
-        v.remaining.asks[0].price = Price::encode(10_000_000, 0).unwrap().as_u32().into();
-        v.remaining.asks[0].size = ask_size.into();
-        // Both deadlines comfortably past the `(now_slot, now_unix)` the
-        // quote tests pass — a level rests only inside both.
-        v.remaining.asks[0].expires_at_unix = 1_700_001_000u32.into();
-        v.remaining.asks[0].expires_at_slot = 1_000u32.into();
-        build_market(header, &[v])
+        let built: Vec<Vault> = vaults
+            .iter()
+            .enumerate()
+            .map(|(s, asks)| {
+                let s = s as u32;
+                let mut v = Vault::zeroed();
+                v.next = if s + 1 == n { NULL_SECTOR } else { s + 1 }.into();
+                v.prev = if s == 0 { NULL_SECTOR } else { s - 1 }.into();
+                v.leader = [9u8; 32]; // non-zero => active (not on the free list)
+                v.reference_price.price = Price::encode(10_000_000, 0).unwrap().as_u32().into();
+                v.reference_price.stamp = u64::from(s + 1).into(); // FLUSH_BIT clear
+                v.base_atoms = 10_000_000u64.into();
+                v.quote_atoms = 10_000_000u64.into();
+                for (slot, &(mantissa, size)) in v.remaining.asks.iter_mut().zip(asks.iter()) {
+                    slot.price = Price::encode(mantissa, 0).unwrap().as_u32().into();
+                    slot.size = size.into();
+                    // Both deadlines comfortably past the `(now_slot,
+                    // now_unix)` the quote tests pass — a level rests only
+                    // inside both.
+                    slot.expires_at_unix = 1_700_001_000u32.into();
+                    slot.expires_at_slot = 1_000u32.into();
+                }
+                v
+            })
+            .collect();
+        build_market(header, &built)
+    }
+
+    /// A one-vault market with a single live ask at price 1.0 and
+    /// `ask_size` base available.
+    pub(crate) fn one_ask_market(ask_size: u64) -> Vec<u8> {
+        ask_market(&[&[(10_000_000, ask_size)]])
+    }
+
+    /// A buy (quote in, base out) quote request for `amount`.
+    fn buy(amount: u64) -> DropsetQuoteParams {
+        DropsetQuoteParams {
+            input_mint: Pubkey::from([2u8; 32]),
+            output_mint: Pubkey::from([1u8; 32]),
+            amount,
+            now_slot: SlotTime::new(10),
+            now_unix: WallTime::new(1_700_000_010),
+        }
+    }
+
+    fn localnet(data: &[u8]) -> DropsetAmm {
+        DropsetAmm::from_account(Deployment::Localnet, MARKET, DROPSET_ID, data).unwrap()
     }
 
     #[test]
     fn quote_buy_against_one_ask_level() {
-        let data = one_ask_market(500_000);
-        let amm =
-            DropsetAmm::from_account(Deployment::Localnet, MARKET, DROPSET_ID, &data).unwrap();
+        let amm = localnet(&one_ask_market(500_000));
 
         assert_eq!(amm.reserve_mints().len(), 2);
         assert_eq!(amm.accounts_to_update(), vec![amm.key()]);
 
-        let q = amm
-            .quote(&DropsetQuoteParams {
-                input_mint: Pubkey::from([2u8; 32]),
-                output_mint: Pubkey::from([1u8; 32]),
-                amount: 1_000_000,
-                now_slot: SlotTime::new(10),
-                now_unix: WallTime::new(1_700_000_010),
-            })
-            .unwrap();
+        let q = amm.quote(&buy(500_000)).unwrap();
         assert_eq!(q.out_amount, 500_000, "fills the whole ask level");
-        assert_eq!(q.in_amount, 500_000, "input capped to what filled @1.0");
+        assert_eq!(q.in_amount, 500_000, "the whole input is consumed @1.0");
         assert_eq!(q.fee_amount, 0);
+    }
+
+    /// An input past the book's depth is not quoted as the partial it
+    /// would fill: `swap_exact_in` would revert on it.
+    #[test]
+    fn an_input_past_the_depth_cannot_fill() {
+        let amm = localnet(&one_ask_market(500_000));
+        assert_eq!(
+            amm.quote(&buy(1_000_000)),
+            Err(AmmError::CannotFill {
+                requested: 1_000_000,
+                fillable: 500_000,
+            }),
+        );
+        // An empty book fills nothing at all.
+        let amm = localnet(&ask_market(&[&[]]));
+        assert_eq!(
+            amm.quote(&buy(1)),
+            Err(AmmError::CannotFill {
+                requested: 1,
+                fillable: 0,
+            }),
+        );
+    }
+
+    /// Three vaults resting eight asks each at 1.0, 1_000 base apiece: 24
+    /// legs of depth, more than `MAX_LEGS_PER_SWAP`. The book holds 24_000
+    /// quote of asks, but the walk stops at the cap, so only the cap's worth
+    /// is fillable exact-in.
+    #[test]
+    fn a_book_deeper_than_the_leg_cap_cannot_fill_past_the_cap() {
+        let asks = [(10_000_000u32, 1_000u64); 8];
+        let amm = localnet(&ask_market(&[&asks, &asks, &asks]));
+        let cap = u64::from(crate::matching::MAX_LEGS_PER_SWAP);
+        assert_eq!(cap, 19, "the leg cap the program enforces");
+
+        let q = amm.quote(&buy(cap * 1_000)).unwrap();
+        assert_eq!(q.in_amount, cap * 1_000, "exactly the cap fills whole");
+        assert_eq!(
+            amm.quote(&buy(20_000)),
+            Err(AmmError::CannotFill {
+                requested: 20_000,
+                fillable: cap * 1_000,
+            }),
+            "depth beyond the cap is unreachable in one take",
+        );
+    }
+
+    /// A level-capped leg that leaves a remainder too small to buy one base
+    /// atom at the next level strands that remainder, so the take reverts.
+    #[test]
+    fn a_sub_atom_remainder_cannot_fill() {
+        // 100 base at 1.0, then 100 base at 2.0.
+        let amm = localnet(&ask_market(&[&[(10_000_000, 100), (20_000_000, 100)]]));
+        assert_eq!(amm.quote(&buy(100)).unwrap().in_amount, 100);
+        assert_eq!(
+            amm.quote(&buy(101)),
+            Err(AmmError::CannotFill {
+                requested: 101,
+                fillable: 100,
+            }),
+            "1 quote atom buys no base at 2.0",
+        );
+        assert_eq!(
+            amm.quote(&buy(102)).unwrap().out_amount,
+            101,
+            "2 quote atoms buy one base atom at 2.0",
+        );
     }
 
     #[test]
@@ -439,25 +621,81 @@ mod tests {
         assert_eq!(q, DropsetQuote::default());
     }
 
+    fn swap_params() -> DropsetSwapParams {
+        DropsetSwapParams {
+            taker: Pubkey::from([8u8; 32]),
+            source_mint: Pubkey::from([2u8; 32]),
+            destination_mint: Pubkey::from([1u8; 32]),
+            taker_base_account: Pubkey::from([10u8; 32]),
+            taker_quote_account: Pubkey::from([11u8; 32]),
+            base_token_program: Pubkey::from([12u8; 32]),
+            quote_token_program: Pubkey::from([13u8; 32]),
+            amount_in: 1_000_000,
+            limit_price_bits: Price::INFINITY.as_u32(),
+        }
+    }
+
+    /// The router path's `swap_exact_in`: 13 accounts in the program's
+    /// order, the router-named authority as a read-only signer, and no fee,
+    /// associated-token or system program.
     #[test]
-    fn swap_instruction_shape() {
+    fn swap_instruction_is_swap_exact_in() {
         let data = one_ask_market(500_000);
         let amm = DropsetAmm::from_account(Deployment::Mainnet, MARKET, DROPSET_MAINNET_ID, &data)
             .unwrap();
-        let ix = amm
-            .swap_instruction(&DropsetSwapParams {
-                taker: Pubkey::from([8u8; 32]),
-                source_mint: Pubkey::from([2u8; 32]),
-                destination_mint: Pubkey::from([1u8; 32]),
-                taker_base_ata: Pubkey::from([10u8; 32]),
-                taker_quote_ata: Pubkey::from([11u8; 32]),
-                base_token_program: Pubkey::from([12u8; 32]),
-                quote_token_program: Pubkey::from([13u8; 32]),
-                amount_in: 1_000_000,
-                limit_price_bits: Price::INFINITY.as_u32(),
-                min_out: 0,
-            })
+        let p = swap_params();
+        let ix = amm.swap_instruction(&p).unwrap();
+        assert_eq!(ix.program_id, DROPSET_MAINNET_ID);
+        assert_eq!(ix.accounts.len(), SWAP_ACCOUNTS_LEN);
+        assert_eq!(SWAP_ACCOUNTS_LEN, 13);
+        assert_eq!(amm.accounts_len(), SWAP_ACCOUNTS_LEN);
+
+        let keys: Vec<Pubkey> = ix.accounts.iter().map(|m| m.pubkey).collect();
+        assert_eq!(
+            keys,
+            vec![
+                p.taker,
+                MARKET,
+                Pubkey::from([1u8; 32]),
+                Pubkey::from([2u8; 32]),
+                p.base_token_program,
+                p.quote_token_program,
+                p.taker_base_account,
+                p.taker_quote_account,
+                amm.leg_info()[0].treasury,
+                amm.leg_info()[1].treasury,
+                CLOCK_SYSVAR,
+                event_authority(&DROPSET_MAINNET_ID),
+                DROPSET_MAINNET_ID,
+            ],
+        );
+        // The taker signs the input transfer and pays nothing: read-only.
+        assert!(ix.accounts[0].is_signer && !ix.accounts[0].is_writable);
+        let writable: Vec<usize> = (0..ix.accounts.len())
+            .filter(|&i| ix.accounts[i].is_writable)
+            .collect();
+        assert_eq!(
+            writable,
+            vec![1, 6, 7, 8, 9],
+            "market, taker accounts, treasuries"
+        );
+        assert!(
+            !keys.contains(&ASSOCIATED_TOKEN_PROGRAM_ID) && !keys.contains(&SYSTEM_PROGRAM_ID),
+            "no account-creating programs on the exact-in take",
+        );
+        // Args: discriminator, side, amount_in, limit_price_bits — no
+        // `min_out`, no platform fee.
+        let disc = crate::generated::instructions::SWAP_EXACT_IN_DISCRIMINATOR;
+        assert_eq!(ix.data[..disc.len()], disc[..]);
+        assert_eq!(ix.data.len(), disc.len() + 1 + 8 + 4);
+    }
+
+    #[test]
+    fn plain_swap_instruction_shape() {
+        let data = one_ask_market(500_000);
+        let amm = DropsetAmm::from_account(Deployment::Mainnet, MARKET, DROPSET_MAINNET_ID, &data)
             .unwrap();
+        let ix = amm.plain_swap_instruction(&swap_params(), 0).unwrap();
         assert_eq!(ix.program_id, DROPSET_MAINNET_ID);
         assert_eq!(amm.program_id(), DROPSET_MAINNET_ID);
         assert!(
@@ -468,9 +706,8 @@ mod tests {
         assert_eq!(ix.data[0], 9, "swap discriminator");
         // The optional platform-fee group still occupies its two slots on this
         // no-fee path — Anchor encodes an absent optional account as the
-        // program id rather than by shortening the list — so the count is the
-        // same constant a router reads from `accounts_len`.
-        assert_eq!(ix.accounts.len(), SWAP_ACCOUNTS_LEN);
+        // program id rather than by shortening the list.
+        assert_eq!(ix.accounts.len(), PLAIN_SWAP_ACCOUNTS_LEN);
         assert_eq!(
             ix.accounts[11].pubkey, DROPSET_MAINNET_ID,
             "absent platform_fee_authority is the program-id sentinel"
@@ -498,7 +735,6 @@ mod tests {
             DropsetAmm::from_account(Deployment::Localnet, MARKET, DROPSET_ID, &live).unwrap();
         assert!(amm.is_active());
         assert_eq!(amm.label(), "Dropset");
-        assert_eq!(amm.accounts_len(), SWAP_ACCOUNTS_LEN);
         assert!(!amm.supports_exact_out());
 
         // No vaults -> inactive.
