@@ -12,7 +12,8 @@
 //! `Serialize`, and every `Debug` prints a host or `[REDACTED]`.
 
 pub mod endpoint;
-mod sign;
+#[cfg_attr(not(test), expect(dead_code, reason = "no caller outside tests yet"))]
+pub mod sign;
 
 // Unix only: it builds a value that is not UTF-8 from raw bytes.
 #[cfg(all(test, unix))]
@@ -244,7 +245,10 @@ pub(crate) fn parse_rpc(var: &str, value: &str) -> Result<RpcEndpoints, Vec<Sett
 /// Kraken's API key pair. The secret is held decoded, as the bytes the
 /// signature is keyed with.
 #[derive(Debug)]
-#[expect(dead_code, reason = "read by the signing functions in sign.rs")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "read only by sign.rs, which has no caller yet")
+)]
 pub struct KrakenCredentials {
     key_id: SecretString,
     secret: SecretSlice<u8>,
@@ -259,7 +263,10 @@ impl KrakenCredentials {
 /// Coinbase's API key pair, Ed25519 only: the secret is the 64-byte key, a
 /// 32-byte seed then the 32-byte public key.
 #[derive(Debug)]
-#[expect(dead_code, reason = "read by the signing functions in sign.rs")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "read only by sign.rs, which has no caller yet")
+)]
 pub struct CoinbaseCredentials {
     key_id: SecretString,
     secret: SecretBox<[u8; 64]>,

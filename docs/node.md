@@ -104,14 +104,44 @@ test ("The database"). Two tests hold the rule:
 
 - `node/tests/secret_sites.rs` fails if the unwrap's name appears in
   any other file under `node/src`, or if a site stops using it.
-  `sign.rs` is listed as pending until the signing functions land, and
-  the test fails once it unwraps while still listed.
 - The canary test (`node/src/secrets/canary.rs`) loads recognizable
   fake secrets and drives the start log, every kind of error a secret's
   value can reach (an empty, non-UTF-8 or misspelled secret included),
-  `redact` on a real client error and the `Debug` of every type, failing
-  if any fake, or any piece of one longer than eight characters,
-  appears.
+  `redact` on a real client error, both signing functions' results and
+  every signing error, and the `Debug` of every type, failing if any
+  fake, or any piece of one longer than eight characters, appears.
+
+### Signing
+
+`sign.rs` holds one function per exchange. Each returns header values
+flagged sensitive, which `HeaderValue`'s `Debug` prints as `Sensitive`,
+and an error that names a variable at most, never the text it was
+given. Each makes no network call: what a refused key does is the
+caller's.
+
+- `KrakenCredentials::sign(path, nonce, body)` returns the `API-Key`
+  and `API-Sign` headers (Kraken's Spot REST authentication guide):
+  the HMAC-SHA512, keyed with the decoded secret, of the path (from
+  `/0/private`) followed by the SHA-256 of the nonce in decimal and the
+  body, base64-encoded. The body must itself carry the same nonce. A
+  test checks the guide's worked example.
+- `CoinbaseCredentials::jwt(method, host, path, now)` returns the
+  `Authorization` value, `Bearer` and an EdDSA token living 120 seconds
+  (Coinbase's "JWT Authentication" page): header `alg`, `typ`, `kid`
+  (the key id) and a random `nonce`; claims `sub` (the key id), `iss`
+  `cdp`, `aud` `["cdp_service"]`, `nbf`, `exp` and `uri`, the method, a
+  space, then the host and path. The token is built from its three
+  base64url segments, with no JWT crate, which would take the key at
+  its own boundary. A key whose second half is not its seed's public
+  key is refused, since Coinbase would refuse its tokens.
+- Refused before anything is signed: a host or path that is empty or
+  holds anything but printable, non-space ASCII; a path not starting
+  with `/`; and for Coinbase a method that is not upper-case letters, a
+  host holding `/`, or a path holding a query string (the Advanced
+  Trade pages do not say whether `uri` covers one, and the Derivatives
+  API page says query parameters are not signed). A request with a
+  query signs its bare path and sends the query alongside, which no
+  attended call has yet confirmed.
 
 ## What it prints
 
