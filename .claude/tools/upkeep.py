@@ -2447,6 +2447,11 @@ def terminal_bold(text: str) -> str:
     return f"\033[1m{text}\033[0m"
 
 
+def markdown_bold(text: str) -> str:
+    # Kept by `defang`, which spares a line that is wholly one such heading.
+    return f"**{text}**"
+
+
 def render_brief(
     result: dict,
     cap: int = REPORT_CHAR_CAP,
@@ -2458,9 +2463,7 @@ def render_brief(
     Cost and For the analyst. Each heading is Markdown bold in the document
     copy and ``bold`` on a terminal (plain text when None). The cap cuts from
     the bottom, as :func:`render`'s does."""
-    if doc:
-        bold = lambda h: f"**{h}**"  # noqa: E731
-    strong = bold or (lambda h: h)
+    strong = markdown_bold if doc else bold or (lambda h: h)
     items = result["items"] if "items" in result else analyst_items(result["steps"])
     lines = [header_line(result), ""]
     if notes:
