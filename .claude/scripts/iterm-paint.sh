@@ -169,9 +169,17 @@ ensure_monitor "$TTY_PATH"
 case "$EVENT" in
   UserPromptSubmit)
     BOOT="$(boot_prompt_path "$TTY_BASE")"
+    PROMPT="$(json_field prompt "$PAYLOAD")"
+    TRANSCRIPT="$(json_field transcript_path "$PAYLOAD")"
+    PROMPT_ID="$(json_field prompt_id "$PAYLOAD")"
     if [ -f "$BOOT" ]; then
       rm -f "$BOOT"
-    elif prompt_is_operator "$(json_field prompt "$PAYLOAD")"; then
+    elif [ -n "$TRANSCRIPT" ] && [ -n "$PROMPT_ID" ]; then
+      # The prompt's transcript row is written only once this hook returns, so
+      # the check waits for it detached, as ensure_monitor's start is.
+      (prompt_is_operator "$PROMPT" "$TRANSCRIPT" "$PROMPT_ID" &&
+        : >"$OPERATOR_PROMPT_STAMP") </dev/null &>/dev/null &
+    elif prompt_is_operator "$PROMPT"; then
       : >"$OPERATOR_PROMPT_STAMP"
     fi
     ;;

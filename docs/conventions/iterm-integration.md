@@ -335,8 +335,11 @@ within two minutes of the last answer in any tab, which is the painter's
 selector), a tab leaving yellow, or a closed tab closed. A tab leaving
 green is **not** one: `UserPromptSubmit` fires for a wake-up too, so the
 painter skips a launch's boot prompt and a prompt opening
-`<task-notification` or `<cross-session-message`. Waited time survives a
-yellow-to-green change, so prompt time counts; a restart resets it.
+`<task-notification` or `<cross-session-message`. A cron, loop or wake-up
+fire arrives unwrapped and is recognized by its transcript row
+(`turnOrigin` `scheduled`, or `isMeta`), not by its prompt text. Waited
+time survives a yellow-to-green change, so prompt time counts; a restart
+resets it.
 
 Failure paths, none breaking the order: a tab with no kind, an
 `issue resume` session included, sorts as an executor; a stale sentinel

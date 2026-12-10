@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Behavior tests for the iTerm attention signal (stdlib unittest).
 
-Two operator-facing rules, both driven against the real shell, for the reason
+Three operator-facing rules, all driven against the real shell, for the reason
 `test_iterm_heal.py` gives: the painter and the monitor stay bash, so the tests
 run them in a subprocess rather than porting the logic to have something
 importable to test.
@@ -14,6 +14,9 @@ importable to test.
 * **Self-waiting is quiet.** A `Stop` with a background task or a scheduled
   wake-up in flight paints the slate rather than green, and the notifications
   this integration owns go out only for the needs-operator class.
+* **Only the operator stamps presence.** A prompt opening a wrapper tag, or
+  whose transcript row is a scheduled fire's or a meta row, writes no
+  presence stamp; an answered selector does.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -729,6 +733,116 @@ class OnlyTheOperatorStampsPresence(Harness):
         self.age(self.stamp, 600)
         self.prompt("next")
         self.assertLess(time.time() - self.stamp.stat().st_mtime, 60)
+
+
+PROMPT_ID = "0dc090d3-586a-4e69-bd3c-93849231e775"
+
+
+def _row(prompt_id: str, **fields) -> str:
+    """One compact transcript row, the harness's own serialization."""
+    row = {"type": "user", "promptId": prompt_id, **fields}
+    return json.dumps(row, separators=(",", ":"))
+
+
+class AScheduledFireIsKnownByItsTranscriptRow(Harness):
+    """A cron, loop or wake-up fire arrives unwrapped, so only the prompt's
+    transcript row, found by the hook's prompt_id, tells it from a typed one."""
+
+    def setUp(self):
+        super().setUp()
+        self.transcript = Path(self._tmp.name) / "session.jsonl"
+        # A missing row fails open; one tick keeps that case quick.
+        self.env["ITERM_TRANSCRIPT_ROW_WAIT_TICKS"] = "1"
+
+    def write(self, *rows: str):
+        # An earlier turn's typed row, so a match must key on the prompt_id.
+        earlier = _row("an-earlier-prompt", turnOrigin="human")
+        # Atomic, so a poll mid-write never reads a torn row.
+        staged = self.transcript.with_suffix(".tmp")
+        staged.write_text("\n".join([earlier, *rows]) + "\n", encoding="utf-8")
+        os.replace(staged, self.transcript)
+
+    def is_operator(self, prompt="carry on", prompt_id=PROMPT_ID) -> bool:
+        run = self.shell(
+            f'prompt_is_operator "{prompt}" "{self.transcript}" "{prompt_id}"'
+        )
+        return run.returncode == 0
+
+    def test_a_typed_row_is_the_operators(self):
+        self.write(_row(PROMPT_ID, turnOrigin="human"))
+        self.assertTrue(self.is_operator())
+
+    def test_a_scheduled_row_sharing_the_prompt_id_is_not(self):
+        self.write(_row(PROMPT_ID, turnOrigin="scheduled"))
+        self.assertFalse(self.is_operator())
+
+    def test_a_meta_row_is_not(self):
+        self.write(_row(PROMPT_ID, isMeta=True))
+        self.assertFalse(self.is_operator())
+
+    def test_a_missing_row_is_the_operators(self):
+        self.write(_row("another-prompt", turnOrigin="scheduled"))
+        self.assertTrue(self.is_operator())
+
+    def test_an_unreadable_transcript_is_the_operators(self):
+        self.assertTrue(self.is_operator())
+
+    def test_a_typed_slash_commands_meta_expansion_is_not_judged(self):
+        # The skill body follows the typed row under the same prompt_id.
+        self.write(_row(PROMPT_ID, turnOrigin="human"), _row(PROMPT_ID, isMeta=True))
+        self.assertTrue(self.is_operator())
+
+    def test_a_wrapper_tag_wins_over_a_typed_row(self):
+        self.write(_row(PROMPT_ID, turnOrigin="human"))
+        self.assertFalse(self.is_operator(prompt="<task-notification>"))
+
+    def test_the_row_written_after_the_hook_is_waited_for(self):
+        # The harness writes the row only once the hook returns.
+        self.env["ITERM_TRANSCRIPT_ROW_WAIT_TICKS"] = "30"
+        self.write()
+        late = threading.Timer(
+            0.5,
+            lambda: self.write(_row(PROMPT_ID, turnOrigin="scheduled")),
+        )
+        late.start()
+        self.addCleanup(late.cancel)
+        self.assertFalse(self.is_operator())
+
+    def fire(self):
+        payload = {
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "the loop's prompt",
+            "prompt_id": PROMPT_ID,
+            "transcript_path": str(self.transcript),
+        }
+        self.assertEqual(self.paint(payload).returncode, 0)
+
+    def test_the_painter_stamps_a_typed_prompt_in_the_background(self):
+        self.write(_row(PROMPT_ID, turnOrigin="human"))
+        self.fire()
+        deadline = time.time() + 5
+        while not self.stamp.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(self.stamp.exists())
+
+    def test_the_painter_does_not_stamp_a_scheduled_fire(self):
+        self.write(_row(PROMPT_ID, turnOrigin="scheduled"))
+        self.fire()
+        # A prompt_id the painter dropped would fail open and stamp at once.
+        time.sleep(0.5)
+        self.assertFalse(self.stamp.exists())
+
+    def test_the_painter_returns_before_the_row_is_written(self):
+        # The row lands only once the hook returns, so a check run inline
+        # would wait out its budget, fail open and stamp a scheduled fire.
+        self.env["ITERM_TRANSCRIPT_ROW_WAIT_TICKS"] = "30"
+        self.write()
+        started = time.monotonic()
+        self.fire()
+        self.assertLess(time.monotonic() - started, 2)
+        self.write(_row(PROMPT_ID, turnOrigin="scheduled"))
+        time.sleep(1)
+        self.assertFalse(self.stamp.exists())
 
 
 class DebounceDefault(unittest.TestCase):

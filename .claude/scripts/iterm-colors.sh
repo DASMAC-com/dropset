@@ -89,14 +89,58 @@ boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
 # Whether a UserPromptSubmit's prompt ($1) is the operator's. The event fires
 # for automated wake-ups too, with no payload field telling them apart (shown
-# by a logging probe hook): a background task's or Monitor's notification
+# by a logging probe hook). A background task's or Monitor's notification
 # arrives as `<task-notification>`, a cross-session message as
-# `<cross-session-message`. The wrapper tag is the only signal.
+# `<cross-session-message`; those wrapper tags are matched here.
+#
+# A cron, loop or scheduled wake-up fire arrives unwrapped, so its prompt text
+# reads like a typed one. Its transcript row tells it apart: given the hook's
+# transcript_path ($2) and prompt_id ($3), the prompt's row is found and judged
+# by transcript_row_is_automated. The row is written only AFTER the hook
+# returns (a probe hook saw no row at fire time, nor 1.5 s into the hook), so
+# this waits for it, up to TRANSCRIPT_ROW_WAIT_TICKS tenths of a second, and the
+# painter runs it in the background. Fail open: no row in time, or no readable
+# transcript, counts as the operator's, so a typed prompt is not missed for
+# want of its row; the cost is at worst a spurious presence stamp.
 prompt_is_operator() {
   case "$1" in
     "<task-notification"* | "<cross-session-message"*) return 1 ;;
   esac
-  return 0
+  local path="${2:-}" id="${3:-}" row="" i
+  [ -n "$path" ] && [ -n "$id" ] || return 0
+  for ((i = 0; i < TRANSCRIPT_ROW_WAIT_TICKS; i++)); do
+    row="$(transcript_prompt_row "$path" "$id")"
+    [ -n "$row" ] && break
+    sleep 0.1
+  done
+  ! transcript_row_is_automated "$row"
+}
+
+# How long prompt_is_operator waits for the prompt's transcript row, in tenths
+# of a second. The row lands as the hook returns, so the default is a wide
+# margin; the tests shorten it for the missing-row case.
+TRANSCRIPT_ROW_WAIT_TICKS="${ITERM_TRANSCRIPT_ROW_WAIT_TICKS:-50}"
+
+# The transcript row of prompt $2 in transcript $1, empty when not (yet)
+# written. Every row of the turn carries the prompt's promptId, tool results
+# included, so the FIRST user row is the prompt itself; a typed slash command's
+# skill expansion follows it as an isMeta row sharing that id, which must not be
+# the one judged. The rows are compact JSON, and a quote inside a string value
+# is escaped, so the unescaped key forms match only top-level fields.
+transcript_prompt_row() {
+  [ -r "$1" ] || return 0
+  awk -v key="\"promptId\":\"$2\"" \
+    'index($0, key) && index($0, "\"type\":\"user\"") { print; exit }' \
+    "$1" 2>/dev/null
+}
+
+# Whether a transcript row ($1) is an automated prompt: a scheduled fire's
+# turnOrigin, or a meta row. An empty row is not (fail open).
+transcript_row_is_automated() {
+  case "$1" in
+    *'"turnOrigin":"scheduled"'* | *'"isMeta":true'*) return 0 ;;
+  esac
+  return 1
 }
 
 # Clear a permission yellow that has stopped being refreshed. $1 = tty base.
