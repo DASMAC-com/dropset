@@ -49,13 +49,19 @@ watch instead of being believed, bounded by both :data:`MAX_WATCH_ROUNDS` and
 the caller's original ``--timeout`` so it cannot outlive the budget that was
 set, and ``pending_checks`` names whatever is still outstanding.
 
-**Only a required check's red gates.** When a read holds a red or cancelled
-check, the PR's required set is read too (``gh pr checks --required``, the
-ruleset as GitHub applies it to this PR; :func:`read_required`). A red
-check outside that set is listed in ``nonrequired_failing`` and leaves the
-conclusion alone, so a check the ruleset does not require never reads as
-``fail``. A failed required read, or one naming no check in the list, counts
-every check as required, which is the safe side.
+**Only a required check gates.** When a read holds a red, cancelled or
+pending check, the PR's required set is read too (``gh pr checks
+--required``, the ruleset as GitHub applies it to this PR;
+:func:`read_required`). A red check outside that set is listed in
+``nonrequired_failing`` and a pending one in ``nonrequired_pending``; both
+leave the conclusion alone, so a check the ruleset does not require never
+reads as ``fail`` or holds the wait. The watch likewise returns once every
+required run has completed (:func:`watch_checks`). A failed required read,
+or one naming no check in the list, counts every check as required, which
+is the safe side. Neither read sees a required check that has not
+registered, so the contexts ``cfg/ci-mirror.json`` names are cross-checked
+too: one absent from a non-empty read is listed in
+``unregistered_required`` and reads as pending, never as a pass.
 
 The two retryable states hold **separate** round counters, so the reported
 ``watch_rounds`` is bounded by their SUM (:data:`MAX_WATCH_ROUNDS` +
@@ -131,7 +137,9 @@ Prints JSON::
       "failing": [{"name": "…", "workflow": "…", "link": "…", "run_id": "…"}],
       "nonrequired_failing": [], // red or cancelled checks the ruleset does
                                  // not require: named, never gating
+      "nonrequired_pending": [], // the same for checks still running
       "pending_checks": [],      // names still outstanding, when any are
+      "unregistered_required": [], // mirror contexts the read lacks
       "mergeable": null,         // probed on `none`, or a `dirty` watch read
       "merge_state_status": null,
       "blocked_by_conflict": false,
@@ -337,6 +345,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import ci_mirror
 import ci_verdicts
 import pr_notifications
 import review_diff
@@ -676,8 +685,16 @@ def watch_checks(
     client: Conditional | None = None,
     sleep=None,
     clock=None,
+    gating: frozenset[str] | None = None,
 ) -> bool | str:
     """Block until the PR head's check runs all complete. ``False`` on timeout.
+
+    With ``gating`` (:func:`watch_gating`), only a run that set names holds
+    the watch: once every one of them has completed it returns, and the log
+    line names each other run still open in ``open_nonrequired`` rather than
+    waiting on it, so a hung non-required check cannot time out the wait on
+    a mergeable PR. A gating run that has not registered yet is the caller's
+    pending read (:func:`summarize`'s ``unregistered_required``).
 
     Each poll is two conditional reads — the pull, for the head SHA (so a push
     mid-wait moves the watch with it), and that SHA's check runs — and one log
@@ -721,6 +738,15 @@ def watch_checks(
                 errors = 0
                 open_runs = [r for r in runs if r.get("status") != "completed"]
                 line |= {"sha": sha[:12], "runs": len(runs), "open": len(open_runs)}
+                if gating is not None:
+                    others = sorted(
+                        str(r.get("name") or "")
+                        for r in open_runs
+                        if r.get("name") not in gating
+                    )
+                    if others:
+                        line["open_nonrequired"] = others
+                    open_runs = [r for r in open_runs if r.get("name") in gating]
                 settled = not open_runs
             except WaitForChecksError as exc:
                 errors += 1
@@ -2077,13 +2103,17 @@ def action_hint(verdict: dict) -> dict:
     ``gate`` is ``green`` / ``blocking`` / ``unverified`` / ``retry``. Only
     ``green`` is a gate pass: a state the tool could not verify never is.
     A ``pass`` or ``fail`` evidence ends ``; red, non-required: <names>``
-    when ``nonrequired_failing`` holds any.
+    when ``nonrequired_failing`` holds any, then
+    ``; pending, non-required: <names>`` when ``nonrequired_pending`` does.
     """
     c = verdict["conclusion"]
     counts = verdict.get("counts") or {}
     rounds = verdict.get("watch_rounds")
     names = verdict.get("nonrequired_failing") or []
     nonrequired = f"; red, non-required: {', '.join(names)}" if names else ""
+    held = verdict.get("nonrequired_pending") or []
+    if held:
+        nonrequired += f"; pending, non-required: {', '.join(held)}"
     if c == "pass":
         return {
             "gate": "green",
@@ -2150,6 +2180,10 @@ def action_hint(verdict: dict) -> dict:
 #: named in ``nonrequired_failing`` and never gates.
 RED_BUCKETS = frozenset({"fail", "cancel"})
 
+#: The buckets whose check gates only when required: a read holding one
+#: reads the required set, so a non-required check never holds the wait.
+GATED_BUCKETS = RED_BUCKETS | {"pending"}
+
 
 def read_required(pr: int, repo: str) -> set[str] | None:
     """The names of the PR's required checks, from one
@@ -2170,15 +2204,42 @@ def read_required(pr: int, repo: str) -> set[str] | None:
     return names or None
 
 
-def read_summary(pr: int, repo: str) -> dict:
+def mirror_contexts() -> frozenset[str] | None:
+    """The required contexts ``cfg/ci-mirror.json`` names (one row per
+    context in the ruleset), or ``None`` when the manifest cannot be read,
+    which drops the cross-check rather than the wait."""
+    try:
+        return frozenset(row.context for row in ci_mirror.load())
+    except ci_mirror.ManifestError:
+        return None
+
+
+def watch_gating(
+    pr: int, repo: str, expected: frozenset[str] | None
+) -> frozenset[str] | None:
+    """The check names a watch round holds on: the mirror's contexts and
+    whatever :func:`read_required` names beside them, so a context the
+    mirror lags on still holds. ``None`` (hold on every check) with no
+    mirror set."""
+    if expected is None:
+        return None
+    return expected | (read_required(pr, repo) or set())
+
+
+def read_summary(pr: int, repo: str, expected: frozenset[str] | None = None) -> dict:
     """:func:`summarize` over one checks read, the required set read only
-    when a check is red (a green read needs no second call)."""
+    when a check is red or pending (a green read needs no second call)."""
     checks = read_checks(pr, repo)
-    red = any((c.get("bucket") or "").lower() in RED_BUCKETS for c in checks)
-    return summarize(checks, read_required(pr, repo) if red else None)
+    unsettled = any((c.get("bucket") or "").lower() in GATED_BUCKETS for c in checks)
+    required = read_required(pr, repo) if unsettled else None
+    return summarize(checks, required, expected)
 
 
-def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
+def summarize(
+    checks: list[dict],
+    required: set[str] | None = None,
+    expected: frozenset[str] | None = None,
+) -> dict:
     """Reduce the raw check list to counts, failures, and one conclusion.
 
     The conclusion is derived in a fixed precedence — ``fail`` beats ``pending``
@@ -2196,24 +2257,37 @@ def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
     that promise silently.
 
     ``required`` is :func:`read_required`'s set: a red-bucket check outside
-    it is named in ``nonrequired_failing`` and left out of the conclusion
-    (``counts`` still counts it). ``None``, or a set naming no check here,
+    it is named in ``nonrequired_failing``, a pending one in
+    ``nonrequired_pending``, and both are left out of the conclusion
+    (``counts`` still counts them). ``None``, or a set naming no check here,
     counts every check as required.
+
+    ``expected`` is :func:`mirror_contexts`' set. A required check that has
+    not registered is in neither read, so a context it names that is absent
+    from a non-empty read is named in ``unregistered_required`` and reads as
+    pending, never as a pass. An empty read stays ``none``, the caller's
+    registration race.
     """
     names = {check.get("name") or "" for check in checks}
     if required is not None and not required & names:
         required = None
+    unregistered = sorted(expected - names) if expected and checks else []
     counts: dict[str, int] = {}
     gating: dict[str, int] = {}  # the buckets the conclusion is read from
     failing: list[dict] = []
     nonrequired: list[str] = []
+    nonrequired_pending: list[str] = []
     for check in checks:
         bucket = (check.get("bucket") or "unknown").lower()
         counts[bucket] = counts.get(bucket, 0) + 1
         name = check.get("name") or ""
-        if required is not None and name not in required and bucket in RED_BUCKETS:
-            nonrequired.append(name)
-            continue
+        if required is not None and name not in required:
+            if bucket in RED_BUCKETS:
+                nonrequired.append(name)
+                continue
+            if bucket == "pending":
+                nonrequired_pending.append(name)
+                continue
         gating[bucket] = gating.get(bucket, 0) + 1
         if bucket == "fail":
             link = check.get("link") or ""
@@ -2232,9 +2306,13 @@ def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
     # only detail is a count sends the reader back to `gh` to find out which
     # check it is waiting on — which is the hand-diagnosis this tool replaces.
     pending_checks = sorted(
-        (check.get("name") or "")
-        for check in checks
-        if (check.get("bucket") or "").lower() == "pending"
+        {
+            check.get("name") or ""
+            for check in checks
+            if (check.get("bucket") or "").lower() == "pending"
+        }
+        - set(nonrequired_pending)
+        | set(unregistered)
     )
 
     # Anything that is not `pass` or `skipping` — a cancelled check, or a bucket
@@ -2249,7 +2327,7 @@ def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
         conclusion = "none"
     elif gating.get("fail"):
         conclusion = "fail"
-    elif gating.get("pending"):
+    elif gating.get("pending") or unregistered:
         conclusion = "pending"
     elif unresolved:
         conclusion = "blocked"
@@ -2261,7 +2339,9 @@ def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
         "counts": counts,
         "failing": failing,
         "nonrequired_failing": sorted(nonrequired),
+        "nonrequired_pending": sorted(nonrequired_pending),
         "pending_checks": pending_checks,
+        "unregistered_required": unregistered,
         "unresolved_buckets": unresolved,
     }
 
@@ -2539,11 +2619,16 @@ def wait(
     snapshot_path: Path | None = None,
     base: str = "main",
     sleep=None,
+    expected: frozenset[str] | None = None,
 ) -> dict:
     """The whole wait: watch, read, and re-watch while the read says pending.
 
     ``sleep`` paces the re-entry between rounds (``time.sleep`` when ``None``)
     — injected so a test records this module's own pacing and nothing else.
+
+    ``expected`` is :func:`mirror_contexts`' set (the CLI always passes it):
+    each watch round holds only on :func:`watch_gating`'s names, and each read
+    reads a missing one as pending. ``None`` holds on every check, unchecked.
 
     With ``snapshot_path``, :func:`snapshot` runs first, before anything can
     block. On ``fail``, ``failed_steps`` carries :func:`diagnose_failures`;
@@ -2613,7 +2698,8 @@ def wait(
             settled = False
             break
         rounds += 1
-        settled = watch_checks(pr, repo, interval, remaining, log)
+        gating = watch_gating(pr, repo, expected)
+        settled = watch_checks(pr, repo, interval, remaining, log, gating=gating)
         cut_short = settled == CONFLICT_SEEN
         if cut_short:
             # The REST read can run ahead of a settled answer, so the gate's
@@ -2626,7 +2712,7 @@ def wait(
             conflict_seen = not merge_state.get("error") and _is_conflicting(
                 merge_state
             )
-        summary = read_summary(pr, repo)
+        summary = read_summary(pr, repo, expected)
         if conflict_seen:
             break
         state = summary["conclusion"]
@@ -2659,7 +2745,7 @@ def wait(
 
     # `--no-watch`, or a timeout budget already spent before the first round.
     if summary is None:
-        summary = read_summary(pr, repo)
+        summary = read_summary(pr, repo, expected)
     elapsed = int(time.monotonic() - started)
 
     conclusion = summary["conclusion"]
@@ -2722,7 +2808,9 @@ def wait(
         "counts": summary["counts"],
         "failing": summary["failing"],
         "nonrequired_failing": summary["nonrequired_failing"],
+        "nonrequired_pending": summary["nonrequired_pending"],
         "pending_checks": summary["pending_checks"],
+        "unregistered_required": summary["unregistered_required"],
         "unresolved_buckets": summary["unresolved_buckets"],
         # Only populated when the conclusion was `none`: the cause probe.
         "mergeable": merge_state["mergeable"],
@@ -3442,6 +3530,7 @@ def run(argv: list[str]) -> int:
                 watch=not args.no_watch,
                 snapshot_path=args.snapshot,
                 base=args.base or "main",
+                expected=mirror_contexts(),
             )
             # Keyed by the tree of the PR head the checks ran on (never this
             # checkout's HEAD, which may be another branch): the gate's

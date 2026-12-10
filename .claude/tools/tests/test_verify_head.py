@@ -313,9 +313,22 @@ class BucketStateTest(unittest.TestCase):
         without_tools = [c for c in checks if c["name"] != "Lint (tools-tests)"]
         self.assertEqual(vh.bucket_state(without_tools, *lint), PEND)
         self.assertEqual(vh.bucket_state(checks, *test), PEND)
-        checks[5]["bucket"] = "cancel"
+        checks[5]["bucket"] = "fail"
         self.assertEqual(vh.bucket_state(checks, *test), ("red", "Tests (Postgres)"))
         self.assertEqual(vh.bucket_state([], *lint), PEND)
+
+    def test_a_cancel_is_pending_never_red_or_green(self):
+        """PR 1027: a stale-SHA re-run evicted the head's Lint jobs. A cancel
+        the race reads is never the gate's own, so it leaves the stage to the
+        local side rather than ending the race RED."""
+        lint = (vh.CI_LINT, vh.LINT_JOBS)
+        checks = [
+            {"name": name, "bucket": "cancel"}
+            for name in ("Lint", "Lint (clippy)", "Lint (rustdoc)")
+        ] + [{"name": "Lint (tools-tests)", "bucket": "pass"}]
+        self.assertEqual(vh.bucket_state(checks, *lint), PEND)
+        checks[0]["bucket"] = "fail"
+        self.assertEqual(vh.bucket_state(checks, *lint), ("red", "Lint"))
 
     def test_registered_subset_passing_is_pending(self):
         checks = [{"name": "Tests", "bucket": "pass"}]

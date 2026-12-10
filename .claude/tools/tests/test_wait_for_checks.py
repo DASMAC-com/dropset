@@ -172,6 +172,46 @@ class RequiredTests(unittest.TestCase):
         )
         self.assertEqual(out["conclusion"], "pending")
 
+    def test_a_non_required_pending_is_named_and_never_holds(self):
+        out = wfc.summarize(
+            [check("Lint", "pass"), check("Explorer image", "pending")],
+            required={"Lint"},
+        )
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["nonrequired_pending"], ["Explorer image"])
+        self.assertEqual(out["pending_checks"], [])
+
+    def test_a_mirror_context_absent_from_the_read_is_pending_never_pass(self):
+        out = wfc.summarize(
+            [check("Lint", "pass"), check("SDK", "pass")],
+            expected=frozenset({"Lint", "SDK", "Tests (Postgres)"}),
+        )
+        self.assertEqual(out["conclusion"], "pending")
+        self.assertEqual(out["unregistered_required"], ["Tests (Postgres)"])
+        self.assertEqual(out["pending_checks"], ["Tests (Postgres)"])
+        # A red still beats it, and every context present reads as before.
+        red = wfc.summarize(
+            [check("Lint", "fail")], expected=frozenset({"Lint", "SDK"})
+        )
+        self.assertEqual(red["conclusion"], "fail")
+        whole = wfc.summarize(
+            [check("Lint", "pass"), check("SDK", "pass")],
+            expected=frozenset({"Lint", "SDK"}),
+        )
+        self.assertEqual(whole["conclusion"], "pass")
+        self.assertEqual(whole["unregistered_required"], [])
+
+    def test_an_empty_read_stays_none_beside_the_mirror(self):
+        """No check at all is the registration race the caller's rounds own."""
+        out = wfc.summarize([], expected=frozenset({"Lint"}))
+        self.assertEqual(out["conclusion"], "none")
+        self.assertEqual(out["unregistered_required"], [])
+
+    def test_the_mirror_names_every_required_context(self):
+        contexts = wfc.mirror_contexts()
+        self.assertIsNotNone(contexts)
+        self.assertLessEqual({"Lint", "Tests", "SDK", "Semantic PR"}, contexts)
+
     def test_no_required_set_counts_every_check(self):
         for required in (None, {"Not in the list"}):
             out = wfc.summarize(
@@ -227,6 +267,19 @@ class RequiredTests(unittest.TestCase):
         out = wfc.read_summary(7, "o/r")
         self.assertEqual(out["conclusion"], "pass")
         self.assertEqual(out["nonrequired_failing"], [self.NODE])
+        self.assertEqual(len(calls), 1)
+
+    def test_a_pending_check_also_reads_the_required_set(self):
+        real = wfc.read_checks
+        self.addCleanup(setattr, wfc, "read_checks", real)
+        wfc.read_checks = lambda pr, repo: [
+            check("Lint", "pass"),
+            check("Explorer image", "pending"),
+        ]
+        calls = self._gh(0, json.dumps([{"name": "Lint"}]))
+        out = wfc.read_summary(7, "o/r")
+        self.assertEqual(out["conclusion"], "pass")
+        self.assertEqual(out["nonrequired_pending"], ["Explorer image"])
         self.assertEqual(len(calls), 1)
 
     def test_a_cancelled_check_also_reads_the_required_set(self):
@@ -356,7 +409,7 @@ class WaitTests(unittest.TestCase):
         # and a `none` read now re-enters the watch (the registration race), so
         # without this every check-less case here would sleep through its cap.
         real_sleep = wfc.time.sleep
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: settled
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: settled
         wfc.read_checks = lambda pr, repo: checks
         wfc.time.sleep = lambda _s: None
         # The failure diagnosis and the conflict probe both read through gh;
@@ -447,7 +500,7 @@ class WaitTests(unittest.TestCase):
         real_sleep = wfc.time.sleep
         timeouts = []
 
-        def fake_watch(pr, repo, interval, timeout, log):
+        def fake_watch(pr, repo, interval, timeout, log, **_):
             timeouts.append(timeout)
             return settled
 
@@ -611,12 +664,16 @@ class CliTests(unittest.TestCase):
         wfc_real_watch = wfc.watch_checks
         wfc_real_read = wfc.read_checks
         real_sleep = wfc.time.sleep
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: checks
         wfc.time.sleep = lambda _s: None
         self.addCleanup(setattr, wfc, "watch_checks", wfc_real_watch)
         self.addCleanup(setattr, wfc, "read_checks", wfc_real_read)
         self.addCleanup(setattr, wfc.time, "sleep", real_sleep)
+        # The CLI passes the real mirror, whose contexts these fixtures lack.
+        patcher = mock.patch.object(wfc, "mirror_contexts", lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _capture(self, argv):
         buf = io.StringIO()
@@ -678,7 +735,7 @@ class WatchChecksTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.log = Path(self._tmp.name) / "watch.log"
 
-    def _watch(self, gh, interval=20, timeout=3600):
+    def _watch(self, gh, interval=20, timeout=3600, gating=None):
         now = [0.0]
         self.sleeps = []
 
@@ -695,7 +752,30 @@ class WatchChecksTests(unittest.TestCase):
             client=wfc.Conditional(gh),
             sleep=sleep,
             clock=lambda: now[0],
+            gating=gating,
         )
+
+    def test_a_pending_non_required_run_returns_at_once(self):
+        """Every required run green and one non-required still open: the
+        watch returns on its first poll, naming the open one."""
+        gh = RecordedGh(
+            {"pull": [pull()], "check_runs": [check_runs("completed", "queued")]}
+        )
+        self.assertTrue(self._watch(gh, gating=frozenset({"job0"})))
+        self.assertEqual(self.sleeps, [])
+        line = json.loads(self.log.read_text().splitlines()[-1])
+        self.assertEqual(line["open_nonrequired"], ["job1"])
+
+    def test_an_open_required_run_still_holds_the_watch(self):
+        gh = RecordedGh(
+            {
+                "pull": [pull()],
+                "check_runs": [check_runs("in_progress", "queued")]
+                + [check_runs("completed", "queued")],
+            }
+        )
+        self.assertTrue(self._watch(gh, gating=frozenset({"job0"})))
+        self.assertEqual(self.sleeps, [20])
 
     def test_settles_when_every_run_completes_and_logs_each_poll(self):
         gh = RecordedGh(
@@ -2980,7 +3060,7 @@ class ConflictingPrTests(unittest.TestCase):
     def _stub(self, checks, merge_payload=None, code=0):
         real_watch, real_read, real_gh = wfc.watch_checks, wfc.read_checks, wfc._gh
         real_sleep = wfc.time.sleep
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: checks
         wfc._gh = lambda args: (code, json.dumps(merge_payload or {}), "boom")
         # Every case in this class reads `none`, which now re-enters the watch.
@@ -3027,7 +3107,7 @@ class ConflictingPrTests(unittest.TestCase):
         reads = [[], [check("Tests", "pass")]]
         real_watch, real_read = wfc.watch_checks, wfc.read_checks
         real_sleep = wfc.time.sleep
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: reads.pop(0) if len(reads) > 1 else reads[0]
         wfc.time.sleep = lambda _s: None
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
@@ -3038,6 +3118,33 @@ class ConflictingPrTests(unittest.TestCase):
         self.assertEqual(verdict["conclusion"], "pass")
         self.assertTrue(verdict["settled"])
         self.assertEqual(verdict["watch_rounds"], 2)
+
+    def test_the_mirror_set_gates_the_watch_and_a_non_required_pending(self):
+        """A required set all green beside one non-required check pending
+        settles as a pass in one round, the pending one named."""
+        held = []
+        real_watch, real_read, real_gh = wfc.watch_checks, wfc.read_checks, wfc._gh
+        wfc.watch_checks = lambda *a, gating=None, **_: held.append(gating) or True
+        wfc.read_checks = lambda pr, repo: [
+            check("Lint", "pass"),
+            check("Explorer image", "pending"),
+        ]
+        wfc._gh = lambda args: (0, json.dumps([{"name": "Lint"}]), "")
+        self.addCleanup(setattr, wfc, "watch_checks", real_watch)
+        self.addCleanup(setattr, wfc, "read_checks", real_read)
+        self.addCleanup(setattr, wfc, "_gh", real_gh)
+
+        verdict = wfc.wait(
+            285, repo="o/r", expected=frozenset({"Lint"}), sleep=lambda _s: None
+        )
+        self.assertEqual(verdict["conclusion"], "pass")
+        self.assertEqual(verdict["watch_rounds"], 1)
+        self.assertEqual(verdict["nonrequired_pending"], ["Explorer image"])
+        self.assertEqual(held, [frozenset({"Lint"})])
+        self.assertEqual(verdict["hint"]["gate"], "green")
+        self.assertIn(
+            "pending, non-required: Explorer image", verdict["hint"]["evidence"]
+        )
 
     def test_a_none_that_is_really_a_conflict_still_reports_conflicting(self):
         """The conflict probe must survive the re-read, since a CONFLICTING PR
@@ -3060,7 +3167,7 @@ class ConflictingPrTests(unittest.TestCase):
         wfc._gh = lambda args: called.append(args) or (0, "{}", "")
         self.addCleanup(setattr, wfc, "_gh", real_gh)
         real_watch, real_read = wfc.watch_checks, wfc.read_checks
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: [check("a", "pass")]
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
         self.addCleanup(setattr, wfc, "read_checks", real_read)
@@ -3072,7 +3179,7 @@ class ConflictingPrTests(unittest.TestCase):
         # `conflicting` is definite and strictly more informative, exactly as
         # `fail` is — a caller branching on conclusion must be able to act.
         real_watch, real_read, real_gh = wfc.watch_checks, wfc.read_checks, wfc._gh
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: False
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: False
         wfc.read_checks = lambda pr, repo: []
         wfc._gh = lambda args: (
             0,
@@ -3116,7 +3223,7 @@ class ConflictingPrTests(unittest.TestCase):
 
         real_watch, real_read, real_gh = wfc.watch_checks, wfc.read_checks, wfc._gh
         real_sleep = wfc.time.sleep
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: []
         wfc._gh = fake_gh
         wfc.time.sleep = lambda _s: None
@@ -3141,7 +3248,7 @@ class ConflictingPrTests(unittest.TestCase):
     def test_the_probe_is_field_selected(self):
         seen = {}
         real_watch, real_read, real_gh = wfc.watch_checks, wfc.read_checks, wfc._gh
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: []
         wfc._gh = lambda args: (seen.update(args=args), (0, "{}", ""))[1]
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
@@ -3307,7 +3414,7 @@ class DiagnoseFailuresTests(unittest.TestCase):
 
     def test_wait_attaches_the_diagnosis_only_on_fail(self):
         real_watch, real_read = wfc.watch_checks, wfc.read_checks
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
         self.addCleanup(setattr, wfc, "read_checks", real_read)
         self._stub(
@@ -3401,7 +3508,7 @@ class HeadEvidenceTests(unittest.TestCase):
         fake, calls = self._gh(message, suites, **kw)
         patches = [
             mock.patch.object(wfc, "_gh", fake),
-            mock.patch.object(wfc, "watch_checks", lambda *a: True),
+            mock.patch.object(wfc, "watch_checks", lambda *a, **k: True),
             mock.patch.object(wfc, "read_checks", lambda pr, repo: []),
             mock.patch.object(wfc.time, "sleep", lambda _s: None),
         ]
@@ -3634,7 +3741,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_wait_runs_the_snapshot_and_reports_it(self):
         real_watch, real_read = wfc.watch_checks, wfc.read_checks
-        wfc.watch_checks = lambda pr, repo, interval, timeout, log: True
+        wfc.watch_checks = lambda pr, repo, interval, timeout, log, **_: True
         wfc.read_checks = lambda pr, repo: [check("a", "pass")]
         self.addCleanup(setattr, wfc, "watch_checks", real_watch)
         self.addCleanup(setattr, wfc, "read_checks", real_read)
@@ -3795,7 +3902,7 @@ class ConflictDuringCiWaitTests(unittest.TestCase):
 
         rounds = []
 
-        def fake_watch(pr, repo, interval, timeout, log):
+        def fake_watch(pr, repo, interval, timeout, log, **_):
             rounds.append(1)
             return watches[min(len(rounds) - 1, len(watches) - 1)]
 
