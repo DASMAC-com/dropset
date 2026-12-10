@@ -2853,16 +2853,17 @@ design:
   SPL-token and on a Token-2022 quote leg. Each vault past ten costs the book
   ~640 B, which is how the tests pin the headroom without editing the cap: the
   fee-free take at the cap fits two vaults past ten and faults at the third, and
-  the fee-bearing one fits none. Those counts imply less headroom than the
-  cap-edit figures above, so either a vault costs the heap more than a leg or
-  those figures have gone stale; the vault counts are the ones the tests hold. A
-  `RequestHeapFrame` **does** raise the bound: the installed allocator
-  (Pinocchio's `default_allocator!`) ends at the 256 KiB maximum frame, so the
-  bytes of a requested frame are usable, and behind a 256 KiB request the
-  fee-bearing take at the cap completes on eleven to seventeen vaults
-  (`tests/flip.rs`). Clients send no frame request today. A floor on
-  materialized level size, the only lever against the dust shape itself, is a
-  recorded product call, not built.
+  the fee-bearing one fits none, under 640 B, which agrees with the cap-edit
+  figures. Without the fee the two disagree (23 legs imply about 2.3 KiB of
+  headroom, the vault counts under 1.9 KiB), so either a vault costs the heap
+  more than a leg or the fee-free cap-edit figure has gone stale; the vault
+  counts are the ones the tests hold. A `RequestHeapFrame` **does** raise the
+  bound: the installed allocator (Pinocchio's `default_allocator!`) ends at the
+  256 KiB maximum frame, so the bytes of a requested frame are usable, and
+  behind a 256 KiB request the fee-bearing take at the cap completes on eleven
+  to seventeen vaults (`tests/flip.rs`). Clients send no frame request today. A
+  floor on materialized level size, the only lever against the dust shape
+  itself, is a recorded product call, not built.
 - **Bump allocator, no reclaim.** The runtime's default allocator is a
   bump allocator whose `dealloc` is a no-op, so each `Vec` doubling
   permanently leaks the old buffer for the rest of the instruction. The

@@ -709,8 +709,9 @@ fn an_honest_take_walks_past_a_sixteen_leg_dust_prefix() {
 }
 
 /// Build a fully flipped `vaults`-vault book on `fixture` and take it with
-/// the fee-bearing Buy, behind `heap_bytes` when given: the take's legs and
-/// CU, or the error it failed with.
+/// the whole-balance Buy, declaring the platform fee when `with_fee` and
+/// behind `heap_bytes` when given: the take's legs and CU, or the error it
+/// failed with.
 fn take_a_flipped_book(
     fixture: Fixture,
     vaults: u32,
@@ -732,16 +733,20 @@ fn take_a_flipped_book(
 /// ~640 B book reservation, so this pins the headroom in book bytes, the
 /// one heap load a test can add without editing the cap. With the fee, the
 /// take fits ten and faults at eleven
-/// ([`a_heap_frame_request_raises_the_heap_bound`]). The earlier one-off
-/// measurement with the cap edited (20 legs fit with the fee, 23 without)
-/// implies more headroom than these vault counts do, so a vault costs the
-/// heap more than a leg's ~570 B, or that measurement has gone stale.
+/// ([`a_heap_frame_request_raises_the_heap_bound`]), under 640 B of
+/// headroom, which agrees with the earlier one-off measurement with the cap
+/// edited (20 legs fit with the fee and 21 fault: 570 to 1,140 B). Without
+/// the fee the two disagree: that measurement's 23 legs imply about 2.3 KiB
+/// of headroom, more than these vault counts allow (under 1.9 KiB), so
+/// either a vault costs the heap more than a leg's ~570 B or the fee-free
+/// cap-edit figure has gone stale.
 const FEE_FREE_HEADROOM_VAULTS: u32 = 2;
 
-/// The leg cap keeps a stated heap margin: the fee-free take at the cap
-/// completes [`FEE_FREE_HEADROOM_VAULTS`] vaults past ten, so a change that
-/// eats a leg's worth of heap per take fails here before it reaches the
-/// fee-bearing take at ten.
+/// The leg cap's fee-free heap margin, pinned in vaults: the fee-free take
+/// at the cap completes [`FEE_FREE_HEADROOM_VAULTS`] vaults past ten. A
+/// margin in legs cannot be asserted without editing `MAX_LEGS_PER_SWAP`,
+/// a program constant. This pin is independent of the fee-bearing take's,
+/// which holds ten vaults and none more; neither is shown to fail first.
 #[test]
 fn the_take_at_the_leg_cap_keeps_its_heap_headroom() {
     let vaults = VAULTS + FEE_FREE_HEADROOM_VAULTS;
@@ -825,8 +830,11 @@ const WORST_TAKE_CU: u64 = 510_000;
 /// vaults flushed, 72 dust bids skipped and eight legs filled.
 const OWN_SIDE_DUST_TAKE_CU: u64 = 345_000;
 
-/// The costliest take this suite can build, still under the limit
-/// clients send ahead of a bare `swap`.
+/// The take that skips the most entries on its way to the leg cap, still
+/// under the limit clients send ahead of a bare `swap`. It is not shown to
+/// be the costliest shape: nine hostile vaults ahead of one honest one
+/// would skip 144 entries and fill 16 legs, about 504k CU by this take's
+/// per-skip and per-leg costs, which is also under the limit.
 #[test]
 fn the_worst_take_fits_the_swap_compute_budget() {
     let DustTake {
