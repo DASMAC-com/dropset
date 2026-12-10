@@ -816,6 +816,34 @@ and command:
 | Inbox | Receiver | Senders | Capacity | Command |
 | ----- | -------- | ------- | -------- | ------- |
 
+## The records
+
+`node/src/records/` holds what the node sends to storage. Nothing sends or
+queues a record yet; the queue and the sender are built next.
+
+- **The stamp** wraps each record as a `Stamped`. The sender will set `run` to
+  the time of the run's `Node Started` record, the same on every record of a
+  run, and `seq` from 1 in each run, one higher per send. `(run, seq)` is a
+  stored record's unique key.
+- **The kinds** are `Node` (started or stopped, with the crate's version and
+  the build commit, both filled from the binary by `Record::node`); `Status`
+  (a market's new status and the one before it, `None` on its first in a
+  run); `Raw` (one message exactly as the venue sent it, with no field saying
+  whether the venue is an exchange or a chain); `Print` (one trade, `side` the
+  taker's, with no fee field); and `Gap` (one per run of drops: exchange raw
+  messages lost, every other record lost, the bytes, and the first and last
+  `seq` and times). The sampled book is not built yet: it waits on the book's
+  level type. The market and venue ids are the supervisor's stand-ins until
+  the core types build lands its own.
+- **The size** (`Record::size`) is the size of `Stamped` plus the length of
+  everything the record holds on the heap: the raw bytes, each string and each
+  id's text. It counts lengths, not what the allocator set aside, and counts a
+  shared part in full. It is a `match` with no wildcard arm, so a new kind does
+  not compile without a size.
+- **A stored amount** goes to storage as a string of decimal digits
+  (`amount_digits`), never a number, with the decimals it is read with on the
+  same record, so the largest 128-bit amount survives.
+
 ## The database
 
 `node/src/db/` opens the node's PostgreSQL database and migrates it. Starting

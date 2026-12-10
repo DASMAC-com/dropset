@@ -12,6 +12,9 @@ use super::panic_hook::NoteSlot;
 use super::{Runs, TaskError, TaskId, TaskKind};
 use crate::messaging::Topics;
 
+// STAND-IN(id-types): `MarketId` and `VenueId` are replaced by the core
+// types build's own ids; every use goes with them.
+
 /// A market a task owns. A stand-in until the core types build lands its
 /// own market id, which replaces it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -21,9 +24,34 @@ impl MarketId {
     pub fn new(text: &str) -> Self {
         Self(text.into())
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl fmt::Display for MarketId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A venue a raw message came from. A stand-in until the core types build
+/// lands its own venue id, which replaces it.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct VenueId(Arc<str>);
+
+impl VenueId {
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for VenueId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }

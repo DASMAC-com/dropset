@@ -2452,6 +2452,7 @@ dependencies = [
  "aws-sdk-rds",
  "aws-smithy-async",
  "base64 0.22.1",
+ "bytes",
  "ed25519-dalek",
  "hmac 0.12.1",
  "http 1.4.2",

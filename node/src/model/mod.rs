@@ -54,8 +54,14 @@ pub use quote::{
     QuoteRequest, Specified, VenueFee,
 };
 pub use side::Side;
-#[expect(unused_imports, reason = "used by the market state and the store")]
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "`Reason` is used by the market state")
+)]
 pub use status::{Reason, Status};
 pub use time::UnixMicros;
-#[expect(unused_imports, reason = "used by the market state and the store")]
+#[cfg_attr(
+    not(test),
+    expect(unused_imports, reason = "`Mark` is used by the market state")
+)]
 pub use version::{Mark, StateVersion};
