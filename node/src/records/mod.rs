@@ -1,0 +1,115 @@
+//! What the node keeps: every record it sends to storage, the stamp each
+//! one carries, and how many bytes a record holds in memory, which is what
+//! the queue bounds (`docs/node.md`, "The records").
+//!
+//! Nothing here sends or queues a record; the sender assigns the stamp.
+
+#[cfg(test)]
+pub mod fixtures;
+#[cfg(test)]
+mod tests;
+
+use std::mem::size_of;
+
+use crate::model::{Amount, Side, StateVersion, Status as MarketStatus, UnixMicros};
+use crate::supervisor::task::MarketId;
+
+/// One record with the stamp that makes it unique: `(run, seq)` is the key
+/// of a stored record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamped {
+    /// The time of this run's `Node Started` record, the same on every
+    /// record of a run.
+    pub run: UnixMicros,
+    /// From 1 in each run, one higher per send.
+    pub seq: u64,
+    pub record: Record,
+}
+
+/// Every kind of record the node keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Record {
+    /// The node started or stopped.
+    Node {
+        event: NodeEvent,
+        at: UnixMicros,
+        /// The node crate's version.
+        version: String,
+        /// The commit the binary was built from, fixed at compile time.
+        build: String,
+    },
+    /// A market's status changed.
+    Status {
+        market: MarketId,
+        status: MarketStatus,
+        /// `None` on a market's first status in a run.
+        previous: Option<MarketStatus>,
+        at: UnixMicros,
+    },
+    /// One trade. `side` is the taker's; there is no fee field.
+    Print {
+        market: MarketId,
+        version: Option<StateVersion>,
+        venue_time: Option<UnixMicros>,
+        received: UnixMicros,
+        side: Side,
+        amount_base: Amount,
+        amount_quote: Amount,
+        base_decimals: u8,
+        quote_decimals: u8,
+        trade_id: Option<String>,
+    },
+    /// One per run of drops. `dropped_raw` counts exchange raw messages
+    /// lost; `dropped_kept` counts every other record lost, chain events
+    /// among them.
+    Gap {
+        dropped_raw: u64,
+        dropped_kept: u64,
+        dropped_bytes: u64,
+        first_seq: u64,
+        last_seq: u64,
+        from: UnixMicros,
+        to: UnixMicros,
+    },
+}
+
+/// What a `Node` record marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeEvent {
+    Started,
+    Stopped,
+}
+
+impl Record {
+    /// A `Node` record, its version and build filled from the binary, so no
+    /// caller passes them.
+    pub fn node(event: NodeEvent, at: UnixMicros) -> Self {
+        Record::Node {
+            event,
+            at,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            build: crate::build().to_owned(),
+        }
+    }
+
+    /// The bytes this record holds once stamped: the size of `Stamped`
+    /// plus the length of everything it holds on the heap. Lengths, not
+    /// what the allocator set aside; a part shared with another holder is
+    /// counted in full.
+    pub fn size(&self) -> usize {
+        // No wildcard arm: a new kind must not compile without a size.
+        let heap = match self {
+            Record::Node { version, build, .. } => version.len().saturating_add(build.len()),
+            Record::Status { .. } => 0,
+            Record::Print { trade_id, .. } => trade_id.as_ref().map_or(0, String::len),
+            Record::Gap { .. } => 0,
+        };
+        size_of::<Stamped>().saturating_add(heap)
+    }
+}
+
+/// An amount as storage takes it: a string of decimal digits, never a
+/// number, read with the decimals carried on the same record.
+pub fn amount_digits(amount: Amount) -> String {
+    amount.0.to_string()
+}

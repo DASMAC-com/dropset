@@ -60,6 +60,10 @@ mod messaging;
 mod model;
 mod node_log;
 mod pid_file;
+// Scaffolding: nothing sends a record yet; the queue and the sender are
+// the next build, and the first of them removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "sent by the sender"))]
+mod records;
 mod runtime;
 mod secrets;
 mod settings;
