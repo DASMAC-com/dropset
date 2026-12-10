@@ -192,12 +192,13 @@ writers could not then replace is the one that was exercised.
 That session also received all nine locally configured servers and
 neither claude.ai connector, which is the same split the spike measured.
 
-## Filing fields and edges live in `linear-filing.md`
+## Filing fields and edges
 
-The fingerprint field and the filing conventions (overlap clusters,
-folding coupled findings), the blocking-relation rules
-and the spec-tree edge defaults live in
-[`linear-filing.md`](linear-filing.md). The write-mangle rules every
+The filing fields, the filing conventions and the edge rules live in
+the filing doc: `linear-filing.md` → "The fingerprint field",
+`linear-filing.md` → "Fold coupled findings into one issue",
+`linear-filing.md` → "Blocking relations" and `linear-filing.md` →
+"Spec trees: two default edge proposals". The write-mangle rules every
 filed body obeys live in [`linear-patch.md`](linear-patch.md) →
 "Write-mangle rules for every body you file".
 
@@ -233,7 +234,8 @@ So:
 
 Before a session starts, **Backlog** and **Todo** are review states, not
 session states: Backlog awaits the operator's review and Todo is
-reviewed and dispatchable (see `linear-backlog.md`).
+reviewed and dispatchable (see `linear-backlog.md` → "Backlog reviews, Todo
+pulls").
 
 **The team's Git workflow automation makes no state transition on
 merge**, which states this reading natively: the **In Review** written
@@ -290,10 +292,11 @@ session-metrics state, standing decisions and verification debt.
 
 ## Backlog reviews
 
-The state-and-milestone table, the approval and dispatch rules, parking
-and which milestones park live in [`linear-backlog.md`](linear-backlog.md)
-(sections "Backlog reviews, Todo pulls" and "Which milestones park, and
-which do not"). The curator's review lives in `linear-curator.md` →
+The state-and-milestone table and the approval and dispatch rules live
+in `linear-backlog.md` → "Backlog reviews, Todo pulls", parking in
+`linear-backlog.md` → "Parking an issue", and which milestones park in
+`linear-backlog.md` → "Which milestones park, and which do not". The
+curator's review lives in `linear-curator.md` →
 "The curator owns review".
 
 ## The `Claude:` meta-work prefix

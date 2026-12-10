@@ -155,7 +155,7 @@ worker read a governing issue whole, about 9.9k tokens replayed for
 
 **A body whose task adds text to a size-limited file carries a
 `**Grows**:` line**, its rule and shape per
-`docs/conventions/linear-filing.md` → "Structured filing fields";
+`docs/conventions/linear-filing.md` → "The Grows field";
 `create` refuses a malformed one. The curator reads it in review.
 
 Then file every task `Backlog` plus the **`Session pending`**

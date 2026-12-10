@@ -179,7 +179,8 @@ matching entries (still report the rest).
    One carve-out: a file that **documents** the
    `cspell:word` convention (this skill, and
    `CLAUDE.md` → "Docs and skills prose" with the detail in
-   `docs/conventions/docs-and-style.md`) carries example
+   `docs/conventions/docs-and-style.md` → "Spelling
+   (cspell)") carries example
    directives inside fenced code blocks. cspell honors
    those — that's why the example words don't trip the
    spell check — but they are illustrations, not the file's
@@ -205,7 +206,8 @@ matching entries (still report the rest).
 
    **Two consequences of the dictionary's `merge=union`
    attribute** (per `docs/conventions/docs-and-style.md` →
-   "Spelling (cspell)"), both bearing directly on this step:
+   "The dictionary's union merge"), both bearing directly
+   on this step:
 
    - **Don't assume the file is sorted or duplicate-free.** A
      union merge leaves it in whatever order it lands in,

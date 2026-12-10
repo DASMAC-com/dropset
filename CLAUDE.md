@@ -38,7 +38,7 @@ Skill-to-skill handoffs prompt via `AskUserQuestion` with the
 recommended default **first** — except that an **in-band Todo task**
 enters `review-pr` and the enqueue unasked, its ratification being
 the pre-approval (a few named cases still ask). Full detail:
-`docs/conventions/commits-and-prs.md`.
+`docs/conventions/commits-and-prs.md` → "The PR workflow and skill handoffs".
 
 ## Linear automation
 
@@ -101,8 +101,10 @@ hostname-valid `name.ext`**. A filer folds coupled findings into the
 **fewest coherent PRs** — one issue per set that would land as one PR, each
 finding keeping its fingerprint, never across apps / languages / deploy
 units — and **a set larger than a short session splits
-into sequential PRs**. Detail: `linear-filing.md`; the write-mangle
-rules: `linear-patch.md` → "Write-mangle rules for every body you file".
+into sequential PRs**. Detail: `linear-filing.md` → "The fingerprint field",
+`linear-filing.md` → "The Grows field" and `linear-filing.md` → "Fold coupled
+findings"; the write-mangle rules: `linear-patch.md` → "Write-mangle rules for
+every body you file".
 
 ### The Linear state tracks the session, not the PR
 
@@ -184,7 +186,8 @@ token only on a tick (or an `attended chore` comment). It is the **one writer**
 of issues already on the board — edges (the scheduler's overlap edge aside),
 priorities, Todo bodies — and owns the
 Planning document; what a session needs changed on the board it messages to the
-curator. Detail: `linear-backlog.md`, `curate` and `linear-curator.md` →
+curator. Detail: `linear-backlog.md` → "Backlog reviews, Todo pulls" and
+`linear-backlog.md` → "Parking an issue", `curate` and `linear-curator.md` →
 "The curator owns review".
 
 ### Trims are the analyst's, not a session's
@@ -216,7 +219,8 @@ prose. Human-placed edges are authoritative and never rewritten (a split's
 re-point to the chain's tail preserves them). The `Claude:` batches carry no
 edge for being one. File overlap is **not** a dependency and records no
 collision link, save the overlap edge; reconciling it is the scheduler's work,
-judged on content. Detail: `docs/conventions/linear-filing.md`.
+judged on content. Detail: `docs/conventions/linear-filing.md` → "Blocking
+relations".
 
 ## GitHub via MCP
 
@@ -258,7 +262,8 @@ deploys run from the admin login; wiring the MCP to assume it is ruled out.
 `schedule`, the one verb reading cost data, **gates its own launch** on
 credentials that resolve. The profile is an **optional**
 `DS_AWS_PROFILE` in the untracked runtime config. Detail:
-`docs/conventions/aws-infra.md` and
+`docs/conventions/aws-infra.md` → "Agent Toolkit for AWS", its templates under
+`aws-infra.md` → "Linting: yamllint", and
 `docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
 ### Node staging
@@ -464,5 +469,8 @@ its own `.PHONY` beside its rule, never in one central sorted block. **Never
 copy a claim out of an applied migration into prose** — a shipped migration
 (comments included) can never be corrected; reference it and state the
 *current* claim in the mutable doc, recording a wrong shipped comment's
-correction elsewhere with a back-reference. Full detail:
-`docs/conventions/docs-and-style.md`.
+correction elsewhere with a back-reference. Detail, by section:
+`docs-and-style.md` → "Docs and skills prose", `docs-and-style.md` → "No
+roadmap", `docs-and-style.md` → "Rust intra-doc links", `docs-and-style.md` →
+"Spelling (cspell)", `docs-and-style.md` → "The dictionary's union merge" (the
+`.PHONY` rule too) and `docs-and-style.md` → "applied migration".
