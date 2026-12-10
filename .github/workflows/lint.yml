@@ -330,10 +330,14 @@ jobs:
     # stamp guard, both self-refresh directions) are gated by nothing but the
     # author happening to run `make tools-tests` on a Mac. The sibling
     # `test_iterm_heal.py` stays darwin-only and correctly keeps skipping:
-    # iTerm2 and BSD `stat -f %m` have no Linux equivalent to test.
+    # iTerm2 and BSD `stat -f %m` have no Linux equivalent to test. The index
+    # refresh comes first: a runner's cached index can lack the package, and
+    # the install then fails with "no installation candidate".
     - if: |
         steps.reach.outputs.hit == 'true'
-      run: 'sudo apt-get install -y --no-install-recommends zsh'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends zsh
     - if: |
         steps.reach.outputs.hit == 'true'
       run: 'make tools-tests'
