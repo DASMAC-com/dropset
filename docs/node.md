@@ -108,8 +108,45 @@ test ("The database"). Two tests hold the rule:
   fake secrets and drives the start log, every kind of error a secret's
   value can reach (an empty, non-UTF-8 or misspelled secret included),
   `redact` on a real client error, both signing functions' results and
-  every signing error, and the `Debug` of every type, failing if any
-  fake, or any piece of one longer than eight characters, appears.
+  every signing error, the failover cursor's log lines, and the `Debug`
+  of every type, failing if any fake, or any piece of one longer than
+  eight characters, appears.
+
+### RPC failover
+
+Each chain has one failover cursor over its RPC list
+(`node/src/secrets/failover.rs`), driven by the client that owns the
+chain's connection. The cursor does no I/O and holds no timer: it is
+told what happened and answers which entry to try next. The client
+owns excluding the chain's markets, the resync and the reconnect
+backoff, and reports each failure of an entry once, dropping a late
+report from an entry it has already left.
+
+- An entry is one provider. A failure on its HTTP side or its
+  websocket side fails the whole entry, and both sides move to the
+  next entry together.
+- A failure moves the cursor only with a cause: a refused or dropped
+  connection or a failed TLS or websocket handshake (`Connect`), no
+  answer in time (`Timeout`), HTTP 401 or 403 (`Auth`), HTTP 429
+  (`RateLimit`), or HTTP 500 to 599 (`Server`). An answered JSON-RPC
+  error has no cause: the provider is up, so the cursor stays put.
+- A connect round starts at entry 1 and tries each entry once, in
+  order; the first that connects is used.
+- When the entry in use fails, a round starts at the entry after it
+  and wraps once through the list, ending with the failed entry
+  itself. A reconnect for any other reason starts at entry 1.
+- A round in which every entry fails hands back to the client's
+  reconnect backoff, after which a new round starts at entry 1. A
+  failure or success reported during the backoff, or before the first
+  round, moves nothing and logs nothing. A list of one entry follows
+  the same rule.
+- Every move logs one line naming the chain, the failing side, the
+  cause, the host left and the host tried (or the backoff), each host
+  printed as host and port only:
+
+```text
+dropset-node rpc base: websocket failed (timeout) on a.example; trying b.example
+```
 
 ### Signing
 

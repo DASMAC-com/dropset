@@ -12,6 +12,8 @@
 //! `Serialize`, and every `Debug` prints a host or `[REDACTED]`.
 
 pub mod endpoint;
+#[cfg_attr(not(test), expect(dead_code, reason = "no chain client yet"))]
+pub mod failover;
 #[cfg_attr(not(test), expect(dead_code, reason = "no caller outside tests yet"))]
 pub mod sign;
 
@@ -117,11 +119,21 @@ impl RpcMap {
     }
 }
 
-/// Which side of an entry a URL is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
+/// Which side of an entry a URL is; in failover, the side a failure came
+/// from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RpcSide {
     Http,
     Ws,
+}
+
+impl fmt::Display for RpcSide {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RpcSide::Http => "HTTP",
+            RpcSide::Ws => "websocket",
+        })
+    }
 }
 
 /// What is wrong with one entry, before it is given its variable and place.
@@ -159,7 +171,7 @@ fn is_local(host: Host<&str>) -> bool {
     }
 }
 
-fn parse_url(text: &str) -> Result<(Side, Url), Fault> {
+fn parse_url(text: &str) -> Result<(RpcSide, Url), Fault> {
     if text.is_empty() {
         return Err(Fault::Shape);
     }
@@ -171,10 +183,10 @@ fn parse_url(text: &str) -> Result<(Side, Url), Fault> {
         return Err(Fault::NotUrl);
     }
     let (side, secure) = match url.scheme() {
-        "https" => (Side::Http, true),
-        "http" => (Side::Http, false),
-        "wss" => (Side::Ws, true),
-        "ws" => (Side::Ws, false),
+        "https" => (RpcSide::Http, true),
+        "http" => (RpcSide::Http, false),
+        "wss" => (RpcSide::Ws, true),
+        "ws" => (RpcSide::Ws, false),
         _ => return Err(Fault::Scheme),
     };
     let Some(host) = url.host() else {
@@ -196,7 +208,7 @@ fn parse_entry(entry: &str) -> Result<(Url, Url), Fault> {
         return Err(Fault::Shape);
     };
     match (parse_url(a)?, parse_url(b)?) {
-        ((Side::Http, http), (Side::Ws, ws)) | ((Side::Ws, ws), (Side::Http, http)) => {
+        ((RpcSide::Http, http), (RpcSide::Ws, ws)) | ((RpcSide::Ws, ws), (RpcSide::Http, http)) => {
             Ok((http, ws))
         }
         _ => Err(Fault::Shape),

@@ -2,7 +2,8 @@
 //! through every path this module and the settings loader own that logs or
 //! returns text. The test fails if any fake secret, or any piece of one
 //! longer than eight characters, appears in what they produce. Each task
-//! that adds a client constructor adds its error paths here.
+//! that adds a client constructor adds its error paths here, and the
+//! failover cursor's log lines are driven here too.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -268,6 +269,36 @@ fn signing(
     output
 }
 
+/// The failover cursor over the populated two-entry list: every move's log
+/// line and `Debug`, through every cause on both sides, a backoff, a
+/// failure while backed off, and a second round from entry 1.
+fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
+    use super::failover::{Failover, FailoverCause};
+    use super::RpcSide::{Http, Ws};
+
+    let mut cursor = Failover::new("base", list);
+    let mut output = vec![format!("{:?}", cursor.start())];
+    cursor.connected();
+    let first = [
+        (Http, FailoverCause::Connect),
+        (Ws, FailoverCause::Timeout),
+        (Http, FailoverCause::Auth),
+        (Ws, FailoverCause::RateLimit),
+    ];
+    let second = [(Ws, FailoverCause::Server), (Http, FailoverCause::Server)];
+    for (round, moves) in [&first[..], &second[..]].into_iter().enumerate() {
+        if round > 0 {
+            output.push(format!("{:?}", cursor.start()));
+        }
+        for &(side, cause) in moves {
+            let step = cursor.failed(side, cause);
+            output.push(format!("{} {step:?}", step.line.as_deref().unwrap_or("")));
+        }
+    }
+    output.push(format!("{cursor:?}"));
+    output
+}
+
 #[test]
 fn no_fake_secret_reaches_any_output() {
     let mut output = Vec::new();
@@ -281,6 +312,7 @@ fn no_fake_secret_reaches_any_output() {
     for endpoint in list.iter() {
         output.push(format!("{endpoint:?} {} {}", endpoint.http, endpoint.ws));
     }
+    output.extend(failover_lines(&list));
     let kraken = super::KrakenCredentials::new(
         super::kraken_key_id(KRAKEN_KEY_ID).expect("valid"),
         super::kraken_secret(&STANDARD.encode(KRAKEN_SECRET)).expect("valid"),
