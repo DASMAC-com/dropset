@@ -676,10 +676,10 @@ set then matches and starts.
 ## The image
 
 `node/Dockerfile` builds the image from the repo root as its context. It lives
-with the crate, so a change to it is a node code path change and needs a version
-bump ("The version"). It follows the localnet images' pattern: the pinned
-toolchain in its own early layer, cargo-chef so dependencies build once and
-cache apart from the source, and a slim Debian runtime with certificates only.
+with the crate, so it is one of the node's inputs ("The version"). It follows
+the localnet images' pattern: the pinned toolchain in its own early layer,
+cargo-chef so dependencies build once and cache apart from the source, and a
+slim Debian runtime with certificates only.
 
 - Both base images come from Docker Hub, pinned by the digest of their
   multi-arch index, and the image is built for ARM (`linux/arm64`). The
@@ -718,18 +718,25 @@ updates the stack from that file (`infra/aws/README.md`, "The node's
 service stacks"). The tag rule: its `ImageTag` parameter equals that
 version, always.
 
-The bump rule: a change to a node code path must raise the version.
-The node code paths are `node/**`, `Cargo.lock`, the root `Cargo.toml`
-and `rust-toolchain.toml`. The lockfile and the root manifest count
-whole, so a dependency bump anywhere in the workspace needs a node
-version bump too. The service template (`infra/aws/node-service.yml`)
-and the deployment files (`infra/aws/deploy/**`) are not node code. The
-new version is a plain `MAJOR.MINOR.PATCH`, with no pre-release or build
-suffix, and greater than the version at the base.
+A change to the node needs no version bump. A **release** is a PR that
+changes the version: the new one is a plain `MAJOR.MINOR.PATCH`, with no
+pre-release or build suffix, and greater than the version at the base. A
+release merges only the code that was staged (the wall, "Staging").
 
-The `Dropset node version` check holds the tag rule and the bump rule
-on every pull request and in the merge queue (`docs/ci.md`, "The node
-version check").
+The **node's inputs** are `node/**`, `rust-toolchain.toml`,
+`infra/aws/node-service.yml`, `infra/aws/deploy/node-prod.yml`, the root
+`Cargo.toml` apart from its `members` list, and the node's own dependency
+set in `Cargo.lock`: every package reachable from the node crate, by name,
+version, source and checksum. A workspace crate in that set counts its
+directory too. The staging deployment file is not an input. The **node code
+paths**, which the image workflow builds on (`docs/ci.md`, "11. The node
+image"), are `node/**`, `Cargo.lock`, the root `Cargo.toml` and
+`rust-toolchain.toml`.
+
+The `Dropset node version` check holds the tag rule, the bump rule and the
+wall on every pull request and in the merge queue (`docs/ci.md`, "The node
+version check"). Its `--inputs-changed` mode says whether a change touches
+the node's inputs.
 
 ## Staging
 
@@ -768,6 +775,16 @@ The `Dropset node version` check holds the tag empty on every PR and in the
 merge queue. In the queue, while staging is held, it also fails a group that
 holds the staged commit or the PR the holder record names, and any group when
 no active record exists, so a PR cannot merge holding staging.
+
+**The wall.** A release must have been staged, at its own inputs. The check
+reads the PR's newest holder record, active or retired, and fails a release
+when there is none, when its candidate tag is not the head's version plus
+`-rc.N`, or when any of the node's inputs ("The version") differs between the
+staged commit and the checked one. It compares content, not commits, so a
+squash or a rebase that changes no input passes. In the queue the checked
+commit is the group's head, so a node change queued ahead of the release fails
+it. A record that cannot be read fails the check as an error, never a pass. A
+PR that leaves the version alone needs no staging turn.
 
 ## Rolling back past a migration
 

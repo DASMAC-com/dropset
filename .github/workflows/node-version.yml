@@ -1,13 +1,13 @@
 ---
-# Hold the node's version to its code and to the prod deployment file: the
-# rules are docs/node.md's ("The version"), the base each event compares with
-# is docs/ci.md's (section 10), and the script is .github/scripts/
-# node_version_check.py, tested by `make tools-tests`.
+# Hold the node's version to the prod deployment file, and a release to the
+# commit it staged: the rules are docs/node.md's ("The version", "Staging"),
+# the base each event compares with is docs/ci.md's (section 10), and the
+# script is .github/scripts/node_version_check.py, tested by
+# `make tools-tests`.
 #
 # It runs on every pull request and every merge group with no path filter,
 # so the check always reports, which a required check needs
-# (docs/conventions/github-actions.md → "Required status checks"). It is not
-# required yet; the ruleset edit comes after it is on main.
+# (docs/conventions/github-actions.md → "Required status checks").
 concurrency:
   # The backstop for a push that reaches GitHub without the trigger tool: a
   # newer PR-head run cancels the stale one. Any other event takes a group of
@@ -23,16 +23,20 @@ concurrency:
 jobs:
   node-version:
     name: 'Dropset node version'
-    # `deployments: read` is the merge-queue staging rule's read of the
-    # holder record (docs/node.md, "Staging").
+    # `deployments: read` is the staging records' read: the holder record
+    # for the merge-queue rule, and a release's own record for the wall, on
+    # a PR and in the queue (docs/node.md, "Staging"). `pull-requests: read`
+    # is the queue's read of the PR's own head, which decides a release.
     permissions:
       contents: 'read'
       deployments: 'read'
+      pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
-    # Full history, so both commits and their merge base are present. Git
-    # makes no network call, so the token is not left in .git/config; the
-    # queue rule's API reads take it from env.
+    # Full history, so both commits and their merge base are present. The
+    # token is not left in .git/config; the API reads take it from env, and
+    # a staged commit the checkout lacks (a PR rebased since it staged) is
+    # fetched by its id without one.
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
@@ -43,7 +47,8 @@ jobs:
     # parent, the commit the PR was put on top of: the entry ahead of it in
     # the queue, whatever `base_sha` holds and however many PRs share a group.
     # QUEUE_REF is the queue branch in a merge group and empty on a PR, where
-    # the script skips the staging holder rule.
+    # the script skips the staging holder rule. PR is the PR number on a PR
+    # and empty in a merge group, where the script reads it off QUEUE_REF.
     - env:
         BASE: >-
           ${{ github.event.merge_group.head_sha
@@ -53,12 +58,14 @@ jobs:
         HEAD: >-
           ${{ github.event.merge_group.head_sha
           || github.event.pull_request.head.sha }}
+        PR: '${{ github.event.pull_request.number }}'
         QUEUE_REF: '${{ github.event.merge_group.head_ref }}'
       name: 'Check the node version'
       run: >-
         python3 .github/scripts/node_version_check.py
         --base "$BASE"
         --head "$HEAD"
+        --pr "$PR"
         --queue-ref "$QUEUE_REF"
 name: 'Dropset node version'
 'on':

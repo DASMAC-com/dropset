@@ -158,6 +158,19 @@
     },
     {
       "ci": [],
+      "context": "Dropset node version",
+      "local": [
+        "node-version-check"
+      ],
+      "reach": {
+        "node-version-check": [
+          "always"
+        ]
+      },
+      "workflow": "node-version.yml"
+    },
+    {
+      "ci": [],
       "context": "Semantic PR",
       "local": [],
       "reach": {},
