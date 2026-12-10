@@ -1388,10 +1388,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "the body",
     )
     create.add_argument(
-        "--team", default=None, help="team id (default $LINEAR_TEAM_ID)"
+        "--team", default=None, help="team id (default: dev config linear.team_id)"
     )
     create.add_argument(
-        "--project", default=None, help="project id (default $LINEAR_PROJECT_ID)"
+        "--project",
+        default=None,
+        help="project id (default: dev config linear.project_id)",
     )
     create.add_argument("--state", default=None, help="workflow state NAME")
     create.add_argument("--milestone", default=None, help="project milestone NAME")
@@ -1402,7 +1404,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         help="0-4 or a name: none, urgent, high, medium, low",
     )
     create.add_argument(
-        "--assignee", default=None, help="assignee id (default $LINEAR_ASSIGNEE_ID)"
+        "--assignee",
+        default=None,
+        help="assignee id (default: dev config linear.assignee_id)",
     )
     create.add_argument(
         "--verb",
@@ -1497,22 +1501,11 @@ def run(argv: list[str]) -> int:
             )
         # Parsed before the first write, so a malformed file files nothing.
         entries = load_body_dir(args.body_dir) if args.body_dir else None
-        # Resolved from the environment by default, per the standing rule that
-        # team / project / assignee are never hard-coded — and each via its own
-        # bare lookup, since a combined `printenv A B C` returns only the first
-        # on macOS.
-        team = args.team or linear_api.env_var("LINEAR_TEAM_ID", error=LinearIssueError)
-        project = args.project or linear_api.env_var(
-            "LINEAR_PROJECT_ID", error=LinearIssueError
-        )
-        assignee = args.assignee
-        if assignee is None:
-            try:
-                assignee = linear_api.env_var(
-                    "LINEAR_ASSIGNEE_ID", error=LinearIssueError
-                )
-            except LinearIssueError:
-                assignee = None  # Unassigned is a legitimate filing.
+        # Resolved from the dev config by default, per the standing rule that
+        # team / project / assignee are never hard-coded.
+        team = args.team or linear_api.team_id(error=LinearIssueError)
+        project = args.project or linear_api.project_id(error=LinearIssueError)
+        assignee = args.assignee or linear_api.assignee_id(error=LinearIssueError)
         if entries is not None:
             defaults = {
                 "team_id": team,

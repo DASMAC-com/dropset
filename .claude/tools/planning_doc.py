@@ -22,8 +22,9 @@ rather than rarer.
 
 The document is fetched in this process and only the matching sections are
 printed, the same read-it-outside-the-model design `session_metrics.py` and
-`trim_levers.py` already use. It resolves ``LINEAR_PLANNING_DOC_ID`` itself,
-so every invocation reduces to one allow-rule.
+`trim_levers.py` already use. It resolves the document id itself from the dev
+config (``linear.planning_doc_id``), so every invocation reduces to one
+allow-rule.
 
 Usage::
 
@@ -38,7 +39,7 @@ Usage::
 since many sections are one long line per paragraph.
 
 ``--headings`` prints each section's size in bytes beside its line number,
-marking ``OVER <bound>`` past ``DS_PLANNING_SECTION_MAX_BYTES`` (default
+marking ``OVER <bound>`` past ``planning.section_max_bytes`` (default
 :data:`SECTION_BOUND_DEFAULT`); it reports and never refuses a write.
 
 ``--out`` spills the whole content to a file and prints only a heading map, for
@@ -124,6 +125,7 @@ import sys
 import time
 from datetime import date
 
+import dev_config
 import linear_api
 import linear_patch
 import read_result
@@ -136,7 +138,7 @@ HASH_LEN = 12
 #: is marked ``OVER``, never refused: the map reports growth, a write never
 #: consults it. The handoff notes measured 54.8KB, swept text still in them,
 #: when no read showed a size.
-SECTION_BOUND_ENV = "DS_PLANNING_SECTION_MAX_BYTES"
+SECTION_BOUND_KEY = "planning.section_max_bytes"
 #: Its committed default; the manifest row's ``default`` must equal it.
 SECTION_BOUND_DEFAULT = 16000
 
@@ -151,6 +153,11 @@ class PlanningDocError(Exception):
     """A failure worth one clean stderr line, never a traceback."""
 
 
+def planning_doc_id() -> str:
+    """The Planning document's id, from the dev config."""
+    return linear_api.planning_doc_id(error=PlanningDocError)
+
+
 def fetch(api_key: str, doc_id: str) -> tuple[str, str]:
     """``(title, content)`` for the planning document."""
     data = linear_api.post(api_key, _DOC_QUERY, {"id": doc_id}, error=PlanningDocError)
@@ -159,7 +166,7 @@ def fetch(api_key: str, doc_id: str) -> tuple[str, str]:
     if not isinstance(content, str) or not content.strip():
         raise PlanningDocError(
             f"document {doc_id} returned no content — check "
-            "LINEAR_PLANNING_DOC_ID names the Planning document"
+            "linear.planning_doc_id names the Planning document"
         )
     return str(doc.get("title") or "(untitled)"), content
 
@@ -413,11 +420,11 @@ def run_stamps(argv: list[str]) -> int:
         prog="planning_doc.py stamps",
         description="Print the Planning document's stamps and closed / open.",
     )
-    parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
-    args = parser.parse_args(argv)
-    doc_id = args.id or linear_api.env_var(
-        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
+    parser.add_argument(
+        "--id", default=None, help="default: dev config linear.planning_doc_id"
     )
+    args = parser.parse_args(argv)
+    doc_id = args.id or planning_doc_id()
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     _, content = fetch(api_key, doc_id)
     found = stamps(content)
@@ -470,7 +477,9 @@ def run_replace(argv: list[str]) -> int:
         help="the curator's close-out write only: set the preamble's "
         "Close-out stamp line to today",
     )
-    parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
+    parser.add_argument(
+        "--id", default=None, help="default: dev config linear.planning_doc_id"
+    )
     parser.add_argument("--dry-run", action="store_true", help="write nothing")
     args = parser.parse_args(argv)
 
@@ -497,9 +506,7 @@ def run_replace(argv: list[str]) -> int:
             out = set_close_out_stamp(out, today)
         return out, n
 
-    doc_id = args.id or linear_api.env_var(
-        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
-    )
+    doc_id = args.id or planning_doc_id()
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
     composed, count = compose(stored)
@@ -729,13 +736,13 @@ def run_patch(argv: list[str]) -> int:
         help="confirm the stored body equals FILE (a wholesale write's source); "
         "print only the first differing line",
     )
-    parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
+    parser.add_argument(
+        "--id", default=None, help="default: dev config linear.planning_doc_id"
+    )
     parser.add_argument("--dry-run", action="store_true", help="write nothing")
     args = parser.parse_args(argv)
 
-    doc_id = args.id or linear_api.env_var(
-        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
-    )
+    doc_id = args.id or planning_doc_id()
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     if args.verify_file is not None:
         try:
@@ -943,7 +950,9 @@ def run_append_under(argv: list[str]) -> int:
         help="the section's heading text, any depth (default: %(default)s)",
     )
     parser.add_argument("--file", required=True, help="the note to append")
-    parser.add_argument("--id", default=None, help="default $LINEAR_PLANNING_DOC_ID")
+    parser.add_argument(
+        "--id", default=None, help="default: dev config linear.planning_doc_id"
+    )
     parser.add_argument("--dry-run", action="store_true", help="write nothing")
     args = parser.parse_args(argv)
 
@@ -958,9 +967,7 @@ def run_append_under(argv: list[str]) -> int:
             "the note breaks the document's composition rules, so nothing was "
             "written:\n  " + "\n  ".join(problems)
         )
-    doc_id = args.id or linear_api.env_var(
-        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
-    )
+    doc_id = args.id or planning_doc_id()
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     title, stored = fetch(api_key, doc_id)
     composed = append_under(stored, args.heading, note)
@@ -1039,19 +1046,23 @@ def clip_grep(out: list[str], pattern: str, window: int) -> tuple[list[str], int
     return kept, clipped
 
 
-def section_bound(env=os.environ) -> tuple[int, str | None]:
-    """The ``OVER`` bound in bytes, and a note when the knob was unusable."""
-    raw = env.get(SECTION_BOUND_ENV)
+def section_bound(raw: object = None) -> tuple[int, str | None]:
+    """The ``OVER`` bound in bytes, and a note when the knob was unusable.
+
+    ``raw`` is the knob's value; ``None`` reads it from the dev config.
+    """
+    if raw is None:
+        raw = dev_config.get("planning.section_max_bytes")
     if raw is None:
         return SECTION_BOUND_DEFAULT, None
     try:
-        bound = int(raw)
+        bound = int(raw) if isinstance(raw, (int, str)) else 0
     except ValueError:
         bound = 0
     if bound > 0:
         return bound, None
     return SECTION_BOUND_DEFAULT, (
-        f"{SECTION_BOUND_ENV} is {raw!r}, not a positive integer; "
+        f"{SECTION_BOUND_KEY} is {raw!r}, not a positive integer; "
         f"using {SECTION_BOUND_DEFAULT}"
     )
 
@@ -1092,7 +1103,7 @@ def run(argv: list[str]) -> int:
     parser.add_argument(
         "--id",
         default=None,
-        help="document id (default: $LINEAR_PLANNING_DOC_ID)",
+        help="document id (default: dev config linear.planning_doc_id)",
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
@@ -1144,9 +1155,7 @@ def run(argv: list[str]) -> int:
     if args.window is not None and args.window <= 0:
         parser.error("--window takes a positive character count")
 
-    doc_id = args.id or linear_api.env_var(
-        "LINEAR_PLANNING_DOC_ID", error=PlanningDocError
-    )
+    doc_id = args.id or planning_doc_id()
     api_key = linear_api.env_var("LINEAR_API_KEY", error=PlanningDocError)
     title, content = fetch(api_key, doc_id)
     lines = content.splitlines()

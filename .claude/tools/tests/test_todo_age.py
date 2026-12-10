@@ -296,7 +296,7 @@ class AgedCliTests(unittest.TestCase):
     """``board_batch.py aged`` end to end, against a faked transport."""
 
     def setUp(self):
-        env = {"LINEAR_API_KEY": "k", "LINEAR_PROJECT_ID": "p"}
+        env = {"LINEAR_API_KEY": "k"}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)

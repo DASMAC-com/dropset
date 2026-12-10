@@ -17,7 +17,9 @@ files, so CI enforces it (a lint hook beside ``skill-size``):
   name on a non-comment line) or under ``.claude/tools/`` or ``.claude/hooks/``
   (a quoted literal, tests excluded) is a manifest row or a listed
   ``external`` name;
-* every row is read somewhere — a stale row fails as an undocumented read does;
+* every row is read somewhere — a stale row fails as an undocumented read does
+  — save a row the dev config manifest names, whose reads ``dev_config_check``
+  judges;
 * a knob or toggle row's ``default`` equals every literal default the code
   applies to it (``${NAME:-d}`` in the shell, ``("NAME", d)`` in a tool), and
   a row with no default has none in the code;
@@ -82,6 +84,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = Path(".claude/shell/runtime-config.manifest.json")
 EXAMPLE = Path(".claude/shell/runtime-config.example.zsh")
+DEV_MANIFEST = Path(".claude/config/dev.manifest.json")
 SHELL_FILES = (Path(".claude/shell/init.zsh"),)
 TOOLS_DIR = Path(".claude/tools")
 #: Python read the same way as the tools: a quoted name is a read.
@@ -326,7 +329,24 @@ def tool_reads(reads: Reads) -> set[str]:
     }
 
 
-def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str]:
+def moved_to_dev_config(root: Path) -> set[str]:
+    """The old names the dev config manifest takes over.
+
+    A tool reading one through ``dev_config.get`` is invisible to this scan, so
+    whether such a row is still read is ``dev_config_check.py``'s call, which
+    sees both forms. Read as plain JSON: this check runs where ``tomllib`` may
+    not exist.
+    """
+    path = root / DEV_MANIFEST
+    if not path.exists():
+        return set()
+    rows = json.loads(path.read_text(encoding="utf-8")).get("rows", [])
+    return {r["env"] for r in rows if isinstance(r, dict) and r.get("env")}
+
+
+def static_problems(
+    manifest: dict, reads: Reads, example: str = "", moved: set[str] = frozenset()
+) -> list[str]:
     rows = {r["name"]: r for r in manifest["variables"]}
     external = manifest["external"]
     problems: list[str] = []
@@ -384,7 +404,7 @@ def static_problems(manifest: dict, reads: Reads, example: str = "") -> list[str
     for name in sorted(reads.sites):
         if name not in rows and name not in external:
             problems.append(f"undocumented read: {name} ({reads.sites[name][0]})")
-    for name in sorted({*rows, *external}):
+    for name in sorted({*rows, *external} - moved):
         if name not in reads.sites:
             problems.append(f"stale row: {name} is read nowhere")
     for name, row in sorted(rows.items()):
@@ -640,7 +660,12 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     if args.static:
         example = root / EXAMPLE
         text = example.read_text() if example.exists() else ""
-        problems = static_problems(manifest, scan(root, native_names(manifest)), text)
+        problems = static_problems(
+            manifest,
+            scan(root, native_names(manifest)),
+            text,
+            moved_to_dev_config(root),
+        )
         problems += mapping_problems(manifest, root)
         problems += early_reads(manifest, root)
         for line in problems:

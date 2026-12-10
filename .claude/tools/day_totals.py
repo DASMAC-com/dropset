@@ -247,7 +247,7 @@ def run(argv: list[str], *, log_reader=git_log, issue_reader=None) -> int:
     try:
         if issue_reader is None:
             api_key = linear_api.env_var("LINEAR_API_KEY", error=DayTotalsError)
-            project_id = linear_api.env_var("LINEAR_PROJECT_ID", error=DayTotalsError)
+            project_id = linear_api.project_id(error=DayTotalsError)
             issues = fetch_issues(api_key, project_id, start)
         else:
             issues = issue_reader(start)

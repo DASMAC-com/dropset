@@ -198,8 +198,8 @@ An "open thread" is a top-level comment that is not resolved. The fold
 protocol resolves each thread once its fold lands, so a task the session has
 fully folded reads ``APPROVED`` on the next round.
 
-Configuration: ``LINEAR_API_KEY`` and ``LINEAR_PROJECT_ID``, as for
-``board_batch.py``, whose resolver and field writer this reuses.
+Configuration: ``LINEAR_API_KEY`` and the dev config's ``linear.project_id``,
+as for ``board_batch.py``, whose resolver and field writer this reuses.
 
 Usage:
     python3 .claude/tools/ratify_staged.py list
@@ -2132,7 +2132,7 @@ def run(argv: list[str]) -> int:
         return run_retoken(
             args,
             board_batch.env_var("LINEAR_API_KEY"),
-            board_batch.env_var("LINEAR_PROJECT_ID"),
+            board_batch.linear_project(),
         )
     if args.cmd in ("resolve", "reply"):
         pairs = parse_pairs(load_json_arg(args.pairs))
@@ -2148,7 +2148,7 @@ def run(argv: list[str]) -> int:
         return handler(
             args,
             board_batch.env_var("LINEAR_API_KEY"),
-            board_batch.env_var("LINEAR_PROJECT_ID"),
+            board_batch.linear_project(),
         )
     pool = args.pool
     if args.cmd == "gate" and pool != "staged":
@@ -2176,7 +2176,7 @@ def run(argv: list[str]) -> int:
             "reviewed by id, one task at a time"
         )
     key = board_batch.env_var("LINEAR_API_KEY")
-    project = board_batch.env_var("LINEAR_PROJECT_ID")
+    project = board_batch.linear_project()
 
     def named() -> list[dict]:
         """The set the command names: the ids, or the parent's sub-issues."""

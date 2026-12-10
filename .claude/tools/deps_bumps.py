@@ -344,12 +344,9 @@ def run(argv: list[str], board=None, now: datetime | None = None) -> int:
     )
     if board is None:
         api_key = linear_api.env_var("LINEAR_API_KEY", error=DepsBumpsError)
-        team = linear_api.env_var("LINEAR_TEAM_ID", error=DepsBumpsError)
-        project = linear_api.env_var("LINEAR_PROJECT_ID", error=DepsBumpsError)
-        try:
-            assignee = linear_api.env_var("LINEAR_ASSIGNEE_ID", error=DepsBumpsError)
-        except DepsBumpsError:
-            assignee = None  # Unassigned is a legitimate filing.
+        team = linear_api.team_id(error=DepsBumpsError)
+        project = linear_api.project_id(error=DepsBumpsError)
+        assignee = linear_api.assignee_id(error=DepsBumpsError)
         board = LinearBoard(api_key, team, project, assignee)
     actions = plan(advisories, board.open_tasks())
     for line in apply(actions, board, args.dry_run):

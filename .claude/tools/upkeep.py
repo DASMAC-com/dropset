@@ -118,7 +118,7 @@ and the pass carries on. A fine-grained token reports no scopes, so the auth
 line calls them unknown, never missing.
 
 **Arming.** Step 6 runs as a dry run and touches nothing unless
-``DS_UPKEEP_ARMED=1`` is exported from the untracked runtime config. Steps 7
+the dev config sets ``upkeep.armed = true``. Steps 7
 and 8 are always armed in ``run``: with the board gate gone, every PR's
 threads are dismissible on sight, and a dismissal destroys nothing; the lane
 wipe is a cache clean, not a destructive item, and a lane
@@ -178,6 +178,7 @@ from typing import Callable
 
 import board_batch
 import cargo_lanes
+import dev_config
 import fleet_cost
 import gh_scopes
 import line_width
@@ -191,7 +192,6 @@ import true_up
 
 TOOLS = Path(__file__).resolve().parent
 REPO = "DASMAC-com/dropset"
-ARM_ENV = "DS_UPKEEP_ARMED"
 REPORT_HEADING = "Upkeep report — machine-written, latest run only"
 # The section's closing line. Splicing only between the heading and this line is
 # what keeps a note another session appended below the report from being
@@ -442,7 +442,7 @@ def eligible_branches(
 def linear_lookup(numbers: list[int]) -> dict[int, str]:
     """Status type per ENG number, through the bare-key GraphQL path."""
     key = linear_api.env_var("LINEAR_API_KEY")
-    project = linear_api.env_var("LINEAR_PROJECT_ID")
+    project = linear_api.project_id()
     out: dict[int, str] = {}
     for issue in board_batch.fetch_issues_by_number(key, project, numbers):
         # Numbers are per-team; only the ENG team's issue answers for eng-###.
@@ -455,7 +455,7 @@ def linear_lookup(numbers: list[int]) -> dict[int, str]:
 def linear_parked() -> dict[str, int]:
     """Open issues per parking milestone, in one read."""
     key = linear_api.env_var("LINEAR_API_KEY")
-    project = linear_api.env_var("LINEAR_PROJECT_ID")
+    project = linear_api.project_id()
     counts = dict.fromkeys(PARKED_MILESTONES, 0)
     for issue in board_batch.fetch_open_in_milestones(
         key, project, list(PARKED_MILESTONES)
@@ -469,7 +469,7 @@ def linear_parked() -> dict[str, int]:
 def linear_planning() -> str:
     """The Planning document's stored body, through the bare-key path."""
     key = linear_api.env_var("LINEAR_API_KEY")
-    _, content = planning_doc.fetch(key, linear_api.env_var("LINEAR_PLANNING_DOC_ID"))
+    _, content = planning_doc.fetch(key, linear_api.planning_doc_id())
     return content
 
 
@@ -1637,7 +1637,7 @@ def auth_preflight(ctx: Ctx, aws: bool = True) -> dict[str, str | None]:
         found["linear"] = first_line(str(e))
     if aws:
         cmd = ["aws", "sts", "get-caller-identity", "--output", "json"]
-        profile = os.environ.get("DS_AWS_PROFILE", "").strip()
+        profile = str(dev_config.get("aws.profile") or "").strip()
         if profile:
             cmd += ["--profile", profile]
         rc, out, err = ctx.run(cmd, TIMEOUT_PREFLIGHT, None)
@@ -2194,7 +2194,7 @@ def write_report(report: str) -> None:
     back to back to keep the window for a concurrent edit as small as possible;
     Linear offers no conditional write to close it outright."""
     key = linear_api.env_var("LINEAR_API_KEY")
-    doc_id = linear_api.env_var("LINEAR_PLANNING_DOC_ID")
+    doc_id = linear_api.planning_doc_id()
     _, content = planning_doc.fetch(key, doc_id)
     updated = splice_section(content, REPORT_HEADING, defang(report))
     data = linear_api.post(key, _DOC_UPDATE, {"id": doc_id, "content": updated})
@@ -2455,7 +2455,7 @@ def run(argv: list[str]) -> int:
 
     ctx = Ctx(
         base=base,
-        armed=os.environ.get(ARM_ENV) == "1",
+        armed=bool(dev_config.get("upkeep.armed")),
         now=now,
         dismiss=True,
         lookup=linear_lookup,

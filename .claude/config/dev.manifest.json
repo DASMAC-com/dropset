@@ -493,6 +493,7 @@
       "env": "DS_PLANNING_SECTION_MAX_BYTES",
       "key": "planning.section_max_bytes",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -639,6 +640,7 @@
       "env": "DS_UPKEEP_ARMED",
       "key": "upkeep.armed",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [

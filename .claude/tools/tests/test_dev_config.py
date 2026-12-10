@@ -447,7 +447,8 @@ class TestScalarSection(Fixture):
 class TestModuleReader(Fixture):
     def test_module_get_and_require_read_the_default_manifest(self) -> None:
         self.write()
-        self.addCleanup(setattr, dc, "_default", None)
+        # Restored, not cleared: the package pins the run's reader.
+        self.addCleanup(setattr, dc, "_default", dc._default)
         dc._default = None
         with mock.patch.object(dc, "default_manifest", return_value=self.manifest):
             self.assertEqual(dc.get("fleet.total"), 9)

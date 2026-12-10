@@ -79,7 +79,8 @@ Configuration:
 * ``LINEAR_API_KEY`` — a personal API key (the interactive claude.ai Linear MCP
   rides OAuth and won't authenticate from a script), sent verbatim as the
   ``Authorization`` header.
-* ``LINEAR_PROJECT_ID`` — the Dropset project. Issue numbers are resolved
+* ``linear.project_id`` in the dev config (``dev_config.py``) — the Dropset
+  project. Issue numbers are resolved
   against this project alone; there is no team-key setting, because a
   reference that carries a team prefix is validated against the resolved
   issue's own ``identifier`` instead (see :func:`resolve_issue`).
@@ -306,6 +307,11 @@ class BoardBatchError(Exception):
 
 def env_var(name: str) -> str:
     return linear_api.env_var(name, error=BoardBatchError)
+
+
+def linear_project() -> str:
+    """The Dropset project's id, from the dev config."""
+    return linear_api.project_id(error=BoardBatchError)
 
 
 def _post(api_key: str, query: str, variables: dict) -> dict:
@@ -2403,7 +2409,7 @@ def run_inherit(api_key: str, project_id: str, args: argparse.Namespace) -> int:
 def run(argv: list[str]) -> int:
     args = _parse_args(argv)
     api_key = env_var("LINEAR_API_KEY")
-    project_id = env_var("LINEAR_PROJECT_ID")
+    project_id = linear_project()
 
     if args.cmd == "aged":
         return run_aged(api_key, project_id, args)
