@@ -130,6 +130,19 @@ position rather than a to-do. Reopening it takes a new decision, and
 the thing to establish first is whether the proxy can set the condition
 keys — not whether the role's policy is correct, which it is.
 
+## No committed value names one account
+
+No committed file carries an ARN or another value that names one
+account (an account id, a resource id such as a cluster's), and no doc
+step tells the reader to commit one. A stack takes such a value from
+another stack's export (`Fn::ImportValue`, behind the condition that
+uses it, so a stack whose switches are off deploys without the
+exporter), or from the account at deploy time. The reason: anyone can
+stand the stacks up in their own account from the repo as it is. An
+ARN a template builds from the `AWS::Partition`, `AWS::Region` and
+`AWS::AccountId` pseudo parameters is not a committed value, and nor is
+an AWS-managed policy ARN or an availability-zone id.
+
 ## Waiting on a Git sync deploy: one call
 
 A deploy through CloudFormation Git sync is a branch move followed by a

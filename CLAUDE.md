@@ -258,6 +258,9 @@ an IAM change — verify by retrying the call. Search the AWS docs before acting
 and keep to least privilege (deploys via the passed `*-cfn-deployment` role).
 The `*-agent-provisioning` role is **inert by decision**, so IAM-creating
 deploys run from the admin login; wiring the MCP to assume it is ruled out.
+**No committed file names one account** (an ARN, an account or resource id),
+nor does a doc step tell the reader to commit one: a stack imports another's
+export instead (`aws-infra.md` → "No committed value names one account").
 
 **A session cannot log itself in** (`aws sso login` is interactive), so
 `schedule`, the one verb reading cost data, **gates its own launch** on

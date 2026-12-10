@@ -217,24 +217,22 @@ the organization owner then makes it available in the console
 pending connection), choosing the AWS Connector for GitHub app already
 installed on the organization. The app install outlives any one
 connection, so a replaced connection needs only the handshake, not a
-new install. Then read the stack's `ConnectionArn` output and write it
-as the `ConnectionArn` value in `params/node-foundation.prod.json`; the
-foundation takes it as a parameter, with no default, and passes it to
-every deploy. Its rule refuses a sync switch only while the ARN is
-empty, not while the connection is pending, so set a switch `true` only
-once the connection reads `AVAILABLE`. The deploy and the output read:
+new install. The stack exports the connection's ARN as
+`dropset-node-connection-arn` (`<EnvironmentName>-connection-arn`), and
+the foundation imports that export when a sync switch is `true`, so no
+ARN is written into a parameter file. With both switches `false` the
+foundation reads no export and deploys in an account without this
+stack. A `true` switch with no export fails the deploy, but a pending
+connection does not, so set a switch `true` only once the connection
+reads `AVAILABLE`. While the foundation imports the export, the
+connection stack cannot be deleted and its output cannot change: turn
+both switches `false` first. The deploy:
 
 ```sh
 aws cloudformation deploy \
   --region us-east-1 \
   --template-file infra/aws/node-connection.yml \
   --stack-name dropset-node-connection
-
-aws cloudformation describe-stacks \
-  --region us-east-1 \
-  --stack-name dropset-node-connection \
-  --query "Stacks[0].Outputs[?OutputKey=='ConnectionArn'].OutputValue" \
-  --output text
 ```
 
 Then the network and the foundation:
@@ -285,11 +283,11 @@ What each holds:
   below. The deploy watcher, behind two switches, `ProdSyncEnabled` and
   `StagingSyncEnabled`, both `false` by default: the repository link to
   `DASMAC-com/dropset` exists when either is `true`, and each
-  environment's sync configuration only when its own is. The link reads
-  `ConnectionArn` (the GitHub connection, output by its own
-  `dropset-node-connection` stack), which every deploy passes, empty
-  until the connection exists; a rule refuses a `true` switch while it
-  is empty. The Git sync role `dropset-node-git-sync` exists with the
+  environment's sync configuration only when its own is. The link
+  imports the GitHub connection's ARN from the
+  `dropset-node-connection-arn` export of its own
+  `dropset-node-connection` stack, read only while a switch is `true`.
+  The Git sync role `dropset-node-git-sync` exists with the
   link, trusted by the Git sync service for that connection only, and
   may open and run change sets on the two service stacks only, beside
   the account-wide stack listing and template check and the EventBridge
@@ -305,10 +303,11 @@ What each holds:
   (`ecs:ExecuteCommand`) on the staging cluster and its tasks only, the
   grant ECS Exec documents beside the `ecs:DescribeTasks` the read
   policy holds; nothing for prod.
-  `ProdClusterResourceId` (empty until the prod database exists) adds
-  the prod task role's `database` policy once set: `rds-db:connect` as
-  the database user `node`, on that cluster only
-  (`dbuser:<resource-id>/node`). Three
+  `ProdDatabaseEnabled` (`false` until the prod database exists) adds
+  the prod task role's `database` policy once `true`: `rds-db:connect`
+  as the database user `node`, on that cluster only
+  (`dbuser:<resource-id>/node`, the id imported from the database
+  stack's `dropset-node-prod-database-resource-id` export). Three
   names carry no `dropset-node` prefix: AWS fixes the
   `ecr-pullthroughcache/` secret prefix, and the cache rule's
   `docker-hub` prefix and the repository name follow the Docker Hub
@@ -389,17 +388,18 @@ template change too: the cluster does not set `AllowMajorVersionUpgrade`,
 so a major `EngineVersion` alone fails the update. RDS applies minor
 upgrades itself, so the running version can be ahead of `EngineVersion`.
 
-**The node has no database password.** It logs in as the database user
-`node` with its task role: the foundation's `database` policy, present
-once `ProdClusterResourceId` is set. After the database's first deploy,
-create the `node` user (granted `rds_iam`), set `ProdClusterResourceId`
-to the export `dropset-node-prod-database-resource-id`, and redeploy the
-foundation. A login token lasts 15 minutes and is checked only when a
-connection opens, so the node's pool asks the AWS SDK for a fresh token
-for each new connection. The service stack's `DatabaseHost` is the
-writer endpoint, exported as `dropset-node-prod-database-endpoint`; its
-`DatabaseName` is the database the `node` user is set up in, `postgres`
-until another is created (the template creates none).
+**The node has no database password.** It logs in as the database user `node`
+with its task role: the foundation's `database` policy, present once
+`ProdDatabaseEnabled` is `true`. After the database's first deploy, create the
+`node` user (granted `rds_iam`), set `ProdDatabaseEnabled` to `true` in the
+foundation's parameter file, and redeploy the foundation, which imports the
+cluster's resource id from the export `dropset-node-prod-database-resource-id`.
+A login token lasts 15 minutes and is checked only when a connection opens, so
+the node's pool asks the AWS SDK for a fresh token for each new connection. The
+service stack's `DatabaseHost` is the writer endpoint, exported as
+`dropset-node-prod-database-endpoint`; its `DatabaseName` is the database the
+`node` user is set up in, `postgres` until another is created (the template
+creates none).
 
 ### The node's service stacks
 

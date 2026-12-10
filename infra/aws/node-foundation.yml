@@ -4,10 +4,9 @@ Conditions:
   AnySyncEnabled: !Or
   - !Condition 'ProdSyncEnabledSet'
   - !Condition 'StagingSyncEnabledSet'
-  ProdClusterResourceIdSet: !Not
-  - !Equals
-    - !Ref 'ProdClusterResourceId'
-    - ''
+  ProdDatabaseEnabledSet: !Equals
+  - !Ref 'ProdDatabaseEnabled'
+  - 'true'
   ProdSyncEnabledSet: !Equals
   - !Ref 'ProdSyncEnabled'
   - 'true'
@@ -58,27 +57,23 @@ Outputs:
       Name: !Sub '${EnvironmentName}-staging-task-role-arn'
     Value: !GetAtt 'StagingTaskRole.Arn'
 Parameters:
-  ConnectionArn:
-    AllowedPattern: >-
-      ^(arn:aws[a-z-]*:codeconnections:[a-z0-9-]+:[0-9]{12}:connection/.+)?$
-    Description: >-
-      ARN of the GitHub connection, the output of the dropset-node-connection
-      stack. Required once either sync switch is true; the repository link
-      and the sync role's trust read it.
-    Type: 'String'
   EnvironmentName:
     Default: 'dropset-node'
     Description: >-
       Name prefix for the shared node stacks; the per-environment resources
-      append -prod or -staging.
+      append -prod or -staging. The connection and database stacks' exports
+      are imported under it, so those stacks share it.
     Type: 'String'
-  ProdClusterResourceId:
-    AllowedPattern: '^(cluster-[A-Z0-9]+)?$'
-    Default: ''
+  ProdDatabaseEnabled:
+    AllowedValues:
+    - 'true'
+    - 'false'
+    Default: 'false'
     Description: >-
-      Resource id of the prod Aurora cluster (the database stack's
-      dropset-node-prod-database-resource-id export): empty until the cluster
-      exists, and while empty the prod task role has no database statement.
+      true once the prod Aurora cluster exists: adds the prod task role's
+      database statement, scoped by the cluster's resource id, imported from
+      the database stack's <EnvironmentName>-prod-database-resource-id
+      export.
     Type: 'String'
   ProdSyncEnabled:
     AllowedValues:
@@ -88,7 +83,8 @@ Parameters:
     Description: >-
       true once the prod service stack and the prod branch both exist: adds
       the prod sync configuration (and the repository link and sync role,
-      shared with staging).
+      shared with staging). Either sync switch imports the connection
+      stack's <EnvironmentName>-connection-arn export.
     Type: 'String'
   StagingSyncEnabled:
     AllowedValues:
@@ -199,7 +195,8 @@ Resources:
           Condition:
             StringEquals:
               aws:SourceAccount: !Ref 'AWS::AccountId'
-              aws:SourceArn: !Ref 'ConnectionArn'
+              aws:SourceArn: !ImportValue
+                Fn::Sub: '${EnvironmentName}-connection-arn'
           Effect: 'Allow'
           Principal:
             Service: 'cloudformation.sync.codeconnections.amazonaws.com'
@@ -560,7 +557,7 @@ Resources:
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
   # I5, prod: the node's own identity. The database statement exists once
-  # ProdClusterResourceId is set: a login as the user node, to the prod
+  # ProdDatabaseEnabled is true: a login as the user node, to the prod
   # cluster only.
   ProdTaskRole:
     Properties:
@@ -580,13 +577,16 @@ Resources:
       Description: 'Prod node task role: ECS Exec, and its database once set.'
       Policies:
       - !If
-        - 'ProdClusterResourceIdSet'
+        - 'ProdDatabaseEnabledSet'
         - PolicyDocument:
             Statement:
             - Action: 'rds-db:connect'
               Effect: 'Allow'
-              Resource: !Sub >-
-                arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${ProdClusterResourceId}/node
+              Resource: !Sub
+              - >-
+                  arn:${AWS::Partition}:rds-db:${AWS::Region}:${AWS::AccountId}:dbuser:${ClusterResourceId}/node
+              - ClusterResourceId: !ImportValue
+                  Fn::Sub: '${EnvironmentName}-prod-database-resource-id'
             Version: '2012-10-17'
           PolicyName: 'database'
         - !Ref 'AWS::NoValue'
@@ -615,7 +615,8 @@ Resources:
   RepositoryLink:
     Condition: 'AnySyncEnabled'
     Properties:
-      ConnectionArn: !Ref 'ConnectionArn'
+      ConnectionArn: !ImportValue
+        Fn::Sub: '${EnvironmentName}-connection-arn'
       OwnerId: 'DASMAC-com'
       RepositoryName: 'dropset'
       Tags:
@@ -949,19 +950,4 @@ Resources:
       - Key: 'project'
         Value: 'dropset-node'
     Type: 'AWS::IAM::Role'
-Rules:
-  SyncNeedsConnection:
-    Assertions:
-    - Assert: !Not
-      - !Equals
-        - !Ref 'ConnectionArn'
-        - ''
-      AssertDescription: 'A sync switch set to true needs ConnectionArn.'
-    RuleCondition: !Or
-    - !Equals
-      - !Ref 'ProdSyncEnabled'
-      - 'true'
-    - !Equals
-      - !Ref 'StagingSyncEnabled'
-      - 'true'
 ...
