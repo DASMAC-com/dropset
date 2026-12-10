@@ -23,10 +23,10 @@ never edits a skill, a convention doc or `CLAUDE.md`.
 
 ## Input
 
-The digest path is the upkeep report's `digest` line,
-`<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md`. By hand, take
-the newest `digest-*.md` there. No digest, or one with no session
-blocks: report that and stop.
+The digest is the newest
+`<base>/.claude/session-metrics/digest-<YYYY-MM-DD>.md`; the upkeep
+report names it only as a `failed` item when the pass wrote none. No
+digest, or one with no session blocks: report that and stop.
 
 Resolve the filing destination, each with its **own** bare `printenv`
 (a combined one prints only the first value on macOS / BSD); if any is

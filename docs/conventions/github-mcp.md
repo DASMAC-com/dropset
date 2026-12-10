@@ -190,7 +190,7 @@ are written against it. `gh` survives in the cases enumerated below
   `viewerSubscription: "IGNORED"` (formerly `"UNSUBSCRIBED"`; either passes).
   The mutation needs the `gh` token's **`notifications`** OAuth scope, one of
   the needed set in `gh_scopes.py`; the upkeep auth preflight runs the refresh
-  on a terminal when one is missing, else names it under NEEDS A LOOK. Without
+  on a terminal when one is missing, else names it as an operator item. Without
   it the call fails with `INSUFFICIENT_SCOPES`. It's **best-effort**: `init-pr`
   continues if it errors, and the upkeep pass's notification sweep is the
   catch-all. Both commands run inside `init_pr_bootstrap.py`'s own process,

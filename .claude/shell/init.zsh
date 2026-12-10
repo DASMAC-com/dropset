@@ -2794,7 +2794,7 @@ _ds_upkeep() {
 # upkeep report's first block (bare, when the pass is skipped). This is the ONE
 # place a pre-launch check — a disk-usage report, a sign-in probe — adds its
 # line: print it here, one line each, so the development session's tab reads top to bottom
-# as header, these lines, then NEEDS A LOOK. None yet.
+# as header, these lines, then Sign-Ins. None yet.
 _ds_prelaunch_notes() {
   :
 }

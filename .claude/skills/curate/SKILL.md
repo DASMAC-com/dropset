@@ -122,20 +122,15 @@ Otherwise, the full bootstrap:
    listing, never the Done column; name each chain a landing
    released.
 
-1. **Say the upkeep report's highlights, with the parked counts.**
-   The pre-launch ran `.claude/tools/upkeep.py` and spliced its
-   report under the document's `Upkeep report` heading, so the
-   spill holds it; never re-run the pass. Read its first two
-   blocks and its `COST` block, never the `CLEAN` roll call. Say
-   every `NEEDS A LOOK` line — a refusal reported, never retried;
-   a failed `auth` line as the one re-authentication it names, the
-   steps it gates skipped, not broken — then the `DONE` lines, the
-   `parked` line always among them with each pool's count and
-   direction, `Curator pending` included, then the
-   cost block's yesterday row and drift line. Say the header's
-   duration. A run stamp older than today means the pass did not
-   reach the document — say so. The destructive items are the
-   analyst's one ask, never asked here.
+1. **Say the upkeep report's highlights.** The pre-launch ran
+   `.claude/tools/upkeep.py` and spliced its report under the
+   document's `Upkeep report` heading, so the spill holds it; never
+   re-run the pass. Say a failed sign-in as the one
+   re-authentication it names (the steps it gates skipped, not
+   broken), the `Cost` block's yesterday row and drift line, and
+   the count of `For the analyst` items, which are the analyst's,
+   never acted on here. A run stamp older than today means the pass
+   did not reach the document — say so.
 
 1. **Read the board**, two calls; `list` defaults to Backlog,
    milestoned issues dropped:
@@ -150,7 +145,8 @@ Otherwise, the full bootstrap:
    ```
 
    Say three counts: the inbox (untagged Backlog), its Urgent subset, and Todo
-   (compact; edges come from Next, below). Pull a body only when a decision
+   (compact; edges come from Next, below), then each parked milestone's count
+   from the first read's milestoned rows. Pull a body only when a decision
    turns on it.
 
 1. **Bump stale Todo**, once, beside that read — one atomic

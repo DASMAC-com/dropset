@@ -2352,8 +2352,9 @@ class ProgressTests(unittest.TestCase):
             ):
                 upkeep.to_tty_lines("step line long and longer", "overall")
         # Cut one short of the width, so neither line wraps.
+        clear = "\r\033[K"
         self.assertEqual(
-            err.getvalue(), "\r\033[Kstep line long and l\n\r\033[Koverall\033[1A\r"
+            err.getvalue(), f"{clear}step line long and l\n{clear}overall\033[1A\r"
         )
 
     def test_a_slow_step_draws_the_bar_in_place_then_clears_it(self):
@@ -2600,7 +2601,7 @@ class BriefTests(unittest.TestCase):
             upkeep.render_brief(result),
         )
 
-    def test_unprobed_sign_ins_say_not_checked(self):
+    def test_sign_ins_never_probed_say_not_checked(self):
         text = upkeep.render_brief({"ran_at": "t", "armed": False, "steps": []})
         self.assertIn("- AWS: not checked\n- GitHub: not checked", text)
         self.assertTrue(text.endswith("For the analyst\n\nnothing"))

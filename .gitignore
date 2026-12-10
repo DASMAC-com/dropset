@@ -64,6 +64,10 @@ __pycache__/
 # .claude/tools/deps_bumps.py files bump tasks from. Machine-local likewise.
 .claude/.deps-advisories.json
 
+# The upkeep pass's analyst items, each fix's command as an argument list,
+# written beside its stamp by .claude/tools/upkeep.py. Machine-local likewise.
+.claude/.upkeep-items.json
+
 # Which substrate — Bedrock or the Claude subscription — each session launched on, one file
 # per worktree tag, written by the session verbs in .claude/shell/init.zsh so a
 # resume lands on the provider its session started with. Machine-local runtime

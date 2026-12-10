@@ -68,16 +68,16 @@ pre-launch marker, else `schedule` — and step 2 dispatches exactly it.
 
 Run the [`trim-context`](../trim-context/SKILL.md) method inline,
 in this tab — never a sub-agent, since the point of this tab is
-that the fold's narration is visible. Its input is the upkeep
-report's `digest` line; read the report section alone, never the
-whole document:
+that the fold's narration is visible. Its input is the newest
+digest (trim-context's "Input"); read the upkeep report section
+alone, never the whole document:
 
 ```sh
 python3 .claude/tools/planning_doc.py --section 'Upkeep report'
 ```
 
 Keep the section in context: step 4's ask reads its destructive
-items from it. A report that wrote no digest means no fold: say so,
+items from it. A `failed` digest item means no fold: say so,
 write no stamp, and go straight on to the prune below.
 
 Follow trim-context steps 1–7 as written — batches **Backlog, no
@@ -218,7 +218,7 @@ The memory store is a **daily-expiring scratch store**
 (`docs/conventions/session-verbs.md` → "The memory store expires
 daily"): nothing in it is kept, `feedback` memories
 included — a how-to-work rule that matters is a skill or convention
-line the fleet can see. The upkeep report's `memory` line carries
+line the fleet can see. The upkeep pass's `memory` row (`run --all`) carries
 `memory_audit.py`'s mechanical findings and the `MEMORY.md` line
 count. The judgment is daily, on its own gate, with the auto-memory
 directory this session's system prompt names:
