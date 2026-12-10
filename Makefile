@@ -1528,6 +1528,13 @@ render-check:
 runtime-config-check:
 	python3 .claude/tools/runtime_config_check.py --static
 
+# Check the dev config manifest against the getter calls and the old env reads
+# (also a lint hook). Exits 0 in sync / 1 drift / 2 on a malformed manifest.
+# `--live` instead reads the base checkout's dev.toml.
+.PHONY: dev-config-check
+dev-config-check:
+	python3 .claude/tools/dev_config_check.py --static
+
 # Refill every rendered region from its source, in place.
 .PHONY: render-skills
 render-skills:
