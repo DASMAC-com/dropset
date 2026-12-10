@@ -452,6 +452,36 @@ checked call and a conversion a `try_from`, and refuses `unwrap`,
 written reason, since a test panics to fail. No model type is
 serialized.
 
+## The load counters
+
+`node/src/load/` holds how busy and how late each venue is. The state store
+will record into it inside `publish`, so no adapter carries telemetry code,
+and the heartbeat will read it; neither caller is built yet.
+
+- **The histogram** counts durations in microseconds in 105 fixed buckets,
+  from 1 microsecond to 60 seconds, four to each doubling. A value under
+  1 microsecond lands in the first bucket and one over 60 seconds in the
+  last. Each bucket is one atomic number, so recording takes no lock. A
+  take reads each bucket and zeroes it, one after another, so a value
+  recorded meanwhile lands in this take or the next, never both. From a
+  take, the 99th percentile is the top of the first bucket at or under
+  which 99 in 100 of the values fall, at most about a fifth above the true
+  value up to 60 seconds; a value over 60 seconds reads as 60 seconds. It
+  is `None` when the take holds nothing. It reads in microseconds, or in
+  whole milliseconds rounded up, so a lag under 1 ms is 1.
+- **The per-venue counters** are one set per venue instance, shared by every
+  market of the venue: a total of updates, a total of resyncs, and histograms of
+  update lag and venue lag. `venue_load()` returns the store's side,
+  `VenueLoad`, which is cloned to each market and only records, and the
+  heartbeat's side, `VenueLoadReader`, which is not `Clone` and takes with
+  `&mut`, so only its one holder takes. The totals are `Total`s, which can only
+  be added to and read; the heartbeat subtracts the total it last printed.
+- **A live copy** (`record_live`) adds an update, an update lag of the
+  publish's clock reading less the copy's `received`, and, when the copy
+  has a venue time, a venue lag of `received` less that time. Both are
+  wall-clock microseconds through `UnixMicros::since`, so a negative lag
+  counts as zero. A change into syncing (`record_resync`) adds a resync.
+
 ## The supervisor
 
 `node/src/supervisor/` holds the supervisor's decisions as pure code and the

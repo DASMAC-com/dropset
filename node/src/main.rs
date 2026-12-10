@@ -30,6 +30,13 @@ compile_error!(
 
 mod db;
 mod health;
+// Scaffolding: the state store records into the counters and the
+// heartbeat reads them; neither is built yet, so only tests reach this.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "recorded by the store, read by the heartbeat")
+)]
+mod load;
 mod logger;
 // Scaffolding: only the storage signal uses a model type yet; the rest
 // have no caller until the parser, the manifest and the book are built on
