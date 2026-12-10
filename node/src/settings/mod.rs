@@ -19,6 +19,9 @@ use secrecy::SecretString;
 use crate::secrets::{rpc_var, CoinbaseCredentials, KrakenCredentials, RpcMap};
 
 pub use error::{SettingsError, LINE_PREFIX};
+// The secrets canary builds every error kind, `BadName` among them.
+#[cfg(test)]
+pub use error::NameKind;
 pub use load::db_from_env;
 pub use load::run_dir_from_env;
 // Each `expect` below marks scaffolding the spec requires now: once its
