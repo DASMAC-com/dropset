@@ -696,6 +696,41 @@ change. The PR that first builds a topic or a command adds its row here.
 | --------- | ----------- | ------------------------------------------------- | -------- |
 | `Storage` | `storage()` | the writer (the supervisor when the writer fails) | any task |
 
+### Commands and replies
+
+A command goes in the receiver's **inbox**, a bounded queue with one receiver.
+The runtime is to build each inbox once, at start, with a capacity the design
+that owns it names (there is no default), and give a sender only to the tasks
+named for it. A send never waits: it returns once the inbox holds the command,
+or hands the command back as refused, `Full` or `Closed`, and nothing retries it
+for the sender. The receiver takes commands in the order they were sent, each
+stamped with the time of its send, so it can refuse a stale one. A command is
+never called an instruction, so it is not confused with a Solana instruction.
+
+A command that wants an answer carries a `Reply`; one without wants none.
+Answering consumes the reply, never waits, and is not an error when the asker
+has gone. Every wait for a reply has a deadline, and past it the asker gets
+`TimedOut`. A reply dropped unanswered wakes the asker at once with `Dropped`,
+so a dead receiver never leaves an asker hanging.
+
+The runtime is to own each inbox and lend it to every run of the receiving task,
+one run at a time, so the inbox outlives a run. Once a run's task has finished,
+the runtime empties the inbox with one call: each waiting asker gets `Dropped`,
+and a restarted receiver never acts on a command from before it failed. An inbox
+keeps two totals never reset, commands sent and commands refused, and reports
+its depth.
+
+Something that must never be refused is a topic the receiver reads, not an inbox
+entry, and its acknowledgement is a second topic the receiver publishes with its
+own state.
+
+No inbox exists yet, so the runtime's building, lending and emptying of one is
+not yet written. Each inbox is listed here with its receiver, senders, capacity
+and command:
+
+| Inbox | Receiver | Senders | Capacity | Command |
+| ----- | -------- | ------- | -------- | ------- |
+
 ## The database
 
 `node/src/db/` opens the node's PostgreSQL database and migrates it. Starting

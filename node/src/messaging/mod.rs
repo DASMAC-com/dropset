@@ -3,6 +3,7 @@
 //! The kinds of message, and every topic and command with its owner, are
 //! in `docs/node.md` → "Topics and commands".
 
+pub mod commands;
 pub mod topic;
 pub mod topics;
 
