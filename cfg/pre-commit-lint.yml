@@ -336,9 +336,10 @@ repos:
   repo: 'local'
 # Dev-config drift: every dev_config getter call names a row of
 # .claude/config/dev.manifest.json, every row is read (by a getter or still by
-# its old env name), a knob's default matches the code's, the example sets
-# every row, and no pinned key is read outside the launcher. It runs beside the
-# runtime-config check until the migration's last step retires that one.
+# its old env name), a knob or toggle's default matches the code's, the
+# example sets every row, and no getter call for a pinned key sits outside the
+# launcher. It runs beside the runtime-config check until the migration's last
+# step retires that one.
 - hooks:
   - always_run: true
     entry: 'python3 .claude/tools/dev_config_check.py --static'

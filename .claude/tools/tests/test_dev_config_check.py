@@ -142,21 +142,16 @@ class Tree:
     def __init__(self, root: Path, rows=None, **parts: str) -> None:
         self.root = root
         self.write_manifest(ROWS if rows is None else rows)
-        files = {
-            dcc.EXAMPLE: EXAMPLE,
-            dcc.SHELL_FILES[0]: SHELL,
-            Path(".claude/tools/reader.py"): TOOL,
-            Path(".claude/skills/team/SKILL.md"): SKILL,
-        }
         names = {
             "example": dcc.EXAMPLE,
             "shell": dcc.SHELL_FILES[0],
             "tool": Path(".claude/tools/reader.py"),
             "skill": Path(".claude/skills/team/SKILL.md"),
         }
-        for part, text in parts.items():
-            files[names[part]] = text
-        for rel, text in files.items():
+        texts = {"example": EXAMPLE, "shell": SHELL, "tool": TOOL, "skill": SKILL}
+        texts.update(parts)
+        for part, text in texts.items():
+            rel = names[part]
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_text(text, encoding="utf-8")
 
@@ -210,10 +205,28 @@ class StaticTest(unittest.TestCase):
         self.assertIn("unknown key: fleet.nonexistent", out)
         self.assertNotIn("not.a_section", out)
 
+    def test_aliased_and_instance_getters_are_reads(self) -> None:
+        tool = TOOL + "import dev_config as dc\n"
+        tool += 'a = dc.require("models.advisor")\n'
+        tool += 'b = dc.DevConfig().get("fleet.nonexistent")\n'
+        code, out = self.static(tool=tool)
+        self.assertIn("pinned read: models.advisor is read outside the launcher", out)
+        self.assertIn("unknown key: fleet.nonexistent (.claude/tools/reader.py:5)", out)
+
     def test_unknown_cli_key_in_a_skill(self) -> None:
         skill = "`python3 .claude/tools/dev_config.py get linear.team`\n"
         code, out = self.static(skill=skill)
         self.assertIn("unknown key: linear.team (.claude/skills/team/SKILL.md:1)", out)
+
+    def test_cli_with_a_quoted_path_stops_at_a_redirect(self) -> None:
+        skill = 'python3 "$t/dev_config.py" get linear.team_id > out.txt # see a.md\n'
+        code, out = self.static(skill=skill)
+        self.assertEqual(code, 0, out)
+
+    def test_cli_with_a_quoted_path_is_a_read(self) -> None:
+        skill = 'python3 "$t/dev_config.py" get linear.tem\n'
+        code, out = self.static(skill=skill)
+        self.assertIn("unknown key: linear.tem", out)
 
     def test_stale_row(self) -> None:
         code, out = self.static(skill="nothing here\n")
@@ -268,7 +281,7 @@ class StaticTest(unittest.TestCase):
 
     def test_example_extra(self) -> None:
         code, out = self.static(example=EXAMPLE + "\n[typo]\nkey = 1\n")
-        self.assertIn("example extra: typo.key", out)
+        self.assertIn("example extra: typo in", out)
 
     def test_example_invalid(self) -> None:
         example = EXAMPLE.replace("slots = 4", 'slots = ["4"]')
@@ -287,6 +300,12 @@ class StaticTest(unittest.TestCase):
     def test_example_unreadable(self) -> None:
         code, out = self.static(example="[gate\n")
         self.assertIn("example unreadable:", out)
+
+    def test_example_with_a_value_for_a_section_is_invalid(self) -> None:
+        example = "gate = 4\n" + EXAMPLE.replace("[gate]\nslots = 4\n", "")
+        code, out = self.static(example=example)
+        self.assertEqual(code, 1)
+        self.assertIn("example invalid: gate is set as a value", out)
 
 
 class ManifestTest(unittest.TestCase):
@@ -330,9 +349,44 @@ class ManifestTest(unittest.TestCase):
         rows = rows_with("cargo_pool.lanes", required_unless={"pool.on": False})
         self.assert_manifest_error(rows, "names pool.on, not a row")
 
+    def test_pinned_and_moved_must_be_bools(self) -> None:
+        self.assert_manifest_error(
+            rows_with("gate.slots", pinned="yes"), "`pinned` and `moved`"
+        )
+        self.assert_manifest_error(
+            rows_with("gate.slots", moved=1), "`pinned` and `moved`"
+        )
+
+    def test_env_must_be_an_environment_name(self) -> None:
+        self.assert_manifest_error(
+            rows_with("gate.slots", env="ds_gate_slots"), "`env` is an environment"
+        )
+
+    def test_required_unless_only_on_a_required_row(self) -> None:
+        self.assert_manifest_error(
+            rows_with("gate.slots", required_unless={"cargo_pool.enabled": False}),
+            "`required_unless` is a map on a required row",
+        )
+        self.assert_manifest_error(
+            rows_with("cargo_pool.lanes", required_unless=["cargo_pool.enabled"]),
+            "`required_unless` is a map on a required row",
+        )
+
+    def test_environment_entry_must_be_an_environment_name(self) -> None:
+        self.assert_manifest_error(
+            ROWS, "environment: 'bad' is not an environment name", [{"name": "bad"}]
+        )
+
+    def test_environment_entry_listed_twice(self) -> None:
+        self.assert_manifest_error(
+            ROWS, "DS_PLAN_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
+        )
+
     def test_environment_name_collides_with_a_row_env(self) -> None:
         self.assert_manifest_error(
-            ROWS, "DS_FLEET_TOTAL is listed twice", [{"name": "DS_FLEET_TOTAL"}]
+            ROWS,
+            "environment: DS_FLEET_TOTAL is fleet.total's env too",
+            [{"name": "DS_FLEET_TOTAL"}],
         )
 
     def test_unreadable_manifest(self) -> None:
@@ -353,7 +407,7 @@ class LiveTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def live(self, text: str, env=None, *extra: str) -> tuple[int, str]:
+    def live(self, text: str, *extra: str, env=None) -> tuple[int, str]:
         self.file.write_text(text, encoding="utf-8")
         return self.tree.run("--live", "--file", str(self.file), *extra, env=env)
 
@@ -375,7 +429,44 @@ class LiveTest(unittest.TestCase):
         code, out = self.live(text.replace("[fleet]\n", "[fleet]\nnonexistent = 2\n"))
         self.assertEqual(code, 0, out)
         self.assertIn("unknown: fleet.nonexistent", out)
-        self.assertIn("unknown: fleet.extra.x", out)
+        self.assertIn("unknown: fleet.extra\n", out)
+
+    def test_a_mistyped_rate_table_never_prints_a_model_id(self) -> None:
+        text = FILE + '\n[models.rate]\n"vendor.model-v1:0" = { input = 1.0 }\n'
+        text += '[models.rates]\n"vendor.model-v2:0" = { input = 1.0, output = 2.0,'
+        text += " cache_read = 0.1, cache_write_1h = 2.5 }\n"
+        rows = ROWS + [{"key": "models.rates", "kind": "rate-table", "required": False}]
+        self.tree.write_manifest(rows)
+        code, out = self.live(text)
+        self.assertIn("unknown: models.rate\n", out)
+        self.assertNotIn("vendor", out)
+
+    def test_an_unknown_key_that_is_no_plain_name_is_masked(self) -> None:
+        text = FILE.replace("[fleet]\n", '[fleet]\n"vendor.model-v1" = 1\n')
+        code, out = self.live(text)
+        self.assertIn("unknown: fleet.<key>", out)
+        self.assertNotIn("vendor", out)
+
+    def test_an_unset_toggle_equals_an_environment_zero(self) -> None:
+        rows = ROWS + [
+            {
+                "key": "upkeep.skip",
+                "kind": "toggle",
+                "default": None,
+                "env": "DS_SKIP_UPKEEP",
+                "required": False,
+            }
+        ]
+        self.tree.write_manifest(rows)
+        code, out = self.live(FILE, env={"DS_SKIP_UPKEEP": "0"})
+        self.assertNotIn("upkeep.skip (", out)
+        code, out = self.live(FILE, env={"DS_SKIP_UPKEEP": "1"})
+        self.assertIn("differs: upkeep.skip (DS_SKIP_UPKEEP)", out)
+
+    def test_an_unparsable_environment_value_differs_unprinted(self) -> None:
+        code, out = self.live(FILE, env={"DS_CARGO_POOL": "maybe-later"})
+        self.assertIn("differs: cargo_pool.enabled (DS_CARGO_POOL)", out)
+        self.assertNotIn("maybe-later", out)
 
     def test_differs_names_the_key_never_the_value(self) -> None:
         env = {
@@ -384,7 +475,7 @@ class LiveTest(unittest.TestCase):
             "DS_MODEL_ADVISOR": "other-model",
             "DS_CARGO_POOL": "1",
         }
-        code, out = self.live(FILE, env)
+        code, out = self.live(FILE, env=env)
         self.assertIn("differs: gate.slots (DS_GATE_SLOTS)", out)
         self.assertIn("differs: models.advisor (DS_MODEL_ADVISOR)", out)
         self.assertNotIn("fleet.total (", out)
@@ -393,7 +484,7 @@ class LiveTest(unittest.TestCase):
 
     def test_verbose_prints_knobs_only(self) -> None:
         text = FILE + '\n[linear]\nteam_id = "team-uuid-value"\n'
-        code, out = self.live(text, None, "--verbose")
+        code, out = self.live(text, "--verbose")
         self.assertIn("set: gate.slots = 9 (default 4)", out)
         self.assertIn("set: fleet.total = 6 (default none)", out)
         self.assertIn("set: models.advisor\n", out)

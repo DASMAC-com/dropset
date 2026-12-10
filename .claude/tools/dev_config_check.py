@@ -12,10 +12,12 @@ keyed by environment name, in the manifest's ``environment`` list.
 beside the old ``runtime-config-check``, which keeps running until the
 migration's last step):
 
-* every getter call names a row: ``dev_config.get`` / ``require`` (or a
-  bare ``get`` / ``require`` in a file importing the module) with a literal
-  key, and every key a ``dev_config.py shell`` / ``get`` command names in the
-  shell init or a skill;
+* every getter call names a row: ``dev_config.get`` / ``require`` with a
+  literal key anywhere, and, in a file importing the module, any ``get`` /
+  ``require`` call (bare, aliased or on an instance) whose literal key starts
+  with a manifest section; and every key a ``dev_config.py shell`` / ``get``
+  command names in the shell init or a skill. A call split across lines is
+  not seen;
 * every row is read, by a getter or still by its ``env`` name (a whole name
   on a non-comment shell init line, a quoted literal in a tool or hook, a
   ``printenv`` in a skill);
@@ -26,16 +28,21 @@ migration's last step):
   own validation;
 * ``[secrets]`` names end in ``_ref`` (the reader's manifest load refuses any
   other, reported as a manifest error);
-* no pinned key is read outside the launcher's path (the shell init);
+* no getter call for a pinned key sits outside the launcher's path (the
+  shell init); a pinned row's ``env`` read is not held to it, since the
+  readers still on the environment move in later steps;
 * a row marked ``moved`` has no remaining ``env`` read.
 
 ``--live`` reads the file (the reader's own resolution, or ``--file``): each
 required row set or ``MISSING`` (a ``required_unless`` map lifts it while
 another key holds that value), each optional row at default or set, each key
-the file sets that the manifest does not know, and each key whose file value
-differs from the environment's ``env`` value, by name only. A model id, a
-rate, a coordinate, a guard name or a Linear id is never printed: only a knob
-or toggle value appears, and only under ``--verbose``.
+the file sets that the manifest does not know (an unknown table named once,
+not walked, and any name segment that is not a plain lowercase name masked,
+since a rate table's keys are model ids), and each key whose file value
+differs from the environment's ``env`` value, by name only (an unset toggle
+equals ``0``). A model id, a rate, a coordinate, a guard name or a Linear id
+is never printed: only a knob or toggle value appears, and only under
+``--verbose``.
 
 Exit 0 clean, 1 drift (static) or a missing required row or unreadable file
 (live), 2 on an unreadable or malformed manifest. Standard library only.
@@ -75,12 +82,18 @@ DEFAULTED = (dc.KNOB, dc.TOGGLE)
 SHOWN = (dc.KNOB, dc.TOGGLE)
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*[A-Z0-9]")
 
+#: The reader's ``KEY_SHAPE`` with its group made non-capturing, for findall.
 KEY = r"[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)+"
 PY_IMPORT = re.compile(r"^\s*(?:import dev_config\b|from dev_config import\b)", re.M)
 PY_QUALIFIED = re.compile(rf"""\bdev_config\.(?:get|require)\(\s*["']({KEY})["']""")
-PY_BARE = re.compile(rf"""(?<![\w.])(?:get|require)\(\s*["']({KEY})["']""")
-CLI_CALL = re.compile(r"dev_config\.py\s+(?:shell|get)\s+([^\n;|&)`]*)")
+#: In an importing file: any get / require call, bare, aliased or on an
+#: instance, filtered to keys whose first segment is a manifest section.
+PY_ANY = re.compile(rf"""\b(?:get|require)\(\s*["']({KEY})["']""")
+#: The keys after a CLI call, up to a redirect, comment, quote or separator.
+CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#"']*)""")
 CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
+#: A name segment `--live` may print; any other (a model id) is masked.
+PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
 
 class ManifestError(Exception):
@@ -138,7 +151,9 @@ def load(path: Path) -> Manifest:
         name = entry.get("name") if isinstance(entry, dict) else None
         if not isinstance(name, str) or not ENV_NAME.fullmatch(name):
             raise ManifestError(f"environment: {name!r} is not an environment name")
-        if name in environment or name in envs:
+        if name in envs:
+            raise ManifestError(f"environment: {name} is {envs[name]}'s env too")
+        if name in environment:
             raise ManifestError(f"environment: {name} is listed twice")
         environment.add(name)
     return Manifest(rows=rows, raw=raw, environment=environment)
@@ -199,7 +214,7 @@ def scan(root: Path, manifest: Manifest) -> Reads:
                 continue
             rel = path.relative_to(root)
             text = path.read_text(encoding="utf-8")
-            bare = PY_IMPORT.search(text) is not None
+            imports = PY_IMPORT.search(text) is not None
             for n, line in enumerate(text.splitlines(), 1):
                 where = f"{rel}:{n}"
                 for name in quoted.findall(line):
@@ -207,10 +222,10 @@ def scan(root: Path, manifest: Manifest) -> Reads:
                 for name, value in tool_default.findall(line):
                     default(name, value)
                 keys = PY_QUALIFIED.findall(line)
-                if bare:
+                if imports:
                     keys += [
                         k
-                        for k in PY_BARE.findall(line)
+                        for k in PY_ANY.findall(line)
                         if k.partition(".")[0] in manifest.sections
                     ]
                 for key in dict.fromkeys(keys):
@@ -272,19 +287,34 @@ def static_problems(root: Path, manifest: Manifest, reads: Reads) -> list[str]:
     return problems
 
 
-def _leaves(data: dict, known: set[str], prefix: str = "") -> list[str]:
-    """Each leaf key path the file sets that is no row; a row's table (the rate
-    table) is one leaf, never searched inside."""
+def _leaves(data: dict, known: set[str], prefix: tuple[str, ...] = ()) -> list[str]:
+    """Each key path the file sets that is no row, printable.
+
+    A row's own table (the rate table) is never searched inside, and an
+    unknown table is named once, not walked: a mistyped ``[models.rate]``
+    holds model ids as its keys. A segment that is not a plain lowercase name
+    prints as ``<key>`` for the same reason.
+    """
     out = []
     for name, value in data.items():
-        path = f"{prefix}{name}"
+        # Segments, never a split of the joined path: a quoted key may hold dots.
+        parts = (*prefix, name)
+        path = ".".join(parts)
         if path in known:
             continue
-        if isinstance(value, dict):
-            out += _leaves(value, known, path + ".")
+        if isinstance(value, dict) and any(k.startswith(path + ".") for k in known):
+            out += _leaves(value, known, parts)
         else:
-            out.append(path)
+            shown = (p if PLAIN_NAME.fullmatch(p) else "<key>" for p in parts)
+            out.append(".".join(shown))
     return out
+
+
+def _reader(root: Path, manifest: Manifest, path: Path | None) -> dc.DevConfig:
+    """A reader over ``path`` that reuses the rows this check already loaded."""
+    reader = dc.DevConfig(manifest=root / MANIFEST, path=path)
+    reader._rows = manifest.rows
+    return reader
 
 
 def example_problems(root: Path, manifest: Manifest) -> list[str]:
@@ -304,10 +334,8 @@ def example_problems(root: Path, manifest: Manifest) -> list[str]:
             problems.append(f"example gap: {key} is not set in {EXAMPLE}")
     for key in _leaves(data, set(manifest.rows)):
         problems.append(f"example extra: {key} in {EXAMPLE} is no row")
-    reader = dc.DevConfig(manifest=root / MANIFEST, path=path)
-    reader._rows = manifest.rows
     try:
-        reader._validate(path, data)
+        _reader(root, manifest, path)._validate(path, data)
     except dc.DevConfigError as err:
         problems.append(f"example invalid: {err}")
     return problems
@@ -342,10 +370,13 @@ def live_report(
         text = environ.get(row.env, "") if row.env else ""
         if text.strip():
             try:
-                same = dc._from_env(row, text) == config.get(key)
+                theirs, ours = dc._from_env(row, text), config.get(key)
             except dc.DevConfigError:
-                same = False
-            if not same:
+                theirs, ours = text, None
+            if row.kind == dc.TOGGLE:
+                # An unset toggle is off, the meaning the shell gives `0`.
+                theirs, ours = bool(theirs), bool(ours)
+            if theirs != ours:
                 differs.append(f"{key} ({row.env})")
     unknown = _leaves(data, set(manifest.rows))
     return missing, set_lines, unknown, differs
@@ -375,13 +406,12 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             f" {len(manifest.rows)} rows"
         )
         return 1 if problems else 0
-    config = dc.DevConfig(manifest=root / MANIFEST, path=args.file)
-    config._rows = manifest.rows
+    config = _reader(root, manifest, args.file)
     environ = dict(os.environ) if env is None else env
     try:
         missing, set_lines, unknown, differs = live_report(manifest, config, environ)
     except dc.DevConfigError as err:
-        print(f"dev-config-check: {err}")
+        print(f"dev-config-check: {err}", file=sys.stderr)
         return 1
     print(
         f"dev-config-check: {len(missing)} required missing, {len(set_lines)} set,"
