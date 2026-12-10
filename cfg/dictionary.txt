@@ -216,6 +216,7 @@ officedocument
 ohlc
 ohlcv
 oneline
+onepassword
 oneshot
 onramps
 openpgp

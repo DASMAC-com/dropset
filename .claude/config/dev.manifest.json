@@ -1,0 +1,659 @@
+{
+  "environment": [
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "kind": "launcher-set",
+      "name": "DROPSET_GATE_SLOT_HELD",
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "kind": "launcher-set",
+      "name": "DS_ANALYZE_SCHEDULER",
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "kind": "launcher-set",
+      "name": "DS_CONFIG_UNEXPORTED",
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "kind": "launcher-set",
+      "name": "DS_DAILY_KIND",
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "kind": "launcher-set",
+      "name": "DS_PLAN_DATE",
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "kind": "launcher-set",
+      "name": "LINEAR_API_KEY",
+      "verbs": [
+        "every launch"
+      ]
+    }
+  ],
+  "external": {
+    "AWS_BEARER_TOKEN_BEDROCK": "the Bedrock client's own name for the token; its coordinate is secrets.bedrock_api_key_ref",
+    "CARGO_BUILD_JOBS": "cargo's own; the operator's line in the profile, outside the project's delimiters"
+  },
+  "rows": [
+    {
+      "anchor": "docs/conventions/architect-sessions-and-gates.md \u2192 The AWS login gate",
+      "default": null,
+      "env": "DS_AWS_PROFILE",
+      "key": "aws.profile",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
+      "default": null,
+      "env": "DS_BEDROCK_PROBE",
+      "key": "bedrock.probe",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
+      "default": true,
+      "env": "DS_CARGO_POOL",
+      "key": "cargo_pool.enabled",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every shell"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Lanes",
+      "default": null,
+      "env": "DS_CARGO_LANES",
+      "key": "cargo_pool.lanes",
+      "kind": "knob",
+      "pinned": false,
+      "required": true,
+      "required_unless": {
+        "cargo_pool.enabled": false
+      },
+      "verbs": [
+        "every launch while the pool is on",
+        "upkeep"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "default": null,
+      "env": "DROPSET_FLEET_ARCHITECT_TOTAL",
+      "key": "fleet.architect_total",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "default": 120,
+      "env": "DS_FLEET_BUILD_WAIT_S",
+      "key": "fleet.build_wait_s",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "default": null,
+      "env": "DS_FLEET_CPU_LOAD_MAX",
+      "key": "fleet.cpu_load_max",
+      "kind": "knob",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The outcome is recorded",
+      "default": null,
+      "env": "DS_PULL_DEBUG",
+      "key": "fleet.pull_debug",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "cdds"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "default": null,
+      "env": "DS_FLEET_RESERVE_GB",
+      "key": "fleet.reserve_gb",
+      "kind": "knob",
+      "note": "unset means physical memory \u00f7 8, computed by the reader's caller",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/secrets-handoff.md \u2192 Secrets hand-off: the Bedrock token and the off switch",
+      "default": "on",
+      "env": "DS_SECRETS_HANDOFF",
+      "key": "fleet.secrets_handoff",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch",
+        "fleet",
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
+      "default": null,
+      "env": "DS_SECRETS_VERIFY",
+      "key": "fleet.secrets_verify",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
+      "default": null,
+      "env": "DS_FLEET_TOTAL",
+      "key": "fleet.total",
+      "kind": "knob",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "every launch",
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "default": 12,
+      "env": "DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS",
+      "key": "gate.max_queued_remote_runs",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate"
+      ]
+    },
+    {
+      "anchor": ".claude/skills/review-pr/SKILL.md",
+      "default": 20,
+      "env": "DS_PR_POLL_S",
+      "key": "gate.pr_poll_s",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
+      "default": 4,
+      "env": "DROPSET_GATE_SLOTS",
+      "key": "gate.slots",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate",
+        "tools-tests"
+      ]
+    },
+    {
+      "anchor": "docs/ci.md \u2192 8. Local-first remote runs",
+      "default": true,
+      "env": "DROPSET_GATE_START_TOGETHER",
+      "key": "gate.start_together",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr's merge gate"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
+      "default": true,
+      "env": "DROPSET_DAILY_TABS_RIGHTMOST",
+      "key": "iterm.daily_tabs_rightmost",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
+      "default": null,
+      "env": "DS_ITERM_DISABLED",
+      "key": "iterm.disabled",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "session dispatch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 iTerm2 tab-color integration",
+      "default": 5,
+      "env": "DS_ITERM_PERM_DEBOUNCE_SECONDS",
+      "key": "iterm.perm_debounce_seconds",
+      "kind": "knob",
+      "maps_to": {
+        "file": ".claude/scripts/iterm-colors.sh",
+        "name": "ITERM_PERM_DEBOUNCE_SECONDS"
+      },
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/iterm-integration.md \u2192 FIFO attention ordering",
+      "default": null,
+      "env": "DROPSET_TAB_PROMOTE_MINUTES",
+      "key": "iterm.tab_promote_minutes",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "issue",
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md",
+      "default": null,
+      "env": "LINEAR_ASSIGNEE_ID",
+      "key": "linear.assignee_id",
+      "kind": "linear-id",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "linear-task",
+        "trim-context",
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md",
+      "default": null,
+      "env": "LINEAR_PLANNING_DOC_ID",
+      "key": "linear.planning_doc_id",
+      "kind": "linear-id",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze",
+        "upkeep"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md",
+      "default": null,
+      "env": "LINEAR_PROJECT_ID",
+      "key": "linear.project_id",
+      "kind": "linear-id",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "linear-task",
+        "trim-context",
+        "schedule",
+        "upkeep"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-automation.md",
+      "default": null,
+      "env": "LINEAR_TEAM_ID",
+      "key": "linear.team_id",
+      "kind": "linear-id",
+      "pinned": false,
+      "required": true,
+      "verbs": [
+        "linear-task",
+        "trim-context",
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
+      "default": null,
+      "env": "DS_OP_PRIVATE_KEY_ITEMS",
+      "key": "mainnet_key_guard.item_names",
+      "kind": "deny-list",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every session, read by the private-key guard hook"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/guard-hooks-edit-attribution-keys.md \u2192 Wiring the private-key guard",
+      "default": null,
+      "env": "DS_OP_PRIVATE_KEYS_VAULT",
+      "key": "mainnet_key_guard.vault_names",
+      "kind": "deny-list",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every session, read by the private-key guard hook"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "env": "DS_MODEL_ADVISOR",
+      "key": "models.advisor",
+      "kind": "model-id",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "schedule",
+        "curate",
+        "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
+      "default": "anthropic",
+      "env": "DS_MODEL_ADVISOR_SUBSTRATE",
+      "key": "models.advisor_substrate",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "schedule",
+        "curate",
+        "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "env": "DS_MODEL_BACKGROUND",
+      "key": "models.background",
+      "kind": "model-id",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "env": "DS_MODEL_EXECUTOR",
+      "key": "models.executor",
+      "kind": "model-id",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "task",
+        "analyze",
+        "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
+      "default": null,
+      "env": "DS_MODEL_HELPER",
+      "key": "models.helper",
+      "kind": "model-id",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "chore",
+        "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
+      "default": null,
+      "env": "DROPSET_MODEL_RATES",
+      "key": "models.rates",
+      "kind": "rate-table",
+      "pinned": false,
+      "required": false,
+      "shape": "one table per model id: input, output, cache_read and cache_write_1h dollars per million tokens",
+      "verbs": [
+        "every launch (the rate warning)",
+        "session metrics",
+        "fleet cost",
+        "the digest",
+        "the planning cycle"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/planning_doc.py",
+      "default": 16000,
+      "env": "DS_PLANNING_SECTION_MAX_BYTES",
+      "key": "planning.section_max_bytes",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate",
+        "schedule",
+        "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/linear-curator.md \u2192 Priorities: the curator writes them",
+      "default": 14,
+      "env": "DS_TODO_AGE_BUMP_DAYS",
+      "key": "planning.todo_age_bump_days",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "default": null,
+      "env": "DS_OP_BEDROCK_REF",
+      "key": "secrets.bedrock_api_key_ref",
+      "kind": "secret-ref",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "default": null,
+      "env": "DS_OP_GITHUB_REF",
+      "key": "secrets.github_mcp_pat_ref",
+      "kind": "secret-ref",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "default": null,
+      "env": "DS_OP_LINEAR_REF",
+      "key": "secrets.linear_api_key_ref",
+      "kind": "secret-ref",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
+      "default": null,
+      "env": "DS_OP_ACCOUNT",
+      "key": "secrets.onepassword_account_ref",
+      "kind": "secret-ref",
+      "pinned": true,
+      "required": true,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": 400,
+      "env": "DS_SPEC_MAX_LINES",
+      "key": "spec.max_lines",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": 8,
+      "env": "DS_SPEC_MAX_OPEN_ITEMS",
+      "key": "spec.max_open_items",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": 8,
+      "env": "DS_SPEC_MAX_ROUNDS",
+      "key": "spec.max_rounds",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": ".claude/tools/spec_markers.py",
+      "default": 20,
+      "env": "DROPSET_SPEC_MAX_TICKS",
+      "key": "spec.max_ticks",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "architect"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 The hand-off to a dispatched tab",
+      "default": 5,
+      "env": "DS_HANDOFF_READ_TIMEOUT",
+      "key": "timeouts.handoff_read_s",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-secrets.md \u2192 Launch-time resolution",
+      "default": 60,
+      "env": "DS_OP_READ_TIMEOUT",
+      "key": "timeouts.op_read_s",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "every launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "default": null,
+      "env": "DS_UPKEEP_ARMED",
+      "key": "upkeep.armed",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "upkeep"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "default": null,
+      "env": "DS_SKIP_UPKEEP",
+      "key": "upkeep.skip",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule"
+      ]
+    }
+  ]
+}

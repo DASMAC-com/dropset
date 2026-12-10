@@ -334,6 +334,19 @@ repos:
     name: 'The runtime-config manifest matches what the code reads'
     pass_filenames: false
   repo: 'local'
+# Dev-config drift: every dev_config getter call names a row of
+# .claude/config/dev.manifest.json, every row is read (by a getter or still by
+# its old env name), a knob's default matches the code's, the example sets
+# every row, and no pinned key is read outside the launcher. It runs beside the
+# runtime-config check until the migration's last step retires that one.
+- hooks:
+  - always_run: true
+    entry: 'python3 .claude/tools/dev_config_check.py --static'
+    id: 'dev-config-check'
+    language: 'system'
+    name: 'The dev config manifest matches what the code reads'
+    pass_filenames: false
+  repo: 'local'
 # hadolint-py wraps the hadolint binary so the hook needs neither Docker nor
 # a manual install. `files` matches `Dockerfile` and `*.Dockerfile` (identify
 # doesn't tag the latter as the `dockerfile` type), so `types: file`.

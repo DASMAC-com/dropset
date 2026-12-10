@@ -1,0 +1,86 @@
+# The dev config: copy this file to dev.toml beside it, in the base checkout,
+# and fill in every placeholder. dev.toml is git-ignored; never commit it.
+# Each key is a row of dev.manifest.json, which holds its kind, default and
+# the verbs that read it; dev_config_check.py --static holds this file to
+# that manifest, and --live reports the copied file against it.
+#
+# A value equal to the manifest default may be deleted. [secrets] holds
+# 1Password coordinates only, never a secret's value.
+
+[aws]
+profile = "<sso-profile>"
+
+[bedrock]
+probe = false
+
+[cargo_pool]
+enabled = true
+lanes = 4
+
+[fleet]
+architect_total = 2
+build_wait_s = 120
+cpu_load_max = 8
+pull_debug = false
+reserve_gb = 16
+secrets_handoff = "on"
+secrets_verify = false
+total = 6
+
+[gate]
+max_queued_remote_runs = 12
+pr_poll_s = 20
+slots = 4
+start_together = true
+
+[iterm]
+daily_tabs_rightmost = true
+disabled = false
+perm_debounce_seconds = 5
+tab_promote_minutes = 25
+
+[linear]
+assignee_id = "<assignee-uuid>"
+planning_doc_id = "<planning-document-uuid>"
+project_id = "<project-uuid>"
+team_id = "<team-uuid>"
+
+# A deny-list the private-key guard matches against, not a coordinate.
+[mainnet_key_guard]
+item_names = ["<mainnet-key-item>"]
+vault_names = ["<mainnet-key-vault>"]
+
+[models]
+advisor = "<advisor-model-id>"
+advisor_substrate = "anthropic"
+background = "<background-model-id>"
+executor = "<executor-model-id>"
+helper = "<helper-model-id>"
+
+# One entry per model id: dollars per million tokens.
+[models.rates]
+"<model-id>" = { cache_read = 0.0, cache_write_1h = 0.0, input = 0.0, output = 0.0 }
+
+[planning]
+section_max_bytes = 16000
+todo_age_bump_days = 14
+
+[secrets]
+bedrock_api_key_ref = "op://<vault>/<bedrock-item>/credential"
+github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
+linear_api_key_ref = "op://<vault>/<linear-item>/credential"
+onepassword_account_ref = "<account-sign-in-address>"
+
+[spec]
+max_lines = 400
+max_open_items = 8
+max_rounds = 8
+max_ticks = 20
+
+[timeouts]
+handoff_read_s = 5
+op_read_s = 60
+
+[upkeep]
+armed = false
+skip = false
