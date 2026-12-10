@@ -35,8 +35,8 @@ jobs:
     steps:
     # Full history, so both commits and their merge base are present. The
     # token is not left in .git/config; the API reads take it from env, and
-    # a staged commit the checkout lacks (a PR rebased since it staged) is
-    # fetched by its id without one.
+    # a commit the checkout lacks (a staged commit since rebased away, or in
+    # the queue the PR's own head) is fetched by its id without one.
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:

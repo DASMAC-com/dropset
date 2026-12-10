@@ -965,10 +965,14 @@ workspace's, or has no manifest) has none to beat. The check prints one line:
 the verdict, the versions compared and the rule that failed.
 
 The wall runs on a release only. The PR number is the event's on a PR and the
-queue branch's in a merge group. The check reads the PR's newest holder
-record, fetches the staged commit when the checkout lacks it, and compares
-the node's inputs between it and the checked commit, naming the first path or
-lockfile package that differs. An unreadable record exits 2.
+queue branch's in a merge group. The check reads the PR's newest staging
+record (a holder record, active or retired), fetches the staged commit when
+the checkout lacks it, and compares the node's inputs between it and the
+checked commit, naming the first path or lockfile package that differs, or
+the root `Cargo.toml` outside its members list. An unreadable record exits 2.
+A queue branch names only its own entry, so a release ahead in a group is
+walled by its own entry's run: the ruleset's merge queue merges only
+entries whose own runs passed, never a group on its head's run alone.
 
 Two staging rules ride on it (`docs/node.md`, "Staging"). On a PR and in the
 queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked commit

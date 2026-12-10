@@ -227,7 +227,11 @@ class Inputs(unittest.TestCase):
         self.assertEqual(fake.change(), "node/src/main.rs")
 
     def test_each_input_file_counts(self):
-        for path in nvc.INPUT_FILES:
+        for path in (
+            "rust-toolchain.toml",
+            "infra/aws/node-service.yml",
+            "infra/aws/deploy/node-prod.yml",
+        ):
             with self.subTest(path=path):
                 fake = Fake({STAGED: tree(), HEAD: tree(**{path: "changed\n"})})
                 self.assertEqual(fake.change(), path)
@@ -348,7 +352,7 @@ class Wall(unittest.TestCase):
         self.assertIsNone(self.wall(nvc.Staged(STAGED, "0.1.0-rc.1"), head))
 
 
-def record(pr, sha="s" * 40, tag="0.1.0-rc.1", id=1):
+def record(pr, sha="d" * 40, tag="0.1.0-rc.1", id=1):
     return {"id": id, "sha": sha, "payload": {"pr": pr, "tag": tag}}
 
 
@@ -360,9 +364,9 @@ class Records(unittest.TestCase):
 
     def test_a_string_payload_is_read(self):
         found = nvc.find_record(
-            {1: [{"id": 1, "sha": "x", "payload": '{"pr": 9, "tag": "t"}'}]}.get, 9
+            {1: [{"id": 1, "sha": "e" * 40, "payload": '{"pr": 9, "tag": "t"}'}]}.get, 9
         )
-        self.assertEqual(found, nvc.Staged("x", "t"))
+        self.assertEqual(found, nvc.Staged("e" * 40, "t"))
 
     def test_a_short_page_without_it_is_no_record(self):
         self.assertIsNone(nvc.find_record({1: [record(3)]}.get, 9))
@@ -378,7 +382,12 @@ class Records(unittest.TestCase):
             nvc.find_record(lambda page: full, 9)
 
     def test_a_malformed_record_is_unreadable(self):
-        for bad in ({"id": 1, "payload": "{"}, {"id": 1, "payload": {"pr": "x"}}):
+        for bad in (
+            {"id": 1, "payload": "{"},
+            {"id": 1, "payload": {"pr": "x"}},
+            record(9, sha="--upload-pack=x"),
+            "not a record",
+        ):
             with self.subTest(bad=bad), self.assertRaises(nvc.Unreadable):
                 nvc.find_record({1: [bad]}.get, 9)
 
@@ -507,7 +516,7 @@ class Git(unittest.TestCase):
             mock.patch.object(nvc, "read_lease", return_value=(False, None, False)),
         ):
             code, line = self.run_main(
-                f"{group_head}^1", group_head, "--queue-ref", ref, "--offline"
+                f"{group_head}^1", group_head, "--queue-ref", ref
             )
             self.assertEqual(code, 1, line)
             self.assertIn(f"not greater than 0.2.0 at the base {first[:12]}", line)
@@ -523,6 +532,51 @@ class Git(unittest.TestCase):
                 code, line = self.run_main("HEAD^1", "HEAD", "--queue-ref", ref)
         self.assertEqual(code, 0, line)
         self.assertIn("the version is unchanged", line)
+
+    def test_a_node_change_queued_ahead_fails_the_release(self):
+        release = self.commit("0.2.0", "release")
+        # The queue puts a node change ahead of the release, then the release.
+        self.git("checkout", "-q", "-b", "group", self.main_tip)
+        (self.repo / "node/src/lib.rs").write_text("// ahead\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "a node change ahead")
+        self.git("cherry-pick", release)
+        ref = "gh-readonly-queue/main/pr-5-" + "a" * 40
+        with (
+            mock.patch.object(nvc, "read_pr_head", return_value=release),
+            mock.patch.object(nvc, "read_lease", return_value=(False, None, False)),
+            mock.patch.object(
+                nvc, "read_record", return_value=nvc.Staged(release, "0.2.0-rc.1")
+            ) as read,
+        ):
+            code, line = self.run_main("HEAD^1", "HEAD", "--queue-ref", ref)
+        read.assert_called_once_with(5)
+        self.assertEqual(code, 1, line)
+        self.assertIn("node/src/lib.rs differs between the staged", line)
+
+    def test_an_unreadable_record_exits_2(self):
+        release = self.commit("0.2.0", "release")
+        failing = mock.patch.object(
+            nvc, "read_record", side_effect=nvc.Unreadable("HTTP 500")
+        )
+        with failing:
+            code, line = self.run_main(self.main_tip, release, "--pr", "5")
+        self.assertEqual((code, line), (2, "ERROR: HTTP 500"))
+
+    def test_flags_that_do_not_combine_are_refused(self):
+        ref = "gh-readonly-queue/main/pr-5-" + "a" * 40
+        for extra in (
+            ["--offline", "--queue-ref", ref],
+            ["--inputs-changed", "--pr", "5"],
+            ["--pr", "x"],
+        ):
+            with (
+                self.subTest(extra=extra),
+                self.assertRaises(SystemExit) as stop,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.run_main(self.main_tip, "HEAD", *extra)
+            self.assertEqual(stop.exception.code, 2)
 
     def test_inputs_changed_mode(self):
         (self.repo / "docs").mkdir()

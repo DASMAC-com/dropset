@@ -7,7 +7,7 @@ node's version, and the prod stack reads that name from
 `infra/aws/deploy/node-prod.yml`. It needs nothing beyond stdlib and `git`.
 
     node_version_check.py --base <rev> --head <rev> [--pr <n>]
-        [--queue-ref <ref>] [--offline]
+        [--queue-ref <ref> | --offline]
     node_version_check.py --inputs-changed --base <rev> --head <rev>
 
 The base it compares with is the merge base of `--base` and `--head`. On a
@@ -122,6 +122,8 @@ class Verdict:
     line: str
     #: The version differs from the base's, so the wall applies.
     release: bool = False
+    #: The head's version, set on a release for the wall.
+    version: str = ""
 
 
 @dataclass(frozen=True)
@@ -138,10 +140,6 @@ class Closure:
 
     packages: frozenset[tuple[str, str, str, str]]
     dirs: frozenset[str]
-
-
-def is_node_code(path: str) -> bool:
-    return path in NODE_CODE_FILES or path.startswith(NODE_CODE_PREFIXES)
 
 
 def parse_toml(text: str, path: str) -> dict:
@@ -227,13 +225,14 @@ def check(
             f"ok: release {version}, ImageTag matches; the base {base[:12]} has "
             "no node version of its own",
             release=True,
+            version=version,
         )
     prior_release = parse_release(prior)
     if prior_release is not None and release <= prior_release:
         return Verdict(
             False,
-            f"FAIL: the version changed to {version}, which is not greater "
-            f"than {prior} at the base {base[:12]}",
+            f"FAIL: release {version} is not greater than {prior} at the "
+            f"base {base[:12]}",
         )
     compared = (
         f"{version} > {prior}"
@@ -244,6 +243,7 @@ def check(
         True,
         f"ok: release {compared} at the base {base[:12]}, ImageTag matches",
         release=True,
+        version=version,
     )
 
 
@@ -274,7 +274,10 @@ def closure(rev: str, show: Show) -> Closure:
         raise Unreadable(f"no {LOCKFILE} at {rev[:12]}")
     by_name: dict[str, list[dict]] = {}
     for package in parse_toml(lock, LOCKFILE).get("package", []):
-        by_name.setdefault(package.get("name", ""), []).append(package)
+        deps = package.get("dependencies", []) if isinstance(package, dict) else 0
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            raise Unreadable(f"{LOCKFILE} at {rev[:12]} has a malformed package")
+        by_name.setdefault(str(package.get("name", "")), []).append(package)
     roots = [p for p in by_name.get(name, []) if "source" not in p]
     if not roots:
         raise Unreadable(f"{LOCKFILE} at {rev[:12]} does not list {name}")
@@ -283,7 +286,7 @@ def closure(rev: str, show: Show) -> Closure:
     while todo:
         package = todo.pop()
         key = (
-            package["name"],
+            str(package.get("name", "")),
             str(package.get("version", "")),
             str(package.get("source", "")),
             str(package.get("checksum", "")),
@@ -355,7 +358,9 @@ def wall(
     """The release wall: a failing verdict, or `None` to pass."""
     if staged is None:
         return Verdict(
-            False, f"FAIL: release {version}, and PR #{pr} has no staging record"
+            False,
+            f"FAIL: release {version}, and PR #{pr} has no staging record; stage "
+            "it, or rebase onto main if this PR did not raise the version",
         )
     if not re.fullmatch(re.escape(version) + r"-rc\.[1-9]\d*", staged.tag):
         return Verdict(
@@ -440,11 +445,22 @@ def read_lease(head: str) -> tuple[bool, int | None, bool]:
     return held, record.pr if record else None, in_head
 
 
+#: A full commit id, so a value read off the API never reaches git as an option.
+COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+
+
+def commit_id(sha: str, what: str) -> str:
+    if not COMMIT_ID.fullmatch(sha):
+        raise Unreadable(f"{what} {sha[:40]!r} is not a commit id")
+    return sha
+
+
 def read_pr_head(pr: int) -> str:
     try:
-        return api().pr(pr).head
+        head = api().pr(pr).head
     except staging_decide.Unreadable as err:
         raise Unreadable(str(err)) from err
+    return commit_id(str(head), f"PR #{pr}'s head")
 
 
 def find_record(pages: Callable[[int], list | None], pr: int) -> Staged | None:
@@ -460,11 +476,13 @@ def find_record(pages: Callable[[int], list | None], pr: int) -> Staged | None:
                 if isinstance(payload, str):
                     payload = json.loads(payload or "{}")
                 if int(payload.get("pr", 0)) == pr:
-                    return Staged(str(deployment["sha"]), str(payload.get("tag", "")))
+                    sha = commit_id(str(deployment["sha"]), "the staged commit")
+                    return Staged(sha, str(payload.get("tag", "")))
             except (AttributeError, KeyError, TypeError, ValueError) as err:
-                raise Unreadable(
-                    f"staging record {deployment.get('id', '?')} is malformed"
-                ) from err
+                where = (
+                    deployment.get("id", "?") if isinstance(deployment, dict) else "?"
+                )
+                raise Unreadable(f"staging record {where} is malformed") from err
         if len(deployments) < RECORD_PAGE_SIZE:
             return None
     raise Unreadable(
@@ -556,14 +574,12 @@ def run(args: argparse.Namespace) -> tuple[int, str]:
             return 0, f"{verdict.line}; the staging wall is not checked offline"
         if pr is None:
             raise Unreadable("a release needs --pr or a queue branch for the wall")
-        version = crate_version(git_show(head, CRATE_MANIFEST)) or ""
         staged = read_record(pr)
         if staged is not None:
             ensure_commit(staged.sha)
-        failed = wall(version, pr, staged, head, git_show, git_diff)
-        if failed is not None:
-            return 1, failed.line
-        assert staged is not None
+        failed = wall(verdict.version, pr, staged, head, git_show, git_diff)
+        if failed is not None or staged is None:
+            return 1, failed.line if failed else "FAIL: no staging record"
         return 0, (
             f"{verdict.line}; staged at {staged.sha[:12]} as {staged.tag}, "
             "with the same inputs"
@@ -592,6 +608,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.pr and not args.pr.isdigit():
         parser.error(f"--pr {args.pr} is not a PR number")
+    if args.offline and args.queue_ref:
+        parser.error("--offline is the local run, which has no queue branch")
+    if args.inputs_changed and (args.pr or args.queue_ref or args.offline):
+        parser.error("--inputs-changed takes only --base and --head")
     try:
         code, line = run(args)
     except Unreadable as err:

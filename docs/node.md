@@ -719,9 +719,10 @@ service stacks"). The tag rule: its `ImageTag` parameter equals that
 version, always.
 
 A change to the node needs no version bump. A **release** is a PR that
-changes the version: the new one is a plain `MAJOR.MINOR.PATCH`, with no
-pre-release or build suffix, and greater than the version at the base. A
-release merges only the code that was staged (the wall, "Staging").
+changes the version. The bump rule: a release's new version is a plain
+`MAJOR.MINOR.PATCH`, with no pre-release or build suffix, and greater than
+the version at the base. A release merges only the code that was staged (the
+wall, "Staging").
 
 The **node's inputs** are `node/**`, `rust-toolchain.toml`,
 `infra/aws/node-service.yml`, `infra/aws/deploy/node-prod.yml`, the root
@@ -777,7 +778,7 @@ holds the staged commit or the PR the holder record names, and any group when
 no active record exists, so a PR cannot merge holding staging.
 
 **The wall.** A release must have been staged, at its own inputs. The check
-reads the PR's newest holder record, active or retired, and fails a release
+reads the PR's newest staging record, active or retired, and fails a release
 when there is none, when its candidate tag is not the head's version plus
 `-rc.N`, or when any of the node's inputs ("The version") differs between the
 staged commit and the checked one. It compares content, not commits, so a
