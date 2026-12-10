@@ -1,4 +1,5 @@
-//! How the node's modules message each other: they never call each other.
+//! How the node's modules message each other: by design they send
+//! messages rather than call each other.
 //! The kinds of message, and every topic and command with its owner, are
 //! in `docs/node.md` → "Topics and commands".
 
