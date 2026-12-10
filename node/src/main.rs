@@ -133,7 +133,7 @@ fn command(args: &[String]) -> Option<Command> {
 /// A `db` command: loads only the database settings, builds a one-thread
 /// runtime and runs `body` on it. An operator's one-shot command, so it
 /// prints plain text rather than the running node's JSON lines.
-fn db_command<F>(body: impl FnOnce(settings::Db) -> F) -> ExitCode
+fn db_command<F>(body: impl FnOnce(db::Opener) -> F) -> ExitCode
 where
     F: std::future::Future<Output = ExitCode>,
 {
@@ -150,7 +150,7 @@ where
         .enable_all()
         .build()
     {
-        Ok(runtime) => runtime.block_on(body(db)),
+        Ok(runtime) => runtime.block_on(async { body(db::Opener::load(db).await).await }),
         Err(err) => {
             eprintln!("dropset-node: cannot start the async runtime: {err}");
             ExitCode::FAILURE
@@ -176,11 +176,15 @@ fn db_failed(err: &db::DbError) -> ExitCode {
 /// `db revert --to <version>`: the plan, changing nothing; with `--apply`,
 /// the revert itself.
 fn revert(to: i64, apply: bool) -> ExitCode {
-    db_command(|db| async move {
+    db_command(|opener| async move {
         let lines = if apply {
-            db::revert(&db, to).await.map(|done| apply_lines(&done, to))
+            db::revert(&opener, to)
+                .await
+                .map(|done| apply_lines(&done, to))
         } else {
-            db::plan(&db, to).await.map(|plan| plan_lines(&plan, to))
+            db::plan(&opener, to)
+                .await
+                .map(|plan| plan_lines(&plan, to))
         };
         match lines {
             Ok(lines) => {
@@ -239,8 +243,8 @@ fn apply_lines(done: &db::RevertDone, to: i64) -> Vec<String> {
 /// `db status`: one line, the two versions and the verdict; exit 0 on a
 /// match, [`STATUS_DIFFERS`] otherwise.
 fn status() -> ExitCode {
-    db_command(|db| async move {
-        match db::status(&db).await {
+    db_command(|opener| async move {
+        match db::status(&opener).await {
             Ok(status) => {
                 println!("{}", status_line(status));
                 status_exit(status.verdict())

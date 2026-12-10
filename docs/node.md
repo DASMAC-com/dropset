@@ -574,21 +574,24 @@ aborts.
 
 ## The database
 
-`node/src/db/` opens the node's PostgreSQL database and migrates it.
-Starting the node does not call it yet; that belongs to the runtime.
+`node/src/db/` opens the node's PostgreSQL database and migrates it. Starting
+the node does not call it yet; that belongs to the runtime, which makes one
+opener at start and passes it to every connect and reconnect.
 
-- **Opening.** The connect options are built field by field from the
-  database settings; no connection URL is ever assembled. With a
-  password set, the node logs in with it and uses TLS if the server
-  offers it, without demanding it, since a local container offers none.
-  With no password (always, on AWS) it logs in with a fresh IAM token
-  per connection, from the AWS RDS crate's token generator, and TLS is
-  required. The server's certificate is not verified and no certificate
-  file is carried, so an attacker already inside the private network
-  could pose as the database and capture a token, which works as a
-  password for 15 minutes. The connect, token included, has 10 seconds;
-  each statement has 10 seconds. The connection names itself
-  `dropset-node`.
+- **Opening.** The connect options are built field by field from the database
+  settings; no connection URL is ever assembled. With a password set, the node
+  logs in with it and uses TLS if the server offers it, without demanding it,
+  since a local container offers none. With no password (always, on AWS) it logs
+  in with a fresh IAM token per connection, from the AWS RDS crate's token
+  generator, and TLS is required. The AWS config the token is signed with is
+  loaded once, when the opener is made, so a reconnect does not reload it. Each
+  token still asks the credentials provider, which nothing caches, so on AWS
+  every connect calls the credential endpoint inside its 10 seconds. The
+  server's certificate is not verified and no certificate file is carried, so an
+  attacker already inside the private network could pose as the database and
+  capture a token, which works as a password for 15 minutes. The connect, token
+  included, has 10 seconds; each statement has 10 seconds. The connection names
+  itself `dropset-node`.
 - **Secrets.** The token comes back as a secret and prints as
   redacted. Nothing in the module logs a token, a password or an AWS
   credential, and no database error's text names one; a test proves it

@@ -19,9 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use common::{
-    kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX, SIBLING_BINARY,
-};
+use common::{kill, log_line, node, node_in, tabled_msgs, Reap, RunDir, SETTING_PREFIX};
 
 /// The longest any one expected line may take to arrive.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -119,30 +117,17 @@ fn started(test: &str, extra: &[(&str, &str)]) -> Running {
     // the line is read a signal is caught rather than killing the process.
     let line = node.next(PATIENCE).expect("the start line");
     let first = log_line(&line, &node.msgs);
-    assert_eq!(
-        first["msg"], "started",
-        "first line: {line:?}: {SIBLING_BINARY}"
-    );
-    assert_eq!(
-        first["pid"],
-        node.id(),
-        "the pid on {line:?}: {SIBLING_BINARY}"
-    );
+    assert_eq!(first["msg"], "started", "first line: {line:?}");
+    assert_eq!(first["pid"], node.id(), "the pid on {line:?}");
     // The setting's value, else its default.
     let workers = extra
         .iter()
         .find(|(name, _)| *name == "DROPSET_NODE_WORKER_THREADS")
         .map_or(4, |(_, value)| value.parse::<u64>().expect("a number"));
-    assert_eq!(
-        first["workers"], workers,
-        "the worker threads: {SIBLING_BINARY}"
-    );
+    assert_eq!(first["workers"], workers, "the worker threads");
     let beat = node.next_log();
-    assert_eq!(
-        beat["msg"], "heartbeat",
-        "after the start lines: {beat}: {SIBLING_BINARY}"
-    );
-    assert_eq!(beat["n"], 0, "beat 0: {SIBLING_BINARY}");
+    assert_eq!(beat["msg"], "heartbeat", "after the start lines: {beat}");
+    assert_eq!(beat["n"], 0, "beat 0");
     node
 }
 
@@ -152,16 +137,9 @@ fn assert_signal_shuts_down(signal: &str, name: &str, test: &str) {
     kill(signal, node.id());
 
     let (msgs, lines) = node.rest();
-    assert_eq!(
-        msgs,
-        ["stopping", "shutting down"],
-        "after {signal}: {SIBLING_BINARY}"
-    );
-    assert_eq!(lines[0]["signal"], name, "the signal: {SIBLING_BINARY}");
-    assert_eq!(
-        lines[1]["records_unwritten"], 0,
-        "records unwritten: {SIBLING_BINARY}"
-    );
+    assert_eq!(msgs, ["stopping", "shutting down"], "after {signal}");
+    assert_eq!(lines[0]["signal"], name, "the signal");
+    assert_eq!(lines[1]["records_unwritten"], 0, "records unwritten");
 
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0), "after {signal}");
@@ -200,7 +178,7 @@ fn hang_up_neither_stops_the_node_nor_writes_a_line() {
     // A loaded host may write one more beat before the stop is handled.
     let (msgs, _) = node.rest();
     let msgs: Vec<String> = msgs.into_iter().skip_while(|m| m == "heartbeat").collect();
-    assert_eq!(msgs, ["stopping", "shutting down"], "{SIBLING_BINARY}");
+    assert_eq!(msgs, ["stopping", "shutting down"]);
     let exit = node.node.0.wait().expect("wait for dropset-node");
     assert_eq!(exit.code(), Some(0));
     assert_eq!(node.stderr(), "", "nothing on standard error");
@@ -215,17 +193,13 @@ fn a_bad_environment_prints_every_error_and_exits_two() {
     .output()
     .expect("run dropset-node");
     assert_eq!(out.status.code(), Some(2), "exit status");
-    assert!(
-        out.stdout.is_empty(),
-        "no log line: {:?}: {SIBLING_BINARY}",
-        out.stdout
-    );
+    assert!(out.stdout.is_empty(), "no log line: {:?}", out.stdout);
     assert_eq!(
         String::from_utf8(out.stderr).expect("utf-8 stderr"),
         "dropset-node: settings: DROPSET_NODE_DB_HOST is required and not set\n\
          dropset-node: settings: DROPSET_NODE_DB_NAME is required and not set\n\
          dropset-node: settings: DROPSET_NODE_QUEUE_MB: expected a whole number, got \"big\"\n",
-        "standard error: {SIBLING_BINARY}"
+        "standard error"
     );
 }
 
@@ -240,8 +214,8 @@ fn the_heartbeat_follows_its_setting() {
     );
     let since = Instant::now();
     let beat = node.next_log();
-    assert_eq!(beat["msg"], "heartbeat", "beat 1: {SIBLING_BINARY}");
-    assert_eq!(beat["n"], 1, "the next beat's n: {SIBLING_BINARY}");
+    assert_eq!(beat["msg"], "heartbeat", "beat 1");
+    assert_eq!(beat["n"], 1, "the next beat's n");
     let interval = beat["interval_ms"].as_u64().expect("interval_ms");
     assert!((900..5_000).contains(&interval), "interval_ms {interval}");
     assert_eq!(

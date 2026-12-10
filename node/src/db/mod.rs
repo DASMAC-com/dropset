@@ -46,26 +46,76 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The limit on one statement of the node's own.
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Opens one connection to the database `db` names, with the ordinary
+/// The database the settings name, with the AWS config its IAM login signs
+/// with. The config is loaded once, when the opener is made, so a connect or
+/// a reconnect does not reload it. Each token still asks the config's
+/// credentials provider, which nothing caches (the RDS token generator
+/// skips the config's identity cache), so on AWS every connect calls the
+/// credential endpoint inside its connect limit. A password login loads no
+/// config.
+///
+/// The start sequence is to make one opener and pass it to every connect
+/// and reconnect; an opener made per connect would load the config each
+/// time.
+pub struct Opener {
+    db: Db,
+    login: Login,
+}
+
+/// What a connect logs in with.
+enum Login {
+    Password(SecretString),
+    /// The loaded config each fresh token is signed with.
+    Iam(Box<SdkConfig>),
+}
+
+impl Opener {
+    /// The opener for `db`, loading the AWS config for an IAM login.
+    pub async fn load(db: Db) -> Self {
+        Self::load_with(db, |region| async move {
+            aws_config::defaults(BehaviorVersion::latest())
+                .region(region)
+                .load()
+                .await
+        })
+        .await
+    }
+
+    /// The opener for `db`; `load` makes the AWS config and is called only
+    /// for an IAM login.
+    async fn load_with<F, Fut>(db: Db, load: F) -> Self
+    where
+        F: FnOnce(Region) -> Fut,
+        Fut: std::future::Future<Output = SdkConfig>,
+    {
+        let login = match db.auth() {
+            DbAuth::Password(password) => Login::Password(password.clone()),
+            DbAuth::Iam { region } => Login::Iam(Box::new(load(Region::new(region.clone())).await)),
+        };
+        Self { db, login }
+    }
+
+    /// The database settings this opener connects with.
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+}
+
+/// Opens one connection to the database `opener` names, with the ordinary
 /// statement limit.
-pub async fn connect(db: &Db) -> Result<PgConnection, DbError> {
-    connect_with(db, STATEMENT_TIMEOUT).await
+pub async fn connect(opener: &Opener) -> Result<PgConnection, DbError> {
+    connect_with(opener, STATEMENT_TIMEOUT).await
 }
 
 /// Opens one connection with the given statement limit; the migration
 /// runner uses a longer one.
-async fn connect_with(db: &Db, statement: Duration) -> Result<PgConnection, DbError> {
+async fn connect_with(opener: &Opener, statement: Duration) -> Result<PgConnection, DbError> {
+    let db = opener.db();
     let target = target(db);
     let attempt = async {
-        let password = match db.auth() {
-            DbAuth::Password(password) => password.clone(),
-            DbAuth::Iam { region } => {
-                let sdk = aws_config::defaults(BehaviorVersion::latest())
-                    .region(Region::new(region.clone()))
-                    .load()
-                    .await;
-                token(db, &sdk).await?
-            }
+        let password = match &opener.login {
+            Login::Password(password) => password.clone(),
+            Login::Iam(sdk) => token(db, sdk).await?,
         };
         options(db, &password, statement)
             .connect()
