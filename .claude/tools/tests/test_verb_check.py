@@ -33,6 +33,10 @@ TITLES = {
     # A launch token beside the mark: the mark wins wherever it sits.
     "discussion_after_token": "[Task/Bedrock] [Discussion] today",
     "discussion_before_token": "[Discussion] [Chore/Anthropic] today",
+    # The operator's template title, held until the close's rename.
+    "discussion_plain": "Discussion",
+    # The bare word opening a title is prose, not the mark.
+    "discussion_in_prose": "Discussion of the fee tiers",
     "half": "[Chore] Rotate the deploy key",
     "foreign": "[WIP] Something",
 }
@@ -89,6 +93,8 @@ class IssueMode(unittest.TestCase):
             ("discussion", "a discussion has no agent; reply on the issue"),
             ("discussion_after_token", "a discussion has no agent"),
             ("discussion_before_token", "a discussion has no agent"),
+            ("discussion_plain", "a discussion has no agent"),
+            ("discussion_in_prose", "no issue token"),
             ("half", "not a launch token"),
             ("foreign", "not a launch token"),
             ("explore_bedrock", "not a launch token"),

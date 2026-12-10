@@ -237,7 +237,8 @@ python3 .claude/tools/ratify_staged.py list --pool operator
 
 A row marked `[curator pending]` is a **leftover** from a curator
 that stopped mid-day: clear it before the first batch with one
-sweep, `python3 .claude/tools/ratify_staged.py unmark --all`.
+sweep, `python3 .claude/tools/ratify_staged.py unmark --all`. A
+discussion's mark is no leftover: it stays to the close.
 
 **The day's first question is the discussion's**, before anything
 about the inbox: `ratify_staged.py discussions` lists each open one,

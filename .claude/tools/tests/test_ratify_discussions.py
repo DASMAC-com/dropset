@@ -115,9 +115,12 @@ def _thread(cid, body, resolved=None, created="2026-12-07T10:00:00+00:00"):
 class _Base(unittest.TestCase):
     setUp = RunTests.setUp
     _run = RunTests._run
+    #: The day's discussion title; the ``Plain*`` subclasses below re-run
+    #: each class under the operator's template title.
+    TITLE = TALK
 
-    def talk(self, number=9, title=TALK, **kwargs):
-        return _inbox(number, title=title, **kwargs)
+    def talk(self, number=9, title=None, **kwargs):
+        return _inbox(number, title=title or self.TITLE, **kwargs)
 
     def stored(self, ident="ENG-9"):
         return rs.read_json_store(rs.DISCUSSION_STORE).get(ident) or {}
@@ -309,7 +312,7 @@ class FlaggedItemTests(_Base):
         with self.assertRaisesRegex(RatifyError, "nothing to ask"):
             self._run(fake, ["ask", "--pool", "inbox"])
 
-    def test_the_mark_rides_the_reply_and_the_tick_clears_both(self):
+    def test_the_mark_rides_the_reply_and_the_tick_clears_the_replies_only(self):
         fake = FakeTalk([_inbox(1), self.talk()])
         self._replied(fake)
         self._run(fake, ["mark", "--ids", "ENG-1"])
@@ -318,8 +321,13 @@ class FlaggedItemTests(_Base):
             ["uuid-1", "uuid-9"],
         )
         fake.issues[9]["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
+        fake.writes.clear()
         self._run(fake, ["unmark", "--ids", "ENG-9"])
         self.assertFalse(self.stored().get("replies"))
+        # The mark stays until the close, the sweep included.
+        self.assertEqual(fake.writes, [])
+        self._run(fake, ["unmark", "--all"])
+        self.assertEqual(fake.writes, [])
 
     def test_a_full_checklist_puts_the_item_in_a_second_question(self):
         tasks = [_inbox(n) for n in (1, 2, 3, 4)]
@@ -372,12 +380,15 @@ class CloseTests(_Base):
         code, out = self._close(fake)
         self.assertEqual(code, 0)
         self.assertEqual(fake.bodies["ENG-9"], "- Closed the day\n")
-        (write,) = fake.writes
+        # The move stamped the mark; the close is the write that clears it.
+        mark, write = fake.writes
+        self.assertEqual(mark, ("uuid-9", {"projectMilestoneId": "m-Curator"}))
         self.assertEqual(
             write[1]["title"],
             "[Discussion] 2026-12-07: node hold, frontend rate limits",
         )
         self.assertEqual(write[1]["stateId"], "s-Done")
+        self.assertIsNone(write[1]["projectMilestoneId"])
         # Both the moved notes and the later comment are open: the carry's links.
         self.assertEqual(out.count("OPEN ENG-9 thread"), 2)
         self.assertIn("https://linear.example/t-2", out)
@@ -391,8 +402,16 @@ class CloseTests(_Base):
         for ident in ("ENG-9", "ENG-10"):
             self._read_talk(fake, ident)
             self._close(fake, ident, topics="")
-        titles = [w[1]["title"] for w in fake.writes]
+        titles = [w[1]["title"] for w in fake.writes if "title" in w[1]]
         self.assertEqual(titles, ["[Discussion] 2026-12-07: nothing raised"] * 2)
+
+    def test_a_plain_discussion_title_closes_to_the_dated_rename(self):
+        fake = FakeTalk([self.talk(title="Discussion")], bodies={"ENG-9": NOTES})
+        self._read_talk(fake)
+        self._close(fake, topics="node hold")
+        self.assertEqual(
+            fake.writes[-1][1]["title"], "[Discussion] 2026-12-07: node hold"
+        )
 
     def test_the_close_refuses_a_non_discussion_and_an_unread_one(self):
         fake = FakeTalk([_inbox(4), self.talk()], bodies={"ENG-9": NOTES})
@@ -458,7 +477,7 @@ class ReviewFixTests(_Base):
     def test_mark_skips_a_discussion_with_no_reply(self):
         fake = FakeTalk([self.talk()])
         _, out = self._run(fake, ["mark", "--ids", "ENG-9"])
-        self.assertIn("SKIPPED ENG-9", out)
+        self.assertIn("SKIPPED ENG-9 | an unread discussion", out)
         self.assertEqual(fake.writes, [])
 
     def test_the_unmark_sweep_keeps_unread_replies(self):
@@ -554,6 +573,81 @@ class ReviewFixTests(_Base):
         self.assertIn("1 new comment(s)", rs.discussion_line(issue, entry))
         issue["comments"][0]["createdAt"] = "2026-12-07T08:59:59.900Z"
         self.assertIn("0 new comment(s)", rs.discussion_line(issue, entry))
+
+
+MARK = ("uuid-9", {"projectMilestoneId": "m-Curator"})
+
+
+class MarkedAllDayTests(_Base):
+    """The mark goes on at the read and comes off only at the close."""
+
+    def test_the_move_stamps_the_mark(self):
+        fake = FakeTalk([self.talk()], bodies={"ENG-9": NOTES})
+        _, out = self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self.assertEqual(fake.writes, [MARK])
+        self.assertIn("CLEARED ENG-9", out)
+
+    def test_a_template_marked_discussion_is_unread_and_asked_for(self):
+        talk = self.talk()
+        talk["projectMilestone"] = {"name": rs.CURATOR_MILESTONE}
+        fake = FakeTalk([talk], bodies={"ENG-9": NOTES})
+        _, out = self._run(fake, ["discussions"])
+        self.assertTrue(out.startswith("UNREAD ENG-9 | notes waiting"))
+        # The sweep at the bootstrap leaves it marked; the move writes no mark.
+        self._run(fake, ["unmark", "--all"])
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        self.assertEqual(fake.writes, [])
+
+    def test_mark_re_stamps_a_read_discussion_whose_mark_was_lost(self):
+        fake = FakeTalk([_inbox(1), self.talk()], bodies={"ENG-9": NOTES})
+        self._run(fake, ["discussions", "--begin", "ENG-9"])
+        fake.writes.clear()
+        # No reply is waiting and its id is not named, yet the read
+        # discussion rides the batch's mark.
+        self._run(fake, ["mark", "--ids", "ENG-1"])
+        self.assertEqual(sorted(w[0] for w in fake.writes), ["uuid-1", "uuid-9"])
+
+    def test_a_read_discussion_gone_by_hand_never_blocks_the_mark(self):
+        # Deleted, or moved out of the project: no longer on the board.
+        rs.write_json_store(rs.DISCUSSION_STORE, {"ENG-99": {"moved_at": "2026-12-07"}})
+        fake = FakeTalk([_inbox(1)])
+        code, _ = self._run(fake, ["mark", "--ids", "ENG-1"])
+        self.assertEqual(code, 0)
+        self.assertEqual([w[0] for w in fake.writes], ["uuid-1"])
+        # Its entry is kept, never pruned by the mark.
+        self.assertTrue(self.stored("ENG-99")["moved_at"])
+
+    def test_a_thread_opened_after_the_fetch_waits_for_the_next(self):
+        fake = FakeTalk(
+            [self.talk()], comments={"ENG-9": [_thread("t-9", "Why the hold?")]}
+        )
+        self._run(fake, ["review", "--pool", "inbox", "--ids", "ENG-9"])
+        fake.comments["ENG-9"].append(_thread("t-10", "And the indexer?"))
+        pairs = json.dumps([{"thread": "t-9", "reply": "Held until the fix."}])
+        self._run(fake, ["resolve", "--pairs", pairs])
+        self.assertEqual(
+            [c for c in fake.calls if c[0] != "body"],
+            [("comment", "ENG-9", "t-9"), ("resolve", "t-9")],
+        )
+        _, out = self._run(fake, ["review", "--pool", "inbox", "--ids", "ENG-9"])
+        self.assertIn("And the indexer?", out)
+
+
+# The operator's template files the discussion titled plain ``Discussion``:
+# every class above runs again under it.
+_PLAIN = (
+    MoveTests,
+    ListingTests,
+    SharedFetchTests,
+    FlaggedItemTests,
+    GuardTests,
+    CloseTests,
+    MarkedAllDayTests,
+)
+for _cls in _PLAIN:
+    _name = f"Plain{_cls.__name__}"
+    globals()[_name] = type(_name, (_cls,), {"TITLE": "Discussion"})
+del _cls, _name
 
 
 if __name__ == "__main__":
