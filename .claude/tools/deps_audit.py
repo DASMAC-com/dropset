@@ -736,19 +736,20 @@ def newest_dated(fetch: Fetcher, pin: dict, dated: re.Match) -> str:
     query = urllib.parse.urlencode({"name": name, "page_size": HUB_PAGE})
     url: str | None = f"{DOCKER_HUB_API}/{hub_repo(pin['image'])}/tags?{query}"
     newest = (dated.group("date"), pin["tag"])
-    # A list that never names the pin itself is a broken lookup, not a pass.
+    # A list naming no tag of the line is a broken lookup, not a pass; an old
+    # pin pruned from the registry still has its line's newer tags.
     seen = False
     for _ in range(HUB_PAGES):
         data = _hub_json(fetch, url)
         for row in data["results"]:
-            seen = seen or row["name"] == pin["tag"]
             found = line.match(row["name"])
+            seen = seen or found is not None
             if found and found.group(1) > newest[0]:
                 newest = (found.group(1), row["name"])
         url = data.get("next")
         if not url:
             if not seen:
-                raise ValueError(f"Docker Hub listed no tag {pin['tag']}")
+                raise ValueError(f"Docker Hub listed no tag of {pin['tag']}'s line")
             return newest[1]
         if not isinstance(url, str) or not url.startswith(f"{DOCKER_HUB_API}/"):
             raise ValueError(f"Docker Hub paged off its API: {str(url)[:80]}")

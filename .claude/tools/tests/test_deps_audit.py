@@ -1029,6 +1029,12 @@ class ImageTests(unittest.TestCase):
         query = deps_audit.urllib.parse.parse_qs(fetch.urls[1].split("?", 1)[1])
         self.assertEqual(query["name"], ["bookworm-20"])
 
+    def test_a_pin_pruned_from_the_registry_is_still_stale(self):
+        fetch = hub_fetch(debian_pages=[["bookworm-20261201-slim"]])
+        stale, errors = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(errors, [])
+        self.assertIn("-> bookworm-20261201-slim", stale[0])
+
     def test_a_moved_digest_is_stale(self):
         fetch = hub_fetch(rust={"name": "1-bookworm", "digest": RUST_NOW})
         stale, _ = deps_audit.check_images(fetch, self.images())
