@@ -181,9 +181,10 @@ or not, the ledger's hash, the last read, the replies not yet shown):
   ``unmark --all``).
 
 ``resolve`` keeps a reply whose resolve failed, with its text's hash, so the
-re-run resolves by it and never replies twice. A kept reply whose discussion
-was deleted or moved out of the project by hand has its entry dropped by
-``mark`` and ``ask``, one ``DROPPED`` line each, never a refusal. The stores
+re-run resolves by it and never replies twice. A reply in the discussion
+store (not that pending one) whose discussion was deleted or moved out of the
+project by hand has its entry dropped by ``mark`` and ``ask``, one
+``DROPPED`` line each, never a refusal, ``--dry-run`` included. The stores
 are unlocked read-modify-write files, so two sessions writing one at once
 can lose an entry.
 

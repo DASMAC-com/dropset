@@ -641,9 +641,12 @@ class MarkedAllDayTests(_Base):
 
     def test_a_stored_reply_gone_by_hand_never_blocks_the_ask(self):
         fake = self._gone_reply()
-        code, out = self._run(fake, ["ask", "--pool", "inbox"])
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            code, out = self._run(fake, ["ask", "--pool", "inbox"])
         self.assertEqual(code, 0)
+        # Off stdout, which may be the JSON payload itself.
         self.assertNotIn("DROPPED", out)
+        self.assertIn("DROPPED ENG-99 |", err.getvalue())
         self.assertEqual(self.stored("ENG-99"), {})
         self.assertIn("ENG-9", out)
 
