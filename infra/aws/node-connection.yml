@@ -10,7 +10,9 @@ Description: >-
 Outputs:
   ConnectionArn:
     Description: >-
-      ARN of the GitHub connection, the foundation's ConnectionArn parameter.
+      ARN of the GitHub connection, imported by the foundation when a sync
+      switch is on. While imported, this output cannot change and the stack
+      cannot be deleted.
     Export:
       Name: !Sub '${EnvironmentName}-connection-arn'
     Value: !GetAtt 'Connection.ConnectionArn'

@@ -19,8 +19,9 @@ Outputs:
     Value: !GetAtt 'ProdCluster.Endpoint.Address'
   ProdClusterResourceId:
     Description: >-
-      The prod cluster's resource id: the foundation's ProdClusterResourceId,
-      which scopes the task role's database login.
+      The prod cluster's resource id, imported by the foundation once
+      ProdDatabaseEnabled is true to scope the task role's database login;
+      while imported, this stack cannot be deleted.
     Export:
       Name: !Sub '${EnvironmentName}-prod-database-resource-id'
     Value: !GetAtt 'ProdCluster.DBClusterResourceId'
