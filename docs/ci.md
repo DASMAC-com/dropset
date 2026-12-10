@@ -475,7 +475,10 @@ the tool.
 At the merge gate, `ci_runs.py gate` starts the remote run first and races
 the local gate (`verify_head.py --full --remote-started`) against it on
 the trigger commit, so the gate pays the longer of the two sides, not
-their sum (section 8 has the order and its flag). The race's rules there:
+their sum (section 8 has the order and its flag). Before anything moves,
+it takes the reviewed fingerprint (`review_diff.py --gate-only`) and, with
+`--mergeable-out`, the mergeability read; either one short of green refuses
+the gate with nothing signed or triggered. The race's rules there:
 
 - **Any red stops both sides.** A local red returns to the session once
   the gate has cancelled every unfinished run on the head, across all

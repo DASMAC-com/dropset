@@ -71,15 +71,20 @@ The one `AskUserQuestion` exists only to opt down; reached through
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
    for a commit. One call triages the base delta, probes the signer, rebases:
    `rebase_overlap.py --base <base> --pr --rebase`, at a re-rebase (steps 5,
-   6, 11) without `--pr`, or a stale `review_diff.py` re-run with `--rebase`,
-   which also re-checks. A `LOCKED` signer never stops it: it rebases
+   6, 11) `--rebase --verify` without `--pr`, backgrounded: on the base it
+   re-captures the fingerprint and runs `verify_head.py`, so neither is a turn
+   of its own (exit 6: not green). A `LOCKED` signer never stops it: it rebases
    `--no-gpg-sign` and step 17 signs once (`docs/conventions/commits-and-prs.md`
    → "Signing defers to the merge gate"). Exit 1: git failed or refused, nothing
-   in progress; 3, **held** (a predicted conflict, nothing moved): run its
-   `next` command; 4, stopped mid-rebase; 5, rebased, but an overlap file's
-   merge lost a line one side added (`completeness`): read it. "Commit signed"
-   below is `commit_push.py`. State the unsigned count at every gate (here, step
-   12, CI wait, handoff): `resign_branch.py count --base <base>`.
+   in progress; 3, **held** (a predicted WASM-binary conflict, nothing moved):
+   do its `next`; 4, stopped mid-rebase, a predicted conflict included: resolve,
+   `git rebase --continue`, then run its `next` (the `--audit` merge check; add
+   `--verify` at a re-rebase), never a hand rebase first; 5, rebased, but an
+   overlap file's merge lost a line one side added (`completeness`): read it.
+   "Commit signed" below is `commit_push.py`. State the unsigned count at every
+   gate (here, step 12, CI wait, handoff): \`resign_branch.py count --base
+
+   <base>`.
 
    **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
    rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a
@@ -256,11 +261,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
    → `review_summary.py --dedup <file>`.
 
 1. **Adversarial cross-check**, every tier. Re-check freshness
-   first (probe signing before a forced re-rebase); `--base` is bare,
-   and `--gate-only`, every freshness probe's form, writes no diff:
+   first; `--base` is bare, `--gate-only`, every freshness probe's form,
+   writes no diff, and `--rebase` makes a stale verdict's triaged rebase
+   and re-check the same call, never a `rebase_overlap.py` turn after it:
 
    ```sh
-   python3 .claude/tools/review_diff.py --base <base> --gate-only
+   python3 .claude/tools/review_diff.py --base <base> --gate-only --rebase
    ```
 
    A rebase that changes the diff re-runs the affected lenses, then a
@@ -400,33 +406,31 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `/pr-title-description`; a failing lone commit is squashed or
    reworded.
 
-1. **Confirm the PR still merges cleanly** (step 20 repeats it):
+1. **The PR must still merge cleanly**: step 17's gate reads it
+   (`--mergeable-out`, the `wait_for_checks.py --mergeable` verdict) before
+   anything moves, so no call sits between the body write and the gate.
+   Step 20 repeats it.
 
-   ```sh
-   python3 .claude/tools/wait_for_checks.py --mergeable <number> \
-     --verdict-out <scratchpad>/mergeable.json
-   ```
-
-   `hint.gate`: `green` proceeds; `blocking` → rebase, resolve by step
-   2, re-run from step 2; `unverified` holds.
-
-1. **Gate.** Enter only on zero blockers; artifacts fresh, committed,
-   skipped or honestly `unverifiable`; each step-11 target and the
-   `sdk/ts` suite passing or honestly unverified; the title valid; step
-   16 `green`. Record the reviewed fingerprint (`head` of a
-   `--gate-only` run) once every disposition is committed. One
-   backgrounded call signs, triggers, races `verify_head.py --full`
-   against the remote run, marks ready on its green and waits (the
-   order: `docs/ci.md` → "The merge gate's race"). Say once CI is in
+1. **Gate.** Enter only on zero blockers; artifacts fresh, committed, skipped or
+   honestly `unverifiable`; each step-11 target and the `sdk/ts` suite passing
+   or honestly unverified; the title valid; every disposition committed. One
+   backgrounded call takes the `--gate-only` capture (its line opens with the
+   reviewed fingerprint, step 20's) and the mergeability read, then signs,
+   triggers, races `verify_head.py --full` against the remote run, marks ready
+   on its green and waits (the order: `docs/ci.md` → "The merge gate's race");
+   never a standalone `--full` run or capture before it. Say once CI is in
    flight:
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \
+     --mergeable-out <scratchpad>/mergeable.json \
      --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
    ```
 
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
-   step 18's wait). 2: a refusal, blocking. 3 (`LOCKED`): trigger held;
+   step 18's wait). 2: a refusal, blocking (`capture not ready` or
+   `mergeable … blocking` → step 2's rebase, re-run from there;
+   `unverified` → re-run). 3 (`LOCKED`): trigger held;
    summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
    The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear
    state tracks the session, not the PR"). On a blocker, stay draft.

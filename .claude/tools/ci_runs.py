@@ -32,12 +32,16 @@ head can trail it: the head is re-read until it matches (bounded), and a run
 on that SHA is kept either way. ``resign_branch.py resign`` calls it after
 its force-push.
 
-``gate`` is ``review-pr``'s merge gate in one call: ``resign_branch.py
+``gate`` is ``review-pr``'s merge gate in one call: the reviewed-fingerprint
+capture (``review_diff.py --gate-only``) and, with ``--mergeable-out``, the
+mergeability read (``wait_for_checks.py --mergeable``), either refusing with
+nothing moved unless green (:func:`entry_checks`); then ``resign_branch.py
 resign``, ``trigger``, the local gate (``verify_head.py --full``) and
 ``wait_for_checks.py --pr`` with its ``--snapshot`` and ``--verdict-out``,
-folded into one line::
+folded into one line that opens with the full fingerprint::
 
     python3 .claude/tools/ci_runs.py gate --pr 771 --base main --ready \\
+      --mergeable-out <scratchpad>/mergeable.json \\
       --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
 
 **The order is read at each gate** from ``DROPSET_GATE_START_TOGETHER``
@@ -75,8 +79,9 @@ make over the MCP a turn earlier, so it can no longer run ahead of the gate.
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
 stale one is never read; a wait that wrote none says ``no verdict
-written``), 2 when the verdict file cannot be cleared, a knob is refused, the
-re-sign or the trigger refuses, or the trigger commit never registered a
+written``), 2 when a entry_check refuses, the verdict file cannot be cleared, a
+knob is refused, the re-sign or the trigger refuses, or the trigger commit
+never registered a
 check (nothing waited on), 3 when the signer is locked — held, with no
 trigger made — and 4 when the local gate ended anything but ``GREEN``
 (the line carries its verdict; nothing waited on).
@@ -130,6 +135,9 @@ WAIT_TOOL = Path(__file__).resolve().parent / "wait_for_checks.py"
 
 #: The local gate ``gate`` runs.
 LOCAL_TOOL = Path(__file__).resolve().parent / "verify_head.py"
+
+#: The gate-only capture ``gate`` takes before anything moves.
+REVIEW_TOOL = Path(__file__).resolve().parent / "review_diff.py"
 
 #: The knob choosing the gate's order, and the queued-run fallback's bound.
 START_ENV = "DROPSET_GATE_START_TOGETHER"
@@ -402,21 +410,16 @@ def wait_checks(
     A subprocess, not an import: the wait's own ``run`` also records the
     verdict for ``ci_verdicts.py``, and its stdout is the verdict JSON.
     """
+    argv = ["--pr", str(pr), "--repo", repo, "--snapshot", str(snapshot)]
+    argv += ["--base", base, "--verdict-out", str(verdict_out)]
+    return tool_json(WAIT_TOOL, argv, "the wait")
+
+
+def tool_json(tool: Path, argv: list[str], what: str) -> dict:
+    """Run a sibling tool whose stdout is one JSON object, on any exit; a
+    reply with none is refused, naming the tool's last stderr line."""
     proc = subprocess.run(
-        [
-            sys.executable,
-            str(WAIT_TOOL),
-            "--pr",
-            str(pr),
-            "--repo",
-            repo,
-            "--snapshot",
-            str(snapshot),
-            "--base",
-            base,
-            "--verdict-out",
-            str(verdict_out),
-        ],
+        [sys.executable, str(tool), *argv],
         capture_output=True,
         text=True,
         errors="replace",
@@ -428,8 +431,36 @@ def wait_checks(
         verdict = None
     if not isinstance(verdict, dict):
         lines = (proc.stderr or proc.stdout).strip().splitlines()
-        raise Refused(f"the wait returned no verdict ({lines[-1] if lines else ''})")
+        raise Refused(f"{what} returned no verdict ({lines[-1] if lines else ''})")
     return verdict
+
+
+def entry_checks(repo: str, pr: int, base: str, mergeable_out: Path | None) -> str:
+    """The reads ``review-pr`` made as turns of their own before the gate.
+
+    The ``review_diff.py --base <base> --gate-only`` capture whose fingerprint
+    the enqueue compares, refused unless ``ready``; then, with
+    ``mergeable_out``, ``wait_for_checks.py --mergeable`` writing its verdict
+    there for ``review_summary.py``, refused unless ``hint.gate`` is
+    ``green``. Returns the line segment naming the full fingerprint and head.
+    """
+    captured = tool_json(REVIEW_TOOL, ["--base", base, "--gate-only"], "the capture")
+    if not captured.get("ready"):
+        blockers = captured.get("blockers") or ["not ready"]
+        raise Refused(f"capture not ready: {blockers[0]}")
+    head = (captured.get("head") or "")[:12]
+    line = f"reviewed fingerprint {captured.get('fingerprint')} at {head}"
+    if mergeable_out is None:
+        return line
+    argv = ["--mergeable", str(pr), "--repo", repo, "--verdict-out", str(mergeable_out)]
+    verdict = tool_json(WAIT_TOOL, argv, "the mergeable read")
+    hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}
+    if hint.get("gate") != "green":
+        raise Refused(
+            f"mergeable {verdict.get('conclusion')} -> "
+            f"{hint.get('gate', 'unverified')}: {hint.get('do', '')}"
+        )
+    return f"{line} | mergeable"
 
 
 def queued_runs(runner: Runner, repo: str, now: datetime | None = None) -> int | None:
@@ -583,6 +614,7 @@ def gate(
     env: Mapping[str, str] | None = None,
     record: Callable[[dict, str], None] = record_gate,
     clock: Callable[[], float] = time.monotonic,
+    entry_check: Callable[[], str] | None = None,
 ) -> tuple[int, str]:
     """``review-pr``'s merge gate as one call, in the order
     ``DROPSET_GATE_START_TOGETHER`` names (read here, every call): re-sign,
@@ -614,7 +646,17 @@ def gate(
     No workflow
     listens on ``ready_for_review``, so the flip starts no second run. A
     failed flip is exit 2 with the run started and nothing waited on.
+
+    ``entry_check`` (:func:`entry_checks` from the CLI) runs first; its refusal is
+    exit 2 with nothing moved and nothing recorded, and its segment (the
+    reviewed fingerprint, the mergeable read) leads every later line.
     """
+    pre = ""
+    if entry_check is not None:
+        try:
+            pre = entry_check()
+        except Refused as exc:
+            return 2, f"gate | {exc}, nothing moved"
     since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     began = clock()
     facts: dict = {}
@@ -622,6 +664,8 @@ def gate(
         runner, repo, pr, base, snapshot, verdict_out, probe, resign, wait,
         ready, local, os.environ if env is None else env, facts, clock,
     )  # fmt: skip
+    if pre:
+        line = line.replace("gate | ", f"gate | {pre} | ", 1)
     if "outcome" in facts:
         facts["wall_s"] = round(clock() - began)
         try:
@@ -1082,6 +1126,12 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 action="store_true",
                 help="mark the draft ready once the trigger lands, before the wait",
             )
+            p.add_argument(
+                "--mergeable-out",
+                type=Path,
+                help="read mergeability first (wait_for_checks.py --mergeable), "
+                "writing its verdict here; anything but green moves nothing",
+            )
     p = sub.add_parser("job", help="a run's step timings and failing-step tail")
     p.add_argument("run_id", nargs="?", help="the workflow run id")
     p.add_argument("--pr", type=int, help="with no run id: the PR's newest run")
@@ -1116,6 +1166,9 @@ def main(argv: list[str] | None = None, runner: Runner = run, probe=_probe) -> i
                 args.verdict_out,
                 probe,
                 ready=args.ready,
+                entry_check=lambda: entry_checks(
+                    args.repo, args.pr, args.base, args.mergeable_out
+                ),
             )
         elif args.cmd == "trigger":
             code, line = 0, trigger(runner, args.repo, args.pr, probe)

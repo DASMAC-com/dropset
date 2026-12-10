@@ -399,7 +399,7 @@ class GateTest(unittest.TestCase):
 
     def gate(
         self, resign, probe=lambda: SIGNED, verdict=None, fake=None, ready=False,
-        local=(0, LOCAL_GREEN), env=None,
+        local=(0, LOCAL_GREEN), env=None, entry_check=None,
     ):  # fmt: skip
         import resign_branch
 
@@ -433,10 +433,28 @@ class GateTest(unittest.TestCase):
             self.fake, REPO, 7, "main", "s.diff", self.out, probe, resigner, wait,
             ready=ready, local=racer, env={} if env is None else env,
             record=lambda facts, since: self.records.append(facts),
-            clock=lambda: next(ticks),
+            clock=lambda: next(ticks), entry_check=entry_check,
         )  # fmt: skip
 
     GREEN_VERDICT = {"conclusion": "pass", "hint": {"gate": "green", "do": "print"}}
+
+    def test_a_entry_check_segment_leads_the_line(self):
+        code, line = self.gate(
+            (0, "resign-branch | x"), verdict=self.GREEN_VERDICT,
+            entry_check=lambda: "reviewed fingerprint ff at aa | mergeable",
+        )  # fmt: skip
+        self.assertEqual(code, 0, line)
+        self.assertTrue(line.startswith("gate | reviewed fingerprint ff at aa | "
+                                        "mergeable | x | "), line)  # fmt: skip
+
+    def test_a_refused_entry_check_moves_and_records_nothing(self):
+        def refused():
+            raise ci_runs.Refused("capture not ready: stale")
+
+        code, line = self.gate((0, "resign-branch | x"), entry_check=refused)
+        self.assertEqual(code, 2)
+        self.assertEqual(line, "gate | capture not ready: stale, nothing moved")
+        self.assertEqual((self.events, self.fake.calls, self.records), ([], [], []))
 
     def test_the_default_order_is_resign_trigger_then_the_race(self):
         code, line = self.gate((0, "resign-branch | x"), verdict=self.GREEN_VERDICT)
@@ -1001,6 +1019,76 @@ class WaitChecksTest(unittest.TestCase):
         self.assertIn(
             "the wait returned no verdict (error: boom)", str(caught.exception)
         )
+
+
+class EntryChecksTest(unittest.TestCase):
+    """``entry_checks``: the capture, then the mergeable read, each a stub."""
+
+    READY = {"fingerprint": "f" * 64, "head": "a" * 40, "ready": True, "blockers": []}
+    GREEN = {"conclusion": "mergeable", "hint": {"gate": "green", "do": "proceed"}}
+
+    def stubs(self, captured, mergeable):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for name, attr, reply in (
+            ("review.py", "REVIEW_TOOL", captured),
+            ("wait.py", "WAIT_TOOL", mergeable),
+        ):
+            tool = root / name
+            # Each stub logs its argv beside it, then prints its reply.
+            tool.write_text(
+                "import json, sys\n"
+                f"open({str(root / (name + '.argv'))!r}, 'w').write("
+                "json.dumps(sys.argv[1:]))\n"
+                f"print(json.dumps({reply!r}))\n"
+            )
+            patch = mock.patch.object(ci_runs, attr, tool)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return root
+
+    def argv(self, root, name):
+        path = root / f"{name}.argv"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def test_a_green_pair_names_the_full_fingerprint_and_the_head(self):
+        root = self.stubs(self.READY, self.GREEN)
+        line = ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
+        self.assertEqual(
+            line, f"reviewed fingerprint {'f' * 64} at {'a' * 12} | mergeable"
+        )
+        self.assertEqual(
+            self.argv(root, "review.py"), ["--base", "main", "--gate-only"]
+        )
+        self.assertEqual(
+            self.argv(root, "wait.py"),
+            ["--mergeable", "7", "--repo", REPO, "--verdict-out", str(root / "m.json")],
+        )
+
+    def test_with_no_mergeable_out_only_the_capture_runs(self):
+        root = self.stubs(self.READY, self.GREEN)
+        line = ci_runs.entry_checks(REPO, 7, "main", None)
+        self.assertNotIn("mergeable", line)
+        self.assertIsNone(self.argv(root, "wait.py"))
+
+    def test_a_blocked_capture_refuses_before_the_mergeable_read(self):
+        blocked = dict(
+            self.READY, ready=False, blockers=["origin/main has 2 commit(s)"]
+        )
+        root = self.stubs(blocked, self.GREEN)
+        with self.assertRaisesRegex(ci_runs.Refused, "capture not ready: origin/main"):
+            ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
+        self.assertIsNone(self.argv(root, "wait.py"))
+
+    def test_a_conflicting_pr_refuses_with_the_hint(self):
+        conflicting = {"conclusion": "conflicting",
+                       "hint": {"gate": "blocking", "do": "rebase"}}  # fmt: skip
+        root = self.stubs(self.READY, conflicting)
+        with self.assertRaisesRegex(
+            ci_runs.Refused, "mergeable conflicting -> blocking: rebase"
+        ):
+            ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
 
 
 #: A run's jobs payload, trimmed to the fields `job` reads: one green job,
