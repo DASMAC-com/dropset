@@ -1,8 +1,8 @@
 # `review-pr` step 2: conflicts and the triage's `rerun` block
 
 Step 2 of [`SKILL.md`](SKILL.md), read when the rebase stops on a
-conflict (exit 3's `next` command, or exit 4) or the triage prints a
-`rerun` block to act on.
+conflict (exit 4, a predicted one included; exit 3 is the WASM hold) or
+the triage prints a `rerun` block to act on.
 
 ## Resolving a conflict
 
@@ -13,14 +13,14 @@ conflict (exit 3's `next` command, or exit 4) or the triage prints a
   re-run over those hunks, the summary reporting it. Irreconcilable:
   `SendMessage` the live `curate` session both intents and a
   proposal; with none or no reply within a turn, append the question
-  to the issue and park. List the conflicted files
-  (`git diff --name-only --diff-filter=U`), sizing each one's hunks
-  before reading (`merge_completeness.py --path <file> --inspect`; an empty
-  side prints the surviving diff to carry, never read the block)
-  and audit every resolution, sorted lists above all, without
-  `--inspect`. Format each resolution before
-  `git rebase --continue` (`lint_paths.py --files <files>`,
-  quietly), re-staging rewrites; a checker red stops.
+  to the issue and park. The stop's block lists the conflicted files;
+  size each one's hunks before reading
+  (`merge_completeness.py --path <file> --inspect`; an empty side
+  prints the surviving diff to carry, never read the block). Format
+  each resolution before `git rebase --continue`
+  (`lint_paths.py --files <files>`, quietly), re-staging rewrites; a
+  checker red stops. Then run the stop's `next`, the `--audit` of
+  every overlap file's merge (sorted lists above all) in one call.
 - **Never hand-resolve the WASM binary**
   (`sdk/ts/src/wasm/dropset_interface_bg.wasm`), which has its own
   `Rebuild WASM bindings` commit: on a base move drop it

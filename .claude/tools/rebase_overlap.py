@@ -44,9 +44,21 @@ Usage::
     git rebase origin/main
 
     # Or one call that also rebases: triage, predict conflicts, probe the
-    # signer, then `git rebase [--no-gpg-sign] origin/<base>` on a clean
-    # prediction (`rebase_onto` names the held and stopped shapes).
+    # signer, then `git rebase [--no-gpg-sign] origin/<base>`, into the stop on
+    # a predicted conflict (`rebase_onto` names the held and stopped shapes).
     python3 .claude/tools/rebase_overlap.py --base main --rebase
+
+    # The same, then (on the base, every overlap merge complete) the review
+    # fingerprint re-captured and `verify_head.py` run: exit 6 when either is
+    # not green. Long-running, so a caller backgrounds it.
+    python3 .claude/tools/rebase_overlap.py --base main --rebase --verify
+
+    # After resolving a stopped rebase and `git rebase --continue`: the merge
+    # audit of each overlap file, the `next` a stop names (`--verify` too,
+    # whose capture then fetches <base>). `--to` is the SHA the rebase landed
+    # on, so a later fetch cannot move the audited tip.
+    python3 .claude/tools/rebase_overlap.py --from <prev> --to <onto-sha> \\
+        --audit <orig> --verify-base <base>
 
     # `review-pr` step 1 and 2 in one: the PR's state (`--pr`, a `pr` block and
     # a `pr:` segment; a PR on another base refuses before the fetch), then
@@ -96,7 +108,8 @@ Prints JSON on stdout and a one-line human summary on stderr. Read-only apart
 from ``--base``'s ``git fetch`` and ``--rebase``'s rebase: otherwise it runs
 only ``git merge-base``, ``git log``, ``git diff --name-only`` and (under
 ``--rebase``) ``git merge-tree`` and ``git show``, plus ``--pr``'s
-``gh pr view --json``, and writes nothing.
+``gh pr view --json``, and writes nothing; ``--verify`` adds the gate-only
+capture (a private diff that dies with the call) and ``verify_head.py``.
 
 Standard library only. A Python skill-tool under ``.claude/tools/`` —
 deliberately **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill
@@ -111,6 +124,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -122,6 +136,7 @@ from review_diff import (
     touches_ci_code,
     touches_generation_input,
 )
+from review_diff import gate as review_gate
 from signing_probe import probe as signing_probe
 from skill_size import (
     CONVENTIONS_DIR,
@@ -133,13 +148,20 @@ from skill_size import (
 
 # `--rebase`'s exit codes beside 0 (rebased with every overlap merge complete,
 # or already up to date), 1 (a git or probe failure) and 5 below: the rebase
-# was withheld on a predicted conflict, or it ran and stopped on one the
-# prediction missed — the worktree is mid-rebase.
+# was withheld on a predicted WASM-binary conflict, or it ran and stopped on a
+# conflict — the worktree is mid-rebase.
 EXIT_HELD = 3
 EXIT_STOPPED = 4
-# The rebase ran clean, but a line one side added is missing from an overlap
-# file (`completeness`): read the merge before trusting it.
+# The rebase ran clean (or `--audit`'s resolved one), but a line one side
+# added is missing from an overlap file (`completeness`): read the merge
+# before trusting it.
 EXIT_INCOMPLETE = 5
+# `--verify`: the branch sits on the base, but the re-capture is not ready or
+# the HEAD verify is not green. The rebase is kept.
+EXIT_UNVERIFIED = 6
+
+# The HEAD verify `--verify` runs after a landed rebase.
+VERIFY_TOOL = Path(__file__).resolve().parent / "verify_head.py"
 
 # Missing lines `completeness` lists per file, at most.
 COMPLETENESS_SHOWN = 5
@@ -532,6 +554,32 @@ def predicted_conflicts(new_base: str, branch: str = "HEAD") -> list[str]:
     return sorted({p for p in proc.stdout.splitlines()[1:] if p.strip()})
 
 
+def audit_command(previous_base: str, onto: str, orig: str, base: str) -> str:
+    """The ``--audit`` call that checks a resolved rebase's overlap merges.
+
+    ``onto`` is the SHA the rebase replayed onto, never ``origin/<base>``: a
+    fetch between the stop and the audit would move that ref, and the newer
+    base's lines would read as lost from ``HEAD``.
+    """
+    return (
+        f"python3 .claude/tools/rebase_overlap.py --from {previous_base} "
+        f"--to {onto} --audit {orig} --verify-base {base}"
+    )
+
+
+def branch_commit_files(rev_range: str) -> list[str]:
+    """Every file any commit in ``rev_range`` touched, a later commit's net
+    revert included, where a range's two-dot tree diff would drop it."""
+    out = _git(["log", "--format=", "--name-only", "--no-renames", rev_range])
+    return sorted({p for p in out.splitlines() if p.strip()})
+
+
+def unmerged_files() -> list[str]:
+    """The paths a stopped rebase left conflicted in the index."""
+    out = _git(["diff", "--name-only", "--diff-filter=U"])
+    return sorted({p for p in out.splitlines() if p.strip()})
+
+
 def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dict]:
     """Perform the rebase the triage cleared. Returns ``(exit code, block)``.
 
@@ -539,15 +587,20 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     picks the form — signed, or ``--no-gpg-sign`` on a locked signer, which
     never stops the run (signing defers to the merge gate); a probe that cannot
     run at all is git failing, exit 1. A non-empty overlap is then checked with
-    ``predicted_conflicts``, and a predicted conflict **holds** the rebase
-    (``EXIT_HELD``), naming the exact command, form included, the caller runs
-    by hand into the conflict-resolution flow. A rebase that stops on a
-    conflict is left in progress for the caller to resolve (``EXIT_STOPPED``),
-    never aborted here; one git refused to start (a dirty tree) leaves none,
-    so it is a git failure, exit 1, as is a rebase already stopped here,
-    checked before anything else runs. A clean rebase then audits each overlap
-    file's merge (``completeness``), the check a caller used to run as a turn
-    of its own; a line lost there is ``EXIT_INCOMPLETE``, the rebase kept.
+    ``predicted_conflicts``. A predicted conflict on the WASM binary **holds**
+    the rebase (``EXIT_HELD``), since its commit is dropped with ``--onto``
+    before any rebase, never resolved. Any other predicted conflict rebases
+    anyway, into the stop: a hold only made the caller type the same
+    ``git rebase`` as a turn of its own, and the prediction was right on every
+    one of 50 measured holds. A rebase that stops on a conflict is left in
+    progress for the caller to resolve (``EXIT_STOPPED``), never aborted here,
+    its block naming the conflicted files and, as ``next``, the ``--audit``
+    call to make after ``git rebase --continue``; one git refused to start (a
+    dirty tree) leaves none, so it is a git failure, exit 1, as is a rebase
+    already stopped here, checked before anything else runs. A clean rebase
+    then audits each overlap file's merge (``completeness``), the check a
+    caller used to run as a turn of its own; a line lost there is
+    ``EXIT_INCOMPLETE``, the rebase kept.
     """
     target = f"origin/{base}"
     if not result["base_commits"]:
@@ -566,13 +619,18 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     block = {"ran": False, "signed": signed, "probe": line}
     if result["overlap"]:
         conflicts = predicted_conflicts(target, branch)
-        if conflicts:
+        if WASM_BINARY in conflicts:
             block.update(
                 outcome="held",
                 conflicts=conflicts,
-                next=" ".join(cmd) + ", then resolve",
+                next=(
+                    "drop the WASM rebuild commit (git rebase --onto "
+                    f"<wasm-commit>~1 <wasm-commit>), then {' '.join(cmd)}"
+                ),
             )
             return EXIT_HELD, block
+        if conflicts:
+            block["predicted"] = conflicts
     proc = subprocess.run(
         [*cmd[:2], "-q", *cmd[2:]],
         capture_output=True,
@@ -588,7 +646,13 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
             outcome="stopped" if stopped else "refused",
             detail=detail[0] if detail else "",
         )
-        return (EXIT_STOPPED if stopped else 1), block
+        if not stopped:
+            return 1, block
+        block.update(
+            conflicts=unmerged_files(),
+            next=audit_command(result["previous_base"], resolve(target), orig, base),
+        )
+        return EXIT_STOPPED, block
     block["outcome"] = "rebased"
     block["completeness"] = completeness(
         result["overlap"], result["previous_base"], orig, target
@@ -596,6 +660,101 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
     if block["completeness"]["incomplete"]:
         return EXIT_INCOMPLETE, block
     return 0, block
+
+
+def audit_resolved(result: dict, orig: str, target: str) -> tuple[int, dict]:
+    """``--audit``: the ``completeness`` audit of a rebase the caller resolved
+    by hand, once ``git rebase --continue`` has finished it.
+
+    ``orig`` is the pre-rebase head a stopped ``--rebase`` named in its
+    ``next``; ``HEAD`` holds the resolutions. The overlap is the base's files
+    against every file the branch's commits touched **before** the rebase
+    (``previous_base..orig``, commit by commit): a resolution that took the
+    base's side leaves the branch no longer touching the file, which is
+    exactly the loss to catch, and a file a later commit nets back was still
+    replayed, and maybe resolved, on the way. A rebase still in progress is
+    exit 1 (nothing to audit yet); a lost line is ``EXIT_INCOMPLETE``.
+    """
+    if rebase_in_progress():
+        return 1, {"outcome": "in-progress"}
+    previous = result["previous_base"]
+    ours = set(branch_commit_files(f"{previous}..{orig}"))
+    paths = sorted(set(result["base_files"]) & ours)
+    audit = completeness(paths, previous, orig, target)
+    block = {"outcome": "audited", "completeness": audit}
+    return (EXIT_INCOMPLETE if audit["incomplete"] else 0), block
+
+
+def capture(base: str, fetch: bool = False) -> dict:
+    """``review_diff.py --base <base> --gate-only``'s verdict on the rebased
+    tree. ``--rebase`` passes no ``fetch``, since that call just fetched;
+    ``--audit`` fetches, as its rebase landed turns earlier.
+
+    Kept to the fields a caller records: the fingerprint the enqueue compares,
+    the head it was taken at, ``ready`` and the blockers.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        verdict = review_gate(base, Path(tmp) / "capture.diff", fetch=fetch)
+    return {k: verdict.get(k) for k in ("fingerprint", "head", "ready", "blockers")}
+
+
+def run_verify() -> tuple[int, str]:
+    """``verify_head.py`` (the abridged lint and test pair, raced against CI)
+    to its verdict line, the way ``ci_runs.run_local`` runs the full gate."""
+    proc = subprocess.run(
+        [sys.executable, str(VERIFY_TOOL)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    verdicts = [
+        line for line in proc.stdout.splitlines() if line.startswith("verify-head: ")
+    ]
+    if verdicts:
+        return proc.returncode, verdicts[-1]
+    lines = (proc.stderr or proc.stdout).strip().splitlines()
+    return (
+        proc.returncode or 1,
+        f"verify-head: no verdict ({lines[-1] if lines else ''})",
+    )
+
+
+def verify(base: str, fetch: bool = False) -> tuple[int, dict]:
+    """``--verify``: once the branch sits on the base, re-capture the review
+    fingerprint and run the HEAD verify, the two calls a session made as turns
+    of their own after every landed rebase. ``EXIT_UNVERIFIED`` when the
+    capture is not ready or the verify is not green; the rebase is kept. A
+    capture short of ready skips the verify, whose minutes buy no verdict."""
+    try:
+        captured = capture(base, fetch)
+    except ReviewDiffError as exc:
+        captured = {"error": str(exc)}
+    if not captured.get("ready"):
+        return EXIT_UNVERIFIED, {
+            "capture": captured,
+            "verify_head": "verify-head: not run, the capture is not ready",
+        }
+    code, verdict = run_verify()
+    block = {"capture": captured, "verify_head": verdict}
+    green = code == 0 and verdict.split()[1:2] == ["GREEN"]
+    return (0 if green and captured.get("ready") else EXIT_UNVERIFIED), block
+
+
+def verify_summary(block: dict) -> str:
+    """The ``capture:`` and ``verify-head:`` segments of the summary line."""
+    captured = block["capture"]
+    if "error" in captured:
+        line = f"capture: FAILED, {captured['error']}"
+    elif not captured.get("ready"):
+        blockers = captured.get("blockers") or ["not ready"]
+        line = f"capture: NOT ready, {blockers[0]}"
+    else:
+        line = (
+            f"capture: fingerprint {captured['fingerprint']} at "
+            f"{(captured['head'] or '')[:12]}"
+        )
+    return f"{line} | {block['verify_head']}"
 
 
 def completeness(
@@ -654,17 +813,26 @@ def rebase_summary(block: dict, base: str) -> str:
         return f"rebase: already on origin/{base}"
     if outcome == "held":
         files = ", ".join(block["conflicts"])
-        return f"rebase: HELD, predicted conflict in {files}; run {block['next']}"
+        return f"rebase: HELD, predicted conflict in {files}; {block['next']}"
     if outcome == "probe-failed":
         return "rebase: not run, " + block["probe"]
     if outcome == "in-progress":
         return "rebase: not run, a rebase is already stopped here; finish or abort it"
     if outcome == "refused":
         return f"rebase: REFUSED by git, nothing in progress: {block['detail']}"
-    form = "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"
-    if outcome == "stopped":
-        return f"rebase: STOPPED mid-rebase ({form}), resolve: {block['detail']}"
-    line = f"rebase: onto origin/{base} ({form})"
+    if outcome == "audited":
+        line = "audit: resolved rebase"
+    else:
+        form = (
+            "signed" if block["signed"] else "UNSIGNED, signer locked; the gate signs"
+        )
+        if outcome == "stopped":
+            files = ", ".join(block.get("conflicts") or []) or block["detail"]
+            return (
+                f"rebase: STOPPED mid-rebase ({form}) in {files}; resolve, "
+                f"git rebase --continue, then {block['next']}"
+            )
+        line = f"rebase: onto origin/{base} ({form})"
     audit = block.get("completeness")
     if audit and audit["incomplete"]:
         files = ", ".join(f["path"] for f in audit["incomplete"])
@@ -769,8 +937,27 @@ def run(argv: list[str]) -> int:
     parser.add_argument(
         "--rebase",
         action="store_true",
-        help="with --base: also probe the signer and rebase onto origin/<base> "
-        "unless a conflict is predicted",
+        help="with --base: also probe the signer and rebase onto origin/<base>, "
+        "into the stop on a predicted conflict (held only on the WASM binary)",
+    )
+    parser.add_argument(
+        "--audit",
+        metavar="ORIG",
+        help="with --from: audit a resolved rebase's overlap merges, ORIG being "
+        "the pre-rebase head a stopped --rebase named",
+    )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="with --rebase or --audit: once the branch sits on the base, "
+        "re-capture review_diff.py --gate-only and run verify_head.py",
+    )
+    parser.add_argument(
+        "--verify-base",
+        default="main",
+        metavar="BASE",
+        help="with --audit --verify: the base branch the capture fetches and "
+        "compares against (default main; a stop's `next` names it)",
     )
     parser.add_argument(
         "--pr",
@@ -786,6 +973,11 @@ def run(argv: list[str]) -> int:
         parser.error("--rebase needs --base: it rebases onto origin/<base>")
     if args.rebase and args.branch != "HEAD":
         parser.error("--rebase rebases the checked-out branch; drop --branch")
+    if args.audit and (args.base or args.branch != "HEAD"):
+        # After the rebase, --base's capture is the new tip: a 0-commit delta.
+        parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
+    if args.verify and not (args.rebase or args.audit):
+        parser.error("--verify needs --rebase or --audit")
 
     pr = None
     if args.pr is not None:
@@ -819,6 +1011,15 @@ def run(argv: list[str]) -> int:
     if args.rebase:
         code, result["rebase"] = rebase_onto(result, args.base, args.branch)
         line += " | " + rebase_summary(result["rebase"], args.base)
+    elif args.audit:
+        code, result["rebase"] = audit_resolved(result, args.audit, new_base)
+        line += " | " + rebase_summary(result["rebase"], "")
+    # Only a branch now on the base with its overlap merges complete.
+    if args.verify and code == 0:
+        # `--rebase` just fetched; an audit's rebase landed turns earlier.
+        base = args.base or args.verify_base
+        code, result["verify"] = verify(base, fetch=bool(args.audit))
+        line += " | " + verify_summary(result["verify"])
     json.dump(result if args.full else compact(result), sys.stdout, indent=2)
     print()
     print(line, file=sys.stderr)

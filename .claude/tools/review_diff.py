@@ -56,7 +56,8 @@ with ``--spawn-check``, and refused directly under a shared temp root; see
 gate, see :func:`spawn_check`; writes nothing), ``--print-grep-excludes``
 (print the exclude flags a hoisted repo-wide grep should reuse, and exit),
 ``--rebase`` (on a stale base, ``rebase_overlap.py``'s triaged rebase, then a
-re-gate of the rebased tree: :func:`rebase_and_recheck`).
+re-gate of the rebased tree: :func:`rebase_and_recheck`), ``--verify`` (with
+``--rebase``: the landed rebase's ``verify_head.py`` run too, passed through).
 
 A stale base always carries ``rebase_overlap``, that tool's compact triage
 (:func:`rebase_triage`), its summary line on stderr, so no second call is
@@ -1928,6 +1929,10 @@ def measure_drift(base_ref: str) -> dict:
 #: ``rebase_overlap`` would widen by six often-edited tools.
 REBASE_TOOL = Path(__file__).resolve().parent / "rebase_overlap.py"
 
+#: ``rebase_overlap.py``'s ``EXIT_UNVERIFIED`` (``--verify`` not green),
+#: restated since that module is never imported here.
+REBASE_UNVERIFIED = 6
+
 
 def run_rebase_tool(argv: list[str]) -> tuple[int, dict, str]:
     """Run ``rebase_overlap.py`` with ``argv``: ``(exit, JSON, summary line)``.
@@ -1965,9 +1970,14 @@ def rebase_triage(base_ref: str, run=run_rebase_tool) -> dict:
     return {**out, "summary": line}
 
 
-def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int, dict]:
+def rebase_and_recheck(
+    verdict: dict, recheck, run=run_rebase_tool, verify: bool = False
+) -> tuple[int, dict]:
     """``--rebase``: run the triaged rebase a stale verdict asks for, then
     re-gate the rebased tree, so "stale, rebase, re-check" is one call.
+    ``verify`` passes ``--verify`` through, so a landed rebase also runs
+    ``verify_head.py``: its ``verify`` block rides the verdict and its exit
+    (``EXIT_UNVERIFIED``, 6) is the call's.
 
     Returns ``(rebase exit, verdict)``. Nothing runs when the base is fresh
     or the fetch failed (freshness unverified). A rebase that did not land
@@ -1992,7 +2002,9 @@ def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int
                 f"rebase_overlap.py --base {verdict['base']} --rebase directly",
             ],
         }
-    code, out, line = run(["--base", verdict["base"], "--rebase"])
+    code, out, line = run(
+        ["--base", verdict["base"], "--rebase", *(["--verify"] if verify else [])]
+    )
     if not isinstance(out.get("rebase"), dict):
         raise ReviewDiffError(f"rebase_overlap.py --rebase reported no rebase: {line}")
     block = {**out["rebase"], "summary": line}
@@ -2015,6 +2027,8 @@ def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int
         "rebase_overlap": triage,
         "rebase": block,
     }
+    if "verify" in out:
+        fresh["verify"] = out["verify"]
     lost = block.get("completeness", {}).get("incomplete") or []
     if lost:
         files = ", ".join(f["path"] for f in lost)
@@ -2022,6 +2036,15 @@ def rebase_and_recheck(verdict: dict, recheck, run=run_rebase_tool) -> tuple[int
             *fresh["blockers"],
             f"the rebase merged {files} with a side's added line missing; "
             "read the merge before trusting it",
+        ]
+        fresh["ready"] = False
+    if code == REBASE_UNVERIFIED:
+        # The exit and the verdict must agree: a red verify, or a capture short
+        # of ready, is never a `ready` tree whatever the re-gate read.
+        fresh["blockers"] = [
+            *fresh["blockers"],
+            "the rebased HEAD is not verified (capture or verify_head.py not "
+            "green); read `verify`",
         ]
         fresh["ready"] = False
     return code, fresh
@@ -2432,6 +2455,8 @@ GATE_ONLY_FIELDS = (
     # counts).
     "rebase_overlap",
     "rebase",
+    # `--rebase --verify`'s capture and HEAD verify, two short lines.
+    "verify",
     "diff_empty",
     # The gate records both for the enqueue's stale-review check: one hash
     # and the head it was taken at.
@@ -2638,7 +2663,15 @@ def run(argv: list[str]) -> int:
         "(signer probe, conflict prediction, merge audit) and re-gate the "
         "rebased tree; exits with the rebase's code when it is not 0",
     )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="with --rebase: pass --verify to rebase_overlap.py, so a landed "
+        "rebase also runs verify_head.py (exit 6 when not green)",
+    )
     args = parser.parse_args(argv[1:])
+    if args.verify and not args.rebase:
+        parser.error("--verify needs --rebase: it verifies the rebased tree")
     if args.rebase and (args.no_fetch or args.spawn_check or args.only):
         parser.error(
             "--rebase fetches and rewrites HEAD; drop --no-fetch / --spawn-check "
@@ -2681,6 +2714,7 @@ def run(argv: list[str]) -> int:
             lambda: gate(
                 args.base, out, fetch=False, only=args.only, overlap=args.overlap
             ),
+            verify=args.verify,
         )
         if "rebase" in verdict:
             print(verdict["rebase"]["summary"], file=sys.stderr)
