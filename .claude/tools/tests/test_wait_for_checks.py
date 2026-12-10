@@ -766,6 +766,34 @@ class WatchChecksTests(unittest.TestCase):
         line = json.loads(self.log.read_text().splitlines()[-1])
         self.assertEqual(line["open_nonrequired"], ["job1"])
 
+    def test_a_gating_name_with_no_run_yet_holds_on_every_open_run(self):
+        """A required job behind `needs:` has no run until the job it needs
+        completes, which may be the non-required one still open."""
+        gh = RecordedGh(
+            {
+                "pull": [pull()],
+                "check_runs": [check_runs("completed", "queued")]
+                + [check_runs("completed", "completed")],
+            }
+        )
+        self.assertTrue(self._watch(gh, gating=frozenset({"job0", "jobX"})))
+        self.assertEqual(self.sleeps, [20])
+        first = json.loads(self.log.read_text().splitlines()[0])
+        self.assertNotIn("open_nonrequired", first)
+
+    def test_a_failed_required_read_falls_back_to_the_mirror(self):
+        def boom(args):
+            raise wfc.WaitForChecksError("gh timed out")
+
+        with mock.patch.object(wfc, "_gh", boom):
+            self.assertEqual(
+                wfc.watch_gating(7, "o/r", frozenset({"Lint"})), frozenset({"Lint"})
+            )
+            with mock.patch.object(
+                wfc, "read_checks", lambda pr, repo: [check("Lint", "pending")]
+            ):
+                self.assertEqual(wfc.read_summary(7, "o/r")["conclusion"], "pending")
+
     def test_an_open_required_run_still_holds_the_watch(self):
         gh = RecordedGh(
             {

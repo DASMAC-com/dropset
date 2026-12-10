@@ -457,8 +457,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
    suite is an undelivered event: close and reopen the PR, re-run);
    `retry` re-runs plain.
 
-   A `nonrequired_failing` check (red, outside the ruleset) never gates: name it
-   in the summary. On `fail`, each `failing` entry is blocking; run each
+   A `nonrequired_failing` or `nonrequired_pending` check (outside the ruleset)
+   never gates: name it in the summary. An `unregistered_required` context
+   never got a run on the head: it reads pending, then `timeout`, never a pass.
+   On `fail`, each `failing` entry is blocking; run each
    `failed_steps[].next_command` (open an `external` link), never `gh api` a
    log. When that leaves the cause unread (a failure above the tail, a step that
    printed nothing), take

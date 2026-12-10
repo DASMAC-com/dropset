@@ -491,19 +491,20 @@ the gate with nothing signed or triggered. The race's rules there:
   concurrency group.
 - **A cancel is pending, never red.** The gate makes its head cancel only
   once the race has ended, so a cancelled check the race reads is never
-  its own (a stale-commit re-run in the PR's concurrency group, below).
+  that race's own (a stale-commit re-run in the PR's concurrency group,
+  below, or an earlier gate run on the same commit).
   It verified nothing, so the race leaves that stage to the local side.
-- **Only a required check counts.** The race reads only the
-  CI-mirror manifest's contexts, the required set, so a red check the
-  ruleset does not require never stops it. The wait that follows reads
-  the PR's required set (`gh pr checks --required`) when a check is red
-  or pending, and leaves a non-required red or pending check out of its
-  conclusion: the gate stays green and its line names the check
-  (`red, non-required: <name>`). Its watch returns once every required
-  run has completed, never held by a non-required one. A failed required
-  read, or one naming no listed check, counts every check as required.
-  Neither read sees a required check that has not registered, so a
-  manifest context absent from a non-empty read is pending
+- **Only a required check counts.** The race reads only the CI-mirror manifest's
+  contexts, the required set, so a red check the ruleset does not require never
+  stops it. The wait that follows reads the PR's required set
+  (`gh pr checks --required`) when a check is red or pending, and leaves a
+  non-required red or pending check out of its conclusion: the gate stays green
+  and its line names the check (`red, non-required: <name>`, or
+  `pending, non-required: <name>`). Its watch returns once every required run
+  has completed, never held by a non-required one once every required context
+  has a run. A failed required read, or one naming no listed check, counts every
+  check as required. Neither read sees a required check that has not registered,
+  so a manifest context absent from a non-empty read is pending
   (`unregistered_required`), never a pass.
 - **A remote green settles its local twin only**, as above. When the
   remote has settled every raced check, the race ends whatever the local

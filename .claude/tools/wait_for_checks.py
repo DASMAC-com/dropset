@@ -693,8 +693,11 @@ def watch_checks(
     the watch: once every one of them has completed it returns, and the log
     line names each other run still open in ``open_nonrequired`` rather than
     waiting on it, so a hung non-required check cannot time out the wait on
-    a mergeable PR. A gating run that has not registered yet is the caller's
-    pending read (:func:`summarize`'s ``unregistered_required``).
+    a mergeable PR. Until every gating name has a run, though, every open
+    run holds, as without ``gating``: a required job behind ``needs:`` gets
+    no run until the job it needs completes, which may be a non-required
+    one. A gating name that never gets a run (a commit status) leaves the
+    watch as it was before ``gating``.
 
     Each poll is two conditional reads — the pull, for the head SHA (so a push
     mid-wait moves the watch with it), and that SHA's check runs — and one log
@@ -738,7 +741,10 @@ def watch_checks(
                 errors = 0
                 open_runs = [r for r in runs if r.get("status") != "completed"]
                 line |= {"sha": sha[:12], "runs": len(runs), "open": len(open_runs)}
-                if gating is not None:
+                # A gating name with no run yet (a job behind `needs:`) may be
+                # waiting on any open run, so until each has one, all hold.
+                seen = {r.get("name") for r in runs}
+                if gating is not None and gating <= seen:
                     others = sorted(
                         str(r.get("name") or "")
                         for r in open_runs
@@ -2223,7 +2229,10 @@ def watch_gating(
     mirror set."""
     if expected is None:
         return None
-    return expected | (read_required(pr, repo) or set())
+    try:
+        return expected | (read_required(pr, repo) or set())
+    except WaitForChecksError:
+        return expected  # a transient gh failure costs the extra names only
 
 
 def read_summary(pr: int, repo: str, expected: frozenset[str] | None = None) -> dict:
@@ -2231,7 +2240,10 @@ def read_summary(pr: int, repo: str, expected: frozenset[str] | None = None) -> 
     when a check is red or pending (a green read needs no second call)."""
     checks = read_checks(pr, repo)
     unsettled = any((c.get("bucket") or "").lower() in GATED_BUCKETS for c in checks)
-    required = read_required(pr, repo) if unsettled else None
+    try:
+        required = read_required(pr, repo) if unsettled else None
+    except WaitForChecksError:
+        required = None  # counts every check as required, the safe side
     return summarize(checks, required, expected)
 
 
