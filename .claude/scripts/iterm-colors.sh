@@ -100,8 +100,8 @@ boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 # returns (a probe hook saw no row at fire time, nor 1.5 s into the hook), so
 # this waits for it, up to TRANSCRIPT_ROW_WAIT_TICKS tenths of a second, and the
 # painter runs it in the background. Fail open: no row in time, or no readable
-# transcript, counts as the operator's, the safe side, since an under-stamp
-# only delays a tab's promotion.
+# transcript, counts as the operator's, so a typed prompt is never missed; the
+# cost is at worst a spurious presence stamp.
 prompt_is_operator() {
   case "$1" in
     "<task-notification"* | "<cross-session-message"*) return 1 ;;

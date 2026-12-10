@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Behavior tests for the iTerm attention signal (stdlib unittest).
 
-Two operator-facing rules, both driven against the real shell, for the reason
+Three operator-facing rules, all driven against the real shell, for the reason
 `test_iterm_heal.py` gives: the painter and the monitor stay bash, so the tests
 run them in a subprocess rather than porting the logic to have something
 importable to test.
@@ -14,6 +14,9 @@ importable to test.
 * **Self-waiting is quiet.** A `Stop` with a background task or a scheduled
   wake-up in flight paints the slate rather than green, and the notifications
   this integration owns go out only for the needs-operator class.
+* **Only the operator stamps presence.** A prompt opening a wrapper tag, or
+  whose transcript row is a scheduled fire's or a meta row, writes no
+  presence stamp; an answered selector does.
 """
 
 from __future__ import annotations
@@ -754,7 +757,10 @@ class AScheduledFireIsKnownByItsTranscriptRow(Harness):
     def write(self, *rows: str):
         # An earlier turn's typed row, so a match must key on the prompt_id.
         earlier = _row("an-earlier-prompt", turnOrigin="human")
-        self.transcript.write_text("\n".join([earlier, *rows]) + "\n", encoding="utf-8")
+        # Atomic, so a poll mid-write never reads a torn row.
+        staged = self.transcript.with_suffix(".tmp")
+        staged.write_text("\n".join([earlier, *rows]) + "\n", encoding="utf-8")
+        os.replace(staged, self.transcript)
 
     def is_operator(self, prompt="carry on", prompt_id=PROMPT_ID) -> bool:
         run = self.shell(
@@ -824,6 +830,18 @@ class AScheduledFireIsKnownByItsTranscriptRow(Harness):
         self.fire()
         # A prompt_id the painter dropped would fail open and stamp at once.
         time.sleep(0.5)
+        self.assertFalse(self.stamp.exists())
+
+    def test_the_painter_returns_before_the_row_is_written(self):
+        # The row lands only once the hook returns, so a check run inline
+        # would wait out its budget, fail open and stamp a scheduled fire.
+        self.env["ITERM_TRANSCRIPT_ROW_WAIT_TICKS"] = "30"
+        self.write()
+        started = time.monotonic()
+        self.fire()
+        self.assertLess(time.monotonic() - started, 2)
+        self.write(_row(PROMPT_ID, turnOrigin="scheduled"))
+        time.sleep(1)
         self.assertFalse(self.stamp.exists())
 
 
