@@ -138,7 +138,7 @@ Review with a resume brief naming what is open. Otherwise one `AskUserQuestion`,
   carries the spec line when a spec file is at the root; when
   neither names anything, the brief is one line saying the
   operator parked it at the close ask. End on
-  `close_session.py --park --issue ENG-###`. For a parent, its
+  `close_session.py --park`. For a parent, its
   description says **every child stays blocked until this issue is
   Done**.
 
