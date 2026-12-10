@@ -108,9 +108,8 @@ see the toolchain reword the line: re-capture it from a scratch build on
 every toolchain bump. The TUI's in-app deploy runs `anchor build` directly;
 `make tui-prebuild` builds through the wrapper first, so that build is
 normally a no-op, but an in-app rebuild after a source edit is not scanned
-(localnet only). A TUI started from a pooled dropset shell inherits the
-pool's hash switch, so its first in-app build compiles once under that hash
-instead of reusing the prebuild.
+(localnet only). That build drops the pool's hash switch too
+(`tui/src/deploy.rs`), so from a pooled shell it still reuses the prebuild.
 
 **Largest frames, measured 2026-11-30** on the default build: the stable sort
 `swap` runs over its heap entries (`driftsort_main`) addresses 2,048 bytes of

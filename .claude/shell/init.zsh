@@ -106,9 +106,9 @@ typeset -gA _DS_CARGO_POOL_OWNED
 # Whether value $2 of per-checkout variable $1 has a shape the hook itself
 # exports: a lane directory for the target dir; the literal `dropset-pool` for
 # the hash switch; otherwise the base repo or one worktree, plus the wrapper's
-# path for the wrapper key. A child shell inherits
-# the variables but not the map (zsh cannot export one), so the shape is how it
-# tells an inherited value from a hand pin.
+# path for the wrapper key. A child shell inherits the variables but not the
+# map (zsh cannot export one), so the shape is how it tells an inherited value
+# from a hand pin.
 _ds_cargo_pool_keyed() {
   local root="$2" rest
   # The lane is the build dir; a lane-shaped target dir is the pre-split

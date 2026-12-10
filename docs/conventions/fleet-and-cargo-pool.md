@@ -49,9 +49,11 @@ so the session — and every Bash command its agent runs — inherits the pool
   not a fixed list. Any value restores the hash and is mixed into every
   unit's hash, so each lane rebuilds once. Only exactly `dropset-pool`
   counts as the hook's own; any other value is a hand pin. Because the
-  value changes the program's bytes, every SBF build target strips it
-  (`programs/dropset/release/sbf_build.py`): the SBF triple has its own
-  `deps/`, so the `.so` stays what a build outside the pool makes.
+  value changes the program's bytes, every SBF build target and the
+  TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,
+  `tui/src/deploy.rs`), so the `.so` stays what a build outside the pool
+  makes. That reopens no race: a pooled build resolves only the hashed
+  names, never the unhashed files a stripped build writes.
   **Provisional**: the variable is cargo-internal and undocumented,
   pending a survey of the supported ways to share a build dir; it ends
   in a replacement or a ruling that this stays.

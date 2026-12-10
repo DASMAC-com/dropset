@@ -365,8 +365,9 @@ def race_attribution(log: Path, env=None) -> str:
     ``RUSTC_WORKSPACE_WRAPPER`` (``-`` when unset), and ``crate`` every crate
     rustdoc could not find in the doctest section, ``+``-joined. The trigger is
     a sibling's rewrite of a shared upstream slot; the crate named sits on
-    the stale edge and need not be the rewritten one. A key naming another checkout points at a shared key;
-    one naming this checkout points at a slot the key cannot reach, an
+    the stale edge and need not be the rewritten one. A key naming another
+    checkout points at a shared key; one naming this checkout points at a
+    slot the key cannot reach, an
     unhashed cdylib rlib (a session launched before the pool's
     ``__CARGO_DEFAULT_LIB_METADATA``, or a cargo that dropped it).
     """

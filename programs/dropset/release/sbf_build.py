@@ -15,11 +15,12 @@ any stack-overflow line was seen, else 0.
 
 The build runs without ``__CARGO_DEFAULT_LIB_METADATA``, which the dropset
 shell's cargo pool exports: cargo mixes its value into every unit's hash,
-which changes the program's bytes (measured on a ``make program``). The SBF
-target has its own ``deps/``, apart from the host doctests the variable
-protects, so dropping it reopens no race and keeps the artifact what a
-build outside the pool produces (``docs/conventions/fleet-and-cargo-pool.md``
-→ "The cargo pool").
+which changes the program's bytes (measured on a ``make program``). Dropping
+it keeps the artifact what a build outside the pool produces and reopens no
+race: a pooled build resolves only the hashed names, so the unhashed files a
+stripped build writes (the SBF triple's, and the host units an IDL build
+compiles) are never a pooled reader's
+(``docs/conventions/fleet-and-cargo-pool.md`` → "The cargo pool").
 """
 
 import os
