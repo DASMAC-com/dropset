@@ -498,12 +498,13 @@ AUDIT_IGNORE_FILES = (
 FRONTEND_PIN_FILES = ("frontend/package.json",)
 
 #: The ``cfg/`` files only an ungated lint hook or a ``.claude/tools`` tool
-#: reads, which no build or test result depends on: the CI mirror manifest,
-#: the skill-size and pointer-budget baselines, and the linters' own configs.
-#: The remote ``tools`` class claims them (``ci_mirror_check.REMOTE_CLASSES``)
-#: so a change to one alone stays off the reach action's ``unclaimed``
-#: filter. ``cfg/pre-commit-lint.yml`` is not one: it sets the clippy and
-#: rustdoc hooks the rust class runs, so it stays unclaimed.
+#: reads, so a change to one reaches the ungated Lint job and the tools tests
+#: alone: the CI mirror manifest, the skill-size and pointer-budget
+#: baselines, and the linters' own configs. The remote ``tools`` class claims
+#: them (``ci_mirror_check.REMOTE_CLASSES``) so a change to one alone stays
+#: off the reach action's ``unclaimed`` filter. ``cfg/pre-commit-lint.yml`` is
+#: not one: it sets the clippy and rustdoc hooks the rust class runs, so it
+#: stays unclaimed.
 TOOL_CFG_FILES = (
     "cfg/ci-mirror.json",
     "cfg/cspell.yml",
@@ -535,7 +536,8 @@ FRONTEND_PATHS = (
 #: this tuple), through :func:`reaches_tools_tests`. It holds every glob of
 #: the remote ``tools`` class and ``every`` class
 #: (``ci_mirror_check.REMOTE_CLASSES``, whose reach finding enforces both):
-#: all of ``.claude/``, every doc and markdown file, the dictionary. The rest
+#: all of ``.claude/``, every doc and markdown file, the dictionary, the
+#: audit ignore files, the frontend pin and :data:`TOOL_CFG_FILES`. The rest
 #: are the Python trees, the reach action (the mirror check), ``.gitignore``
 #: (the scratch-path check) and the release tree.
 TOOLS_TESTS_REACH = (

@@ -847,9 +847,10 @@ builds neither Rust nor the frontend. The audit ignore files,
 `frontend/package.json` and the `cfg/` files only a lint hook or a tool
 reads (`review_diff.TOOL_CFG_FILES`: the CI-mirror manifest, the
 skill-size and pointer-budget baselines, the linters' configs) claim
-`tools` too, as in the local gate. `cfg/pre-commit-lint.yml` stays
-unclaimed, since it sets the clippy and rustdoc hooks the `rust` class
-runs.
+`tools` too, as in the local gate, where the CI-mirror manifest alone
+still reaches every class as one of the gate's own inputs.
+`cfg/pre-commit-lint.yml` stays unclaimed, since it sets the clippy and
+rustdoc hooks the `rust` class runs.
 
 - **The queue runs every step but the decks build.** The action's
   filter steps run only on `pull_request`, except the `decks` step (see
