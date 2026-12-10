@@ -70,10 +70,11 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Clean tree, then rebase onto the base.** Uncommitted changes → stop; ask
    for a commit. One call triages the base delta, probes the signer, rebases:
-   `rebase_overlap.py --base <base> --pr --rebase`, at a re-rebase (steps 5,
-   6, 11) `--rebase --verify` without `--pr`, backgrounded: on the base it
-   re-captures the fingerprint and runs `verify_head.py`, so neither is a turn
-   of its own (exit 6: not green). A `LOCKED` signer never stops it: it rebases
+   `rebase_overlap.py --base <base> --pr --rebase`; a re-rebase (steps 5, 6,
+   11, 20) is the stale `review_diff.py` re-run with `--rebase --verify`,
+   backgrounded, which passes `--verify` through: on the base it re-captures
+   the fingerprint and runs `verify_head.py`, so neither is a turn of its own
+   (exit 6: not green). A `LOCKED` signer never stops it: it rebases
    `--no-gpg-sign` and step 17 signs once (`docs/conventions/commits-and-prs.md`
    → "Signing defers to the merge gate"). Exit 1: git failed or refused, nothing
    in progress; 3, **held** (a predicted WASM-binary conflict, nothing moved):
@@ -167,10 +168,10 @@ The one `AskUserQuestion` exists only to opt down; reached through
      --out <scratchpad>/review-diff.txt --overlap
    ```
 
-   - **`ready` is the gate**: a stale base → re-run with `--rebase`, read by
-     `rebase.outcome` (step 2's exits); a disjoint drift needs none. The tool
-     owns every path list; an unlisted generated family joins `DIFF_EXCLUDES` in
-     this PR, the material naming its paths until then.
+   - **`ready` is the gate**: a stale base → re-run with `--rebase --verify`,
+     read by `rebase.outcome` (step 2's exits); a disjoint drift needs none. The
+     tool owns every path list; an unlisted generated family joins
+     `DIFF_EXCLUDES` in this PR, the material naming its paths until then.
    - **Echo `tier`, or override it naming the field and a reason**,
      upward freely; the summary names tier, override with its reason,
      and gate-added lenses.
@@ -265,7 +266,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    and re-check the same call, never a `rebase_overlap.py` turn after it:
 
    ```sh
-   python3 .claude/tools/review_diff.py --base <base> --gate-only --rebase
+   python3 .claude/tools/review_diff.py --base <base> --gate-only --rebase \
+     --verify
    ```
 
    A rebase that changes the diff re-runs the affected lenses, then a
@@ -333,7 +335,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or
    suite. `targets` is `null` while a rebase is due: re-check with
-   `--rebase`. Otherwise run each `run: true` entry through
+   `--rebase --verify`. Otherwise run each `run: true` entry through
    `run_quiet.py` (`make test` is step 17's `verify_head.py --full`)
    and record each skip's `reason`; never re-derive the list (rules:
    the tool's docstring). `merge_group` runs everything.
@@ -502,7 +504,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    - **Re-grade step 3**: a part neither filed nor dropped blocks.
    - **Re-read each overlap PR step 5 named**
      (`gh api graphql -F n=<N> -F query=@.claude/tools/queue_state.graphql`):
-     `MERGED` → rebase, re-verify; a `mergeQueueEntry` → park, or
+     `MERGED` → step 2's re-rebase; a `mergeQueueEntry` → park, or
      enqueue saying a dequeue is likely.
    - **A new migration checks number collisions**
      (`migration_collisions.py --others-from-gh`): `collision` and

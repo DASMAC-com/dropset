@@ -654,10 +654,12 @@ class FetchModeTests(unittest.TestCase):
         self.assertEqual(block["predicted"], ["pnpm-lock.yaml"])
         self.assertEqual(block["conflicts"], ["pnpm-lock.yaml"])
         self.assertTrue(ro.rebase_in_progress())
+        # Pinned to the tip it replayed onto, never the movable origin/main.
         self.assertEqual(
             block["next"],
             "python3 .claude/tools/rebase_overlap.py --from "
-            f"{self.fork_point} --to origin/main --audit {head}",
+            f"{self.fork_point} --to {self.upstream_tip} --audit {head} "
+            "--verify-base main",
         )
         self.assertIn("git rebase --continue, then python3", err)
 
@@ -723,7 +725,6 @@ class FetchModeTests(unittest.TestCase):
         for argv in (
             ["--base", "main", "--audit", "abc"],
             ["--from", "x", "--verify"],
-            ["--from", "x", "--to", "main", "--audit", "abc", "--verify"],
         ):
             with (
                 self.subTest(argv=argv),
@@ -751,7 +752,8 @@ class FetchModeTests(unittest.TestCase):
     def test_verify_captures_and_verifies_after_a_landed_rebase(self):
         code, printed, err, cap, ver = self._verify_rebase(self.READY)
         self.assertEqual(code, 0)
-        cap.assert_called_once_with("main")
+        # This call just fetched, so the capture does not fetch again.
+        cap.assert_called_once_with("main", False)
         ver.assert_called_once_with()
         self.assertEqual(printed["verify"]["capture"]["fingerprint"], "f" * 64)
         self.assertIn(f"capture: fingerprint {'f' * 64} at {'a' * 12}", err)
@@ -761,9 +763,56 @@ class FetchModeTests(unittest.TestCase):
         code, *_ = self._verify_rebase(self.READY, (1, "verify-head: RED lint"))
         self.assertEqual(code, ro.EXIT_UNVERIFIED)
         blocked = dict(self.READY, ready=False, blockers=["empty diff"])
-        code, _, err, _, _ = self._verify_rebase(blocked)
+        code, _, err, _, ver = self._verify_rebase(blocked)
         self.assertEqual(code, ro.EXIT_UNVERIFIED)
         self.assertIn("capture: NOT ready, empty diff", err)
+        # A capture short of ready buys no verify run.
+        ver.assert_not_called()
+
+    def _resolved_stop(self, keep_ours: bool):
+        """A predicted conflict rebased into the stop, resolved, continued;
+        returns the stop's `next` argv."""
+        self._conflicting_commit()
+        _, block, _, _ = self._rebase()
+        body = "pnpm-lock.yaml\n" + ("this branch's lock\n" if keep_ours else "")
+        with open("pnpm-lock.yaml", "w", encoding="utf-8") as fh:
+            fh.write(body)
+        self._git(self.clone, "add", "pnpm-lock.yaml")
+        self._git(self.clone, "-c", "core.editor=true", "rebase", "--continue")
+        return block["next"].split()[1:]
+
+    def _audit_verify(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.object(ro, "capture", return_value=self.READY) as cap,
+            mock.patch.object(ro, "run_verify",
+                              return_value=(0, "verify-head: GREEN x")) as ver,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):  # fmt: skip
+            code = ro.run([*argv, "--verify"])
+        return code, cap, ver
+
+    def test_audit_verify_fetches_its_capture_on_the_named_base(self):
+        code, cap, ver = self._audit_verify(self._resolved_stop(keep_ours=True))
+        self.assertEqual(code, 0)
+        # The audit's rebase landed turns earlier, so its capture fetches.
+        cap.assert_called_once_with("main", True)
+        ver.assert_called_once_with()
+
+    def test_an_incomplete_audit_never_verifies(self):
+        code, cap, ver = self._audit_verify(self._resolved_stop(keep_ours=False))
+        self.assertEqual(code, ro.EXIT_INCOMPLETE)
+        cap.assert_not_called()
+        ver.assert_not_called()
+
+    def test_branch_commit_files_keeps_a_file_a_later_commit_nets_back(self):
+        self._conflicting_commit()
+        self._git(self.clone, "revert", "--no-edit", "--no-gpg-sign", "HEAD")
+        files = ro.branch_commit_files(f"{self.fork_point}..HEAD")
+        self.assertIn("pnpm-lock.yaml", files)
+        # The two-dot tree diff the audit used to read drops it.
+        self.assertNotIn("pnpm-lock.yaml", rd.changed_files(f"{self.fork_point}..HEAD"))
 
     def test_verify_never_runs_on_a_rebase_that_stopped(self):
         self._conflicting_commit()

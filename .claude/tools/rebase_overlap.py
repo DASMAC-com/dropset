@@ -54,8 +54,11 @@ Usage::
     python3 .claude/tools/rebase_overlap.py --base main --rebase --verify
 
     # After resolving a stopped rebase and `git rebase --continue`: the merge
-    # audit of each overlap file, the `next` a stop names (`--verify` too).
-    python3 .claude/tools/rebase_overlap.py --from <prev> --audit <orig>
+    # audit of each overlap file, the `next` a stop names (`--verify` too,
+    # whose capture then fetches <base>). `--to` is the SHA the rebase landed
+    # on, so a later fetch cannot move the audited tip.
+    python3 .claude/tools/rebase_overlap.py --from <prev> --to <onto-sha> \\
+        --audit <orig> --verify-base <base>
 
     # `review-pr` step 1 and 2 in one: the PR's state (`--pr`, a `pr` block and
     # a `pr:` segment; a PR on another base refuses before the fetch), then
@@ -551,12 +554,24 @@ def predicted_conflicts(new_base: str, branch: str = "HEAD") -> list[str]:
     return sorted({p for p in proc.stdout.splitlines()[1:] if p.strip()})
 
 
-def audit_command(previous_base: str, target: str, orig: str) -> str:
-    """The ``--audit`` call that checks a resolved rebase's overlap merges."""
+def audit_command(previous_base: str, onto: str, orig: str, base: str) -> str:
+    """The ``--audit`` call that checks a resolved rebase's overlap merges.
+
+    ``onto`` is the SHA the rebase replayed onto, never ``origin/<base>``: a
+    fetch between the stop and the audit would move that ref, and the newer
+    base's lines would read as lost from ``HEAD``.
+    """
     return (
         f"python3 .claude/tools/rebase_overlap.py --from {previous_base} "
-        f"--to {target} --audit {orig}"
+        f"--to {onto} --audit {orig} --verify-base {base}"
     )
+
+
+def branch_commit_files(rev_range: str) -> list[str]:
+    """Every file any commit in ``rev_range`` touched, a later commit's net
+    revert included, where a range's two-dot tree diff would drop it."""
+    out = _git(["log", "--format=", "--name-only", "--no-renames", rev_range])
+    return sorted({p for p in out.splitlines() if p.strip()})
 
 
 def unmerged_files() -> list[str]:
@@ -635,7 +650,7 @@ def rebase_onto(result: dict, base: str, branch: str = "HEAD") -> tuple[int, dic
             return 1, block
         block.update(
             conflicts=unmerged_files(),
-            next=audit_command(result["previous_base"], target, orig),
+            next=audit_command(result["previous_base"], resolve(target), orig, base),
         )
         return EXIT_STOPPED, block
     block["outcome"] = "rebased"
@@ -653,30 +668,33 @@ def audit_resolved(result: dict, orig: str, target: str) -> tuple[int, dict]:
 
     ``orig`` is the pre-rebase head a stopped ``--rebase`` named in its
     ``next``; ``HEAD`` holds the resolutions. The overlap is the base's files
-    against the branch's **before** the rebase (``previous_base..orig``): a
-    resolution that took the base's side leaves the branch no longer touching
-    the file, which is exactly the loss to catch. A rebase still in progress
-    is exit 1 (nothing to audit yet); a lost line is ``EXIT_INCOMPLETE``.
+    against every file the branch's commits touched **before** the rebase
+    (``previous_base..orig``, commit by commit): a resolution that took the
+    base's side leaves the branch no longer touching the file, which is
+    exactly the loss to catch, and a file a later commit nets back was still
+    replayed, and maybe resolved, on the way. A rebase still in progress is
+    exit 1 (nothing to audit yet); a lost line is ``EXIT_INCOMPLETE``.
     """
     if rebase_in_progress():
         return 1, {"outcome": "in-progress"}
     previous = result["previous_base"]
-    ours = set(changed_files(f"{previous}..{orig}"))
+    ours = set(branch_commit_files(f"{previous}..{orig}"))
     paths = sorted(set(result["base_files"]) & ours)
     audit = completeness(paths, previous, orig, target)
     block = {"outcome": "audited", "completeness": audit}
     return (EXIT_INCOMPLETE if audit["incomplete"] else 0), block
 
 
-def capture(base: str) -> dict:
+def capture(base: str, fetch: bool = False) -> dict:
     """``review_diff.py --base <base> --gate-only``'s verdict on the rebased
-    tree, without a second fetch: the call that landed the rebase fetched.
+    tree. ``--rebase`` passes no ``fetch``, since that call just fetched;
+    ``--audit`` fetches, as its rebase landed turns earlier.
 
     Kept to the fields a caller records: the fingerprint the enqueue compares,
     the head it was taken at, ``ready`` and the blockers.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        verdict = review_gate(base, Path(tmp) / "capture.diff", fetch=False)
+        verdict = review_gate(base, Path(tmp) / "capture.diff", fetch=fetch)
     return {k: verdict.get(k) for k in ("fingerprint", "head", "ready", "blockers")}
 
 
@@ -702,15 +720,21 @@ def run_verify() -> tuple[int, str]:
     )
 
 
-def verify(base: str) -> tuple[int, dict]:
+def verify(base: str, fetch: bool = False) -> tuple[int, dict]:
     """``--verify``: once the branch sits on the base, re-capture the review
     fingerprint and run the HEAD verify, the two calls a session made as turns
     of their own after every landed rebase. ``EXIT_UNVERIFIED`` when the
-    capture is not ready or the verify is not green; the rebase is kept."""
+    capture is not ready or the verify is not green; the rebase is kept. A
+    capture short of ready skips the verify, whose minutes buy no verdict."""
     try:
-        captured = capture(base)
+        captured = capture(base, fetch)
     except ReviewDiffError as exc:
         captured = {"error": str(exc)}
+    if not captured.get("ready"):
+        return EXIT_UNVERIFIED, {
+            "capture": captured,
+            "verify_head": "verify-head: not run, the capture is not ready",
+        }
     code, verdict = run_verify()
     block = {"capture": captured, "verify_head": verdict}
     green = code == 0 and verdict.split()[1:2] == ["GREEN"]
@@ -929,6 +953,13 @@ def run(argv: list[str]) -> int:
         "re-capture review_diff.py --gate-only and run verify_head.py",
     )
     parser.add_argument(
+        "--verify-base",
+        default="main",
+        metavar="BASE",
+        help="with --audit --verify: the base branch the capture fetches and "
+        "compares against (default main; a stop's `next` names it)",
+    )
+    parser.add_argument(
         "--pr",
         nargs="?",
         const="",
@@ -947,11 +978,6 @@ def run(argv: list[str]) -> int:
         parser.error("--audit needs --from, the pre-rebase merge-base, on HEAD")
     if args.verify and not (args.rebase or args.audit):
         parser.error("--verify needs --rebase or --audit")
-    target = args.new_base or "origin/main"
-    if args.verify and args.audit and not target.startswith("origin/"):
-        parser.error(
-            "--verify re-captures against origin/<base>; pass --to origin/<base>"
-        )
 
     pr = None
     if args.pr is not None:
@@ -990,8 +1016,9 @@ def run(argv: list[str]) -> int:
         line += " | " + rebase_summary(result["rebase"], "")
     # Only a branch now on the base with its overlap merges complete.
     if args.verify and code == 0:
-        base = args.base or new_base.removeprefix("origin/")
-        code, result["verify"] = verify(base)
+        # `--rebase` just fetched; an audit's rebase landed turns earlier.
+        base = args.base or args.verify_base
+        code, result["verify"] = verify(base, fetch=bool(args.audit))
         line += " | " + verify_summary(result["verify"])
     json.dump(result if args.full else compact(result), sys.stdout, indent=2)
     print()

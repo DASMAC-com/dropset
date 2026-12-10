@@ -582,6 +582,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual((code, v["ready"]), (5, False))
         self.assertIn("merged x", v["blockers"][0])
 
+        # `--verify` passes through, and its block and exit ride the verdict.
+        checked = {"capture": {"ready": True}, "verify_head": "verify-head: RED x"}
+        run = mock.Mock(return_value=(6, {"rebase": clean, "verify": checked}, "l"))
+        code, v = rd.rebase_and_recheck(stale, lambda: dict(fresh), run, verify=True)
+        run.assert_called_once_with(["--base", "main", "--rebase", "--verify"])
+        self.assertEqual((code, v["verify"]), (6, checked))
+        self.assertIn("verify", rd.gate_only(v))
+
         held = {"outcome": "held", "conflicts": ["x"]}
         recheck = mock.Mock()
         code, v = rd.rebase_and_recheck(stale, recheck, tool(3, held))

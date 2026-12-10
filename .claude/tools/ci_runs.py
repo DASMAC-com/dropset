@@ -79,10 +79,10 @@ make over the MCP a turn earlier, so it can no longer run ahead of the gate.
 It exits 0 when the verdict's ``hint.gate`` is ``green``, 1 on any other
 verdict (the ``--verdict-out`` file holds it, cleared before the wait so a
 stale one is never read; a wait that wrote none says ``no verdict
-written``), 2 when a entry_check refuses, the verdict file cannot be cleared, a
-knob is refused, the re-sign or the trigger refuses, or the trigger commit
-never registered a
-check (nothing waited on), 3 when the signer is locked — held, with no
+written``), 2 when an entry check refuses, the verdict file cannot be
+cleared, a knob is refused, the re-sign or the trigger refuses, or the
+trigger commit never registered a check (nothing waited on), 3 when the
+signer is locked — held, with no
 trigger made — and 4 when the local gate ended anything but ``GREEN``
 (the line carries its verdict; nothing waited on).
 
