@@ -269,8 +269,9 @@ fn signing(
     output
 }
 
-/// The failover cursor over the populated list: every move's log line
-/// and `Debug`, through every cause on both sides, to the backoff.
+/// The failover cursor over the populated two-entry list: every move's log
+/// line and `Debug`, through every cause on both sides, a backoff, a
+/// failure while backed off, and a second round from entry 1.
 fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
     use super::failover::{Failover, FailoverCause};
     use super::RpcSide::{Http, Ws};
@@ -278,16 +279,21 @@ fn failover_lines(list: &super::RpcEndpoints) -> Vec<String> {
     let mut cursor = Failover::new("base", list);
     let mut output = vec![format!("{:?}", cursor.start())];
     cursor.connected();
-    let moves = [
+    let first = [
         (Http, FailoverCause::Connect),
         (Ws, FailoverCause::Timeout),
         (Http, FailoverCause::Auth),
         (Ws, FailoverCause::RateLimit),
-        (Http, FailoverCause::Server),
     ];
-    for (side, cause) in moves {
-        let step = cursor.failed(side, cause);
-        output.push(format!("{} {step:?}", step.line));
+    let second = [(Ws, FailoverCause::Server), (Http, FailoverCause::Server)];
+    for (round, moves) in [&first[..], &second[..]].into_iter().enumerate() {
+        if round > 0 {
+            output.push(format!("{:?}", cursor.start()));
+        }
+        for &(side, cause) in moves {
+            let step = cursor.failed(side, cause);
+            output.push(format!("{} {step:?}", step.line.as_deref().unwrap_or("")));
+        }
     }
     output.push(format!("{cursor:?}"));
     output

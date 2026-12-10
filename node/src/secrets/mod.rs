@@ -119,8 +119,8 @@ impl RpcMap {
     }
 }
 
-/// Which side of an entry a URL is: the one a failure came from, when an
-/// endpoint fails over.
+/// Which side of an entry a URL is; in failover, the side a failure came
+/// from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RpcSide {
     Http,

@@ -117,9 +117,10 @@ test ("The database"). Two tests hold the rule:
 Each chain has one failover cursor over its RPC list
 (`node/src/secrets/failover.rs`), driven by the client that owns the
 chain's connection. The cursor does no I/O and holds no timer: it is
-told what happened and answers which entry to try next. Excluding the
-chain's markets, the resync and the reconnect backoff are the
-client's.
+told what happened and answers which entry to try next. The client
+owns excluding the chain's markets, the resync and the reconnect
+backoff, and reports each failure of an entry once, dropping a late
+report from an entry it has already left.
 
 - An entry is one provider. A failure on its HTTP side or its
   websocket side fails the whole entry, and both sides move to the
@@ -136,7 +137,9 @@ client's.
   itself. A reconnect for any other reason starts at entry 1.
 - A round in which every entry fails hands back to the client's
   reconnect backoff, after which a new round starts at entry 1. A
-  list of one entry follows the same rule.
+  failure reported during the backoff, or before the first round,
+  moves nothing and logs nothing. A list of one entry follows the
+  same rule.
 - Every move logs one line naming the chain, the failing side, the
   cause, the host left and the host tried (or the backoff), each host
   printed as host and port only:

@@ -61,11 +61,28 @@ pub enum Next<'a> {
     Backoff,
 }
 
-/// One move of the cursor: where to go next, and the one line it logs.
+/// What the cursor answers to a failure: where the caller goes next, and
+/// the one line it logs when it moved.
 #[derive(Debug)]
 pub struct Move<'a> {
+    /// Where the caller goes next.
     pub next: Next<'a>,
-    pub line: String,
+    /// The line to log, its hosts printed as host and port only; `None`
+    /// when the cursor did not move (a failure while backed off).
+    pub line: Option<String>,
+}
+
+/// Where the cursor stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Before the first round, and between a round whose every entry
+    /// failed and the next [`Failover::start`].
+    BackedOff,
+    /// A round is under way, having tried this many entries, the current
+    /// one included.
+    Round(usize),
+    /// The current entry connected and is in use.
+    InUse,
 }
 
 /// One chain's cursor. A connect **round** tries the entries in order,
@@ -76,18 +93,18 @@ pub struct Failover<'a> {
     endpoints: &'a [RpcEndpoint],
     /// The entry in use, or being tried while a round is under way.
     current: usize,
-    /// While a round is under way, how many entries it has tried, the
-    /// current one included; `None` once one connected.
-    tried: Option<usize>,
+    state: State,
 }
 
 impl<'a> Failover<'a> {
+    /// A cursor for `chain` over its list, backed off until the first
+    /// [`Failover::start`].
     pub fn new(chain: &str, endpoints: &'a RpcEndpoints) -> Failover<'a> {
         Failover {
             chain: chain.to_owned(),
             endpoints: &endpoints.0,
             current: 0,
-            tried: None,
+            state: State::BackedOff,
         }
     }
 
@@ -95,46 +112,59 @@ impl<'a> Failover<'a> {
     /// backoff, and a reconnect for any reason but a failure with a cause.
     pub fn start(&mut self) -> &'a RpcEndpoint {
         self.current = 0;
-        self.tried = Some(1);
+        self.state = State::Round(1);
         &self.endpoints[0]
     }
 
     /// The entry being tried connected, and is now in use.
     pub fn connected(&mut self) {
-        self.tried = None;
+        self.state = State::InUse;
     }
 
     /// The entry in use or being tried failed on `side` with `cause`; the
     /// endpoint fails as one unit, both sides together. A failure of the
     /// entry in use starts a round at the entry after it, wrapping once
     /// through the list; a round whose every entry failed ends in
-    /// [`Next::Backoff`].
+    /// [`Next::Backoff`], and a failure while backed off stays there.
+    ///
+    /// Report each failure of an entry once: the caller, which owns the
+    /// connections, drops a late report from the side of an entry it has
+    /// already left, since the cursor would charge it to the entry now
+    /// being tried.
     pub fn failed(&mut self, side: RpcSide, cause: FailoverCause) -> Move<'a> {
-        let left = &self.endpoints[self.current];
-        let tried = self.tried.unwrap_or(0);
+        let tried = match self.state {
+            State::BackedOff => {
+                return Move {
+                    next: Next::Backoff,
+                    line: None,
+                }
+            }
+            State::Round(tried) => tried,
+            State::InUse => 0,
+        };
         let head = format!(
             "dropset-node rpc {}: {side} failed ({cause}) on {}",
             self.chain,
-            url(left, side)
+            url(&self.endpoints[self.current], side)
         );
         if tried >= self.endpoints.len() {
-            self.tried = None;
+            self.state = State::BackedOff;
             return Move {
                 next: Next::Backoff,
-                line: format!("{head}; every endpoint failed, backing off"),
+                line: Some(format!("{head}; every endpoint failed, backing off")),
             };
         }
         self.current = (self.current + 1) % self.endpoints.len();
-        self.tried = Some(tried + 1);
+        self.state = State::Round(tried + 1);
         let next = &self.endpoints[self.current];
         Move {
             next: Next::Try(next),
-            line: format!("{head}; trying {}", url(next, side)),
+            line: Some(format!("{head}; trying {}", url(next, side))),
         }
     }
 }
 
-/// The URL an endpoint's `side` is, which prints as its host and port.
+/// The endpoint's URL on `side`; it prints as host and port only.
 fn url(endpoint: &RpcEndpoint, side: RpcSide) -> &RpcUrl {
     match side {
         RpcSide::Http => &endpoint.http,
@@ -269,6 +299,38 @@ mod tests {
                 vec![Start, Fail(Http, Timeout), Start, Connected],
                 vec![Entry(1), Backoff, Entry(1)],
             ),
+            (
+                "a failure while backed off stays there; the next round is whole",
+                3,
+                vec![
+                    Start,
+                    Fail(Http, Connect),
+                    Fail(Http, Connect),
+                    Fail(Http, Connect),
+                    Fail(Ws, Connect),
+                    Start,
+                    Fail(Http, Timeout),
+                    Fail(Http, Timeout),
+                    Fail(Http, Timeout),
+                ],
+                vec![
+                    Entry(1),
+                    Entry(2),
+                    Entry(3),
+                    Backoff,
+                    Backoff,
+                    Entry(1),
+                    Entry(2),
+                    Entry(3),
+                    Backoff,
+                ],
+            ),
+            (
+                "a failure before the first start backs off",
+                2,
+                vec![Fail(Ws, Connect), Start],
+                vec![Backoff, Entry(1)],
+            ),
         ];
         for (name, n, events, expected) in cases {
             assert_eq!(run(n, &events), expected, "{name}");
@@ -284,22 +346,48 @@ mod tests {
         )
         .expect("valid");
         let mut cursor = Failover::new("base", &endpoints);
+        let mut line = |side, cause| cursor.failed(side, cause).line;
+        assert_eq!(line(Http, Connect), None, "no line before the first start");
         cursor.start();
         cursor.connected();
+        let mut line = |side, cause| cursor.failed(side, cause).line;
         assert_eq!(
-            cursor.failed(Ws, Timeout).line,
-            "dropset-node rpc base: websocket failed (timeout) on ws.one.example; \
-             trying two.example"
+            line(Ws, Timeout).as_deref(),
+            Some(
+                "dropset-node rpc base: websocket failed (timeout) on ws.one.example; \
+                 trying two.example"
+            )
         );
         assert_eq!(
-            cursor.failed(Http, RateLimit).line,
-            "dropset-node rpc base: HTTP failed (rate limit) on two.example:8443; \
-             trying one.example"
+            line(Http, RateLimit).as_deref(),
+            Some(
+                "dropset-node rpc base: HTTP failed (rate limit) on two.example:8443; \
+                 trying one.example"
+            )
         );
         assert_eq!(
-            cursor.failed(Http, Server).line,
-            "dropset-node rpc base: HTTP failed (server error) on one.example; \
-             every endpoint failed, backing off"
+            line(Http, Server).as_deref(),
+            Some(
+                "dropset-node rpc base: HTTP failed (server error) on one.example; \
+                 every endpoint failed, backing off"
+            )
+        );
+        assert_eq!(line(Ws, Auth), None, "no line while backed off");
+        cursor.start();
+        let mut line = |side, cause| cursor.failed(side, cause).line;
+        assert_eq!(
+            line(Http, Connect).as_deref(),
+            Some(
+                "dropset-node rpc base: HTTP failed (connect) on one.example; \
+                 trying two.example:8443"
+            )
+        );
+        assert_eq!(
+            line(Ws, Auth).as_deref(),
+            Some(
+                "dropset-node rpc base: websocket failed (auth) on two.example; \
+                 every endpoint failed, backing off"
+            )
         );
     }
 
