@@ -111,7 +111,7 @@ survivor sum it per path. The write-mangle rule binds it: each path
 holds a directory, never a bare hostname-valid `name.ext`
 (`./CLAUDE.md`).
 
-### Dependency bump tasks
+## Dependency bump tasks
 
 The analyst files them daily with `deps_bumps.py`, from the
 advisory list the upkeep pass writes; it bumps nothing itself. Only a
@@ -134,7 +134,7 @@ ignore entry, never a canceled task**: a closed one does not count for
 dedup, so the next development session refiles it. An ignore still needed at
 its expiry is renewed by re-dating it, on the operator's word.
 
-### Overlap is a cluster, never an ordering
+## Overlap is a cluster, never an ordering
 
 When a scheduler session judges that two issues will edit the same code,
 the conclusion it records is a **cluster** — the issues that collide on
@@ -155,7 +155,7 @@ edges grows giant serial chains with an arbitrary orientation. A
 cluster carries the same information without asserting an order nobody
 decided.
 
-### Fold coupled findings into one issue
+## Fold coupled findings into one issue
 
 A filing should yield the **fewest coherent PRs**, not one issue per
 finding — subject to the session bound below. When a run turns up
