@@ -40,8 +40,9 @@ is a failed scanner, under the rule below.
 **Base images.** Each external ``FROM`` in ``node/Dockerfile``, pinned by tag
 and digest, checked anonymously against Docker Hub's tag API. No advisory names
 an image build, so the question is whether a newer build exists: a dated tag
-(``bookworm-20261123-slim``) is **stale** when its line has a newer date, any
-other tag (``1-bookworm``) when its digest has moved. Each stale pin is one
+(``bookworm-20261123-slim``) is **stale** when its line has a newer date, and
+any tag (``1-bookworm`` too) when its digest is not the pinned one, since the
+build uses the digest. Each stale pin is one
 item, naming the pinned build and the newest; the tool only reports, and an
 ordinary task raises the pin. An unreachable registry, or a reference without
 a tag and a digest, is a failed scanner.
@@ -768,8 +769,8 @@ def tag_digest(fetch: Fetcher, pin: dict) -> str:
 def check_images(fetch: Fetcher, images: list[dict]) -> tuple[list[str], list[str]]:
     """``(stale, errors)``: one line per stale pin (the image, the pinned build
     and the newest), and the failed lookups as one failed-scanner line. A dated
-    tag is stale when its line has a newer date; any other when its digest
-    moved."""
+    tag is stale when its line has a newer date; any pin when its tag's digest
+    is not the pinned one."""
     stale: list[str] = []
     failures: list[str] = []
     for pin in images:
@@ -780,11 +781,13 @@ def check_images(fetch: Fetcher, images: list[dict]) -> tuple[list[str], list[st
                 newest = newest_dated(fetch, pin, dated)
                 if newest != pin["tag"]:
                     stale.append(f"{name} -> {newest} ({pin['where']})")
-            else:
-                digest = tag_digest(fetch, pin)
-                if digest != pin["digest"]:
-                    was, now = pin["digest"][7:19], digest[7:19]
-                    stale.append(f"{name}@{was} -> @{now} ({pin['where']})")
+                    continue
+            # The build uses the digest: a dated tag raised without it (or a
+            # moving tag that moved) still builds the old image.
+            digest = tag_digest(fetch, pin)
+            if digest != pin["digest"]:
+                was, now = pin["digest"][7:19], digest[7:19]
+                stale.append(f"{name}@{was} -> @{now} ({pin['where']})")
         except KeyError as e:
             failures.append(f"{name}: Docker Hub reply has no {e}")
         except (RuntimeError, ValueError, TypeError) as e:

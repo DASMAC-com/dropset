@@ -960,9 +960,10 @@ def tag_row(name: str) -> dict:
     return {"name": name, "digest": "sha256:" + "9" * 64, "images": []}
 
 
-def hub_fetch(debian_pages=None, rust=None, status=200):
+def hub_fetch(debian_pages=None, rust=None, status=200, debian_digest=DEBIAN_PIN):
     """A Docker Hub fake: the Debian tag list as ``debian_pages`` (each a list
-    of tag names, chained by ``next``), the Rust tag's reply as ``rust``."""
+    of tag names, chained by ``next``), a Debian tag's digest as
+    ``debian_digest``, the Rust tag's reply as ``rust``."""
     pages = debian_pages or [["bookworm-20261123-slim", "bookworm-20261109-slim"]]
     rust = {"name": "1-bookworm", "digest": RUST_PIN} if rust is None else rust
     urls = []
@@ -973,6 +974,9 @@ def hub_fetch(debian_pages=None, rust=None, status=200):
             return status, "Too Many Requests"
         if url.startswith(RUST_TAG):
             return 200, json.dumps(rust)
+        if url.startswith(f"{DEBIAN_TAGS}/"):
+            tag = url.rsplit("/", 1)[1]
+            return 200, json.dumps({"name": tag, "digest": debian_digest})
         page = int(
             deps_audit.urllib.parse.parse_qs(url.split("?", 1)[1]).get("page", ["1"])[0]
         )
@@ -1034,6 +1038,18 @@ class ImageTests(unittest.TestCase):
         stale, errors = deps_audit.check_images(fetch, self.images())
         self.assertEqual(errors, [])
         self.assertIn("-> bookworm-20261201-slim", stale[0])
+
+    def test_a_dated_tag_raised_without_its_digest_is_stale(self):
+        fetch = hub_fetch(debian_digest=RUST_NOW)
+        stale, errors = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            stale,
+            [
+                "debian:bookworm-20261123-slim@333333333333 -> @222222222222"
+                " (node/Dockerfile:5)"
+            ],
+        )
 
     def test_a_moved_digest_is_stale(self):
         fetch = hub_fetch(rust={"name": "1-bookworm", "digest": RUST_NOW})
