@@ -41,9 +41,9 @@ pub struct KrakenAuth {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignError {
     /// A request part cannot be signed: a host or path that is empty or
-    /// holds anything but printable ASCII other than a space, a path not
-    /// starting with `/`, and for Coinbase a method that is not upper-case
-    /// letters, a host holding `/` or a path holding a query string.
+    /// holds anything but printable, non-space ASCII, a path not starting
+    /// with `/`, and for Coinbase a method that is not upper-case letters, a
+    /// host holding `/` or a path holding a query string.
     Request,
     /// Kraken's key id is not a valid header value. A parsed key id always
     /// is; this guards a credential built from an id that was never parsed.
@@ -130,6 +130,8 @@ impl CoinbaseCredentials {
     /// `path` carries no query string. The Advanced Trade pages do not say
     /// whether `uri` covers one; Coinbase's Derivatives API page says query
     /// parameters are not signed, so a `?` is refused rather than guessed.
+    /// A request with a query signs its bare path and sends the query
+    /// alongside; no attended call has yet confirmed Coinbase accepts that.
     pub fn jwt(
         &self,
         method: &str,

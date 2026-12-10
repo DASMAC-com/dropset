@@ -32,8 +32,8 @@ hmac = "0.12"
 # builds a real client error, with a URL in it, for the canary test.
 http = "1"
 # The random part of each restart wait, and the Coinbase token's header
-# nonce, which relies on `thread_rng` being a CSPRNG; keep a cryptographic
-# generator here.
+# nonce, which relies on `thread_rng` being cryptographically secure; keep a
+# cryptographic generator here.
 rand = "0.8"
 # Only for its error type today: `secrets::endpoint::redact` strips the URL a
 # client error carries. Each client constructor adds the features it needs.

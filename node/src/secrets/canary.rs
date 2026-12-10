@@ -213,7 +213,8 @@ fn leaks(output: &str) -> Vec<String> {
 }
 
 /// Every `SignError` kind, which `signing` must drive. The match has no
-/// wildcard arm, so a new kind does not compile until it is listed here.
+/// wildcard arm, so a new kind does not compile until it is listed here;
+/// list it in the array below too, and drive it in `signing`.
 fn sign_kinds() -> BTreeSet<String> {
     use super::sign::SignError::{self, CoinbaseKeyPair, KrakenKeyId, Request};
     let listed = |kind: SignError| match kind {

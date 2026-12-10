@@ -135,11 +135,13 @@ caller's.
   its own boundary. A key whose second half is not its seed's public
   key is refused, since Coinbase would refuse its tokens.
 - Refused before anything is signed: a host or path that is empty or
-  holds anything but printable ASCII other than a space; a path not
-  starting with `/`; and for Coinbase a method that is not upper-case
-  letters, a host holding `/`, or a path holding a query string (the
-  Advanced Trade pages do not say whether `uri` covers one, and the
-  Derivatives API page says query parameters are not signed).
+  holds anything but printable, non-space ASCII; a path not starting
+  with `/`; and for Coinbase a method that is not upper-case letters, a
+  host holding `/`, or a path holding a query string (the Advanced
+  Trade pages do not say whether `uri` covers one, and the Derivatives
+  API page says query parameters are not signed). A request with a
+  query signs its bare path and sends the query alongside, which no
+  attended call has yet confirmed.
 
 ## What it prints
 
