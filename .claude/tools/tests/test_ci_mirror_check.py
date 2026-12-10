@@ -695,6 +695,21 @@ class CommittedTreeTest(unittest.TestCase):
         filters, _ = cmc.parse_reach_action(action)
         self.assertEqual(sorted(filters["rust"]), sorted(cmc.REMOTE_CLASSES["rust"]))
 
+    def test_a_tool_cfg_file_alone_reaches_the_tools_class_only(self):
+        # The `unclaimed` filter's `every` quantifier: a file matches only when
+        # no negated glob excludes it. The hook list stays unclaimed.
+        action = (ROOT / cmc.REACH_ACTION).read_text()
+        filters, _ = cmc.parse_reach_action(action)
+        denied = [g[1:] for g in filters["unclaimed"] if g.startswith("!")]
+        matches = cmc.review_diff.matches_any
+        for path in cmc.review_diff.TOOL_CFG_FILES:
+            with self.subTest(path=path):
+                self.assertTrue(matches(path, denied))
+                self.assertTrue(matches(path, filters["tools"]))
+                for name in ("every", "frontend", "rust"):
+                    self.assertFalse(matches(path, filters[name]), name)
+        self.assertFalse(matches("cfg/pre-commit-lint.yml", denied))
+
     def test_the_committed_manifest_is_in_sync(self):
         problems, summary = cmc.check_tree(ROOT)
         self.assertEqual(problems, [])

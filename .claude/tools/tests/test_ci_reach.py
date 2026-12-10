@@ -39,6 +39,11 @@ class ClaimsTest(unittest.TestCase):
             ("cfg/audit.toml", {"tools", "always"}),
             ("cfg/pnpm-audit.toml", {"tools", "always"}),
             ("cfg/actions-audit.toml", {"tools", "always"}),
+            # Read by a lint hook or a tool alone, which CI's tools class
+            # claims too.
+            ("cfg/pointer-budget-baseline.json", {"tools", "always"}),
+            ("cfg/doc-size-baseline.json", {"tools", "always"}),
+            ("cfg/yamllint.yml", {"tools", "always"}),
             ("frontend/package.json", {"frontend", "tools", "always"}),
             (".gitignore", {"program", "tools", "always"}),
             (".github/actions/reach/action.yml", {"program", "tools", "always"}),
@@ -109,15 +114,7 @@ class ReachedTest(unittest.TestCase):
 UNCLAIMED = {
     ".github/dependabot.yml",
     ".github/workflows",
-    "cfg/cspell.yml",
-    "cfg/doc-size-baseline.json",
-    "cfg/markdownlint.yml",
-    "cfg/pointer-budget-baseline.json",
     "cfg/pre-commit-lint.yml",
-    "cfg/sqlfluff-dashboards.cfg",
-    "cfg/sqlfluff.cfg",
-    "cfg/taplo.toml",
-    "cfg/yamllint.yml",
     "sdk/codama",
 }
 

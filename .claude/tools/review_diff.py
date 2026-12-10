@@ -497,6 +497,25 @@ AUDIT_IGNORE_FILES = (
 #: on the real tree.
 FRONTEND_PIN_FILES = ("frontend/package.json",)
 
+#: The ``cfg/`` files only an ungated lint hook or a ``.claude/tools`` tool
+#: reads, which no build or test result depends on: the CI mirror manifest,
+#: the skill-size and pointer-budget baselines, and the linters' own configs.
+#: The remote ``tools`` class claims them (``ci_mirror_check.REMOTE_CLASSES``)
+#: so a change to one alone stays off the reach action's ``unclaimed``
+#: filter. ``cfg/pre-commit-lint.yml`` is not one: it sets the clippy and
+#: rustdoc hooks the rust class runs, so it stays unclaimed.
+TOOL_CFG_FILES = (
+    "cfg/ci-mirror.json",
+    "cfg/cspell.yml",
+    "cfg/doc-size-baseline.json",
+    "cfg/markdownlint.yml",
+    "cfg/pointer-budget-baseline.json",
+    "cfg/sqlfluff-dashboards.cfg",
+    "cfg/sqlfluff.cfg",
+    "cfg/taplo.toml",
+    "cfg/yamllint.yml",
+)
+
 #: The frontend type checks' and the decks build's sources (the decks build
 #: reads brand images): the local gate's ``frontend`` class and CI's remote
 #: one alike (``ci_reach.FRONTEND_PATHS`` is this tuple).
@@ -523,6 +542,7 @@ TOOLS_TESTS_REACH = (
     *TOOLS_TESTS_INPUTS,
     *AUDIT_IGNORE_FILES,
     *FRONTEND_PIN_FILES,
+    *TOOL_CFG_FILES,
     ".claude/**",
     "docs/**",
     "**/*.md",
