@@ -16,8 +16,8 @@
 # runtime base names its exact dated release beside the digest; the Rust
 # base keeps its major-only tag, since `rust-toolchain.toml` is the one
 # compiler pin (`.claude/tools/dockerfile_stages.py` refuses a second), and
-# its digest fixes the rest. Dependabot moves tag and digest together, weekly
-# (`.github/dependabot.yml`).
+# its digest fixes the rest. No bot moves either pin: an ordinary task raises
+# tag and digest together.
 
 FROM rust:1-bookworm@sha256:1b9dc70890ec494e466c87f5ad41ad544bfb30ea6acc99a3e068c47a4ae3f23e AS chef
 WORKDIR /app

@@ -1,24 +1,28 @@
 ---
-# On a merge to main that touches the node's code or deployment paths, build
-# the image the prod deployment file names, then, on the operator's approval,
-# move the `prod` branch that the prod stack's Git sync watches to the merged
-# commit. Run by hand (`workflow_dispatch`) with a commit, it is the rollback:
-# the same approval, then a forced move to that earlier commit.
+# On a release, a merge to main whose prod deployment file names a version with
+# no image yet, build that image, tag the merge commit, then, on the
+# operator's approval, move the `prod` branch that the prod stack's Git sync
+# watches to it. Run by hand (`workflow_dispatch`) with a commit, it is the
+# rollback: the same approval, then a forced move to that earlier commit.
 #
-# The `target` job reads the deployment file's `ImageTag` at the commit,
-# which the `Dropset node version` check holds equal to the node's version
+# The `target` job reads the deployment file's `ImageTag` at the commit, which
+# the `Dropset node version` check holds equal to the node's version
 # (docs/node.md, "The version"), and asks Docker Hub whether that tag has an
-# image (.github/scripts/node_prod_target.py). A merge builds only an absent
-# tag, through the reusable node-image-build.yml, so a merge that changed only
-# the template builds nothing. A rollback rebuilds nothing: its commit must be
-# reachable from main and its tag already published, both checked before the
+# image (.github/scripts/node_prod_target.py). A merge whose tag already has an
+# image is nothing to release: the run ends green, building nothing and never
+# entering `node-prod`, so no approval is asked. Only an absent tag builds,
+# through the reusable node-image-build.yml; then the `tag` job writes the Git
+# tag `dropset-node-v<version>` at the commit, once
+# (.github/scripts/release_tag.py), so the tag marks what was released whether
+# or not it is approved. A rollback rebuilds and tags nothing: its commit must
+# be reachable from main and its tag already published, both checked before the
 # wait. The `point` job waits in the `node-prod` environment for the approval,
 # then moves `prod` with .github/scripts/move_branch.py: a merge's move is a
-# fast-forward, refused for a commit `prod` is already at or past; a
-# rollback's is forced. Every move is leased on the `prod` tip `target` read
-# before the wait: a rollback needs `prod` still there, and a merge refuses
-# if it moved other than forward, so a late approval cannot undo a rollback.
-# Either way `prod` only names a commit main reaches.
+# fast-forward, refused for a commit `prod` is already at or past; a rollback's
+# is forced. Every move is leased on the `prod` tip `target` read before the
+# wait: a rollback needs `prod` still there, and a merge refuses if it moved
+# other than forward, so a late approval cannot undo a rollback. Either way
+# `prod` only names a commit main reaches.
 #
 # These checks guard against a bad input, not a writer: the dispatcher picks
 # the ref the workflow runs from. What protects `prod` is the `node-prod`
@@ -31,8 +35,8 @@
 # service template and the deployment files, plus the two workflow files
 # (held to the version check's list by
 # .github/scripts/test_node_version_check.py). Only the build job holds a
-# secret, the Docker Hub token; `point` holds `contents: write` and no
-# secret, and the ordinary workflow token makes the move. The workflow holds
+# secret, the Docker Hub token; `tag` and `point` hold `contents: write` and
+# no secret, and the ordinary workflow token makes the push. The workflow holds
 # no AWS secret, variable or identity, is not a required check and runs on no
 # pull request.
 #
@@ -54,13 +58,20 @@ jobs:
       tag: '${{ needs.target.outputs.tag }}'
   point:
     environment: 'node-prod'
-    # A skipped build (the image exists) still points; a failed one does not.
+    # Only a release or a rollback points. A rollback skips the build and the
+    # tag. A release points only once its own tag is written, so a failed
+    # build or tag, or a build that pushed nothing, stops here, before the
+    # approval.
     if: >-
       ${{ !cancelled() && needs.target.result == 'success' &&
-      contains(fromJSON('["success", "skipped"]'), needs.build.result) }}
+      needs.target.outputs.point == 'true' &&
+      (needs.tag.result == 'success' ||
+      (needs.target.outputs.build != 'true' &&
+      needs.build.result == 'skipped' && needs.tag.result == 'skipped')) }}
     name: 'Point prod at the commit'
     needs:
     - 'build'
+    - 'tag'
     - 'target'
     permissions:
       contents: 'write'
@@ -105,12 +116,48 @@ jobs:
         --force "$ROLLBACK"
         --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
+  tag:
+    # A release only: this run's build pushed the image. A build that found
+    # the tag already pushed (another merge at the same version built it
+    # first) is not this commit's image, so it is not tagged here.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+      needs.build.outputs.pushed == 'true' }}
+    name: 'Tag the release'
+    needs:
+    - 'build'
+    - 'target'
+    permissions:
+      contents: 'write'
+    runs-on: 'ubuntu-latest'
+    steps:
+    # Full history, so the commit to tag is present locally. The persisted
+    # workflow token makes the push.
+    - uses: >- # v6.1.0
+        actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        fetch-depth: 0
+    # The inputs reach the script through env, never interpolated into the
+    # shell line. A tag already at the commit (a re-run of the failed jobs) is
+    # a no-op; one at another commit fails the run. If GitHub refuses a
+    # workflow-token push whose commits change .github/workflows/, the
+    # script reports a refused push.
+    - env:
+        COMMIT: '${{ needs.target.outputs.commit }}'
+        VERSION: '${{ needs.target.outputs.tag }}'
+      name: 'Write the release tag'
+      run: >-
+        python3 .github/scripts/release_tag.py
+        --commit "$COMMIT"
+        --version "$VERSION"
+        --summary "$GITHUB_STEP_SUMMARY"
   target:
     name: 'Read the target'
     outputs:
       build: '${{ steps.target.outputs.build }}'
       commit: '${{ steps.target.outputs.commit }}'
       digest: '${{ steps.target.outputs.digest }}'
+      point: '${{ steps.target.outputs.point }}'
       prod_tip: '${{ steps.target.outputs.prod_tip }}'
       tag: '${{ steps.target.outputs.tag }}'
     permissions:
