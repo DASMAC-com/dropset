@@ -46,11 +46,13 @@ operator reviews it in the pool like any spec. For each hand-over:
    no match the leftover waits in hand for the day's others of its kind;
    what is still alone at the close is filed as one grab-bag task per
    kind, never one issue per leftover.
-1. File it with a `**Fingerprint**:`, the source and the handed text
-   verbatim in the body's first lines, and its issue token, in Backlog
-   with no milestone and **no edge**.
-1. Acknowledge the sender with the new number, or the issue and part
-   that took the leftover, in the same turn.
+1. Otherwise, file it with a `**Fingerprint**:`, the source and the
+   handed text verbatim in the body's first lines, and its issue token,
+   in Backlog with no milestone and **no edge**.
+1. Acknowledge the sender in the same turn with the new number, the
+   issue and part that took the leftover, or `held for a grab-bag` (an
+   acknowledgement, so the hand-over stands), then the grab-bag's issue
+   and part once it is filed.
 1. Write its priority in the creating call — the curator's own, a
    Backlog write, so not messaged.
 1. In the batch that carries it, open its commentary line

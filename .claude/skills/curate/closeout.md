@@ -24,6 +24,10 @@ writes.
      --date <bootstrap date>
    ```
 
+1. **The held leftovers**: file what is still alone in hand as one
+   grab-bag task per kind, each sender told its issue and part
+   (`linear-curator-procedures.md` → "Filing a handed task").
+
 1. **The close sweep**: clear every remaining `Curator pending`
    mark, so a count left on the board means a curator stopped
    without closing, an unread discussion's mark aside (the sweep

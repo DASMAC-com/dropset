@@ -47,8 +47,8 @@ is dispatched, the curator folds any ratified spec file into the
 implementing issue's body and the file is deleted. The worktree is
 expendable, but it goes **through the close tool**, on the
 close ask's Done ("The close ask" below), so Done lands
-before the removal (the tool reads the issue from the `eng-<n>`
-branch):
+before the removal (the tool reads the issue from the branch
+name):
 
 ```sh
 python3 .claude/tools/close_session.py --state Done \

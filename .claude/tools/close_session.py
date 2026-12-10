@@ -230,9 +230,9 @@ import session_metrics
 
 REPO = "DASMAC-com/dropset"
 TIMEOUT = 60
-# `eng-<n>` once `init-pr` renamed it, or the `worktree-<n>` a read-only
-# architect session never renames — the same set `upkeep.BRANCH_RE`
-# ties to an issue.
+# `eng-<n>` (the launch helper's branch, or `init-pr`'s rename), or the
+# CLI's `worktree-<n>` where the helper could not pre-create it — the same
+# set `upkeep.BRANCH_RE` ties to an issue.
 ISSUE_BRANCH_RE = re.compile(
     r"^(?:worktree-)?(?:eng-)?(\d+)$", re.IGNORECASE | re.ASCII
 )
