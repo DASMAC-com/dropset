@@ -54,8 +54,9 @@ pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// a reconnect does not reload it. Its credentials provider is wrapped in
 /// `credentials::Held`, since the RDS token generator skips the config's
 /// identity cache: a connect reuses the credentials last fetched until
-/// `credentials::REFRESH_BEFORE` ahead of their expiry, so on AWS the credential endpoint
-/// is called only when they near it. A password login loads no config.
+/// `credentials::REFRESH_BEFORE` ahead of their expiry, so on AWS the
+/// credential endpoint is called only when they near it. A password login
+/// loads no config.
 ///
 /// The start sequence is to make one opener and pass it to every connect
 /// and reconnect; an opener made per connect would load the config and

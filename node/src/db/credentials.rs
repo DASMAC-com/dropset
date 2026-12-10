@@ -24,9 +24,9 @@ pub(super) const REFRESH_BEFORE: Duration = Duration::from_secs(5 * 60);
 /// A failed fetch is returned and not held, so the next connect asks again.
 /// Credentials with no expiry (a static key) are held for good.
 ///
-/// A refused connect does not drop what is held, as the SDK's own identity
-/// cache does not: credentials revoked before their expiry keep failing
-/// connects until the refresh margin. That fails closed, and clearing on
+/// A refused connect does not drop what is held, just as the SDK's own
+/// identity cache keeps it: credentials revoked before their expiry keep
+/// failing connects until the refresh margin. That fails closed, and clearing on
 /// every failure would put the endpoint call back into each reconnect.
 pub(super) struct Held {
     inner: SharedCredentialsProvider,
