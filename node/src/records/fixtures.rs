@@ -5,15 +5,14 @@ use bytes::Bytes;
 
 use super::{NodeEvent, Record, Stamped};
 use crate::model::{Amount, Mark, Reason, Side, StateVersion, Status, UnixMicros};
-// STAND-IN(id-types): the supervisor's ids until the core types build's.
-use crate::supervisor::task::{MarketId, VenueId};
+use crate::model::{MarketId, VenueId};
 
 pub fn market() -> MarketId {
-    MarketId::new("coinbase:SOL-USDC")
+    MarketId::parse("coinbase:SOL-USDC").unwrap()
 }
 
 pub fn venue() -> VenueId {
-    VenueId::new("coinbase")
+    VenueId::parse("coinbase").unwrap()
 }
 
 pub fn node() -> Record {

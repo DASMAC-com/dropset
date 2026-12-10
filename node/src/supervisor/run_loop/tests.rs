@@ -8,9 +8,10 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::*;
+use crate::model::MarketId;
 use crate::supervisor::effects::fake::{Journal, Seen};
 use crate::supervisor::panic_hook::{self, child};
-use crate::supervisor::task::{current_task, MarketId};
+use crate::supervisor::task::current_task;
 use crate::supervisor::transition::LogLine;
 use crate::supervisor::{ErrorKind, Runs};
 use crate::writer::signal::fake::{at, START};
@@ -42,11 +43,18 @@ fn ingest(name: &str) -> TaskId {
     TaskId::new(TaskKind::Ingest, Some(name)).unwrap()
 }
 
+/// The one market an ingest task owns, on the venue its name is; none for
+/// a task with no name.
+fn market_of(id: &TaskId) -> Option<MarketId> {
+    let (_, venue) = id.as_str().split_once(':')?;
+    MarketId::parse(&format!("{venue}:BTC-USD"))
+}
+
 /// A task whose n-th run does `acts[n]`, and the last act after that.
 fn fake(journal: &Journal, id: &TaskId, runs: Runs, acts: Vec<Act>) -> TaskSpec {
     let journal = journal.clone();
     let count = AtomicUsize::new(0);
-    let markets = vec![MarketId::new(&format!("{id}-usd"))];
+    let markets = market_of(id).into_iter().collect();
     let kind = if id.as_str() == "writer" {
         TaskKind::Writer
     } else {
@@ -157,7 +165,7 @@ async fn an_error_excludes_markets_then_logs_then_restarts_after_the_wait() {
     let restarted = LogLine::Restarted { failures: 1 };
     let expected = [
         Seen::Ran(id.clone()),
-        Seen::Excluded(id.clone(), vec![MarketId::new("ingest:kraken-usd")]),
+        Seen::Excluded(id.clone(), vec![MarketId::parse("kraken:BTC-USD").unwrap()]),
         line(&id, failure, Some("socket closed"), Some(SECOND)),
         line(&id, restarted, None, None),
         Seen::Ran(id.clone()),

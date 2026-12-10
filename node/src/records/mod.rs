@@ -14,9 +14,9 @@ use std::mem::size_of;
 
 use bytes::Bytes;
 
-use crate::model::{Amount, Side, StateVersion, Status as MarketStatus, UnixMicros};
-// STAND-IN(id-types): the supervisor's ids until the core types build's.
-use crate::supervisor::task::{MarketId, VenueId};
+use crate::model::{
+    Amount, MarketId, Side, StateVersion, Status as MarketStatus, UnixMicros, VenueId,
+};
 
 /// One record with the stamp that makes it unique: `(run, seq)` is the key
 /// of a stored record.

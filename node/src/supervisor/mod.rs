@@ -49,8 +49,8 @@ impl TaskKind {
     }
 }
 
-/// A task's id, `<kind>:<name>` in lower case (`ingest:kraken`), or the
-/// bare kind for a kind with one task (`writer`). It names who is being
+/// A task's id, `<kind>:<name>` (`ingest:kraken`), or the bare kind for a
+/// kind with one task (`writer`). It names who is being
 /// talked to, never how: a venue's websocket and its HTTPS calls live in
 /// its one task. Cheap to clone into every log line.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -58,24 +58,52 @@ pub struct TaskId(Arc<str>);
 
 /// Why a kind and a name do not make an id.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant is a way the name is wrong"
+)]
 pub enum TaskIdError {
     /// An ingest task or a refresher was given no name, or an empty one.
     NameMissing(TaskKind),
     /// The writer or the sampler was given a name; each is one task.
     NameNotAllowed(TaskKind),
+    /// The name is not 1 to 40 characters of a lower-case letter, then
+    /// lower-case letters and digits with single hyphens between runs.
+    NameMalformed(TaskKind),
+}
+
+/// The longest name a task id takes.
+const NAME_MAX: usize = 40;
+
+/// Whether `name` is a lower-case letter, then lower-case letters and
+/// digits with single hyphens between runs, at most `NAME_MAX` long: the
+/// shape of every venue id and chain name. So an id's one colon is the
+/// one after its kind, which the loop's kind check reads.
+fn is_task_name(name: &str) -> bool {
+    name.len() <= NAME_MAX
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.split('-').all(|run| {
+            !run.is_empty()
+                && run
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
 
 impl TaskId {
     /// Builds the id from its kind and, for an ingest task or a refresher,
-    /// its name, lower-cased: an ingest task's venue id from the manifest, or
-    /// the chain's name for the one task an EVM chain's venues share.
+    /// its name: an ingest task's venue id from the manifest, or the
+    /// chain's name for the one task an EVM chain's venues share. Nothing
+    /// is lower-cased: a name outside the shape is refused, and a venue
+    /// id's or chain name's text never is.
     pub fn new(kind: TaskKind, name: Option<&str>) -> Result<Self, TaskIdError> {
         match (kind.is_named(), name) {
-            (true, Some(name)) if !name.is_empty() => {
-                let text = format!("{}:{}", kind.as_str(), name.to_ascii_lowercase());
+            (true, Some(name)) if is_task_name(name) => {
+                let text = format!("{}:{}", kind.as_str(), name);
                 Ok(Self(text.into()))
             }
-            (true, _) => Err(TaskIdError::NameMissing(kind)),
+            (true, None | Some("")) => Err(TaskIdError::NameMissing(kind)),
+            (true, Some(_)) => Err(TaskIdError::NameMalformed(kind)),
             (false, None) => Ok(Self(kind.as_str().into())),
             (false, Some(_)) => Err(TaskIdError::NameNotAllowed(kind)),
         }
@@ -174,11 +202,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_read_kind_colon_name_in_lower_case() {
-        let id = TaskId::new(TaskKind::Ingest, Some("Kraken")).unwrap();
+    fn ids_read_kind_colon_name() {
+        let id = TaskId::new(TaskKind::Ingest, Some("kraken")).unwrap();
         assert_eq!(id.as_str(), "ingest:kraken");
-        let id = TaskId::new(TaskKind::Refresher, Some("fees")).unwrap();
-        assert_eq!(id.to_string(), "refresher:fees");
+        let id = TaskId::new(TaskKind::Ingest, Some("uniswap-v3-base")).unwrap();
+        assert_eq!(id.as_str(), "ingest:uniswap-v3-base");
+        let id = TaskId::new(TaskKind::Refresher, Some("base")).unwrap();
+        assert_eq!(id.to_string(), "refresher:base");
+    }
+
+    #[test]
+    fn a_name_outside_the_shape_is_refused() {
+        let malformed = Err(TaskIdError::NameMalformed(TaskKind::Ingest));
+        let longest = format!("a{}", "1".repeat(NAME_MAX - 1));
+        let too_long = format!("{longest}1");
+        let refused = [
+            "ingest:kraken",
+            "kra ken",
+            "Kraken",
+            "1kraken",
+            "uniswap--v3",
+            "kraken-",
+            "-kraken",
+            too_long.as_str(),
+        ];
+        for name in refused {
+            assert_eq!(
+                TaskId::new(TaskKind::Ingest, Some(name)),
+                malformed,
+                "{name}"
+            );
+        }
+        assert!(TaskId::new(TaskKind::Ingest, Some(&longest)).is_ok());
+        assert!(TaskId::new(TaskKind::Ingest, Some("a")).is_ok());
+    }
+
+    #[test]
+    fn a_venue_id_or_chain_name_is_never_refused() {
+        let longest_chain = format!("a{}", "b".repeat(19));
+        let venues = ["kraken", "aerodrome-base", "uniswap-v4-base"];
+        for venue in venues {
+            let venue = crate::model::VenueId::parse(venue).unwrap();
+            assert!(TaskId::new(TaskKind::Ingest, Some(venue.as_str())).is_ok());
+        }
+        let longest_venue = format!("uniswap-v3-{longest_chain}");
+        let venue = crate::model::VenueId::parse(&longest_venue).unwrap();
+        assert!(TaskId::new(TaskKind::Ingest, Some(venue.as_str())).is_ok());
+        let chain = crate::model::ChainName::parse(&longest_chain).unwrap();
+        assert!(TaskId::new(TaskKind::Refresher, Some(chain.as_str())).is_ok());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The types every other part of the node counts in: an amount of a
 //! token's smallest unit and its two rounding functions, a fee rate, a
-//! time, a side, and the parser that turns a venue's decimal text into a
+//! time, a side, the names of assets, chains, exchanges, venues and
+//! markets, and the parser that turns a venue's decimal text into a
 //! whole number and back; the label on each copy of a market, its status
 //! and the error a task returns; and what a quote is asked, the fee it
 //! lists and how it fails (`docs/node.md`, "The model").
@@ -29,6 +30,7 @@ mod amount;
 mod decimal;
 mod error;
 mod fee;
+mod id;
 #[cfg_attr(
     test,
     expect(dead_code, reason = "only the quote trait and its answer build these")
@@ -45,6 +47,9 @@ pub use decimal::{format_decimal, parse_amount, parse_decimal, parse_price, Deci
 #[expect(unused_imports, reason = "returned by the task kinds")]
 pub use error::AdapterError;
 pub use fee::FeeRate;
+#[expect(unused_imports, reason = "used by the manifest and the book")]
+pub use id::{AssetId, ChainName, Exchange, Token};
+pub use id::{MarketId, VenueId};
 #[expect(
     unused_imports,
     reason = "used by the quote trait, the book and the pools"

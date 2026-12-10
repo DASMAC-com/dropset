@@ -9,11 +9,11 @@
 use std::time::{Duration, SystemTime};
 
 use super::panic_hook::{PanicLocation, PanicNote};
-use super::task::MarketId;
 use super::transition::LogLine;
 use super::{ErrorKind, TaskId, TaskKind, TaskState};
 use crate::health::WriteFailed;
 use crate::logger::Beat;
+use crate::model::MarketId;
 use crate::writer::StorageSetup;
 
 /// Publishes a failed task's markets as excluded.
