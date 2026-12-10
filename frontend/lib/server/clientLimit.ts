@@ -10,7 +10,7 @@
 // sized for one person refuses the rest, and one sized for the group lets one
 // phone starve the others. The person bucket keeps a room fair; the room
 // bucket is the security bound, since anyone can mint a cookie by fetching a
-// page.
+// page or calling the RPC route.
 //
 // The buckets live in the server instance's memory, so the bound is per
 // instance: a deploy running several instances admits up to that many times

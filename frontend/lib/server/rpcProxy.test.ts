@@ -314,6 +314,26 @@ describe("forwardRpc's session fallback", () => {
     expect(sessionSet(refused)).not.toBeNull();
   });
 
+  it("keeps the provider's refusal whole and drops its cookie, marking it no-store", async () => {
+    stubUpstream(() =>
+      json({ jsonrpc: "2.0", error: { code: -32005 } }, 429, {
+        "retry-after": "3",
+        "set-cookie": "upstream=1",
+      }),
+    );
+    const res = await send(post(rpcCall("getSlot")));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("3");
+    const cookies = res.headers.getSetCookie();
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(/^ds_session=/);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({
+      jsonrpc: "2.0",
+      error: { code: -32005 },
+    });
+  });
+
   it("leaves a well-formed session alone and replaces a malformed one", async () => {
     stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
     const kept = await send(

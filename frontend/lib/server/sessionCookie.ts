@@ -9,7 +9,8 @@
 // lands, that visitor's calls share the address's person bucket. The cookie
 // lives 24 hours and is not refreshed on use; a tab left open past that is
 // handed a new one by its next route call. It is not signed, and the routes
-// check its shape only: anyone can get one by fetching a page, so it buys
+// check its shape only: anyone can get one by fetching a page or calling the
+// route (or make one up), so it buys
 // fairness inside a room, never a bound. It holds no wallet or user data, and
 // is never logged or sent upstream.
 
@@ -57,11 +58,12 @@ export const SESSION_COOKIE_OPTIONS = {
 // `res` with a fresh session cookie set when `req` carries no well-formed one,
 // else `res` itself. A page load's first calls go out together, so each may
 // be handed a different id; the browser keeps the last, and every later call
-// carries it. Never for a response a shared cache may store: it would hand
-// one id to every caller.
+// carries it. A response it sets one on is marked `private, no-store`: a
+// shared cache storing it would hand one id to every caller.
 export function withSession(req: Request, res: Response): Response {
   if (sessionId(req) !== null) return res;
   const out = new NextResponse(res.body, res);
   out.cookies.set(SESSION_COOKIE, newSessionId(), SESSION_COOKIE_OPTIONS);
+  out.headers.set("cache-control", "private, no-store");
   return out;
 }
