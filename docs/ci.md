@@ -1023,9 +1023,11 @@ that merge's commit, so this run tags and points nothing and the other run
 releases. `point` waits only after a release's tag is written. Re-running every
 job of a release run finds the image published and releases nothing; re-run the
 failed jobs instead, and after a rejected or lapsed approval move `prod` by the
-rollback dispatch. `tag` holds `contents: write` and no secret.
-`test_node_version_check.py` holds the trigger paths to the node code paths the
-version check script lists.
+rollback dispatch. A build that fails after its push leaves the release untagged
+and unpointed, since a re-run finds the image already pushed: the rollback
+dispatch moves `prod`, and `release_tag.py` is run by hand for the tag. `tag`
+holds `contents: write` and no secret. `test_node_version_check.py` holds the
+trigger paths to the node code paths the version check script lists.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,

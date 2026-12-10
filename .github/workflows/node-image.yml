@@ -139,7 +139,9 @@ jobs:
         fetch-depth: 0
     # The inputs reach the script through env, never interpolated into the
     # shell line. A tag already at the commit (a re-run of the failed jobs) is
-    # a no-op; one at another commit fails the run.
+    # a no-op; one at another commit fails the run. If GitHub refuses a
+    # workflow-token push whose commits change .github/workflows/, the
+    # script reports a refused push.
     - env:
         COMMIT: '${{ needs.target.outputs.commit }}'
         VERSION: '${{ needs.target.outputs.tag }}'
