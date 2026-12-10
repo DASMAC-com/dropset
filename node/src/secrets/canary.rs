@@ -212,6 +212,52 @@ fn leaks(output: &str) -> Vec<String> {
     found
 }
 
+/// Every `SignError` kind, which `signing` must drive.
+const SIGN_KINDS: [&str; 3] = ["CoinbaseKeyPair", "KrakenKeyId", "Request"];
+
+/// The output of both signing functions on the fake credentials: each
+/// success's `Debug`, and each error by `Display` and `Debug`. The fake
+/// Coinbase key's halves do not match, so a matched pair is built from its
+/// seed for the success.
+fn signing(
+    kraken: &super::KrakenCredentials,
+    coinbase: &super::CoinbaseCredentials,
+) -> Vec<String> {
+    use secrecy::{SecretBox, SecretString};
+
+    use super::sign::{SignError, UnixSecs};
+
+    let mut output = Vec::new();
+    let mut errors: Vec<SignError> = Vec::new();
+    let now = UnixSecs(1_765_000_000);
+
+    let auth = kraken.sign("/0/private/Balance", 1, "nonce=1");
+    output.push(format!("{:?}", auth.expect("the fake signs")));
+    errors.extend(kraken.sign("no slash", 1, "nonce=1").err());
+    let bad_id = super::KrakenCredentials::new(
+        SecretString::from(format!("{KRAKEN_KEY_ID}\n")),
+        super::kraken_secret(&STANDARD.encode(KRAKEN_SECRET)).expect("valid"),
+    );
+    errors.extend(bad_id.sign("/0/private/Balance", 1, "nonce=1").err());
+
+    errors.extend(coinbase.jwt("GET", "api.coinbase.com", "/x", now).err());
+    let seed: [u8; 32] = COINBASE_SECRET[..32].try_into().expect("32 bytes");
+    let pair = ed25519_dalek::SigningKey::from_bytes(&seed).to_keypair_bytes();
+    let matched = super::CoinbaseCredentials::new(
+        super::coinbase_key_id(COINBASE_KEY_ID).expect("valid"),
+        SecretBox::new(Box::new(pair)),
+    );
+    let token = matched.jwt("GET", "api.coinbase.com", "/x", now);
+    output.push(format!("{:?}", token.expect("the matched pair signs")));
+    errors.extend(matched.jwt("get", "api.coinbase.com", "/x", now).err());
+
+    let driven: BTreeSet<String> = errors.iter().map(|e| format!("{e:?}")).collect();
+    let expected: BTreeSet<String> = SIGN_KINDS.iter().map(|k| (*k).to_owned()).collect();
+    assert_eq!(driven, expected, "every signing error kind is driven");
+    output.extend(errors.iter().map(|e| format!("{e} {e:?}")));
+    output
+}
+
 #[test]
 fn no_fake_secret_reaches_any_output() {
     let mut output = Vec::new();
@@ -234,6 +280,9 @@ fn no_fake_secret_reaches_any_output() {
         super::coinbase_secret(&STANDARD.encode(COINBASE_SECRET)).expect("valid"),
     );
     output.push(format!("{kraken:?} {coinbase:?}"));
+
+    // The signing functions: what each returns, and every error it can give.
+    output.extend(signing(&kraken, &coinbase));
 
     // Every error a secret's value can reach, by `Display` and `Debug`.
     let mut errors: Vec<SettingsError> = Vec::new();

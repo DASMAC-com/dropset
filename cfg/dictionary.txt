@@ -144,6 +144,7 @@ healthcheck
 helius
 heredocs
 hexdigit
+hmac
 hpack
 hyperliquid
 idempotently

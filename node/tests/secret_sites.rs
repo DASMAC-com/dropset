@@ -15,9 +15,9 @@ const UNWRAP: [&str; 2] = ["expose_secret", "ExposeSecret"];
 /// The two sites, relative to `node/src`.
 const SITES: [&str; 2] = ["secrets/endpoint.rs", "secrets/sign.rs"];
 
-/// Sites allowed but not yet required to unwrap. `sign.rs` holds no signing
-/// function until the signing task lands; that task removes this entry.
-const PENDING: [&str; 1] = ["secrets/sign.rs"];
+/// Sites allowed but not yet required to unwrap. Empty while both sites
+/// unwrap; a site added ahead of its code is listed here until it does.
+const PENDING: [&str; 0] = [];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("read a source directory") {

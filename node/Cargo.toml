@@ -1,3 +1,5 @@
+# cspell:word dalek
+
 # The Dropset node: an always-on process. Today it does nothing useful on
 # purpose. It logs a start line, a heartbeat at its interval and a shutdown
 # line, so the deploy path, the logs and the stop signal can be proven on a
@@ -19,8 +21,17 @@ aws-config = { version = "1", default-features = false, features = [
 # Only for its IAM token generator (`aws_sdk_rds::auth_token`), which signs
 # locally and makes no call; no RDS client is ever built.
 aws-sdk-rds = { version = "1", default-features = false }
-# Decodes the exchange secrets, which arrive as standard base64.
+# Decodes the exchange secrets, which arrive as standard base64, and encodes
+# the signatures and the Coinbase token's segments.
 base64 = "0.22"
+# Coinbase's EdDSA token, built by hand from its three segments rather than
+# through a JWT crate, which would take the key at its own boundary.
+ed25519-dalek = "2"
+# Kraken's HMAC-SHA512 request signature, with `sha2`.
+hmac = "0.12"
+# `HeaderValue`, which the signing functions return flagged sensitive; also
+# builds a real client error, with a URL in it, for the canary test.
+http = "1"
 # The random part of each restart wait; it needs no particular quality.
 rand = "0.8"
 # Only for its error type today: `secrets::endpoint::redact` strips the URL a
@@ -32,8 +43,11 @@ ruint = { version = "1.21", default-features = false }
 # Wraps a secret on arrival so it prints as redacted (docs/node.md).
 secrecy = "0.10"
 # Escapes the log lines' values (docs/node.md, "What it prints") and parses
-# the health file (docs/node.md, "The health check").
+# the health file (docs/node.md, "The health check"); writes the Coinbase
+# token's header and claims.
 serde_json = "1"
+# Kraken's signature: the SHA-256 of the nonce and body, then HMAC-SHA512.
+sha2 = "0.10"
 # Catches the stop and reload signals. Their handlers go in before the
 # settings are read, so before the runtime exists, which tokio's `signal`
 # feature would need.
@@ -68,8 +82,6 @@ url = "2"
 # Fixed credentials and a fixed clock for the token test, which needs no AWS.
 aws-credential-types = "1"
 aws-smithy-async = "1"
-# Builds a real client error, with a URL in it, without a network call.
-http = "1"
 # Starts the PostgreSQL container the database test runs against.
 testcontainers = "0.28"
 # The paused clock the supervisor's timing tests run on.
