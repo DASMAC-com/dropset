@@ -463,6 +463,38 @@ class LensTests(unittest.TestCase):
                     self._multi(*extra, "--lens", "correctness", "--lens", "style")
         self.assertFalse((self.root / "b.md").exists())
 
+    def test_a_repeated_lens_writes_its_brief_once(self):
+        code, out, err = self._multi(
+            "--out-dir",
+            str(self.root),
+            "--lens",
+            "correctness",
+            "--lens",
+            "correctness",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(out.split(), [str(self.root / "brief-correctness.md")])
+        self.assertIn("1 brief(s)", err)
+
+    def test_a_refused_lens_writes_no_brief_at_all(self):
+        outdir = self.root / "briefs"
+        with self.assertRaises(lp.LensPreambleError):
+            self._multi(
+                "--out-dir", str(outdir), "--lens", "correctness", "--lens", "vibes"
+            )
+        self.assertFalse((outdir / "brief-correctness.md").exists())
+
+    def test_out_and_out_dir_together_are_refused(self):
+        with self.assertRaises(lp.LensPreambleError):
+            self._multi(
+                "--out",
+                str(self.root / "b.md"),
+                "--out-dir",
+                str(self.root),
+                "--lens",
+                "correctness",
+            )
+
     def test_out_dir_without_a_lens_is_refused(self):
         with self.assertRaises(lp.LensPreambleError):
             self._multi("--out-dir", str(self.root))

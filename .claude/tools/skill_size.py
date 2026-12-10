@@ -424,8 +424,12 @@ EXTENTS_COMMAND = "python3 .claude/tools/convention_refs.py --extents <path>"
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    # Unquoted paths, so a non-ASCII name still matches its subject key.
     return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+        ["git", "-C", str(root), "-c", "core.quotePath=false", *args],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -441,7 +445,8 @@ def branch_files(root: Path, base: str) -> tuple[str, set[str]]:
     Raises ``ValueError`` naming the git failure when ``base`` does not
     resolve or ``root`` is not a work tree.
     """
-    merge = _git(root, "merge-base", base, "HEAD")
+    # `--end-of-options`: a dash-led `--base` is refused, never read as a flag.
+    merge = _git(root, "merge-base", "--end-of-options", base, "HEAD")
     if merge.returncode != 0:
         raise ValueError(f"no merge base with {base!r}: {merge.stderr.strip()}")
     merge_base = merge.stdout.strip()
@@ -461,7 +466,8 @@ def base_size(root: Path, ref: str, key: str) -> int | None:
     """The subject's size at ``ref``; ``None`` when the file is new there."""
     path = file_key(key)
     if key.endswith(DESCRIPTION_SUFFIX):
-        shown = _git(root, "show", f"{ref}:{path}")
+        # The raw blob: `cat-file` applies no textconv driver, as `show` may.
+        shown = _git(root, "cat-file", "blob", f"{ref}:{path}")
         if shown.returncode != 0:
             return None
         description = description_value(shown.stdout)
@@ -514,7 +520,8 @@ def changed(root: Path, base: str) -> int:
     subjects = [s for s in collect(root) if file_key(s.key) in paths]
     sizes = {s.key: base_size(root, merge_base, s.key) for s in subjects}
     lines, over = delta_rows(subjects, sizes)
-    print("\n".join(lines))
+    if lines:
+        print("\n".join(lines))
     print(
         f"changed | {len(lines)} capped subject(s) vs {base} "
         f"(merge base {merge_base[:9]}), {len(over)} over its limit; "

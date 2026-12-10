@@ -636,9 +636,20 @@ class LeftoverTests(unittest.TestCase):
                 {"item": "f", "disposition": "handed — operator"},
                 {"item": "g", "disposition": "dropped —"},
                 {"item": "h", "disposition": "handedness"},
+                # A reason needs a dash or colon after the word: prose that
+                # merely opens with one is no disposition.
+                {"item": "i", "disposition": "handed to the operator"},
+                {"item": "j", "disposition": "handed off"},
+                {"item": "k", "disposition": "dropped?"},
+                {"item": "l", "disposition": "handed — the operator"},
+                {"item": "m", "disposition": "handed", "ref": "the user"},
             ]
         )
-        self.assertEqual(len(gaps), 4, gaps)
+        self.assertEqual(len(gaps), 9, gaps)
+        for n in (4, 5, 6):
+            self.assertIn("want one of", gaps[n])
+        for n in (7, 8):
+            self.assertIn("not a live session", gaps[n])
         self.assertIn("no ENG-###", gaps[0])
         self.assertIn("not a live session", gaps[1])
         self.assertIn("no ref", gaps[2])

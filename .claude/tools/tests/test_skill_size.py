@@ -411,20 +411,50 @@ class Changed(Fixture):
         self.put("docs/conventions/a.md", "a" * 1_000)
         self.put("docs/conventions/b.md", "b" * 500)
         self.git("init", "-q", "-b", "main")
-        self.git("add", "-A")
-        self.git(
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            "base",
-        )
+        self.commit("base")
         self.git("checkout", "-q", "-b", "work")
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+        self.git(*identity, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
+
+    def test_a_committed_change_is_measured_like_a_working_one(self):
+        self.put("docs/conventions/a.md", "a" * 1_030)
+        self.commit("grow a")
+        _, out, _ = self.run_tool("--changed")
+        self.assertIn("+30", out.splitlines()[0])
+        self.assertTrue(out.splitlines()[0].endswith("docs/conventions/a.md"))
+
+    def test_a_frozen_file_reads_against_its_ceiling_and_names_the_write(self):
+        key = "docs/conventions/frozen.md"
+        ceiling = ss.DOC_CAP + 105
+        self.git("checkout", "-q", "main")
+        self.put(key, "f" * (ss.DOC_CAP + 100))
+        self.put(
+            ss.DOC_BASELINE,
+            json.dumps({"files": {key: {"ceiling": ceiling, "issue": "ENG-1"}}}),
+        )
+        self.commit("freeze")
+        self.git("checkout", "-q", "-B", "work")
+        self.put(key, "f" * (ss.DOC_CAP + 50))
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        row = out.splitlines()[0]
+        self.assertIn("-50", row)
+        self.assertIn(f"{ceiling:>9,} ceiling", row)
+        self.assertIn(f"room {55:>8,}", row)
+        self.assertIn("a frozen file shrank", out)
+
+    def test_a_dash_led_base_is_refused_not_read_as_a_flag(self):
+        code, _, err = self.run_tool("--changed", "--base=--all")
+        self.assertEqual(code, 2)
+        self.assertIn("no merge base", err)
+
+    def test_nothing_touched_prints_only_the_summary(self):
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("changed | 0 capped subject(s)"))
 
     def test_reports_only_touched_subjects_with_delta_and_room(self):
         self.put("docs/conventions/a.md", "a" * 1_009)

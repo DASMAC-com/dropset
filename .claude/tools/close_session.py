@@ -322,10 +322,11 @@ REMOVABLE_STATES = ("done", "canceled", "cancelled")
 # A leftover's disposition, and what its `ref` must be: a filed follow-up's
 # number, the session it was handed to, or the reason it was dropped.
 DISPOSITIONS = ("filed", "handed", "dropped")
-# A disposition may carry its reason after the word: `dropped — superseded`,
+# A disposition may carry its reason after the word and a dash or colon (prose
+# merely opening with the word is no disposition): `dropped — superseded`,
 # `handed: the scheduler`. The word is kept, and the reason fills an empty ref.
 DISPOSITION_RE = re.compile(
-    rf"^({'|'.join(DISPOSITIONS)})\b\s*(?:[—–:-]+\s*)?(.*)$", re.I | re.S
+    rf"^({'|'.join(DISPOSITIONS)})\s*(?:[—–:-]+\s*(.*))?$", re.I | re.S
 )
 # The shape a refusal prints, so its retry is one call.
 LEDGER_EXAMPLE = (
@@ -469,7 +470,7 @@ def leftover_gaps(ledger: object) -> list[str]:
         split = DISPOSITION_RE.match(raw)
         disposition = split.group(1).lower() if split else raw.lower()
         if split and not ref:
-            ref = split.group(2).strip()
+            ref = (split.group(2) or "").strip()
         if not item:
             gaps.append(f"{label} names no item")
         elif disposition not in DISPOSITIONS:
@@ -481,7 +482,9 @@ def leftover_gaps(ledger: object) -> list[str]:
             gaps.append(f"{label} is filed but its ref {ref!r} is no ENG-###")
         elif not ref:
             gaps.append(f"{label} is {disposition} with no ref")
-        elif disposition == "handed" and ref.lower() in NOT_A_SESSION:
+        elif disposition == "handed" and set(re.findall(r"[a-z]+", ref.lower())) & set(
+            NOT_A_SESSION
+        ):
             gaps.append(f"{label} is handed to {ref!r}, not a live session")
     return gaps
 
