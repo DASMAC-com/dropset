@@ -477,7 +477,7 @@ class ReviewFixTests(_Base):
     def test_mark_skips_a_discussion_with_no_reply(self):
         fake = FakeTalk([self.talk()])
         _, out = self._run(fake, ["mark", "--ids", "ENG-9"])
-        self.assertIn("SKIPPED ENG-9", out)
+        self.assertIn("SKIPPED ENG-9 | an unread discussion", out)
         self.assertEqual(fake.writes, [])
 
     def test_the_unmark_sweep_keeps_unread_replies(self):
@@ -602,8 +602,9 @@ class MarkedAllDayTests(_Base):
         fake = FakeTalk([_inbox(1), self.talk()], bodies={"ENG-9": NOTES})
         self._run(fake, ["discussions", "--begin", "ENG-9"])
         fake.writes.clear()
-        # No reply is waiting, yet the read discussion rides the batch's mark.
-        self._run(fake, ["mark", "--ids", "ENG-1,ENG-9"])
+        # No reply is waiting and its id is not named, yet the read
+        # discussion rides the batch's mark.
+        self._run(fake, ["mark", "--ids", "ENG-1"])
         self.assertEqual(sorted(w[0] for w in fake.writes), ["uuid-1", "uuid-9"])
 
     def test_a_thread_opened_after_the_fetch_waits_for_the_next(self):

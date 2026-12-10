@@ -1447,7 +1447,7 @@ def milestone_id(api_key: str, project: str, name: str) -> str:
 
 
 def plan_mark(
-    issues: list[dict], mark_id: str, replied: set[str] | frozenset = frozenset()
+    issues: list[dict], mark_id: str, read: set[str] | frozenset = frozenset()
 ) -> tuple[dict[str, dict], list[str]]:
     """``(updates, skipped)`` stamping ``Curator pending`` on the inbox members
     of ``issues``; a member already carrying it needs no write, and an
@@ -1456,14 +1456,10 @@ def plan_mark(
     skipped: list[str] = []
     for issue in issues:
         if open_discussion(issue):
-            # A read discussion carries the mark from the move to the close;
-            # an unread one waits for the readiness yes, which stamps it.
-            read = issue["identifier"] in replied or bool(
-                (read_json_store(DISCUSSION_STORE).get(issue["identifier"]) or {}).get(
-                    "moved_at"
-                )
-            )
-            if not read:
+            # A read discussion (``read``: moved, or holding a reply) carries
+            # the mark from the move to the close; an unread one waits for the
+            # readiness yes, which stamps it.
+            if issue["identifier"] not in read:
                 skipped.append(issue["identifier"])
             elif not curator_marked(issue):
                 updates[issue["identifier"]] = {"milestone": mark_id}
@@ -1561,6 +1557,12 @@ def replied_ids() -> list[str]:
     """The discussions holding a reply the operator has not ticked as read."""
     store = read_json_store(DISCUSSION_STORE)
     return sorted(i for i, entry in store.items() if entry.get("replies"))
+
+
+def read_ids() -> list[str]:
+    """The discussions the move has read, whose mark stays to the close."""
+    store = read_json_store(DISCUSSION_STORE)
+    return sorted(i for i, entry in store.items() if entry.get("moved_at"))
 
 
 def prune_replied(issues: list[dict]) -> list[dict]:
@@ -2012,17 +2014,16 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
     if args.cmd == "unmark" and args.all:
         issues = board_batch.fetch_open_in_milestones(key, project, [CURATOR_MILESTONE])
     elif args.cmd == "mark":
-        # A discussion awaiting the operator's read rides the batch's mark;
-        # plan_mark re-stamps any read one whose mark a failed write lost.
-        replied = replied_ids()
-        if replied:
-            replied = [
-                i["identifier"]
-                for i in prune_replied(resolve_all(key, project, replied))
+        # Every read discussion, and any holding a reply, rides the batch's
+        # mark: so a stamp the move lost is restored at the next batch.
+        talk = sorted(set(replied_ids()) | set(read_ids()))
+        if talk:
+            talk = [
+                i["identifier"] for i in prune_replied(resolve_all(key, project, talk))
             ]
-        if not args.ids and not replied:
-            raise RatifyError("nothing to mark: no --ids and no discussion reply")
-        issues = resolve_all(key, project, parse_ids(list(args.ids) + replied))
+        if not args.ids and not talk:
+            raise RatifyError("nothing to mark: no --ids and no read discussion")
+        issues = resolve_all(key, project, parse_ids(list(args.ids) + talk))
     else:
         issues = resolve_all(key, project, parse_ids(args.ids))
     if args.cmd == "unmark" and not args.all and not args.dry_run:
@@ -2031,10 +2032,16 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
         clear_replies([i["identifier"] for i in issues if is_discussion(i["title"])])
     if args.cmd == "mark":
         updates, skipped = plan_mark(
-            issues, milestone_id(key, project, CURATOR_MILESTONE), set(replied)
+            issues, milestone_id(key, project, CURATOR_MILESTONE), set(talk)
         )
+        talks = {i["identifier"] for i in issues if open_discussion(i)}
         for ident in skipped:
-            print(f"SKIPPED {ident} | not {POOL_WHERE['inbox']}")
+            why = (
+                "an unread discussion"
+                if ident in talks
+                else f"not {POOL_WHERE['inbox']}"
+            )
+            print(f"SKIPPED {ident} | {why}")
     else:
         updates = plan_unmark(issues)
     if not updates:

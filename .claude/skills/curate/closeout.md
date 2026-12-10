@@ -26,7 +26,8 @@ writes.
 
 1. **The close sweep**: clear every remaining `Curator pending`
    mark, so a count left on the board means a curator stopped
-   without closing:
+   without closing, an unread discussion's mark aside (the sweep
+   never clears an open discussion's):
 
    ```sh
    python3 .claude/tools/ratify_staged.py unmark --all
