@@ -4,7 +4,7 @@
 A filed task that adds text to a size-limited file carries one line,
 ``**Grows**: <path> +~<bytes>``, entries comma-separated, each path holding a
 directory (``./CLAUDE.md``, never a bare ``name.ext``). The rule's wording is
-``docs/conventions/linear-filing.md`` → "Structured filing fields"; this module
+``docs/conventions/linear-filing.md`` → "The Grows field"; this module
 is the shape's one source, so every writer emits and checks the same line:
 
 - ``linear_issue.py create`` refuses a body whose line is malformed — the

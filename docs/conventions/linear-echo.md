@@ -137,7 +137,7 @@ through `board_batch.py fields` in a single call. The `duplicateOf`
 marker is dropped with the echo: it is not an issue field, and the
 survivor's `# Part` headings already name every folded issue.
 
-`edges` is covered under `linear-filing.md` → "Blocking relations" —
+`edges` is covered under `linear-filing.md` → "The edge mechanism" —
 it executes an operator's decision and is never called by automation.
 
 ## The echo budget is per issue, per **session** — not per skill

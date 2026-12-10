@@ -120,8 +120,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
      uses `linear_issue.py append` (`CLAUDE.md` → "Partial edits").
 
    - **"Will not fit" is never a second PR**: message the curator the
-     remainder, the scheduler copied, and record each number it files
-     (`docs/conventions/commits-and-prs.md`).
+     rest, the scheduler copied, and record each number it files
+     (`commits-and-prs.md` → "its own task").
 
 1. **Run lint** — one backgrounded call per lint point, acted on only
    when its `sha` is HEAD's (`docs/ci.md` → "8. Local-first remote
@@ -358,7 +358,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
      said).
 
    - `file:line` citations are a final pass
-     (`docs/conventions/docs-and-style.md`).
+     (`docs-and-style.md` → "`file:line`").
 
    - One cargo target per worktree at a time, waited on, never
      raced; suites only once fixes land, backgrounded beside

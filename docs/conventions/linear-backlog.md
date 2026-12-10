@@ -45,6 +45,8 @@ unblocked Todo; it is Linear's server-side blocker filter, which is why a
 dispatch hold is expressed as an edge — the scheduler's proposal, the
 curator's write (see `linear-filing.md` → "Blocking relations").
 
+## Parking an issue
+
 An issue stamped with a parking milestone — `Session pending` for a
 advisor session's tasks under review, and the legacy `Audit findings` —
 is **parked**: filed so it is not lost,
@@ -123,6 +125,8 @@ count is what keeps those two apart: an issue nobody can see is an issue
 nobody can promote. A genuinely urgent stray — a broken guard, a verb
 that is actively hurting — is promoted on the spot rather than waiting
 for the daily rhythm.
+
+## What the review refuses
 
 **A blocked issue is never a fold input**, because `/merge-tasks` does
 not carry an inherited blocking edge silently — it re-proposes it, and

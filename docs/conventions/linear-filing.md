@@ -15,88 +15,8 @@ Every filed issue carries one machine-readable field the automation
 reads back, on top of the human prose — `**Fingerprint**:` — and a
 task that grows a size-limited file a second, `**Grows**:`. Keep the
 field **names** stable: the filing skills emit them, the dedup probes
-match on the first and the curator's review reads the second.
-
-- `**Fingerprint**: <domain-token>:<slug>` — the dedup key the filing
-  skills match on so a finding is never refiled. One line per finding
-  (a merged issue carries several).
-
-  **The first token is a dotless domain token, never a bare
-  `name.ext`.** Write `feeds-http:get-json-response-size-cap`, not
-  `http.rs:get-json-response-size-cap`. Linear's writer **linkifies a
-  hostname-valid basename**: a line beginning `http.rs` was stored as
-  `[http.rs](<http://http.rs>):…`, corrupting the key. Underscores are
-  invalid in DNS labels, which is why most multi-word snake_case
-  basenames survived by accident while short ones (`http.rs`, `app.rs`,
-  `main.rs`, anything ending `.io` / `.sh` / `.md`) are the hazard
-  class. Derive the token from the path instead of the basename — it is
-  more legible anyway, since `http.rs` alone does not say *whose*.
-
-  **Do not escape it with backticks instead.** A code span dodges the
-  linkifier but reintroduces two worse problems: it is a poor `patch`
-  anchor, and it can come back corrupted from a wholesale document
-  rewrite (see `linear-patch.md` → "Anchors must match the *stored*
-  text"). One prescribed form keeps the dedup search single-shaped;
-  two would not.
-
-  **What actually breaks is search, not a parser.** Dedup is done by a
-  filing skill **searching issues** for the key, so a mangled
-  fingerprint degrades that search rather than crashing anything. The
-  rule stands regardless: a key that cannot be found is a key that does
-  not dedup. (`trim_levers.py` now refuses a dotted domain token
-  outright, so at least that pipeline cannot store a corrupted key.)
-
-  **The fingerprint search *is* the dedup probe — don't read bodies.**
-  Measured: a fingerprint search answers "does an issue already cover
-  this?" for ~200 tokens against **8.4k** to read the body, and answers
-  it more reliably, since skimming a long issue for a half-remembered
-  claim is exactly where a duplicate slips through. Two sessions instead
-  paid ≈5.6k and ≈3.0k for dedup searches returning full issue objects
-  — truncated descriptions, project / team / assignee ids, timestamps —
-  to settle a yes/no. So: search the key, cap `limit` at what a human
-  would actually scan (~5), request the narrowest field set, and read a
-  body only when the decision genuinely turns on surrounding text.
-
-  **Search resolved and archived issues too, not just open ones.** A
-  lever or finding that was **rejected** is closed *with its reason*,
-  and dedup-against-resolved is what makes that rejection stick. Nine of
-  thirteen mined session entries carried an explicit "do not mine this
-  as waste" note, several written only because an earlier pass had
-  re-proposed the very thing on intuition. An open-only dedup search
-  re-opens every one of those arguments.
-
-  **Locate a sibling issue by identifier or fingerprint — never by a
-  broad listing.** Making the narrow lookup possible is what this field
-  is *for*, so falling back to a wide list throws the field away: one
-  session returned **ten full bodies** to find two siblings. Search the
-  key, not the topic.
-
-  **And never re-fetch a body that has already been echoed.** The same
-  session followed that listing with a `get_issue` for a body the
-  listing had just returned — paying twice for one payload. Every write
-  echoes the full description back (see `linear-patch.md` → "Partial
-  edits — the `patch` argument"), so after any `save_issue` the body
-  is already in hand; read it from that response.
-  For a long body, spill it once with
-  `linear_patch.py read --out <file>` and slice the file thereafter
-  rather than re-reading the field.
-
-- `**Grows**: <path> +~<bytes>` — written only on a task that adds
-  text to a **size-limited file**: `CLAUDE.md`, a skill entry file
-  (`SKILL.md`), or a bounded file (`docs/conventions/*.md`, every other
-  markdown file under `.claude/skills/*/`, `.claude/shared/*.md`), each
-  capped at 32,000 bytes or frozen at a lower-only ceiling. One entry
-  per file, comma-separated; a task that only moves or removes text
-  omits it. In review the curator runs `skill_size.py --utilization`
-  and names, beside the task, any file the stated bytes would leave
-  above 95% of its limit: its cap, or for a frozen file its ceiling in
-  `cfg/doc-size-baseline.json` (a frozen row's printed percent is still
-  against the cap). The operator's tick decides; filing refuses only a
-  malformed line. The shape's one source is `grows_field.py`:
-  `linear_issue.py create` checks it, and a fold batch and a merged
-  survivor sum it per path. The write-mangle rule binds it: each path
-  holds a directory, never a bare hostname-valid `name.ext`
-  (`./CLAUDE.md`).
+match on the first and the curator's review reads the second. Each has
+its own section below.
 
 **No `**Touches**:` field.** No filing emits a path-glob scope line; do
 not reintroduce one or the collision machinery that consumed it. An old body's
@@ -106,7 +26,92 @@ its absence. Content-based judgement in a scheduler session
 reconciles overlap; its coverage is unmeasured, an accepted trade since
 a spurious edge costs more than a missing one.
 
-### Dependency bump tasks
+## The fingerprint field
+
+`**Fingerprint**: <domain-token>:<slug>` — the dedup key the filing
+skills match on so a finding is never refiled. One line per finding (a
+merged issue carries several).
+
+**The first token is a dotless domain token, never a bare
+`name.ext`.** Write `feeds-http:get-json-response-size-cap`, not
+`http.rs:get-json-response-size-cap`. Linear's writer **linkifies a
+hostname-valid basename**: a line beginning `http.rs` was stored as
+`[http.rs](<http://http.rs>):…`, corrupting the key. Underscores are
+invalid in DNS labels, which is why most multi-word snake_case
+basenames survived by accident while short ones (`http.rs`, `app.rs`,
+`main.rs`, anything ending `.io` / `.sh` / `.md`) are the hazard
+class. Derive the token from the path instead of the basename — it is
+more legible anyway, since `http.rs` alone does not say *whose*.
+
+**Do not escape it with backticks instead.** A code span dodges the
+linkifier but reintroduces two worse problems: it is a poor `patch`
+anchor, and it can come back corrupted from a wholesale document
+rewrite (see `linear-patch.md` → "Anchors must match the *stored*
+text"). One prescribed form keeps the dedup search single-shaped;
+two would not.
+
+**What actually breaks is search, not a parser.** Dedup is done by a
+filing skill **searching issues** for the key, so a mangled
+fingerprint degrades that search rather than crashing anything. The
+rule stands regardless: a key that cannot be found is a key that does
+not dedup. (`trim_levers.py` now refuses a dotted domain token
+outright, so at least that pipeline cannot store a corrupted key.)
+
+**The fingerprint search *is* the dedup probe — don't read bodies.**
+Measured: a fingerprint search answers "does an issue already cover
+this?" for ~200 tokens against **8.4k** to read the body, and answers
+it more reliably, since skimming a long issue for a half-remembered
+claim is exactly where a duplicate slips through. Two sessions instead
+paid ≈5.6k and ≈3.0k for dedup searches returning full issue objects
+— truncated descriptions, project / team / assignee ids, timestamps —
+to settle a yes/no. So: search the key, cap `limit` at what a human
+would actually scan (~5), request the narrowest field set, and read a
+body only when the decision genuinely turns on surrounding text.
+
+**Search resolved and archived issues too, not just open ones.** A
+lever or finding that was **rejected** is closed *with its reason*,
+and dedup-against-resolved is what makes that rejection stick. Nine of
+thirteen mined session entries carried an explicit "do not mine this
+as waste" note, several written only because an earlier pass had
+re-proposed the very thing on intuition. An open-only dedup search
+re-opens every one of those arguments.
+
+**Locate a sibling issue by identifier or fingerprint — never by a
+broad listing.** Making the narrow lookup possible is what this field
+is *for*, so falling back to a wide list throws the field away: one
+session returned **ten full bodies** to find two siblings. Search the
+key, not the topic.
+
+**And never re-fetch a body that has already been echoed.** The same
+session followed that listing with a `get_issue` for a body the
+listing had just returned — paying twice for one payload. Every write
+echoes the full description back (see `linear-patch.md` → "Partial
+edits — the `patch` argument"), so after any `save_issue` the body
+is already in hand; read it from that response.
+For a long body, spill it once with
+`linear_patch.py read --out <file>` and slice the file thereafter
+rather than re-reading the field.
+
+## The Grows field
+
+`**Grows**: <path> +~<bytes>` — written only on a task that adds text
+to a **size-limited file**: `CLAUDE.md`, a skill entry file
+(`SKILL.md`), or a bounded file (`docs/conventions/*.md`, every other
+markdown file under `.claude/skills/*/`, `.claude/shared/*.md`), each
+capped at 32,000 bytes or frozen at a lower-only ceiling. One entry
+per file, comma-separated; a task that only moves or removes text
+omits it. In review the curator runs `skill_size.py --utilization`
+and names, beside the task, any file the stated bytes would leave
+above 95% of its limit: its cap, or for a frozen file its ceiling in
+`cfg/doc-size-baseline.json` (a frozen row's printed percent is still
+against the cap). The operator's tick decides; filing refuses only a
+malformed line. The shape's one source is `grows_field.py`:
+`linear_issue.py create` checks it, and a fold batch and a merged
+survivor sum it per path. The write-mangle rule binds it: each path
+holds a directory, never a bare hostname-valid `name.ext`
+(`./CLAUDE.md`).
+
+## Dependency bump tasks
 
 The analyst files them daily with `deps_bumps.py`, from the
 advisory list the upkeep pass writes; it bumps nothing itself. Only a
@@ -129,7 +134,7 @@ ignore entry, never a canceled task**: a closed one does not count for
 dedup, so the next development session refiles it. An ignore still needed at
 its expiry is renewed by re-dating it, on the operator's word.
 
-### Overlap is a cluster, never an ordering
+## Overlap is a cluster, never an ordering
 
 When a scheduler session judges that two issues will edit the same code,
 the conclusion it records is a **cluster** — the issues that collide on
@@ -150,7 +155,7 @@ edges grows giant serial chains with an arbitrary orientation. A
 cluster carries the same information without asserting an order nobody
 decided.
 
-### Fold coupled findings into one issue
+## Fold coupled findings into one issue
 
 A filing should yield the **fewest coherent PRs**, not one issue per
 finding — subject to the session bound below. When a run turns up
@@ -270,8 +275,20 @@ So, the overlap edge aside, a human places every edge, through the
 curator's tick or an advisor's filing ask; a filing skill that notices
 a new meta issue neither chains it nor queues it.
 
+The reason is that the board's **available-vs-blocked view is a
+scheduling instrument the human drives**: a hand-built blocking queue
+expressing intended order of attack, from which the *available* set is
+then sorted by priority. An auto-filed edge silently makes that view
+untrustworthy, and a wrongly-blocked issue drops out of the available
+set altogether — so a spurious edge is strictly worse than a missing
+one. A missing edge costs at most a rebase; a spurious one costs
+scheduling.
+
+## The edge mechanism
+
 **The mechanism is `board_batch.py edges`**, and it changes none of the
-above. There is no MCP path for relations at all, so the curator
+rules in "Blocking relations". There is no MCP path for relations at
+all, so the curator
 needs *some* tool to execute the operator's decision:
 
 ```sh
@@ -313,14 +330,7 @@ computes the pairs from Linear, writes in chunks, skips any edge already present
 (a re-run resumes a partial failure), ignores closed targets, and only creates —
 the governing issue's own edges are never removed or rewritten.
 
-The reason is that the board's **available-vs-blocked view is a
-scheduling instrument the human drives**: a hand-built blocking queue
-expressing intended order of attack, from which the *available* set is
-then sorted by priority. An auto-filed edge silently makes that view
-untrustworthy, and a wrongly-blocked issue drops out of the available
-set altogether — so a spurious edge is strictly worse than a missing
-one. A missing edge costs at most a rebase; a spurious one costs
-scheduling.
+## Proposals and human-placed edges
 
 **Propose, don't file.** Where a filer believes a real dependency
 exists, it proposes at filing time via `AskUserQuestion` — naming the

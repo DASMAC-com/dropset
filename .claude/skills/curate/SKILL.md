@@ -582,7 +582,7 @@ writes that adds a new ordering, and sends, one message per turn that needs it:
 edge, the sender acknowledged with the number (the convention's "Who files
 what") — plus the architect task below and a ruling note's task. Each body whose
 task adds text to a size-limited file carries the `**Grows**:` line
-(`linear-filing.md` → "Structured filing fields").
+(`linear-filing.md` → "The Grows field").
 
 ## Rebase adjudication
 

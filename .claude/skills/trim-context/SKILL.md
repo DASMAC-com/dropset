@@ -179,7 +179,7 @@ the lever in a sentence, the evidence (sessions, figures, the account
 lines it rests on — summarize a sink by tool and target, never a raw
 command or URL, which can carry a secret), the concrete edit, and its
 `**Grows**:` line if it adds text to a size-limited file
-(`linear-filing.md` → "Structured filing fields"). Group them into
+(`linear-filing.md` → "The Grows field"). Group them into
 themes of **about 4–5 parts** by the surface they change, in a groups
 file:
 

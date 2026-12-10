@@ -59,7 +59,7 @@ silence as *no*.
 **Blocking relations.** A filing skill that believes a real dependency
 exists **proposes** it with evidence and writes it only on an explicit
 yes; the default in any autonomous run is **no edge**. See
-[linear-filing](linear-filing.md) → "Blocking relations".
+[linear-filing](linear-filing.md) → "Proposals and human-placed edges".
 
 The reasoning there generalizes, and is worth stating as the test for
 which tier a decision belongs in: **the two error directions are not

@@ -23,9 +23,9 @@ executor tier's model and refuses to start when it does not resolve
 (see `docs/conventions/session-helpers.md` → "The verb table"), so
 a turn spent asking which model is running buys nothing.
 
-The measured incidents behind the rules below live in
-[`history.md`](history.md) — one provenance line here, the figures
-there.
+The measured incidents behind the rules below live in the history
+ledger beside this file — one provenance line here, each citing its
+entry, and the figures there.
 
 <!-- render:begin task-scratch -->
 
@@ -439,7 +439,7 @@ The reminders neither states:
      Any other overage asks via `AskUserQuestion` before implementing: message
      the live curator the split now (the scheduler copied), or keep one PR.
      **Never a second PR on this issue** later
-     (`docs/conventions/commits-and-prs.md`).
+     (`commits-and-prs.md` → "Every PR is linked to its own task").
 
      **Size honestly, and from the parts.** Estimate new Rust at
      formatted size, about 1.4× a hand count. For an enum-dispatched

@@ -269,7 +269,7 @@ must never appear in a filed body:
   `>` quote, and leave the text unmarked.
 - **No machine-parsed field may start with a bare hostname-valid
   `name.ext`.** It gets linkified. This is the fingerprint rule in
-  `linear-filing.md` → "Structured filing fields", stated once more
+  `linear-filing.md` → "The fingerprint field", stated once more
   here because it binds any field a reader or a search is expected to
   match on.
 

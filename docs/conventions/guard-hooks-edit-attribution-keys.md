@@ -81,7 +81,7 @@ The shell guards (`guard-hooks.md` → "The compound-shell guard hook" on)
 and the worktree guard above check shell **form**, command **danger**, and
 edit **path**. This one checks authored **content**: it blocks a
 commit message or PR body that carries AI attribution, which
-`docs/conventions/commits-and-prs.md` forbids outright.
+`commits-and-prs.md` → "Never add AI attribution" forbids outright.
 
 **Why a guard.** A harness-level instruction tells every session to
 append a Claude co-author trailer to commit messages and a
