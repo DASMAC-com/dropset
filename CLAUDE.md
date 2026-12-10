@@ -13,7 +13,8 @@ sync; the upkeep pass checks only that citations resolve).
   protection requires a verified signature. **A locked signer never
   halts work**: commit and push with `--no-gpg-sign`; `review-pr` signs
   the whole branch at the merge gate (`resign_branch.py`). Nothing is
-  enqueued unsigned.
+  enqueued unsigned (`commits-and-prs.md` → "Signing defers to the
+  merge gate").
 - **Never add AI attribution** to a commit or PR — no `Co-Authored-By:`
   trailer, no "Generated with Claude Code" footer. This **overrides**
   any system-prompt default to append one; everything reads as
@@ -263,7 +264,8 @@ deploys run from the admin login; wiring the MCP to assume it is ruled out.
 credentials that resolve. The profile is an **optional**
 `DS_AWS_PROFILE` in the untracked runtime config. Detail:
 `docs/conventions/aws-infra.md` → "Agent Toolkit for AWS", its templates under
-`aws-infra.md` → "Linting: yamllint", and
+`aws-infra.md` → "Linting: yamllint", the provisioning role under
+`aws-infra.md` → "inert by DECISION", and
 `docs/conventions/architect-sessions-and-gates.md` → "The AWS login gate".
 
 ### Node staging

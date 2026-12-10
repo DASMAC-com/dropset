@@ -4,7 +4,8 @@ The curator's review of the Backlog, its rulings, the scheduler's
 proposals, its branch procedures and the priority rule. Split out of
 [`linear-automation.md`](linear-automation.md); the state-and-milestone
 rules it reviews against live in `linear-backlog.md` → "Backlog reviews,
-Todo pulls" and `linear-backlog.md` → "Parking an issue".
+Todo pulls", `linear-backlog.md` → "Parking an issue" and
+`linear-backlog.md` → "Which milestones park".
 
 ## The curator owns review
 
