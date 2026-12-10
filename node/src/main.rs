@@ -40,8 +40,9 @@ mod health;
 mod load;
 mod logger;
 // Scaffolding: no task kind is registered yet, so no task reads a topic
-// outside the tests. The first task kind's build removes this.
-#[cfg_attr(not(test), expect(dead_code, reason = "read by the task kinds"))]
+// outside the tests, and no task sends or takes a command. The first task
+// kind's build removes this.
+#[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest
 // have no caller until the parser, the manifest and the book are built on
