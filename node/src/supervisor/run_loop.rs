@@ -106,7 +106,7 @@ impl Counters {
 }
 
 enum Command {
-    EndHeartbeat(oneshot::Sender<()>),
+    BeginStop(oneshot::Sender<()>),
     RetryParked,
     Stage {
         kinds: Vec<TaskKind>,
@@ -123,14 +123,17 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Ends the heartbeat and the health file's timer for good. Once this
-    /// returns no beat is written and the file is not rewritten, so a line
-    /// written next follows the last beat.
-    pub async fn end_heartbeat(&self) {
-        let (reply, ended) = oneshot::channel();
-        // A closed loop writes no beat.
-        if self.commands.send(Command::EndHeartbeat(reply)).is_ok() {
-            let _ = ended.await;
+    /// Puts the whole node into its stop, for good. Once this returns no
+    /// beat is written and the health file is not rewritten, so a line
+    /// written next follows the last beat; and nothing is restarted: a
+    /// task waiting to restart or parked is stopped now, and a running one
+    /// that ends, however it ends, is stopped, with no line. No running
+    /// task is told to stop; the stages do that, kind by kind.
+    pub async fn begin_stop(&self) {
+        let (reply, begun) = oneshot::channel();
+        // A closed loop writes no beat and restarts nothing.
+        if self.commands.send(Command::BeginStop(reply)).is_ok() {
+            let _ = begun.await;
         }
     }
 
@@ -406,9 +409,12 @@ impl Supervisor {
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::EndHeartbeat(reply) => {
+            Command::BeginStop(reply) => {
                 self.heartbeat = None;
                 self.health = None;
+                for index in 0..self.slots.len() {
+                    self.mark_stopping(index);
+                }
                 let _ = reply.send(());
             }
             Command::RetryParked => {
@@ -457,15 +463,25 @@ impl Supervisor {
     /// Asks one task to stop. A running task keeps running until it ends;
     /// a waiting or parked one stops now, its pending restart dropped.
     fn stop(&mut self, index: usize) {
+        if self.mark_stopping(index) {
+            self.slots[index].stop.set();
+        }
+    }
+
+    /// Marks one task stopping as far as the loop is concerned, without
+    /// telling it: a waiting or parked task stops now, its pending restart
+    /// dropped, and a running one's ending will be `Stopped`. Returns
+    /// whether the task was still live, and so has a stop to be told.
+    fn mark_stopping(&mut self, index: usize) -> bool {
         let slot = &mut self.slots[index];
         if matches!(slot.task.state, None | Some(TaskState::Stopped)) {
-            return;
+            return false;
         }
         // The ending carries no flag, so the table reads it from here:
         // every ending after a stop is `Stopped`.
         slot.task.stop_asked = true;
-        slot.stop.set();
         self.apply(index, Event::StopAsked);
+        true
     }
 
     fn is_running(&self, index: usize) -> bool {

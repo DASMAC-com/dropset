@@ -4,8 +4,9 @@
 //! file and runs the supervisor's loop. It logs one JSON line per event:
 //! `started`, a `heartbeat` from beat 0 at the configured interval, and on
 //! the terminate or interrupt signal `stopping`, the stop stages and
-//! `shutting down`, after which it exits with success. It removes the pid
-//! file just before that last line. A failure after the settings are read
+//! `shutting down`, after which it exits with success; a stop signal that
+//! comes before `started` abandons the start. It removes the pid file just
+//! before that last line. A failure after the settings are read
 //! is one `fatal` line and the exit status it names. The loop also
 //! rewrites a health file every 10 seconds. See `docs/node.md`.
 //!
@@ -335,7 +336,7 @@ fn run() -> ExitCode {
 
     // The loop is never spawned: it runs on this thread, so a panic in it
     // reaches `main`, and the hook's `fatal` line ends the node with 101.
-    tokio.block_on(runtime::run(Node {
+    let exit = tokio.block_on(runtime::run(Node {
         log: &log,
         settings: &settings,
         version: env!("CARGO_PKG_VERSION"),
@@ -344,7 +345,12 @@ fn run() -> ExitCode {
         handle,
         signals,
         pid_file,
-    }))
+    }));
+    // Without waiting for what is still running: an aborted task that
+    // never reaches an await would hold a plain drop open past the stop's
+    // 25 seconds. The exit ends it.
+    tokio.shutdown_background();
+    exit
 }
 
 #[cfg(test)]

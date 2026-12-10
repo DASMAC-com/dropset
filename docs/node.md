@@ -175,10 +175,10 @@ their usage and database errors to standard error ("The database"),
   `path` and the system's text for the failure as `error`, which names
   no secret ("The pid file", "The health check").
 - A line whose event does not exist yet is listed, with its fixture,
-  and first written by the build that creates the event: a stop that
-  can take time writes `stop already in progress`, and the writer's
-  loop the two storage lines. The node writes `shutdown stage overran`
-  already, but it needs a task to abort, and none is registered yet.
+  and first written by the build that creates the event: the writer's
+  loop writes the two storage lines. The node already writes
+  `shutdown stage overran` and `stop already in progress`, but each
+  needs a task that holds the stop up, and none is registered yet.
 
 The table is held to the node's list of lines by a test. Every line also
 has a fixture under `node/src/logger/fixtures/`.
@@ -364,25 +364,52 @@ written each time it goes up, the first time in a run included, with
 ## Signals, the stop and the exit codes
 
 The node handles exactly SIGTERM, SIGINT and SIGHUP, all three installed before
-the settings are read. SIGTERM or SIGINT starts the stop: the heartbeat ends,
-`stopping` is written, and the three stop stages run, the whole stop inside 25
-seconds of the signal. Stage 1 (execute and quote, up to 15 seconds) has no task
-kind yet; stage 2 (ingest, the refreshers and the sampler, up to 2 seconds) and
-stage 3 (the writer, with the record module on, the rest of the 25 seconds) stop
-their kinds through the supervisor's stage call, and with nothing to stop each
-takes no time and writes no line. Then the pid file is removed, `shutting down`
-written, and exit 0. SIGHUP is caught and can never kill the node; until the
-manifest module exists it does nothing and writes no line, and during the stop
-it is ignored. If the signal stream itself ends, the stages still run and the
-node exits 1, its last line `fatal`.
+the settings are read. SIGTERM or SIGINT starts the stop, on one clock started
+when the signal is received: the supervisor's begin-stop call ends the heartbeat
+and every restart, `stopping` is written with the signal's name, and the three
+stop stages run, the whole stop inside 25 seconds of the signal.
 
-| Exit  | Meaning                                                                           |
-| ----- | --------------------------------------------------------------------------------- |
-| `0`   | a stop signal was received and the stages ran                                     |
-| `1`   | fatal while running: the signal stream or the supervisor's loop ended             |
-| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime |
-| `3`   | a command line it does not know: one usage line, before setup, no node started    |
-| `101` | a panic outside every task: the panic hook's `fatal` line                         |
+| Stage | Stops                                     | Deadline                       |
+| ----- | ----------------------------------------- | ------------------------------ |
+| 1     | execute and quote (no task kind yet)      | 15 seconds                     |
+| 2     | ingest, the refreshers and the sampler    | 2 seconds                      |
+| 3     | the writer, only with the `record` module | what is left of the 25 seconds |
+
+Each stage stops its kinds together through the supervisor's stage call, and
+with nothing to stop takes no time and writes no line. A stage past its deadline
+aborts what is still running, writes one `shutdown stage overran` line naming
+the stage, the tasks and the deadline, and the next stage starts; an abort lands
+only at the task's next await, and the exit ends a task that never reaches one.
+Stage 3 does not yet send the `Node Stopped` record or close the record queue
+before waiting for the writer: neither exists until the writer and sinks build.
+The 15, 2 and 25 seconds are constants, not settings, sized to a host that waits
+30 seconds before it kills the node. Then the pid file is removed,
+`shutting down` is written with `records_unwritten`, and the node exits 0.
+
+During the stop the signals are still read. Every further SIGTERM or SIGINT is
+ignored, and the first such repeat writes one `stop already in progress` line
+with the stage running and the milliseconds left of the 25 seconds; SIGHUP is
+caught and can never kill the node, does nothing until the manifest module
+exists, and during the stop is ignored with no line. If the signal stream itself
+ends, the stages still run and the node exits 1, its last line `fatal` and its
+pid file left in place. If the thread reading the signals panics, the hook
+writes its `fatal` line, the stages still run, and the node exits 101 with no
+further line and the pid file in place, a stop on a signal included.
+
+A stop already waiting once setup is over abandons the start: no `started`, no
+heartbeat and no task, so the stages have nothing to stop. A stop signal then
+writes `stopping` and `shutting down` (after `pid file failed`, if the file
+could not be written) and exits 0; a stream already ended writes `fatal` and
+exits 1, and a panic of the signal thread exits 101. A waiting SIGHUP is no
+stop, and the start goes on.
+
+| Exit  | Meaning                                                                                               |
+| ----- | ----------------------------------------------------------------------------------------------------- |
+| `0`   | a stop signal was received and the stages ran, even if one overran                                    |
+| `1`   | fatal: the signal stream ended (the stages run, if anything had started) or the loop ended            |
+| `2`   | setup failed: the settings (no `fatal` line), the signal handlers, or the runtime                     |
+| `3`   | a command line it does not know: one usage line, before setup, no node started                        |
+| `101` | a panic outside every task: the panic hook's `fatal` line; on the signal thread, the stages run first |
 
 Setup is everything before `started`: the panic hook first, then the
 signal handlers, the settings, the `tokio` multi-thread runtime, built
@@ -551,10 +578,15 @@ child of its kind's, which is a child of the node's. A stop asked
 while a task waits to restart stops the task at once.
 
 A handle reaches the running loop. Its retry call starts every parked
-task again, for the reload to make. Its stage call stops every task of
-the named kinds, waits up to a deadline, aborts the rest and returns
-their ids. Its counts of `Running`, `Backoff` and `Parked` tasks and of
-restarts are read without a lock. Excluding markets, writing the
+task again, for the reload to make. Its begin-stop call, the node's
+first act on a stop, ends the heartbeat and the health file's timer and
+counts a stop as asked of every task without telling any of them: a task
+waiting to restart or parked is stopped at once, and a running one is
+`Stopped` however it later ends, so nothing restarts from `stopping` on.
+Its stage call stops every task of the named kinds, waits up to a
+deadline, aborts the rest and returns their ids. Its counts of
+`Running`, `Backoff` and `Parked` tasks and of restarts are read without
+a lock. Excluding markets, writing the
 `task …` lines and sending one task-state record per transition go
 through traits; their real implementations are not yet written.
 
