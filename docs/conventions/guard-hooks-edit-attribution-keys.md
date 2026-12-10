@@ -203,7 +203,8 @@ brief:
    binary also refuses an agent shell itself (`CLAUDECODE` non-empty).
 1. Mutation of the four **reference files** — `tui/private-keys.env`,
    `infra/localnet/secrets.local.env`, `frontend/.env.local` and
-   `~/.config/1Password/ssh/agent.toml` — through `Edit` / `Write` /
+   `~/.config/1Password/ssh/agent.toml` — or of `.claude/config/dev.toml`
+   (group 1's deny-list, so no decoy swap) through `Edit` / `Write` /
    `MultiEdit`, a Bash redirection, or a mutating command (`rm`, `mv`,
    `cp`, `ln`, `tee`, `sed -i`, …, a directory destination included).
    Paths match by suffix after `~` / `$HOME` expansion and resolution

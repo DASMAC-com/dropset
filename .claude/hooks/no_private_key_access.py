@@ -53,7 +53,10 @@ that reaches toward them:
    allowed.
 5. **The four reference files** — ``tui/private-keys.env``,
    ``infra/localnet/secrets.local.env``, ``frontend/.env.local`` and
-   ``~/.config/1Password/ssh/agent.toml`` — may not be mutated, through
+   ``~/.config/1Password/ssh/agent.toml`` — and the dev config
+   ``.claude/config/dev.toml`` (rule 1's deny-list: a session swapping it
+   for decoys would turn the name checks off without failing closed) may
+   not be mutated, through
    ``Edit`` / ``Write`` / ``MultiEdit`` or through Bash (a redirection, or a
    mutating command such as ``rm``, ``mv``, ``cp``, ``ln``, ``tee`` or
    ``sed -i`` naming one, a directory destination included). A path is
@@ -138,6 +141,9 @@ ITEMS_KEY = "mainnet_key_guard.item_names"
 # The text every `op://` reference carries, denied outright while the
 # deny-list cannot be read.
 OP_SCHEME = "op://"
+# A bare `op` word (`/opt/homebrew/bin/op` included), denied on the same
+# fail-closed path only when the shared tokenizer did not import.
+OP_WORD_RE = re.compile(r"(?<![\w.-])op(?![\w.-])")
 
 # A segment may hold spaces, as a multi-word title does, but never runs into a
 # following reference (`op://a/b op://v/Key title/k` is two references). The
@@ -166,6 +172,9 @@ REFERENCE_FILES = {
     "infra/localnet/secrets.local.env": "infra/localnet/secrets.local.env",
     "frontend/.env.local": "frontend/.env.local",
     ".config/1password/ssh/agent.toml": "~/.config/1Password/ssh/agent.toml",
+    # The dev config holds this guard's own deny-list: a session that could
+    # swap it for decoys would turn rule 1 off without failing closed.
+    ".claude/config/dev.toml": ".claude/config/dev.toml",
 }
 HOME_VAR_RE = re.compile(r"^\$(\{HOME\}|HOME)(?=/|$)")
 
@@ -312,9 +321,18 @@ def _name_reason(text, vaults, titles):
 
 
 def _unread_reason(text):
-    """Rule 1 failing closed: any `op://` reference at all."""
-    if OP_SCHEME in text.lower() or OP_SCHEME in _plain(text).lower():
-        return "an `op://` reference while the guard cannot read its deny-list"
+    """Rule 1 failing closed: any `op://` reference at all.
+
+    Without the shared tokenizer rule 2 cannot run either, so a bare `op`
+    word is denied too: "every `op` command" must not rest on the parse.
+    """
+    plain = _plain(text)
+    # A third pass, for a backslash that was itself percent-encoded.
+    for candidate in (text, plain, UNQUOTE_RE.sub("", plain)):
+        if OP_SCHEME in candidate.lower():
+            return "an `op://` reference while the guard cannot read its deny-list"
+    if sh is None and OP_WORD_RE.search(plain):
+        return "an `op` word while the guard can neither read its deny-list nor parse"
     return None
 
 

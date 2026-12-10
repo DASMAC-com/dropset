@@ -435,6 +435,25 @@ class ReferenceFileTests(Base):
             "diff frontend/.env.local frontend/.env.example",
         )
 
+    def test_the_dev_config_holding_the_deny_list_is_protected(self):
+        """A session must not swap the deny-list for decoys; reading it is fine."""
+        for tool, path in (
+            ("Edit", "/Users/x/repos/dropset/.claude/config/dev.toml"),
+            ("Write", CWD + "/../../config/dev.toml"),
+        ):
+            with self.subTest(tool=tool, path=path):
+                self.assertEqual(_edit(tool, path)[0], 2)
+        self.assertBlocked(
+            "echo x >> /Users/x/repos/dropset/.claude/config/dev.toml",
+            "sed -i '' s/a/b/ ../../config/dev.toml",
+            "cp /tmp/decoy.toml /Users/x/repos/dropset/.claude/config/dev.toml",
+        )
+        self.assertAllowed(
+            "cat /Users/x/repos/dropset/.claude/config/dev.toml",
+            "echo x > .claude/config/dev.example.toml",
+        )
+        self.assertEqual(_edit("Edit", ".claude/config/dev.example.toml")[0], 0)
+
 
 class MessageTests(unittest.TestCase):
     def test_the_message_names_the_trip_and_the_rule(self):
@@ -767,6 +786,21 @@ class DevConfigFileTests(unittest.TestCase):
             code, message = _bash("echo op://Dev/feeds/cred")
         self.assertEqual(code, 2)
         self.assertIn("did not import", message)
+
+    def test_without_the_tokenizer_an_op_word_still_fails_closed(self):
+        # Rule 2 needs the shared tokenizer; the unread path must not.
+        with unittest.mock.patch.object(guard, "sh", None):
+            for command in ("op read x", "ls && /opt/homebrew/bin/op whoami"):
+                with self.subTest(command=command):
+                    code, message = _bash(command, config=Reader({}))
+                    self.assertEqual(code, 2)
+                    self.assertIn("neither read its deny-list nor parse", message)
+            self.assertEqual(_bash("git status", config=Reader({})), (0, ""))
+            self.assertEqual(_bash("echo options", config=Reader({})), (0, ""))
+
+    def test_an_encoded_backslash_still_reads_as_a_reference(self):
+        code, _ = _bash("echo op:%5C/%5C/x/y/z", config=Reader({}))
+        self.assertEqual(code, 2)
 
     def test_an_unexpected_read_error_fails_closed(self):
         class Broken:
