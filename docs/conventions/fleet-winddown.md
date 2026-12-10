@@ -48,10 +48,11 @@ flags. Nothing polls.
 
 ## The messages
 
-The scheduler sends one `SendMessage` per live session, the finish
-text to a finisher and the pause text to a pauser, verbatim from the
-listing. Each is **one line**: the recipient's verdict and a pointer
-to the next section, which every session reads itself. `SendMessage`
+The scheduler sends one `SendMessage` per live session, the text for
+its verdict, verbatim from the listing. Each is **one line**: the
+recipient's verdict and a pointer to the next section, which every
+session reads itself (finish-on-green's also names its wait bound and
+what it does on green and on anything else). `SendMessage`
 has no broadcast, so a long text was paid once per recipient — about
 180 words into thirteen messages at one close-out, 900 characters
 into ten at another.
