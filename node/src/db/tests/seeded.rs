@@ -17,12 +17,17 @@
 // cspell:word conrelid
 // cspell:word constraintdef
 // cspell:word indexdef
+// cspell:word plpgsql
+// cspell:word regcollation
 // cspell:word regnamespace
 // cspell:word relkind
 // cspell:word relname
 // cspell:word relnamespace
 // cspell:word schemaname
 // cspell:word tablename
+// cspell:word tgisinternal
+// cspell:word tgrelid
+// cspell:word triggerdef
 // cspell:word timestamptz
 
 //! The seeded migration test: every migration after the first ships a seed,
@@ -62,7 +67,8 @@ fn seeds_on_disk() -> Seeds {
         .map(|entry| {
             let path = entry.expect("a seed directory entry").path();
             let name = path.file_name().expect("a file name").to_string_lossy();
-            let sql = std::fs::read_to_string(&path).expect("read a seed file");
+            let sql = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
             (name.into_owned(), sql)
         })
         .collect()
@@ -108,7 +114,9 @@ fn check_seed_files(set: &Migrator, seeds: &Seeds) -> Result<(), String> {
 /// The public schema's tables as they stand, bookkeeping aside.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Snapshot {
-    /// Per table: its columns, constraints and indexes, a sorted line each.
+    /// Per table: its columns, constraints, indexes and triggers, a sorted
+    /// line each. Functions, types and sequences outside a table are not
+    /// compared.
     /// A column's position is left out: a down file that re-adds a dropped
     /// column cannot put it back in place, and nothing reads by position.
     schema: BTreeMap<String, Vec<String>>,
@@ -128,13 +136,13 @@ impl Snapshot {
 const SCHEMA: &str = "\
     SELECT c.relname::text, format( \
         'column %s %s collate=%s null=%s identity=%s generated=%s default=%s', \
-        a.attname, format_type(a.atttypid, a.atttypmod), a.attcollation, \
+        a.attname, format_type(a.atttypid, a.atttypmod), a.attcollation::regcollation, \
         NOT a.attnotnull, a.attidentity, a.attgenerated, \
         pg_get_expr(d.adbin, d.adrelid)) \
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
     LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
     WHERE c.relnamespace = 'public'::regnamespace \
-        AND c.relkind IN ('r', 'p', 'v') AND a.attnum > 0 AND NOT a.attisdropped \
+        AND c.relkind IN ('r', 'p', 'v', 'm') AND a.attnum > 0 AND NOT a.attisdropped \
     UNION ALL \
     SELECT c.relname::text, \
         format('constraint %s %s', k.conname, pg_get_constraintdef(k.oid)) \
@@ -142,6 +150,10 @@ const SCHEMA: &str = "\
     WHERE k.connamespace = 'public'::regnamespace \
     UNION ALL \
     SELECT tablename::text, indexdef FROM pg_indexes WHERE schemaname = 'public' \
+    UNION ALL \
+    SELECT c.relname::text, pg_get_triggerdef(t.oid) \
+    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
+    WHERE c.relnamespace = 'public'::regnamespace AND NOT t.tgisinternal \
     ORDER BY 1, 2";
 
 async fn snapshot(conn: &mut PgConnection) -> Snapshot {
@@ -454,6 +466,23 @@ async fn the_seeded_check_fails_a_down_file_that_loses_rows() {
     assert_eq!(
         error.expect_err("widens"),
         "migration 3: coming down did not restore manifest_asset"
+    );
+
+    // A trigger the down file leaves behind fails too.
+    let triggers = set_with(&[(
+        2,
+        "probe",
+        "CREATE FUNCTION probe_noop() RETURNS trigger LANGUAGE plpgsql \
+         AS $$ BEGIN RETURN NEW; END $$; \
+         CREATE TRIGGER probe_noop BEFORE INSERT ON manifest_asset \
+         FOR EACH ROW EXECUTE FUNCTION probe_noop();",
+        "SELECT 1;",
+    )]);
+    let opener = fresh(&mut admin, port, "triggers").await;
+    let error = check_seeded(&opener, &triggers, &seeds(SEED)).await;
+    assert_eq!(
+        error.expect_err("triggers"),
+        "migration 2: coming down did not restore manifest_asset"
     );
     admin.close().await.expect("close");
 }
