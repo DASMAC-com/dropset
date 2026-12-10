@@ -3490,7 +3490,8 @@ _ds_architect_start() {
 # on the right provider per session, with no substrate knowledge here.
 #
 # `fleet down` is the evening's counterpart: the wind-down listing (In Review
-# finishes, the rest pauses) and the two message texts the scheduler sends.
+# finishes, an In Progress PR waiting only on checks finishes on green, the rest
+# pauses) and the three message texts the scheduler sends.
 # Read-only; see docs/conventions/fleet-winddown.md.
 fleet() {
   setopt localoptions noxtrace noverbose
