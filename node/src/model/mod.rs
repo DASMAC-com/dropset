@@ -1,8 +1,9 @@
 //! The types every other part of the node counts in: an amount of a
 //! token's smallest unit and its two rounding functions, a fee rate, a
 //! time, a side, and the parser that turns a venue's decimal text into a
-//! whole number and back; and the label on each copy of a market, its
-//! status and the error a task returns (`docs/node.md`, "The model").
+//! whole number and back; the label on each copy of a market, its status
+//! and the error a task returns; and what a quote is asked, the fee it
+//! lists and how it fails (`docs/node.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
 //! crate's own settings it refuses plain integer arithmetic that could
