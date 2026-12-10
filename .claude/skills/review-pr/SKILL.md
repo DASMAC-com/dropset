@@ -82,9 +82,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    `--verify` at a re-rebase), never a hand rebase first; 5, rebased, but an
    overlap file's merge lost a line one side added (`completeness`): read it.
    "Commit signed" below is `commit_push.py`. State the unsigned count at every
-   gate (here, step 12, CI wait, handoff): \`resign_branch.py count --base
-
-   <base>`.
+   gate (here, step 12, CI wait, handoff):
+   `resign_branch.py count --base <base>`.
 
    **A conflict or `rerun` block: read [`rebase.md`](rebase.md)**; a clean
    rebase can still hide a semantic conflict (flag it for steps 5 and 11). Key a
