@@ -40,7 +40,7 @@ mod health;
 mod load;
 mod logger;
 // Scaffolding: no task kind is registered yet, so no task reads a topic
-// outside the tests, and no command or reply type exists. The first task
+// outside the tests, and no task sends or takes a command. The first task
 // kind's build removes this.
 #[cfg_attr(not(test), expect(dead_code, reason = "used by the task kinds"))]
 mod messaging;

@@ -140,7 +140,8 @@ impl<C> Inbox<C> {
         received
     }
 
-    /// Drops every command the inbox holds and returns how many. The
+    /// Drops every command the inbox holds, and any sent while it runs,
+    /// and returns how many. The
     /// runtime is to call this once a run of the receiving task has
     /// finished, so a restarted receiver never acts on a command from
     /// before it failed; each dropped command's `Reply` wakes its asker
