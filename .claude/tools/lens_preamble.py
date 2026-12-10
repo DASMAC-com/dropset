@@ -48,6 +48,11 @@ the file's ``CAP_PLACEHOLDER`` code span from ``--cap`` or, absent it, from the
 file's own ``<!-- default-cap: ... -->`` line. An unknown name is refused, and
 ``LENSES`` is the table a unittest holds equal to the directory listing, so a
 name the tool accepts cannot be missing its file, nor a file be orphaned.
+``--lens`` repeats: one call composes every lens of a fan-out from the same
+facts, writing ``brief-<lens>.md`` per lens into ``--out-dir`` (default this
+worktree's scratch directory). ``--out`` and ``--cap`` name one brief, so each
+is refused beside a second lens; every brief is composed before any is
+written, so a refusal writes nothing.
 
 **The CLI briefs a session with no Grep tool unless ``--grep-tool`` says
 otherwise.** A native macOS build lacks the Grep and Glob tools, and a brief
@@ -71,6 +76,8 @@ Usage::
     python3 .claude/tools/lens_preamble.py --out <scratchpad>/brief-<lens>.md \\
         --facts-file <scratchpad>/facts.md \\
         --lens <lens> [--cap '<= 6 turns / <= 9 tool calls']
+    python3 .claude/tools/lens_preamble.py --out-dir <scratchpad> \\
+        --facts-file <scratchpad>/facts.md --lens <lens-a> --lens <lens-b>
 
 The facts above are **placeholders on purpose**. An earlier version of this
 docstring used concrete, plausible-looking examples, which is a hazard in a
@@ -454,16 +461,26 @@ def run(argv: list[str]) -> int:
         help="a committed standing section to append (repeatable)",
     )
     parser.add_argument(
-        "--lens",
+        "--out-dir",
         default=None,
+        metavar="DIR",
+        help="with --lens: write brief-<lens>.md for each lens into DIR "
+        "(default: this worktree's .claude/scratch/); excludes --out",
+    )
+    parser.add_argument(
+        "--lens",
+        action="append",
+        default=[],
         metavar="NAME",
-        help=f"append lens-standing.md and the named lens file ({', '.join(LENSES)})",
+        help="append lens-standing.md and the named lens file; repeatable, one "
+        f"brief per lens ({', '.join(LENSES)})",
     )
     parser.add_argument(
         "--cap",
         default=None,
         metavar="TEXT",
-        help="the lens's cap, overriding its file's default (requires --lens)",
+        help="the lens's cap, overriding its file's default (requires exactly "
+        "one --lens)",
     )
     parser.add_argument(
         "--fact",
@@ -521,35 +538,67 @@ def run(argv: list[str]) -> int:
             "--no-facts contradicts the facts given; drop one of them"
         )
 
-    text = compose(
-        root,
-        [Path(p) for p in args.append],
-        facts,
-        args.no_facts,
-        lens=args.lens,
-        cap=args.cap,
-        no_grep_tool=no_grep_tool,
-    )
+    lenses: list[str | None] = list(dict.fromkeys(args.lens)) or [None]
+    if args.out is not None and args.out_dir is not None:
+        raise LensPreambleError("--out names one file, --out-dir a directory; pick one")
+    if len(lenses) > 1 and args.out is not None:
+        raise LensPreambleError(
+            "--out names one file; with several --lens use --out-dir <dir>, "
+            "which writes brief-<lens>.md for each"
+        )
+    if len(lenses) > 1 and args.cap is not None:
+        raise LensPreambleError(
+            "--cap overrides one lens's default; compose that lens in its own call"
+        )
+    if args.out_dir is not None and lenses == [None]:
+        raise LensPreambleError("--out-dir names one brief per --lens; pass --lens")
 
-    if args.out is None:
-        # This worktree's scratch directory, which a multi-day park keeps.
-        name = f"brief-{args.lens}.md" if args.lens else "brief.md"
-        try:
-            args.out = str(default_out(name, root))
-        except ValueError as e:
-            raise LensPreambleError(f"--out: {e}") from e
-    refusal = shared_root_refusal(args.out)
-    if refusal is not None:
-        raise LensPreambleError(refusal)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8")
+    # Compose every brief before writing any, so a refusal writes nothing.
+    briefs: list[tuple[str | None, str]] = [
+        (
+            lens,
+            compose(
+                root,
+                [Path(p) for p in args.append],
+                facts,
+                args.no_facts,
+                lens=lens,
+                cap=args.cap,
+                no_grep_tool=no_grep_tool,
+            ),
+        )
+        for lens in lenses
+    ]
 
-    print(out)
-    lens_note = f", lens {args.lens}" if args.lens else ""
+    targets: list[tuple[Path, str]] = []
+    for lens, text in briefs:
+        name = f"brief-{lens}.md" if lens else "brief.md"
+        if args.out is not None:
+            target = args.out
+        elif args.out_dir is not None:
+            target = str(Path(args.out_dir) / name)
+        else:
+            # This worktree's scratch directory, which a multi-day park keeps.
+            try:
+                target = str(default_out(name, root))
+            except ValueError as e:
+                raise LensPreambleError(f"--out: {e}") from e
+        refusal = shared_root_refusal(target)
+        if refusal is not None:
+            raise LensPreambleError(refusal)
+        targets.append((Path(target), text))
+
+    for out, text in targets:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        print(out)
+
+    named = [lens for lens in lenses if lens]
+    lens_note = f", lens {', '.join(named)}" if named else ""
     lens_note += ", no Grep tool" if no_grep_tool else ", Grep tool"
+    line_count = sum(len(text.splitlines()) for _, text in targets)
     print(
-        f"lens-preamble | {len(text.splitlines())} line(s), "
+        f"lens-preamble | {len(targets)} brief(s), {line_count} line(s), "
         f"{len(facts)} established fact(s), "
         f"{len(args.append)} appended section(s){lens_note}",
         file=sys.stderr,

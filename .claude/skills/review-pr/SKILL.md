@@ -196,12 +196,12 @@ The one `AskUserQuestion` exists only to opt down; reached through
      (`ListAgents`) for a pending amendment: fold it in, or say a re-spawn is
      coming; a late one gets a scoped re-review.
 
-   Compose each brief with the tool (`--grep-tool` with Grep):
+   Compose every brief in one call, a `--lens` per lens (`--grep-tool`
+   with Grep); it writes `brief-<lens>.md` for each:
 
    ```sh
-   python3 .claude/tools/lens_preamble.py \
-     --out <scratchpad>/brief-<lens>.md --lens <lens> \
-     --facts-file <scratchpad>/facts.md
+   python3 .claude/tools/lens_preamble.py --out-dir <scratchpad> \
+     --lens <lens-a> --lens <lens-b> --facts-file <scratchpad>/facts.md
    ```
 
    `facts.md` is the highest-leverage input: what this run

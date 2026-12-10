@@ -415,6 +415,58 @@ class LensTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("lens correctness", err.getvalue())
 
+    def _multi(self, *extra: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = lp.run(
+                [
+                    "lens_preamble.py",
+                    "--grep-tool",
+                    "--root",
+                    str(self.root),
+                    "--no-facts",
+                    *extra,
+                ]
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_repeated_lens_writes_one_brief_per_lens_in_one_call(self):
+        (self.root / lp.LENS_DIR / "style.md").write_text(
+            self.LENS_BODY.replace("Lens", "Style lens"), encoding="utf-8"
+        )
+        outdir = self.root / "briefs"
+        code, out, err = self._multi(
+            "--out-dir", str(outdir), "--lens", "correctness", "--lens", "style"
+        )
+        self.assertEqual(code, 0)
+        written = out.split()
+        self.assertEqual(
+            written,
+            [str(outdir / "brief-correctness.md"), str(outdir / "brief-style.md")],
+        )
+        for lens in ("correctness", "style"):
+            text = (outdir / f"brief-{lens}.md").read_text(encoding="utf-8")
+            # Each brief is the single-lens composition, byte for byte.
+            self.assertEqual(
+                text, lp.compose(self.root, [], [], True, lens=lens, no_grep_tool=False)
+            )
+        self.assertIn("2 brief(s)", err)
+        self.assertIn("lens correctness, style", err)
+
+    def test_several_lenses_refuse_a_single_out_file_or_a_shared_cap(self):
+        for extra in (
+            ("--out", str(self.root / "b.md")),
+            ("--cap", "≤ 2"),
+        ):
+            with self.subTest(extra=extra):
+                with self.assertRaises(lp.LensPreambleError):
+                    self._multi(*extra, "--lens", "correctness", "--lens", "style")
+        self.assertFalse((self.root / "b.md").exists())
+
+    def test_out_dir_without_a_lens_is_refused(self):
+        with self.assertRaises(lp.LensPreambleError):
+            self._multi("--out-dir", str(self.root))
+
 
 class RealDocTests(unittest.TestCase):
     """Guards the wiring against the actual committed doc — the failure this

@@ -57,6 +57,14 @@ row is marked ``=`` and never flagged: it already names its retiring issue);
 the upkeep pass parses its rows, and ``trim_levers.py`` calls
 ``utilization()`` directly.
 
+**The branch's delta.** ``--changed [--base main]`` measures only the subjects
+whose file the branch touches since its merge base with ``--base`` (committed,
+staged, unstaged or untracked): size, the signed delta against the merge base,
+the limit (a frozen file's ceiling, else its cap) and the headroom left, so a
+session editing a capped file reads its remaining bytes in one call instead of
+``wc -c`` after every edit. It exits nonzero when a row is over its limit. The
+section map of one file is ``convention_refs.py --extents <path>``.
+
 Stdlib only. This is a Python skill-tool under ``.claude/tools/`` — deliberately
 **not** a Cargo workspace member (see ``CLAUDE.md`` → "Skill tooling").
 """
@@ -66,6 +74,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -411,6 +420,117 @@ def utilization(subjects: list[Subject]) -> tuple[list[str], list[str]]:
     return lines, flagged
 
 
+EXTENTS_COMMAND = "python3 .claude/tools/convention_refs.py --extents <path>"
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
+
+
+def file_key(key: str) -> str:
+    """The file a subject key measures: a description key names its entry."""
+    return key.removesuffix(DESCRIPTION_SUFFIX)
+
+
+def branch_files(root: Path, base: str) -> tuple[str, set[str]]:
+    """``(merge_base, paths)``: every path the branch touches since its merge
+    base with ``base`` — committed, staged, unstaged or untracked.
+
+    Raises ``ValueError`` naming the git failure when ``base`` does not
+    resolve or ``root`` is not a work tree.
+    """
+    merge = _git(root, "merge-base", base, "HEAD")
+    if merge.returncode != 0:
+        raise ValueError(f"no merge base with {base!r}: {merge.stderr.strip()}")
+    merge_base = merge.stdout.strip()
+    paths: set[str] = set()
+    for args in (
+        ("diff", "--name-only", merge_base),
+        ("ls-files", "--others", "--exclude-standard"),
+    ):
+        listed = _git(root, *args)
+        if listed.returncode != 0:
+            raise ValueError(f"git {args[0]} failed: {listed.stderr.strip()}")
+        paths.update(line for line in listed.stdout.splitlines() if line)
+    return merge_base, paths
+
+
+def base_size(root: Path, ref: str, key: str) -> int | None:
+    """The subject's size at ``ref``; ``None`` when the file is new there."""
+    path = file_key(key)
+    if key.endswith(DESCRIPTION_SUFFIX):
+        shown = _git(root, "show", f"{ref}:{path}")
+        if shown.returncode != 0:
+            return None
+        description = description_value(shown.stdout)
+        return None if description is None else len(description.encode("utf-8"))
+    sized = _git(root, "cat-file", "-s", f"{ref}:{path}")
+    return int(sized.stdout) if sized.returncode == 0 else None
+
+
+def delta_rows(
+    subjects: list[Subject], base_sizes: dict[str, int | None]
+) -> tuple[list[str], list[str]]:
+    """Return ``(lines, over)`` for the subjects ``base_sizes`` names.
+
+    Each line carries the subject's size, its signed delta against the base
+    (``new`` when it had none there), its limit — a frozen file's ceiling,
+    else its cap — and the headroom left. ``over`` lists each key past its
+    limit, marked ``!``; one above the watch is marked ``w``.
+    """
+    lines: list[str] = []
+    over: list[str] = []
+    for subject in subjects:
+        if subject.key not in base_sizes:
+            continue
+        before = base_sizes[subject.key]
+        delta = "new" if before is None else f"{subject.size - before:+,}"
+        limit = subject.ceiling if subject.ceiling is not None else subject.cap
+        room = limit - subject.size
+        if room < 0:
+            over.append(subject.key)
+            mark = "!"
+        elif subject.ceiling is None and percent(subject) > WATCH_PERCENT:
+            mark = "w"
+        else:
+            mark = " "
+        kind = "ceiling" if subject.ceiling is not None else "cap"
+        lines.append(
+            f"{mark} {delta:>8}  {subject.size:>9,} / {limit:>9,} {kind:<7} "
+            f"room {room:>8,}  {subject.key}"
+        )
+    return lines, over
+
+
+def changed(root: Path, base: str) -> int:
+    """Print the branch's delta for every capped subject it touches."""
+    try:
+        merge_base, paths = branch_files(root, base)
+    except ValueError as exc:
+        print(f"skill-size: --changed: {exc}", file=sys.stderr)
+        return 2
+    subjects = [s for s in collect(root) if file_key(s.key) in paths]
+    sizes = {s.key: base_size(root, merge_base, s.key) for s in subjects}
+    lines, over = delta_rows(subjects, sizes)
+    print("\n".join(lines))
+    print(
+        f"changed | {len(lines)} capped subject(s) vs {base} "
+        f"(merge base {merge_base[:9]}), {len(over)} over its limit; "
+        f"! = over, w = above the {WATCH_PERCENT}% watch; "
+        f"a section map: {EXTENTS_COMMAND}"
+    )
+    if any(
+        s.ceiling is not None
+        and (before := sizes[s.key]) is not None
+        and s.size < before
+        for s in subjects
+    ):
+        print(f"changed | a frozen file shrank: run `{WRITE_COMMAND}`")
+    return 1 if over else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="skill_size.py",
@@ -440,6 +560,15 @@ def main(argv: list[str] | None = None) -> int:
         f"{DOC_HEADROOM_PERCENT}%%; drop entries no longer over the cap or "
         "naming no bounded file",
     )
+    mode.add_argument(
+        "--changed",
+        action="store_true",
+        help="size, delta against the merge base, limit and room for each "
+        "capped subject the branch touches",
+    )
+    parser.add_argument(
+        "--base", default="main", help="with --changed: the base ref (default main)"
+    )
     parser.add_argument(
         "--all", action="store_true", help="with --report: every row, not the top 10"
     )
@@ -460,6 +589,9 @@ def main(argv: list[str] | None = None) -> int:
             dump_baseline(args.root / DOC_BASELINE, tightened)
         print(f"skill-size: {len(tightened)} doc-baseline entries in {DOC_BASELINE}")
         return 0
+
+    if args.changed:
+        return changed(args.root, args.base)
 
     subjects = collect(args.root)
     if args.report:

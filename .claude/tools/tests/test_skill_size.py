@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -393,6 +394,74 @@ class Bounded(Fixture):
         before = (self.root / ss.DOC_BASELINE).read_bytes()
         self.assertEqual(self.run_tool("--write")[0], 0)
         self.assertEqual((self.root / ss.DOC_BASELINE).read_bytes(), before)
+
+
+class Changed(Fixture):
+    """``--changed`` against a real git history in the fixture tree."""
+
+    def git(self, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.root), *args],
+            check=True,
+            capture_output=True,
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.put("docs/conventions/a.md", "a" * 1_000)
+        self.put("docs/conventions/b.md", "b" * 500)
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git(
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        )
+        self.git("checkout", "-q", "-b", "work")
+
+    def test_reports_only_touched_subjects_with_delta_and_room(self):
+        self.put("docs/conventions/a.md", "a" * 1_009)
+        self.put("docs/conventions/new.md", "n" * 40)
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 0)
+        rows = {line.split()[-1]: line for line in out.splitlines()[:-1]}
+        self.assertEqual(
+            set(rows), {"docs/conventions/a.md", "docs/conventions/new.md"}
+        )
+        self.assertIn("+9", rows["docs/conventions/a.md"])
+        self.assertIn(f"room {ss.DOC_CAP - 1_009:>8,}", rows["docs/conventions/a.md"])
+        self.assertIn("new", rows["docs/conventions/new.md"])
+        self.assertIn("2 capped subject(s) vs main", out)
+
+    def test_a_shrink_reads_negative(self):
+        self.put("docs/conventions/b.md", "b" * 480)
+        _, out, _ = self.run_tool("--changed")
+        self.assertIn("-20", out.splitlines()[0])
+
+    def test_a_description_change_is_its_own_row(self):
+        self.put(".claude/skills/small/SKILL.md", skill("a longer one", 1_000))
+        _, out, _ = self.run_tool("--changed")
+        desc = [ln for ln in out.splitlines() if ln.endswith("#description")]
+        self.assertEqual(len(desc), 1)
+        self.assertIn("+7", desc[0])
+
+    def test_over_its_limit_fails_and_is_marked(self):
+        self.put(self.big_key(), skill("short", ss.ENTRY_CAP + 600))
+        code, out, _ = self.run_tool("--changed")
+        self.assertEqual(code, 1)
+        self.assertTrue(out.splitlines()[0].startswith("!"))
+
+    def test_an_unknown_base_is_a_usage_error(self):
+        code, _, err = self.run_tool("--changed", "--base", "nope")
+        self.assertEqual(code, 2)
+        self.assertIn("no merge base", err)
 
 
 if __name__ == "__main__":
