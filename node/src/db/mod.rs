@@ -47,10 +47,11 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The database the settings name, with the AWS config its IAM login signs
-/// with. The config is loaded once, when the opener is made, so a connect or
-/// a reconnect neither reloads it nor spends its connect limit on the
-/// container credential endpoint; its credential cache is shared by every
-/// connect. A password login loads none.
+/// with. The config is loaded once, when the opener is made, and its
+/// credential cache is shared by every connect: the first connect fetches
+/// the credentials inside its connect limit, and a reconnect usually finds
+/// them cached rather than calling the credential endpoint again. A
+/// password login loads none.
 ///
 /// The start sequence makes one opener and passes it to every connect and
 /// reconnect; an opener made per connect would load the config each time.
@@ -78,8 +79,8 @@ impl Opener {
         .await
     }
 
-    /// The opener for `db`, with `load` making the AWS config for an IAM
-    /// login, called at most once.
+    /// The opener for `db`; `load` makes the AWS config and is called only
+    /// for an IAM login.
     async fn load_with<F, Fut>(db: Db, load: F) -> Self
     where
         F: FnOnce(Region) -> Fut,

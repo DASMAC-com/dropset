@@ -45,20 +45,35 @@ fn password_db(host: &str, port: u16) -> Db {
     ])
 }
 
-/// Fixed credentials and a fixed clock: 2024-08-26 22:00:00 UTC.
-fn fixed_sdk() -> SdkConfig {
+/// The IAM block pointed at a local port nothing listens on: a connect signs
+/// a token, then is refused before TLS.
+fn local_iam_db() -> Db {
+    db(&[
+        (DB_HOST, "127.0.0.1"),
+        (DB_PORT, "1"),
+        (DB_NAME, "dropset"),
+        (settings::AWS_REGION, "us-east-1"),
+    ])
+}
+
+/// The fixed test credentials; the secret is marked for the leak test.
+fn fixed_credentials() -> Credentials {
+    Credentials::new("AKIDEXAMPLE", "MARKED-AWS-SECRET-2b8d", None, None, "test")
+}
+
+/// `provider`'s credentials and a fixed clock: 2024-08-26 22:00:00 UTC.
+fn fixed_sdk_with(provider: SharedCredentialsProvider) -> SdkConfig {
     SdkConfig::builder()
-        .credentials_provider(SharedCredentialsProvider::new(Credentials::new(
-            "AKIDEXAMPLE",
-            "MARKED-AWS-SECRET-2b8d",
-            None,
-            None,
-            "test",
-        )))
+        .credentials_provider(provider)
         .time_source(StaticTimeSource::new(
             UNIX_EPOCH + Duration::from_secs(1_724_709_600),
         ))
         .build()
+}
+
+/// Fixed credentials and a fixed clock.
+fn fixed_sdk() -> SdkConfig {
+    fixed_sdk_with(SharedCredentialsProvider::new(fixed_credentials()))
 }
 
 #[tokio::test]
@@ -136,12 +151,7 @@ async fn no_error_prints_a_password_or_a_token() {
     // A real connect error from options carrying a signed token: the IAM
     // block pointed at a port nothing listens on. The refusal comes before
     // TLS, so the required TLS does not get in the way.
-    let local_iam = db(&[
-        (DB_HOST, "127.0.0.1"),
-        (DB_PORT, "1"),
-        (DB_NAME, "dropset"),
-        (settings::AWS_REGION, "us-east-1"),
-    ]);
+    let local_iam = local_iam_db();
     let signed = super::token(&local_iam, &fixed_sdk())
         .await
         .expect("signed");
@@ -242,36 +252,20 @@ impl ProvideCredentials for Counted {
         Self: 'a,
     {
         self.0.fetch_add(1, Ordering::SeqCst);
-        future::ProvideCredentials::ready(Ok(Credentials::new(
-            "AKIDEXAMPLE",
-            "MARKED-AWS-SECRET-2b8d",
-            None,
-            None,
-            "test",
-        )))
+        future::ProvideCredentials::ready(Ok(fixed_credentials()))
     }
 }
 
 /// Two IAM connects through one opener load the AWS config once and both
-/// sign with that config: its credentials are asked for by each connect,
-/// which a config loaded anew per connect would never reach.
+/// sign with it: each connect asks its credentials, so `asked` reaches 2;
+/// a config loaded per connect would carry other credentials and leave it
+/// at 0.
 #[tokio::test]
 async fn two_connects_share_one_loaded_config() {
     let loads = AtomicUsize::new(0);
     let asked = Arc::new(AtomicUsize::new(0));
-    let sdk = SdkConfig::builder()
-        .credentials_provider(SharedCredentialsProvider::new(Counted(asked.clone())))
-        .time_source(StaticTimeSource::new(
-            UNIX_EPOCH + Duration::from_secs(1_724_709_600),
-        ))
-        .build();
-    let local_iam = db(&[
-        (DB_HOST, "127.0.0.1"),
-        (DB_PORT, "1"),
-        (DB_NAME, "dropset"),
-        (settings::AWS_REGION, "us-east-1"),
-    ]);
-    let opener = Opener::load_with(local_iam, |region| {
+    let sdk = fixed_sdk_with(SharedCredentialsProvider::new(Counted(asked.clone())));
+    let opener = Opener::load_with(local_iam_db(), |region| {
         loads.fetch_add(1, Ordering::SeqCst);
         assert_eq!(region.as_ref(), "us-east-1");
         async move { sdk }
