@@ -1556,7 +1556,9 @@ class EndTests(unittest.TestCase):
         rc, result, _ = run_end(
             end_ns(state="Done", issue="ENG-5"), appender=failing_append
         )
-        self.assertEqual(rc, 1)
+        # The state landed: the client is kept, the last step still runs.
+        self.assertEqual(rc, 0)
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
         self.assertIn(close_session.KEPT_ALIVE, result["notes"])
 
     def test_a_dry_run_resolves_the_state_and_appends_nothing(self):

@@ -119,8 +119,9 @@ clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
 printed), then runs the last step — the chore's close, and the analyst's,
-scheduler's and curator's end with no issue. A failed write or append
-exits 1, so the client stays to show why. A park is ended to be resumed;
+scheduler's and curator's end with no issue. A failed write exits 1, so the
+client stays to show why; a failed append (the state landed) keeps the client
+too, with the tab still signalled and the close logged. A park is ended to be resumed;
 ``--end`` and a Done close end a finished session.
 
 Every gate runs **before** any write, and each fails closed:
@@ -298,7 +299,6 @@ NO_EXIT_RERUN = (
     "the same call with `--no-exit` (`close_session.py --park --no-exit` for a "
     "park) and close the tab by hand"
 )
-# The note a failed cost-line append leaves when it spares the client.
 #: The close log, under the main checkout (git-ignored): one JSON line per
 #: live park, Done / Canceled close and ``--end``.
 CLOSE_LOG = Path(".claude") / "scratch" / "close-log.jsonl"
@@ -307,6 +307,7 @@ CLOSE_LOG = Path(".claude") / "scratch" / "close-log.jsonl"
 AFTER_WAIT = EXIT_WAIT + 5.0
 #: The tty line of a clean end.
 CLEAN_LINE = "session ended: tab green, leftmost"
+# The note a failed cost-line append leaves when it spares the client.
 KEPT_ALIVE = "client left running so this is seen; close the tab by hand"
 NO_UPSTREAM_PREFIX = "no upstream"
 MAX_ANCESTRY = 64
@@ -1287,7 +1288,8 @@ def ended(
     daily role in the base checkout) ends on its last yes. The gates name the
     client — the nearest ``claude`` ancestor running in this checkout — then
     the optional state lands, then the cost line, and ``main`` ends the client.
-    A failed write or append exits 1, so the client stays to show why."""
+    A failed write exits 1, so the client stays to show why; a failed append
+    keeps the client, the last step still running."""
     result["keep_worktree"] = True
     try:
         if getattr(args, "park", False) or args.keep_worktree or args.leftovers_file:
@@ -1358,9 +1360,11 @@ def ended(
         try:
             appender(issue, line)
         except Exception as e:  # noqa: BLE001 — nothing to undo; keep the client
+            # As in a Done close: the client stays to show why, while the
+            # tab is still signalled and the close still logged.
             result["notes"].extend([f"cost line not appended: {e}", KEPT_ALIVE])
-            result["client_pid"], result["end"] = None, False
-            return 1, result
+            result["client_pid"] = None
+            return 0, result
     result["cost_line"] = line
     return 0, ending_note(result)
 
