@@ -8,21 +8,24 @@ private key cannot be rotated once it leaks: the address it controls is the
 identity. So this guard denies, with **no escape marker**, every tool call
 that reaches toward them:
 
-1. **Names.** Any Bash command naming the private-keys vault (its name or id,
-   read from ``DS_OP_PRIVATE_KEYS_VAULT`` in the session environment, comma
-   separated for both; unset, the vault check is off), an ``op://``
-   reference to one of the key items (their titles read from
-   ``DS_OP_PRIVATE_KEY_ITEMS``, separated by commas, semicolons or newlines,
-   each matched case-insensitively on the item's leading words, so a wallet
-   record's ``(SSH)`` signing duplicate matches too; unset, the item check is
-   off), or the 1Password agent socket. References are read with quotes and
-   backslashes removed and percent escapes decoded. The committed script
-   carries no real vault name or item title. The titles are matched only
-   inside an ``op://`` reference: their words may be ordinary in this
-   codebase, and a guard that blocks ``grep signer`` gets turned off.
-   Fetching an item by its bare title needs ``op``, which rule 2 blocks
-   anyway. ``make hook-wiring`` reports how many entries each variable
-   parses to, never their values.
+1. **Names.** Any Bash command naming the private-keys vault (each name or
+   id in ``mainnet_key_guard.vault_names``), an ``op://`` reference to one
+   of the key items (each title in ``mainnet_key_guard.item_names``, matched
+   case-insensitively on the item's leading words, so a wallet record's
+   ``(SSH)`` signing duplicate matches too), or the 1Password agent socket.
+   Both lists are read from the dev config (``dev_config.py``) on every
+   Bash call, from the base checkout's file only: ``DROPSET_DEV_CONFIG`` is
+   refused outright, never honoured. The guard **fails closed** on them:
+   with the file unreadable or malformed, the override set, or either key
+   missing or empty, every ``op://`` reference is denied (and every ``op``
+   command, as always), and the message names the key or the failure.
+   References are read with quotes and backslashes removed and percent
+   escapes decoded. The committed script carries no real vault name or item
+   title, and no message prints one. The titles are matched only inside an
+   ``op://`` reference: their words may be ordinary in this codebase, and a
+   guard that blocks ``grep signer`` gets turned off. Fetching an item by its
+   bare title needs ``op``, which rule 2 blocks anyway. ``make hook-wiring``
+   reports how many entries each key holds, never their values.
 2. **``op`` at any command position**, including after ``env``, ``sudo``,
    ``xargs``, ``watch``, ``find -exec``, a control operator (glued or
    spaced), inside a ``-c`` payload, ``eval``, a command substitution, or a
@@ -50,7 +53,11 @@ that reaches toward them:
    allowed.
 5. **The four reference files** — ``tui/private-keys.env``,
    ``infra/localnet/secrets.local.env``, ``frontend/.env.local`` and
-   ``~/.config/1Password/ssh/agent.toml`` — may not be mutated, through
+   ``~/.config/1Password/ssh/agent.toml`` — and the dev config
+   ``.claude/config/dev.toml`` (rule 1's deny-list: a session swapping it
+   for decoys would turn the name checks off without failing closed; its
+   writer ``dev_config.py import-env`` is denied too) may not be mutated,
+   through
    ``Edit`` / ``Write`` / ``MultiEdit`` or through Bash (a redirection, or a
    mutating command such as ``rm``, ``mv``, ``cp``, ``ln``, ``tee`` or
    ``sed -i`` naming one, a directory destination included). A path is
@@ -89,7 +96,8 @@ rules (fail open, like any internal error).
 
 Reads the PreToolUse payload as JSON on stdin; exits 2 with the reason on
 stderr to block. Fails **open** on an unparseable payload or an internal
-error. Run the built-in cases with ``--self-test``;
+error, but **closed** on a deny-list it cannot read (rule 1). Run the
+built-in cases with ``--self-test``;
 ``.claude/tools/tests/test_no_private_key_access.py`` pins them under
 ``make tools-tests``.
 """
@@ -100,28 +108,46 @@ import re
 import shlex
 import sys
 import urllib.parse
+from pathlib import Path
 
 try:
     import _shell_tokens as sh
 except Exception:  # fail open on the parse; the name checks still run
     sh = None
 
-VAULT_ENV = "DS_OP_PRIVATE_KEYS_VAULT"
+# Appended, not prepended: a tools module must never shadow the stdlib.
+_TOOLS = str(Path(__file__).resolve().parents[1] / "tools")
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+try:
+    import dev_config as dc
+except Exception:  # fail closed: the deny-list read reports it
+    dc = None
+
+# The vault names and ids, read from the dev config: the committed script
+# carries no real name.
+VAULTS_KEY = "mainnet_key_guard.vault_names"
 
 # A configured vault value shorter than this is ignored rather than matched as
 # a substring of every command — a mis-set `a` must not wedge the session.
 MIN_VAULT_LEN = 3
 
-# The key items' titles, comma separated, read from the session environment
-# like the vault: the committed script carries no real title. Each is matched
-# case-insensitively as a prefix of the words in an `op://<vault>/<item>/…`
-# reference's item segment, so a wallet record and its `(SSH)` signing
-# duplicate both match. An extra title over-blocks; a missing one
-# under-blocks.
-KEY_ITEMS_ENV = "DS_OP_PRIVATE_KEY_ITEMS"
+# The key items' titles, read from the dev config like the vault. Each is
+# matched case-insensitively as a prefix of the words in an
+# `op://<vault>/<item>/…` reference's item segment, so a wallet record and its
+# `(SSH)` signing duplicate both match. An extra title over-blocks; a missing
+# one under-blocks.
+ITEMS_KEY = "mainnet_key_guard.item_names"
 
-# Titles separate on a comma, a semicolon or a newline.
-TITLE_SEP_RE = re.compile(r"[,;\n]")
+# The text every `op://` reference carries, denied outright while the
+# deny-list cannot be read.
+OP_SCHEME = "op://"
+# A bare `op` word (`/opt/homebrew/bin/op` included), denied on the same
+# fail-closed path only when the shared tokenizer did not import.
+OP_WORD_RE = re.compile(r"(?<![\w.-])op(?![\w.-])")
+# The dev config's writer, as a script or a module, then its subcommand in the
+# same command segment.
+CONFIG_WRITER_RE = re.compile(r"\bdev_config(?:\.py)?\b[^\n;&|]*\bimport-env\b")
 
 # A segment may hold spaces, as a multi-word title does, but never runs into a
 # following reference (`op://a/b op://v/Key title/k` is two references). The
@@ -150,6 +176,9 @@ REFERENCE_FILES = {
     "infra/localnet/secrets.local.env": "infra/localnet/secrets.local.env",
     "frontend/.env.local": "frontend/.env.local",
     ".config/1password/ssh/agent.toml": "~/.config/1Password/ssh/agent.toml",
+    # The dev config holds this guard's own deny-list: a session that could
+    # swap it for decoys would turn rule 1 off without failing closed.
+    ".claude/config/dev.toml": ".claude/config/dev.toml",
 }
 HOME_VAR_RE = re.compile(r"^\$(\{HOME\}|HOME)(?=/|$)")
 
@@ -185,41 +214,141 @@ sub-agent. Tell the operator, in plain words, what step needs a private key
 or mainnet, and let them run it in their own terminal. This guard has no
 escape marker by design."""
 
+# Appended to every deny while the deny-list cannot be read. The problem is a
+# reader error or a key name, never a value.
+UNREAD_NOTE = """
 
-def _vaults(env):
-    raw = env.get(VAULT_ENV) or ""
-    if not isinstance(raw, str):
+The guard cannot read its deny-list ({problem}), so it denies every `op`
+command and every `op://` reference until that is fixed. Tell the operator:
+the fix is `.claude/config/dev.toml` in the base checkout, and
+`python3 .claude/tools/dev_config_check.py --live` reports what is wrong."""
+
+
+def _vaults(values):
+    """The configured vault names and ids, lowercased, short ones dropped."""
+    if not isinstance(values, list):
         return []
     return [
-        v.strip().lower() for v in raw.split(",") if len(v.strip()) >= MIN_VAULT_LEN
+        v.strip().lower()
+        for v in values
+        if isinstance(v, str) and len(v.strip()) >= MIN_VAULT_LEN
     ]
 
 
-def _key_titles(env):
+def _key_titles(values):
     """The configured key-item titles as lowercased word tuples."""
-    raw = env.get(KEY_ITEMS_ENV) or ""
-    if not isinstance(raw, str):
+    if not isinstance(values, list):
         return []
     titles = (
         tuple(w.lower() for w in ITEM_WORD_RE.findall(t))
-        for t in TITLE_SEP_RE.split(raw)
+        for t in values
+        if isinstance(t, str)
     )
     return [t for t in titles if t]
+
+
+def _base_reader():
+    """The base checkout's dev config, resolved without the test override."""
+    path = dc.base_checkout(dc.tool_root()) / dc.CONFIG_DIR / dc.CONFIG_NAME
+    return dc.DevConfig(path=path)
+
+
+def deny_list(config=None, env=None):
+    """``(vaults, titles, problem)`` from the dev config.
+
+    ``problem`` is ``None`` when both keys read to at least one entry; else it
+    names each missing key or the read failure (never a value), and whatever
+    did read is still matched. ``config`` is a reader with ``require``, the
+    base checkout's own when ``None``. Every failure is a problem, never an
+    exception: the guard fails closed on it.
+    """
+    env = os.environ if env is None else env
+    if dc is None:
+        return [], [], "the dev config reader did not import"
+    if env.get(dc.ENV_OVERRIDE):
+        return [], [], "%s is set; the guard never honours it" % dc.ENV_OVERRIDE
+    try:
+        config = _base_reader() if config is None else config
+    except Exception as err:
+        return [], [], _problem_text(err)
+    found, problems = {}, []
+    # Each key literal at its call, so `dev_config_check.py --static` sees it.
+    reads = (
+        (VAULTS_KEY, _vaults, lambda: config.require("mainnet_key_guard.vault_names")),
+        (
+            ITEMS_KEY,
+            _key_titles,
+            lambda: config.require("mainnet_key_guard.item_names"),
+        ),
+    )
+    for key, parse, read in reads:
+        try:
+            found[key] = parse(read())
+        except Exception as err:
+            found[key] = []
+            problems.append(_problem_text(err))
+            continue
+        if not found[key]:
+            problems.append("%s holds no usable entry" % key)
+    # A broken file fails both keys with one message: say it once.
+    problem = "; ".join(dict.fromkeys(problems)) or None
+    return found[VAULTS_KEY], found[ITEMS_KEY], problem
+
+
+def _problem_text(err):
+    """A reader error's own text (it never carries a value), else its type."""
+    if dc is not None and isinstance(err, dc.DevConfigError):
+        return str(err)
+    return "the dev config read failed (%s)" % type(err).__name__
+
+
+def _plain(text):
+    """``text`` with quotes and backslashes removed and percent escapes decoded."""
+    return urllib.parse.unquote(UNQUOTE_RE.sub("", text))
 
 
 def _name_reason(text, vaults, titles):
     """Rule 1 on raw text: the vault, a key item reference, the agent socket."""
     low = text.lower()
-    plain = urllib.parse.unquote(UNQUOTE_RE.sub("", text))
+    plain = _plain(text)
     for vault in vaults:
         if vault in low or vault in plain.lower():
             return "the command names the private-keys vault"
     for _vault_seg, item_seg in OP_REF_RE.findall(plain):
         words = tuple(w.lower() for w in ITEM_WORD_RE.findall(item_seg))
         if any(words[: len(title)] == title for title in titles):
-            return "the command references a private-key item (%s)" % item_seg.strip()
+            # The segment is the item's title: never echo it.
+            return "the command references a private-key item"
     if SOCKET_FILE in low and any(m in low for m in SOCKET_MARKERS):
         return "the command names the 1Password SSH agent socket"
+    return None
+
+
+def _config_write_reason(text):
+    """Rule 5 for the dev config's own writer, which names no path to match.
+
+    ``dev_config.py import-env`` rewrites the deny-list from the environment
+    it is handed, so a session setting decoy values could turn rule 1 off
+    without failing closed. Denied in one segment, raw, quotes removed.
+    """
+    if CONFIG_WRITER_RE.search(_plain(text)):
+        return "`dev_config.py import-env`, which rewrites this guard's deny-list"
+    return None
+
+
+def _unread_reason(text):
+    """Rule 1 failing closed: any `op://` reference at all.
+
+    Without the shared tokenizer rule 2 cannot run either, so a bare `op`
+    word is denied too: "every `op` command" must not rest on the parse.
+    """
+    plain = _plain(text)
+    # A third pass, for a backslash that was itself percent-encoded.
+    for candidate in (text, plain, UNQUOTE_RE.sub("", plain)):
+        if OP_SCHEME in candidate.lower():
+            return "an `op://` reference while the guard cannot read its deny-list"
+    if sh is None and OP_WORD_RE.search(plain):
+        return "an `op` word while the guard can neither read its deny-list nor parse"
     return None
 
 
@@ -590,7 +719,7 @@ def _scan(command, cwd, depth=0):
     return None
 
 
-def _evaluate(payload, env, cwd):
+def _evaluate(payload, env, cwd, config):
     if not isinstance(payload, dict):
         return 0, ""
     tool = payload.get("tool_name")
@@ -603,7 +732,7 @@ def _evaluate(payload, env, cwd):
             break
     else:
         cwd = os.getcwd()
-    reason = None
+    reason = problem = None
     if tool in EDIT_TOOLS:
         ref = _reference_file(tool_input.get("file_path"), cwd)
         if ref:
@@ -611,31 +740,39 @@ def _evaluate(payload, env, cwd):
     elif tool == "Bash":
         cmd = tool_input.get("command", "")
         if isinstance(cmd, str) and cmd.strip():
-            reason = _name_reason(cmd, _vaults(env), _key_titles(env)) or _scan(
-                cmd, cwd
-            )
+            vaults, titles, problem = deny_list(config, env)
+            reason = _name_reason(cmd, vaults, titles) or _config_write_reason(cmd)
+            if reason is None and problem:
+                reason = _unread_reason(cmd)
+            reason = reason or _scan(cmd, cwd)
     if reason:
-        return 2, DENY_MESSAGE.format(reason=reason)
+        message = DENY_MESSAGE.format(reason=reason)
+        if problem:
+            message += UNREAD_NOTE.format(problem=problem)
+        return 2, message
     return 0, ""
 
 
-def evaluate(payload, env=None, cwd=None):
+def evaluate(payload, env=None, cwd=None, config=None):
     """Return (exit_code, message). exit_code 2 blocks; 0 allows.
 
-    Any internal error allows, like every guard here: a crash must never
-    wedge the session.
+    ``config`` is the dev config reader (anything with ``require``), the base
+    checkout's own when ``None``. Any internal error allows, like every guard
+    here: a crash must never wedge the session. A deny-list that cannot be
+    read is not an internal error: :func:`deny_list` turns it into a problem
+    and the guard fails closed on it.
     """
     env = os.environ if env is None else env
     try:
-        return _evaluate(payload, env, cwd)
+        return _evaluate(payload, env, cwd, config)
     except Exception:
         return 0, ""
 
 
 # (command, should_block). The self-test's vault and key titles are
-# placeholders: the real ones live only in the operator's runtime init.
-TEST_VAULT = "Example Keys Vault,abc123-vault-id"
-TEST_ITEMS = "Example Signer,Example Upgrade Key"
+# placeholders: the real ones live only in the operator's dev config.
+TEST_VAULTS = ["Example Keys Vault", "abc123-vault-id"]
+TEST_ITEMS = ["Example Signer", "Example Upgrade Key"]
 TEST_CWD = "/Users/x/repos/dropset/.claude/worktrees/eng-1"
 BASH_CASES = [
     # Rule 1: names.
@@ -858,40 +995,137 @@ EDIT_CASES = [
 ]
 
 
-def _self_test():
-    """Built-in cases, run with `--self-test` so it needs no piped stdin."""
-    env = {VAULT_ENV: TEST_VAULT, KEY_ITEMS_ENV: TEST_ITEMS}
-    failures = []
-    for cmd, should_block in BASH_CASES:
+def _toml(vaults=None, items=None):
+    """A dev config body setting the given guard keys (a JSON string list is TOML)."""
+    lines = ["[mainnet_key_guard]"]
+    if items is not None:
+        lines.append("item_names = %s" % json.dumps(items))
+    if vaults is not None:
+        lines.append("vault_names = %s" % json.dumps(vaults))
+    return "\n".join(lines) + "\n"
+
+
+# The deny-list cases: (label, file body or None for absent, the override set,
+# a phrase the deny must carry). Each fails closed.
+CONFIG_CASES = [
+    ("file absent", None, False, "no dev config at"),
+    ("file malformed", "[mainnet_key_guard\n", False, "malformed TOML"),
+    ("vault_names missing", _toml(items=TEST_ITEMS), False, VAULTS_KEY),
+    ("item_names missing", _toml(vaults=TEST_VAULTS), False, ITEMS_KEY),
+    ("vault_names empty", _toml([], TEST_ITEMS), False, VAULTS_KEY),
+    ("override set", _toml(TEST_VAULTS, TEST_ITEMS), True, "DROPSET_DEV_CONFIG"),
+]
+# Under a broken deny-list: (command, should_block).
+UNREAD_CASES = [
+    ("echo op://Dev/feeds-api/credential", True),
+    ("grep -rn 'op://' docs/", True),
+    ("echo op:\\/\\/Dev/x/y", True),
+    ("op read x", True),
+    ("git log --oneline", False),
+    ("grep -rn 'Example Signer' programs/", False),
+]
+# Commands whose deny must not echo the configured name they tripped on.
+LEAK_CASES = [
+    "grep -r 'Example Keys Vault' .",
+    "echo ABC123-VAULT-ID",
+    "echo 'op://Other/Example Signer/private key'",
+    "echo op://Other/Example%20Upgrade%20Key/k",
+]
+LEAK_NAMES = [n.lower() for n in TEST_VAULTS + TEST_ITEMS]
+
+
+def _check(failures, label, config, env, cases):
+    for cmd, should_block in cases:
         payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
-        blocked = evaluate(payload, env, TEST_CWD)[0] == 2
+        blocked = evaluate(payload, env, TEST_CWD, config)[0] == 2
         if blocked != should_block:
             failures.append(
-                "  %-60r expected block=%s got block=%s" % (cmd, should_block, blocked)
+                "  %s: %-50r expected block=%s got block=%s"
+                % (label, cmd, should_block, blocked)
             )
-    for tool, path, should_block in EDIT_CASES:
-        payload = {"tool_name": tool, "tool_input": {"file_path": path}}
-        blocked = evaluate(payload, env, TEST_CWD)[0] == 2
-        if blocked != should_block:
-            failures.append(
-                "  %s %-50r expected block=%s got block=%s"
-                % (tool, path, should_block, blocked)
+
+
+def _leaks(message):
+    return [n for n in LEAK_NAMES if n in message.lower()]
+
+
+def _self_test():
+    """Built-in cases, run with `--self-test` so it needs no piped stdin.
+
+    Every case reads a real file through the dev config reader, in a
+    temporary directory: both keys present, then each way the deny-list read
+    can fail, which must fail closed.
+    """
+    import tempfile
+
+    if dc is None:
+        sys.stderr.write("self-test FAILED:\n  the dev config reader did not import\n")
+        return 1
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        good = Path(tmp) / "dev.toml"
+        good.write_text(_toml(TEST_VAULTS, TEST_ITEMS), encoding="utf-8")
+        config = dc.DevConfig(path=good)
+        _check(failures, "both present", config, {}, BASH_CASES)
+        for tool, path, should_block in EDIT_CASES:
+            payload = {"tool_name": tool, "tool_input": {"file_path": path}}
+            blocked = evaluate(payload, {}, TEST_CWD, config)[0] == 2
+            if blocked != should_block:
+                failures.append(
+                    "  %s %-50r expected block=%s got block=%s"
+                    % (tool, path, should_block, blocked)
+                )
+        _, message = evaluate(
+            {"tool_name": "Bash", "tool_input": {"command": "op read x"}},
+            {},
+            TEST_CWD,
+            config,
+        )
+        for phrase in (
+            "What tripped: a direct `op`",
+            "every agent session and every\nsub-agent",
+            "cannot be rotated",
+            "Stop here",
+        ):
+            if phrase not in message:
+                failures.append("  deny message lacks %r" % phrase)
+        if "deny-list" in message:
+            failures.append("  both present: the deny names an unread deny-list")
+        for cmd in LEAK_CASES:
+            code, message = evaluate(
+                {"tool_name": "Bash", "tool_input": {"command": cmd}},
+                {},
+                TEST_CWD,
+                config,
             )
-    _, message = evaluate(
-        {"tool_name": "Bash", "tool_input": {"command": "op read x"}}, env, TEST_CWD
-    )
-    for phrase in (
-        "What tripped: a direct `op`",
-        "every agent session and every\nsub-agent",
-        "cannot be rotated",
-        "Stop here",
-    ):
-        if phrase not in message:
-            failures.append("  deny message lacks %r" % phrase)
+            if code != 2 or _leaks(message):
+                failures.append("  %r: no deny, or its message prints a name" % cmd)
+        for n, (label, body, override, phrase) in enumerate(CONFIG_CASES):
+            path = Path(tmp) / ("case%d.toml" % n)
+            if body is not None:
+                path.write_text(body, encoding="utf-8")
+            env = {dc.ENV_OVERRIDE: str(path)} if override else {}
+            broken = dc.DevConfig(path=path)
+            _check(failures, label, broken, env, UNREAD_CASES)
+            _, message = evaluate(
+                {"tool_name": "Bash", "tool_input": {"command": "echo op://a/b/c"}},
+                env,
+                TEST_CWD,
+                broken,
+            )
+            if phrase not in message or "cannot read its deny-list" not in message:
+                failures.append("  %s: the deny does not name %r" % (label, phrase))
+            if _leaks(message):
+                failures.append("  %s: the deny prints a name" % label)
     if failures:
         sys.stderr.write("self-test FAILED:\n" + "\n".join(failures) + "\n")
         return 1
-    total = len(BASH_CASES) + len(EDIT_CASES)
+    total = (
+        len(BASH_CASES)
+        + len(EDIT_CASES)
+        + len(LEAK_CASES)
+        + len(CONFIG_CASES) * (len(UNREAD_CASES) + 1)
+    )
     sys.stdout.write("self-test OK (%d cases)\n" % total)
     return 0
 

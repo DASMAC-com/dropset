@@ -7,7 +7,7 @@ neighboring shapes it must let through: a guard that blocks `grep Admin` or
 `cat frontend/.env.local` is the false-positive class that gets a guard
 turned off, and for this one that would leave only the deny rules standing.
 The vault name and key titles used here are placeholders; the real ones live
-only in the operator's runtime init.
+only in the operator's dev config.
 """
 
 from __future__ import annotations
@@ -16,8 +16,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 import unittest.mock
+from pathlib import Path
 
 HOOKS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -27,25 +29,42 @@ sys.path.insert(0, HOOKS)
 
 import no_private_key_access as guard  # noqa: E402
 
+dc = guard.dc
+
 # Placeholder titles, one per key role; the real ones live only in the
-# operator's runtime init.
+# operator's dev config.
 TITLES = ("Example Leader", "Example Quote Signer", "Example Admin", "Example Program")
-ENV = {
-    guard.VAULT_ENV: "Example Keys Vault,abc123-vault-id",
-    guard.KEY_ITEMS_ENV: " , ".join(TITLES) + ",",
-}
+VAULTS = ["Example Keys Vault", "abc123-vault-id"]
 CWD = "/Users/x/repos/dropset/.claude/worktrees/eng-1"
 
 
-def _bash(command, env=ENV):
+class Reader:
+    """A dev config stand-in: ``require`` on a dict, raising as the reader does."""
+
+    def __init__(self, values):
+        self.values = values
+
+    def require(self, key):
+        if key not in self.values:
+            raise dc.DevConfigError("%s is required" % key)
+        return self.values[key]
+
+
+CONFIG = Reader({guard.VAULTS_KEY: VAULTS, guard.ITEMS_KEY: list(TITLES)})
+
+
+def _bash(command, config=CONFIG, env=None):
     return guard.evaluate(
-        {"tool_name": "Bash", "tool_input": {"command": command}}, env, CWD
+        {"tool_name": "Bash", "tool_input": {"command": command}},
+        {} if env is None else env,
+        CWD,
+        config,
     )
 
 
 def _edit(tool, path):
     return guard.evaluate(
-        {"tool_name": tool, "tool_input": {"file_path": path}}, ENV, CWD
+        {"tool_name": tool, "tool_input": {"file_path": path}}, {}, CWD, CONFIG
     )
 
 
@@ -111,23 +130,30 @@ class NameTests(Base):
             "echo 'op://Example%20Keys%20Vault/other/field'",
         )
 
-    def test_titles_separate_on_comma_semicolon_or_newline(self):
-        env = {guard.KEY_ITEMS_ENV: "Example One; Example Two\nExample Three"}
-        for title in ("Example One", "Example Two", "Example Three"):
+    def test_each_list_entry_is_one_title(self):
+        titles = ["Example One", "Example Two, Three", " "]
+        config = Reader({guard.VAULTS_KEY: VAULTS, guard.ITEMS_KEY: titles})
+        for title in ("Example One", "Example Two Three"):
             with self.subTest(title=title):
-                self.assertEqual(_bash("echo 'op://x/%s/k'" % title, env=env)[0], 2)
+                self.assertEqual(
+                    _bash("echo 'op://x/%s/k'" % title, config=config)[0], 2
+                )
         self.assertEqual(
-            guard._key_titles(env),
-            [
-                ("example", "one"),
-                ("example", "two"),
-                ("example", "three"),
-            ],
+            guard._key_titles(titles),
+            [("example", "one"), ("example", "two", "three")],
         )
+        self.assertEqual(_bash("echo 'op://x/Example Two/k'", config=config), (0, ""))
 
-    def test_unset_items_env_matches_no_item(self):
-        env = {guard.VAULT_ENV: ENV[guard.VAULT_ENV]}
-        self.assertEqual(_bash("echo 'op://x/Example Admin/k'", env=env)[0], 0)
+    def test_a_missing_items_key_fails_closed(self):
+        config = Reader({guard.VAULTS_KEY: VAULTS})
+        for command in ("echo 'op://x/Example Admin/k'", "echo op://Dev/feeds/cred"):
+            with self.subTest(command=command):
+                code, message = _bash(command, config=config)
+                self.assertEqual(code, 2)
+                self.assertIn(guard.ITEMS_KEY, message)
+        # The vault that did read is still matched.
+        self.assertEqual(_bash("echo Example Keys Vault", config=config)[0], 2)
+        self.assertEqual(_bash("ls", config=config), (0, ""))
 
     def test_an_op_reference_into_the_vault(self):
         self.assertBlocked(
@@ -149,11 +175,19 @@ class NameTests(Base):
             "echo op://Dev/Leader-board/credential",
         )
 
-    def test_unset_vault_env_matches_no_vault(self):
-        self.assertEqual(_bash("echo Example Keys Vault", env={})[0], 0)
+    def test_a_missing_vaults_key_fails_closed(self):
+        config = Reader({guard.ITEMS_KEY: list(TITLES)})
+        self.assertEqual(_bash("echo Example Keys Vault", config=config), (0, ""))
+        code, message = _bash("echo op://Dev/feeds/cred", config=config)
+        self.assertEqual(code, 2)
+        self.assertIn(guard.VAULTS_KEY, message)
 
     def test_a_too_short_vault_value_is_ignored(self):
-        self.assertEqual(_bash("ls", env={guard.VAULT_ENV: "a"})[0], 0)
+        config = Reader({guard.VAULTS_KEY: ["a"], guard.ITEMS_KEY: list(TITLES)})
+        self.assertEqual(_bash("ls", config=config), (0, ""))
+        code, message = _bash("echo op://x/y/z", config=config)
+        self.assertEqual(code, 2)
+        self.assertIn("%s holds no usable entry" % guard.VAULTS_KEY, message)
 
 
 class OpTests(Base):
@@ -313,11 +347,9 @@ class CockpitTests(Base):
         )
 
     def test_a_bare_cargo_run_inside_the_admin_crate_is_blocked(self):
-        import tempfile
-
         def run_in(cwd, command="cargo run -- --config x"):
             payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-            return guard.evaluate(payload, ENV, cwd)[0]
+            return guard.evaluate(payload, {}, cwd, CONFIG)[0]
 
         with tempfile.TemporaryDirectory() as root:
             crate = os.path.join(root, "admin")
@@ -403,6 +435,39 @@ class ReferenceFileTests(Base):
             "diff frontend/.env.local frontend/.env.example",
         )
 
+    def test_the_dev_config_holding_the_deny_list_is_protected(self):
+        """A session must not swap the deny-list for decoys; reading it is fine."""
+        for tool, path in (
+            ("Edit", "/Users/x/repos/dropset/.claude/config/dev.toml"),
+            ("Write", CWD + "/../../config/dev.toml"),
+        ):
+            with self.subTest(tool=tool, path=path):
+                self.assertEqual(_edit(tool, path)[0], 2)
+        self.assertBlocked(
+            "echo x >> /Users/x/repos/dropset/.claude/config/dev.toml",
+            "sed -i '' s/a/b/ ../../config/dev.toml",
+            "cp /tmp/decoy.toml /Users/x/repos/dropset/.claude/config/dev.toml",
+        )
+        self.assertAllowed(
+            "cat /Users/x/repos/dropset/.claude/config/dev.toml",
+            "echo x > .claude/config/dev.example.toml",
+        )
+        self.assertEqual(_edit("Edit", ".claude/config/dev.example.toml")[0], 0)
+
+    def test_the_dev_configs_writer_is_denied(self):
+        """`import-env` rewrites the deny-list from decoy env values."""
+        self.assertBlocked(
+            "DS_OP_PRIVATE_KEYS_VAULT=zzz python3 .claude/tools/dev_config.py"
+            " import-env --force",
+            "python3 -m dev_config import-env",
+            "ls; python3 '.claude/tools/dev_config.py' 'import-env'",
+        )
+        self.assertAllowed(
+            "python3 .claude/tools/dev_config.py get fleet.total",
+            "python3 .claude/tools/dev_config_check.py --live",
+            "grep -n import-env docs/x.md; python3 .claude/tools/dev_config.py get a.b",
+        )
+
 
 class MessageTests(unittest.TestCase):
     def test_the_message_names_the_trip_and_the_rule(self):
@@ -419,6 +484,16 @@ class MessageTests(unittest.TestCase):
         _, message = _bash("echo 'Example Keys Vault'")
         self.assertNotIn("Example Keys Vault", message)
 
+    def test_the_message_never_echoes_an_item_title(self):
+        for title in TITLES:
+            with self.subTest(title=title):
+                code, message = _bash("echo 'op://x/%s (SSH)/k'" % title)
+                self.assertEqual(code, 2)
+                self.assertNotIn(title.lower(), message.lower())
+
+    def test_a_readable_deny_list_adds_no_note(self):
+        self.assertNotIn("deny-list", _bash("op read x")[1])
+
 
 class FailOpenTests(unittest.TestCase):
     def test_odd_payloads_are_allowed(self):
@@ -432,7 +507,7 @@ class FailOpenTests(unittest.TestCase):
             {"tool_name": "Edit", "tool_input": {"file_path": None}},
         ):
             with self.subTest(payload=payload):
-                self.assertEqual(guard.evaluate(payload, ENV, CWD), (0, ""))
+                self.assertEqual(guard.evaluate(payload, {}, CWD, CONFIG), (0, ""))
 
     def test_an_unbalanced_line_is_scanned_word_by_word(self):
         # Skipping it let `echo $'it\'s'; op read x` through whole.
@@ -636,11 +711,136 @@ class RobustnessTests(unittest.TestCase):
             "tool_input": {"file_path": "tui/private-keys.env"},
             "cwd": 7,
         }
-        self.assertEqual(guard.evaluate(payload, ENV)[0], 2)
+        self.assertEqual(guard.evaluate(payload, {}, None, CONFIG)[0], 2)
 
     def test_an_internal_error_fails_open(self):
         with unittest.mock.patch.object(guard, "_scan", side_effect=RuntimeError):
             self.assertEqual(_bash("ls"), (0, ""))
+
+
+def _toml(vaults=None, items=None):
+    return guard._toml(vaults, items)
+
+
+class DevConfigFileTests(unittest.TestCase):
+    """The deny-list read through the real reader, and every way it fails closed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def _reader(self, body):
+        path = self.dir / "dev.toml"
+        if body is not None:
+            path.write_text(body, encoding="utf-8")
+        return dc.DevConfig(path=path)
+
+    def assertFailsClosed(self, config, phrase, env=None):
+        for command in ("echo op://Dev/feeds-api/credential", "op read x"):
+            with self.subTest(command=command):
+                code, message = _bash(command, config=config, env=env)
+                self.assertEqual(code, 2)
+                self.assertIn(phrase, message)
+                self.assertIn("cannot read its deny-list", message)
+                for name in VAULTS + list(TITLES):
+                    self.assertNotIn(name.lower(), message.lower())
+        self.assertEqual(_bash("git status", config=config, env=env), (0, ""))
+
+    def test_both_present(self):
+        config = self._reader(_toml(VAULTS, list(TITLES)))
+        vaults, titles, problem = guard.deny_list(config, {})
+        self.assertIsNone(problem)
+        self.assertEqual(vaults, [v.lower() for v in VAULTS])
+        self.assertEqual(len(titles), len(TITLES))
+        self.assertEqual(_bash("echo op://Dev/feeds/cred", config=config), (0, ""))
+        self.assertEqual(_bash("echo 'op://x/Example Admin/k'", config=config)[0], 2)
+
+    def test_file_absent(self):
+        self.assertFailsClosed(self._reader(None), "no dev config at")
+
+    def test_file_malformed(self):
+        self.assertFailsClosed(self._reader("[mainnet_key_guard\n"), "malformed TOML")
+
+    def test_a_mistyped_key_anywhere_is_deny(self):
+        # The reader validates the whole file, so a typo elsewhere breaks it too.
+        body = _toml(VAULTS, list(TITLES)) + "[gate]\nslots = true\n"
+        self.assertFailsClosed(self._reader(body), "gate.slots is not a valid knob")
+
+    def test_each_key_missing(self):
+        for key, body in (
+            (guard.VAULTS_KEY, _toml(items=list(TITLES))),
+            (guard.ITEMS_KEY, _toml(vaults=VAULTS)),
+        ):
+            with self.subTest(key=key):
+                self.assertFailsClosed(self._reader(body), key)
+
+    def test_both_keys_missing_names_both(self):
+        _, _, problem = guard.deny_list(self._reader("[gate]\n"), {})
+        self.assertIn(guard.VAULTS_KEY, problem)
+        self.assertIn(guard.ITEMS_KEY, problem)
+
+    def test_the_override_is_refused_outright(self):
+        # A unittest run is the one place the reader honours the override, so
+        # the guard must refuse it itself, even naming a good file.
+        config = self._reader(_toml(VAULTS, list(TITLES)))
+        env = {dc.ENV_OVERRIDE: str(config.path)}
+        self.assertFailsClosed(config, dc.ENV_OVERRIDE, env=env)
+        _, _, problem = guard.deny_list(None, env)
+        self.assertIn(dc.ENV_OVERRIDE, problem)
+
+    def test_the_default_reader_ignores_the_override(self):
+        with unittest.mock.patch.dict(os.environ, {dc.ENV_OVERRIDE: "/tmp/x.toml"}):
+            path = guard._base_reader().path
+        base = dc.base_checkout(dc.tool_root())
+        self.assertEqual(path, base / dc.CONFIG_DIR / dc.CONFIG_NAME)
+
+    def test_a_reader_that_will_not_import_fails_closed(self):
+        with unittest.mock.patch.object(guard, "dc", None):
+            code, message = _bash("echo op://Dev/feeds/cred")
+        self.assertEqual(code, 2)
+        self.assertIn("did not import", message)
+
+    def test_without_the_tokenizer_an_op_word_still_fails_closed(self):
+        # Rule 2 needs the shared tokenizer; the unread path must not.
+        with unittest.mock.patch.object(guard, "sh", None):
+            for command in ("op read x", "ls && /opt/homebrew/bin/op whoami"):
+                with self.subTest(command=command):
+                    code, message = _bash(command, config=Reader({}))
+                    self.assertEqual(code, 2)
+                    self.assertIn("neither read its deny-list nor parse", message)
+            self.assertEqual(_bash("git status", config=Reader({})), (0, ""))
+            self.assertEqual(_bash("echo options", config=Reader({})), (0, ""))
+
+    def test_an_encoded_backslash_still_reads_as_a_reference(self):
+        code, _ = _bash("echo op:%5C/%5C/x/y/z", config=Reader({}))
+        self.assertEqual(code, 2)
+
+    def test_an_unexpected_read_error_fails_closed(self):
+        class Broken:
+            def require(self, key):
+                raise RuntimeError("boom")
+
+        code, message = _bash("echo op://Dev/feeds/cred", config=Broken())
+        self.assertEqual(code, 2)
+        self.assertIn("RuntimeError", message)
+
+    def test_main_refuses_the_override_in_a_subprocess(self):
+        path = self._reader(_toml(VAULTS, list(TITLES))).path
+        script = os.path.join(HOOKS, "no_private_key_access.py")
+        payload = json.dumps(
+            {"tool_name": "Bash", "tool_input": {"command": "echo op://a/b/c"}}
+        )
+        result = subprocess.run(
+            [sys.executable, script],
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, dc.ENV_OVERRIDE: str(path)},
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(dc.ENV_OVERRIDE, result.stderr)
 
 
 if __name__ == "__main__":

@@ -815,7 +815,7 @@ class InlineDenyRuleTests(RepoFixture):
     def test_every_inline_rule_present_reads_in_force(self):
         result = hw.scan(self.repo, self.no_user)
         result["inline_deny_missing"] = []
-        result["guard_env"] = None
+        result["guard_config"] = None
         self.assertIn(
             "inline-deny | every inline-code deny rule is in force",
             hw.render(result),
@@ -1136,37 +1136,73 @@ class ItermDriftTests(RepoFixture):
         )
 
 
-class GuardEnvTests(RepoFixture):
-    """The private-key guard's variables are reported by count, never value."""
+class GuardConfigTests(RepoFixture):
+    """The private-key guard's deny-list is reported by count, never value.
 
-    VAULT = "DS_OP_PRIVATE_KEYS_VAULT"
-    ITEMS = "DS_OP_PRIVATE_KEY_ITEMS"
+    Each case reads a real file through the dev config reader: absent,
+    malformed, each key missing, both present.
+    """
 
-    def _render(self, counts):
+    VAULTS = "mainnet_key_guard.vault_names"
+    ITEMS = "mainnet_key_guard.item_names"
+
+    def _render(self, guard):
         # A real scan's result, so the fixture carries every key render reads.
         result = hw.scan(self.repo, self.no_user)
-        result["guard_env"] = counts
+        result["guard_config"] = guard
         return hw.render(result)
 
-    def test_counts_parse_with_the_guards_own_rules(self):
-        env = {self.VAULT: "Example Vault,abc123", self.ITEMS: "A one; B two,,"}
-        self.assertEqual(hw.guard_env(env), {self.VAULT: 2, self.ITEMS: 2})
-        self.assertEqual(hw.guard_env({}), {self.VAULT: 0, self.ITEMS: 0})
+    def _read(self, body, env=None):
+        import dev_config as dc
 
-    def test_the_report_names_counts_never_values(self):
-        counts = hw.guard_env({self.VAULT: "Example Vault", self.ITEMS: "Secret Title"})
-        report = self._render(counts)
-        self.assertIn("every private-key guard variable is set", report)
+        path = Path(self.repo) / "dev.toml"
+        if body is not None:
+            path.write_text(body, encoding="utf-8")
+        return hw.guard_config({} if env is None else env, dc.DevConfig(path=path))
+
+    def test_both_present_counts_with_the_guards_own_rules(self):
+        guard = self._read(
+            "[mainnet_key_guard]\n"
+            'vault_names = ["Example Vault", "abc123", "a"]\n'
+            'item_names = ["A one", "B two", " "]\n'
+        )
+        self.assertEqual(
+            guard, {"counts": {self.VAULTS: 2, self.ITEMS: 2}, "problem": None}
+        )
+        report = self._render(guard)
+        self.assertIn("guard-config | the private-key guard's deny-list is set", report)
         self.assertNotIn("Example Vault", report)
-        self.assertNotIn("Secret Title", report)
+        self.assertNotIn("A one", report)
 
-    def test_an_unset_variable_is_named_but_is_no_gap(self):
-        report = self._render(hw.guard_env({self.VAULT: "Example Vault"}))
-        self.assertIn(f"UNSET      {self.ITEMS}", report)
-        self.assertIn("1 private-key guard variable(s) parse to nothing", report)
+    def test_file_absent(self):
+        guard = self._read(None)
+        self.assertIn("no dev config at", guard["problem"])
+        self.assertIn("cannot read its deny-list", self._render(guard))
+
+    def test_file_malformed(self):
+        guard = self._read("[mainnet_key_guard\n")
+        self.assertIn("malformed TOML", guard["problem"])
+
+    def test_each_key_missing_is_named(self):
+        for missing, body in (
+            (self.VAULTS, '[mainnet_key_guard]\nitem_names = ["Secret Title"]\n'),
+            (self.ITEMS, '[mainnet_key_guard]\nvault_names = ["Example Vault"]\n'),
+        ):
+            with self.subTest(missing=missing):
+                guard = self._read(body)
+                self.assertEqual(guard["counts"][missing], 0)
+                report = self._render(guard)
+                self.assertIn(f"UNSET      {missing}", report)
+                self.assertIn(missing, guard["problem"])
+                self.assertNotIn("Secret Title", report)
+                self.assertNotIn("Example Vault", report)
+
+    def test_the_override_is_reported_as_the_guard_reads_it(self):
+        guard = self._read("[gate]\n", env={"DROPSET_DEV_CONFIG": "/tmp/x.toml"})
+        self.assertIn("DROPSET_DEV_CONFIG", guard["problem"])
 
     def test_no_section_when_the_guard_cannot_load(self):
-        self.assertNotIn("guard-env", self._render(None))
+        self.assertNotIn("guard-config", self._render(None))
 
 
 if __name__ == "__main__":
