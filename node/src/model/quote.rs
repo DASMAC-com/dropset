@@ -79,7 +79,7 @@ pub enum FeeSide {
 pub enum FeeSource {
     /// Set by hand in the manifest.
     Setting,
-    /// Read from the exchange in this run.
+    /// Read from the venue in this run.
     Venue,
     /// Stored from an earlier run.
     Stored,
@@ -157,7 +157,7 @@ pub enum QuoteError {
     /// A fee read from the chain is older than the market's limit. Pools
     /// only.
     FeeStale {
-        /// The fee's age.
+        /// The fee's age, in seconds.
         age_secs: u32,
     },
     /// A pool quoted before its chain's first cost reading. Never raised by
@@ -177,7 +177,8 @@ pub enum QuoteError {
     },
     /// A result does not fit 128 bits.
     Overflow,
-    /// A pool model failed internally.
+    /// A pool model failed internally. The text is the node's own words,
+    /// never a venue's bytes, since it reaches a log unescaped.
     Model(String),
 }
 
