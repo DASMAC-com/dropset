@@ -932,5 +932,196 @@ class ActionsEdgeTests(unittest.TestCase):
         self.assertEqual(run.calls[0][:2], ["env", "GIT_TERMINAL_PROMPT=0"])
 
 
+# --- base images -------------------------------------------------------------
+
+RUST_PIN = "sha256:" + "1" * 64
+RUST_NOW = "sha256:" + "2" * 64
+DEBIAN_PIN = "sha256:" + "3" * 64
+DOCKERFILE = f"""\
+# syntax=docker/dockerfile:1
+FROM rust:1-bookworm@{RUST_PIN} AS chef
+FROM chef AS planner
+FROM chef AS cook
+FROM debian:bookworm-20261123-slim@{DEBIAN_PIN} AS runtime
+"""
+HUB = deps_audit.DOCKER_HUB_API
+DEBIAN_TAGS = f"{HUB}/library/debian/tags"
+RUST_TAG = f"{HUB}/library/rust/tags/1-bookworm"
+
+
+def write_dockerfile(tmp: str, text: str = DOCKERFILE) -> Path:
+    root = Path(tmp)
+    (root / "node").mkdir(exist_ok=True)
+    (root / deps_audit.DOCKERFILE).write_text(text)
+    return root
+
+
+def tag_row(name: str) -> dict:
+    return {"name": name, "digest": "sha256:" + "9" * 64, "images": []}
+
+
+def hub_fetch(debian_pages=None, rust=None, status=200, debian_digest=DEBIAN_PIN):
+    """A Docker Hub fake: the Debian tag list as ``debian_pages`` (each a list
+    of tag names, chained by ``next``), a Debian tag's digest as
+    ``debian_digest``, the Rust tag's reply as ``rust``."""
+    pages = debian_pages or [["bookworm-20261123-slim", "bookworm-20261109-slim"]]
+    rust = {"name": "1-bookworm", "digest": RUST_PIN} if rust is None else rust
+    urls = []
+
+    def fetch(url, timeout):
+        urls.append(url)
+        if status != 200:
+            return status, "Too Many Requests"
+        if url.startswith(RUST_TAG):
+            return 200, json.dumps(rust)
+        if url.startswith(f"{DEBIAN_TAGS}/"):
+            tag = url.rsplit("/", 1)[1]
+            return 200, json.dumps({"name": tag, "digest": debian_digest})
+        page = int(
+            deps_audit.urllib.parse.parse_qs(url.split("?", 1)[1]).get("page", ["1"])[0]
+        )
+        nxt = f"{DEBIAN_TAGS}?page={page + 1}" if page < len(pages) else None
+        rows = [tag_row(n) for n in pages[page - 1]]
+        return 200, json.dumps({"count": 0, "next": nxt, "results": rows})
+
+    fetch.urls = urls
+    return fetch
+
+
+class ImageTests(unittest.TestCase):
+    def images(self, text=DOCKERFILE):
+        with tempfile.TemporaryDirectory() as tmp:
+            return deps_audit.read_images(write_dockerfile(tmp, text))
+
+    def test_the_external_bases_are_read_and_stages_skipped(self):
+        self.assertEqual(
+            [(i["image"], i["tag"], i["where"]) for i in self.images()],
+            [
+                ("rust", "1-bookworm", "node/Dockerfile:2"),
+                ("debian", "bookworm-20261123-slim", "node/Dockerfile:5"),
+            ],
+        )
+
+    def test_no_dockerfile_is_no_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(deps_audit.read_images(Path(tmp)), [])
+
+    def test_an_uncheckable_reference_raises(self):
+        for ref in ("debian:bookworm-slim", f"ghcr.io/a/b:1@{RUST_PIN}"):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.images(f"FROM {ref} AS x\n")
+
+    def test_current_pins_report_nothing(self):
+        stale, errors = deps_audit.check_images(hub_fetch(), self.images())
+        self.assertEqual((stale, errors), ([], []))
+
+    def test_a_newer_dated_release_is_stale(self):
+        pages = [
+            ["bookworm-20261123-slim", "bookworm-20261207"],
+            ["bookworm-20261207-slim", "bookworm-20261201-slim"],
+        ]
+        fetch = hub_fetch(debian_pages=pages)
+        stale, errors = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            stale,
+            [
+                "debian:bookworm-20261123-slim -> bookworm-20261207-slim"
+                " (node/Dockerfile:5)"
+            ],
+        )
+        query = deps_audit.urllib.parse.parse_qs(fetch.urls[1].split("?", 1)[1])
+        self.assertEqual(query["name"], ["bookworm-20"])
+
+    def test_a_pin_pruned_from_the_registry_is_still_stale(self):
+        fetch = hub_fetch(debian_pages=[["bookworm-20261201-slim"]])
+        stale, errors = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(errors, [])
+        self.assertIn("-> bookworm-20261201-slim", stale[0])
+
+    def test_a_dated_tag_raised_without_its_digest_is_stale(self):
+        fetch = hub_fetch(debian_digest=RUST_NOW)
+        stale, errors = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            stale,
+            [
+                "debian:bookworm-20261123-slim@333333333333 -> @222222222222"
+                " (node/Dockerfile:5)"
+            ],
+        )
+
+    def test_a_moved_digest_is_stale(self):
+        fetch = hub_fetch(rust={"name": "1-bookworm", "digest": RUST_NOW})
+        stale, _ = deps_audit.check_images(fetch, self.images())
+        self.assertEqual(
+            stale,
+            ["rust:1-bookworm@111111111111 -> @222222222222 (node/Dockerfile:2)"],
+        )
+
+    def test_an_unreachable_registry_is_one_failed_scanner_line(self):
+        for fetch, needle in (
+            (hub_fetch(status=429), "answered 429"),
+            (hub_fetch(status=0), "Docker Hub failed"),
+            (hub_fetch(rust={"name": "1-bookworm"}), "no digest"),
+        ):
+            with self.subTest(needle=needle):
+                stale, errors = deps_audit.check_images(fetch, self.images())
+                self.assertEqual(len(errors), 1)
+                self.assertTrue(errors[0].startswith("images: "))
+                self.assertIn(needle, errors[0])
+
+    def test_a_malformed_tag_list_is_a_failed_scanner_never_a_pass(self):
+        rust = json.dumps({"name": "1-bookworm", "digest": RUST_PIN})
+        rows = [tag_row("bookworm-20261123-slim")]
+        for reply, needle in (
+            # A list that never names the pin: a broken filter, not current.
+            ({"next": None, "results": [tag_row("bookworm-slim")]}, "no tag"),
+            ({"next": None}, "has no 'results'"),
+            ({"next": 2, "results": rows}, "paged off"),
+            ({"next": "https://example.invalid/x", "results": rows}, "paged off"),
+        ):
+
+            def fetch(url, timeout, reply=reply):
+                return 200, rust if url.startswith(RUST_TAG) else json.dumps(reply)
+
+            with self.subTest(needle=needle):
+                stale, errors = deps_audit.check_images(fetch, self.images())
+                self.assertEqual(stale, [])
+                self.assertEqual(len(errors), 1)
+                self.assertIn(needle, errors[0])
+
+    def test_a_runaway_tag_list_fails(self):
+        pages = [["bookworm-20261123-slim"]] * (deps_audit.HUB_PAGES + 1)
+        _, errors = deps_audit.check_images(hub_fetch(pages), self.images())
+        self.assertIn("pages", errors[0])
+
+    def test_the_audit_reports_stale_images_and_exits_1(self):
+        fetch = hub_fetch(rust={"name": "1-bookworm", "digest": RUST_NOW})
+        with tempfile.TemporaryDirectory() as tmp:
+            s = deps_audit.run_audit(
+                write_dockerfile(tmp),
+                run=fake_run(),
+                fetch=fetch,
+                now=datetime(2026, 12, 9, tzinfo=timezone.utc),
+            )
+        self.assertEqual(s["images_checked"], 2)
+        self.assertEqual(s["errors"], [])
+        self.assertIn("stale base image: rust:1-bookworm@", s["line"])
+        with unittest.mock.patch.object(deps_audit, "run_audit", return_value=s):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(deps_audit.main(["--json"]), 1)
+
+    def test_an_unpinned_from_fails_the_scanner_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s = deps_audit.run_audit(
+                write_dockerfile(tmp, "FROM debian:bookworm-slim\n"),
+                run=fake_run(),
+                fetch=hub_fetch(),
+            )
+        self.assertTrue(any(e.startswith("images: ") for e in s["errors"]))
+        self.assertEqual(s["images_checked"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

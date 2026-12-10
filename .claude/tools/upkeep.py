@@ -1448,7 +1448,12 @@ def step_deps(ctx: Ctx) -> None:
         live = data.get("findings", [])
     rated = [f for f in live if f.get("severity") not in UNRATED]
     # A pin whose comment is wrong, or unreadable, hides its advisories.
-    pins = data.get("mismatched_pins") or data.get("unchecked_pins")
+    # A stale base image is a newer build waiting, the image's advisory.
+    pins = (
+        data.get("mismatched_pins")
+        or data.get("unchecked_pins")
+        or data.get("stale_images")
+    )
     # The head on the step line, the delta, ignores and failures listed under
     # it; a tool too old to split its line still prints it whole.
     ctx.record(

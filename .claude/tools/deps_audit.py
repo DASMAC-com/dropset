@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Dependency advisories across the workspace — ``cargo audit`` over
 ``Cargo.lock``, ``pnpm audit --prod`` over ``pnpm-lock.yaml``, and GitHub's
-advisory database over the pinned actions — reduced to a ranked summary.
+advisory database over the pinned actions — reduced to a ranked summary, beside
+the node's stale base-image pins.
 ``make deps-audit`` runs it by hand; the daily upkeep pass runs it for its one
 ``deps`` line.
 
@@ -35,6 +36,16 @@ a pin whose commit differs as a **pin mismatch** — a wrong comment, or a tag
 that moved. A pin with no full version in its comment cannot be looked up and
 is listed by line as **unchecked**. A failed request, tag lookup or file read
 is a failed scanner, under the rule below.
+
+**Base images.** Each external ``FROM`` in ``node/Dockerfile``, pinned by tag
+and digest, checked anonymously against Docker Hub's tag API. No advisory names
+an image build, so the question is whether a newer build exists: a dated tag
+(``bookworm-20261123-slim``) is **stale** when its line has a newer date, and
+any tag (``1-bookworm`` too) when its digest is not the pinned one, since the
+build uses the digest. Each stale pin is one
+item, naming the pinned build and the newest; the tool only reports, and an
+ordinary task raises the pin. An unreachable registry, or a reference without
+a tag and a digest, is a failed scanner.
 
 **Standing exceptions.** ``cfg/audit.toml`` (cargo-audit's own format,
 ``[advisories] ignore = [...]``, RUSTSEC ids), ``cfg/pnpm-audit.toml`` and
@@ -71,8 +82,8 @@ prerequisite. Under ``--install`` (which ``make deps-audit`` passes) an absent
 ``--locked``; without it — the upkeep pass — absence is a failed-scanner line
 naming the make target, so no crate build script runs unwatched.
 
-Exit status: 0 no unignored advisory, 1 advisories found (or a pin mismatched
-or unchecked), 2 a scanner failed (the output names it; the other scanners'
+Exit status: 0 no unignored advisory, 1 advisories found (or a pin mismatched,
+unchecked or stale), 2 a scanner failed (the output names it; the other scanners'
 findings still print).
 
 Stdlib only; a skill-tool under ``.claude/tools/``, deliberately **not** a Cargo
@@ -137,6 +148,13 @@ GITHUB_SEVERITY = {"medium": "moderate", "unknown": "unrated"}
 WORKFLOWS = Path(".github/workflows")
 ACTIONS = Path(".github/actions")
 YAML_SUFFIXES = (".yml", ".yaml")
+
+# The base images, read anonymously from Docker Hub's tag API.
+DOCKERFILE = Path("node/Dockerfile")
+DOCKER_HUB_API = "https://hub.docker.com/v2/repositories"
+HUB_PAGE = 100
+# A dated line held about 200 tags at this writing: two pages.
+HUB_PAGES = 10
 
 Runner = Callable[[list[str], float, "str | None"], "tuple[int, str, str]"]
 # `(status, body)` for a GET; status 0 is a transport failure, body its reason.
@@ -649,6 +667,139 @@ def check_pins(run: Runner, pins: list[dict]) -> tuple[list[str], list[str]]:
     return mismatched, errors
 
 
+# --- base images -------------------------------------------------------------
+
+_FROM = re.compile(
+    r"^FROM\s+(?:--platform=\S+\s+)?(?P<ref>\S+)(?:\s+AS\s+(?P<stage>\S+))?\s*$",
+    re.IGNORECASE,
+)
+_IMAGE_PIN = re.compile(
+    r"^(?P<image>[a-z0-9][a-z0-9._/-]*):(?P<tag>\w[\w.-]*)"
+    r"@(?P<digest>sha256:[0-9a-f]{64})$"
+)
+# A dated release: the date is the build, the rest of the tag is its line.
+_DATED = re.compile(r"^(?P<prefix>.*?-)(?P<date>\d{8})(?P<suffix>(?:-.*)?)$")
+
+
+def read_images(root: Path) -> list[dict]:
+    """Each external ``FROM`` in the node's Dockerfile as ``image``, ``tag``,
+    ``digest`` and ``where`` (``path:line``); a ``FROM`` naming an earlier
+    stage is skipped. No Dockerfile is no image. An external reference without
+    a tag and a digest, or off Docker Hub, raises: it cannot be checked."""
+    path = root / DOCKERFILE
+    if not path.exists():
+        return []
+    images: list[dict] = []
+    stages: set[str] = set()
+    for n, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+        match = _FROM.match(line.strip())
+        if not match:
+            continue
+        ref, stage = match.group("ref"), match.group("stage")
+        if stage:
+            stages.add(stage.lower())
+        if ref.lower() in stages:
+            continue
+        where = f"{DOCKERFILE.as_posix()}:{n}"
+        pin = _IMAGE_PIN.match(ref)
+        if not pin:
+            raise ValueError(f"{where} is not pinned by tag and digest: {ref}")
+        first = pin.group("image").split("/")[0]
+        if "/" in pin.group("image") and ("." in first or first == "localhost"):
+            raise ValueError(f"{where} is not a Docker Hub image: {ref}")
+        images.append({**pin.groupdict(), "where": where})
+    return images
+
+
+def hub_repo(image: str) -> str:
+    """Docker Hub's repository path: an official image sits under ``library``."""
+    return image if "/" in image else f"library/{image}"
+
+
+def _hub_json(fetch: Fetcher, url: str) -> dict:
+    status, body = fetch(url, TIMEOUT_HTTP)
+    if status != 200:
+        what = f"answered {status}" if status else "failed"
+        raise RuntimeError(f"Docker Hub {what}: {first_line(body)}")
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("Docker Hub printed JSON that is not an object")
+    return data
+
+
+def newest_dated(fetch: Fetcher, pin: dict, dated: re.Match) -> str:
+    """The newest tag of the pin's dated line (the same prefix and suffix), the
+    pinned tag when none is newer. Pages the tag list to its end."""
+    prefix, suffix = dated.group("prefix"), dated.group("suffix")
+    line = re.compile(rf"^{re.escape(prefix)}(\d{{8}}){re.escape(suffix)}$")
+    # The filter is a substring match; the century narrows it to dated tags.
+    name = prefix + dated.group("date")[:2]
+    query = urllib.parse.urlencode({"name": name, "page_size": HUB_PAGE})
+    url: str | None = f"{DOCKER_HUB_API}/{hub_repo(pin['image'])}/tags?{query}"
+    newest = (dated.group("date"), pin["tag"])
+    # A list naming no tag of the line is a broken lookup, not a pass; an old
+    # pin pruned from the registry still has its line's newer tags.
+    seen = False
+    for _ in range(HUB_PAGES):
+        data = _hub_json(fetch, url)
+        for row in data["results"]:
+            found = line.match(row["name"])
+            seen = seen or found is not None
+            if found and found.group(1) > newest[0]:
+                newest = (found.group(1), row["name"])
+        url = data.get("next")
+        if not url:
+            if not seen:
+                raise ValueError(f"Docker Hub listed no tag of {pin['tag']}'s line")
+            return newest[1]
+        if not isinstance(url, str) or not url.startswith(f"{DOCKER_HUB_API}/"):
+            raise ValueError(f"Docker Hub paged off its API: {str(url)[:80]}")
+    raise RuntimeError(f"Docker Hub tag list ran past {HUB_PAGES} pages")
+
+
+def tag_digest(fetch: Fetcher, pin: dict) -> str:
+    """The digest the pin's tag names now: its multi-arch index's."""
+    url = f"{DOCKER_HUB_API}/{hub_repo(pin['image'])}/tags/{pin['tag']}"
+    digest = _hub_json(fetch, url).get("digest")
+    if not isinstance(digest, str) or not digest.startswith("sha256:"):
+        raise ValueError(f"Docker Hub gave {pin['tag']} no digest")
+    return digest
+
+
+def check_images(fetch: Fetcher, images: list[dict]) -> tuple[list[str], list[str]]:
+    """``(stale, errors)``: one line per stale pin (the image, the pinned build
+    and the newest), and the failed lookups as one failed-scanner line. A dated
+    tag is stale when its line has a newer date; any pin when its tag's digest
+    is not the pinned one."""
+    stale: list[str] = []
+    failures: list[str] = []
+    for pin in images:
+        name = f"{pin['image']}:{pin['tag']}"
+        dated = _DATED.match(pin["tag"])
+        try:
+            if dated:
+                newest = newest_dated(fetch, pin, dated)
+                if newest != pin["tag"]:
+                    stale.append(f"{name} -> {newest} ({pin['where']})")
+                    continue
+            # The build uses the digest: a dated tag raised without it (or a
+            # moving tag that moved) still builds the old image.
+            digest = tag_digest(fetch, pin)
+            if digest != pin["digest"]:
+                was, now = pin["digest"][7:19], digest[7:19]
+                stale.append(f"{name}@{was} -> @{now} ({pin['where']})")
+        except KeyError as e:
+            failures.append(f"{name}: Docker Hub reply has no {e}")
+        except (RuntimeError, ValueError, TypeError) as e:
+            failures.append(f"{name}: {first_line(str(e))}")
+    errors = (
+        [f"images: {len(failures)} lookup(s) failed, first {failures[0]}"]
+        if failures
+        else []
+    )
+    return stale, errors
+
+
 # --- summary -----------------------------------------------------------------
 
 
@@ -691,6 +842,7 @@ def summarize(
     today: date | None = None,
     mismatched_pins: list[str] | None = None,
     unchecked_pins: list[str] | None = None,
+    stale_images: list[str] | None = None,
 ) -> dict:
     # An ignore past its expiry is due: it stops hiding its advisory.
     due = due_ignores(ignores, today) if today else []
@@ -729,6 +881,8 @@ def summarize(
         # The advisory lookup trusts each pin's comment; these it cannot.
         "mismatched_pins": mismatched_pins or [],
         "unchecked_pins": unchecked_pins or [],
+        # A base image takes its fixes as a newer build, never an advisory.
+        "stale_images": stale_images or [],
         "delta": delta,
         "errors": errors,
     }
@@ -778,6 +932,7 @@ def upkeep_parts(summary: dict) -> list[str]:
             "unchecked pin (no full version in its comment): "
             + ", ".join(summary["unchecked_pins"])
         )
+    parts += [f"stale base image: {s}" for s in summary["stale_images"]]
     parts += [f"FAILED: {e}" for e in summary["errors"]]
     return parts
 
@@ -870,6 +1025,14 @@ def run_audit(
         errors.append(f"actions: {first_line(str(e))}")
     mismatched, tag_errors = check_pins(run, pins)
     errors += tag_errors
+    images: list[dict] = []
+    stale: list[str] = []
+    try:
+        images = read_images(root)
+        stale, image_errors = check_images(fetch, images)
+        errors += image_errors
+    except (ValueError, OSError) as e:
+        errors.append(f"images: {first_line(str(e))}")
     ignores: dict[str, dict] = {}
     for rel in IGNORE_FILES:
         ignores.update(load_ignores(root, rel)[0])
@@ -883,9 +1046,11 @@ def run_audit(
         today=now.date(),
         mismatched_pins=mismatched,
         unchecked_pins=unchecked,
+        stale_images=stale,
     )
     # Evidence the lookup read the pins: an empty glob would also look clean.
     summary["pins_checked"] = len(pins)
+    summary["images_checked"] = len(images)
     if state and not errors:
         write_state(state, summary["ids"], now)
     if advisories_out:
@@ -925,7 +1090,11 @@ def main(argv: list[str] | None = None) -> int:
         print(render(summary, args.full))
     if summary["errors"]:
         return 2
-    pin_problems = summary["mismatched_pins"] or summary["unchecked_pins"]
+    pin_problems = (
+        summary["mismatched_pins"]
+        or summary["unchecked_pins"]
+        or summary.get("stale_images")
+    )
     return 1 if summary["total"] or pin_problems else 0
 
 
