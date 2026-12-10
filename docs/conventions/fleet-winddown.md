@@ -73,7 +73,7 @@ points here. Do this, in order, and start nothing new:
    `Standing down; ready to resume tomorrow.` printed and sent to the
    scheduler, then `close_session.py --park` as your last tool call.
    A chore, in the base checkout park refuses, ends with
-   `python3 .claude/tools/iterm_api.py --signal-parked` instead.
+   `close_session.py --end --issue ENG-<n>` instead (no state written).
 
 ## The linear-path rule (finishers)
 
@@ -183,13 +183,14 @@ Linear home in some paragraph); a Done or Canceled close deletes the named files
 after its unlock and before its `--force`-free removal.
 
 The base-checkout sessions the wind-down reaches cannot park (the park
-refuses the base checkout; only a finished session's `--end` runs there):
+refuses the base checkout; only `--end` runs there):
 
 - **A chore** stands down with the resume brief, the printed line and
-  its message to the scheduler, then
-  `python3 .claude/tools/iterm_api.py --signal-parked`, the tab left
-  for the operator to close. The same call is the handed-off chore's
-  exit tail.
+  its message to the scheduler, then the stateless
+  `close_session.py --end --issue ENG-<n>`: the tab green and leftmost,
+  then the client ended, as every other terminal state ends. A tab
+  signal on a client left running is repainted by its own hooks. The
+  same call is the handed-off chore's exit tail.
 - **The curator** is never stood down by the listing: it is the last session of
   the day. Once every other session has stood down, the scheduler messages it
   "closed out, notes written"; it writes the close-out rewrite of the Planning

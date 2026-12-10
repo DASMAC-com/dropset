@@ -16,9 +16,12 @@ hooks, so a glance at the tab strip tells you which session needs you.
   permission prompt, or it is about to edit a file. Go approve.
 - **No tint** — working, or you acknowledged it with the attend
   shortcut.
-- **Green at the left edge** — a parked or ended session (a park, or
-  a finished session's end): it waits on exactly one operator action,
-  its close (`fleet-winddown.md` → "The stand-down act"). The mark outlives
+- **Green at the left edge** — a parked or ended session (a park, a
+  finished session's end, or a paused chore's stateless `--end`, every
+  one through `close_session.py`): it waits on exactly one operator
+  action, its close (`fleet-winddown.md` → "The stand-down act"). The
+  mark holds only because the client then ends; one left running repaints
+  it. The mark outlives
   the client the close tool ends: the SessionEnd hook re-asserts it rather than
   clearing it, and the attend shortcut drops the parked status, so it
   stays cleared.
