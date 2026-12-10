@@ -390,8 +390,9 @@ role-typed `task`, `chore` and `architect` are removed with no alias.
   path — nothing recites an operator-actions list.
 - **`[Discussion]` takes no substrate either.** It marks the operator's
   thread with the curator: never a launch line (the title guard refuses it
-  wherever it sits among the leading brackets, "a discussion has no agent;
-  reply on the issue"), kept verbatim by the filer, ahead of `Claude:`. It
+  wherever it sits among the leading brackets, or a bare `Discussion` title,
+  "a discussion has no agent; reply on the issue"), kept verbatim by the
+  filer, ahead of `Claude:`. It
   lives in Backlog with no milestone and no edge, the curator's
   `Curator pending` mark aside, and goes from Backlog to Done at the
   close, never through Todo, In Progress, In Review or Canceled. The loop
