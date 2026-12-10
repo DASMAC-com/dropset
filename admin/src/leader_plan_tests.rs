@@ -5,7 +5,7 @@
 use crate::builders::{vault_depositor_pda, Legs};
 use crate::config::Config;
 use crate::leader_vault::{CloseVault, LeaderDeposit, LeaderWithdraw};
-use crate::plan_tests::{config, market, plan, refusal, vault, Accounts, SEQ};
+use crate::plan_tests::{config, market, plan, refusal, refused_run, vault, Accounts, SEQ};
 use crate::rotate::{RotateLeader, RotateQuote};
 use crate::shell::Operation;
 use dropset_sdk::layout::{Vault, ACCOUNT_DISCRIMINATOR_LEN};
@@ -25,11 +25,15 @@ const QUOTE_MINT: Pubkey = Pubkey::new_from_array([2; 32]);
 /// The market holding `vaults`, its header naming the two test mints, so the
 /// leader's two token accounts are distinct.
 fn chain(config: &Config, vaults: &[Vault]) -> Accounts {
+    Accounts::new(config).with(config.market(), vec![market_data(vaults)])
+}
+
+fn market_data(vaults: &[Vault]) -> Vec<u8> {
     let mut data = market(vaults);
     let at = ACCOUNT_DISCRIMINATOR_LEN;
     data[at..at + 32].copy_from_slice(BASE_MINT.as_ref());
     data[at + 32..at + 64].copy_from_slice(QUOTE_MINT.as_ref());
-    Accounts::new(config).with(config.market(), vec![data])
+    data
 }
 
 /// A seeded, leader-only vault: 1000 shares over 2,000,000 base and
@@ -181,6 +185,14 @@ fn rotate_quote_is_the_leaders_alone_and_refuses_a_no_op() {
         new_quote: Pubkey::default(),
     };
     assert!(refusal(&zero, &config, &chain(&config, &[v])).contains("zero address"));
+    for role in [config.leader, config.admin] {
+        let shared = RotateQuote {
+            vault: SEQ,
+            new_quote: role,
+        };
+        let text = refusal(&shared, &config, &chain(&config, &[v]));
+        assert!(text.contains("one address per role"), "{text}");
+    }
     let other = config_for_other();
     assert!(refusal(&op, &other, &chain(&other, &[v])).contains("not the configured leader"));
 }
@@ -275,4 +287,37 @@ fn leader_withdraw_creates_absent_token_accounts_and_keeps_the_floor() {
     });
     let p = plan(&all, &config, &with_mints(chain(&config, &[v])));
     assert!(p.lines.join("\n").contains("-600 of the leader's 600"));
+}
+
+#[test]
+fn a_fill_between_the_plan_and_the_yes_refuses_a_deposit_or_withdraw() {
+    // A swap moves the vault's inventory under the same vault number and
+    // flags: the re-read sizes other bounds than the printed ones.
+    let (config, v) = led(seeded);
+    let mut filled = v;
+    filled.base_atoms = 1_900_000.into();
+    filled.quote_atoms = 1_050_000.into();
+    let (base_ata, quote_ata) = legs().atas(&config.leader);
+    let reads = || {
+        with_mints(Accounts::new(&config).with(
+            config.market(),
+            vec![market_data(&[v]), market_data(&[filled])],
+        ))
+        .with_owned(base_ata, SPL_TOKEN_PROGRAM_ID, token_account(1_000_000))
+        .with_owned(quote_ata, SPL_TOKEN_PROGRAM_ID, token_account(1_000_000))
+    };
+    let deposit = LeaderDeposit {
+        vault: SEQ,
+        quote_atoms: 10_000,
+    };
+    let withdraw = LeaderWithdraw {
+        vault: SEQ,
+        percent: 50,
+    };
+    for op in [&deposit as &dyn Operation, &withdraw] {
+        let chain = reads();
+        let text = refused_run(op, &config, &chain);
+        assert!(text.contains("state changed since the plan"), "{text}");
+        assert!(chain.sent.borrow().is_empty(), "nothing sent");
+    }
 }

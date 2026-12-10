@@ -77,7 +77,7 @@ pub(crate) fn vault(seq: u64, leader: Pubkey, name: &str, edit: impl FnOnce(&mut
 pub(crate) struct Accounts {
     owner: Pubkey,
     by_address: RefCell<HashMap<Pubkey, VecDeque<FreshAccount>>>,
-    sent: RefCell<Vec<Transaction>>,
+    pub(crate) sent: RefCell<Vec<Transaction>>,
     /// Balances other than the default of one SOL.
     balances: HashMap<Pubkey, u64>,
 }
@@ -267,7 +267,7 @@ fn a_changed_vault_number_between_plan_and_yes_refuses_with_nothing_sent() {
 
 /// Run `op` through the shell with a typed `yes` and no signers, returning
 /// the error it stopped on.
-fn refused_run(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
+pub(crate) fn refused_run(op: &dyn Operation, config: &Config, chain: &Accounts) -> String {
     let dir = tempfile::tempdir().unwrap();
     let log = SendLog::open(&dir.path().join("admin.log"), config.cluster).unwrap();
     let mut input = "yes\n".as_bytes();

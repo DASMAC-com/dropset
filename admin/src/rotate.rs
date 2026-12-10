@@ -165,10 +165,15 @@ impl Operation for RotateQuote {
         let new = self.new_quote;
         if new == Pubkey::default() {
             return Err(refuse(
-                "the zero address cannot be a quote authority — pass the leader's own address \
-                 for no separate delegate"
-                    .into(),
+                "the zero address cannot be a quote authority".into(),
             ));
+        }
+        // The plan says to set `quote` in the config to the new key, and the
+        // config refuses two roles sharing an address.
+        if new == config.leader || new == config.admin {
+            return Err(refuse(format!(
+                "{new} is the configured leader or admin key — one address per role"
+            )));
         }
         let market = MarketRead::read(config, chain)?;
         let (idx, vault) = market.led_vault(self.vault, &config.leader)?;

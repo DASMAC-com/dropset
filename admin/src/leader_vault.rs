@@ -26,7 +26,9 @@ use solana_pubkey::Pubkey;
 /// The tolerance on every bound, in bps of the planned amount: the base cap
 /// on a deposit sits this far above the derived leg, and the floors on a
 /// withdraw this far below the slice. It absorbs the performance-fee realize
-/// the program runs first and swaps landing between the read and the send.
+/// the program runs first and swaps landing between the re-read after the
+/// `yes` and the send; a swap before the re-read changes the bounds, which
+/// refuses the run instead.
 pub const SLIPPAGE_BPS: u64 = 100;
 
 const BPS: u128 = 10_000;
@@ -39,12 +41,17 @@ pub const CLOSE_VAULT_HELP: &str = "close-vault --vault <n>: close vault #n, sig
 /// The help text `leader-deposit` prints.
 pub const LEADER_DEPOSIT_HELP: &str = "leader-deposit --vault <n> --quote-atoms <atoms>: top up \
      the leader's stake in vault #n with that many quote atoms, the program deriving the base \
-     leg; signed and paid by the leader key, from its own token accounts.";
+     leg; signed and paid by the leader key, from its own token accounts. A fill between the \
+     plan and the `yes` refuses it: cancel-quote first on a quoted vault. After an unknown \
+     outcome, check the logged signature before running it again: a re-run deposits again.";
 
 /// The help text `leader-withdraw` prints.
 pub const LEADER_WITHDRAW_HELP: &str = "leader-withdraw --vault <n> --percent <1-100>: \
-     withdraw that share of the leader's stake in vault #n into its token accounts; 100 \
-     withdraws everything. Signed and paid by the leader key.";
+     withdraw that share of the leader's shares as read in vault #n into its token accounts, \
+     signed and paid by the leader key; 100 takes them all (fee shares minted at send stay \
+     behind on an open vault). A fill between the plan and the `yes` refuses it: cancel-quote \
+     first on a quoted vault. After an unknown outcome, check the logged signature before \
+     running it again: a re-run withdraws again.";
 
 pub struct CloseVault {
     pub vault: u64,
