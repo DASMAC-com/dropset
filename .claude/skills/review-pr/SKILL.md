@@ -521,7 +521,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    A green PR held behind another is parked, not watched
    (`queue-verdicts.md` → "Parking a held PR"). A wind-down finishes only a
-   path needing no local work (`fleet-winddown.md` → "Linear-path rule").
+   path needing no local work (`fleet-winddown.md` → "Linear-path rule"); a
+   finish-on-green verdict during the CI wait waits once (`--timeout 1800`),
+   then gates or parks (`fleet-winddown.md` → "The stand-down").
 
    Nothing is enqueued unsigned: after a `LOCKED` hold the ask is
    "unlock 1Password and I sign, trigger CI, wait for it and enqueue",

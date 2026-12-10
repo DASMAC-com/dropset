@@ -163,12 +163,15 @@ selector, never a free-text prompt, with concrete options and the
 sensible default **first**, labeled "(Recommended)". This mirrors
 `review-pr`'s merge-queue handoff one stage earlier.
 
-## A fleet wind-down message is a pause
+## A fleet wind-down message
 
-Reach the first safe point, push a checkpoint, append the next step
-as a resume brief, then park (`close_session.py --park`, no PR
-needed): `docs/conventions/fleet-winddown.md` → "The stand-down
-(read this when messaged)".
+**Pause**: reach the first safe point, push a checkpoint, append the
+next step as a resume brief, then park (`close_session.py --park`, no
+PR needed). **Finish-on-green** (a ready PR waiting only on checks):
+start nothing new, wait once (`--timeout 1800`); on green, gate and
+enqueue; on anything else, pause. Both:
+`docs/conventions/fleet-winddown.md` → "The stand-down (read this
+when messaged)".
 
 ## The implement phase: context discipline
 
