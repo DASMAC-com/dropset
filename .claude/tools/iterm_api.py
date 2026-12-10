@@ -6,8 +6,10 @@ Two tab openers, and both now want the same thing: `session_dispatch.py` (open a
 per dispatched verb and type it) and `fleet_resume.py` (open one tab per
 in-flight issue and type a resume verb into each). A third caller signals a
 parked tab rather than opening one: `close_session.py` in-process (every
-session kind's end: a park, a Done close, `--end`; no tool closes a tab), and a
-chore left open through the `--signal-parked` CLI. The openers used to reach for
+session kind's end: a park, a Done close, `--end`, a chore's pause included; no
+tool closes a tab). There is no signal-only CLI: a parked mark on a client left
+running is repainted by its own hooks, so a signal without the client's end
+never parks. The openers used to reach for
 AppleScript; this retires it from the toolbox entirely, which was the point of
 consolidating them here rather than letting the second caller grow its own copy.
 
@@ -387,7 +389,7 @@ def move_to_first(tty: str) -> bool:
 def signal_parked(tty: str | None = None) -> list[str]:
     """Give the caller's own tab the green attend mark, then move it leftmost.
 
-    The park's and the handed-off chore's last visible act: one green tab at
+    Every session end's last visible act (``close_session``): one green tab at
     the left edge per parked session, waiting on exactly one operator action,
     its close. The mark is a parked one, so it survives the client's exit.
     ``tty`` must be the caller's OWN tab: the parked sentinel records the
@@ -888,15 +890,10 @@ def _driver() -> int:  # pragma: no cover - needs iTerm's own interpreter
 if __name__ == "__main__":
     if "--_driver" in sys.argv[1:]:
         sys.exit(_driver())
-    if sys.argv[1:] == ["--signal-parked"]:
-        # The chore's exit tail: best-effort, so always exit 0 and say what
-        # could not be done on one line.
-        misses = signal_parked()
-        print("tab signalled" if not misses else "; ".join(misses))
-        sys.exit(0)
     print(__doc__.strip().splitlines()[0], file=sys.stderr)
     print(
-        "This module is a library; its one CLI is --signal-parked.",
+        "This module is a library; a session parks its tab through "
+        "close_session.py, which also ends the client.",
         file=sys.stderr,
     )
     sys.exit(2)

@@ -121,19 +121,22 @@ worktree".
         --issue ENG-<n>
       ```
 
-   1. **On a no** (or a skipped ask), only signal the tab as the last
-      call, leaving the session open (best-effort; it always exits 0):
+   1. **On a no** (or a skipped ask), end the same way with no state
+      written, the issue left In Review — the cost line, the tab green
+      and leftmost, then the client:
 
       ```sh
-      python3 .claude/tools/iterm_api.py --signal-parked
+      python3 .claude/tools/close_session.py --end --issue ENG-<n>
       ```
 
    Done stays the operator's word — the ask is the mechanism, never a
    self-marked Done. A no leaves In Review, for `post-merge`'s chore
    branch later. There is no worktree, so the end is `--end`, the close
-   tool's no-worktree mode. A fleet
-   wind-down message is a pause: append the next step as a resume
-   brief, print and message the scheduler "Standing down; ready to
-   resume tomorrow.", then this tab signal
+   tool's no-worktree mode. **Every pause ends through that call too**
+   — a fleet wind-down message, or a stand-down blocked on another
+   task: append the next step as a resume brief, print and message the
+   scheduler "Standing down; ready to resume tomorrow.", then the
+   stateless `--end` above as the last call. A tab signal alone is
+   repainted by the live session's own hooks
    (`docs/conventions/fleet-winddown.md` → "The stand-down (read this
    when messaged)").

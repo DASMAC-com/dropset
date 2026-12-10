@@ -1285,7 +1285,8 @@ def ended(
     briefer: Callable[[str | None], str | None],
 ) -> tuple[int, dict]:
     """``--end``: a finished session with no worktree to remove (a chore or a
-    daily role in the base checkout) ends on its last yes. The gates name the
+    daily role in the base checkout) ends on its last yes; with no ``--state``
+    it is also a chore's pause, the issue keeping its state. The gates name the
     client — the nearest ``claude`` ancestor running in this checkout — then
     the optional state lands, then the cost line, and ``main`` ends the client.
     A failed write exits 1, so the client stays to show why; a failed append

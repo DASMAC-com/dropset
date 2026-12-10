@@ -121,7 +121,7 @@ class Summary(unittest.TestCase):
             "first safe point",
             "Standing down; ready to resume tomorrow.",
             "close_session.py --park",
-            "--signal-parked",
+            "close_session.py --end --issue",
         ):
             self.assertIn(needle, section)
 

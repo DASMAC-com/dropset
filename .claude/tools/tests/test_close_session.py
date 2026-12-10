@@ -1525,6 +1525,28 @@ class EndTests(unittest.TestCase):
         self.assertEqual((result["cost_line"], result["brief"]), ("cost\n", "brief"))
         self.assertEqual(result["client_pid"], SESSION_PID)
 
+    def test_a_chore_pause_writes_no_state_appends_and_ends_its_client(self):
+        # The chore's pause (a no at its close ask, a wind-down or a blocked
+        # stand-down): the issue keeps its state, its cost line lands, and the
+        # client is named so main signals the tab and then ends it.
+        appended = []
+        rc, result, writer = run_end(
+            end_ns(issue="ENG-5"), appender=lambda *a: appended.append(a)
+        )
+        self.assertEqual(rc, 0, result)
+        self.assertEqual(writer.calls, [])
+        self.assertEqual(appended, [("ENG-5", "cost\n")])
+        self.assertFalse(result["state_written"])
+        self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
+
+    def test_the_chore_skill_pauses_through_the_end_never_a_bare_signal(self):
+        # A parked mark on a client left running is repainted by its hooks,
+        # so the chore's pause must be the call the test above covers.
+        root = Path(close_session.__file__).resolve().parents[2]
+        skill = (root / ".claude/skills/chore/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("close_session.py --end --issue ENG-<n>\n", skill)
+        self.assertNotIn("--signal-parked", skill)
+
     def test_an_unknown_or_elsewhere_client_refuses_before_any_write(self):
         cases = {
             "no client": {"parents": {1000: 1}},
