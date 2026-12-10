@@ -130,7 +130,7 @@ WORKER_KINDS = ("chore", "task", "architect")
 _KIND_OF_WORKER = {"chore": "chores", "task": "executors", "architect": "designs"}
 
 #: The iTerm user variable carrying a tab's promotion cap in minutes, passed by
-#: the launchers from `DROPSET_TAB_PROMOTE_MINUTES`.
+#: the launchers from the dev config's `iterm.tab_promote_minutes`.
 PROMOTE_VARIABLE = "user.ds_promote_min"
 
 #: How long after the operator's last answer they still count as present, the

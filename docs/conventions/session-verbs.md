@@ -165,7 +165,7 @@ naming table.)
   **same** display name, so worker addressing never changes. It refuses to
   relaunch while a live session already holds the name — or when that check
   itself fails — since a duplicate name would break that addressing. The
-  relaunch carries `DS_PLAN_DATE` (the launch day) and `DS_DAILY_KIND` (`plan`)
+  relaunch carries `DROPSET_PLAN_DATE` (the launch day) and `DROPSET_DAILY_KIND` (`plan`)
   into the client, so the session's own tools still compute its id after
   midnight and `plan_cycle.py` knows which daily role it serves. A later bare
   `schedule` resumes the day's latest cycle — and **refuses while a live client
@@ -195,7 +195,7 @@ naming table.)
   — and opens **two tabs in one `session_dispatch.py curate + analyze` batch**,
   in parallel: the curator bootstraps the day and writes the state of play while
   the analyst folds the levers. The **scheduler opens last**: on the curator's
-  `state of play written` the analyst dispatches the verb `DS_ANALYZE_SCHEDULER`
+  `state of play written` the analyst dispatches the verb `DROPSET_ANALYZE_SCHEDULER`
   names, which the `analyze` helper reads from the marker. The pass's report is
   **three bold blocks, the last the analyst's**: Sign-Ins, Cost (an aligned
   local-day table and one drift line) and For the analyst, each row needing
@@ -311,7 +311,7 @@ naming table.)
   no PR, no issue; display name `curate-<day>`, initial prompt `/curate`; the
   same idempotent create-or-resume and the same in-place cycle loop on its own
   `curate-cycle-<YYYYMMDD>` counter and `curate-cycle-pending` marker, carrying
-  `DS_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped `free`
+  `DROPSET_DAILY_KIND=curate`. It is a **free** daily-role verb (class stamped `free`
   through the shared resolver; lane 0, as the base checkout always is). It runs
   the 1Password sign-in gate (`architect-sessions-and-gates.md` → "The 1Password
   sign-in gate") but **no AWS gate** (it reads no cost data) and **no upkeep

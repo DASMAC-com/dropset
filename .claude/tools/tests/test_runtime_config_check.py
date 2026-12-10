@@ -138,6 +138,16 @@ class StaticTests(Fixture):
 
     def test_no_dev_manifest_takes_over_nothing(self):
         self.assertEqual(rc.moved_to_dev_config(self.root), set())
+        self.assertEqual(rc.moved_names(self.root), set())
+
+    def test_only_a_moved_row_is_excused_its_hand_over(self):
+        rows = [
+            {"key": "fleet.gone", "env": "DS_GONE", "moved": True},
+            {"key": "fleet.kept", "env": "DS_KEPT"},
+        ]
+        self.put(str(rc.DEV_MANIFEST), json.dumps({"rows": rows}))
+        self.assertEqual(rc.moved_to_dev_config(self.root), {"DS_GONE", "DS_KEPT"})
+        self.assertEqual(rc.moved_names(self.root), {"DS_GONE"})
 
     def test_an_external_name_is_documented_but_must_still_be_read(self):
         self.put(".claude/tools/cargo.py", 'home = env.get("CARGO_HOME")\n')
@@ -350,34 +360,6 @@ class LiveTests(Fixture):
             data["line"].startswith("config: 1 required missing (DS_LANES)")
         )
         self.assertIn("MISSING DS_LANES", data["rows"])
-
-    def test_an_unexported_tool_read_row_counts_as_missing(self):
-        # DS_WAIT is optional but a tool reads it; DS_LANES is required but
-        # only the shell reads it, so its plain assignment is fine.
-        env = {**self.ENV, rc.UNEXPORTED_ENV: "DS_WAIT DS_LANES"}
-        code, out = self.call("--live", "--json", env=env)
-        self.assertEqual(code, 1)
-        data = json.loads(out)
-        self.assertEqual(data["missing"], ["DS_WAIT"])
-        self.assertIn("UNEXPORTED DS_WAIT", data["rows"])
-        self.assertIn("DS_LANES=2", data["rows"])
-        self.assertTrue(
-            data["line"].startswith("config: 1 assigned but not exported (DS_WAIT)"),
-            data["line"],
-        )
-
-    def test_a_missing_and_an_unexported_row_are_reported_apart(self):
-        env = {k: v for k, v in self.ENV.items() if k != "DS_LANES"}
-        env[rc.UNEXPORTED_ENV] = "DS_WAIT"
-        data = json.loads(self.call("--live", "--json", env=env)[1])
-        self.assertEqual(sorted(data["missing"]), ["DS_LANES", "DS_WAIT"])
-        self.assertTrue(
-            data["line"].startswith(
-                "config: 1 required missing (DS_LANES); "
-                "1 assigned but not exported (DS_WAIT)"
-            ),
-            data["line"],
-        )
 
     def test_names_lists_the_rows_the_config_sets(self):
         code, out = self.call("--names")

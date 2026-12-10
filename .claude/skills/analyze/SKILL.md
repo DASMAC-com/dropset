@@ -81,7 +81,7 @@ landed.
 **Then the scheduler verb**, with its own bare call:
 
 ```sh
-printenv DS_ANALYZE_SCHEDULER
+printenv DROPSET_ANALYZE_SCHEDULER
 ```
 
 The `analyze` helper sets it — the caller's value, else the day's
@@ -212,7 +212,7 @@ block, so nothing nudges the analyst unasked and nothing is lost.
 it exactly once its bootstrap has rewritten the Planning document.
 It may land **while the fold is still running**: dispatch at once
 all the same — the scheduler warm-boots from the document, not the
-fold. Dispatch the verb `DS_ANALYZE_SCHEDULER` named:
+fold. Dispatch the verb `DROPSET_ANALYZE_SCHEDULER` named:
 
 ```sh
 python3 .claude/tools/session_dispatch.py schedule

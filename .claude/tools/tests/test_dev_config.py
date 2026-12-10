@@ -15,6 +15,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
@@ -324,6 +325,15 @@ class TestResolution(unittest.TestCase):
         with mock.patch.dict(os.environ, {dc.ENV_OVERRIDE: "/tmp/x.toml"}):
             self.assertEqual(dc.config_path(), Path("/tmp/x.toml"))
 
+    def test_a_shell_suite_child_is_a_test_run(self) -> None:
+        # Its zsh runs the reader as a command: no unittest in that process.
+        with mock.patch.dict(sys.modules):
+            sys.modules.pop("unittest", None)
+            with mock.patch.dict(os.environ, {dc.TEST_RUN_ENV: ""}):
+                self.assertFalse(dc.in_test_run())
+            with mock.patch.dict(os.environ, {dc.TEST_RUN_ENV: "1"}):
+                self.assertTrue(dc.in_test_run())
+
 
 class TestSecrets(Fixture):
     def test_token_shapes_are_refused_and_coordinates_pass(self) -> None:
@@ -492,12 +502,16 @@ class TestShell(Fixture):
         code, out, _ = self.run_cli("shell", "secrets.linear_api_key_ref")
         self.assertEqual((code, out), (0, f"secrets_linear_api_key_ref={REF}\n"))
 
-    def test_the_guard_names_and_the_rate_table_are_refused(self) -> None:
+    def test_the_rate_table_prints_its_model_ids_alone(self) -> None:
+        self.write()
+        code, out, _ = self.run_cli("shell", "models.rates")
+        self.assertEqual((code, out), (0, "models_rates=anthropic.claude:v1\n"))
+
+    def test_the_guard_names_are_refused(self) -> None:
         self.write()
         for key in (
             "mainnet_key_guard.vault_names",
             "mainnet_key_guard.enabled",
-            "models.rates",
             "fleet.stray",
         ):
             code, out, err = self.run_cli("shell", key)

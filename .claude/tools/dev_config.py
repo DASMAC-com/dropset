@@ -21,6 +21,8 @@ reaches a session's context. Three subcommands serve what cannot import it:
     hold a quoted newline, so the caller evaluates the output whole, never
     line by line. The one caller that may name a ``[secrets]`` coordinate
     here is the launcher; nothing in this module can tell callers apart.
+    The rate table's shell form is its model ids, one per line, no rates:
+    the launcher warns on a model the table does not price.
 ``get <key>``
     One value, for a session that must type it into an MCP call. Only a
     knob, a toggle or a Linear id prints; a secret coordinate, a model id,
@@ -38,7 +40,9 @@ former; an error names the key, never the value. A ``[secrets]`` value
 shaped like a token is refused, so a pasted secret fails at the first read.
 
 Resolution of the file, in order: ``DROPSET_DEV_CONFIG``, honoured only in a
-test run and refused anywhere else; else the base checkout found from this
+test run and refused anywhere else (a ``unittest`` process, or a child of one
+that the shell suites mark with ``DROPSET_DEV_CONFIG_TEST_RUN=1``, since their
+zsh runs this reader as a command); else the base checkout found from this
 tool's own ``.git`` (a directory is the base; a worktree's pointer file is
 followed to the common directory). No ``git`` subprocess runs. A reader
 resolves the path once, so each later read costs one ``stat``.
@@ -66,6 +70,9 @@ from pathlib import Path
 from typing import Any
 
 ENV_OVERRIDE = "DROPSET_DEV_CONFIG"
+#: The shell suites' marker (`zsh_test_env.hermetic_env`): their zsh children
+#: run this reader as a command, outside the unittest process.
+TEST_RUN_ENV = "DROPSET_DEV_CONFIG_TEST_RUN"
 
 CONFIG_DIR = Path(".claude/config")
 CONFIG_NAME = "dev.toml"
@@ -179,8 +186,8 @@ def base_checkout(root: Path) -> Path:
 
 
 def in_test_run() -> bool:
-    """True inside a ``unittest`` run, the one place the override is honoured."""
-    return "unittest" in sys.modules
+    """True inside a test run, the one place the override is honoured."""
+    return "unittest" in sys.modules or os.environ.get(TEST_RUN_ENV) == "1"
 
 
 def config_path(root: Path | None = None) -> Path:
@@ -460,9 +467,12 @@ def shell_lines(config: DevConfig, keys: list[str]) -> list[str]:
         row = config.row(key)
         if row.top == KEY_GUARD:
             raise DevConfigError(f"{key}: [{KEY_GUARD}] is read by the guard alone")
-        if row.kind in (RATE_TABLE, DENY_LIST):
+        if row.kind == DENY_LIST:
             raise DevConfigError(f"{key}: a {row.kind} has no shell form")
         value = config.get(key)
+        if row.kind == RATE_TABLE:
+            # The ids alone: the launcher asks only whether a model is priced.
+            value = "\n".join(value or {})
         lines.append(f"{row.shell_name}={shlex.quote(scalar_text(value))}")
     return lines
 

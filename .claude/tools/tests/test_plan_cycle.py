@@ -71,7 +71,7 @@ class Fixture:
         self.env.start()
         # A suite run from inside a scheduler session inherits the launcher's
         # date; patch.dict restores it on exit.
-        os.environ.pop("DS_PLAN_DATE", None)
+        os.environ.pop("DROPSET_PLAN_DATE", None)
         os.environ.pop(pc.KIND_ENV, None)
         return self
 
@@ -261,11 +261,11 @@ class CheckTests(unittest.TestCase):
 
     def test_the_launch_date_comes_from_the_launcher(self):
         # Past midnight the session must still name the id it was started
-        # under, which only the launcher's DS_PLAN_DATE knows.
+        # under, which only the launcher's DROPSET_PLAN_DATE knows.
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
             fx.transcript([assistant(0, 4, 0)])
             out = io.StringIO()
-            with mock.patch.dict(os.environ, {"DS_PLAN_DATE": DATE}):
+            with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": DATE}):
                 with redirect_stdout(out):
                     pc.run(["plan_cycle.py", "--repo", str(fx.repo), "check"])
         self.assertEqual(json.loads(out.getvalue())["prefix_tokens"], 4)
@@ -415,7 +415,7 @@ class LiveAndCycleTests(unittest.TestCase):
 
 class CuratorKindTests(unittest.TestCase):
     """`curate` cycles on its own counter, marker and snooze file, selected by
-    `--kind` or the launcher's `DS_DAILY_KIND`."""
+    `--kind` or the launcher's `DROPSET_DAILY_KIND`."""
 
     def test_the_env_kind_cycles_the_curator_alone(self):
         with tempfile.TemporaryDirectory() as tmp, Fixture(tmp) as fx:
@@ -775,7 +775,7 @@ class HookTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             Fixture(tmp) as fx,
-            mock.patch.dict(os.environ, {"DS_PLAN_DATE": DATE}),
+            mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": DATE}),
         ):
             self.assertIsNone(self._start(fx.repo, "startup"))
             pc.hold(fx.repo, DATE, "plan", ["curate-2"])

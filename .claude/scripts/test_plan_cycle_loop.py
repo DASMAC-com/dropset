@@ -64,7 +64,7 @@ if [[ -n "$MIDNIGHT" ]]; then
 fi
 _ds_iterm_role() { print -r -- "role:$1" >> "$STATE/role-calls" }
 _ds_session() {
-  print -r -- "$1|$2|$3|$DS_PLAN_DATE|$DS_DAILY_KIND" >> "$CALLS"
+  print -r -- "$1|$2|$3|$DROPSET_PLAN_DATE|$DROPSET_DAILY_KIND" >> "$CALLS"
   # What a child of the launch sees: exported values only.
   zsh -fc 'print -r -- "${DS_FLEET_TOTAL-}|${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
   local n=$(wc -l < "$CALLS")
@@ -139,7 +139,7 @@ class CycleLoop(unittest.TestCase):
         profile: str | None = None,
     ) -> subprocess.CompletedProcess:
         # A suite run from inside a planning session inherits the launcher's
-        # DS_PLAN_DATE, which would mask a launcher that stopped passing it;
+        # DROPSET_PLAN_DATE, which would mask a launcher that stopped passing it;
         # `hermetic_env` drops it with every other `DS_*`.
         env = hermetic_env(self.home, "MIDNIGHT", "CARGO_BUILD_JOBS")
         if midnight:
@@ -353,7 +353,7 @@ _ds_substrate_unset() { : }
 _ds_aws_login() { rec aws; return ${AWS_RC:-0} }
 _ds_upkeep() { rec upkeep }
 _ds_daily_role() { rec "role $*" }
-analyze() { rec "analyze $* [${DS_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
+analyze() { rec "analyze $* [${DROPSET_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
 # `op` is the `_OP_BIN` executable on PATH; the gate's bounded probe reaches
 # the real `python3` through `command`, past this stub.
 python3() {
@@ -590,7 +590,7 @@ _DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
 _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { : }
 _ds_iterm_role() { : }
-_ds_session() { print -r -- "$2|$DS_ANALYZE_SCHEDULER" >> "$STATE/calls" }
+_ds_session() { print -r -- "$2|$DROPSET_ANALYZE_SCHEDULER" >> "$STATE/calls" }
 analyze
 """
 
@@ -637,7 +637,7 @@ class AnalyzeHelper(unittest.TestCase):
     def test_a_callers_verb_wins_over_the_marker(self):
         self.marker.write_text("schedule anthropic\n")
         self.assertEqual(
-            self._scheduler(DS_ANALYZE_SCHEDULER="schedule bedrock"),
+            self._scheduler(DROPSET_ANALYZE_SCHEDULER="schedule bedrock"),
             "schedule bedrock",
         )
 

@@ -65,9 +65,9 @@ refuses the whole pass, since every later step assumes it.
     orphan — its issue completed or canceled, the step-5 rule — goes only when
     armed, a ``would remove`` row otherwise.
     Beside the other cleanup, so the report's length cap cannot cut it;
- 9. the runtime config (``runtime_config_check --live``) against its committed
-    manifest: one line leading with any missing required row, then the pinned
-    and unknown counts — never a model id or a secret reference;
+ 9. the dev config file (``dev_config_check --live``) against its committed
+    manifest: one line leading with any missing required row, then the set,
+    unknown and drift counts — never a model id or a secret reference;
 10. the open count of each parked milestone, with its direction since the
     previous stamp — the line the ``schedule`` bootstrap says; then (its own
     ``planning`` step) the Planning document's size in characters per top-level
@@ -1526,19 +1526,18 @@ def step_deps(ctx: Ctx) -> None:
 
 
 def step_config(ctx: Ctx) -> None:
-    # The runtime config against its manifest. Exit 1 is a missing required
-    # row, which still prints the JSON; the line leads with it. The values come
-    # from the environment `_ds_upkeep` hands this pass, never a model id or a
-    # secret reference in the report — the tool prints those only as `set`.
-    data = _json_tool(ctx, "config", "runtime_config_check.py", "--live", "--json")
+    # The dev config file against its manifest. Exit 1 is a missing required
+    # row or an unreadable file, which still prints the JSON; the line leads
+    # with it. Key names only, never a model id or a secret reference.
+    data = _json_tool(ctx, "config", "dev_config_check.py", "--live", "--json")
     if data is None:
         return
     # The tool's line leads with its own name, which the report's column says.
     ctx.record(
         "config",
         data["line"].removeprefix("config: "),
-        ok=not data["missing"],
-        # A missing row is the operator's to export, not a failed read.
+        ok=not (data["missing"] or data.get("error")),
+        # A missing row is the operator's to set in the file, not a failed read.
         config_missing=bool(data["missing"]),
     )
 

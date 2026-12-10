@@ -85,22 +85,6 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
-      "kind": "retired",
-      "name": "DROPSET_MODEL_EXECUTOR_SUBSTRATE",
-      "required": false,
-      "verbs": []
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
-      "kind": "retired",
-      "name": "DROPSET_MODEL_HELPER_SUBSTRATE",
-      "required": false,
-      "verbs": []
-    },
-    {
       "anchor": "docs/conventions/context-economy.md \u2192 Cost at close",
       "default": null,
       "kind": "rate-table",
@@ -140,9 +124,8 @@
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
-      "name": "DS_ANALYZE_SCHEDULER",
+      "name": "DROPSET_ANALYZE_SCHEDULER",
       "required": false,
-      "successor": "DROPSET_ANALYZE_SCHEDULER",
       "verbs": [
         "analyze"
       ]
@@ -157,22 +140,6 @@
       "verbs": [
         "schedule"
       ]
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
-      "kind": "retired",
-      "name": "DS_BEDROCK_FAST_MODEL",
-      "required": false,
-      "verbs": []
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
-      "kind": "retired",
-      "name": "DS_BEDROCK_MODEL",
-      "required": false,
-      "verbs": []
     },
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
@@ -212,23 +179,11 @@
       ]
     },
     {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "default": null,
-      "kind": "launcher-set",
-      "name": "DS_CONFIG_UNEXPORTED",
-      "required": false,
-      "successor": "DROPSET_CONFIG_UNEXPORTED",
-      "verbs": [
-        "schedule"
-      ]
-    },
-    {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
-      "name": "DS_DAILY_KIND",
+      "name": "DROPSET_DAILY_KIND",
       "required": false,
-      "successor": "DROPSET_DAILY_KIND",
       "verbs": [
         "schedule",
         "curate",
@@ -250,14 +205,6 @@
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
       "default": null,
-      "kind": "retired",
-      "name": "DS_FLEET_CAP",
-      "required": false,
-      "verbs": []
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
       "kind": "knob",
       "name": "DS_FLEET_CPU_LOAD_MAX",
       "required": true,
@@ -266,14 +213,6 @@
         "every launch",
         "session dispatch"
       ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
-      "default": null,
-      "kind": "retired",
-      "name": "DS_FLEET_LOAD_PER_CORE",
-      "required": false,
-      "verbs": []
     },
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The fleet budget and dispatch",
@@ -424,14 +363,6 @@
     {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
-      "kind": "retired",
-      "name": "DS_MODEL_EXECUTOR_SUBSTRATE",
-      "required": false,
-      "verbs": []
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
       "kind": "model-id",
       "name": "DS_MODEL_HELPER",
       "required": true,
@@ -440,14 +371,6 @@
         "chore",
         "every Bedrock launch"
       ]
-    },
-    {
-      "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
-      "default": null,
-      "kind": "retired",
-      "name": "DS_MODEL_HELPER_SUBSTRATE",
-      "required": false,
-      "verbs": []
     },
     {
       "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
@@ -497,9 +420,8 @@
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "default": null,
       "kind": "launcher-set",
-      "name": "DS_PLAN_DATE",
+      "name": "DROPSET_PLAN_DATE",
       "required": false,
-      "successor": "DROPSET_PLAN_DATE",
       "verbs": [
         "schedule",
         "curate",

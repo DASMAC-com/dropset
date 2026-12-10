@@ -59,6 +59,24 @@ _DS_REPO="${${(%):-%x}:A:h:h:h}"
 # The bounded-read wrapper (`_ds_op_read`) beside THIS file, fixed at source
 # time, so the reads never depend on `_DS_REPO` naming a checkout that has it.
 _DS_RUN_BOUNDED="$_DS_REPO/.claude/tools/run_bounded.py"
+# The dev config reader beside THIS file, fixed the same way. The config itself
+# is `.claude/config/dev.toml` in the base checkout (untracked; its keys are the
+# rows of `.claude/config/dev.manifest.json`), never the environment.
+_DS_DEV_CONFIG="$_DS_REPO/.claude/tools/dev_config.py"
+
+# Internal: READ DEV CONFIG KEYS $@ into the caller's variables, at the point
+# of use, each named as the reader names it (`fleet.total` -> `fleet_total`).
+# The caller declares them `local` first: zsh's dynamic scope lands each
+# assignment in the caller's locals, and nothing is exported, so no child
+# inherits config. The reader's output is evaluated WHOLE, never line by line,
+# since a quoted value may span lines. A failed read (no file, a malformed one,
+# a key the manifest does not know) prints the reader's one-line error, which
+# names the key and never a value, and returns 1 with nothing assigned.
+_ds_cfg() {
+  local _ds_cfg_out
+  _ds_cfg_out="$(command python3 "$_DS_DEV_CONFIG" shell "$@")" || return 1
+  eval "$_ds_cfg_out"
+}
 
 # Sourcing a WORKTREE's copy would make every helper below treat that worktree
 # as the base repo — `cdds` lands in it, `issue <n>` looks for worktrees nested
@@ -72,7 +90,7 @@ fi
 
 # THE CARGO POOL: every cargo in a dropset checkout — the base repo or any
 # worktree under it — shares one of a few build directories (the lanes, below)
-# and runs at most `CARGO_BUILD_JOBS` compilers, a bound the runtime config
+# and runs at most `CARGO_BUILD_JOBS` compilers, a bound the shell profile
 # sets (the hook derives none). A `chpwd` hook, not a lazy call
 # like `_ds_secrets`, because the point is that every shell in a checkout has
 # it — a plain tab, a session, and every Bash command a session's agent runs
@@ -88,8 +106,8 @@ fi
 # a checkout unsets only what the hook itself exported, so a value pinned by
 # hand survives.
 #
-# `DS_CARGO_POOL=0` in the runtime config turns it off, and must be set BEFORE
-# the line that sources this file. An already-exported value of any variable it
+# `[cargo_pool] enabled = false` in the dev config turns it off, read at every
+# directory change into a checkout. An already-exported value of any variable it
 # sets wins (for the lane and the per-checkout keys, one not shaped like the
 # hook's own), the same
 # override shape as `_ds_secrets`. The directory sits under Cargo
@@ -134,8 +152,13 @@ _ds_cargo_pool_keyed() {
 # launcher passes the worktree it is about to start in, since it launches from
 # the base checkout and the session's shells inherit what it exported.
 _ds_cargo_pool() {
-  local var here="${1:-${PWD:A}}"
-  if [[ "${DS_CARGO_POOL:-1}" == 0 || "$here/" != "$_DS_REPO/"* ]]; then
+  local var here="${1:-${PWD:A}}" cargo_pool_enabled=1 cargo_pool_lanes=''
+  # Read only inside a checkout, so a `cd` elsewhere runs no reader. An
+  # unreadable config keeps the pool on at the single lane, as an unset count
+  # does, and says nothing here: a launch's own gate names the problem.
+  [[ "$here/" == "$_DS_REPO/"* ]] &&
+    _ds_cfg cargo_pool.enabled cargo_pool.lanes 2>/dev/null
+  if [[ "$cargo_pool_enabled" == 0 || "$here/" != "$_DS_REPO/"* ]]; then
     for var in "${(k)_DS_CARGO_POOL_OWNED[@]}"; do
       [[ "${(P)var-}" == "${_DS_CARGO_POOL_OWNED[$var]}" ]] && unset "$var"
     done
@@ -156,16 +179,16 @@ _ds_cargo_pool() {
   # LANES. Cargo locks a target directory for a build's length, so one pool
   # runs one build at a time — and one build cannot fill the machine (a serial
   # tail: the last large crate, the link, rustdoc's one thread per crate). The
-  # pool is therefore `DS_CARGO_LANES` directories, a worktree on lane <its
+  # pool is therefore `cargo_pool.lanes` directories, a worktree on lane <its
   # issue number> modulo the count (the name `<n>`, or a pre-rename `eng-<n>` /
   # `ceo-<n>`), the base repo and any other name on lane 0. Lane 0 is the
   # original `dropset` directory, so `1` is the single pool exactly. The count
-  # is REQUIRED from the runtime config, like `CARGO_BUILD_JOBS` (the per-build
+  # is REQUIRED from the dev config, like `CARGO_BUILD_JOBS` (the per-build
   # bound, which this hook no longer derives): the fleet's compiler ceiling is
   # their product, so both name one machine's budget and the repo pins neither.
   # A launch refuses while either is unset (`_ds_fleet_knobs`); a bare shell
   # here falls back to the single pool, the same as a malformed count.
-  lanes="${DS_CARGO_LANES-}"
+  lanes="$cargo_pool_lanes"
   [[ "$lanes" == <-> ]] && (( lanes >= 1 )) || lanes=1
   rest="${checkout:t}"
   [[ "$checkout" != "$_DS_REPO" && "$rest" == (|*-)<-> ]] &&
@@ -323,11 +346,13 @@ _ds_reload_init() {
 }
 
 # The wrapper exists so the debug line runs on EVERY path, including the early
-# returns. `DS_PULL_DEBUG=1 cdds` is how a "it didn't pull" report gets
-# answered without guessing which of the three causes it was.
+# returns. `[fleet] pull_debug = true` in the dev config is how a "it didn't
+# pull" report gets answered without guessing which of the three causes it was.
 _ds_pull() {
+  local fleet_pull_debug=0
   _ds_pull_impl
-  if [[ -n "$DS_PULL_DEBUG" ]]; then
+  _ds_cfg fleet.pull_debug 2>/dev/null
+  if [[ "$fleet_pull_debug" == 1 ]]; then
     print -u2 "dropset: pull ${_DS_PULL_LAST_OUTCOME}${_DS_PULL_LAST_ERROR:+ — $_DS_PULL_LAST_ERROR}"
   fi
   return 0
@@ -455,21 +480,16 @@ _ds_base() {
 
 # Resolve LINEAR_API_KEY and GITHUB_MCP_PAT from 1Password.
 #
-# The coordinates — and only the coordinates — come from three shell variables:
+# The coordinates — and only the coordinates — come from the dev config's
+# `[secrets]` section, read here into this function's locals:
 #
-#   DS_OP_ACCOUNT='<account>.1password.com'
-#   DS_OP_LINEAR_REF='op://<vault>/<linear-item>/credential'
-#   DS_OP_GITHUB_REF='op://<vault>/<github-item>/credential'
+#   onepassword_account_ref = "<account>.1password.com"
+#   linear_api_key_ref = "op://<vault>/<linear-item>/credential"
+#   github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 #
-# **Define them in the untracked runtime config**, alongside the `LINEAR_*` ids
-# that already live there. ONE personal config file, and only one: the separate
-# coordinates file existed to keep *scripts* out of the shell profile, and with
-# the function bodies committed here there is nothing left to keep out. Its
-# opt-in path was removed rather than left dormant — a second supported location
-# for the same three variables is a place for them to disagree, and the resulting
-# failure is silent (a stale copy wins and the wrong credential resolves). The
-# secrets boundary is unchanged — the runtime config is equally outside the
-# repo, and anything tracked carries placeholder shapes only.
+# ONE untracked file, and only one, so the coordinates have nowhere to
+# disagree; anything tracked carries placeholder shapes only. The reader
+# refuses a value shaped like a token, so a pasted secret fails at the read.
 #
 # Four things about the shape below are load-bearing:
 #
@@ -502,18 +522,25 @@ _ds_base() {
 # is off throughout, since a traced test of a variable prints its value.
 _ds_secrets() {
   setopt localoptions noxtrace noverbose
+  local secrets_onepassword_account_ref secrets_linear_api_key_ref
+  local secrets_github_mcp_pat_ref
   _ds_handoff_take
+  # An unreadable config refuses, naming the problem: no coordinate is known.
+  _ds_cfg secrets.onepassword_account_ref secrets.linear_api_key_ref \
+    secrets.github_mcp_pat_ref || return 1
   # With coordinates set, exported whether read or already set, so a value
   # set without `export` still reaches the session.
-  if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_LINEAR_REF" ]]; then
+  if [[ -n "$secrets_onepassword_account_ref" &&
+    -n "$secrets_linear_api_key_ref" ]]; then
     if [[ -z "$LINEAR_API_KEY" ]]; then
-      _ds_op_read LINEAR_API_KEY DS_OP_LINEAR_REF || return 1
+      _ds_op_read LINEAR_API_KEY secrets_linear_api_key_ref || return 1
     fi
     export LINEAR_API_KEY
   fi
-  if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_GITHUB_REF" ]]; then
+  if [[ -n "$secrets_onepassword_account_ref" &&
+    -n "$secrets_github_mcp_pat_ref" ]]; then
     if [[ -z "$GITHUB_MCP_PAT" ]]; then
-      _ds_op_read GITHUB_MCP_PAT DS_OP_GITHUB_REF || return 1
+      _ds_op_read GITHUB_MCP_PAT secrets_github_mcp_pat_ref || return 1
     fi
     export GITHUB_MCP_PAT
   fi
@@ -530,9 +557,6 @@ _ds_secrets() {
 # change, not a patch.
 typeset -ga _DS_HANDOFF_NAMES=(LINEAR_API_KEY GITHUB_MCP_PAT AWS_BEARER_TOKEN_BEDROCK)
 typeset -g _DS_HANDOFF_MAX=16384
-# The off switch is read by both sides, and the giver (a Python process) sees
-# only an exported value, so a switch the runtime config set is exported here.
-(( ${+DS_SECRETS_HANDOFF} )) && export DS_SECRETS_HANDOFF
 # The names this shell took from a hand-off, so the gate's re-read of a
 # rejected one can say the dispatcher holds a stale value.
 typeset -ga _ds_handed=()
@@ -550,7 +574,7 @@ typeset -ga _ds_handed=()
 # launch reads 1Password exactly as before. The hand-off is keyed on the
 # launch, never on the verb's name.
 #
-# The read is bounded (`DS_HANDOFF_READ_TIMEOUT` seconds, default 5) and runs
+# The read is bounded (`timeouts.handoff_read_s` seconds, default 5) and runs
 # with shell tracing off. A pipe with no writer (its giver died) times out, is
 # removed, and the launch falls back. A payload over `_DS_HANDOFF_MAX` bytes,
 # or one with any line that is not `NAME=<printable token>` for a listed
@@ -565,20 +589,24 @@ typeset -ga _ds_handed=()
 # a Bedrock launch. On the subscription it stays parked, carried only so this
 # session's own dispatches can pass it on (`secrets_handoff.py`).
 #
-# `DS_SECRETS_HANDOFF=0` is the off switch, read by both sides: no pipe is
-# read, and every launch reads 1Password itself.
+# `[fleet] secrets_handoff = 0` is the off switch, read by both sides: no pipe
+# is read, and every launch reads 1Password itself.
 #
 # Nothing it read is ever printed: every message names the key or the case.
 _ds_handoff_take() {
   setopt localoptions noxtrace noverbose
   local key="$_ds_launch_key" fifo payload rc line name value bound bad=''
+  local fleet_secrets_handoff timeouts_handoff_read_s
   local -A got
   [[ -n "$key" ]] || return 0
   _ds_launch_key=''
-  [[ "$DS_SECRETS_HANDOFF" == 0 ]] && return 0
   fifo="$_DS_SUBSTRATE_DIR/handoff/$key.fifo"
   [[ -p "$fifo" ]] || return 0
-  bound="${DS_HANDOFF_READ_TIMEOUT:-5}"
+  # Unreadable, the pipe is left for its giver's own bound: `_ds_secrets`,
+  # next, refuses the launch on the same read.
+  _ds_cfg fleet.secrets_handoff timeouts.handoff_read_s || return 0
+  [[ "$fleet_secrets_handoff" == 0 ]] && return 0
+  bound="$timeouts_handoff_read_s"
   # The status rides after a `.` sentinel, so `$(…)` strips no trailing
   # newline from the payload and the size test below sees every byte read.
   payload="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
@@ -647,23 +675,31 @@ _ds_handoff_drop() {
 #
 # Best-effort: a read that times out names what it skips and the dispatch
 # goes on, its Bedrock tabs reading 1Password themselves. The off switch
-# (`DS_SECRETS_HANDOFF=0`) reads nothing.
+# (`[fleet] secrets_handoff = 0`) reads nothing, and so does an unreadable
+# config.
 _ds_handoff_bedrock_read() {
   setopt localoptions noxtrace noverbose
-  [[ "$DS_SECRETS_HANDOFF" == 0 ]] && return 0
+  local fleet_secrets_handoff secrets_onepassword_account_ref
+  local secrets_bedrock_api_key_ref
   [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -z "$_DS_HANDOFF_BEDROCK" ]] || return 0
-  [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_BEDROCK_REF" ]] || return 0
+  _ds_cfg fleet.secrets_handoff secrets.onepassword_account_ref \
+    secrets.bedrock_api_key_ref || return 0
+  [[ "$fleet_secrets_handoff" == 0 ]] && return 0
+  [[ -n "$secrets_onepassword_account_ref" &&
+    -n "$secrets_bedrock_api_key_ref" ]] || return 0
   local _ds_op_skipping="the Bedrock token's hand-off"
-  _ds_op_read _DS_HANDOFF_BEDROCK DS_OP_BEDROCK_REF
+  _ds_op_read _DS_HANDOFF_BEDROCK secrets_bedrock_api_key_ref
   return 0
 }
 
-# Internal: one BOUNDED 1Password read of the reference named by $2 into the
+# Internal: one BOUNDED 1Password read of the reference held by the caller's
+# variable named $2 (a `[secrets]` coordinate the caller read) into the
 # variable named by $1, through `run_bounded.py` (`command python3`, so a
 # function standing in for `python3` never intercepts it). 1Password authorizes
 # per terminal session (tty), and a read in a tab it has not yet authorized
 # waits on an approval prompt; with nobody at the machine it waited forever.
-# The bound is `DS_OP_READ_TIMEOUT` seconds, default 60. A Ctrl-C at the prompt
+# The account and the bound (`timeouts.op_read_s` seconds, default 60) are read
+# here. A Ctrl-C at the prompt
 # still abandons the launch: the wrapper dies by SIGINT, as `op` alone would.
 #
 # A read that runs out of time signs the CLI out and refuses, naming the
@@ -672,9 +708,11 @@ _ds_handoff_bedrock_read() {
 # and the gate refuses as before. Non-zero means DO NOT LAUNCH. The value goes
 # from `op`'s stdout to this shell's variable; the wrapper never sees it.
 _ds_op_read() {
-  local value rc bound="${DS_OP_READ_TIMEOUT:-60}"
-  value="$(command python3 "$_DS_RUN_BOUNDED" \
-    --timeout "$bound" -- op read --account "$DS_OP_ACCOUNT" "${(P)2}")"
+  local value rc bound secrets_onepassword_account_ref timeouts_op_read_s
+  _ds_cfg secrets.onepassword_account_ref timeouts.op_read_s || return 1
+  bound="$timeouts_op_read_s"
+  value="$(command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
+    op read --account "$secrets_onepassword_account_ref" "${(P)2}")"
   rc=$?
   _DS_OP_READ=1
   if (( rc == 124 )); then
@@ -714,7 +752,7 @@ _ds_op_timed_out() {
 # be, so only a handed one, held since the dispatcher launched, can be stale.
 #
 # A secret that is SET but REJECTED (the probe's `rejected (…)` reason) is
-# re-read from 1Password once, when its own `DS_OP_*` reference is configured,
+# re-read from 1Password once, when its own `[secrets]` coordinate is set,
 # then re-probed: the shell is holding a value rotated since it read it,
 # because `_ds_secrets`'s empty-value guard keeps an exported value for the
 # tab's life. This is how a rotation reaches a long-lived tab without a hand
@@ -723,13 +761,19 @@ _ds_op_timed_out() {
 # only hang), and an UNREACHABLE service says nothing about the value, so a
 # working key is never dropped for an outage.
 #
-# `DS_SECRETS_VERIFY=0` skips the probe: the suites set it, since a launch
-# test must not reach the network, and so can an offline launch.
+# `[fleet] secrets_verify = false` skips the probe: the suites' fixture sets
+# it, since a launch test must not reach the network, and so can an offline
+# launch.
 _ds_secrets_gate() {
   setopt localoptions noxtrace noverbose
-  [[ "$DS_SECRETS_VERIFY" == 0 ]] && return 0
-  local out svc var ref
+  local out svc var ref fleet_secrets_verify secrets_onepassword_account_ref
+  local secrets_linear_api_key_ref secrets_github_mcp_pat_ref
+  local secrets_bedrock_api_key_ref
   local -a reread probed=()
+  _ds_cfg fleet.secrets_verify secrets.onepassword_account_ref \
+    secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
+    secrets.bedrock_api_key_ref || return 1
+  [[ "$fleet_secrets_verify" == 0 ]] && return 0
   # Only on a Bedrock launch still holding the token: a later subscription
   # launch in the same tab must not probe a token it no longer carries.
   (( ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )) &&
@@ -739,12 +783,13 @@ _ds_secrets_gate() {
     return 0
   for svc in ${${(M)${(f)out}:#*: FAIL — rejected*}%%:*}; do
     case $svc in
-      linear) var=LINEAR_API_KEY ref=DS_OP_LINEAR_REF ;;
-      github) var=GITHUB_MCP_PAT ref=DS_OP_GITHUB_REF ;;
-      bedrock) var=AWS_BEARER_TOKEN_BEDROCK ref=DS_OP_BEDROCK_REF ;;
+      linear) var=LINEAR_API_KEY ref=secrets_linear_api_key_ref ;;
+      github) var=GITHUB_MCP_PAT ref=secrets_github_mcp_pat_ref ;;
+      bedrock) var=AWS_BEARER_TOKEN_BEDROCK ref=secrets_bedrock_api_key_ref ;;
       *) continue ;;
     esac
-    [[ -n "${(P)var}" && -n "$DS_OP_ACCOUNT" && -n "${(P)ref}" ]] || continue
+    [[ -n "${(P)var}" && -n "$secrets_onepassword_account_ref" &&
+      -n "${(P)ref}" ]] || continue
     unset "$var"
     reread+=("$svc")
     # A handed-over value rotated since the dispatcher read it: every tab it
@@ -763,7 +808,8 @@ _ds_secrets_gate() {
     # and recorded as this launch's own so the substrate restore still
     # recognizes it (`_ds_substrate_unset`).
     if (( ${reread[(Ie)bedrock]} )); then
-      _ds_op_read AWS_BEARER_TOKEN_BEDROCK DS_OP_BEDROCK_REF || return 1
+      _ds_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
+        return 1
       export AWS_BEARER_TOKEN_BEDROCK
       _DS_LAUNCHER_TOKEN="$AWS_BEARER_TOKEN_BEDROCK"
     fi
@@ -797,9 +843,12 @@ _ds_secrets_gate() {
 # per launch however many helpers chain. A failure WARNS and never stops the
 # launch, as an unresolved secret does.
 _ds_op_signout() {
+  local secrets_onepassword_account_ref
   [[ -n "$_DS_OP_READ" ]] || return 0
   _DS_OP_READ=''
-  op signout --account "$DS_OP_ACCOUNT" >/dev/null 2>&1 ||
+  # Unreadable, the sign-out has no account to name: it warns, as a failed one.
+  _ds_cfg secrets.onepassword_account_ref &&
+    op signout --account "$secrets_onepassword_account_ref" >/dev/null 2>&1 ||
     print -u2 'dropset: op signout failed — the 1Password CLI authorization' \
       'stays warm in this tab until it idles out.'
   return 0
@@ -819,7 +868,7 @@ _ds_op_signout() {
 # in this tab ends the authorization it opened (the pre-launch, which starts
 # no client here, leaves it to idle out), and the launch's own reads ride it.
 # The probe is bounded like every other read (`_ds_op_read`): past
-# `DS_OP_READ_TIMEOUT` it refuses with the same unanswered-prompt wording.
+# `timeouts.op_read_s` it refuses with the same unanswered-prompt wording.
 #
 # It probes only when a read is pending: coordinates set and a value they
 # resolve still empty in this shell, the Bedrock token counting unless $2 (the
@@ -831,27 +880,37 @@ _ds_op_signout() {
 # the operator's own terminal, never in an agent session (the private-key guard
 # blocks `op` there).
 _ds_op_gate() {
-  local always='' verb word ref name rc bound="${DS_OP_READ_TIMEOUT:-60}"
+  local always='' verb word ref name rc bound timeouts_op_read_s
+  local secrets_onepassword_account_ref secrets_linear_api_key_ref
+  local secrets_github_mcp_pat_ref secrets_bedrock_api_key_ref
   [[ "$1" == --always ]] && { always=1; shift; }
   verb="$1" word="$2"
-  [[ -n "$DS_OP_ACCOUNT" ]] || return 0
+  # An unreadable config refuses here, before anything of the launch exists.
+  if ! _ds_cfg timeouts.op_read_s secrets.onepassword_account_ref \
+    secrets.linear_api_key_ref secrets.github_mcp_pat_ref \
+    secrets.bedrock_api_key_ref; then
+    print -u2 "$verb: the dev config did not read (above) — NOT launching."
+    return 1
+  fi
+  bound="$timeouts_op_read_s"
+  [[ -n "$secrets_onepassword_account_ref" ]] || return 0
   if [[ -z "$always" ]] &&
-    ! [[ ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) ||
-      ( -n "$DS_OP_GITHUB_REF" && -z "$GITHUB_MCP_PAT" ) ||
-      ( "$word" != anthropic && -n "$DS_OP_BEDROCK_REF" &&
+    ! [[ ( -n "$secrets_linear_api_key_ref" && -z "$LINEAR_API_KEY" ) ||
+      ( -n "$secrets_github_mcp_pat_ref" && -z "$GITHUB_MCP_PAT" ) ||
+      ( "$word" != anthropic && -n "$secrets_bedrock_api_key_ref" &&
         -z "$AWS_BEARER_TOKEN_BEDROCK" ) ]]; then
     return 0
   fi
-  if [[ -n "$DS_OP_LINEAR_REF" ]]; then
-    ref="$DS_OP_LINEAR_REF" name=LINEAR_API_KEY
-  elif [[ -n "$DS_OP_GITHUB_REF" ]]; then
-    ref="$DS_OP_GITHUB_REF" name=GITHUB_MCP_PAT
+  if [[ -n "$secrets_linear_api_key_ref" ]]; then
+    ref="$secrets_linear_api_key_ref" name=LINEAR_API_KEY
+  elif [[ -n "$secrets_github_mcp_pat_ref" ]]; then
+    ref="$secrets_github_mcp_pat_ref" name=GITHUB_MCP_PAT
   else
-    ref="$DS_OP_BEDROCK_REF" name=AWS_BEARER_TOKEN_BEDROCK
+    ref="$secrets_bedrock_api_key_ref" name=AWS_BEARER_TOKEN_BEDROCK
   fi
   [[ -n "$ref" ]] || return 0
   command python3 "$_DS_RUN_BOUNDED" --timeout "$bound" -- \
-    op read --account "$DS_OP_ACCOUNT" "$ref" >/dev/null
+    op read --account "$secrets_onepassword_account_ref" "$ref" >/dev/null
   rc=$?
   if (( rc == 0 )); then
     _DS_OP_READ=1
@@ -868,8 +927,8 @@ _ds_op_gate() {
   # word, so there it never is.
   local alt=''
   [[ -z "$always" && "$word" != anthropic &&
-    ! ( -n "$DS_OP_LINEAR_REF" && -z "$LINEAR_API_KEY" ) &&
-    ! ( -n "$DS_OP_GITHUB_REF" && -z "$GITHUB_MCP_PAT" ) ]] &&
+    ! ( -n "$secrets_linear_api_key_ref" && -z "$LINEAR_API_KEY" ) &&
+    ! ( -n "$secrets_github_mcp_pat_ref" && -z "$GITHUB_MCP_PAT" ) ]] &&
     alt="; or launch \`$verb anthropic\` instead"
   print -u2 "$verb: the 1Password CLI cannot read — NOT launching. Unlock the" \
     '1Password app, check Settings → Developer → "Integrate with 1Password' \
@@ -913,8 +972,8 @@ _ds_op_gate() {
 #     rather than closing it. A stricter form would read the SSO cache's
 #     `expiresAt` and re-login below a threshold; that is deliberately not built
 #     yet.
-#   * **The profile comes from the untracked runtime config**, never from here.
-#     `DS_AWS_PROFILE` is honored when set; unset, the CLI resolves its own
+#   * **The profile comes from the untracked dev config**, never from here.
+#     `aws.profile` is honored when set; unset, the CLI resolves its own
 #     default, which is the common case. Naming a profile in a committed file
 #     would hard-code one machine's SSO config — and this account's profile
 #     names carry the account id.
@@ -944,9 +1003,10 @@ _ds_op_gate() {
 # dismissed login is a different condition and does stop the launch — that is a
 # live credential problem the operator can act on.
 _ds_aws_login() {
-  local verb="$1"
+  local verb="$1" aws_profile
   local -a profile=()
-  [[ -n "$DS_AWS_PROFILE" ]] && profile=(--profile "$DS_AWS_PROFILE")
+  _ds_cfg aws.profile || return 1
+  [[ -n "$aws_profile" ]] && profile=(--profile "$aws_profile")
 
   if ! command -v aws >/dev/null 2>&1; then
     print -u2 "$verb: no \`aws\` CLI on PATH — launching WITHOUT cost-read" \
@@ -962,10 +1022,10 @@ _ds_aws_login() {
   if [[ -z "$(aws configure get sso_session "${profile[@]}" 2>/dev/null)" &&
     -z "$(aws configure get sso_start_url "${profile[@]}" 2>/dev/null)" ]]; then
     print -u2 "$verb: AWS session expired or absent, and the profile it" \
-      "probes (DS_AWS_PROFILE, or the CLI default when unset) has no SSO" \
+      "probes (aws.profile, or the CLI default when unset) has no SSO" \
       "settings, so \`aws sso login\` cannot refresh it — NOT launching. Run" \
       "\`aws configure sso\` to make it an SSO profile (or point" \
-      "DS_AWS_PROFILE at one in the runtime config), then re-run \`$verb\`."
+      "aws.profile at one in the dev config), then re-run \`$verb\`."
     return 1
   fi
 
@@ -1021,7 +1081,7 @@ _ds_aws_login() {
     "to fix it from inside. Either the login did not complete, or AWS was" \
     "unreachable (offline, captive portal, STS throttle). Re-run \`$verb\`" \
     "once \`aws sso login --use-device-code\` succeeds, or check" \
-    "DS_AWS_PROFILE in the runtime config."
+    "aws.profile in the dev config."
   return 1
 }
 
@@ -1051,15 +1111,14 @@ _ds_daily_sid() {
     "${raw:0:8}-${raw:8:4}-${raw:12:4}-${raw:16:4}-${raw:20:12}"
 }
 
-# Internal: one warning when model $1 has no `DROPSET_MODEL_RATES` line, since
+# Internal: one warning when model $1 has no `[models.rates]` entry, since
 # its cost will read as excluded at the close. NEVER fails: pricing does not
-# gate a launch. The id is reduced as `session_metrics.normalize_model_id`
-# reduces a transcript's — the window suffix and a Bedrock spelling's region,
-# vendor prefix and version dropped, on the launch id and on each line's id —
-# and an alias (`opus`), which names no id a line could carry, is not warned
-# about. Only a line of five fields counts, the shape the loader accepts; a
-# line it refuses for a bad rate still warns there, when the tools run. Pure
-# shell: a launch spawns no interpreter for it.
+# gate a launch, so an unreadable config skips it. The id is reduced as
+# `session_metrics.normalize_model_id` reduces a transcript's — the window
+# suffix and a Bedrock spelling's region, vendor prefix and version dropped, on
+# the launch id and on each entry's id — and an alias (`opus`), which names no
+# id an entry could carry, is not warned about. The reader hands the shell the
+# table's model ids alone, never a rate.
 _ds_rate_id() {
   local id="${1%\[*\]}"
   if [[ "$id" == (*.|)anthropic.claude-* ]]; then
@@ -1070,16 +1129,14 @@ _ds_rate_id() {
 }
 
 _ds_rate_warn() {
-  local bare line
-  local -a fields
+  local bare id models_rates
   bare="$(_ds_rate_id "$1")"
   [[ "$bare" == claude-* ]] || return 0
-  for line in "${(@f)DROPSET_MODEL_RATES}"; do
-    fields=(${=line})
-    (( $#fields == 5 )) && [[ "$(_ds_rate_id "$fields[1]")" == "$bare" ]] &&
-      return 0
+  _ds_cfg models.rates 2>/dev/null || return 0
+  for id in "${(@f)models_rates}"; do
+    [[ -n "$id" && "$(_ds_rate_id "$id")" == "$bare" ]] && return 0
   done
-  print -ru2 -- "dropset: $bare has no line in DROPSET_MODEL_RATES — its cost" \
+  print -ru2 -- "dropset: $bare has no [models.rates] entry — its cost" \
     'will read as excluded at the close. Launching anyway.'
   return 0
 }
@@ -1173,8 +1230,14 @@ _ds_claude() {
   # The iTerm permission debounce, under the name the painter's hooks and the
   # per-tty monitor they start read (see iterm-colors.sh). The monitor reads it
   # once at start, so a change needs a fresh launch, then
-  # `iterm_deploy.py --restart` to replace the monitor.
-  local -x ITERM_PERM_DEBOUNCE_SECONDS="${DS_ITERM_PERM_DEBOUNCE_SECONDS:-5}"
+  # `iterm_deploy.py --restart` to replace the monitor. A launch output, not
+  # config: the hooks' own name, scoped to this one command.
+  local iterm_perm_debounce_seconds=5 models_background
+  _ds_cfg iterm.perm_debounce_seconds models.background || {
+    _ds_substrate_unset
+    return 1
+  }
+  local -x ITERM_PERM_DEBOUNCE_SECONDS="$iterm_perm_debounce_seconds"
   # The id this launch seeded or resumes, exported so the session's metrics
   # tail resolves it on its first path whatever the verb. `--resume <tag>` (a
   # picker filter) and `--continue` name no id, so an inherited one is blanked
@@ -1194,7 +1257,7 @@ _ds_claude() {
     { read -r helper; } <<< "$(_ds_tier helper bedrock)"
     if [[ -z "$executor" || -z "$helper" ]]; then
       print -u2 'dropset: a Bedrock launch binds sub-agents to the executor and' \
-        'helper tiers — set DS_MODEL_EXECUTOR and DS_MODEL_HELPER. Refusing.'
+        'helper tiers — set models.executor and models.helper. Refusing.'
       _ds_substrate_unset
       return 1
     fi
@@ -1203,8 +1266,8 @@ _ds_claude() {
     local -x ANTHROPIC_DEFAULT_SONNET_MODEL="$helper"
     # Background only notes an unset value (`_ds_bedrock_env`); unbound, the
     # slot is Claude Code's own.
-    [[ -n "$DS_MODEL_BACKGROUND" ]] &&
-      local -x ANTHROPIC_DEFAULT_HAIKU_MODEL="$DS_MODEL_BACKGROUND"
+    [[ -n "$models_background" ]] &&
+      local -x ANTHROPIC_DEFAULT_HAIKU_MODEL="$models_background"
   fi
   # A caller that names a class record (`_ds_class_key`, see `_ds_class_stamp`)
   # launches from a subshell that stamps its own pid and then `exec`s, so the
@@ -1222,47 +1285,54 @@ _ds_claude() {
 }
 
 # Internal: refuse a launch while either fleet knob the machine-load probe
-# requires is unset or not a number, naming the variable — the same refusal an
-# unset model tier gets. `DS_FLEET_TOTAL` is the ceiling on top-level sessions
-# of every class, `DS_FLEET_CPU_LOAD_MAX` the one-minute load average above
+# requires is unset or not a number, naming the key — the same refusal an
+# unset model tier gets. `fleet.total` is the ceiling on top-level sessions
+# of every class, `fleet.cpu_load_max` the one-minute load average above
 # which no new builder starts; both are per machine, so the repo carries no
-# default. A shell opened before the runtime config gained them refuses here
-# until it is reopened.
+# default. Read live from the dev config at every launch, so an edit there
+# reaches the next one, a cycle relaunch included.
 #
-# The cargo pool's two knobs join them while the pool is on: `DS_CARGO_LANES`
+# The cargo pool's two knobs join them while the pool is on: `cargo_pool.lanes`
 # (how many builds run at once across the fleet) and `CARGO_BUILD_JOBS` (how
 # many compiler processes one build runs), each a whole number of at least 1.
 # Their product is the fleet's compiler ceiling, so neither has a repo default.
 #
-# EXPORTED ON SUCCESS. The probe is Python and reads its environment, so a
-# plain assignment in the profile would pass this check and still read as
-# unset to every dispatch the session makes — and cargo reads its job bound
-# from its environment the same way.
+# NOTHING IS EXPORTED. The probe and the dispatchers read the file themselves.
+# `CARGO_BUILD_JOBS` is cargo's own name, set in the shell profile, and
+# exported on success, since cargo reads its job bound from its environment.
 _ds_fleet_knobs() {
-  local var rc=0
-  local -a knobs=(DS_FLEET_TOTAL DS_FLEET_CPU_LOAD_MAX)
-  [[ "${DS_CARGO_POOL:-1}" == 0 ]] || knobs+=(DS_CARGO_LANES CARGO_BUILD_JOBS)
-  for var in "${knobs[@]}"; do
-    if [[ -z "${(P)var}" ]]; then
-      print -u2 "dropset: $var is unset — set it in the runtime config (the" \
-        'repo pins no fleet budget). Refusing to launch.'
+  local name value rc=0 fleet_total fleet_cpu_load_max cargo_pool_enabled
+  local cargo_pool_lanes
+  # Name, value pairs, in the order the refusals print.
+  local -a knobs
+  _ds_cfg fleet.total fleet.cpu_load_max cargo_pool.enabled \
+    cargo_pool.lanes || return 1
+  knobs=(fleet.total "$fleet_total" fleet.cpu_load_max "$fleet_cpu_load_max")
+  [[ "$cargo_pool_enabled" == 0 ]] ||
+    knobs+=(cargo_pool.lanes "$cargo_pool_lanes" CARGO_BUILD_JOBS "${CARGO_BUILD_JOBS-}")
+  for name value in "${knobs[@]}"; do
+    if [[ -z "$value" ]]; then
+      if [[ $name == CARGO_BUILD_JOBS ]]; then
+        print -u2 "dropset: $name is unset — set it in the shell profile (the" \
+          'repo pins no fleet budget). Refusing to launch.'
+      else
+        print -u2 "dropset: $name is unset — set it in the dev config (the" \
+          'repo pins no fleet budget). Refusing to launch.'
+      fi
       rc=1
-    elif [[ $var == (DS_CARGO_LANES|CARGO_BUILD_JOBS) ]]; then
-      [[ "${(P)var}" == <-> ]] && (( ${(P)var} >= 1 )) && continue
-      print -ru2 -- "dropset: $var ('${(P)var}') is not a whole number of at" \
+    elif [[ $name == (cargo_pool.lanes|CARGO_BUILD_JOBS) ]]; then
+      [[ "$value" == <-> ]] && (( value >= 1 )) && continue
+      print -ru2 -- "dropset: $name ('$value') is not a whole number of at" \
         'least 1. Refusing to launch.'
       rc=1
-    elif [[ "${(P)var}" != <->(|.<->) || \
-      ( $var == DS_FLEET_TOTAL && "${(P)var}" != <-> ) ]]; then
-      print -ru2 -- "dropset: $var ('${(P)var}') is not a non-negative" \
+    elif [[ "$value" != <->(|.<->) || \
+      ( $name == fleet.total && "$value" != <-> ) ]]; then
+      print -ru2 -- "dropset: $name ('$value') is not a non-negative" \
         'number. Refusing to launch.'
       rc=1
     fi
   done
-  [[ -n "$DS_FLEET_CAP" || -n "$DS_FLEET_LOAD_PER_CORE" ]] &&
-    print -u2 'dropset: DS_FLEET_CAP and DS_FLEET_LOAD_PER_CORE are retired —' \
-      'DS_FLEET_TOTAL and DS_FLEET_CPU_LOAD_MAX replace them.'
-  (( rc )) || export "${knobs[@]}"
+  (( rc )) || [[ "$cargo_pool_enabled" == 0 ]] || export CARGO_BUILD_JOBS
   return $rc
 }
 
@@ -1528,21 +1598,32 @@ _ds_iterm_role() {
   _ds_iterm_var ds_role "$1"
 }
 
-# Internal: hand this tab its promotion cap, `DROPSET_TAB_PROMOTE_MINUTES`, as
+# Internal: hand this tab its promotion cap, `iterm.tab_promote_minutes`, as
 # `user.ds_promote_min` ('' clears it). iTerm starts the reorderer with no
 # shell environment, so the knob rides on the tab; a changed value reaches a
 # tab at its next launch or reopen. The reorderer reads unset, `0` or a
-# non-number as no promotion.
+# non-number as no promotion, which is what an unreadable config hands it.
 _ds_iterm_promote() {
-  _ds_iterm_var ds_promote_min "${1-${DROPSET_TAB_PROMOTE_MINUTES-}}"
+  local iterm_tab_promote_minutes=''
+  (( $# )) || _ds_cfg iterm.tab_promote_minutes 2>/dev/null
+  _ds_iterm_var ds_promote_min "${1-$iterm_tab_promote_minutes}"
+}
+
+# Internal: whether `[iterm] disabled = true` opts this shell out of every
+# escape. Read only once the cheap tests passed, so a non-iTerm shell runs no
+# reader; an unreadable config reads as enabled, as an unset toggle does.
+_ds_iterm_disabled() {
+  local iterm_disabled=0
+  _ds_cfg iterm.disabled 2>/dev/null
+  [[ "$iterm_disabled" == 1 ]]
 }
 
 # Internal: title this iTerm tab $1 (OSC 1, the tab title). It holds after the
 # prompt returns until something retitles the tab — a Claude session started
 # in it, or a prompt theme's own title hook. Same guard as the role, plus
-# `DS_ITERM_DISABLED=1`, which opts out of every escape.
+# `iterm.disabled`, which opts out of every escape.
 _ds_iterm_title() {
-  [[ "$DS_ITERM_DISABLED" != 1 && "$TERM_PROGRAM" == iTerm.app && -t 1 ]] ||
+  [[ "$TERM_PROGRAM" == iTerm.app && -t 1 ]] && ! _ds_iterm_disabled ||
     return 0
   printf '\e]1;%s\a' "$1"
 }
@@ -1552,8 +1633,8 @@ _ds_iterm_title() {
 # Best-effort: a missing script or a refused mark is silent.
 _ds_iterm_attend() {
   local script="$_DS_REPO/.claude/scripts/iterm-attend.sh"
-  [[ "$DS_ITERM_DISABLED" != 1 && "$TERM_PROGRAM" == iTerm.app && -n "$TTY" &&
-    -x "$script" ]] || return 0
+  [[ "$TERM_PROGRAM" == iTerm.app && -n "$TTY" && -x "$script" ]] &&
+    ! _ds_iterm_disabled || return 0
   "$script" --tty "$TTY" --mark >/dev/null 2>&1
   return 0
 }
@@ -1614,18 +1695,18 @@ _ds_topic_sid() {
 # (opus, haiku) drifts the first time the role changes family, and Claude
 # Code owns those as its own alias slots; a substrate name ("seat") breaks the first time the top
 # model leaves the subscription. The verb → tier table is the code below, and
-# the tier → model + substrate table is the operator's untracked runtime config:
+# the tier → model + substrate table is the dev config's `[models]` section:
 #
-#   DS_MODEL_ADVISOR,  DS_MODEL_ADVISOR_SUBSTRATE
-#   DS_MODEL_EXECUTOR                  (substrate: the issue token's)
-#   DS_MODEL_HELPER                    (substrate: the issue token's)
-#   DS_MODEL_BACKGROUND                (applied on Bedrock launches only)
+#   advisor,  advisor_substrate
+#   executor                           (substrate: the issue token's)
+#   helper                             (substrate: the issue token's)
+#   background                         (applied on Bedrock launches only)
 #
 # NO MODEL ID IS COMMITTED, deliberately, and there is no fallback. A model
 # ships every couple of months and the point of the tiers is to hot-swap it, so
-# the one place a model is pinned is the runtime config; the repo carries the
-# variable names and the schema only. A tier left unset refuses to launch and
-# names the variable, rather than quietly running a committed id that has gone
+# the one place a model is pinned is the dev config; the repo carries the key
+# names and the schema only. A tier left unset refuses to launch and
+# names the key, rather than quietly running a committed id that has gone
 # a generation stale — the slip that motivated the tiers in the first place.
 #
 # ONE MODEL ID SERVES BOTH SUBSTRATES. Claude Code maps a first-party id
@@ -1804,49 +1885,38 @@ _ds_advisor_may_mark() {
 # used: the override is the operator's to make, and Bedrock defaults an
 # unsuffixed id to 200k without saying so.
 _ds_tier() {
-  local tier="$1" override="$2" model substrate var retired=0
-  local src="the $tier substrate"
+  local tier="$1" override="$2" model substrate var="models.$1"
+  local src="the $tier substrate" models_advisor models_advisor_substrate
+  local models_executor models_helper
   case "$tier" in
     advisor)
-      var=DS_MODEL_ADVISOR
-      model="$DS_MODEL_ADVISOR"
-      substrate="${override:-${DS_MODEL_ADVISOR_SUBSTRATE:-anthropic}}"
-      # A bad value from the config names the line to fix.
-      [[ -z "$override" ]] && src=DS_MODEL_ADVISOR_SUBSTRATE
+      _ds_cfg models.advisor models.advisor_substrate || return 1
+      model="$models_advisor"
+      substrate="${override:-$models_advisor_substrate}"
+      # A bad value from the config names the key to fix.
+      [[ -z "$override" ]] && src=models.advisor_substrate
       ;;
     # A task's or chore's substrate is its issue token's, handed in as the
     # override on every launch and reopen; only `models` passes none.
     executor)
-      var=DS_MODEL_EXECUTOR
-      model="$DS_MODEL_EXECUTOR"
+      _ds_cfg models.executor || return 1
+      model="$models_executor"
       substrate="${override:-bedrock}"
-      [[ -n "$DS_MODEL_EXECUTOR_SUBSTRATE$DROPSET_MODEL_EXECUTOR_SUBSTRATE" ]] \
-        && retired=1
       ;;
     helper)
-      var=DS_MODEL_HELPER
-      model="$DS_MODEL_HELPER"
+      _ds_cfg models.helper || return 1
+      model="$models_helper"
       substrate="${override:-bedrock}"
-      [[ -n "$DS_MODEL_HELPER_SUBSTRATE$DROPSET_MODEL_HELPER_SUBSTRATE" ]] \
-        && retired=1
       ;;
     *)
       print -u2 "dropset: unknown model tier '$tier'"
       return 1
       ;;
   esac
-  # The retired substrate knobs are named, never silently ignored.
-  (( retired )) && print -u2 "dropset: ${var}_SUBSTRATE is retired, in" \
-    'either prefix — the issue token names the substrate; delete the line.'
 
   if [[ -z "$model" ]]; then
-    print -u2 "dropset: $var is unset — set it to a model id in the runtime" \
+    print -u2 "dropset: $var is unset — set it to a model id in the dev" \
       'config (the repo pins no model). Refusing to launch.'
-    # The retired spelling is named rather than left as a mystery.
-    if [[ "$tier" == executor && -n "$DS_BEDROCK_MODEL" ]]; then
-      print -u2 'dropset: DS_BEDROCK_MODEL is retired — rename it to' \
-        'DS_MODEL_EXECUTOR.'
-    fi
     return 1
   fi
 
@@ -2035,25 +2105,28 @@ _ds_resume_tier() {
 # round trip on every launch to answer a question the session's own first turn
 # answers for free, so the ratified "provider answering" half is served by
 # making that first failure legible rather than by pre-flighting it. Set
-# `DS_BEDROCK_PROBE=1` to pay for the pre-flight when diagnosing a launch.
+# `[bedrock] probe = true` to pay for the pre-flight when diagnosing a launch.
 # `chore` is the exception that probes the model itself (`_ds_model_probe`).
 #
 # No MODEL is exported here, nor any sub-agent slot: `_ds_claude` hands them to
 # `claude` for that one command, the same way on both substrates.
 #
-# The region is the agent stack's, not a setting: the key works only there.
-_DS_BEDROCK_REGION=us-west-2
+# The region is `bedrock.region` (default us-west-2, the agent stack's: the
+# key works only there), pinned like the model tiers, read here at launch.
 _ds_bedrock_env() {
   # Tracing off: a traced copy of the token prints its value.
   setopt localoptions noxtrace noverbose
+  local bedrock_region bedrock_probe models_background fleet_secrets_handoff
+  local secrets_onepassword_account_ref secrets_bedrock_api_key_ref
+  _ds_cfg bedrock.region bedrock.probe models.background \
+    fleet.secrets_handoff secrets.onepassword_account_ref \
+    secrets.bedrock_api_key_ref || return 1
   # Background is the one tier that only NOTES an unset value: its failures
   # degrade auxiliary niceties only, and with `ANTHROPIC_MODEL` set Claude Code
   # routes background tasks to the session's model instead.
-  if [[ -z "$DS_MODEL_BACKGROUND" ]]; then
-    print -u2 'dropset: DS_MODEL_BACKGROUND is unset — background tasks on' \
+  if [[ -z "$models_background" ]]; then
+    print -u2 'dropset: models.background is unset — background tasks on' \
       'Bedrock fall back to the session model.'
-    [[ -n "$DS_BEDROCK_FAST_MODEL" ]] && print -u2 \
-      'dropset: DS_BEDROCK_FAST_MODEL is retired — rename it to DS_MODEL_BACKGROUND.'
   fi
 
   # Two of the variables below — `AWS_REGION` and the bearer token — are SHARED
@@ -2072,7 +2145,7 @@ _ds_bedrock_env() {
   fi
 
   export CLAUDE_CODE_USE_BEDROCK=1
-  export AWS_REGION="$_DS_BEDROCK_REGION"
+  export AWS_REGION="$bedrock_region"
   export ENABLE_PROMPT_CACHING_1H=1
   # The slots are `_ds_claude`'s, per command; one an older copy of this file
   # exported into the tab must not reach a launch whose tier left it unbound.
@@ -2091,14 +2164,16 @@ _ds_bedrock_env() {
   # every Bedrock launch, promoted or not, so one place holds the token.
   local timed_out=''
   if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" && -n "$_DS_HANDOFF_BEDROCK" &&
-    "$DS_SECRETS_HANDOFF" != 0 ]]; then
+    "$fleet_secrets_handoff" != 0 ]]; then
     export AWS_BEARER_TOKEN_BEDROCK="$_DS_HANDOFF_BEDROCK"
     _ds_handed+=(AWS_BEARER_TOKEN_BEDROCK)
   fi
   unset _DS_HANDOFF_BEDROCK
-  if [[ -n "$DS_OP_ACCOUNT" && -n "$DS_OP_BEDROCK_REF" ]]; then
+  if [[ -n "$secrets_onepassword_account_ref" &&
+    -n "$secrets_bedrock_api_key_ref" ]]; then
     if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
-      _ds_op_read AWS_BEARER_TOKEN_BEDROCK DS_OP_BEDROCK_REF || timed_out=1
+      _ds_op_read AWS_BEARER_TOKEN_BEDROCK secrets_bedrock_api_key_ref ||
+        timed_out=1
     fi
     export AWS_BEARER_TOKEN_BEDROCK
   fi
@@ -2114,19 +2189,20 @@ _ds_bedrock_env() {
 
   if [[ -z "$AWS_BEARER_TOKEN_BEDROCK" ]]; then
     print -u2 'dropset: no Bedrock bearer token — cannot start a Bedrock session.'
-    print -u2 '         Set DS_OP_ACCOUNT and DS_OP_BEDROCK_REF in the runtime'
-    print -u2 '         config, or launch on the anthropic substrate instead.'
+    print -u2 '         Set onepassword_account_ref and bedrock_api_key_ref under'
+    print -u2 '         [secrets] in the dev config, or launch on the anthropic'
+    print -u2 '         substrate instead.'
     _ds_substrate_unset
     return 1
   fi
 
   # A handed token is the secrets gate's to probe, since only the gate can
   # re-read it on a rejection; this pre-flight would refuse first.
-  if [[ -n "$DS_BEDROCK_PROBE" ]] &&
+  if [[ "$bedrock_probe" == 1 ]] &&
     (( ! ${_ds_handed[(Ie)AWS_BEARER_TOKEN_BEDROCK]} )); then
     if ! aws bedrock list-inference-profiles --region "$AWS_REGION" \
       --max-results 1 >/dev/null 2>&1; then
-      print -u2 'dropset: Bedrock pre-flight failed (DS_BEDROCK_PROBE=1).' \
+      print -u2 'dropset: Bedrock pre-flight failed (bedrock.probe is on).' \
         'Check the key.'
       _ds_bedrock_gate_hint
       _ds_substrate_unset
@@ -2387,7 +2463,7 @@ unfunction task chore architect 2>/dev/null
 # the tab with the role it resolved (`_ds_issue_mark`: `ds_role` set to
 # `task`, `chore` or `architect`, with the promotion cap beside it), which
 # `iterm-reorder.py` sorts a waiting tab by; the `always` block clears both on
-# every way out. Independent of `DROPSET_DAILY_TABS_RIGHTMOST`, which governs
+# every way out. Independent of `iterm.daily_tabs_rightmost`, which governs
 # only the daily roles' marker.
 issue() {
   { _ds_issue_launch "$@" } always {
@@ -2721,9 +2797,9 @@ _ds_task_resume() {
 #
 # Secrets first: the pass reads the board and the PR set. `--if-stale` makes a
 # same-day reopen free — the tool's own stamp answers "ran today", and it stamps
-# only a run whose report reached the document. DS_SKIP_UPKEEP=1 is the off
-# switch. A failure WARNS and the launch proceeds: upkeep is best-effort, and a
-# scheduler session must never be held hostage to it.
+# only a run whose report reached the document. `[upkeep] skip = true` is the
+# off switch. A failure WARNS and the launch proceeds: upkeep is best-effort,
+# and a scheduler session must never be held hostage to it.
 #
 # The local INT trap is what makes Ctrl-C on a hung step mean "skip upkeep"
 # rather than "abort schedule": without it interactive zsh abandons the calling
@@ -2731,21 +2807,17 @@ _ds_task_resume() {
 # pass writes no stamp, every retry would hang on the same step. The child
 # still receives the signal — a trap, unlike an ignore, is reset across exec.
 #
-# The pass's `config` step checks the runtime config against its committed
-# manifest, and a Python child sees only EXPORTED variables, while a profile
-# may assign its model ids plainly. So every manifest variable this shell
-# holds is exported to the pass, exported or not — as function-local copies
-# (`local -x`), so the export ends with this function and never reaches the
-# shell itself. The ones it had to export are named to the pass in
-# `DS_CONFIG_UNEXPORTED`, so the check can flag a variable a tool or hook
-# reads that only this hand-over reaches: every other child reads it unset.
+# The pass's `config` step checks the dev config file against its committed
+# manifest (`dev_config_check.py --live`), reading the file itself, so
+# nothing is handed to it here.
 _ds_upkeep() {
   setopt localoptions localtraps
-  local rc name note interrupted=''
-  local -a config unexported notes
-  if [[ "$DS_SKIP_UPKEEP" == 1 ]]; then
+  local rc note interrupted='' upkeep_skip=0
+  local -a notes
+  _ds_cfg upkeep.skip
+  if [[ "$upkeep_skip" == 1 ]]; then
     _ds_prelaunch_notes
-    print -u2 'dropset: DS_SKIP_UPKEEP=1 — skipping the upkeep pass.'
+    print -u2 'dropset: upkeep.skip is on — skipping the upkeep pass.'
     return 0
   fi
   if ! cd "$_DS_REPO"; then
@@ -2756,7 +2828,7 @@ _ds_upkeep() {
   # Named the daily-role way (`upkeep-<unpadded day>`) with its role set, so the tab says
   # which wait it is on; the title outlives the pass, and the green mark at the
   # end says it is done whatever the exit.
-  if [[ "$DS_ITERM_DISABLED" != 1 ]]; then
+  if ! _ds_iterm_disabled; then
     _ds_iterm_title "upkeep-$(date +%-d)"
     _ds_iterm_role upkeep
   fi
@@ -2766,14 +2838,6 @@ _ds_upkeep() {
   # the pass (`_ds_op_read` words it so) and the pre-launch goes on.
   local _ds_op_skipping='the upkeep pass'
   _ds_secrets || { _ds_iterm_attend; return 0; }
-  for name in ${(f)"$(python3 "$_DS_REPO/.claude/tools/runtime_config_check.py" \
-    --names 2>/dev/null)"}; do
-    (( ${+parameters[$name]} )) || continue
-    config+=("$name=${(P)name}")
-    [[ "${(tP)name}" == *export* ]] || unexported+=("$name")
-  done
-  (( $#unexported )) && config+=("DS_CONFIG_UNEXPORTED=${(j: :)unexported}")
-  (( $#config )) && local -x "${config[@]}"
   for note in ${(f)"$(_ds_prelaunch_notes)"}; do
     # One token with `=`, so a line that starts with `-` is never read as a flag.
     notes+=("--note=$note")
@@ -2785,7 +2849,7 @@ _ds_upkeep() {
     print -u2 'dropset: upkeep interrupted — launching anyway.'
   elif (( rc != 0 )); then
     print -u2 "dropset: the upkeep pass failed (exit $rc) — launching anyway;" \
-      'DS_SKIP_UPKEEP=1 skips it.'
+      '`[upkeep] skip = true` in the dev config skips it.'
   fi
   return 0
 }
@@ -2863,7 +2927,7 @@ _ds_plan_cycle() {
 #   schedule anthropic   the advisor tier on the subscription — the override
 #   schedule bedrock     the default, spelled out; a no-op
 #
-# BEDROCK BY DEFAULT, whatever `DS_MODEL_ADVISOR_SUBSTRATE` says (that governs
+# BEDROCK BY DEFAULT, whatever `models.advisor_substrate` says (that governs
 # `architect` alone), so a scheduler session is priced like a worker rather
 # than vanishing into the subscription's opaque allowance. Its lever fold's
 # `model: opus` spawn lands on the executor model there (`_ds_claude`).
@@ -2942,20 +3006,20 @@ _ds_plan_cycle() {
 # midnight keeps `schedule-<launch day>` and that day's ids rather than turning
 # into tomorrow's session under a new name. It refuses to relaunch while a live
 # session already holds the name, since a duplicate name would break that
-# addressing. Before each relaunch it re-reads the fleet and cargo knobs from
-# the runtime config and runs the launch gate on them (`_ds_relaunch_knobs`),
-# so a value raised since the tab opened reaches the cycled session. The
+# addressing. Before each relaunch it runs the launch gate on the fleet and
+# cargo knobs, read live from the dev config (`_ds_relaunch_knobs`), so a
+# value raised since the tab opened reaches the cycled session. The
 # counter is per day, so a later bare `schedule` the same day resumes the latest
 # cycle; plan_cycle.py and resolve_session.py read the same counter, and
-# DS_PLAN_DATE carries the launch day into the client.
+# DROPSET_PLAN_DATE carries the launch day into the client.
 #
 # THE ROLE MARKER. Around the loop the tab carries the iTerm user variable
 # `ds_role=plan`, which `iterm-reorder.py` reads to rest a planning tab just
 # left of the curator's, which is rightmost (Command-9), and
 # `session_dispatch.py` reads to open new tabs left of both. Set once
 # outside the loop, so a cycle relaunch inherits it, and cleared by the
-# `always` block on every way out. `DROPSET_DAILY_TABS_RIGHTMOST=0` in the
-# runtime config skips it for all three daily-role tabs, which then sort like
+# `always` block on every way out. `[iterm] daily_tabs_rightmost = false` in
+# the dev config skips it for all three daily-role tabs, which then sort like
 # any other: a waiting one queues as an executor.
 #
 # THE DISPLAY NAME is `schedule-<day>` — the verb-form word for the scheduler,
@@ -3051,7 +3115,7 @@ _ds_plan_fresh_day() {
 # levers. The SCHEDULER opens last — the analyst dispatches it on the
 # curator's `state of play written` — so the day's marker carries the
 # scheduler verb (`schedule` plus any substrate word typed), which the `analyze`
-# helper exports as `DS_ANALYZE_SCHEDULER`. What opened is read back from the
+# helper exports as `DROPSET_ANALYZE_SCHEDULER`. What opened is read back from the
 # dispatch's own per-tab lines, failure listing included, and so is what the
 # machine gate HELD: a hold is the gate's refusal, so it is said out loud and
 # never overridden by a fallback here. On a clean dispatch the per-tab,
@@ -3160,12 +3224,13 @@ _ds_live_guard() {
 # the upkeep pass is the pre-launch's (`_ds_plan_prelaunch`), never a daily
 # role's.
 #
-# DS_PLAN_DATE tells the session its LAUNCH day and DS_DAILY_KIND its kind, so
-# plan_cycle.py and resolve_session.py name it after midnight, and a bare
+# DROPSET_PLAN_DATE tells the session its LAUNCH day and DROPSET_DAILY_KIND its
+# kind, so plan_cycle.py and resolve_session.py name it after midnight, and a bare
 # `plan_cycle.py check` serves whichever daily role ran it.
 _ds_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
+  local iterm_daily_tabs_rightmost=1
   _ds_op_gate "$verb" "$word" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
@@ -3194,7 +3259,8 @@ _ds_daily_role() {
       return 1
     fi
   fi
-  [[ "${DROPSET_DAILY_TABS_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role "$kind"
+  _ds_cfg iterm.daily_tabs_rightmost
+  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role "$kind"
   {
   while true; do
     cycle="$(_ds_plan_cycle "$counter")"
@@ -3212,7 +3278,7 @@ _ds_daily_role() {
     rm -f "$marker"
     sid="$(_ds_daily_sid "$kind" "$cycle" "$day")"
     local _ds_class_key="sessions/$sid" _ds_class=free
-    DS_PLAN_DATE="$day" DS_DAILY_KIND="$kind" \
+    DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND="$kind" \
       _ds_session "$sid" "$name" "/$verb" "$model"
     rc=$?
     _ds_stray_transcript "$sid"
@@ -3226,27 +3292,16 @@ _ds_daily_role() {
   }
 }
 
-# Internal: THE KNOB RE-READ before a cycle relaunch. The tab's shell holds the
-# fleet and cargo knobs it was opened with, so a value the operator raised in
-# the runtime config since (the load limit on a quiet evening) would never
-# reach the cycled session. `plan_cycle.py knobs` reads the profile as the
-# dispatcher does — literal column-zero assignments only — and prints each
-# knob it sets as `NAME=value`; each is exported here, a knob the profile does
-# not set keeps the shell's value. A knob line it skips (indented, or not a
-# plain literal) is named on stderr, so a stale value is never silent. Then
-# the fresh launch's own gate runs (`_ds_fleet_knobs`), so a knob still
-# missing refuses the relaunch by name rather than starting a session that
-# cannot dispatch. A full `source` of the profile was the road not taken
-# (operator, 11-29): it would re-run everything else in it (prompt,
-# completion, this file) inside the running loop.
+# Internal: THE KNOB GATE before a cycle relaunch. The fleet and cargo knobs
+# are read live from the dev config (`_ds_fleet_knobs`), so a value the
+# operator raised there since the tab opened (the load limit on a quiet
+# evening) reaches the cycled session with no re-read of its own, and a knob
+# still missing refuses the relaunch by name rather than starting a session
+# that cannot dispatch. `CARGO_BUILD_JOBS`, cargo's own name, keeps the value
+# the tab's shell was opened with.
 _ds_relaunch_knobs() {
-  setopt localoptions extendedglob
-  local line
-  for line in "${(@f)$(python3 "$_DS_REPO/.claude/tools/plan_cycle.py" knobs)}"; do
-    [[ "$line" == (DS_[A-Z0-9_]##|CARGO_BUILD_JOBS)=* ]] && export "$line"
-  done
   _ds_fleet_knobs && return 0
-  print -u2 'dropset: not cycling — set the knob(s) above in the runtime' \
+  print -u2 'dropset: not cycling — set the knob(s) above in the dev' \
     'config, then type the verb again.'
   return 1
 }
@@ -3258,7 +3313,7 @@ _ds_relaunch_knobs() {
 #   curate anthropic   the advisor tier on the subscription — the override
 #   curate bedrock     the default, spelled out; a no-op
 #
-# Bedrock by default whatever `DS_MODEL_ADVISOR_SUBSTRATE` says, a reopen
+# Bedrock by default whatever `models.advisor_substrate` says, a reopen
 # keeping the substrate its session recorded; the base repo, no worktree, no
 # PR; its own cycle counter and marker (`curate-cycle-<date>`,
 # `curate-cycle-pending`); display name `curate-<day>`, prompt `/curate`. A
@@ -3322,7 +3377,7 @@ fi
 # A free daily-role verb, stamped `free`. Its tab carries `ds_role=analyze`,
 # which rests it left of the scheduler's (`iterm-reorder.py`) and keeps worker
 # tabs left of it (`session_dispatch.py`). NO AWS GATE and NO UPKEEP PASS —
-# both ran in the pre-launch before this tab opened. `DS_ANALYZE_SCHEDULER`
+# both ran in the pre-launch before this tab opened. `DROPSET_ANALYZE_SCHEDULER`
 # names the scheduler verb the session dispatches on the curator's `state of
 # play written`: the caller's value when non-empty, else the one the day's
 # pre-launch marker records, else `schedule`.
@@ -3366,21 +3421,24 @@ _ds_analyze() {
     _ds_substrate_unset
     return 1
   fi
-  local scheduler="${DS_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
+  local scheduler="${DROPSET_ANALYZE_SCHEDULER-}" mark="$_DS_SUBSTRATE_DIR/plan-prelaunch-$day"
+  local iterm_daily_tabs_rightmost=1
   [[ -z "$scheduler" && -s "$mark" ]] && scheduler="$(<"$mark")"
   # A marker written before the verb's rename records `plan`, which no
   # longer launches anything; read it as the verb it named.
   [[ "$scheduler" == plan(| *) ]] && scheduler="schedule${scheduler#plan}"
-  [[ "${DROPSET_DAILY_TABS_RIGHTMOST:-1}" == 1 ]] && _ds_iterm_role analyze
+  _ds_cfg iterm.daily_tabs_rightmost
+  [[ "$iterm_daily_tabs_rightmost" == 1 ]] && _ds_iterm_role analyze
   # The promotion cap rides on the tab whatever the switch: a waiting analyst
   # queues with the chores, and is promoted like one.
   _ds_iterm_promote
   {
     local _ds_class_key="sessions/$sid" _ds_class=free
-    # DS_DAILY_KIND tells the tab painter this is a daily tab; the cycle hook
-    # skips `analyze`, which has no cycle loop.
-    DS_ANALYZE_SCHEDULER="${scheduler:-schedule}" DS_PLAN_DATE="$day" \
-      DS_DAILY_KIND=analyze _ds_session "$sid" "$name" '/analyze' "$model"
+    # DROPSET_DAILY_KIND tells the tab painter this is a daily tab; the cycle
+    # hook skips `analyze`, which has no cycle loop.
+    DROPSET_ANALYZE_SCHEDULER="${scheduler:-schedule}" \
+      DROPSET_PLAN_DATE="$day" DROPSET_DAILY_KIND=analyze \
+      _ds_session "$sid" "$name" '/analyze' "$model"
     rc=$?
     _ds_stray_transcript "$sid"
   } always {
@@ -3550,8 +3608,11 @@ models() {
     print -u2 'Usage: models [check]'
     return 1
   fi
-  local tier model substrate profile entry rc=0
+  local tier model substrate profile entry rc=0 models_advisor models_executor
+  local models_helper models_background aws_profile bedrock_region
   local -a profile_flag
+  _ds_cfg models.advisor models.executor models.helper models.background \
+    aws.profile bedrock.region || return 1
   for tier in advisor executor helper; do
     # Reset first: a failed `_ds_tier` prints nothing, and the previous tier's
     # values must not survive into this row.
@@ -3565,14 +3626,14 @@ models() {
       rc=1
     fi
   done
-  print -r -- "background  ${DS_MODEL_BACKGROUND:-<unset>}  (Bedrock launches only)"
+  print -r -- "background  ${models_background:-<unset>}  (Bedrock launches only)"
   [[ "$1" == check ]] || return $rc
 
   # The same admin profile `_ds_aws_login` probes, or the check would report a
   # false FAIL for an operator whose admin login lives under a named profile.
-  [[ -n "$DS_AWS_PROFILE" ]] && profile_flag=(--profile "$DS_AWS_PROFILE")
-  for entry in "advisor:$DS_MODEL_ADVISOR" "executor:$DS_MODEL_EXECUTOR" \
-    "helper:$DS_MODEL_HELPER" "background:$DS_MODEL_BACKGROUND"; do
+  [[ -n "$aws_profile" ]] && profile_flag=(--profile "$aws_profile")
+  for entry in "advisor:$models_advisor" "executor:$models_executor" \
+    "helper:$models_helper" "background:$models_background"; do
     tier="${entry%%:*}" model="${entry#*:}"
     [[ -n "$model" ]] || continue
     profile="$(_ds_bedrock_profile "$model")"
@@ -3586,7 +3647,7 @@ models() {
       continue
     fi
     if env -u AWS_BEARER_TOKEN_BEDROCK aws bedrock get-inference-profile \
-      "${profile_flag[@]}" --region "$_DS_BEDROCK_REGION" \
+      "${profile_flag[@]}" --region "$bedrock_region" \
       --inference-profile-identifier "$profile" >/dev/null 2>&1; then
       print -r -- "ok     $tier $profile"
     else

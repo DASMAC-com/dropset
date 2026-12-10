@@ -12,6 +12,7 @@ profile = "<sso-profile>"
 
 [bedrock]
 probe = false
+region = "us-west-2"
 
 [cargo_pool]
 enabled = true

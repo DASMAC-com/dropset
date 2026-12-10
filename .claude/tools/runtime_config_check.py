@@ -19,7 +19,8 @@ files, so CI enforces it (a lint hook beside ``skill-size``):
   ``external`` name;
 * every row is read somewhere — a stale row fails as an undocumented read does
   — save a row the dev config manifest names, whose reads ``dev_config_check``
-  judges;
+  judges; a ``maps_to`` hand-over is excused only for a row it marks
+  ``moved``;
 * a knob or toggle row's ``default`` equals every literal default the code
   applies to it (``${NAME:-d}`` in the shell, ``("NAME", d)`` in a tool), and
   a row with no default has none in the code;
@@ -50,14 +51,11 @@ appears in the environment.
 know. A row's ``required_unless`` map (``{"DS_CARGO_POOL": "0"}``) makes it
 optional while another variable holds that value. The value of a model id, a
 rate table, a secret reference or a Linear id is never printed, only ``set`` — and such a
-row may carry no default, so no ``pinned:`` line can print one either. A Python process sees only EXPORTED variables, so a profile's plain
-assignments reach it only through a caller that hands them over — the
-``_ds_upkeep`` shell helper does, for the upkeep pass's ``config`` step. It
-also names, in ``DS_CONFIG_UNEXPORTED``, each variable it had to export
-itself; a row a tool or hook reads that it names is reported ``UNEXPORTED``
-and counted missing, required or not, since every other Python child reads it
-unset. ``--names`` prints the row names that helper passes, one per line,
-each config row's ``successor`` included.
+row may carry no default, so no ``pinned:`` line can print one either. The
+upkeep pass's ``config`` step reads the dev config instead
+(``dev_config_check.py --live``), so nothing calls ``--live`` there now.
+``--names`` prints the config row names, one per line, each config row's
+``successor`` included.
 
 ``--live`` also reports the rename: each successor still unset where its old
 name is set, each pair whose two values differ (the names only, never the
@@ -65,8 +63,7 @@ values) and each successor set while its old name is not, which nothing reads
 yet. Launcher-set rows are left out. One summary line when all three are
 empty. None of it changes the exit code: the code still reads the old names.
 
-Exit 0 clean, 1 drift (static) or a missing required or unexported tool-read
-row (live), 2 on an
+Exit 0 clean, 1 drift (static) or a missing required row (live), 2 on an
 unreadable or malformed manifest. Standard library only; a skill-tool, not a
 Cargo workspace member. Tests live in ``tests/test_runtime_config_check.py``.
 """
@@ -128,9 +125,6 @@ NEW_ASSIGN_RE = re.compile(rf"^#?\s*(export\s+)?({NEW_NAME})=")
 PREFIX_LINE_RE = re.compile(
     rf"""^#?\s*(?:{PREFIX}|{NEW_NAME})=(?:'[^']*'|"[^"]*"|[^\s'"]\S*|)\s+[^#\s]"""
 )
-#: The names `_ds_upkeep` had to export itself, space separated: assigned in
-#: the profile but not exported, so every other Python child reads them unset.
-UNEXPORTED_ENV = "DS_CONFIG_UNEXPORTED"
 TOOL_DEFAULT_RE = re.compile(
     rf"""\(\s*["']({PREFIX})["']\s*,\s*(\d+(?:\.\d+)?|"[^"]*"|'[^']*')\s*[,)]"""
 )
@@ -329,21 +323,31 @@ def tool_reads(reads: Reads) -> set[str]:
     }
 
 
+def _dev_rows(root: Path) -> list[dict]:
+    """The dev config manifest's rows, read as plain JSON: this check runs
+    where ``tomllib`` may not exist. Absent or malformed reads as none, and
+    ``dev_config_check`` fails on the malformed file itself."""
+    try:
+        rows = json.loads((root / DEV_MANIFEST).read_text(encoding="utf-8"))["rows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [r for r in rows if isinstance(r, dict) and r.get("env")]
+
+
 def moved_to_dev_config(root: Path) -> set[str]:
     """The old names the dev config manifest takes over.
 
     A tool reading one through ``dev_config.get`` is invisible to this scan, so
     whether such a row is still read is ``dev_config_check.py``'s call, which
-    sees both forms. Read as plain JSON: this check runs where ``tomllib`` may
-    not exist.
+    sees both forms.
     """
-    try:
-        rows = json.loads((root / DEV_MANIFEST).read_text(encoding="utf-8"))["rows"]
-    except (OSError, ValueError, KeyError, TypeError):
-        # Absent or malformed: nothing is taken over, and dev_config_check
-        # fails on the malformed file itself.
-        return set()
-    return {r["env"] for r in rows if isinstance(r, dict) and r.get("env")}
+    return {r["env"] for r in _dev_rows(root)}
+
+
+def moved_names(root: Path) -> set[str]:
+    """The old names of the rows the dev config manifest marks ``moved``:
+    their ``maps_to`` hand-over reads the key, not the name."""
+    return {r["env"] for r in _dev_rows(root) if r.get("moved")}
 
 
 def static_problems(
@@ -449,7 +453,9 @@ def _shell_defaults(text: str, target: str) -> set[str]:
     return found
 
 
-def mapping_problems(manifest: dict, root: Path) -> list[str]:
+def mapping_problems(
+    manifest: dict, root: Path, moved: frozenset[str] = frozenset()
+) -> list[str]:
     """Hold each ``maps_to`` row to the script variable it feeds.
 
     A row with ``maps_to`` is a config name the shell init hands to a variable
@@ -465,7 +471,8 @@ def mapping_problems(manifest: dict, root: Path) -> list[str]:
     problems: list[str] = []
     for row in manifest["variables"]:
         maps_to = row.get("maps_to")
-        if not maps_to:
+        # A moved row is handed over from the dev config, by its key.
+        if not maps_to or row["name"] in moved:
             continue
         name, target, rel = row["name"], maps_to["name"], maps_to["file"]
         # An assignment of the target that expands the row's name, whole names
@@ -496,19 +503,11 @@ def mapping_problems(manifest: dict, root: Path) -> list[str]:
     return problems
 
 
-def live_rows(
-    manifest: dict, env, tool_read: set[str] | frozenset[str] = frozenset()
-) -> tuple[list[str], list[str], list[str]]:
+def live_rows(manifest: dict, env) -> tuple[list[str], list[str], list[str]]:
     """``(missing, lines, unknown)``: the required rows unset, one line per
-    config row, and the prefixed names in `env` the manifest does not know.
-
-    A row a tool reads (`tool_read`) that `UNEXPORTED_ENV` names is counted
-    missing too, required or not: every Python child but this one reads it
-    unset, which is how the private-key hook's vault check went silently off.
-    """
+    config row, and the prefixed names in `env` the manifest does not know."""
     missing: list[str] = []
     lines: list[str] = []
-    unexported = set(env.get(UNEXPORTED_ENV, "").split()) & set(tool_read)
     known = {r["name"] for r in manifest["variables"]} | set(manifest["external"])
     for row in manifest["variables"]:
         name, kind = row["name"], row["kind"]
@@ -530,9 +529,6 @@ def live_rows(
                 lines.append(f"{name} at default ({default})")
             else:
                 lines.append(f"{name} unset")
-        elif name in unexported:
-            missing.append(name)
-            lines.append(f"UNEXPORTED {name}")
         elif kind in OPAQUE:
             # Checked first: an opaque value is never printed, pinned or not.
             lines.append(f"{name} set")
@@ -618,18 +614,12 @@ def rename_report(manifest: dict, env) -> Rename:
 
 
 def live_summary(missing: list[str], lines: list[str], unknown: list[str]) -> str:
-    """One report line, leading with any missing required or unexported row."""
+    """One report line, leading with any missing required row."""
     pinned = sum(1 for line in lines if line.startswith("pinned:"))
     unset = sum(1 for line in lines if line.endswith(" unset"))
-    unexported = [n for n in missing if f"UNEXPORTED {n}" in lines]
-    absent = [n for n in missing if n not in unexported]
     parts = []
-    if absent:
-        parts.append(f"{len(absent)} required missing ({', '.join(absent)})")
-    if unexported:
-        parts.append(
-            f"{len(unexported)} assigned but not exported ({', '.join(unexported)})"
-        )
+    if missing:
+        parts.append(f"{len(missing)} required missing ({', '.join(missing)})")
     settled = len(lines) - len(missing) - unset
     parts.append(f"{settled} of {len(lines)} rows set or defaulted")
     if pinned:
@@ -668,7 +658,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             text,
             moved_to_dev_config(root),
         )
-        problems += mapping_problems(manifest, root)
+        problems += mapping_problems(manifest, root, frozenset(moved_names(root)))
         problems += early_reads(manifest, root)
         for line in problems:
             print(line)
@@ -678,9 +668,7 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
             )
         return 1 if problems else 0
     env = os.environ if env is None else env
-    missing, lines, unknown = live_rows(
-        manifest, env, tool_reads(scan(root, native_names(manifest)))
-    )
+    missing, lines, unknown = live_rows(manifest, env)
     line = live_summary(missing, lines, unknown)
     rename = rename_report(manifest, env)
     if args.json:
