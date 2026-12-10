@@ -125,7 +125,7 @@ design under it is open, the curator:
    ```sh
    python3 .claude/tools/linear_issue.py create --verb architect \
      --substrate bedrock --priority <1-4> --state Backlog \
-     --title <title> --body-file <scratchpad>/brief.md
+     --title <title> --body-file <scratch>/brief.md
    ```
 
 1. **Asks once** whether to launch it now; on yes,

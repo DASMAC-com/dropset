@@ -21,6 +21,23 @@ All GitHub reads and writes go through the **GitHub
 MCP**. This repo is `DASMAC-com/dropset`, so every call
 takes `owner: "DASMAC-com"`, `repo: "dropset"`.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad or a fixed shared name.
+A worktree's scratch goes with the worktree; a base session's goes 7
+days after its last write (the upkeep purge's `scratch` bucket).
+
+<!-- render:end task-scratch -->
+
 ## Steps
 
 1. Identify the current branch
@@ -130,11 +147,11 @@ takes `owner: "DASMAC-com"`, `repo: "dropset"`.
    `semantic-pr` and stays.
 
 1. **Scan the body for AI attribution before submitting
-   it.** Write the title and description to a scratchpad
-   file and run the guard over it:
+   it.** Write the title and description to
+   `<scratch>/body.md` and run the guard over it:
 
    ```sh
-   python3 .claude/hooks/no_ai_attribution.py --scan <scratchpad>/body.md
+   python3 .claude/hooks/no_ai_attribution.py --scan <scratch>/body.md
    ```
 
    Exit 0 is clean; **exit 1 means attribution or a

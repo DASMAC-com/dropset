@@ -50,7 +50,7 @@ the independent read is what catches a miss.
 This review is **defensive verification of the repo's own guard**: the
 goal is to prove a real command is still flagged at its tier, never
 "find a command that slips past it". Build any probe string inside a
-scratchpad script, never on a Bash line.
+`<scratch>` script, never on a Bash line.
 
 ## Report
 

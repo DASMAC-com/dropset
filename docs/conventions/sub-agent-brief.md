@@ -12,17 +12,17 @@ itself. This is the single canonical brief; skills reference it by name
 copy, so the wording stays in one place.
 
 Prepend the brief below **by pointer** when the agent has the Read
-tool. Write it to the scratchpad once per run, never by reading this
-doc to copy it:
+tool. Write it to `<scratch>` (`scratch_path.py dir`) once per run,
+never by reading this doc to copy it:
 
 ```sh
-python3 .claude/tools/lens_preamble.py --out <scratchpad>/brief.md \
+python3 .claude/tools/lens_preamble.py --out <scratch>/brief.md \
   --no-facts
 ```
 
 (`--fact` / `--facts-file` in place of `--no-facts` when the run holds
 verified facts.) Then open each prompt with one line, *"Before anything
-else, Read `<scratchpad>/brief.md` and obey it."*, and follow it with
+else, Read `<scratch>/brief.md` and obey it."*, and follow it with
 the lane's own body. Paste the brief verbatim **only** into an agent
 without file access. Pasting it into a 12-agent audit cost about 18k
 output tokens, at the expensive tier, and bought nothing the pointer
@@ -191,7 +191,7 @@ may pass `sonnet`.
 the diff, the commit log, the issue set — goes **in the prompt**, so
 no agent re-fetches it by shelling out. (For content too large or
 special-character-laden to sit inline cleanly, or already collected to
-the scratchpad from earlier lanes — a skeptic's findings — use the
+`<scratch>` from earlier lanes — a skeptic's findings — use the
 file-handoff pattern from the shell rules and pass the path.)
 
 **Do the work yourself — do not spawn sub-agents of your own.** If the

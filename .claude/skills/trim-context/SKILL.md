@@ -21,6 +21,23 @@ It runs identically by hand or as the analyst's fold (`analyze`
 step 1), and **asks nothing**. Filing a batch *is* the proposal: it
 never edits a skill, a convention doc or `CLAUDE.md`.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad or a fixed shared name.
+A worktree's scratch goes with the worktree; a base session's goes 7
+days after its last write (the upkeep purge's `scratch` bucket).
+
+<!-- render:end task-scratch -->
+
 ## Input
 
 The digest is the newest
@@ -125,9 +142,9 @@ cap-flagged files' keys to the same file, then probe:
 
 ```sh
 python3 .claude/tools/trim_levers.py skill-size \
-  --append-to <scratchpad>/keys.txt
+  --append-to <scratch>/keys.txt
 python3 .claude/tools/trim_levers.py probe \
-  --fingerprints-file <scratchpad>/keys.txt
+  --fingerprints-file <scratch>/keys.txt
 ```
 
 One key per line, every candidate in one call; the verdict lines name
@@ -150,7 +167,7 @@ call**, one query line each (two or three key words) in a file:
 
 ```sh
 python3 .claude/tools/linear_issue.py find \
-  --queries-file <scratchpad>/dedup-queries.txt --state Backlog
+  --queries-file <scratch>/dedup-queries.txt --state Backlog
 ```
 
 It prints a `## <query> — N match(es)` group per query (one query,
@@ -164,13 +181,13 @@ zero-echo —
 
 ```sh
 python3 .claude/tools/trim_levers.py compose \
-  --parts-file <scratchpad>/fold-<n>.md \
-  --out <scratchpad>/fold-<n>-body.md --start <next part number>
+  --parts-file <scratch>/fold-<n>.md \
+  --out <scratch>/fold-<n>-body.md --start <next part number>
 ```
 
 ```sh
 python3 .claude/tools/linear_issue.py append --id <ENG-###> \
-  --file <scratchpad>/fold-<n>-body.md
+  --file <scratch>/fold-<n>-body.md
 ```
 
 **5. Compose the batches — one call.** Write every remaining part to
@@ -189,8 +206,8 @@ file:
 
 ```sh
 python3 .claude/tools/trim_levers.py compose \
-  --parts-file <scratchpad>/parts.md \
-  --groups-file <scratchpad>/groups.json --out-dir <scratchpad>/tasks
+  --parts-file <scratch>/parts.md \
+  --groups-file <scratch>/groups.json --out-dir <scratch>/tasks
 ```
 
 It numbers each batch's parts from 1, demotes their headings, writes
@@ -204,7 +221,7 @@ never a glob of the directory (it flags a stale file left there):
 
 ```sh
 python3 .claude/tools/linear_issue.py create --title 'Claude: <theme>' \
-  --body-file <scratchpad>/tasks/01-<slug>.md --state Backlog --priority 1
+  --body-file <scratch>/tasks/01-<slug>.md --state Backlog --priority 1
 ```
 
 **Backlog with no milestone**: the fold's output is already
@@ -221,7 +238,7 @@ instead of re-litigating:
 
 ```sh
 python3 .claude/tools/linear_issue.py create --title 'Claude: <lever>' \
-  --body-file <scratchpad>/reject-<slug>.md --state Canceled
+  --body-file <scratch>/reject-<slug>.md --state Canceled
 ```
 
 **8. Report**, at most thirty lines: the batches filed with their

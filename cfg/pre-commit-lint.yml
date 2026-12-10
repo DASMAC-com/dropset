@@ -189,6 +189,17 @@ repos:
     types:
     - 'file'
   repo: 'local'
+# A session writes its working files to the directory `scratch_path.py dir`
+# hands it, never a temp root or the client's scratchpad. This fails a skill or
+# convention doc that instructs such a write; a mere mention of a temp path
+# (the iTerm state, a tool log) passes.
+- hooks:
+  - entry: 'python3 .claude/tools/scratch_writes.py'
+    files: '^(\.claude/(skills|shared)/.+|docs/conventions/.+)\.md$'
+    id: 'scratch-writes'
+    language: 'system'
+    name: 'No temp-root or scratchpad write instructions in skills and docs'
+  repo: 'local'
 # Every external `uses:` is fixed to a full commit with its release version in
 # a comment (docs/ci.md, "Action pins"), since a tag can be moved under a job
 # that holds a secret. Reads lines, makes no network call.

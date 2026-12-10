@@ -20,7 +20,7 @@ writes.
 
    ```sh
    python3 .claude/tools/ratify_staged.py close-discussion --id <n> \
-     --topics <topics> --ledger-file <scratchpad>/ledger.md \
+     --topics <topics> --ledger-file <scratch>/ledger.md \
      --date <bootstrap date>
    ```
 

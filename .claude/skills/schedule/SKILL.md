@@ -78,6 +78,23 @@ Flag a message turn that needs the operator, and lead a typed turn with
 the message count: `docs/conventions/iterm-integration.md` → "Quiet
 message turns".
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad or a fixed shared name.
+A worktree's scratch goes with the worktree; a base session's goes 7
+days after its last write (the upkeep purge's `scratch` bucket).
+
+<!-- render:end task-scratch -->
+
 <!-- render:begin board-tool-shapes -->
 
 **Board-tool call shapes** — copy whole, never probe `--help`:
@@ -85,22 +102,23 @@ message turns".
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py list --state Todo --compact
-python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --pairs <scratch>/pairs.json
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
-python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
-python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
-  [--grep '<re>']
-python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
-python3 .claude/tools/linear_issue.py create --body-dir <dir> \
+python3 .claude/tools/linear_issue.py read ENG-<n> --out <scratch>/<n>.md
+python3 .claude/tools/linear_issue.py comments ENG-<n> \
+  --out <scratch>/<n>-comments.md [--grep '<re>']
+python3 .claude/tools/linear_issue.py append --id ENG-<n> \
+  --file <scratch>/<file>
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   --state Backlog [--milestone 'Session pending'] \
   [--parent ENG-<n>] [--claude-urgent]
-python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
+python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] [--notes <file>] issue <n>
+  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -175,12 +193,12 @@ landing check, the board read, Next and the holds, the parked counts, the first
 cut of the collision clusters and the state-of-play write — is the **curator's**
 (`curate` → "Bootstrap: the state of play"), so this session reads the result
 and keeps the live day. Read the Planning document with
-`python3 .claude/tools/planning_doc.py --out <scratch>`, which spills it and
-prints only the heading map, and slice the dump with
-`read_result.py <scratch> --section <re>` (**never a whole `Read`**), and
-never `In-session notes` but on a relaunch (its predecessor's checkpoint). **The
-document is read once**; a later check is a `--section` read, never the whole
-body twice.
+`python3 .claude/tools/planning_doc.py --out <scratch>/planning.md`, which
+spills it and prints only the heading map, and slice the dump with
+`read_result.py <scratch>/planning.md --section <re>` (**never a whole
+`Read`**), and never `In-session notes` but on a relaunch (its predecessor's
+checkpoint). **The document is read once**; a later check is a `--section` read,
+never the whole body twice.
 
 **No `Bootstrap stamp` of today** means the curator's write has not
 landed. Run `ListAgents`: with a live `curate-<day>`, say

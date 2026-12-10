@@ -201,18 +201,18 @@ Concrete rules:
   backticks, braces, and quotes trip the "brace with quote character
   (expansion obfuscation)" guard and force manual approval *every
   time*, even though the command prefix is allow-listed. Write the
-  content to a throwaway file with the Write tool (e.g. under `/tmp`)
-  and hand the command its path via the matching `--*-file` flag —
-  `git commit -F /tmp/<f>.txt` — so only a stable, globbable path rides
-  the command line and the call reduces to a `prefix:*` rule. (PR
+  content to a file with the Write tool and hand the command its path
+  via the matching `--*-file` flag — `git commit -F <scratch>/<f>.txt`
+  — so only a stable, globbable path rides the command line and the
+  call reduces to a `prefix:*` rule. (PR
   titles and bodies are **no longer** a shell concern: they go through
   the GitHub MCP as structured tool arguments — see
   [GitHub via MCP](github-mcp.md) → "the deliberate exceptions" — so
   there is no `--body-file`
   workaround to manage.)
 
-  **A task session keeps that file in `.claude/scratch/`**, its
-  worktree's git-ignored scratch, because `/tmp` and the harness
+  **`<scratch>` is the directory `scratch_path.py dir` prints**, the
+  session's git-ignored scratch, because a temp root and the client
   scratchpad do not survive a session restart, and a `-F` message
   staged behind a commit that *failed* is exactly what gets lost. One
   session restarted twice (a usage interruption, then a resume); both

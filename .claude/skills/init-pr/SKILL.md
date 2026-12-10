@@ -29,15 +29,18 @@ entry, and the figures there.
 
 <!-- render:begin task-scratch -->
 
-**Task scratch is `.claude/scratch/` in this worktree** — every
-`<scratchpad>` path below means that directory. It is per-worktree,
-git-ignored and durable across an overnight resume, which
-`/private/tmp` and the harness scratchpad are not: a resumed session
-finds its spec, facts, briefs, verdicts and body files where it left
-them, rather than re-authoring each one. Never write a task artifact
-to a shared temp root or the harness scratchpad. The directory goes
-with the worktree when the upkeep prune removes it, so nothing there
-outlives the issue.
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad or a fixed shared name.
+A worktree's scratch goes with the worktree; a base session's goes 7
+days after its last write (the upkeep purge's `scratch` bucket).
 
 <!-- render:end task-scratch -->
 
@@ -211,7 +214,7 @@ The four rules specific to `init-pr`:
    committed tool, never by reading the convention doc to quote it:
 
    ```sh
-   python3 .claude/tools/lens_preamble.py --out <scratchpad>/brief.md \
+   python3 .claude/tools/lens_preamble.py --out <scratch>/brief.md \
      --no-facts
    ```
 
@@ -321,7 +324,7 @@ The reminders neither states:
 
   ```sh
   python3 .claude/tools/review_diff.py --base main \
-    --out <scratchpad>/overlap.txt --overlap
+    --out <scratch>/overlap.txt --overlap
   ```
 
   When an open PR already shapes the same surface, build on its shape
@@ -410,7 +413,7 @@ The reminders neither states:
      failed. Do pull the comments — acceptance criteria sometimes
      live in an anchored one — zero-echo, beside the spec, never
      through `list_comments`:
-     `linear_issue.py comments --out <scratchpad>/comments.md ENG-<n>`.
+     `linear_issue.py comments --out <scratch>/comments.md ENG-<n>`.
      It prints `N comment(s), B bytes`; read the file only when N > 0.
      `review-pr` reuses it.
 
@@ -495,7 +498,7 @@ The reminders neither states:
 
    ```sh
    python3 .claude/tools/review_diff.py --base main \
-     --out <scratchpad>/review-diff.txt
+     --out <scratch>/review-diff.txt
    ```
 
    Read `files` and per-file `changes`. A non-zero exit with
