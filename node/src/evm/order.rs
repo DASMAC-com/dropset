@@ -4,7 +4,7 @@
 
 use alloy_primitives::{Address, B256};
 
-use super::stream::{ChainLog, LogFilter, LostCause};
+use super::stream::{BlockRef, ChainLog, LogFilter, LostCause};
 
 /// Where the next log of a stream may fall.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,7 +18,8 @@ enum Expected {
         hash: B256,
         log_index: u32,
     },
-    /// After removed logs: at this block number or later, any hash.
+    /// After removed logs: at this block number or later, with a hash
+    /// none of them carried.
     From { number: u64 },
 }
 
@@ -27,6 +28,9 @@ enum Expected {
 pub struct StreamOrder {
     addresses: Vec<Address>,
     expected: Expected,
+    /// The blocks of the removed logs since the last accepted log. A log
+    /// of one of them, not marked removed, is a stale repeat.
+    removed: Vec<BlockRef>,
 }
 
 impl StreamOrder {
@@ -34,6 +38,7 @@ impl StreamOrder {
         StreamOrder {
             addresses: filter.addresses.clone(),
             expected: Expected::Anywhere,
+            removed: Vec::new(),
         }
     }
 
@@ -44,11 +49,16 @@ impl StreamOrder {
             return Err(LostCause::Invalid);
         }
         let number = log.block.number;
-        // A removed log only ever moves the position back. A replaced block
-        // in which the pool had no log sends nothing, so the replacing logs
-        // may start below the lowest removed one; above the last accepted
-        // log, any hash is already accepted.
+        // A removed log only ever moves the position back. Above the last
+        // accepted log any hash is already accepted, so a removed log there
+        // leaves the position alone. At or below it, the position moves to
+        // the removed log's block: a replaced block in which the pool had
+        // no log sends nothing, so a replacing log below that block is
+        // refused, a resync rather than a wrong state.
         if removed {
+            if !self.removed.contains(&log.block) {
+                self.removed.push(log.block);
+            }
             self.expected = match self.expected {
                 Expected::Anywhere => Expected::Anywhere,
                 Expected::From { number: from } => Expected::From {
@@ -71,9 +81,10 @@ impl StreamOrder {
                     || (number == last && log.block.hash == hash && log.log_index > log_index)
             }
         };
-        if !in_order {
+        if !in_order || self.removed.contains(&log.block) {
             return Err(LostCause::OutOfOrder);
         }
+        self.removed.clear();
         self.expected = Expected::After {
             number,
             hash: log.block.hash,
@@ -181,6 +192,34 @@ mod tests {
             Err(LostCause::OutOfOrder)
         );
         assert_eq!(order.check(&log(11, 4, 0), false), Ok(()));
+    }
+
+    #[test]
+    fn rule_3_a_removed_block_comes_back_only_with_a_new_hash() {
+        let mut order = order();
+        order.check(&log(11, 2, 0), false).unwrap();
+        order.check(&log(12, 3, 0), false).unwrap();
+        order.check(&log(12, 3, 0), true).unwrap();
+        // A late repeat of the removed log, not marked removed.
+        assert_eq!(
+            order.clone().check(&log(12, 3, 0), false),
+            Err(LostCause::OutOfOrder)
+        );
+        assert_eq!(
+            order.clone().check(&log(12, 3, 1), false),
+            Err(LostCause::OutOfOrder)
+        );
+        // Removed above the last accepted log: still refused.
+        let mut above = super::tests::order();
+        above.check(&log(11, 2, 0), false).unwrap();
+        above.check(&log(13, 4, 0), true).unwrap();
+        assert_eq!(
+            above.check(&log(13, 4, 0), false),
+            Err(LostCause::OutOfOrder)
+        );
+        // The replacing block is accepted, and clears the removed set.
+        assert_eq!(order.check(&log(12, 5, 0), false), Ok(()));
+        assert_eq!(order.check(&log(13, 3, 0), false), Ok(()));
     }
 
     #[test]

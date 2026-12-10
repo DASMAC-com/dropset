@@ -3,7 +3,9 @@
 //! The model test: random chain histories, fed through `StreamOrder` and
 //! an `UndoBuffer` the way a consumer applies them, must leave the toy
 //! state equal to the reference chain's after every message, or signal a
-//! resync. A silent difference fails.
+//! resync. A silent difference fails. After a dropped message the values
+//! cannot see a difference, so a history is checked only up to its first
+//! drop.
 
 #![allow(
     clippy::arithmetic_side_effects,
@@ -46,8 +48,9 @@ struct Message {
 
 struct History {
     messages: Vec<Message>,
-    /// A message was dropped: a later state may differ unseen.
-    blind: bool,
+    /// Where the first dropped message would have been: from there on a
+    /// state may differ unseen, so only states before it are checked.
+    blind_from: Option<usize>,
 }
 
 fn chain_log(block: BlockRef, log_index: u32, value: u64) -> ChainLog {
@@ -75,7 +78,7 @@ struct Faults {
     drops: bool,
 }
 
-/// Sends `log`, tagged with the reference state `applied` sums to: or,
+/// Sends `log`, tagged with the sum of `applied` as its reference state;
 /// on a faulty seed, drops it or sends it twice.
 fn send(
     rng: &mut StdRng,
@@ -87,7 +90,7 @@ fn send(
 ) {
     let expected = applied.iter().map(|(_, value)| value).sum();
     if faults.drops && rng.gen_ratio(1, 40) {
-        history.blind = true;
+        history.blind_from.get_or_insert(history.messages.len());
         return;
     }
     let copies = if faults.duplicates && rng.gen_ratio(1, 40) {
@@ -104,8 +107,9 @@ fn send(
     }
 }
 
-/// Builds a history: blocks extend the chain, reorgs replace one block up
-/// to more than `DEPTH`, and on some seeds messages are repeated or
+/// Builds a history: blocks extend the chain, and reorgs replace from one
+/// block to more than `DEPTH` blocks. On some seeds messages are repeated,
+/// at once or as a stale log of a removed block after its removal, or
 /// dropped.
 fn generate(seed: u64) -> History {
     let mut rng = StdRng::seed_from_u64(seed);
@@ -123,7 +127,7 @@ fn generate(seed: u64) -> History {
     let mut applied: Vec<(u64, u64)> = Vec::new();
     let mut history = History {
         messages: Vec::new(),
-        blind: false,
+        blind_from: None,
     };
 
     for _ in 0..STEPS {
@@ -149,9 +153,20 @@ fn generate(seed: u64) -> History {
             if rng.gen_bool(0.5) {
                 removed.reverse();
             }
-            for log in removed {
+            for log in &removed {
                 applied.retain(|&(number, _)| number < log.block.number);
-                send(&mut rng, &faults, &mut history, &applied, log, true);
+                send(&mut rng, &faults, &mut history, &applied, log.clone(), true);
+            }
+            // A stale repeat: a removed log sent again, not marked removed.
+            // The chain is unchanged by it, so a consumer that accepts it
+            // differs from the reference.
+            if faults.duplicates && !removed.is_empty() && rng.gen_ratio(1, 3) {
+                let stale = removed[rng.gen_range(0..removed.len())].clone();
+                history.messages.push(Message {
+                    log: stale,
+                    removed: false,
+                    expected: applied.iter().map(|(_, value)| value).sum(),
+                });
             }
         } else {
             let number = tip + 1;
@@ -188,14 +203,14 @@ fn generate(seed: u64) -> History {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Outcome {
     Completed,
-    /// `OutOfOrder`, `Mismatch` or `UndoError`.
+    /// Any `check` error, `Mismatch` or `UndoError`.
     Resync,
     TooDeep,
 }
 
 /// The consumer's part: on a log, check, apply, record; on a removed
-/// log, check, roll back. Asserts the state after every message unless
-/// the history is blind.
+/// log, check, roll back. Asserts the state after every message before
+/// the first dropped one.
 fn consume(seed: u64, history: &History) -> Outcome {
     let filter = LogFilter::new(vec![POOL], Default::default()).unwrap();
     let mut order = StreamOrder::new(&filter);
@@ -228,7 +243,7 @@ fn consume(seed: u64, history: &History) -> Outcome {
                 return Outcome::Resync;
             }
         }
-        if !history.blind {
+        if history.blind_from.is_none_or(|from| at < from) {
             assert_eq!(
                 state, message.expected,
                 "seed {seed}, message {at}: a silent difference"
@@ -244,7 +259,7 @@ fn every_history_matches_the_reference_or_resyncs() {
     for seed in 0..SEEDS {
         let history = generate(seed);
         let outcome = consume(seed, &history);
-        if history.blind {
+        if history.blind_from.is_some() {
             continue;
         }
         match outcome {

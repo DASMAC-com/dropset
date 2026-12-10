@@ -605,24 +605,26 @@ number; the newest blocks can be replaced (a reorg), and the provider then sends
 the replaced block's logs again marked removed. The module keeps the model's
 lint rules (no overflow, no `as`, no panic). Its address, hash and byte types
 come from `alloy-primitives`, the node's one EVM dependency, with no features;
-its 256-bit integer is the model's `ruint`, one copy.
+that crate's 256-bit integer is the model's `ruint`, one copy.
 
 - **The stream types.** A block is named only by a `BlockRef` (number and hash),
-  since two rival blocks can share a number. A `ChainLog` carries the
-  provider's message as received (`raw`). A stream delivers `Log`, `Removed`
+  since two rival blocks can share a number. A `ChainLog` carries the log object
+  it was parsed from, as received (`raw`). A stream delivers `Log`, `Removed`
   and, always last, `Lost` with a cause (`Disconnected`, `Failover`,
   `OutOfOrder`, `Invalid`, `Stalled`, `Lagged`, `Shutdown`), which every
   consumer treats alike: exclude the market, then resync. A `LogFilter` refuses
   an empty address list.
 - **`ChainLog::parse`** reads one log object of a logs notification and its
   `removed` flag. A pending log (no block hash, block number or log index), a
-  message that does not parse, or one over 4 MB is `Invalid`.
+  message that does not parse, one with more than four topics, or one over 4 MB
+  is `Invalid`.
 - **`StreamOrder`** accepts the first log anywhere, then only a log of the
   filter's addresses that sorts strictly after the last by (block number, log
   index), with the same hash at the same number; else `OutOfOrder`. A removed
   log moves the expected position back to the start of its block (the lowest,
-  over a run of them), after which a new hash is accepted there; it never moves
-  the position forward, since a replaced block without a pool log sends none.
+  over a run of them), after which that block is accepted again only with a new
+  hash, so a stale repeat of a removed log is `OutOfOrder`. It never moves the
+  position forward, since a replaced block without a pool log sends none.
 - **`HeightWatch`** takes the chain height the caller polls. A rise is
   `Rising`; a run of `stall_polls` flat polls is `Stalled`, and the caller moves
   to the next endpoint. If that endpoint's first height is no higher, the chain
@@ -636,9 +638,10 @@ its 256-bit integer is the model's `ruint`, one copy.
   before it is held.
 
 A model test drives random chain histories, with reorgs past the depth and
-repeated and dropped messages, through the order check and the buffer, and
-requires the state to match the chain after every message or a resync to be
-signalled.
+repeated (stale ones included) and dropped messages, through the order check and
+the buffer, and requires the state to match the chain after every message or a
+resync to be signalled. After a dropped message a difference can pass unseen, so
+a history is checked only up to its first drop.
 
 ## The supervisor
 

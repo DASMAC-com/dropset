@@ -107,10 +107,8 @@ impl<S> UndoBuffer<S> {
 
     /// Steps back past the block of a removed log.
     pub fn rollback(&mut self, removed: &BlockRef) -> Rollback<S> {
-        let Some(newest) = self.entries.back() else {
-            return Rollback::AlreadyDone;
-        };
-        if newest.block.number < removed.number {
+        let newest_below = |newest: &Entry<S>| newest.block.number < removed.number;
+        if self.entries.back().is_none_or(newest_below) {
             return Rollback::AlreadyDone;
         }
         let at_removed = self
@@ -127,6 +125,8 @@ impl<S> UndoBuffer<S> {
             return Rollback::TooDeep;
         }
         self.entries.truncate(keep);
+        // `keep` is at least one, so the `None` arm is never reached; the
+        // module's lints refuse the `expect` that would say so.
         match self.entries.back() {
             Some(entry) => Rollback::Restored {
                 block: entry.block,

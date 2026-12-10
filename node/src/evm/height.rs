@@ -72,7 +72,6 @@ impl HeightWatch {
             }
             Phase::Halted { height: halted, .. } if height > halted => {
                 self.phase = Phase::Watching;
-                self.flat = 0;
                 HeightVerdict::Resumed
             }
             Phase::Halted { .. } => HeightVerdict::Halted,
@@ -188,5 +187,16 @@ mod tests {
         assert_eq!(watch.status(), ChainStatus::Live);
         assert_eq!(watch.on_height(12, UnixMicros(9)), HeightVerdict::Rising);
         assert_eq!(watch.on_height(12, UnixMicros(9)), HeightVerdict::Waiting);
+    }
+
+    #[test]
+    fn rule_4_resumes_above_the_halted_height_even_below_the_highest() {
+        // Stalled at 10, halted at 8 on the next endpoint: 9 resumes.
+        let mut watch = stalled_at(10);
+        watch.on_height(8, UnixMicros(5));
+        assert_eq!(watch.on_height(9, UnixMicros(6)), HeightVerdict::Resumed);
+        assert_eq!(watch.status(), ChainStatus::Live);
+        // 10 is no higher than the highest seen, so it is flat.
+        assert_eq!(watch.on_height(10, UnixMicros(7)), HeightVerdict::Waiting);
     }
 }

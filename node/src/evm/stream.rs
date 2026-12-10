@@ -12,6 +12,9 @@ use crate::model::UnixMicros;
 /// The largest log message the parser reads; a longer one is `Invalid`.
 const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
+/// The most topics an EVM log carries (`LOG0` to `LOG4`).
+const MAX_TOPICS: usize = 4;
+
 /// A block, named by its number and its hash together. Two rival blocks
 /// can share a number, so a bare number never names one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -30,7 +33,7 @@ pub struct ChainLog {
     pub topics: Vec<B256>,
     pub data: Bytes,
     pub received: UnixMicros,
-    /// The provider's message exactly as received.
+    /// The log object handed to `parse`, exactly as the provider sent it.
     pub raw: Arc<str>,
 }
 
@@ -86,8 +89,9 @@ impl LogFilter {
 impl ChainLog {
     /// Parses the JSON log object of a logs notification, returning the
     /// log and its `removed` flag (absent means false). A message over
-    /// 4 MB, one that does not parse, or a pending log (no block hash,
-    /// block number or log index) is `Invalid`.
+    /// 4 MB, one that does not parse, one with more than four topics (the
+    /// most an EVM log carries), or a pending log (no block hash, block
+    /// number or log index) is `Invalid`.
     pub fn parse(raw: Arc<str>, received: UnixMicros) -> Result<(ChainLog, bool), LostCause> {
         if raw.len() > MAX_MESSAGE_BYTES {
             return Err(LostCause::Invalid);
@@ -101,6 +105,7 @@ impl ChainLog {
         let topics = object
             .get("topics")
             .and_then(Value::as_array)
+            .filter(|topics| topics.len() <= MAX_TOPICS)
             .ok_or(LostCause::Invalid)?
             .iter()
             .map(|topic| topic.as_str().and_then(|text| B256::from_str(text).ok()))
@@ -215,14 +220,24 @@ mod tests {
     }
 
     #[test]
+    fn four_topics_is_the_most() {
+        let raw = message(&[("topics", Value::Array(vec![TOPIC.into(); 4]))]);
+        assert_eq!(
+            ChainLog::parse(raw, UnixMicros(0)).unwrap().0.topics.len(),
+            4
+        );
+    }
+
+    #[test]
     fn a_malformed_message_is_invalid() {
-        let bad: [(&str, Value); 6] = [
+        let bad: [(&str, Value); 7] = [
             ("blockNumber", "436".into()),
             ("blockNumber", "0x".into()),
             ("blockNumber", "0x+1".into()),
             ("logIndex", "0x100000000".into()),
             ("address", "0x12".into()),
             ("topics", Value::Array(vec![1.into()])),
+            ("topics", Value::Array(vec![TOPIC.into(); 5])),
         ];
         for (key, value) in bad {
             let raw = message(&[(key, value.clone())]);
