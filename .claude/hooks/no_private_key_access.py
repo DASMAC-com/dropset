@@ -55,8 +55,9 @@ that reaches toward them:
    ``infra/localnet/secrets.local.env``, ``frontend/.env.local`` and
    ``~/.config/1Password/ssh/agent.toml`` — and the dev config
    ``.claude/config/dev.toml`` (rule 1's deny-list: a session swapping it
-   for decoys would turn the name checks off without failing closed) may
-   not be mutated, through
+   for decoys would turn the name checks off without failing closed; its
+   writer ``dev_config.py import-env`` is denied too) may not be mutated,
+   through
    ``Edit`` / ``Write`` / ``MultiEdit`` or through Bash (a redirection, or a
    mutating command such as ``rm``, ``mv``, ``cp``, ``ln``, ``tee`` or
    ``sed -i`` naming one, a directory destination included). A path is
@@ -144,6 +145,9 @@ OP_SCHEME = "op://"
 # A bare `op` word (`/opt/homebrew/bin/op` included), denied on the same
 # fail-closed path only when the shared tokenizer did not import.
 OP_WORD_RE = re.compile(r"(?<![\w.-])op(?![\w.-])")
+# The dev config's writer, as a script or a module, then its subcommand in the
+# same command segment.
+CONFIG_WRITER_RE = re.compile(r"\bdev_config(?:\.py)?\b[^\n;&|]*\bimport-env\b")
 
 # A segment may hold spaces, as a multi-word title does, but never runs into a
 # following reference (`op://a/b op://v/Key title/k` is two references). The
@@ -317,6 +321,18 @@ def _name_reason(text, vaults, titles):
             return "the command references a private-key item"
     if SOCKET_FILE in low and any(m in low for m in SOCKET_MARKERS):
         return "the command names the 1Password SSH agent socket"
+    return None
+
+
+def _config_write_reason(text):
+    """Rule 5 for the dev config's own writer, which names no path to match.
+
+    ``dev_config.py import-env`` rewrites the deny-list from the environment
+    it is handed, so a session setting decoy values could turn rule 1 off
+    without failing closed. Denied in one segment, raw, quotes removed.
+    """
+    if CONFIG_WRITER_RE.search(_plain(text)):
+        return "`dev_config.py import-env`, which rewrites this guard's deny-list"
     return None
 
 
@@ -725,7 +741,7 @@ def _evaluate(payload, env, cwd, config):
         cmd = tool_input.get("command", "")
         if isinstance(cmd, str) and cmd.strip():
             vaults, titles, problem = deny_list(config, env)
-            reason = _name_reason(cmd, vaults, titles)
+            reason = _name_reason(cmd, vaults, titles) or _config_write_reason(cmd)
             if reason is None and problem:
                 reason = _unread_reason(cmd)
             reason = reason or _scan(cmd, cwd)

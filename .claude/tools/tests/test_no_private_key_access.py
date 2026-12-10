@@ -454,6 +454,20 @@ class ReferenceFileTests(Base):
         )
         self.assertEqual(_edit("Edit", ".claude/config/dev.example.toml")[0], 0)
 
+    def test_the_dev_configs_writer_is_denied(self):
+        """`import-env` rewrites the deny-list from decoy env values."""
+        self.assertBlocked(
+            "DS_OP_PRIVATE_KEYS_VAULT=zzz python3 .claude/tools/dev_config.py"
+            " import-env --force",
+            "python3 -m dev_config import-env",
+            "ls; python3 '.claude/tools/dev_config.py' 'import-env'",
+        )
+        self.assertAllowed(
+            "python3 .claude/tools/dev_config.py get fleet.total",
+            "python3 .claude/tools/dev_config_check.py --live",
+            "grep -n import-env docs/x.md; python3 .claude/tools/dev_config.py get a.b",
+        )
+
 
 class MessageTests(unittest.TestCase):
     def test_the_message_names_the_trip_and_the_rule(self):
