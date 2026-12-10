@@ -1040,13 +1040,33 @@ class ImageTests(unittest.TestCase):
     def test_an_unreachable_registry_is_one_failed_scanner_line(self):
         for fetch, needle in (
             (hub_fetch(status=429), "answered 429"),
-            (hub_fetch(status=0), "failed"),
+            (hub_fetch(status=0), "Docker Hub failed"),
             (hub_fetch(rust={"name": "1-bookworm"}), "no digest"),
         ):
             with self.subTest(needle=needle):
                 stale, errors = deps_audit.check_images(fetch, self.images())
                 self.assertEqual(len(errors), 1)
                 self.assertTrue(errors[0].startswith("images: "))
+                self.assertIn(needle, errors[0])
+
+    def test_a_malformed_tag_list_is_a_failed_scanner_never_a_pass(self):
+        rust = json.dumps({"name": "1-bookworm", "digest": RUST_PIN})
+        rows = [tag_row("bookworm-20261123-slim")]
+        for reply, needle in (
+            # A list that never names the pin: a broken filter, not current.
+            ({"next": None, "results": [tag_row("bookworm-slim")]}, "no tag"),
+            ({"next": None}, "has no 'results'"),
+            ({"next": 2, "results": rows}, "paged off"),
+            ({"next": "https://example.invalid/x", "results": rows}, "paged off"),
+        ):
+
+            def fetch(url, timeout, reply=reply):
+                return 200, rust if url.startswith(RUST_TAG) else json.dumps(reply)
+
+            with self.subTest(needle=needle):
+                stale, errors = deps_audit.check_images(fetch, self.images())
+                self.assertEqual(stale, [])
+                self.assertEqual(len(errors), 1)
                 self.assertIn(needle, errors[0])
 
     def test_a_runaway_tag_list_fails(self):

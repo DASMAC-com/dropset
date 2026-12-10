@@ -736,17 +736,22 @@ def newest_dated(fetch: Fetcher, pin: dict, dated: re.Match) -> str:
     query = urllib.parse.urlencode({"name": name, "page_size": HUB_PAGE})
     url: str | None = f"{DOCKER_HUB_API}/{hub_repo(pin['image'])}/tags?{query}"
     newest = (dated.group("date"), pin["tag"])
+    # A list that never names the pin itself is a broken lookup, not a pass.
+    seen = False
     for _ in range(HUB_PAGES):
         data = _hub_json(fetch, url)
         for row in data["results"]:
+            seen = seen or row["name"] == pin["tag"]
             found = line.match(row["name"])
             if found and found.group(1) > newest[0]:
                 newest = (found.group(1), row["name"])
         url = data.get("next")
         if not url:
+            if not seen:
+                raise ValueError(f"Docker Hub listed no tag {pin['tag']}")
             return newest[1]
-        if not url.startswith(f"{DOCKER_HUB_API}/"):
-            raise ValueError(f"Docker Hub paged off its API: {url[:80]}")
+        if not isinstance(url, str) or not url.startswith(f"{DOCKER_HUB_API}/"):
+            raise ValueError(f"Docker Hub paged off its API: {str(url)[:80]}")
     raise RuntimeError(f"Docker Hub tag list ran past {HUB_PAGES} pages")
 
 
@@ -779,7 +784,9 @@ def check_images(fetch: Fetcher, images: list[dict]) -> tuple[list[str], list[st
                 if digest != pin["digest"]:
                     was, now = pin["digest"][7:19], digest[7:19]
                     stale.append(f"{name}@{was} -> @{now} ({pin['where']})")
-        except (RuntimeError, ValueError, KeyError, TypeError) as e:
+        except KeyError as e:
+            failures.append(f"{name}: Docker Hub reply has no {e}")
+        except (RuntimeError, ValueError, TypeError) as e:
             failures.append(f"{name}: {first_line(str(e))}")
     errors = (
         [f"images: {len(failures)} lookup(s) failed, first {failures[0]}"]

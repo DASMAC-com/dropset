@@ -1153,9 +1153,10 @@ run time any reference not fixed to a full commit.
 `node/Dockerfile` is pinned by tag and the digest of its multi-arch index. No
 advisory names an image build, since a Debian image takes its security fixes as
 a newer build, so the daily dependency audit asks Docker Hub anonymously whether
-each pin is current: for the dated runtime tag, whether its line has a newer
-dated release; for the build stage's major-only tag, whether its digest has
-moved. It lists each stale pin (the image, the pinned build, the newest) and
-counts an unreachable registry as a failed scanner. It only reports: a stale pin
-is raised by an ordinary task with its own issue, whose PR leaves the node's
-version unchanged and ships with the next node release.
+each pin is current: for a dated tag (the runtime's), whether its line has a
+newer dated release; for any other tag (the build stage's major-only one),
+whether its digest has moved. It lists each stale pin (the image, the pinned
+build, the newest) and counts an unreachable registry as a failed scanner. It
+only reports: a stale pin is raised by an ordinary task with its own issue,
+whose PR leaves the node's version unchanged and ships with the next node
+release.
