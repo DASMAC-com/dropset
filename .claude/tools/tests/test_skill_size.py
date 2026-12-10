@@ -447,7 +447,9 @@ class Changed(Fixture):
         self.assertIn("a frozen file shrank", out)
 
     def test_a_dash_led_base_is_refused_not_read_as_a_flag(self):
-        code, _, err = self.run_tool("--changed", "--base=--all")
+        # `--octopus` alone resolves to HEAD as a flag, which would measure
+        # every delta against HEAD; as a ref name it does not resolve.
+        code, _, err = self.run_tool("--changed", "--base=--octopus")
         self.assertEqual(code, 2)
         self.assertIn("no merge base", err)
 
