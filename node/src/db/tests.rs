@@ -438,3 +438,4 @@ fn every_migration_is_a_pair_and_they_ascend() {
 }
 
 mod container;
+mod seeded;
