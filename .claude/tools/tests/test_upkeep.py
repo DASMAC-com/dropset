@@ -2180,6 +2180,11 @@ class PassTests(unittest.TestCase):
                 {"findings": [], "delta": old, "unchecked_pins": ["w:8"]},
                 upkeep.ATTENTION,
             ),
+            # A stale base image is a newer build waiting to be taken.
+            (
+                {"findings": [], "delta": old, "stale_images": ["rust:1 -> @x"]},
+                upkeep.ATTENTION,
+            ),
         ]
         for payload, kind in cases:
             _calls, step = self._deps_step(1, {"line": "x", "errors": [], **payload})
