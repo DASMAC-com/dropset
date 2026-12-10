@@ -1,9 +1,26 @@
+// cspell:word adbin
+// cspell:word adnum
+// cspell:word adrelid
+// cspell:word attcollation
+// cspell:word attgenerated
+// cspell:word attidentity
+// cspell:word attisdropped
+// cspell:word attname
+// cspell:word attnotnull
+// cspell:word attnum
+// cspell:word attrdef
+// cspell:word attrelid
+// cspell:word atttypid
+// cspell:word atttypmod
 // cspell:word conname
 // cspell:word connamespace
 // cspell:word conrelid
 // cspell:word constraintdef
 // cspell:word indexdef
 // cspell:word regnamespace
+// cspell:word relkind
+// cspell:word relname
+// cspell:word relnamespace
 // cspell:word schemaname
 // cspell:word tablename
 // cspell:word timestamptz
@@ -16,7 +33,7 @@
 //! runs them. See `docs/node.md`, "The database".
 //!
 //! SQLx reads every `.sql` file directly in `node/migrations/` as a
-//! migration, so the seeds sit one level down, in `node/migrations/seeds/`,
+//! migration, so the seeds sit one directory down, in `node/migrations/seeds/`,
 //! where it does not look.
 
 use std::borrow::Cow;
@@ -95,7 +112,7 @@ struct Snapshot {
     /// A column's position is left out: a down file that re-adds a dropped
     /// column cannot put it back in place, and nothing reads by position.
     schema: BTreeMap<String, Vec<String>>,
-    /// Per table: its rows as JSON, one a line, sorted.
+    /// Per table: its rows as JSON, one per line, sorted.
     rows: BTreeMap<String, String>,
 }
 
@@ -105,15 +122,24 @@ impl Snapshot {
     }
 }
 
+/// Every line keys on the bare table name. A column's type is read with its
+/// modifier (`varchar(32)`, not `varchar`), with its collation, identity and
+/// generated kind.
 const SCHEMA: &str = "\
-    SELECT table_name::text, format('column %s %s %s null=%s default=%s', \
-        column_name, data_type, udt_name, is_nullable, column_default) \
-    FROM information_schema.columns WHERE table_schema = 'public' \
+    SELECT c.relname::text, format( \
+        'column %s %s collate=%s null=%s identity=%s generated=%s default=%s', \
+        a.attname, format_type(a.atttypid, a.atttypmod), a.attcollation, \
+        NOT a.attnotnull, a.attidentity, a.attgenerated, \
+        pg_get_expr(d.adbin, d.adrelid)) \
+    FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
+    LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+    WHERE c.relnamespace = 'public'::regnamespace \
+        AND c.relkind IN ('r', 'p', 'v') AND a.attnum > 0 AND NOT a.attisdropped \
     UNION ALL \
-    SELECT conrelid::regclass::text, \
-        format('constraint %s %s', conname, pg_get_constraintdef(oid)) \
-    FROM pg_constraint \
-    WHERE connamespace = 'public'::regnamespace AND conrelid <> 0 \
+    SELECT c.relname::text, \
+        format('constraint %s %s', k.conname, pg_get_constraintdef(k.oid)) \
+    FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid \
+    WHERE k.connamespace = 'public'::regnamespace \
     UNION ALL \
     SELECT tablename::text, indexdef FROM pg_indexes WHERE schemaname = 'public' \
     ORDER BY 1, 2";
@@ -385,10 +411,9 @@ async fn the_seeded_check_fails_a_down_file_that_loses_rows() {
         }]
     );
     assert!(
-        checked[0].line().ends_with(
-            "rows not compared, its down file is marked \
-                                     `-- revert: rows not restored`"
-        ),
+        checked[0]
+            .line()
+            .ends_with("rows not compared, its down file is marked `-- revert: rows not restored`"),
         "{}",
         checked[0].line()
     );
@@ -399,6 +424,36 @@ async fn the_seeded_check_fails_a_down_file_that_loses_rows() {
     assert_eq!(
         error.expect_err("empty seed"),
         "0002_probe.seed.sql inserts no row"
+    );
+
+    // A type widened and never narrowed back fails on its modifier alone:
+    // the values are unchanged, and so is the type's name.
+    let widens = set_with(&[
+        (
+            2,
+            "probe",
+            "ALTER TABLE manifest_asset ADD COLUMN note VARCHAR(32);",
+            "ALTER TABLE manifest_asset DROP COLUMN note;",
+        ),
+        (
+            3,
+            "widen",
+            "ALTER TABLE manifest_asset ALTER COLUMN note TYPE VARCHAR(64);",
+            "SELECT 1;",
+        ),
+    ]);
+    let both = Seeds::from([
+        ("0002_probe.seed.sql".to_owned(), SEED.to_owned()),
+        (
+            "0003_widen.seed.sql".to_owned(),
+            "INSERT INTO manifest_asset (symbol, note) VALUES ('USDC', 'stable');".to_owned(),
+        ),
+    ]);
+    let opener = fresh(&mut admin, port, "widens").await;
+    let error = check_seeded(&opener, &widens, &both).await;
+    assert_eq!(
+        error.expect_err("widens"),
+        "migration 3: coming down did not restore manifest_asset"
     );
     admin.close().await.expect("close");
 }

@@ -902,8 +902,10 @@ opener at start and passes it to every connect and reconnect.
   every `.sql` file in `node/migrations/` as a migration. The seeded test
   migrates to the version before each one, loads its seed, records every
   table's schema and rows, goes up, comes down and compares, failing on any
-  difference and naming the table. A missing seed fails naming the file to add,
-  as do a seed that names no migration and a seed that inserts no row.
+  difference and naming the table. A column's type is compared with its length
+  or precision, so a text column widened from 32 characters to 64 and never
+  narrowed back fails. A missing seed fails naming the file to add; a seed that
+  names no migration after the first, or inserts no row, fails naming itself.
 - **`dropset-node db status`** prints one line: the database's highest applied
   version (0 for none), the highest this binary knows, and `match`,
   `database-behind` or `database-ahead`. It takes no lock and applies nothing.

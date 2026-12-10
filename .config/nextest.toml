@@ -1,0 +1,9 @@
+# cargo-nextest settings. Nextest shows a passing test's output only when
+# asked; the node's seeded migration test prints, for each migration, whether
+# its rows were compared or only its schema (a down file marked
+# `-- revert: rows not restored`), so its output is shown on success too
+# (docs/node.md, "The database").
+
+[[profile.default.overrides]]
+filter = 'package(dropset-node) & test(/::every_migration_gives_back_its_seeded_rows$/)'
+success-output = 'immediate'
