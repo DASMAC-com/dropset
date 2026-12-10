@@ -39,6 +39,7 @@ mod health;
 )]
 mod load;
 mod logger;
+mod messaging;
 // Scaffolding: only the storage signal uses a model type yet; the rest
 // have no caller until the parser, the manifest and the book are built on
 // them, and the first of those removes this.

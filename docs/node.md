@@ -348,8 +348,9 @@ start, and it outlives every run of the writer task.
   for the whole run. No writer is built yet, so every run reads this
   way.
 
-Every task's context carries a reader, which returns the state now or
-waits for the next change, a slow reader seeing only the latest. The
+It is a topic ("Topics and commands"): every task reads it through
+`topics.storage()`, whose reader returns the state now or waits for the
+next change, a slow reader seeing only the latest. The
 writing side is a separate handle the supervisor lends to the writer:
 one call marks an accepted batch, the other a failed write with its
 error text. The runtime only publishes the signal, logs its changes and
@@ -603,6 +604,41 @@ exit code 101, the code Rust exits with when `main` panics. A panic
 inside the hook aborts the node with Rust's own message on standard
 error; a second panic while one unwinds reaches the hook first, then
 aborts.
+
+## Topics and commands
+
+`node/src/messaging/` holds how the node's modules message each other;
+they never call each other. There are four kinds of message:
+
+- A **topic** is a value that changes: one latest value, one owner that
+  may publish it, and any task may read it. A reader that falls behind
+  skips to the newest and never gets a backlog.
+- A **record** is a fact sent down the record queue to storage, never
+  read back in the process.
+- A **command** is one module asking one other to act, through a
+  bounded inbox.
+- A **reply** is the answer to one command, sent once, to the asker.
+
+### Topics
+
+Every topic is read through one generic reader. Its first read returns
+the value now; after that it waits for a value newer than the last one
+it saw, so a reader busy through five publishes wakes once, with the
+fifth. Publishing never waits, whether or not anyone reads, and no
+reader can make it wait. A topic always has a value, and its value is
+cheap to copy. The runtime owns each topic and lends its writing end to
+each run of the owning task, so a reader outlives the owner's restarts.
+Once the topic is gone for good, the reader's wait returns `Closed`.
+
+Every task reaches every topic through one handle, `Topics`, in its
+context as `topics`. The supervisor builds it once, before any task
+starts. It holds no logic and no writing end: each method hands back the
+owner's own reader. The PR that first builds a topic or a command adds
+its row here.
+
+| Topic     | Method      | Owner                                     | Readers  |
+| --------- | ----------- | ----------------------------------------- | -------- |
+| `Storage` | `storage()` | the writer (the supervisor when it fails) | any task |
 
 ## The database
 

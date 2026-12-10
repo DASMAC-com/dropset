@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::panic_hook::NoteSlot;
 use super::{Runs, TaskError, TaskId, TaskKind};
-use crate::writer::StorageSignal;
+use crate::messaging::Topics;
 
 /// A market a task owns. A stand-in until the core types build lands its
 /// own market id, which replaces it.
@@ -90,9 +90,9 @@ impl fmt::Debug for TaskSpec {
 pub struct TaskContext {
     pub id: TaskId,
     pub stop: Stop,
-    /// Whether storage is up. A task may read or watch it, but never holds
-    /// up its own work on it.
-    pub storage: StorageSignal,
+    /// Every topic's reader. Storage, through `topics.storage()`, a task
+    /// may read or watch, but never holds up its own work on.
+    pub topics: Topics,
 }
 
 /// Tells a task when to end. Cheap to clone. Each task's handle is a
