@@ -8,7 +8,10 @@
 //   3. calls to /api/rpc settle near the app's steady rate after load, and
 //      the route refused none of the app's own;
 //   4. the page's document response set the `ds_session` cookie, and the
-//      first call to the route carried it;
+//      first call to the route carried it; and, for a returning visitor
+//      whose cookie lapsed (a second load carrying the page's ETag and no
+//      cookie, whose document may come back 304 without the cookie), the
+//      route's answer set one;
 //   5. the provider accepts a call carrying RPC_PROVIDER_ORIGIN and refuses
 //      one without it (its domain rule is set), and accepts a websocket
 //      handshake carrying it (one without is reported: a provider whose
@@ -364,6 +367,36 @@ async function drive(browser, providerHost) {
   };
 }
 
+// A returning visitor whose cookie lapsed: the page revalidated with its ETag
+// and no cookie, then one call to the route. A 304 carries no `set-cookie`
+// (Vercel's edge drops the proxy's), so the route's answer must set it. The
+// document's status is reported, not judged: `next start` need not answer 304.
+async function lapsedVisitor() {
+  const page = `http://localhost:${PORT}${PAGE}`;
+  const first = await fetch(page);
+  await first.body?.cancel();
+  const etag = first.headers.get("etag");
+  const doc = await fetch(page, {
+    headers: etag === null ? {} : { "if-none-match": etag },
+  });
+  await doc.body?.cancel();
+  const sets = (res) =>
+    res.headers.getSetCookie().some((c) => c.startsWith("ds_session="));
+  console.log(
+    `lapsed visitor: document ${etag === null ? "without an ETag" : "revalidated"}, HTTP ${doc.status}, ${sets(doc) ? "set" : "did not set"} ds_session`,
+  );
+  const call = await fetch(`http://localhost:${PORT}${ROUTE}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSlot" }),
+  });
+  await call.body?.cancel();
+  check(
+    sets(call),
+    `a route call without the cookie was handed one (HTTP ${call.status})`,
+  );
+}
+
 // The provider's domain rule: one call with the site's origin, one without.
 async function domainRule({ url, origin }) {
   const call = (headers) =>
@@ -513,6 +546,7 @@ async function main() {
       tally.firstRouteCookie,
       "the first route call carried the ds_session cookie",
     );
+    await lapsedVisitor();
   } finally {
     try {
       process.kill(-server.pid);

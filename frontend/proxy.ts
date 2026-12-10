@@ -1,8 +1,10 @@
 // The request proxy (Next's middleware): sets the session cookie the keyed
 // routes' limiter reads (lib/server/sessionCookie.ts) on a page's document
 // response. It runs on page paths only, when the request carries no
-// well-formed cookie. The API routes never set it: a page load fires many
-// calls at once, before any API response could.
+// well-formed cookie. The document is where it belongs, since a page load
+// fires many calls at once, before any API response could. The RPC route sets
+// it too, as the fallback for a document the edge answers 304: the proxy runs
+// on that request, but the 304 drops its `set-cookie`.
 
 import { type NextRequest, NextResponse } from "next/server";
 import {

@@ -1,12 +1,20 @@
 // Server-only: the session cookie that names a person to the keyed routes'
 // limiter (lib/server/clientLimit.ts). It is 16 random bytes, base64url
-// encoded, set by the request proxy (proxy.ts) on a page's document response
-// when the request carries none, or a malformed one. It lives 24 hours and is
-// not refreshed on use, so a tab left open past that falls back to its
-// address's shared person bucket until its next page load. It is not signed,
-// and the routes check its shape only: anyone can get one by fetching a page,
-// so it buys fairness inside a room, never a bound. It holds no wallet or user
-// data, and is never logged or sent upstream.
+// encoded, set when a request carries none, or a malformed one: by the
+// request proxy (proxy.ts) on a page's document response, and by the RPC
+// route (`withSession`, below) on its own. The route is the fallback for a
+// document the edge answers `304 Not Modified`, which drops the proxy's
+// `set-cookie`: a returning visitor whose cookie lapsed revalidates the page
+// with its ETag and gets no cookie from it. Until the first route response
+// lands, that visitor's calls share the address's person bucket. The cookie
+// lives 24 hours and is not refreshed on use; a tab left open past that is
+// handed a new one by its next route call. It is not signed, and the routes
+// check its shape only: anyone can get one by fetching a page or calling the
+// route (or make one up), so it buys
+// fairness inside a room, never a bound. It holds no wallet or user data, and
+// is never logged or sent upstream.
+
+import { NextResponse } from "next/server";
 
 export const SESSION_COOKIE = "ds_session";
 export const SESSION_MAX_AGE_SECS = 24 * 60 * 60;
@@ -46,3 +54,16 @@ export const SESSION_COOKIE_OPTIONS = {
   path: "/",
   maxAge: SESSION_MAX_AGE_SECS,
 } as const;
+
+// `res` with a fresh session cookie set when `req` carries no well-formed one,
+// else `res` itself. A page load's first calls go out together, so each may
+// be handed a different id; the browser keeps the last, and every later call
+// carries it. A response it sets one on is marked `private, no-store`: a
+// shared cache storing it would hand one id to every caller.
+export function withSession(req: Request, res: Response): Response {
+  if (sessionId(req) !== null) return res;
+  const out = new NextResponse(res.body, res);
+  out.cookies.set(SESSION_COOKIE, newSessionId(), SESSION_COOKIE_OPTIONS);
+  out.headers.set("cache-control", "private, no-store");
+  return out;
+}
