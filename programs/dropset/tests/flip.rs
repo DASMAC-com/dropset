@@ -728,11 +728,14 @@ fn take_a_flipped_book(
 }
 
 /// Vaults past ten that the fee-free take at the leg cap still fits on the
-/// default heap. Each one adds its ~640 B book reservation, about a leg's
-/// heap, so this is the cap's headroom in legs without the platform fee: it
-/// fits twelve vaults and faults at thirteen. With the fee, whose ATA
-/// create, transfer and event cost about two legs more, the take fits ten
-/// and faults at eleven ([`a_heap_frame_request_raises_the_heap_bound`]).
+/// default heap: it fits twelve and faults at thirteen. Each vault adds its
+/// ~640 B book reservation, so this pins the headroom in book bytes, the
+/// one heap load a test can add without editing the cap. With the fee, the
+/// take fits ten and faults at eleven
+/// ([`a_heap_frame_request_raises_the_heap_bound`]). The earlier one-off
+/// measurement with the cap edited (20 legs fit with the fee, 23 without)
+/// implies more headroom than these vault counts do, so a vault costs the
+/// heap more than a leg's ~570 B, or that measurement has gone stale.
 const FEE_FREE_HEADROOM_VAULTS: u32 = 2;
 
 /// The leg cap keeps a stated heap margin: the fee-free take at the cap
@@ -753,7 +756,8 @@ fn the_take_at_the_leg_cap_keeps_its_heap_headroom() {
 
 /// The fee-bearing take at the cap on a Token-2022 quote leg, whose
 /// `transfer_checked` and fee-ATA create run under the other token program,
-/// completes on the default heap like the SPL-token one.
+/// completes on the default heap like the SPL-token one, under
+/// [`TOKEN_2022_TAKE_CU`].
 #[test]
 fn a_take_at_the_leg_cap_completes_on_a_token_2022_leg() {
     let fixture = Fixture::bootstrap_with_quote(common::TOKEN_2022_PROGRAM_ID, |svm, auth| {
@@ -766,7 +770,18 @@ fn a_take_at_the_leg_cap_completes_on_a_token_2022_leg() {
         legs, MAX_LEGS_PER_SWAP as usize,
         "the take stops at the cap"
     );
+    assert!(
+        cu < TOKEN_2022_TAKE_CU,
+        "the Token-2022 take used {cu} CU, over its {TOKEN_2022_TAKE_CU} ceiling"
+    );
 }
+
+/// Ceiling on the Token-2022 take at the cap. It measures 245.9k CU; its
+/// taker and mints are not ground to first-bump ATAs (the grind knows only
+/// SPL-token legs), so the reading is fixed by the test's keys rather than
+/// the least its searches can cost. The ceiling keeps about two legs of
+/// slack.
+const TOKEN_2022_TAKE_CU: u64 = 260_000;
 
 /// A `RequestHeapFrame` raises the program's heap bound. The installed
 /// allocator (Pinocchio's `default_allocator!`, which Anchor v2 installs)
@@ -780,7 +795,11 @@ fn a_heap_frame_request_raises_the_heap_bound() {
     let vaults = VAULTS + 1;
     let err = take_a_flipped_book(Fixture::bootstrap_first_bump(), vaults, true, None)
         .expect_err("the fee-bearing take on eleven vaults outgrows the default heap");
-    assert!(err.contains("Access violation"), "a heap fault, not {err}");
+    // The heap region is the VM's `MM_HEAP_START`, 0x3_0000_0000.
+    assert!(
+        err.contains("Access violation") && err.contains("at address 0x3000"),
+        "a heap fault, not {err}"
+    );
     let (legs, cu) = take_a_flipped_book(
         Fixture::bootstrap_first_bump(),
         vaults,
@@ -810,8 +829,21 @@ const OWN_SIDE_DUST_TAKE_CU: u64 = 345_000;
 /// clients send ahead of a bare `swap`.
 #[test]
 fn the_worst_take_fits_the_swap_compute_budget() {
-    let (legs, honest, cu) = worst_take();
-    println!("worst take: 128 dust entries skipped, {legs} legs filled with the fee, {cu} CU");
+    let DustTake {
+        legs,
+        honest,
+        dust_resting,
+        cu,
+    } = worst_take();
+    println!(
+        "worst take: {dust_resting} dust entries skipped, {legs} legs filled with the fee, \
+         {cu} CU"
+    );
+    assert_eq!(
+        dust_resting,
+        2 * N_LEVELS * 8,
+        "both bid-side counters of every hostile level rest as dust"
+    );
     assert_eq!(
         legs, MAX_LEGS_PER_SWAP as usize,
         "the take stops at the cap"
@@ -828,8 +860,21 @@ fn the_worst_take_fits_the_swap_compute_budget() {
 /// skip each, and the take still settles against the honest vault.
 #[test]
 fn an_own_side_dust_take_fits_the_swap_compute_budget() {
-    let (legs, honest, cu) = own_side_dust_take();
-    println!("own-side dust take: 72 dust bids skipped, {legs} honest legs filled, {cu} CU");
+    let DustTake {
+        legs,
+        honest,
+        dust_resting,
+        cu,
+    } = own_side_dust_take();
+    println!(
+        "own-side dust take: {dust_resting} dust bids skipped, {legs} honest legs filled, \
+         {cu} CU"
+    );
+    assert_eq!(
+        dust_resting,
+        N_LEVELS * 9,
+        "every hostile bid rests as dust"
+    );
     assert_eq!(legs, N_LEVELS, "every honest bid fills");
     assert_eq!(honest, legs, "every dust bid is skipped, none filled");
     assert!(
@@ -877,23 +922,52 @@ fn buy_level(f: &mut Fixture, taker: &Keypair, sector: u32, level: usize, budget
     common::events::fills(&meta).len()
 }
 
-/// The fee-bearing whole-balance Sell's legs, the legs that came from the
-/// honest sectors (`honest_from` and up), and its CU.
-fn sell_the_book(f: &mut Fixture, taker: &Keypair, honest_from: u32) -> (usize, usize, u64) {
+/// What [`sell_the_book`] read: the take's legs, the legs that came from
+/// the honest sectors, the dust entries still resting on the hostile
+/// sectors' bid side after it, and its CU.
+#[derive(Debug)]
+struct DustTake {
+    legs: usize,
+    honest: usize,
+    dust_resting: usize,
+    cu: u64,
+}
+
+/// The fee-bearing whole-balance Sell on a book whose hostile vaults are
+/// sectors `0..honest_from`. A skip leaves an entry where it rests, so
+/// counting the hostile bid-side entries afterwards (own bids and asks
+/// flipped to bids) is what proves the take had that much dust to skip.
+fn sell_the_book(f: &mut Fixture, taker: &Keypair, honest_from: u32) -> DustTake {
     let meta = fee_bearing_take(f, taker, SELL, None).expect("the take completes");
     let fills = common::events::fills(&meta);
     let honest = fills
         .iter()
         .filter(|e| e.sector_idx.get() >= honest_from)
         .count();
-    (fills.len(), honest, meta.compute_units_consumed)
+    let dust_resting = (0..honest_from)
+        .map(|sector| {
+            let v = f.vault(sector);
+            (0..N_LEVELS)
+                .map(|l| {
+                    usize::from(v.remaining.bids[l].size.get() > 0)
+                        + usize::from(v.remaining.asks[l].flip_size.get() > 0)
+                })
+                .sum::<usize>()
+        })
+        .sum();
+    DustTake {
+        legs: fills.len(),
+        honest,
+        dust_resting,
+        cu: meta.compute_units_consumed,
+    }
 }
 
 /// Nine hostile vaults quote one-atom levels on the bid side, ahead of one
 /// honest vault, on a cold book. A Sell skips each of the 72 dust bids
 /// (one quote atom buys no whole base atom above price 1, so guard 1f
 /// skips the level-capped leg) and fills the honest vault's eight.
-fn own_side_dust_take() -> (usize, usize, u64) {
+fn own_side_dust_take() -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();
     open_vaults(&mut f, 9, hostile_reference(), DUST_ATOMS, DUST_ATOMS);
     open_vaults(&mut f, 1, ref_bits(), SEED_BASE, SEED_QUOTE);
@@ -906,7 +980,7 @@ fn own_side_dust_take() -> (usize, usize, u64) {
 /// atom (own bids, plus asks bought one atom each so they flip to one-atom
 /// bids), ahead of two honest vaults flipped the same way. A Sell skips the
 /// 128 dust entries, then fills 19 legs on the honest vaults.
-fn worst_take() -> (usize, usize, u64) {
+fn worst_take() -> DustTake {
     let mut f = Fixture::bootstrap_first_bump();
     let taker = f.first_bump_depositor(20_000_000, 50_000_000);
     open_vaults(&mut f, 8, hostile_reference(), DUST_ATOMS, DUST_ATOMS);

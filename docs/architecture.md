@@ -2830,39 +2830,39 @@ design:
   fits ten active vaults and faults at eleven, so a
   `max_vaults_per_market` raised past ten needs the take to request a
   larger heap frame (see the fill bullet below).
-- **The fill binds, so it is capped.** Each filled leg costs the heap a
-  compact 80 B record (the per-leg part of its `FillEvent`, widened into
-  the event only at emit time), a 48 B rollback snapshot, and the
-  emission's own allocations, roughly 450 B the bump allocator never
-  reclaims — about 570 B a leg. Records and snapshots are pre-sized to
-  `min(entries, MAX_LEGS_PER_SWAP)`, so no doubling leaks. The leg count
-  is attacker-shaped: one vault rests up to `2 × N_LEVELS` entries, own
-  plus flipped, and nothing floors a level's size, so without a bound a
-  vault quoting dust ahead of the honest book could abort every take on
-  the heap. So the walk fills at most **`MAX_LEGS_PER_SWAP` = 19** legs,
-  declared once in math-core and read by the engine and the off-chain
-  simulator alike, and stops there the way it stops on an exhausted
-  budget — the taker keeps the remainder and the `min_out` soft-revert
-  still runs. A book deeper than one transaction can settle gives a
-  bounded partial fill or a clean soft-revert, never a heap abort; past
-  one dust vault's sixteen entries a taker still fills three honest legs.
-  The sizing case is a fully flipped ten-vault book taken with the
-  market's maximum platform fee declared, whose ATA create, transfer and
-  event cost the heap about two legs more after the fills: a one-off
-  measurement with the cap edited found that 20 legs fit and 21 fault (23
-  and 24 without the fee), so the cap keeps one leg of headroom, and
-  `tests/flip.rs` pins that the fee-bearing take at the cap completes,
-  on an SPL-token and on a Token-2022 quote leg. Each vault past ten
-  costs the book ~640 B, about one leg, which is how the tests pin the
-  headroom without editing the cap: the fee-free take at the cap fits
-  two vaults past ten and faults at the third. A `RequestHeapFrame`
-  **does** raise the bound: the installed allocator (Pinocchio's
-  `default_allocator!`) ends at the 256 KiB maximum frame, so the bytes
-  of a requested frame are usable, and behind a 256 KiB request the
+- **The fill binds, so it is capped.** Each filled leg costs the heap a compact
+  80 B record (the per-leg part of its `FillEvent`, widened into the event only
+  at emit time), a 48 B rollback snapshot, and the emission's own allocations,
+  roughly 450 B the bump allocator never reclaims — about 570 B a leg. Records
+  and snapshots are pre-sized to `min(entries, MAX_LEGS_PER_SWAP)`, so no
+  doubling leaks. The leg count is attacker-shaped: one vault rests up to
+  `2 × N_LEVELS` entries, own plus flipped, and nothing floors a level's size,
+  so without a bound a vault quoting dust ahead of the honest book could abort
+  every take on the heap. So the walk fills at most **`MAX_LEGS_PER_SWAP` = 19**
+  legs, declared once in math-core and read by the engine and the off-chain
+  simulator alike, and stops there the way it stops on an exhausted budget — the
+  taker keeps the remainder and the `min_out` soft-revert still runs. A book
+  deeper than one transaction can settle gives a bounded partial fill or a clean
+  soft-revert, never a heap abort; past one dust vault's sixteen entries a taker
+  still fills three honest legs. The sizing case is a fully flipped ten-vault
+  book taken with the market's maximum platform fee declared, whose ATA create,
+  transfer and event cost the heap about two legs more after the fills: a
+  one-off measurement with the cap edited found that 20 legs fit and 21 fault
+  (23 and 24 without the fee), so the cap keeps one leg of headroom, and
+  `tests/flip.rs` pins that the fee-bearing take at the cap completes, on an
+  SPL-token and on a Token-2022 quote leg. Each vault past ten costs the book
+  ~640 B, which is how the tests pin the headroom without editing the cap: the
+  fee-free take at the cap fits two vaults past ten and faults at the third, and
+  the fee-bearing one fits none. Those counts imply less headroom than the
+  cap-edit figures above, so either a vault costs the heap more than a leg or
+  those figures have gone stale; the vault counts are the ones the tests hold. A
+  `RequestHeapFrame` **does** raise the bound: the installed allocator
+  (Pinocchio's `default_allocator!`) ends at the 256 KiB maximum frame, so the
+  bytes of a requested frame are usable, and behind a 256 KiB request the
   fee-bearing take at the cap completes on eleven to seventeen vaults
   (`tests/flip.rs`). Clients send no frame request today. A floor on
-  materialized level size, the only lever against the dust shape
-  itself, is a recorded product call, not built.
+  materialized level size, the only lever against the dust shape itself, is a
+  recorded product call, not built.
 - **Bump allocator, no reclaim.** The runtime's default allocator is a
   bump allocator whose `dealloc` is a no-op, so each `Vec` doubling
   permanently leaks the old buffer for the rest of the instruction. The

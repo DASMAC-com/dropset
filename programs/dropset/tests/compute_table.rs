@@ -9,11 +9,12 @@
 
 mod common;
 
-use anchor_lang::Discriminator;
+use anchor_lang::{programs::System, Discriminator, Id, InstructionData};
 use anchor_v2_testing::{Keypair, Signer};
-use common::fixture::{simple_profile, Fixture};
-use common::SPL_TOKEN_PROGRAM_ID;
+use common::fixture::{registry_pda, simple_profile, Fixture};
+use common::{PROGRAM_ID, SPL_TOKEN_PROGRAM_ID};
 use dropset::{instruction as ix, Price};
+use solana_instruction::{AccountMeta, Instruction};
 
 const SEED_BASE: u64 = 1_000_000;
 const SEED_QUOTE: u64 = 1_085_000;
@@ -27,6 +28,8 @@ const SELL: u8 = 1;
 /// here and a re-measured improvement lowers the ceiling by hand.
 const CEILINGS: &[(&str, &[u8], u64)] = &[
     ("init", ix::Init::DISCRIMINATOR, 32_000),
+    ("add_admin", ix::AddAdmin::DISCRIMINATOR, 3_000),
+    ("remove_admin", ix::RemoveAdmin::DISCRIMINATOR, 2_000),
     ("create_market", ix::CreateMarket::DISCRIMINATOR, 57_000),
     ("create_vault", ix::CreateVault::DISCRIMINATOR, 13_000),
     (
@@ -190,6 +193,32 @@ fn every_instruction_fits_its_compute_ceiling() {
         .expect("registry defaults");
     f.set_default_fee_config(&admin, &fee_mint, &SPL_TOKEN_PROGRAM_ID, 99_000)
         .expect("default fee config");
+    let second_admin = common::test_keypair().pubkey();
+    let add = Instruction::new_with_bytes(
+        PROGRAM_ID,
+        &ix::AddAdmin {
+            new_admin: second_admin,
+        }
+        .data(),
+        vec![
+            AccountMeta::new(admin.pubkey(), true),
+            AccountMeta::new(registry_pda(), false),
+            AccountMeta::new_readonly(System::id(), false),
+        ],
+    );
+    f.send_ix(&admin, add).expect("add_admin");
+    let remove = Instruction::new_with_bytes(
+        PROGRAM_ID,
+        &ix::RemoveAdmin {
+            target: second_admin,
+        }
+        .data(),
+        vec![
+            AccountMeta::new(admin.pubkey(), true),
+            AccountMeta::new(registry_pda(), false),
+        ],
+    );
+    f.send_ix(&admin, remove).expect("remove_admin");
     let (admin_base, _) = f.create_atas(&admin.pubkey());
     let (base_mint, base_treasury) = (f.base_mint, f.base_treasury);
     f.sweep_residual(&admin, &base_mint, &base_treasury, &admin_base)
@@ -246,6 +275,39 @@ fn every_instruction_fits_its_compute_ceiling() {
         unlisted, 0,
         "an instruction ran that the table does not list"
     );
+    // The table names every instruction the IDL does, so a new instruction
+    // fails here until it is added to the lifecycle and given a ceiling.
+    let idl: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../sdk/idl/dropset.json"
+        ))
+        .expect("the committed IDL"),
+    )
+    .expect("IDL JSON");
+    let mut in_idl: Vec<&str> = idl["instructions"]
+        .as_array()
+        .expect("an instructions array")
+        .iter()
+        .map(|i| i["name"].as_str().expect("an instruction name"))
+        .collect();
+    let mut in_table: Vec<&str> = CEILINGS.iter().map(|&(name, _, _)| name).collect();
+    in_idl.sort_unstable();
+    in_table.sort_unstable();
+    assert_eq!(
+        in_table, in_idl,
+        "the table and the IDL list different instructions"
+    );
+    // The log is matched by discriminator prefix, so no discriminator may
+    // be a prefix of another's, or one reading could land on two rows.
+    for (a, da, _) in CEILINGS {
+        for (b, db, _) in CEILINGS {
+            assert!(
+                a == b || !db.starts_with(da),
+                "{a}'s discriminator prefixes {b}'s"
+            );
+        }
+    }
     assert!(over.is_empty(), "{over:#?}");
 }
 

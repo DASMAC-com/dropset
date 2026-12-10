@@ -79,8 +79,8 @@ pub fn send_with_heap(
 /// Ten vaults on one market, every level of every vault quoting a spread
 /// at 12% of each leg a level, plus a taker funded to sweep it. Cold:
 /// nothing has touched the book since the profiles were set. The mints and
-/// the taker are ground to first-bump ATAs, so the CU a take reads here is
-/// the minimum its derivations can cost, not only the same on every run.
+/// the taker are ground to first-bump ATAs, so the swap's four ATA
+/// searches cost the least they can, not only the same on every run.
 pub fn ten_vault_book() -> (Fixture, Keypair) {
     vault_book(Fixture::bootstrap_first_bump(), VAULTS)
 }
