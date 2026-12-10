@@ -1696,5 +1696,68 @@ class MainSignalTest(unittest.TestCase):
         self.assertIsNotNone(recorded[0].poll())  # recorded, then killed
 
 
+class GateOutTest(unittest.TestCase):
+    """``--gate-out``: the freshness re-check folded into a green verify."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "gate.json"
+
+    def run_with(self, stdout: str, stderr: str = ""):
+        argv: list = []
+
+        def run(cmd, **_kw):
+            argv.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout, stderr)
+
+        return vh.gate_check("main", self.out, run=run), argv
+
+    def test_a_ready_capture_digests_to_one_line_and_is_written(self):
+        verdict = {
+            "ready": True, "base_fresh": True, "fingerprint": "f" * 64,
+            "targets": [{"target": "make tools-tests", "run": True},
+                        {"target": "make test", "run": False}],
+        }  # fmt: skip
+        line, argv = self.run_with(vh.json.dumps(verdict))
+        self.assertEqual(
+            line,
+            f"verify-head: gate ready=true fresh=true fingerprint={'f' * 12} "
+            f"run=make tools-tests | {self.out}",
+        )
+        self.assertEqual(vh.json.loads(self.out.read_text()), verdict)
+        # Never --verify, which would run this tool again.
+        self.assertEqual(argv[0][2:], ["--base", "main", "--gate-only"])
+
+    def test_a_stale_base_names_the_blocker_and_withholds_the_suites(self):
+        verdict = {"ready": False, "base_fresh": False, "targets": None,
+                   "blockers": ["origin/main has 2 commit(s)"]}  # fmt: skip
+        line, _ = self.run_with(vh.json.dumps(verdict))
+        self.assertIn("ready=false fresh=false", line)
+        self.assertIn("run=withheld(rebase due)", line)
+        self.assertIn("blocker=origin/main has 2 commit(s)", line)
+
+    def test_no_json_is_unread_never_ready_and_leaves_no_file(self):
+        self.out.write_text("{}")  # an earlier run's capture must not survive
+        line, _ = self.run_with("", "error: fetch failed")
+        self.assertEqual(line, "verify-head: gate unread - error: fetch failed")
+        self.assertFalse(self.out.exists())
+
+    def test_main_runs_the_check_only_after_a_green(self):
+        for code, calls in ((0, 1), (1, 0)):
+            with (
+                mock.patch.object(vh, "read_head", return_value="a" * 40),
+                mock.patch.object(vh, "_verify", return_value=code),
+                mock.patch.object(vh, "gate_check", return_value="gate") as gate,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(vh.main(["--gate-out", str(self.out)]), code)
+            self.assertEqual(gate.call_count, calls)
+
+    def test_gate_out_is_refused_with_full(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            vh.main(["--full", "--gate-out", str(self.out)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -121,3 +121,10 @@ diff line (or excerpt line) it rests on**, severity (**blocking** /
   or staying silent.
 - **Files opened**: every file you read, so an overrun is visible next
   time.
+
+End the report with the same findings as one fenced block whose info
+string is `findings`: a JSON list of objects with `file`, `line`,
+`end_line` (optional), `severity` and `claim` (one line), or `[]` when
+you found none. The main loop hands your report to
+`review_summary.py --dedup` unread, so a finding missing from the block
+is a finding lost.

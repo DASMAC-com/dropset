@@ -2493,7 +2493,8 @@ def wait_mergeable(
     moved), ``conflicting`` (or ``DIRTY``) — blocking until the session
     resolves it — ``unknown`` once the settle reads run out, and
     ``probe_failed``. Only
-    ``mergeable`` exits 0.
+    ``mergeable`` exits 0. ``head`` is the PR head the read describes
+    (``headRefOid``), so a caller can tell a verdict on an unpushed head.
     """
     state, reads = settle_mergeability(pr, repo, retries, delay, sleep)
     value = (state.get("mergeable") or "").upper()
@@ -2527,6 +2528,7 @@ def wait_mergeable(
         "conclusion": conclusion,
         "mergeable": state.get("mergeable"),
         "merge_state_status": status,
+        "head": state.get("head"),
         "reads": reads,
         "error": state.get("error"),
         "hint": hint,

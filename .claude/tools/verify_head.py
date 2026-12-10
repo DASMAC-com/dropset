@@ -110,6 +110,13 @@ not polled and ``ci=`` reads ``not-consulted(skipped-by-trailer)``: a race on
 an intermediate head settles locally rather than waiting out the timeout.
 The one trailer-free head is the trigger commit ``ci_runs.py`` makes.
 
+**``--gate-out PATH``** (abridged runs only) folds in the freshness re-check
+that used to follow a green verify as its own turn: after a ``GREEN`` it runs
+``review_diff.py --base <--base> --gate-only``, writes that JSON to ``PATH``
+and prints ``verify-head: gate ready=… fresh=… fingerprint=… run=<targets>``
+(``blocker=`` when not ready, ``run=withheld(rebase due)`` while ``targets``
+is null). The exit stays the verify's; act on ``ready`` as on the capture's.
+
 Prints one verdict line, then appends the machine-load probe's ``--sample``
 line to the fleet log (best-effort)::
 
@@ -238,6 +245,56 @@ SKIPPED_BY_TRAILER = "not-consulted(skipped-by-trailer)"
 
 #: The ``lint`` target, whose reach-gated hooks a gate run can skip.
 LINT_TARGET = "lint"
+
+#: ``--gate-out``'s freshness re-check, the verify's other order: the
+#: ``--gate-only`` capture ``review-pr`` step 11 reads its suites from.
+REVIEW_DIFF = Path(__file__).with_name("review_diff.py")
+
+
+def gate_check(base: str, out: Path, run=subprocess.run) -> str:
+    """Run ``review_diff.py --base <base> --gate-only``, write its JSON to
+    ``out`` and return one ``verify-head: gate …`` line digesting it.
+
+    Never ``--verify``, which runs this tool: the call cannot recurse. A
+    capture that printed no JSON object is reported on the line, never read
+    as ready, and leaves ``out`` absent.
+    """
+    out.unlink(missing_ok=True)
+    proc = run(
+        [sys.executable, str(REVIEW_DIFF), "--base", base, "--gate-only"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    try:
+        verdict = json.loads(proc.stdout)
+    except ValueError:
+        verdict = None
+    if not isinstance(verdict, dict):
+        lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+        return f"verify-head: gate unread - {lines[-1] if lines else 'no output'}"
+    out.write_text(json.dumps(verdict, indent=2) + "\n")
+    ready = bool(verdict.get("ready"))
+    parts = [
+        f"ready={str(ready).lower()}",
+        f"fresh={str(bool(verdict.get('base_fresh'))).lower()}",
+        f"fingerprint={str(verdict.get('fingerprint') or '')[:12]}",
+    ]
+    targets = verdict.get("targets")
+    if isinstance(targets, list):
+        run_now = [
+            str(t.get("target"))
+            for t in targets
+            if isinstance(t, dict) and t.get("run")
+        ]
+        parts.append(f"run={','.join(run_now) or 'none'}")
+    else:
+        parts.append("run=withheld(rebase due)")
+    if not ready:
+        blockers = verdict.get("blockers") or ["not ready"]
+        parts.append(f"blocker={blockers[0]}")
+    return f"verify-head: gate {' '.join(parts)} | {out}"
 
 
 def full_plan(
@@ -900,6 +957,16 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="print the E0463 doctest retry for a failed test log, then exit",
     )
+    parser.add_argument(
+        "--gate-out",
+        metavar="PATH",
+        type=Path,
+        help="after a GREEN abridged run, write the review_diff.py --gate-only "
+        "capture here and print its one-line digest",
+    )
+    parser.add_argument(
+        "--base", default="main", help="with --gate-out: the capture's base"
+    )
     opts = parser.parse_args(argv)
     if opts.print_doctest_retry is not None:
         print(shlex.join(doctest_retry_cmd(opts.print_doctest_retry)))
@@ -908,13 +975,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--interval and --timeout must be positive")
     if (opts.force or opts.remote_started) and not opts.full:
         parser.error("--force and --remote-started need --full")
+    if opts.gate_out is not None and opts.full:
+        parser.error("--gate-out is the abridged run's; the gate captures its own")
 
     sha = read_head()
     if not sha:
         print("verify-head: cannot read HEAD", file=sys.stderr)
         return 2
     if not opts.full:
-        return _verify(opts, sha, STAGES, ABRIDGED_BUCKETS, "", [])
+        code = _verify(opts, sha, STAGES, ABRIDGED_BUCKETS, "", [])
+        if code == 0 and opts.gate_out is not None:
+            print(gate_check(opts.base, opts.gate_out), flush=True)
+        return code
     try:
         rows = ci_mirror.load()
         hooks = ci_mirror.load_hooks()

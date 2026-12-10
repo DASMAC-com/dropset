@@ -61,12 +61,24 @@ the facts needs no read of this file.
 The lint, artifact, test and title lines are session facts for now: no tool
 emits a lint or suite verdict file yet. When one does, it replaces the fact.
 
-``--dedup <findings.json>`` is a separate mode, run on the collected lens
-findings **before** the fix round (and the cross-check, when it runs):
+The CI line names every check ``wait_for_checks.py`` read outside the
+ruleset's required set (``nonrequired_failing`` / ``nonrequired_pending``):
+such a check never gates, so a green hint over one still converges, and the
+``Converged`` line carries a ``non-required red: <names>`` note so the red
+count is never mistaken for a failure.
+
+``--dedup <result> [<result> ...]`` is a separate mode, run on the collected
+lens findings **before** the fix round (and the cross-check, when it runs):
 several lenses raising the same nit used to arrive as separate findings, each
-triaged on its own. It takes a JSON list of ``{"lens", "file", "line", "end_line"?, "severity",
-"claim"}`` (``end_line`` absent or null means ``line``; severity is blocking
-| warning | nit) and prints one row per group of findings on the same file,
+triaged on its own. Each argument is ``[<lens>=]<path>``: a JSON list of
+findings, or a lens's report as returned (plain text, or a harness-persisted
+JSON payload whose strings hold it), from which every fenced block with the
+info string ``findings`` is read, so no turn reads the report first. A report
+with no such block is exit 2, never zero findings; ``<lens>=`` fills the
+``lens`` of findings that lack one. A finding is ``{"lens", "file", "line",
+"end_line"?, "severity", "claim"}`` (``end_line`` absent or null means
+``line``; severity is blocking | warning | nit). It prints one row per group
+of findings on the same file,
 with overlapping line ranges and near-identical claims (token-set overlap
 above ``CLAIM_OVERLAP`` once case, punctuation and filler words are dropped).
 Each row names every lens that raised it, spans the union of their ranges and
@@ -210,7 +222,21 @@ def _ci_line(ci: dict | None) -> tuple[str, bool]:
         return "no checks apply (the head skips them), treated as green", True
     counts = ci.get("counts") if isinstance(ci.get("counts"), dict) else {}
     detail = ", ".join(f"{n} {k}" for k, n in sorted(counts.items()))
-    return f"{conclusion} ({detail or 'no counts'}); gate {gate}", gate == "green"
+    text = f"{conclusion} ({detail or 'no counts'}); gate {gate}"
+    for key, label in (
+        ("nonrequired_failing", "red"),
+        ("nonrequired_pending", "pending"),
+    ):
+        if names := _names(ci.get(key)):
+            text += f"; {label}, non-required (never gating): {', '.join(names)}"
+    return text, gate == "green"
+
+
+def _names(value) -> list[str]:
+    """A verdict's name list; anything but a list of strings reads as empty."""
+    if not isinstance(value, list):
+        return []
+    return [v for v in value if isinstance(v, str) and v]
 
 
 def _merge_line(merge: dict | None) -> tuple[str, bool]:
@@ -315,6 +341,71 @@ def dedup(findings: list) -> list[dict]:
     return out
 
 
+#: A fenced ``findings`` block in a lens's report; the body is a JSON list.
+FINDINGS_BLOCK = re.compile(r"^```findings[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
+
+
+def _strings(value) -> list[str]:
+    """Every string in a parsed JSON payload, depth first, in order."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    return []
+
+
+def load_results(specs: list[str]) -> list[dict]:
+    """The findings in each ``[<lens>=]<path>``, in argument order.
+
+    A file that is a JSON list of objects each naming a ``file`` is the
+    findings themselves; any
+    other file is a report (its JSON strings, when it parses as JSON) whose
+    ``findings`` blocks are read. ``<lens>=`` fills a missing ``lens``.
+    """
+    out: list[dict] = []
+    for spec in specs:
+        lens, sep, path = spec.partition("=")
+        if not sep:
+            lens, path = "", spec
+        try:
+            text = Path(path).read_text()
+        except OSError as exc:
+            raise SummaryError(f"reading {path}: {exc}") from exc
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            payload = None
+        # A persisted payload is a list of objects too (`[{"type": "text",
+        # ...}]`), so a findings list is told apart by every entry's `file`.
+        if isinstance(payload, list) and all(
+            isinstance(f, dict) and "file" in f for f in payload
+        ):
+            found = payload
+        else:
+            texts = [text] if payload is None else _strings(payload)
+            blocks = [b for t in texts for b in FINDINGS_BLOCK.findall(t)]
+            if not blocks:
+                raise SummaryError(
+                    f"{path}: no ```findings block (a lens with none emits [])"
+                )
+            found = []
+            for block in blocks:
+                try:
+                    parsed = json.loads(block)
+                except ValueError as exc:
+                    raise SummaryError(f"{path}: findings block: {exc}") from exc
+                if not isinstance(parsed, list):
+                    raise SummaryError(f"{path}: findings block is not a JSON list")
+                found += parsed
+        for f in found:
+            if lens and isinstance(f, dict) and not f.get("lens"):
+                f = {**f, "lens": lens}
+            out.append(f)
+    return out
+
+
 def render_dedup(groups: list[dict], total: int) -> str:
     """One markdown row per group, then a count line."""
     lines = []
@@ -371,6 +462,7 @@ def render(facts: dict, ci: dict | None, merge: dict | None) -> tuple[str, bool]
         and ci_green
         and mergeable
     )
+    nonrequired = _names((ci or {}).get("nonrequired_failing"))
 
     tag = facts.get("tag")
     tier = facts.get("tier")
@@ -414,7 +506,8 @@ def render(facts: dict, ci: dict | None, merge: dict | None) -> tuple[str, bool]
         f"{facts.get('fix_cycles', 0)} fix cycle(s)",
         f"- **Converged**: {'yes' if converged else 'NO'}"
         + (f" — failed: {', '.join(failed)}" if failed else "")
-        + (f"; unverified: {', '.join(unverified)}" if unverified else ""),
+        + (f"; unverified: {', '.join(unverified)}" if unverified else "")
+        + (f"; non-required red: {', '.join(nonrequired)}" if nonrequired else ""),
         f"- **Ready**: {'marked ready' if facts.get('ready') else 'left in draft'}",
     ]
     warnings = facts.get("warnings") or []
@@ -444,8 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--dedup",
-        type=Path,
-        help="group duplicate lens findings from this JSON list and exit",
+        nargs="+",
+        metavar="[LENS=]PATH",
+        help="group duplicate lens findings from these JSON lists or lens "
+        "reports (their ```findings blocks) and exit",
     )
     args = parser.parse_args(argv)
     if args.schema:
@@ -453,11 +548,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.dedup is not None:
         try:
-            raw = json.loads(args.dedup.read_text())
+            raw = load_results(args.dedup)
             groups = dedup(raw)
-        except (OSError, ValueError) as exc:
-            print(f"error: reading findings {args.dedup}: {exc}", file=sys.stderr)
-            return 2
         except SummaryError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2

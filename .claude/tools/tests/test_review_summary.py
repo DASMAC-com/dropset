@@ -109,6 +109,36 @@ class RenderTests(unittest.TestCase):
         ci = {"conclusion": "timeout", "hint": {"gate": "unverified"}}
         self.assertFalse(self._render(ci=ci)[1])
 
+    def test_a_red_nonrequired_check_converges_and_is_named(self):
+        """The wait reads a red check outside the ruleset as never gating: its
+        green hint converges, and the check is named rather than a bare fail."""
+        ci = {
+            "conclusion": "pass",
+            "counts": {"pass": 12, "fail": 1},
+            "nonrequired_failing": ["Dropset node version"],
+            "nonrequired_pending": ["Explorer image"],
+            "hint": {"gate": "green"},
+        }
+        text, converged = self._render(ci=ci)
+        self.assertTrue(converged)
+        self.assertIn("red, non-required (never gating): Dropset node version", text)
+        self.assertIn("pending, non-required (never gating): Explorer image", text)
+        self.assertIn(
+            "**Converged**: yes; unverified: make test; "
+            "non-required red: Dropset node version",
+            text,
+        )
+
+    def test_a_required_red_still_does_not_converge_beside_a_nonrequired_one(self):
+        ci = {
+            "conclusion": "fail",
+            "nonrequired_failing": ["Dropset node version"],
+            "hint": {"gate": "blocking"},
+        }
+        text, converged = self._render(ci=ci)
+        self.assertFalse(converged)
+        self.assertIn("**Converged**: NO", text)
+
     def test_none_with_a_green_gate_reads_as_no_checks(self):
         ci = {"conclusion": "none", "hint": {"gate": "green"}}
         text, converged = self._render(ci=ci)
@@ -298,6 +328,75 @@ class DedupTests(unittest.TestCase):
             path.write_text("{}")
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(rs.main(["--dedup", str(path)]), 2)
+
+
+def _report(findings: list) -> str:
+    """A lens report as a lens returns it: prose, then the findings block."""
+    return (
+        "## Findings\n\n1. tools/x.py:40 — something.\n\n"
+        f"```findings\n{json.dumps(findings, indent=2)}\n```\n"
+    )
+
+
+class LoadResultsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, name: str, text: str) -> str:
+        path = self.root / name
+        path.write_text(text)
+        return str(path)
+
+    def bare(self, lens: str) -> list[dict]:
+        """FINDINGS' rows for one lens, with the lens key dropped."""
+        return [
+            {k: v for k, v in f.items() if k != "lens"}
+            for f in FINDINGS
+            if f["lens"] == lens
+        ]
+
+    def test_reports_dedup_without_a_read_turn(self):
+        """Every lens's report, plain or persisted, dedups as the JSON list does."""
+        lenses = list(dict.fromkeys(f["lens"] for f in FINDINGS))
+        specs = []
+        for i, lens in enumerate(lenses):
+            report = _report(self.bare(lens))
+            if i % 2:  # a harness-persisted payload: the report inside JSON
+                report = json.dumps([{"type": "text", "text": report}])
+            specs.append(f"{lens}={self.write(f'{lens}.txt', report)}")
+
+        def key(rows):
+            return sorted(json.dumps(r, sort_keys=True) for r in rows)
+
+        self.assertEqual(key(rs.load_results(specs)), key(FINDINGS))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(rs.main(["--dedup", *specs]), 0)
+        self.assertIn("5 finding(s) → 3 after dedup", out.getvalue())
+
+    def test_an_empty_block_is_zero_findings_and_no_block_is_an_error(self):
+        empty = self.write("empty.md", "Nothing found.\n\n```findings\n[]\n```\n")
+        self.assertEqual(rs.load_results([f"style={empty}"]), [])
+        silent = self.write("silent.md", "Nothing found.\n")
+        with self.assertRaisesRegex(rs.SummaryError, "no ```findings block"):
+            rs.load_results([silent])
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(rs.main(["--dedup", silent]), 2)
+
+    def test_a_finding_keeps_its_own_lens_over_the_prefix(self):
+        own = [dict(FINDINGS[0])]
+        path = self.write("own.md", _report(own))
+        self.assertEqual(rs.load_results([f"other={path}"])[0]["lens"], own[0]["lens"])
+
+    def test_a_malformed_block_is_an_error(self):
+        path = self.write("bad.md", "```findings\n{not json\n```\n")
+        with self.assertRaisesRegex(rs.SummaryError, "findings block"):
+            rs.load_results([path])
+        path = self.write("obj.md", '```findings\n{"file": "x"}\n```\n')
+        with self.assertRaisesRegex(rs.SummaryError, "not a JSON list"):
+            rs.load_results([path])
 
 
 if __name__ == "__main__":
