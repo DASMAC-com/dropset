@@ -43,5 +43,7 @@ rule binding a filing skill binds it:
 
 Step 8 of [`SKILL.md`](SKILL.md): a cancel or Done the operator directs
 first-hand in this session's tab is this session's write. Make it one
-`board_batch.py fields --updates <file>` call whose entries carry
-`{"state": "Canceled", "reason": "<why>"}`, `--dry-run` first.
+`board_batch.py fields --updates <file>` call, `--dry-run` first. A
+cancel's entry carries `{"state": "Canceled", "reason": "<why>"}`; a
+Done's carries `{"state": "Done", "reason": "<what landed>"}`, the
+reason naming what the operator ratified as complete.

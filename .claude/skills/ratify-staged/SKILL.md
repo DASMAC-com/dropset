@@ -200,6 +200,9 @@ silence or rewrites, as the board's one priority writer
 them"). With no curator live, the proposal stands and is named in the handoff.
 Then say, in plain text: "filed these N tasks; let me know what you think." The
 operator reads the filed bodies in Linear and comments on any that needs work.
+**The line and the first review ask (step 3) go in one turn**: say the line,
+then build and put the ask at once, never ending the turn between them; the
+operator reads the bodies while the ask is open.
 
 ## 3. The review ask, in rounds
 

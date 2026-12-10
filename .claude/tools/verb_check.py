@@ -56,7 +56,11 @@ _OPERATOR = re.compile(r"\A(?:\s*\[[^\]]*\])*?\s*\[operator\]", re.IGNORECASE)
 
 #: A ``[Discussion]`` mark among the leading bracket tokens: the operator's
 #: thread with the curator, never a launch, whatever token rides beside it.
-DISCUSSION = re.compile(r"\A(?:\s*\[[^\]]*\])*?\s*\[discussion\]", re.IGNORECASE)
+#: The bare title ``Discussion`` is the same thread before the close's rename:
+#: the operator's template files it so, to sort it last in their view.
+DISCUSSION = re.compile(
+    r"\A(?:\s*discussion\s*\Z|(?:\s*\[[^\]]*\])*?\s*\[discussion\])", re.IGNORECASE
+)
 
 _TITLE_QUERY = """
 query IssueTitle($id: String!) {
@@ -72,7 +76,8 @@ _DISCUSSION = "a discussion has no agent; reply on the issue"
 
 
 def is_discussion(title: str) -> bool:
-    """Does ``title`` carry the ``[Discussion]`` mark among its leading brackets?"""
+    """Is ``title`` exactly ``Discussion``, or does it carry the
+    ``[Discussion]`` mark among its leading brackets?"""
     return DISCUSSION.match(title or "") is not None
 
 

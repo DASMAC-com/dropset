@@ -152,8 +152,8 @@ names it. ``--cancel`` and ``--allow`` take ``ENG-###`` or a bare number. A pare
 ``CLEAR``, and ``--parent`` is refused on every pool but ``staged``: the
 inbox and operator pools approve by id.
 
-**The discussion.** A ``[Discussion]`` title (``verb_check.is_discussion``)
-is the operator's thread with the curator, in no pool: ``ask`` skips and
+**The discussion.** A title that is plain ``Discussion`` or leads with
+``[Discussion]`` (``verb_check.is_discussion``) is the operator's thread with the curator, in no pool: ``ask`` skips and
 names it, ``approve`` (``--cancel`` and ``--chore`` too), ``retoken`` and a
 kill or merge proposal refuse it, and ``list --pool inbox`` marks it
 ``[discussion]``. Its state lives in a store beside the ask records (moved
@@ -162,12 +162,14 @@ or not, the ledger's hash, the last read, the replies not yet shown):
 * ``discussions`` — each open one, ``READ`` or ``UNREAD``, with its new
   comments since the last read, its open threads, and whether the body
   holds text the ledger did not write. ``--begin <id>`` is the move: post
-  the body as a top-level comment, confirm it, clear the body; a re-run
-  finds the post and only clears, and a body changed mid-move is refused.
+  the body as a top-level comment, confirm it, clear the body, then stamp
+  ``Curator pending``, kept until the close; a re-run finds the post and
+  only clears, and a body changed mid-move is refused.
 * ``ledger --id --file`` — append ledger lines, keeping the hash; operator
   text found in the body is flagged and kept.
 * ``close-discussion --id --topics --ledger-file [--date]`` — the last
-  ledger lines, the rename ``[Discussion] <date>: <topics>``, Done; its
+  ledger lines, the rename ``[Discussion] <date>: <topics>``, Done with
+  the mark cleared; its
   ``OPEN`` lines (thread, link, first words) are the carry's points.
 * ``review --pool inbox`` is the shared fetch: a discussion id beside the
   ticked tasks prints its open threads under a ``DISCUSSION`` line.
@@ -175,7 +177,8 @@ or not, the ledger's hash, the last read, the replies not yet shown):
   answers a thread and leaves it open (a point pending); ``mark`` adds each
   discussion holding one and ``ask`` carries it as a flagged review item
   (its own question when the checklist is full, alone with no task);
-  ``unmark`` on it clears the replies shown.
+  ``unmark`` on it clears the replies shown, never its mark (nor does
+  ``unmark --all``).
 
 ``resolve`` keeps a reply whose resolve failed, with its text's hash, so the
 re-run resolves by it and never replies twice. The stores are unlocked
@@ -1453,9 +1456,14 @@ def plan_mark(
     skipped: list[str] = []
     for issue in issues:
         if open_discussion(issue):
-            # The mark rides a reply awaiting the operator's read, never a
-            # discussion with none: the mark and the ask's item go together.
-            if issue["identifier"] not in replied:
+            # A read discussion carries the mark from the move to the close;
+            # an unread one waits for the readiness yes, which stamps it.
+            read = issue["identifier"] in replied or bool(
+                (read_json_store(DISCUSSION_STORE).get(issue["identifier"]) or {}).get(
+                    "moved_at"
+                )
+            )
+            if not read:
                 skipped.append(issue["identifier"])
             elif not curator_marked(issue):
                 updates[issue["identifier"]] = {"milestone": mark_id}
@@ -1468,8 +1476,13 @@ def plan_mark(
 
 def plan_unmark(issues: list[dict]) -> dict[str, dict]:
     """The writes clearing ``Curator pending`` from whichever of ``issues``
-    carry it — never another milestone."""
-    return {i["identifier"]: {"milestone": None} for i in issues if curator_marked(i)}
+    carry it — never another milestone, and never an open discussion's,
+    which only the close clears."""
+    return {
+        i["identifier"]: {"milestone": None}
+        for i in issues
+        if curator_marked(i) and not open_discussion(i)
+    }
 
 
 # The day's discussion: the operator's notes, moved into the first comment on
@@ -1505,7 +1518,8 @@ def excerpt(text: str, words: int = EXCERPT_WORDS) -> str:
 
 
 def open_discussion(issue: dict) -> bool:
-    """An open ``[Discussion]`` in Backlog, bare or under the curator's mark."""
+    """An open discussion (``Discussion`` or ``[Discussion] …``) in Backlog,
+    with no milestone or under the curator's mark."""
     state = issue.get("state") or {}
     milestone = (issue.get("projectMilestone") or {}).get("name")
     return (
@@ -1596,7 +1610,8 @@ def fetch_discussion(api_key: str, ident: str) -> dict:
         raise RatifyError(f"{ident}: no such issue")
     if not is_discussion(issue.get("title") or ""):
         raise RatifyError(
-            f"{ident} is not a discussion — its title has no [Discussion]"
+            f"{ident} is not a discussion — its title is neither Discussion "
+            "nor led by [Discussion]"
         )
     comments = issue.get("comments") or {}
     if (comments.get("pageInfo") or {}).get("hasNextPage"):
@@ -1653,10 +1668,14 @@ def now_iso() -> str:
     return now.replace(microsecond=0).isoformat()
 
 
-def begin_move(api_key: str, ident: str, *, dry_run: bool = False) -> list[str]:
+def begin_move(
+    api_key: str, project: str, ident: str, *, dry_run: bool = False
+) -> list[str]:
     """The readiness yes: post the body verbatim as a top-level comment, then
     clear the body — so a failure leaves the text in both places, never in
-    neither. A created comment counts as posted (its stored text may differ:
+    neither — and stamp ``Curator pending``, which stays until the close (a
+    failed stamp is re-stamped by the next ``mark``, which adds every read
+    discussion). A created comment counts as posted (its stored text may differ:
     Linear rewrites an issue number into a mention), and the store keeps how
     much of the body, as read, the posts cover. A re-run posts only past that
     and then clears; a body typed on during the move is refused, and the
@@ -1714,6 +1733,12 @@ def begin_move(api_key: str, ident: str, *, dry_run: bool = False) -> list[str]:
     entry.update(moved_at=today_local(), ledger=_digest(""), read_at=now_iso())
     write_json_store(DISCUSSION_STORE, store)
     lines.append(f"CLEARED {ident} | read; the body is now the ledger")
+    if not curator_marked(issue):
+        mark = {"milestone": milestone_id(api_key, project, CURATOR_MILESTONE)}
+        (board,) = resolve_all(api_key, project, [ident])
+        board_batch.apply_fields(
+            api_key, {ident: mark}, {int(board["number"]): board}, emit=lines.append
+        )
     return lines
 
 
@@ -1792,7 +1817,8 @@ def close_discussion(
             write_json_store(DISCUSSION_STORE, store)
     board_batch.apply_fields(
         api_key,
-        {ident: {"title": title, "state": "Done"}},
+        # The close is the one write that clears a discussion's mark.
+        {ident: {"title": title, "state": "Done", "milestone": None}},
         {int(board["number"]): board},
         dry_run=dry_run,
         retoken=True,
@@ -1966,7 +1992,7 @@ def run_discussion(args: argparse.Namespace, key: str, project: str) -> int:
         return 0
     if args.begin:
         (ident,) = parse_ids([args.begin])
-        for line in begin_move(key, ident, dry_run=args.dry_run):
+        for line in begin_move(key, project, ident, dry_run=args.dry_run):
             print(line)
         return 0
     store = read_json_store(DISCUSSION_STORE)
@@ -1986,8 +2012,8 @@ def run_mark(args: argparse.Namespace, key: str, project: str) -> int:
     if args.cmd == "unmark" and args.all:
         issues = board_batch.fetch_open_in_milestones(key, project, [CURATOR_MILESTONE])
     elif args.cmd == "mark":
-        # A discussion awaiting the operator's read rides the batch's mark, so
-        # the mark and the ask's flagged item always appear together.
+        # A discussion awaiting the operator's read rides the batch's mark;
+        # plan_mark re-stamps any read one whose mark a failed write lost.
         replied = replied_ids()
         if replied:
             replied = [
