@@ -10,8 +10,10 @@ A release PR changes three things together (docs/conventions/node-staging.md,
 The new version must be a plain `MAJOR.MINOR.PATCH`, with no pre-release or
 build suffix, and greater than the current one. The three files must agree on
 the current version before anything is written; a disagreement is refused, so
-the tool never papers over a broken tag rule. All three are checked first and
-written together. The tool edits files only: it commits and pushes nothing.
+the tool never papers over a broken tag rule. The files are written only after
+all three pass the checks; a write that fails part way is reported, and a
+re-run is refused because the files then disagree. The tool edits files only:
+it commits and pushes nothing.
 
 Exit status: 0 bumped; 1 refused (a bad version, or the files disagree);
 2 a file missing or not in the expected shape.
@@ -120,8 +122,13 @@ def bump(root, new):
     lock[l_at] = VERSION_LINE.sub(f'version = "{new}"', lock[l_at], count=1)
     deploy[d_at] = IMAGE_TAG_LINE.sub(rf"\g<1>{new}\g<3>", deploy[d_at], count=1)
     for rel, lines in ((MANIFEST, manifest), (LOCKFILE, lock), (PROD_DEPLOY, deploy)):
-        with open(os.path.join(root, rel), "w", encoding="utf-8") as handle:
-            handle.writelines(lines)
+        try:
+            with open(os.path.join(root, rel), "w", encoding="utf-8") as handle:
+                handle.writelines(lines)
+        except OSError as err:
+            raise Failed(
+                f"{rel}: write failed, the bump may be partial: {err}"
+            ) from err
     return old, new
 
 

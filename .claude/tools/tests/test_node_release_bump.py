@@ -26,6 +26,9 @@ path = "src/main.rs"
 [dependencies]
 serde = { version = "1.0.200", features = ["derive"] }
 
+[dependencies.tokio]
+version = "9.9.9"
+
 [package]
 name = "dropset-node"
 publish = false
@@ -95,6 +98,8 @@ class NodeReleaseBumpTests(unittest.TestCase):
         self.assertIn('version = "0.3.0"\nedition', manifest)
         # The dependency's inline version and the bin table are untouched.
         self.assertIn('serde = { version = "1.0.200"', manifest)
+        # A bare version line in another table is not the package's.
+        self.assertIn('[dependencies.tokio]\nversion = "9.9.9"', manifest)
         lock = self.read(node_release_bump.LOCKFILE)
         self.assertIn('name = "dropset-node"\nversion = "0.3.0"', lock)
         # A sibling crate at the same version keeps it.
@@ -134,6 +139,30 @@ class NodeReleaseBumpTests(unittest.TestCase):
         self.assertIn("disagree", err)
         self.assertIn('version = "0.2.0"', self.read(node_release_bump.MANIFEST))
         self.assertIn('version = "0.2.0"', self.read(node_release_bump.LOCKFILE))
+
+    def _append(self, rel, text):
+        with open(os.path.join(self.root, rel), "a", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_duplicate_lock_entry_fails_and_writes_nothing(self):
+        self.write()
+        self._append(
+            node_release_bump.LOCKFILE,
+            '\n[[package]]\nname = "dropset-node"\nversion = "0.2.0"\nsource = "git+x"\n',
+        )
+        code, _, err = self.run_main("0.3.0")
+        self.assertEqual(code, 2)
+        self.assertIn("2 entries named dropset-node", err)
+        self.assertIn(
+            'version = "0.2.0"\nedition', self.read(node_release_bump.MANIFEST)
+        )
+
+    def test_duplicate_image_tag_fails(self):
+        self.write()
+        self._append(node_release_bump.PROD_DEPLOY, "  ImageTag: '0.2.0'\n")
+        code, _, err = self.run_main("0.3.0")
+        self.assertEqual(code, 2)
+        self.assertIn("2 ImageTag lines", err)
 
     def test_missing_file_fails(self):
         self.write()

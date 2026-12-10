@@ -22,10 +22,10 @@ prod moves only on the operator's approval.
 
 ## Which PRs take a turn
 
-A node PR merges to main with the version unchanged and without a
-staging turn. A feature PR may take a turn of its own, for testing, when
-its issue calls for one; its candidate tag is the version at its head
-plus `-rc.N`.
+A PR that changes the node's inputs but leaves the version alone merges to main
+without a staging turn. A feature PR may take a turn of its own, for testing,
+when its issue calls for one; its candidate tag is the version at its head plus
+`-rc.N`.
 
 A release PR is **always** staged before it merges, and the version
 check holds it there (the wall, below).
@@ -54,14 +54,17 @@ The release procedure:
 1. Agree the turn with the scheduler ("Taking a turn").
 1. Commit the bump and the candidate tag `<new version>-rc.1`; stage.
 1. Run the issue's tests on staging; state the results in the PR.
-1. Give staging back, then enqueue.
+1. Give staging back ("Taking a turn": empty the tag, push, wait for the
+   staging release run to end green), then enqueue.
+1. Message the scheduler that the turn is over only once the PR merges
+   or is given up: a release's turn outlives giving staging back.
 
 **The wall**: the version check fails a release PR, on the PR and in the
 merge queue, when it was never staged or when the node's inputs differ
 between the staged commit and what would merge. After such a failure:
 rebase on main, commit the next candidate (`rc.N+1`), stage, run the
 whole test list again, give staging back and enqueue. The one turn covers
-every candidate.
+every candidate, so the scheduler gives no other PR staging meanwhile.
 
 After the merge the image workflow builds the release image, tags the
 commit `dropset-node-v<version>` and waits for the operator's approval,
@@ -88,10 +91,10 @@ inputs alone merges throughout.
    `python3 .claude/tools/node_staging.py request`.
 1. On staging a session may run the deploy tool's `exec` itself; on prod
    only the operator's admin login can.
-1. **Give staging back**: empty the tag, push, wait for the release run
-   to end green, then enqueue; then message the scheduler that the turn
-   is over. `node_staging.py withdraw` removes the label when the PR
-   leaves staging without that run.
+1. **Give staging back**: empty the tag, push, wait for the release run to end
+   green, then enqueue; then message the scheduler that the turn is over (a
+   release PR: on its merge, "Releases"). `node_staging.py withdraw` removes the
+   label when the PR leaves staging without that run.
 
 A **refused** session (no turn, a lease held by another PR, a failed
 run) stops and reports. It does not retry in a loop.

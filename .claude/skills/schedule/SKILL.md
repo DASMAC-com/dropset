@@ -554,4 +554,6 @@ session that died mid-review — offer to resume it.
   PR that changes the node's inputs; a session with one ready waits
   for your word. An exception is yours or the curator's, knowing the
   release stages again; record the hold in the checkpoint notes
-  (`docs/conventions/node-staging.md` → "The soft hold").
+  (`docs/conventions/node-staging.md` → "The soft hold"). The release
+  keeps its turn that whole time: `staging` back on main does not end
+  it, since a wall failure in the queue stages again.
