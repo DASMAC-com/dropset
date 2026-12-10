@@ -107,6 +107,17 @@ fn send(
     }
 }
 
+/// Sends a stale repeat of a removed log, not marked removed. It changes
+/// nothing on the chain, so a consumer that accepts it differs from the
+/// reference.
+fn send_stale(history: &mut History, applied: &[(u64, u64)], log: ChainLog) {
+    history.messages.push(Message {
+        log,
+        removed: false,
+        expected: applied.iter().map(|(_, value)| value).sum(),
+    });
+}
+
 /// Builds a history: blocks extend the chain, and reorgs replace from one
 /// block to more than `DEPTH` blocks. On some seeds messages are repeated,
 /// at once or as a stale log of a removed block after its removal, or
@@ -122,6 +133,8 @@ fn generate(seed: u64) -> History {
     // The highest block number the chain has reached: a shallow seed's
     // reorgs, back to back, never reach `DEPTH` blocks below it.
     let mut highest = BASE;
+    // A removed log held back, to be repeated after the next replacing log.
+    let mut held_stale: Option<ChainLog> = None;
     // The reference: the pool's (block number, value) logs on the chain,
     // as far as sent.
     let mut applied: Vec<(u64, u64)> = Vec::new();
@@ -157,16 +170,15 @@ fn generate(seed: u64) -> History {
                 applied.retain(|&(number, _)| number < log.block.number);
                 send(&mut rng, &faults, &mut history, &applied, log.clone(), true);
             }
-            // A stale repeat: a removed log sent again, not marked removed.
-            // The chain is unchanged by it, so a consumer that accepts it
-            // differs from the reference.
+            // A stale repeat: a removed log sent again, not marked removed,
+            // at once or after the next replacing log.
             if faults.duplicates && !removed.is_empty() && rng.gen_ratio(1, 3) {
                 let stale = removed[rng.gen_range(0..removed.len())].clone();
-                history.messages.push(Message {
-                    log: stale,
-                    removed: false,
-                    expected: applied.iter().map(|(_, value)| value).sum(),
-                });
+                if rng.gen_bool(0.5) {
+                    send_stale(&mut history, &applied, stale);
+                } else {
+                    held_stale = Some(stale);
+                }
             }
         } else {
             let number = tip + 1;
@@ -192,6 +204,11 @@ fn generate(seed: u64) -> History {
                     chain_log(block, index, value),
                     false,
                 );
+            }
+            if !logs.is_empty() {
+                if let Some(stale) = held_stale.take() {
+                    send_stale(&mut history, &applied, stale);
+                }
             }
             chain.push(Block { block, logs });
         }

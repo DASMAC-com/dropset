@@ -28,8 +28,8 @@ enum Expected {
 pub struct StreamOrder {
     addresses: Vec<Address>,
     expected: Expected,
-    /// The blocks of the removed logs since the last accepted log. A log
-    /// of one of them, not marked removed, is a stale repeat.
+    /// The blocks of removed logs above the last accepted log. A log of
+    /// one of them, not marked removed, is a stale repeat.
     removed: Vec<BlockRef>,
 }
 
@@ -84,7 +84,9 @@ impl StreamOrder {
         if !in_order || self.removed.contains(&log.block) {
             return Err(LostCause::OutOfOrder);
         }
-        self.removed.clear();
+        // Below this log the position refuses, and at its number the hash
+        // check does; only removed blocks above it are still to refuse.
+        self.removed.retain(|block| block.number > number);
         self.expected = Expected::After {
             number,
             hash: log.block.hash,
@@ -217,9 +219,27 @@ mod tests {
             above.check(&log(13, 4, 0), false),
             Err(LostCause::OutOfOrder)
         );
-        // The replacing block is accepted, and clears the removed set.
+        // The replacing block is accepted.
         assert_eq!(order.check(&log(12, 5, 0), false), Ok(()));
         assert_eq!(order.check(&log(13, 3, 0), false), Ok(()));
+    }
+
+    #[test]
+    fn rule_3_a_replacing_log_keeps_refusing_removed_blocks_above_it() {
+        let mut order = order();
+        order.check(&log(11, 1, 0), false).unwrap();
+        order.check(&log(12, 2, 0), false).unwrap();
+        order.check(&log(12, 2, 0), true).unwrap();
+        order.check(&log(11, 1, 0), true).unwrap();
+        // The replacing 11 is accepted; the stale 12 is still refused.
+        assert_eq!(order.check(&log(11, 3, 0), false), Ok(()));
+        assert_eq!(
+            order.clone().check(&log(12, 2, 0), false),
+            Err(LostCause::OutOfOrder)
+        );
+        // Once past 12, the removed set no longer holds it.
+        assert_eq!(order.check(&log(13, 4, 0), false), Ok(()));
+        assert!(order.removed.is_empty());
     }
 
     #[test]
