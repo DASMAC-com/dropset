@@ -177,25 +177,109 @@ fn kind(error: &SettingsError) -> String {
 }
 
 /// Every error kind a secret's value can reach, and `MissingRegion`, which
-/// the first broken environment also trips.
-const KINDS: [&str; 16] = [
-    "CoinbaseKeyId",
-    "CoinbaseSecret",
-    "Empty",
-    "HalfPair",
-    "KrakenKeyId",
-    "KrakenSecret",
-    "MissingRegion",
-    "NotUtf8",
-    "RpcEmpty",
-    "RpcMissing",
-    "RpcNoHost",
-    "RpcNotUrl",
-    "RpcRepeats",
-    "RpcScheme",
-    "RpcShape",
-    "Unknown",
-];
+/// the first broken environment also trips; the canary must drive each.
+/// The match has no wildcard arm, so a new kind does not compile until it
+/// is sorted here as driven or not; build it in the array below too, and
+/// drive it in `broken` when it is driven.
+fn settings_kinds() -> BTreeSet<String> {
+    use crate::settings::{NameKind, SettingsError as E};
+    let driven = |error: &E| match error {
+        E::Empty { .. }
+        | E::NotUtf8 { .. }
+        | E::Unknown { .. }
+        | E::MissingRegion
+        | E::RpcEmpty { .. }
+        | E::RpcNotUrl { .. }
+        | E::RpcScheme { .. }
+        | E::RpcNoHost { .. }
+        | E::RpcRepeats { .. }
+        | E::RpcShape { .. }
+        | E::RpcMissing { .. }
+        | E::HalfPair { .. }
+        | E::KrakenKeyId
+        | E::KrakenSecret
+        | E::CoinbaseKeyId
+        | E::CoinbaseSecret => Some(kind(error)),
+        // Kinds only the plain settings reach; no secret's value does.
+        E::Required { .. }
+        | E::NotWholeNumber { .. }
+        | E::OutOfRange { .. }
+        | E::UnknownModule { .. }
+        | E::RepeatedModule { .. }
+        | E::EmptyModuleEntry { .. }
+        | E::BadName { .. } => None,
+    };
+    let empty = String::new;
+    let (entry, of) = (1, 1);
+    [
+        E::Required { var: "" },
+        E::Empty { var: empty() },
+        E::NotUtf8 { var: empty() },
+        E::Unknown { var: empty() },
+        E::NotWholeNumber {
+            var: "",
+            value: empty(),
+        },
+        E::OutOfRange {
+            var: "",
+            value: empty(),
+            min: 0,
+            max: 0,
+        },
+        E::UnknownModule { name: empty() },
+        E::RepeatedModule { name: empty() },
+        E::EmptyModuleEntry { entry },
+        E::BadName {
+            var: "",
+            kind: NameKind::Host,
+            value: empty(),
+        },
+        E::MissingRegion,
+        E::RpcEmpty {
+            var: empty(),
+            entry,
+            of,
+        },
+        E::RpcNotUrl {
+            var: empty(),
+            entry,
+            of,
+        },
+        E::RpcScheme {
+            var: empty(),
+            entry,
+            of,
+        },
+        E::RpcNoHost {
+            var: empty(),
+            entry,
+            of,
+        },
+        E::RpcRepeats {
+            var: empty(),
+            entry,
+            of,
+            first: 1,
+        },
+        E::RpcShape {
+            var: empty(),
+            entry,
+            of,
+        },
+        E::RpcMissing {
+            var: empty(),
+            chain: empty(),
+        },
+        E::HalfPair { var: "", other: "" },
+        E::KrakenKeyId,
+        E::KrakenSecret,
+        E::CoinbaseKeyId,
+        E::CoinbaseSecret,
+    ]
+    .iter()
+    .filter_map(driven)
+    .collect()
+}
 
 /// The fake secrets, or any piece of one longer than eight characters,
 /// found in `output`.
@@ -342,8 +426,7 @@ fn no_fake_secret_reaches_any_output() {
     );
     output.extend(settings.unmatched_rpc_lines(&[]));
     let driven: BTreeSet<String> = errors.iter().map(kind).collect();
-    let expected: BTreeSet<String> = KINDS.iter().map(|k| (*k).to_owned()).collect();
-    assert_eq!(driven, expected, "every error kind is driven");
+    assert_eq!(driven, settings_kinds(), "every error kind is driven");
     for error in &errors {
         output.push(format!("{error} {error:?}"));
     }
