@@ -21,8 +21,9 @@ aws-config = { version = "1", default-features = false, features = [
 # Only for its IAM token generator (`aws_sdk_rds::auth_token`), which signs
 # locally and makes no call; no RDS client is ever built.
 aws-sdk-rds = { version = "1", default-features = false }
-# The provider trait and the clock type the IAM login's credentials are held
-# between connects with (`db::credentials`).
+# The credentials provider trait and the clock `db::credentials` uses to hold
+# the IAM login's credentials between connects; the tests' fixed credentials
+# and clock too.
 aws-credential-types = "1"
 aws-smithy-async = "1"
 # Decodes the exchange secrets, which arrive as standard base64, and encodes

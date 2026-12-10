@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aws_credential_types::provider::error::CredentialsError;
 use aws_credential_types::provider::{future, ProvideCredentials};
@@ -62,13 +62,16 @@ fn fixed_credentials() -> Credentials {
     Credentials::new("AKIDEXAMPLE", "MARKED-AWS-SECRET-2b8d", None, None, "test")
 }
 
-/// `provider`'s credentials and a fixed clock: 2024-08-26 22:00:00 UTC.
+/// The fixed clock's time: 2024-08-26 22:00:00 UTC.
+fn fixed_now() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_724_709_600)
+}
+
+/// `provider`'s credentials and the fixed clock.
 fn fixed_sdk_with(provider: SharedCredentialsProvider) -> SdkConfig {
     SdkConfig::builder()
         .credentials_provider(provider)
-        .time_source(StaticTimeSource::new(
-            UNIX_EPOCH + Duration::from_secs(1_724_709_600),
-        ))
+        .time_source(StaticTimeSource::new(fixed_now()))
         .build()
 }
 
@@ -274,7 +277,7 @@ impl ProvideCredentials for Counted {
             )));
         }
         let fixed = fixed_credentials();
-        let expiry = UNIX_EPOCH + Duration::from_secs(1_724_709_600) + self.expires_in;
+        let expiry = fixed_now() + self.expires_in;
         future::ProvideCredentials::ready(Ok(Credentials::new(
             fixed.access_key_id(),
             fixed.secret_access_key(),
@@ -320,15 +323,17 @@ async fn two_connects_share_one_config_and_one_fetch() {
     assert_eq!(asked.load(Ordering::SeqCst), 1, "held between connects");
 }
 
-/// Credentials inside the refresh margin of their expiry are fetched again
-/// at the next connect.
+/// Credentials inside the refresh margin of their expiry, or exactly at it,
+/// are fetched again at the next connect.
 #[tokio::test]
 async fn credentials_near_expiry_are_fetched_again() {
-    let asked = Arc::new(AtomicUsize::new(0));
-    let near = credentials::REFRESH_BEFORE - Duration::from_secs(1);
-    let opener = iam_opener(Counted::expiring(&asked, near)).await;
-    refused_connects(&opener, 2).await;
-    assert_eq!(asked.load(Ordering::SeqCst), 2, "near expiry, asked again");
+    let margin = credentials::REFRESH_BEFORE;
+    for near in [margin - Duration::from_secs(1), margin] {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let opener = iam_opener(Counted::expiring(&asked, near)).await;
+        refused_connects(&opener, 2).await;
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "{near:?}: asked again");
+    }
 }
 
 /// A failed fetch fails its connect and is not held: the next connect asks

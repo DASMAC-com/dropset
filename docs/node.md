@@ -746,12 +746,13 @@ opener at start and passes it to every connect and reconnect.
   loaded once, when the opener is made, so a reconnect does not reload it. The
   opener also holds the credentials it last fetched and signs each token with
   them until five minutes before they expire, so on AWS a connect calls the
-  credential endpoint only when they near expiry; a failed fetch is not held.
-  The server's certificate is not verified and no certificate file is carried,
-  so an attacker already inside the private network could pose as the database
-  and capture a token, which works as a password for 15 minutes. The connect,
-  token included, has 10 seconds; each statement has 10 seconds. The connection
-  names itself `dropset-node`.
+  credential endpoint only when they near expiry; a failed fetch is not held. A
+  refused connect keeps them, so credentials revoked early fail connects until
+  that margin. The server's certificate is not verified and no certificate file
+  is carried, so an attacker already inside the private network could pose as
+  the database and capture a token, which works as a password for 15 minutes.
+  The connect, token included, has 10 seconds; each statement has 10 seconds.
+  The connection names itself `dropset-node`.
 - **Secrets.** The token comes back as a secret and prints as
   redacted. Nothing in the module logs a token, a password or an AWS
   credential, and no database error's text names one; a test proves it

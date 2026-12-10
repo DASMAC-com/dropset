@@ -18,12 +18,17 @@ use tokio::sync::Mutex;
 /// How long before their expiry held credentials are fetched again. A token
 /// signed with them is checked at the connect, so this need only outlast one
 /// connect; the margin covers a clock a little behind the endpoint's.
-pub const REFRESH_BEFORE: Duration = Duration::from_secs(5 * 60);
+pub(super) const REFRESH_BEFORE: Duration = Duration::from_secs(5 * 60);
 
 /// A provider that fetches from `inner` only when it holds nothing fresh.
 /// A failed fetch is returned and not held, so the next connect asks again.
 /// Credentials with no expiry (a static key) are held for good.
-pub struct Held {
+///
+/// A refused connect does not drop what is held, as the SDK's own identity
+/// cache does not: credentials revoked before their expiry keep failing
+/// connects until the refresh margin. That fails closed, and clearing on
+/// every failure would put the endpoint call back into each reconnect.
+pub(super) struct Held {
     inner: SharedCredentialsProvider,
     clock: SharedTimeSource,
     held: Mutex<Option<Credentials>>,
@@ -32,7 +37,7 @@ pub struct Held {
 impl Held {
     /// Holds what `inner` provides, judging expiry by `clock`, the clock the
     /// token is signed with.
-    pub fn new(inner: SharedCredentialsProvider, clock: SharedTimeSource) -> Self {
+    pub(super) fn new(inner: SharedCredentialsProvider, clock: SharedTimeSource) -> Self {
         Self {
             inner,
             clock,
@@ -41,8 +46,8 @@ impl Held {
     }
 
     async fn fetch(&self) -> aws_credential_types::provider::Result {
-        // Held across the fetch, so connects racing a refresh wait for it
-        // rather than each calling the endpoint.
+        // The lock is kept across the fetch, so connects racing a refresh
+        // wait for it rather than each calling the endpoint.
         let mut held = self.held.lock().await;
         if let Some(credentials) = held.as_ref().filter(|c| self.fresh(c)) {
             return Ok(credentials.clone());
