@@ -1,15 +1,26 @@
 """Stdlib ``unittest`` tests for the shared-temp-root guard."""
 
 import io
+import os
 import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import lens_preamble
 import review_diff
-from scratch_path import SCRATCH_DIR, default_out, scratch_dir, shared_root_refusal
+from scratch_path import (
+    SCRATCH_DIR,
+    SESSION_ENV,
+    default_out,
+    run,
+    scratch_dir,
+    session_dir,
+    session_key,
+    shared_root_refusal,
+)
 
 
 class SharedRootRefusalTests(unittest.TestCase):
@@ -72,9 +83,7 @@ class ScratchDirTests(unittest.TestCase):
             ["git", *no_sign, *args], cwd=cwd, check=True, capture_output=True
         )
 
-    def test_a_base_checkout_gets_no_default_and_a_linked_worktree_does(self):
-        # Concurrent sessions share a base checkout, so one default file there
-        # would be each other's to overwrite.
+    def base_and_worktree(self) -> tuple[Path, Path]:
         base = self.root / "base"
         self.git("init", "-q", str(base), cwd=self.root)
         self.git(
@@ -85,12 +94,61 @@ class ScratchDirTests(unittest.TestCase):
             cwd=base,
         )  # fmt: skip
         self.git("worktree", "add", "-q", str(self.root / "wt"), cwd=base)
-        with self.assertRaisesRegex(ValueError, "base checkout"):
-            default_out("brief.md", base)
-        self.assertEqual(
-            default_out("brief.md", self.root / "wt"),
-            self.root / "wt" / SCRATCH_DIR / "brief.md",
-        )
+        return base, self.root / "wt"
+
+    def test_a_base_checkout_with_no_key_gets_no_default_and_a_worktree_does(self):
+        # Concurrent sessions share a base checkout, so one default file there
+        # would be each other's to overwrite.
+        base, wt = self.base_and_worktree()
+        with mock.patch.dict(os.environ, {SESSION_ENV: ""}):
+            with self.assertRaisesRegex(ValueError, "base checkout"):
+                default_out("brief.md", base)
+            self.assertEqual(default_out("brief.md", wt), wt / SCRATCH_DIR / "brief.md")
+
+    def test_two_base_sessions_get_two_directories(self):
+        # A stale shared `/tmp/review-diff.txt` once cost a review pass: the
+        # key is per session, so neither reads the other's file.
+        base, _wt = self.base_and_worktree()
+        one = session_dir(base, environ={SESSION_ENV: "sid-one"})
+        two = session_dir(base, environ={SESSION_ENV: "sid-two"})
+        self.assertEqual(one, base / SCRATCH_DIR / "sid-one")
+        self.assertEqual(two, base / SCRATCH_DIR / "sid-two")
+        self.assertTrue(one.is_dir() and two.is_dir())
+        self.assertEqual(one.stat().st_mode & 0o077, 0)
+
+    def test_a_reopened_base_session_gets_its_directory_back(self):
+        # A reopen resumes under the same id, so its files are still there.
+        base, _wt = self.base_and_worktree()
+        env = {SESSION_ENV: "sid-park"}
+        (session_dir(base, environ=env) / "ops.json").write_text("[]")
+        self.assertTrue((session_dir(base, environ=env) / "ops.json").is_file())
+
+    def test_the_flag_overrides_the_environment(self):
+        base, _wt = self.base_and_worktree()
+        path = session_dir(base, "named", {SESSION_ENV: "sid-env"})
+        self.assertEqual(path, base / SCRATCH_DIR / "named")
+
+    def test_a_worktree_ignores_the_key(self):
+        _base, wt = self.base_and_worktree()
+        path = session_dir(wt, "named", {SESSION_ENV: "sid-env"})
+        self.assertEqual(path, wt / SCRATCH_DIR)
+
+    def test_a_key_that_is_not_one_segment_is_refused(self):
+        for bad in ("../up", "a/b", "..", "."):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                session_key(bad)
+
+    def test_the_cli_prints_the_directory_or_refuses(self):
+        base, _wt = self.base_and_worktree()
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out):
+            rc = run(["dir", "--cwd", str(base)], {SESSION_ENV: "sid-cli"})
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue().strip(), str(base / SCRATCH_DIR / "sid-cli"))
+        with redirect_stderr(err):
+            rc = run(["dir", "--cwd", str(base)], {SESSION_ENV: ""})
+        self.assertEqual(rc, 2)
+        self.assertIn("--session", err.getvalue())
 
     def test_the_default_is_never_refused_as_a_shared_root(self):
         self.assertIsNone(shared_root_refusal(default_out("brief.md", self.root)))

@@ -16,20 +16,43 @@ scratchpad — still there after an overnight resume. The refusal names it.
 rewrites what it lost; one refused a hand-written stand-in for its vanished
 facts file.)
 
-So **the default scratch directory is per worktree**: ``scratch_dir()`` is
-``.claude/scratch/`` under the checkout's top level, owner-only, and it lives as
-long as the worktree does. ``review_diff.py``, ``lens_preamble.py`` and
-``init_pr_bootstrap.py`` write there when their out path is not given
-(``default_out``) — in a linked worktree only. A base checkout hosts several
-concurrent sessions, so there the out path stays required.
+**A session never chooses a path for a working file; it asks this tool.**
+``session_dir()`` (the ``dir`` subcommand) is that directory, created
+owner-only:
+
+* in a linked worktree, ``.claude/scratch/`` under its top level, which lives
+  as long as the worktree does;
+* in the base checkout, ``.claude/scratch/<session>/``. Several sessions run
+  there at once (the scheduler, the curator, the analyst, a chore), so one
+  shared directory would be each other's to overwrite. The key is the
+  session's own id, ``$CLAUDE_SESSION_ID``: every launch verb exports it, and a
+  base-checkout verb derives it from its topic (``_ds_topic_sid`` in
+  ``.claude/shell/init.zsh``), so a parked session reopened by the same verb
+  resumes under the same id and gets the same directory back. ``--session``
+  overrides it; with neither, the tool refuses rather than guess.
+
+The upkeep purge's dry run (``prune_conversations.py``, its ``scratch``
+bucket) removes a base-checkout session's directory 7 days after its last
+write; a worktree's goes with the worktree. ``review_diff.py``,
+``lens_preamble.py`` and ``init_pr_bootstrap.py`` write to the same
+directory when their out path is not given (``default_out``).
+
+Usage::
+
+    python3 .claude/tools/scratch_path.py dir [--session <key>]
 
 Standard library only; tests live in ``tests/test_scratch_path.py``.
 """
 
 from __future__ import annotations
 
+import argparse
+import os
+import re
 import subprocess
+import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 # The roots every session shares. `tempfile.gettempdir()` is added at call
@@ -39,6 +62,11 @@ SHARED_ROOTS = ("/tmp", "/private/tmp", "/var/tmp")
 # A task session's own scratch, relative to its worktree root (git-ignored).
 TASK_SCRATCH = ".claude/scratch"
 SCRATCH_DIR = Path(TASK_SCRATCH)
+
+# The variable every launch verb exports, keying a base-checkout session.
+SESSION_ENV = "CLAUDE_SESSION_ID"
+# One path segment: a UUID, or a hand-given name like `curate-12-10`.
+SESSION_KEY_RE = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def toplevel(cwd: str | Path | None = None) -> Path:
@@ -90,20 +118,51 @@ def is_base_checkout(cwd: str | Path | None = None) -> bool:
     return git_dir.resolve() == common.resolve()
 
 
-def default_out(name: str, cwd: str | Path | None = None) -> Path:
-    """``name`` in this worktree's scratch directory.
+def session_key(
+    explicit: str | None = None, environ: Mapping[str, str] | None = None
+) -> str | None:
+    """The base-checkout session's directory name: ``explicit``, else
+    ``$CLAUDE_SESSION_ID``, else ``None``. Refused (``ValueError``) when it
+    is not a single safe path segment, so a key can never climb out of the
+    scratch root."""
+    env = os.environ if environ is None else environ
+    key = (explicit or env.get(SESSION_ENV, "")).strip()
+    if not key:
+        return None
+    if not SESSION_KEY_RE.fullmatch(key) or key.strip(".") == "":
+        raise ValueError(f"session key {key!r} is not a single path segment")
+    return key
 
-    Refused (``ValueError``) in a base checkout: the scheduler, curator,
-    analyst and chore sessions all run there at once, so one shared
-    ``brief.md`` would be each other's to overwrite. They pass the out path,
-    as they had to before this default existed."""
-    if is_base_checkout(cwd):
+
+def session_dir(
+    cwd: str | Path | None = None,
+    session: str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """This session's own scratch directory, created owner-only.
+
+    A linked worktree's is its ``.claude/scratch/`` (``session`` is
+    ignored: the worktree is already the session's). A base checkout's is
+    ``.claude/scratch/<key>/`` (:func:`session_key`); with no key it is
+    refused (``ValueError``) rather than shared."""
+    if not is_base_checkout(cwd):
+        return scratch_dir(cwd)
+    key = session_key(session, environ)
+    if key is None:
         raise ValueError(
-            f"no default for {name} in the base checkout, where concurrent "
-            "sessions share one scratch directory — pass the out path "
-            "explicitly (a session-private directory)"
+            "no session key in the base checkout, where concurrent sessions "
+            f"would share one scratch directory — ${SESSION_ENV} is unset (a "
+            "launch verb exports it); pass --session <key>"
         )
-    return scratch_dir(cwd) / name
+    path = scratch_dir(cwd) / key
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def default_out(name: str, cwd: str | Path | None = None) -> Path:
+    """``name`` in this session's scratch directory (:func:`session_dir`),
+    refused (``ValueError``) in a base checkout with no session key."""
+    return session_dir(cwd) / name
 
 
 def _resolved(path: Path) -> Path:
@@ -133,3 +192,29 @@ def shared_root_refusal(out: str | Path, flag: str = "--out") -> str | None:
         "session-private directory instead — the worktree's own "
         f"{TASK_SCRATCH}/{Path(out).name}, which also survives a resume"
     )
+
+
+def run(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="scratch_path.py", description="Print this session's scratch."
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    cmd = sub.add_parser("dir", help="print the directory, creating it")
+    cmd.add_argument("--session", help=f"the key (default ${SESSION_ENV})")
+    cmd.add_argument("--cwd", help="the checkout to resolve (default: here)")
+    args = parser.parse_args(argv)
+    try:
+        path = session_dir(args.cwd, args.session, environ)
+    except ValueError as e:
+        print(f"scratch_path: {e}", file=sys.stderr)
+        return 2
+    print(path)
+    return 0
+
+
+def main() -> int:
+    return run(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

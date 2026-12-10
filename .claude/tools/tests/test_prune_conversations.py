@@ -562,6 +562,48 @@ class DigestDirTests(unittest.TestCase):
         self.assertIn("- digest-a.md", out)
 
 
+class ScratchRootTests(unittest.TestCase):
+    """A base-checkout session's scratch goes 7 days after its last write —
+    a write anywhere under it, not the directory's own mtime."""
+
+    CUT = NOW - 7 * DAY
+
+    def _session(self, root: Path, name: str, dir_mtime: float, file_mtime: float):
+        directory = root / name
+        directory.mkdir(parents=True)
+        (directory / "ops.json").write_text("[]", encoding="utf-8")
+        os.utime(directory / "ops.json", (file_mtime, file_mtime))
+        os.utime(directory, (dir_mtime, dir_mtime))
+
+    def test_only_a_session_with_no_recent_write_is_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo" / pc.SCRATCH_SUBDIR
+            old = self.CUT - 10_000
+            self._session(root, "sid-stale", old, old)
+            # An old directory whose file was rewritten in place is live.
+            self._session(root, "sid-rewritten", old, self.CUT + 10_000)
+            self._session(root, "sid-current", old, old)
+            (root / "loose.txt").write_text("x", encoding="utf-8")
+            records = pc.scan_scratch_root(
+                root, current_uuid="sid-current", cutoff_ts=self.CUT
+            )
+            doomed = [r.path.name for r in records if r.delete]
+            self.assertEqual(doomed, ["sid-stale"])
+            self.assertNotIn("loose.txt", {r.path.name for r in records})
+            (record,) = [r for r in records if r.delete]
+            self.assertEqual(record.category, "scratch")
+            self.assertGreater(safe_delete(record, [root]), 0)
+            self.assertEqual(
+                sorted(p.name for p in root.iterdir()),
+                ["loose.txt", "sid-current", "sid-rewritten"],
+            )
+
+    def test_the_manifest_names_the_scratch_group(self):
+        record = Record(Path("/r/sid-a"), "scratch", True, "no write in 7 days", 0)
+        out = render_manifest({"scratch": [record]}, 0)
+        self.assertIn("base-checkout session scratch", out)
+
+
 class SessionUuidsInTests(unittest.TestCase):
     def test_reads_transcript_stems_and_ignores_other_files(self):
         with tempfile.TemporaryDirectory() as tmp:

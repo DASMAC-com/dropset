@@ -34,6 +34,11 @@ transcripts: deleted when this run deletes the transcript, kept while it is
 kept, and age-ruled when it no longer exists anywhere — so the directory
 cannot outlive the transcripts it describes.
 
+A sixth is the base checkout's **session scratch** (``.claude/scratch/<session>/``,
+which ``scratch_path.py dir`` hands a base-checkout session): each directory
+goes once nothing under it was written for 7 days, on its own rule rather than
+``--age-days``, the current session's always kept.
+
 The **dropset set is derived forward** (``git worktree list`` → slug of each
 real worktree path), never by string-matching slug prefixes — a prefix would
 wrongly catch a sibling repo like ``dropset-beta`` whose slug starts with the
@@ -627,6 +632,49 @@ def scan_digest_dir(directory: Path, cutoff_ts: float) -> list[Record]:
     return records
 
 
+# Each base-checkout session's scratch directory (`scratch_path.py dir`),
+# `.claude/scratch/<session>/`. A worktree's scratch goes with its worktree,
+# so only the base checkout's is swept, on its own age rule.
+SCRATCH_SUBDIR = Path(".claude") / "scratch"
+SCRATCH_AGE_DAYS = 7
+
+
+def last_write(path: Path) -> float:
+    """The newest mtime of ``path`` and everything under it: a directory's
+    own mtime moves on a create or delete, never on a rewrite in place."""
+    newest = path.stat().st_mtime
+    for dirpath, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                newest = max(newest, os.lstat(os.path.join(dirpath, name)).st_mtime)
+            except OSError:
+                continue
+    return newest
+
+
+def scan_scratch_root(
+    root: Path, *, current_uuid: str | None, cutoff_ts: float
+) -> list[Record]:
+    """Classify each base-checkout session scratch directory: deleted once
+    nothing under it was written since ``cutoff_ts``, the current session's
+    always kept. Loose files at the root are no session's and stay."""
+    records: list[Record] = []
+    if not root.is_dir() or root.is_symlink():
+        return records
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir() or entry.is_symlink():
+            continue
+        if current_uuid and entry.name == current_uuid:
+            records.append(Record(entry, "kept", False, "current session", 0))
+        elif last_write(entry) < cutoff_ts:
+            records.append(
+                Record(entry, "scratch", True, "no write in 7 days", dir_size(entry))
+            )
+        else:
+            records.append(Record(entry, "kept", False, "within age", 0))
+    return records
+
+
 def scan_marker_root(
     root: Path,
     *,
@@ -679,6 +727,7 @@ CATEGORY_LABELS = {
     "cli-cache": "CLI cache (aged)",
     "digests": "session digests (aged)",
     "substrate-marker": "session substrate records (with their transcripts)",
+    "scratch": "base-checkout session scratch (no write in 7 days)",
 }
 
 # The categories whose entries are files, not directories.
@@ -1058,7 +1107,8 @@ def run(argv: list[str]) -> int:
     hist = file_history_root()
     digests = base_worktree(worktrees) / DIGEST_SUBDIR
     markers = substrate_sessions_root(base_worktree(worktrees))
-    roots = [proj, cli, hist, digests, markers]
+    scratch = base_worktree(worktrees) / SCRATCH_SUBDIR
+    roots = [proj, cli, hist, digests, markers, scratch]
 
     records: list[Record] = []
     project_records = scan_slug_root(
@@ -1115,6 +1165,11 @@ def run(argv: list[str]) -> int:
         cutoff_ts=cutoff_ts,
         purged=purged,
         kept_uuids=protected_uuids,
+    )
+    records += scan_scratch_root(
+        scratch,
+        current_uuid=current_uuid,
+        cutoff_ts=now - SCRATCH_AGE_DAYS * SECONDS_PER_DAY,
     )
 
     groups: dict[str, list[Record]] = {}
