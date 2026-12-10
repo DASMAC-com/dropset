@@ -34,10 +34,23 @@ operator reviews it in the pool like any spec. For each hand-over:
 
 1. Check the fingerprints and the Backlog titles first; a near-match is
    folded into that issue as a new part rather than filed beside it.
-1. File it with a `**Fingerprint**:`, the source and the handed text
-   verbatim in the body's first lines, and its issue token, in Backlog
-   with no milestone and **no edge**.
-1. Acknowledge the sender with the new number, in the same turn.
+1. **A small leftover joins an open task of the same kind.** Small is a few
+   lines to about fifty with no design in it; one with its own tests, or larger,
+   is filed alone. The same kind is the same tool, skill, doc, workflow or crate
+   directory, deploy unit and language. Look in Backlog first, then Todo, never
+   at a task In Progress or in a dispatch. A match takes it as a new part with
+   its own fingerprint. A Todo match drops back to Backlog like any fold into a
+   Todo body, and its next ask line opens `(carried)` and names the part added
+   ("added Part 4"), so the operator approves what joined. A `Claude:` task
+   takes only a part whose paths are all meta paths. With no match the leftover
+   is filed at once as its kind's grab-bag task, which the day's later leftovers
+   of that kind join as Backlog parts: one issue per kind, never one per
+   leftover.
+1. Otherwise, file it with a `**Fingerprint**:`, the source and the
+   handed text verbatim in the body's first lines, and its issue token,
+   in Backlog with no milestone and **no edge**.
+1. Acknowledge the sender with the new number, or the issue and part
+   that took the leftover, in the same turn.
 1. Write its priority in the creating call — the curator's own, a
    Backlog write, so not messaged.
 1. In the batch that carries it, open its commentary line

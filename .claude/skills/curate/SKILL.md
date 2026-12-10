@@ -580,7 +580,10 @@ writes that adds a new ordering, and sends, one message per turn that needs it:
 
 **It files only what it is handed** — no yes first, Backlog, no
 edge, the sender acknowledged with the number (the convention's "Who files
-what") — plus the architect task below and a ruling note's task. Each body whose
+what"); a small leftover instead joins an open task of its kind or starts
+its grab-bag (`linear-curator-procedures.md` → "Filing a handed task")
+— plus the
+architect task below and a ruling note's task. Each body whose
 task adds text to a size-limited file carries the `**Grows**:` line
 (`linear-filing.md` → "The Grows field").
 
