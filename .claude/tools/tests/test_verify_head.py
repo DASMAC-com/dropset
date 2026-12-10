@@ -696,7 +696,7 @@ class FullModeTest(unittest.TestCase):
 
     def test_a_docs_only_branch_adds_the_tools_tests_as_ci_does(self):
         stages, _ = self.plan(["docs/ci.md", "README.md"])
-        self.assertEqual(list(stages), ["lint", "tools-tests"])
+        self.assertEqual(list(stages), ["lint", "tools-tests", "node-version-check"])
 
     def test_a_frontend_only_branch_skips_the_rust_and_tools_stages(self):
         stages, plan = self.plan(["frontend/src/app.tsx"])
@@ -715,6 +715,7 @@ class FullModeTest(unittest.TestCase):
                     "lint",
                 ],
                 "tools-tests": ["make", "tools-tests"],
+                "node-version-check": ["make", "node-version-check"],
             },
         )
         self.assertEqual(
@@ -726,7 +727,7 @@ class FullModeTest(unittest.TestCase):
 
     def test_a_python_tool_branch_adds_the_tools_tests(self):
         stages, plan = self.plan([".claude/tools/upkeep.py", "docs/ci.md"])
-        self.assertEqual(list(stages), ["lint", "tools-tests"])
+        self.assertEqual(list(stages), ["lint", "tools-tests", "node-version-check"])
         self.assertIn("clippy", plan.hooks)
 
     def test_a_rust_crate_branch_adds_clippy_rustdoc_and_the_reached_tests(self):
@@ -734,7 +735,7 @@ class FullModeTest(unittest.TestCase):
         self.assertEqual(
             list(stages),
             ["lint", "test", "test-no-teardown", "test-parity", "test-postgres",
-             "sdk-test"],
+             "sdk-test", "node-version-check"],
         )  # fmt: skip
         self.assertEqual(plan.hooks, ["biome", "tsc", "tsc-sdk"])
         self.assertNotIn("clippy", stages["lint"][1])
@@ -946,7 +947,7 @@ class FullModeTest(unittest.TestCase):
         """The race reads only the manifest's (required) contexts, so the
         gate's head cancel cannot fire on a check the ruleset leaves out."""
         _, buckets = vh.full_plan(ci_mirror.load())
-        checks = [{"name": "Dropset node version", "bucket": "fail"}]
+        checks = [{"name": "A check the ruleset leaves out", "bucket": "fail"}]
         for name, (pattern, expected) in buckets.items():
             self.assertNotEqual(
                 vh.bucket_state(checks, pattern, expected)[0], "red", name

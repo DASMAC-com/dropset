@@ -52,7 +52,8 @@ read them with `gh api repos/{owner}/{repo}/rulesets/{id}`):
 
 `Semantic PR`, `Lint`, `Lint (clippy)`, `Lint (rustdoc)`,
 `Lint (tools-tests)`, `Detect changes`, `Tests`, `Tests (no teardown)`,
-`Tests (asm parity)`, `Tests (Postgres)`, `SDK`, `Frontend`.
+`Tests (asm parity)`, `Tests (Postgres)`, `SDK`, `Frontend`,
+`Dropset node version`.
 
 `Lint (clippy)` and `Lint (rustdoc)` are the two legs of `lint.yml`'s
 `lint-rust` matrix job, split out of `Lint` so the cargo-backed hooks

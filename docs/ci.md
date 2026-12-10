@@ -952,17 +952,30 @@ wrongly.
 `pull_request` and every `merge_group`, with no path filter, so it
 always reports. It runs `.github/scripts/node_version_check.py`, which
 the Lint workflow's `make tools-tests` tests, to hold the tag rule and
-the bump rule `docs/node.md` states ("The version").
+the bump rule `docs/node.md` states ("The version"), and the release
+wall ("Staging").
 
 The base the bump rule compares with is the merge base of the two commits the
 workflow passes. On a pull request that is the merge base with main. In the
 merge queue it is the group commit's first parent, the commit the PR was put on
-top of, which already carries every PR ahead in the queue, so the second of two
-PRs that picked the same version fails there, not on main. That parent is taken
+top of, which already carries every PR ahead in the queue. That parent is taken
 rather than the event's `base_sha` so the rule holds however many PRs share a
-group. A base where the crate states no version of its own (it inherits the
+group. A change is a release when the version differs from the base's; in the
+queue also when the PR's own head, read over the API, differs from its fork
+point, so the second of two releases that picked one version fails there, not
+on main. A base where the crate states no version of its own (it inherits the
 workspace's, or has no manifest) has none to beat. The check prints one line:
 the verdict, the versions compared and the rule that failed.
+
+The wall runs on a release only. The PR number is the event's on a PR and the
+queue branch's in a merge group. The check reads the PR's newest staging
+record (a holder record, active or retired), fetches the staged commit when
+the checkout lacks it, and compares the node's inputs between it and the
+checked commit, naming the first path or lockfile package that differs, or
+the root `Cargo.toml` outside its members list. An unreadable record exits 2.
+A queue branch names only its own entry, so a release ahead in a group is
+walled by its own entry's run: the ruleset's merge queue merges only
+entries whose own runs passed, never a group on its head's run alone.
 
 Two staging rules ride on it (`docs/node.md`, "Staging"). On a PR and in the
 queue, `ImageTag` in `infra/aws/deploy/node-staging.yml` at the checked commit
@@ -970,14 +983,15 @@ must be empty. In the queue only, while staging is held, the check fails if no
 active holder record exists, if the staging tip is in the group's history (a
 holder anywhere in a group of several PRs), or if the record names the PR the
 queue branch is for; the PR number is read from the queue branch's name, and a
-name that yields none fails too. That rule reads the API with the job's token,
-so the job holds `deployments: read` beside `contents: read`.
+name that yields none fails too. That rule and the wall read the API with the
+job's token, so the job holds `deployments: read` and `pull-requests: read`
+beside `contents: read`.
 
-It is not a required check yet. It becomes one by a ruleset edit made
-after the workflow is on main, so neither the required-checks mirror
-(`docs/conventions/github-actions.md` → "Required status checks") nor the
-CI-mirror manifest lists it. It runs no `make` target, and carries the
-usual concurrency backstop (section 8).
+It is a required check (`docs/conventions/github-actions.md` → "Required
+status checks"). Its local run is `make node-version-check`, the current
+branch against main's tip with `--offline`, which skips the wall: CI holds it.
+The workflow runs no `make` target, and carries the usual concurrency backstop
+(section 8).
 
 ## 11. The node image
 
@@ -991,8 +1005,8 @@ job (`.github/scripts/node_prod_target.py`) reads `ImageTag` from
 whether that tag has an image. On a merge, an absent tag calls the
 reusable `node-image-build.yml` with the commit and tag, and a present
 one builds nothing (a merge that changed only the template).
-`test_node_version_check.py` holds the trigger paths to the version
-check's node code paths.
+`test_node_version_check.py` holds the trigger paths to the node code
+paths the version check script lists.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,
@@ -1053,8 +1067,9 @@ moving `prod`. It has no concurrency group (section 8). It is not a
 required check and is never added to the ruleset
 (`docs/conventions/github-actions.md` → "Required status checks").
 Dependabot's Docker updater (`.github/dependabot.yml`) moves the node
-image's base pins weekly; each such PR touches `node/**`, so it fails
-the node version check until its version is raised.
+image's base pins weekly; each such PR changes the node's inputs but not
+its version, so it passes the node version check and ships with the next
+release (section 10).
 
 ## 12. Node staging
 

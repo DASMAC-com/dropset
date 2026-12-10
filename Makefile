@@ -1675,6 +1675,15 @@ tools-tests-github:
 	$(TOOLS_QUIET) $(TOOLS_PY) -m unittest discover \
 		-s .github/scripts -p 'test_*.py'
 
+# The `Dropset node version` check for the current branch against main's tip:
+# the required context's local run (cfg/ci-mirror.json). `--offline` skips the
+# staging wall, which reads the PR's staging record over the API; CI holds it
+# (docs/ci.md, "10. The node version check").
+.PHONY: node-version-check
+node-version-check:
+	python3 .github/scripts/node_version_check.py \
+		--base origin/main --head HEAD --offline
+
 # Run ONE test module from any of the tools-tests trees — the inner-loop form
 # after an edit; `make tools-tests` stays the checkpoint run. `T` is the
 # module (`T=test_session_metrics`, `.py` optional); a directory prefix
