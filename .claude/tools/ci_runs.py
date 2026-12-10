@@ -45,13 +45,16 @@ folded into one line::
 trigger, then the local gate races the remote run on the trigger commit
 (``--remote-started``). ``0``: the local gate first, then re-sign, trigger,
 wait. A locked signer takes the ``0`` order for that gate whatever the flag
-says: the local gate runs, and the trigger holds. **Any red ends it on both
-sides**: a local red, or a remote red the race read, cancels every
+says: the local gate runs, and the trigger holds. **Any required red ends it
+on both sides**: a local red, or a remote red the race read, cancels every
 unfinished run on the trigger commit (:func:`cancel_head`, every workflow,
 the failed job's own run included); a failed cancel is reported on the line,
 never a refusal. A local green waits for the remote, as before; a remote
 that settles every raced check first ends the race with nothing more run
-locally.
+locally. A red the ruleset does not require never ends it: the race reads
+only the CI-mirror manifest's contexts, the required set, and the wait
+leaves a non-required red out of its conclusion, so the gate stays green
+and its line names the check (``red, non-required: <name>``).
 
 **A busy GitHub falls back to local first.** Under the together order, with
 ``DROPSET_GATE_MAX_QUEUED_REMOTE_RUNS`` above 0, the gate reads how many of
@@ -600,7 +603,10 @@ def gate(
     refused knob, a re-sign or trigger refusal, or a trigger commit that
     registered no check (nothing waited on), 3 when the signer is locked
     (held: no trigger, so CI never verifies a head a later re-sign would
-    rewrite), 4 when the local gate ended anything but ``GREEN``.
+    rewrite), 4 when the local gate ended anything but ``GREEN``. A line
+    after the wait carries ``| red, non-required: <names>`` before its
+    verdict path when the verdict's ``nonrequired_failing`` holds any;
+    they never change the exit.
 
     ``ready`` marks the draft ready for review (``gh pr ready``) once the
     trigger has landed and the local gate is green, so the flip can never
@@ -775,9 +781,13 @@ def _gate(
     elif verdict.get("conclusion") == "fail":
         facts["outcome"] = RED_REMOTE
     remote()
+    # Named on the line, never gating: the wait read them outside the
+    # ruleset's required set.
+    nonrequired = verdict.get("nonrequired_failing") or []
+    named = f" | red, non-required: {', '.join(nonrequired)}" if nonrequired else ""
     line = (
         f"gate | {signed} | {triggered} | checks {verdict.get('conclusion')} "
-        f"-> {tone}: {hint.get('do', '')} | verdict: {verdict_out}"
+        f"-> {tone}: {hint.get('do', '')}{named} | verdict: {verdict_out}"
     )
     return (0 if tone == "green" else 1), line
 

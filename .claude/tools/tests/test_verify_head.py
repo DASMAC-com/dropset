@@ -942,6 +942,16 @@ class FullModeTest(unittest.TestCase):
         self.assertIn("test", buckets)
         self.assertTrue(all(expected for _, expected in buckets.values()))
 
+    def test_a_non_required_red_never_reaches_a_raced_check(self):
+        """The race reads only the manifest's (required) contexts, so the
+        gate's head cancel cannot fire on a check the ruleset leaves out."""
+        _, buckets = vh.full_plan(ci_mirror.load())
+        checks = [{"name": "Dropset node version", "bucket": "fail"}]
+        for name, (pattern, expected) in buckets.items():
+            self.assertNotEqual(
+                vh.bucket_state(checks, pattern, expected)[0], "red", name
+            )
+
     def test_a_bad_manifest_is_a_usage_error_before_any_stage(self):
         def broken(*_):
             raise ci_mirror.ManifestError("not JSON")

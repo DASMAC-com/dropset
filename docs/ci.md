@@ -486,6 +486,14 @@ their sum (section 8 has the order and its flag). The race's rules there:
   failed cancel is reported on the gate's line and never fails the gate:
   the run finishes, bounded by the next push's stale cancel and the per-PR
   concurrency group.
+- **Only a required check's red counts.** The race reads only the
+  CI-mirror manifest's contexts, the required set, so a red check the
+  ruleset does not require never stops it. The wait that follows reads
+  the PR's required set (`gh pr checks --required`) when a check is red,
+  and leaves a non-required red out of its conclusion: the gate stays
+  green and its line names the check (`red, non-required: <name>`). A
+  failed required read, or one naming no listed check, counts every check
+  as required.
 - **A remote green settles its local twin only**, as above. When the
   remote has settled every raced check, the race ends whatever the local
   side is doing, and a stage killed that way records no remembered pass.

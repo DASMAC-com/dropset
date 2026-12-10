@@ -619,6 +619,52 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(f"checks fail -> blocking: fix | verdict: {self.out}", line)
 
+    #: PR 1027's checks at its gate, in ``gh pr checks --json``'s shape: every
+    #: required check green, the node version check (not required) red.
+    REQUIRED = ("Lint", "Lint (tools-tests)", "Tests", "SDK", "Semantic PR")
+    NONREQUIRED_RED = [
+        *({"name": n, "bucket": "pass"} for n in REQUIRED),
+        {"name": "Dropset node version", "bucket": "fail"},
+        {"name": "Token icon upstream audit", "bucket": "pass"},
+    ]
+
+    def wait_verdict(self, checks, required):
+        """The verdict the wait builds from ``checks`` under ``required``."""
+        import wait_for_checks as wfc
+
+        verdict = {"watch_rounds": 1, **wfc.summarize(checks, required)}
+        verdict["hint"] = wfc.action_hint(verdict)
+        return verdict
+
+    def test_a_non_required_red_neither_cancels_nor_fails_and_is_named(self):
+        verdict = self.wait_verdict(self.NONREQUIRED_RED, set(self.REQUIRED))
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertEqual(code, 0, line)
+        # Only the trigger's stale cancel ran (run 1, OLD): no head cancel.
+        self.assertEqual(self.fake.cancelled(), ["1"])
+        self.assertIn("checks pass -> green", line)
+        self.assertIn("red, non-required: Dropset node version", line)
+
+    def test_a_required_red_still_cancels_and_exits_4(self):
+        code, line = self.gate((0, "resign-branch | x"), local=(1, REMOTE_RED))
+        self.assertEqual(code, 4)
+        self.assertNotIn("wait", self.events)
+        self.assertEqual(self.fake.cancelled(), ["1", "2"])
+
+    def test_a_required_red_beside_a_non_required_one_still_fails(self):
+        checks = [*self.NONREQUIRED_RED, {"name": "Tests (Postgres)", "bucket": "fail"}]
+        verdict = self.wait_verdict(checks, {*self.REQUIRED, "Tests (Postgres)"})
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertEqual(code, 1, line)
+        self.assertIn("checks fail -> blocking", line)
+        self.assertIn("red, non-required: Dropset node version", line)
+
+    def test_a_failed_required_read_counts_the_non_required_red(self):
+        verdict = self.wait_verdict(self.NONREQUIRED_RED, None)
+        code, line = self.gate((0, "resign-branch | x"), verdict=verdict)
+        self.assertEqual(code, 1, line)
+        self.assertIn("checks fail -> blocking", line)
+
     def test_a_locked_resign_holds_before_any_trigger(self):
         code, line = self.gate((1, "resign-branch | 2 unsigned, nothing moved"))
         self.assertEqual(code, 3)

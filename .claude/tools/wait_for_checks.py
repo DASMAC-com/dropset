@@ -49,6 +49,14 @@ watch instead of being believed, bounded by both :data:`MAX_WATCH_ROUNDS` and
 the caller's original ``--timeout`` so it cannot outlive the budget that was
 set, and ``pending_checks`` names whatever is still outstanding.
 
+**Only a required check's red gates.** When a read holds a red or cancelled
+check, the PR's required set is read too (``gh pr checks --required``, the
+ruleset as GitHub applies it to this PR; :func:`read_required`). A red
+check outside that set is listed in ``nonrequired_failing`` and leaves the
+conclusion alone, so a check the ruleset does not require never reads as
+``fail``. A failed required read, or one naming no check in the list, counts
+every check as required, which is the safe side.
+
 The two retryable states hold **separate** round counters, so the reported
 ``watch_rounds`` is bounded by their SUM (:data:`MAX_WATCH_ROUNDS` +
 :data:`MAX_NONE_ROUNDS`) rather than by either alone — a wait that observes
@@ -121,6 +129,8 @@ Prints JSON::
       "watch_rounds": 1,         // >1 means a check registered late
       "counts": {"pass": 12, "fail": 0, "pending": 0, "skipping": 3},
       "failing": [{"name": "…", "workflow": "…", "link": "…", "run_id": "…"}],
+      "nonrequired_failing": [], // red or cancelled checks the ruleset does
+                                 // not require: named, never gating
       "pending_checks": [],      // names still outstanding, when any are
       "mergeable": null,         // probed on `none`, or a `dirty` watch read
       "merge_state_status": null,
@@ -2066,15 +2076,19 @@ def action_hint(verdict: dict) -> dict:
 
     ``gate`` is ``green`` / ``blocking`` / ``unverified`` / ``retry``. Only
     ``green`` is a gate pass: a state the tool could not verify never is.
+    A ``pass`` or ``fail`` evidence ends ``; red, non-required: <names>``
+    when ``nonrequired_failing`` holds any.
     """
     c = verdict["conclusion"]
     counts = verdict.get("counts") or {}
     rounds = verdict.get("watch_rounds")
+    names = verdict.get("nonrequired_failing") or []
+    nonrequired = f"; red, non-required: {', '.join(names)}" if names else ""
     if c == "pass":
         return {
             "gate": "green",
             "do": "print the summary",
-            "evidence": f"counts {counts}",
+            "evidence": f"counts {counts}{nonrequired}",
         }
     if c == "none":
         evidence = (
@@ -2112,7 +2126,8 @@ def action_hint(verdict: dict) -> dict:
                 "catalogue each failing check as blocking, run each "
                 "failed_steps[].next_command, re-draft the PR"
             ),
-            "evidence": ", ".join(f["name"] for f in verdict.get("failing", [])),
+            "evidence": ", ".join(f["name"] for f in verdict.get("failing", []))
+            + nonrequired,
         }
     if c == "pending":
         return {
@@ -2131,7 +2146,39 @@ def action_hint(verdict: dict) -> dict:
     }
 
 
-def summarize(checks: list[dict]) -> dict:
+#: The buckets that read as red: a non-required check in one of them is
+#: named in ``nonrequired_failing`` and never gates.
+RED_BUCKETS = frozenset({"fail", "cancel"})
+
+
+def read_required(pr: int, repo: str) -> set[str] | None:
+    """The names of the PR's required checks, from one
+    ``gh pr checks --required`` read: the ruleset as GitHub applies it to
+    this PR. ``None`` when the read fails or names nothing, so the caller
+    counts every check as required. gh exits non-zero when a check failed,
+    so the payload, not the exit code, decides."""
+    _, out, _ = _gh(
+        ["pr", "checks", str(pr), "--repo", repo, "--required", "--json", "name"]
+    )
+    try:
+        parsed = json.loads(out.strip() or "null")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, list):
+        return None
+    names = {c["name"] for c in parsed if isinstance(c, dict) and c.get("name")}
+    return names or None
+
+
+def read_summary(pr: int, repo: str) -> dict:
+    """:func:`summarize` over one checks read, the required set read only
+    when a check is red (a green read needs no second call)."""
+    checks = read_checks(pr, repo)
+    red = any((c.get("bucket") or "").lower() in RED_BUCKETS for c in checks)
+    return summarize(checks, read_required(pr, repo) if red else None)
+
+
+def summarize(checks: list[dict], required: set[str] | None = None) -> dict:
     """Reduce the raw check list to counts, failures, and one conclusion.
 
     The conclusion is derived in a fixed precedence — ``fail`` beats ``pending``
@@ -2147,12 +2194,27 @@ def summarize(checks: list[dict]) -> dict:
     checking only the exit status cannot mistake a red build for green. An
     unknown bucket is a gh schema change, and defaulting it to green would break
     that promise silently.
+
+    ``required`` is :func:`read_required`'s set: a red-bucket check outside
+    it is named in ``nonrequired_failing`` and left out of the conclusion
+    (``counts`` still counts it). ``None``, or a set naming no check here,
+    counts every check as required.
     """
+    names = {check.get("name") or "" for check in checks}
+    if required is not None and not required & names:
+        required = None
     counts: dict[str, int] = {}
+    gating: dict[str, int] = {}  # the buckets the conclusion is read from
     failing: list[dict] = []
+    nonrequired: list[str] = []
     for check in checks:
         bucket = (check.get("bucket") or "unknown").lower()
         counts[bucket] = counts.get(bucket, 0) + 1
+        name = check.get("name") or ""
+        if required is not None and name not in required and bucket in RED_BUCKETS:
+            nonrequired.append(name)
+            continue
+        gating[bucket] = gating.get(bucket, 0) + 1
         if bucket == "fail":
             link = check.get("link") or ""
             failing.append(
@@ -2180,14 +2242,14 @@ def summarize(checks: list[dict]) -> dict:
     # through to `pass`. Reported under its own conclusion so the caller can tell
     # "red" from "I don't recognize this".
     unresolved = sorted(
-        name for name in counts if name not in ("pass", "skipping", "fail", "pending")
+        name for name in gating if name not in ("pass", "skipping", "fail", "pending")
     )
 
     if not checks:
         conclusion = "none"
-    elif counts.get("fail"):
+    elif gating.get("fail"):
         conclusion = "fail"
-    elif counts.get("pending"):
+    elif gating.get("pending"):
         conclusion = "pending"
     elif unresolved:
         conclusion = "blocked"
@@ -2198,6 +2260,7 @@ def summarize(checks: list[dict]) -> dict:
         "conclusion": conclusion,
         "counts": counts,
         "failing": failing,
+        "nonrequired_failing": sorted(nonrequired),
         "pending_checks": pending_checks,
         "unresolved_buckets": unresolved,
     }
@@ -2563,7 +2626,7 @@ def wait(
             conflict_seen = not merge_state.get("error") and _is_conflicting(
                 merge_state
             )
-        summary = summarize(read_checks(pr, repo))
+        summary = read_summary(pr, repo)
         if conflict_seen:
             break
         state = summary["conclusion"]
@@ -2596,7 +2659,7 @@ def wait(
 
     # `--no-watch`, or a timeout budget already spent before the first round.
     if summary is None:
-        summary = summarize(read_checks(pr, repo))
+        summary = read_summary(pr, repo)
     elapsed = int(time.monotonic() - started)
 
     conclusion = summary["conclusion"]
@@ -2658,6 +2721,7 @@ def wait(
         "watch_rounds": rounds,
         "counts": summary["counts"],
         "failing": summary["failing"],
+        "nonrequired_failing": summary["nonrequired_failing"],
         "pending_checks": summary["pending_checks"],
         "unresolved_buckets": summary["unresolved_buckets"],
         # Only populated when the conclusion was `none`: the cause probe.
