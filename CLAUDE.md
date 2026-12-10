@@ -273,10 +273,10 @@ credentials that resolve. The profile is an **optional**
 
 ### Node staging
 
-A PR changing the node code paths is **staged before it merges**: the
-session agrees its turn with the scheduler, then asks and gives back only
-through `.claude/tools/node_staging.py`. Sessions never move `prod` or
-`staging`, approve a prod run or force-release; the guard
+A node PR merges unstaged; a **release PR** (one changing the node's version) is
+**staged before it merges**: the session agrees its turn with the scheduler,
+then asks and gives back only through `.claude/tools/node_staging.py`. Sessions
+never move `prod` or `staging`, approve a prod run or force-release; the guard
 `no_pointer_branch_access.py` (no escape marker) refuses those. Detail:
 `docs/conventions/node-staging.md`.
 

@@ -15,15 +15,68 @@ prod moves only on the operator's approval.
   emptying that tag; removing the label or closing the PR also releases.
 - A **force-release** is a hand run of `node-staging.yml`. It is the
   operator's alone.
-- The **node code paths** are `node/**`, `Cargo.lock`, the root
-  `Cargo.toml` and `rust-toolchain.toml`.
+- A **release PR** is any PR that changes the version in
+  `node/Cargo.toml`, whatever else it carries.
+- The **node's inputs** are `docs/node.md`'s ("The version"). The
+  version check's `--inputs-changed` mode says whether a PR changes them.
 
-## Which PRs need a turn
+## Which PRs take a turn
 
-A PR must be staged before it merges if it changes the node code paths
-or `infra/aws/node-service.yml`. No other PR needs a turn. A dependency
-bump anywhere in the Rust workspace changes the lockfile, so it counts.
-"Staged before it merges" is a rule, not yet a required check.
+A node PR merges to main with the version unchanged and without a
+staging turn. A feature PR may take a turn of its own, for testing, when
+its issue calls for one; its candidate tag is the version at its head
+plus `-rc.N`.
+
+A release PR is **always** staged before it merges, and the version
+check holds it there (the wall, below).
+
+## Releases
+
+**The operator calls a release** by an issue that says so. No session
+raises the version on its own judgment, and there is no cadence. The
+**release issue** states:
+
+- the new version;
+- the target date;
+- the issues the release is to contain;
+- the tests to run on staging.
+
+The release session starts once every listed issue has merged. Its PR
+changes three things together, all made by
+`python3 .claude/tools/node_release_bump.py <version>`: the crate
+version, the crate's entry in `Cargo.lock` and `ImageTag` in
+`infra/aws/deploy/node-prod.yml`. The tool refuses a version that is not
+a plain `MAJOR.MINOR.PATCH` greater than the current one; it edits the
+files only, and the session commits.
+
+The release procedure:
+
+1. Agree the turn with the scheduler ("Taking a turn").
+1. Commit the bump and the candidate tag `<new version>-rc.1`; stage.
+1. Run the issue's tests on staging; state the results in the PR.
+1. Give staging back, then enqueue.
+
+**The wall**: the version check fails a release PR, on the PR and in the
+merge queue, when it was never staged or when the node's inputs differ
+between the staged commit and what would merge. After such a failure:
+rebase on main, commit the next candidate (`rc.N+1`), stage, run the
+whole test list again, give staging back and enqueue. The one turn covers
+every candidate.
+
+After the merge the image workflow builds the release image, tags the
+commit `dropset-node-v<version>` and waits for the operator's approval,
+which moves prod. No session creates, moves or deletes such a tag, or
+approves the run.
+
+## The soft hold
+
+From the moment the scheduler gives a release its turn until that PR
+merges or is given up, the scheduler enqueues and lets through **no PR
+that changes the node's inputs**. A session with such a PR ready asks the
+scheduler and waits for its word before enqueuing. An exception is the
+scheduler's or the curator's choice, made knowing the release then
+stages again. There is no queue freeze: a PR that leaves the node's
+inputs alone merges throughout.
 
 ## Taking a turn
 

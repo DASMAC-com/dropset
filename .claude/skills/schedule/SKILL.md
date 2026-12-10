@@ -549,3 +549,9 @@ session that died mid-review — offer to resume it.
   on the holder's turn-over message or once `staging` is back on main.
   It never force-releases or approves a prod run
   (`docs/conventions/node-staging.md` → "Taking a turn").
+- **A release turn starts the soft hold.** From giving a release PR
+  its turn until it merges or is given up, enqueue and let through no
+  PR that changes the node's inputs; a session with one ready waits
+  for your word. An exception is yours or the curator's, knowing the
+  release stages again; record the hold in the checkpoint notes
+  (`docs/conventions/node-staging.md` → "The soft hold").
