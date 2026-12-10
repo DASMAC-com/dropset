@@ -517,10 +517,16 @@ fn leader_deposit_withdraw_then_close_and_withdraw_everything() {
         vault: world.vault,
         percent: 100,
     };
+    let before = world.tokens(&leader);
     let (outcome, out) = drive(&world, &all, &[&world.leader], "yes\n");
     assert_eq!(confirmed(outcome, &out).len(), 1);
-    let (_, drained) = world.read_vault().unwrap();
-    assert_eq!(drained.leader_shares.get(), 0);
+    let got = world.tokens(&leader);
+    assert!(
+        got.0 > before.0 && got.1 > before.1,
+        "{before:?} -> {got:?}"
+    );
+    // Emptied, the closed vault's sector is freed: it is gone, not zeroed.
+    assert!(world.read_vault_seq(world.vault).is_none());
     let (again, out) = drive(&world, &all, &[&world.leader], "yes\n");
-    assert!(refused(again, &out).contains("no shares"));
+    assert!(refused(again, &out).contains(&format!("no vault #{}", world.vault)));
 }

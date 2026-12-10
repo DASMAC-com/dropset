@@ -763,7 +763,8 @@ refuses a sector reused before the send:
   leader's stake into its token accounts (created if absent, the leader paying
   the rent), each leg floored 100 bps below the plan's figure. 100 withdraws
   everything; on an open vault the minimum leader share can refuse it, and on a
-  closed or frozen one the floor is waived.
+  closed or frozen one the floor is waived. A closed vault emptied this way is
+  gone: the program frees its sector.
 - `cancel-quote --vault <n>`: zero every level of vault `#n`'s profile, signed
   and paid by the quote key. Reversible: the node quotes again unless it is
   stopped first. The program has no pause instruction.
