@@ -47,14 +47,16 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The database the settings name, with the AWS config its IAM login signs
-/// with. The config is loaded once, when the opener is made, and its
-/// credential cache is shared by every connect: the first connect fetches
-/// the credentials inside its connect limit, and a reconnect usually finds
-/// them cached rather than calling the credential endpoint again. A
-/// password login loads none.
+/// with. The config is loaded once, when the opener is made, so a connect or
+/// a reconnect does not reload it. Each token still asks the config's
+/// credentials provider, which nothing caches (the RDS token generator
+/// skips the config's identity cache), so on AWS every connect calls the
+/// credential endpoint inside its connect limit. A password login loads no
+/// config.
 ///
-/// The start sequence makes one opener and passes it to every connect and
-/// reconnect; an opener made per connect would load the config each time.
+/// The start sequence is to make one opener and pass it to every connect
+/// and reconnect; an opener made per connect would load the config each
+/// time.
 pub struct Opener {
     db: Db,
     login: Login,
