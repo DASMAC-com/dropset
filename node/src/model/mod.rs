@@ -56,12 +56,12 @@ pub use quote::{
 pub use side::Side;
 #[cfg_attr(
     not(test),
-    expect(unused_imports, reason = "used by the market state and the store")
+    expect(unused_imports, reason = "`Reason` is used by the market state")
 )]
 pub use status::{Reason, Status};
 pub use time::UnixMicros;
 #[cfg_attr(
     not(test),
-    expect(unused_imports, reason = "used by the market state and the store")
+    expect(unused_imports, reason = "`Mark` is used by the market state")
 )]
 pub use version::{Mark, StateVersion};
