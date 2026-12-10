@@ -12,8 +12,8 @@ const MILLION: u32 = 1_000_000;
 /// Parts per billion in one millionth.
 const PPB_PER_MILLIONTH: u32 = 1_000;
 
-/// A fee rate in parts per billion, never above 100%. A fee is always
-/// rounded up.
+/// A fee rate in parts per billion, never above 100%. `of_up` rounds a fee
+/// up; a venue's own rounding is the `FeeRounding` on its `VenueFee`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct FeeRate(u32);
 
