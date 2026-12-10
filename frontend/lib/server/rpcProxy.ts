@@ -15,6 +15,7 @@ import {
   unreachable,
 } from "./apiProxy";
 import { type ClientLimiter, clientLimiter } from "./clientLimit";
+import { withSession } from "./sessionCookie";
 
 // One JSON-RPC call is a few hundred bytes; a `sendTransaction` carries at
 // most a 1232-byte transaction, base64 encoded. Anything near this is not the
@@ -98,13 +99,22 @@ const JSON_TYPE = /^application\/json\b/i;
 // run a method off the list. The provider's answer passes through as `relay`
 // shapes it, so its 429 or 403 reaches the browser's breaker as itself. A
 // provider that is not configured is a 500, and one that cannot be reached a
-// 502; neither names its URL.
+// 502; neither names its URL. Whatever the answer, a caller without a
+// well-formed session cookie is handed one (`withSession`): the fallback for a
+// page whose document came back without it. No answer here is cacheable.
 export async function forwardRpc(
+  req: Request,
+  opts: { env?: Env; limiters?: RpcLimiters } = {},
+): Promise<Response> {
+  return withSession(req, await answerRpc(req, opts));
+}
+
+async function answerRpc(
   req: Request,
   {
     env = process.env,
     limiters = RPC_LIMITERS,
-  }: { env?: Env; limiters?: RpcLimiters } = {},
+  }: { env?: Env; limiters?: RpcLimiters },
 ): Promise<Response> {
   if (req.method !== "POST") {
     return fail(405, "Only POST is proxied", { allow: "POST" });

@@ -3,6 +3,12 @@ import { RPC_PROXY_READ_LIMIT, RPC_PROXY_SEND_LIMIT } from "../data/timings";
 import { proxyFlags, rpcProvider } from "./apiProxy";
 import { clientLimiter } from "./clientLimit";
 import { forwardRpc, RPC_BODY_MAX_BYTES, type RpcLimiters } from "./rpcProxy";
+import {
+  isSessionId,
+  newSessionId,
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_SECS,
+} from "./sessionCookie";
 
 // A sentinel key: no log line, error or response may ever carry it.
 const KEY = "sentinel-key-6f1d2c";
@@ -231,7 +237,12 @@ describe("forwardRpc forwarding", () => {
         "set-cookie": "upstream=1",
       }),
     );
-    const res = await send(post(rpcCall("getSlot")));
+    // A caller with a session, so the route sets no cookie of its own.
+    const res = await send(
+      post(rpcCall("getSlot"), {
+        cookie: `${SESSION_COOKIE}=${newSessionId()}`,
+      }),
+    );
     expect(res.status).toBe(status);
     expect(res.headers.get("retry-after")).toBe("3");
     expect(res.headers.get("set-cookie")).toBeNull();
@@ -251,6 +262,70 @@ describe("forwardRpc forwarding", () => {
       throw new TypeError(`fetch failed: ${ENV.RPC_PROVIDER_URL}`);
     });
     expect((await send(post(rpcCall("getSlot")))).status).toBe(502);
+  });
+});
+
+describe("forwardRpc's session fallback", () => {
+  // The cookie the response sets for `ds_session`, or null.
+  const sessionSet = (res: Response): string | null => {
+    const set = res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("ds_session="));
+    return set ?? null;
+  };
+
+  it("hands a caller without a session a fresh one, whatever the answer", async () => {
+    stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
+    const answers = [
+      await send(post(rpcCall("getSlot"))),
+      await send(new Request("https://app.test/api/rpc")),
+      await send(post(rpcCall("getProgramAccounts"))),
+    ];
+    expect(answers.map((res) => res.status)).toEqual([200, 405, 200]);
+    for (const res of answers) {
+      const set = sessionSet(res) ?? "";
+      const value = set.slice("ds_session=".length).split(";")[0] ?? "";
+      expect(isSessionId(value), set).toBe(true);
+      expect(set).toMatch(/HttpOnly/i);
+      expect(set).toMatch(/Secure/i);
+      expect(set).toMatch(/SameSite=Strict/i);
+      expect(set).toMatch(/Path=\//);
+      expect(set).toContain(`Max-Age=${SESSION_MAX_AGE_SECS}`);
+    }
+    expect(await answers[0]?.json()).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: 7,
+    });
+  });
+
+  it("sets one on a refusal by the caller's bucket too", async () => {
+    stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
+    const limit = { capacity: 1, refillPerSec: 0.2 };
+    const limiters: RpcLimiters = {
+      reads: clientLimiter({ person: limit, room: limit }),
+      sends: clientLimiter({ person: limit, room: limit }),
+    };
+    const call = () =>
+      forwardRpc(post(rpcCall("getSlot")), { env: ENV, limiters });
+    expect((await call()).status).toBe(200);
+    const refused = await call();
+    expect(refused.status).toBe(429);
+    expect(sessionSet(refused)).not.toBeNull();
+  });
+
+  it("leaves a well-formed session alone and replaces a malformed one", async () => {
+    stubUpstream(() => json({ jsonrpc: "2.0", id: 1, result: 7 }));
+    const kept = await send(
+      post(rpcCall("getSlot"), {
+        cookie: `${SESSION_COOKIE}=${newSessionId()}`,
+      }),
+    );
+    expect(kept.headers.get("set-cookie")).toBeNull();
+    const replaced = await send(
+      post(rpcCall("getSlot"), { cookie: `${SESSION_COOKIE}=short` }),
+    );
+    expect(sessionSet(replaced)).not.toBeNull();
   });
 });
 
