@@ -1,8 +1,9 @@
 //! What the node keeps: every record it sends to storage, the stamp each
 //! one carries, and how many bytes a record holds in memory, which is what
-//! the queue bounds (`docs/node.md`, "The records").
+//! the queue will bound (`docs/node.md`, "The records").
 //!
-//! Nothing here sends or queues a record; the sender assigns the stamp.
+//! Nothing here sends or queues a record; the sender, not built yet, will
+//! assign the stamp.
 
 #[cfg(test)]
 pub mod fixtures;
@@ -104,16 +105,30 @@ impl Record {
     }
 
     /// The bytes this record holds once stamped: the size of `Stamped`
-    /// plus the length of everything it holds on the heap. Lengths, not
-    /// what the allocator set aside; a part shared with another holder is
-    /// counted in full.
+    /// plus the length of everything it holds on the heap (the raw bytes,
+    /// each string, each id's text). Lengths, not what the allocator set
+    /// aside; a part shared with another holder is counted in full.
     pub fn size(&self) -> usize {
         // No wildcard arm: a new kind must not compile without a size.
         let heap = match self {
             Record::Node { version, build, .. } => version.len().saturating_add(build.len()),
-            Record::Status { .. } => 0,
-            Record::Raw { bytes, .. } => bytes.len(),
-            Record::Print { trade_id, .. } => trade_id.as_ref().map_or(0, String::len),
+            Record::Status { market, .. } => market.as_str().len(),
+            Record::Raw {
+                venue,
+                market,
+                bytes,
+                ..
+            } => venue
+                .as_str()
+                .len()
+                .saturating_add(market.as_ref().map_or(0, |m| m.as_str().len()))
+                .saturating_add(bytes.len()),
+            Record::Print {
+                market, trade_id, ..
+            } => market
+                .as_str()
+                .len()
+                .saturating_add(trade_id.as_ref().map_or(0, String::len)),
             Record::Gap { .. } => 0,
         };
         size_of::<Stamped>().saturating_add(heap)

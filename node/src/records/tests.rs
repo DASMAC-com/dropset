@@ -1,8 +1,12 @@
 use std::mem::size_of;
 
+use bytes::Bytes;
+
 use super::fixtures;
 use super::{amount_digits, NodeEvent, Record, Stamped};
 use crate::model::{Amount, Status, UnixMicros};
+// STAND-IN(id-types): the supervisor's ids until the core types build's.
+use crate::supervisor::task::{MarketId, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
 
@@ -40,40 +44,76 @@ fn node_counts_its_two_strings() {
     assert_eq!(record.size(), BASE + 5 + 7);
 }
 
+/// The length of the fixture market id's text.
+fn market_len() -> usize {
+    fixtures::market().as_str().len()
+}
+
+/// The length of the fixture venue id's text.
+fn venue_len() -> usize {
+    fixtures::venue().as_str().len()
+}
+
 #[test]
-fn status_holds_nothing_on_the_heap() {
-    assert_eq!(fixtures::status().size(), BASE);
+fn status_counts_only_its_market_id() {
+    assert_eq!(fixtures::status().size(), BASE + market_len());
     let first = Record::Status {
         market: fixtures::market(),
         status: Status::Syncing,
         previous: None,
         at: UnixMicros(1),
     };
-    assert_eq!(first.size(), BASE);
+    assert_eq!(first.size(), BASE + market_len());
+    let short = Record::Status {
+        market: MarketId::new(""),
+        status: Status::Live,
+        previous: Some(Status::Syncing),
+        at: UnixMicros(1),
+    };
+    assert_eq!(short.size(), BASE);
 }
 
 #[test]
-fn raw_counts_its_bytes() {
-    assert_eq!(fixtures::raw_of(0).size(), BASE);
+fn raw_counts_its_bytes_and_ids() {
+    let ids = venue_len() + market_len();
+    assert_eq!(fixtures::raw_of(0).size(), BASE + ids);
     assert!(fixtures::raw_of(1_000).size() >= fixtures::raw_of(0).size() + 1_000);
     assert_eq!(
         fixtures::raw().size(),
-        BASE + r#"{"type":"l2update"}"#.len()
+        BASE + ids + r#"{"type":"l2update"}"#.len()
     );
+    let no_market = Record::Raw {
+        venue: VenueId::new(""),
+        market: None,
+        received: UnixMicros(1),
+        bytes: Bytes::new(),
+    };
+    assert_eq!(no_market.size(), BASE);
 }
 
 #[test]
 fn raw_counts_shared_bytes_in_full() {
-    let Record::Raw { bytes, .. } = fixtures::raw_of(64) else {
+    let original = fixtures::raw_of(64);
+    let Record::Raw { bytes, .. } = &original else {
         panic!("not a raw record");
     };
     let shared = Record::Raw {
         venue: fixtures::venue(),
-        market: None,
+        market: Some(fixtures::market()),
         received: UnixMicros(1),
         bytes: bytes.clone(),
     };
-    assert_eq!(shared.size(), BASE + 64);
+    let Record::Raw {
+        bytes: shared_bytes,
+        ..
+    } = &shared
+    else {
+        panic!("not a raw record");
+    };
+    assert_eq!(shared_bytes.as_ptr(), bytes.as_ptr());
+    let full = BASE + venue_len() + market_len() + 64;
+    assert_eq!(original.size(), full);
+    assert_eq!(shared.size(), full);
 }
 
 #[test]
@@ -105,9 +145,10 @@ fn print_counts_its_trade_id() {
         quote_decimals,
         trade_id,
     };
-    assert_eq!(with(None).size(), BASE);
-    assert_eq!(with(Some(String::new())).size(), BASE);
-    assert_eq!(with(Some("x".repeat(40))).size(), BASE + 40);
+    let base = BASE + market_len();
+    assert_eq!(with(None).size(), base);
+    assert_eq!(with(Some(String::new())).size(), base);
+    assert_eq!(with(Some("x".repeat(40))).size(), base + 40);
 }
 
 #[test]

@@ -24,6 +24,10 @@ impl MarketId {
     pub fn new(text: &str) -> Self {
         Self(text.into())
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl fmt::Display for MarketId {
@@ -40,6 +44,10 @@ pub struct VenueId(Arc<str>);
 impl VenueId {
     pub fn new(text: &str) -> Self {
         Self(text.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
