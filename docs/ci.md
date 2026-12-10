@@ -1003,24 +1003,29 @@ The workflow runs no `make` target, and carries the usual concurrency backstop
 
 `node-image.yml` runs on a push to main that touches a node code path
 (`docs/node.md`, "The version"), the service template
-`infra/aws/node-service.yml`, a deployment file under `infra/aws/deploy/`
-or either image workflow, and by hand (`workflow_dispatch`) for a
-rollback; on nothing else: no pull request, no merge group. Its `target`
-job (`.github/scripts/node_prod_target.py`) reads `ImageTag` from
-`infra/aws/deploy/node-prod.yml` at the commit and asks Docker Hub
-whether that tag has an image. On a merge, a present tag is nothing to
-release: the version is unchanged, so the run ends green having built
-nothing and without entering the `node-prod` environment, no approval
-asked, and its summary says so in one line. Only an absent tag is a
-release: it calls the reusable `node-image-build.yml` with the commit
-and tag, then the `tag` job (`.github/scripts/release_tag.py`) writes
-the Git tag `dropset-node-v<version>` at the commit, before the wait, so
-the tag marks what was released whether or not it is approved. The tag
-is written once: one already at the commit (a re-run) is a no-op, and one
-at another commit fails the run. A staging candidate gets no Git tag.
-`tag` holds `contents: write` and no secret.
-`test_node_version_check.py` holds the trigger paths to the node code
-paths the version check script lists.
+`infra/aws/node-service.yml`, a deployment file under `infra/aws/deploy/` or
+either image workflow, and by hand (`workflow_dispatch`) for a rollback; on
+nothing else: no pull request, no merge group. Its `target` job
+(`.github/scripts/node_prod_target.py`) reads `ImageTag` from
+`infra/aws/deploy/node-prod.yml` at the commit and asks Docker Hub whether that
+tag has an image. On a merge, a present tag is nothing to release: the version
+is unchanged, so the run ends green having built nothing and without entering
+the `node-prod` environment, no approval asked, and its summary says so in one
+line. Only an absent tag is a release: it calls the reusable
+`node-image-build.yml` with the commit and tag, then the `tag` job
+(`.github/scripts/release_tag.py`) writes the Git tag `dropset-node-v<version>`
+at the commit, before the wait, so the tag marks what was released whether or
+not it is approved. The tag is written once: one already at the commit (a re-run
+of the failed jobs) is a no-op, and one at another commit fails the run. A
+staging candidate gets no Git tag. `tag` runs only when this run's build pushed
+the image: when a second merge at the same version built it first, the image is
+that merge's commit, so this run tags and points nothing and the other run
+releases. `point` waits only after a release's tag is written. Re-running every
+job of a release run finds the image published and releases nothing; re-run the
+failed jobs instead, and after a rejected or lapsed approval move `prod` by the
+rollback dispatch. `tag` holds `contents: write` and no secret.
+`test_node_version_check.py` holds the trigger paths to the node code paths the
+version check script lists.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,

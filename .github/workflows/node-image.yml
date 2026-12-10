@@ -59,12 +59,15 @@ jobs:
   point:
     environment: 'node-prod'
     # Only a release or a rollback points. A rollback skips the build and the
-    # tag; a release's failed build or tag stops here, before the approval.
+    # tag. A release points only once its own tag is written, so a failed
+    # build or tag, or a build that pushed nothing, stops here, before the
+    # approval.
     if: >-
       ${{ !cancelled() && needs.target.result == 'success' &&
       needs.target.outputs.point == 'true' &&
-      contains(fromJSON('["success", "skipped"]'), needs.build.result) &&
-      contains(fromJSON('["success", "skipped"]'), needs.tag.result) }}
+      (needs.tag.result == 'success' ||
+      (needs.target.outputs.build != 'true' &&
+      needs.build.result == 'skipped' && needs.tag.result == 'skipped')) }}
     name: 'Point prod at the commit'
     needs:
     - 'build'
@@ -114,8 +117,12 @@ jobs:
         --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
   tag:
-    # A release only: the build ran and pushed the image.
-    if: '${{ !cancelled() && needs.build.result == ''success'' }}'
+    # A release only: this run's build pushed the image. A build that found
+    # the tag already pushed (another merge at the same version built it
+    # first) is not this commit's image, so it is not tagged here.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+      needs.build.outputs.pushed == 'true' }}
     name: 'Tag the release'
     needs:
     - 'build'
@@ -131,8 +138,8 @@ jobs:
       with:
         fetch-depth: 0
     # The inputs reach the script through env, never interpolated into the
-    # shell line. A tag already at the commit (a re-run) is a no-op; one at
-    # another commit fails the run.
+    # shell line. A tag already at the commit (a re-run of the failed jobs) is
+    # a no-op; one at another commit fails the run.
     - env:
         COMMIT: '${{ needs.target.outputs.commit }}'
         VERSION: '${{ needs.target.outputs.tag }}'

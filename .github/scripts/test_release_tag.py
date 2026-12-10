@@ -13,7 +13,7 @@ from unittest import mock
 
 import release_tag
 from move_branch import Refused
-from release_tag import release_tag as tag_release
+from release_tag import write_tag
 
 SHA = "c" * 40
 OTHER = "b" * 40
@@ -21,14 +21,17 @@ TAG_OBJECT = "e" * 40
 REF = "refs/tags/dropset-node-v0.3.0"
 
 
-def stub_git(*, listed="", push_code=0, ls_code=0):
+def stub_git(*, listed="", push_code=0, ls_code=0, relisted=None):
+    """`relisted` is what `ls-remote` answers after the push (a racing run)."""
     calls = []
 
     def git(*args):
         calls.append(args)
+        pushed = any(call[0] == "push" for call in calls)
+        shown = relisted if pushed and relisted is not None else listed
         code, out, err = {
             "rev-parse": (0, SHA, ""),
-            "ls-remote": (ls_code, listed, "boom" if ls_code else ""),
+            "ls-remote": (ls_code, shown, "boom" if ls_code else ""),
             "push": (push_code, "", "! [rejected]" if push_code else ""),
         }[args[0]]
         return subprocess.CompletedProcess(args, code, out, err)
@@ -44,8 +47,9 @@ def pushes(git):
 class ReleaseTagTests(unittest.TestCase):
     def test_an_absent_tag_is_created_at_the_commit_under_an_absent_lease(self):
         git = stub_git()
+        found = write_tag(git, "x", "0.3.0")
         self.assertEqual(
-            tag_release(git, "x", "0.3.0"),
+            (found.tag, found.commit, found.outcome),
             ("dropset-node-v0.3.0", SHA, "created"),
         )
         self.assertEqual(
@@ -63,33 +67,42 @@ class ReleaseTagTests(unittest.TestCase):
 
     def test_a_tag_already_at_the_commit_pushes_nothing(self):
         git = stub_git(listed=f"{SHA}\t{REF}\n")
-        self.assertEqual(tag_release(git, "x", "0.3.0")[2], "already in place")
+        self.assertEqual(write_tag(git, "x", "0.3.0").outcome, "already in place")
         self.assertEqual(pushes(git), [])
 
     def test_a_tag_at_another_commit_is_refused(self):
         git = stub_git(listed=f"{OTHER}\t{REF}\n")
         with self.assertRaisesRegex(Refused, f"already names {OTHER}, not {SHA}"):
-            tag_release(git, "x", "0.3.0")
+            write_tag(git, "x", "0.3.0")
         self.assertEqual(pushes(git), [])
 
     def test_an_annotated_tag_is_read_through_its_peeled_line(self):
         listed = f"{TAG_OBJECT}\t{REF}\n{SHA}\t{REF}^{{}}\n"
         git = stub_git(listed=listed)
-        self.assertEqual(tag_release(git, "x", "0.3.0")[2], "already in place")
+        self.assertEqual(write_tag(git, "x", "0.3.0").outcome, "already in place")
 
     def test_a_candidate_version_is_refused_before_git(self):
         git = stub_git()
         with self.assertRaisesRegex(Refused, "not MAJOR.MINOR.PATCH"):
-            tag_release(git, "x", "0.3.0-rc.1")
+            write_tag(git, "x", "0.3.0-rc.1")
         self.assertEqual(git.calls, [])
 
     def test_an_unreadable_remote_is_refused(self):
         with self.assertRaisesRegex(Refused, "cannot read"):
-            tag_release(stub_git(ls_code=128), "x", "0.3.0")
+            write_tag(stub_git(ls_code=128), "x", "0.3.0")
 
     def test_a_rejected_push_is_refused(self):
         with self.assertRaisesRegex(Refused, "was rejected"):
-            tag_release(stub_git(push_code=1), "x", "0.3.0")
+            write_tag(stub_git(push_code=1), "x", "0.3.0")
+
+    def test_a_race_lost_to_a_run_at_the_same_commit_is_in_place(self):
+        git = stub_git(push_code=1, relisted=f"{SHA}\t{REF}\n")
+        self.assertEqual(write_tag(git, "x", "0.3.0").outcome, "already in place")
+
+    def test_a_race_lost_to_a_run_at_another_commit_is_refused(self):
+        git = stub_git(push_code=1, relisted=f"{OTHER}\t{REF}\n")
+        with self.assertRaisesRegex(Refused, f"already names {OTHER}"):
+            write_tag(git, "x", "0.3.0")
 
 
 class MainTests(unittest.TestCase):
