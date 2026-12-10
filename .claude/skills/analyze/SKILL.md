@@ -355,17 +355,15 @@ In order, unprompted:
    the ask until that message (or `launch the scheduler now`)
    arrives and the scheduler is opened; a `schedule-<day>` already
    listed counts as opened, a held dispatch does not.
-   On a yes the last tool call **closes the tab**, which ends its
-   client, so the operator presses nothing (the close tool's
-   no-worktree end; no state, the cost line and session account
-   already printed). A failed close falls back to the green mark at
-   the left edge and the client's SIGTERM:
+   On a yes the last tool call **ends the session** (the close
+   tool's no-worktree end; no state, the cost line and session
+   account already printed):
 
    ```sh
-   python3 .claude/tools/close_session.py --end --close-tab
+   python3 .claude/tools/close_session.py --end
    ```
 
-**"Keep it open"** leaves the tab open, with no second ask. A
+**"Keep it open"** leaves the session running, with no second ask. A
 message after the tail — a pasted log line, a late
 `state of play written`, `launch the scheduler now`, `curator up` —
 is answered like any other, under step 2's once-per-day rule.

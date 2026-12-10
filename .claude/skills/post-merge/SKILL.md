@@ -150,10 +150,12 @@ the session. On either yes the tool then dismisses the PR's
 notification threads (held ones included); on the removal path it runs
 `make clean`, so the build trees free their disk now, and removes the
 tree. Never
-remove a worktree any other way. Last, it **ends the session**: the
-tab goes green at the left edge and the client exits, so the operator
-presses nothing. Exit 2 means Done landed and the removal did not;
-relay its note (the client stays).
+remove a worktree any other way. Last, the session **ends itself**:
+the tab goes green at the left edge and the client exits; the
+operator closes the tab, and the outcome is on the tab and in the
+close log (`docs/conventions/fleet-winddown.md` → "The day's end
+order"). Exit 2 means Done landed and the removal did not; relay
+its note (the client stays).
 
 **"Not yet"** leaves the issue In Review and says what remains in one
 line. When a check cannot pass, the verdict is that list instead of

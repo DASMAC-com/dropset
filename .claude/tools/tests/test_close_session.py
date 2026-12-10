@@ -1451,7 +1451,8 @@ class DoneEndsClientTests(unittest.TestCase):
     def test_no_exit_on_a_done_close_names_no_client(self):
         rc, result, _, _ = run_close(ns(no_exit=True))
         self.assertEqual(rc, 0, result)
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        # The last step still runs (end); only the client is kept.
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
 
     def test_a_handoff_ends_no_client(self):
         rc, result, _, _ = run_close(ns(state="In Review", keep_worktree=True))
@@ -1469,7 +1470,8 @@ class DoneEndsClientTests(unittest.TestCase):
         )
         self.assertEqual(rc, 0, result)
         self.assertTrue(result["state_written"])
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        # The client is kept; the tab is still signalled and the close logged.
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
         self.assertIn(close_session.KEPT_ALIVE, result["notes"])
 
 
@@ -1543,7 +1545,7 @@ class EndTests(unittest.TestCase):
         )
         self.assertEqual(rc, 0, result)
         self.assertEqual(len(writer.calls), 1)
-        self.assertEqual((result["client_pid"], result["end"]), (None, False))
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
 
     def test_a_failed_write_or_append_exits_1_so_the_client_stays(self):
         rc, result, _ = run_end(
@@ -1554,7 +1556,9 @@ class EndTests(unittest.TestCase):
         rc, result, _ = run_end(
             end_ns(state="Done", issue="ENG-5"), appender=failing_append
         )
-        self.assertEqual(rc, 1)
+        # The state landed: the client is kept, the last step still runs.
+        self.assertEqual(rc, 0)
+        self.assertEqual((result["client_pid"], result["end"]), (None, True))
         self.assertIn(close_session.KEPT_ALIVE, result["notes"])
 
     def test_a_dry_run_resolves_the_state_and_appends_nothing(self):
@@ -1623,33 +1627,21 @@ class EndTests(unittest.TestCase):
                 self.assertIn(why, result["refused"])
                 self.assertEqual(writer.calls, [])
 
-    def test_a_close_tab_stand_down_marks_the_close_and_names_its_client(self):
-        rc, result, writer = run_end(end_ns(close_tab=True))
+    def test_a_daily_end_names_its_client_and_the_main_checkout(self):
+        # The analyst's, scheduler's and curator's end: no issue, no state.
+        rc, result, writer = run_end(end_ns())
         self.assertEqual(rc, 0, result)
         self.assertEqual(writer.calls, [])
-        self.assertTrue(result["close_tab"])
         self.assertEqual((result["client_pid"], result["end"]), (SESSION_PID, True))
-        self.assertIn("closing this tab", result["notes"][-1])
+        self.assertEqual(result["main_checkout"], result["worktree"])
+        self.assertNotIn("green", " ".join(result["notes"]))
 
-    def test_a_close_tab_dry_run_reports_the_close(self):
-        rc, result, _ = run_end(end_ns(close_tab=True, dry_run=True))
-        self.assertEqual(rc, 0, result)
-        self.assertTrue(result["close_tab"])
-
-    def test_close_tab_refuses_with_no_exit_or_off_end(self):
-        rc, result, writer = run_end(end_ns(close_tab=True, no_exit=True))
-        self.assertEqual(rc, 1)
-        self.assertIn("drop --no-exit", result["refused"])
-        self.assertEqual(writer.calls, [])
-        rc, result = close_session.close(ns(close_tab=True, state="Done"), FakeRun())
-        self.assertEqual(rc, 1)
-        self.assertIn("only to --end", result["refused"])
-
-    def test_cli_parses_close_tab(self):
-        args = close_session.parse_args(
-            ["close_session.py", "--end", "--close-tab"], {}
-        )
-        self.assertTrue(args.close_tab)
+    def test_the_tab_close_flag_is_gone(self):
+        with mock.patch.object(close_session.sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                close_session.parse_args(
+                    ["close_session.py", "--end", "--close-tab"], {}
+                )
 
     def test_cli_parses_end(self):
         args = close_session.parse_args(
@@ -1661,13 +1653,18 @@ class EndTests(unittest.TestCase):
 class SignalTabTests(unittest.TestCase):
     def test_the_signal_runs_and_a_failure_is_swallowed(self):
         calls = []
-        close_session.signal_tab(lambda: calls.append("signalled") or [])
-        self.assertEqual(calls, ["signalled"])
+        misses = close_session.signal_tab(lambda: calls.append("signalled") or [])
+        self.assertEqual((calls, misses), (["signalled"], []))
 
         def boom():
             raise RuntimeError("no iTerm")
 
-        close_session.signal_tab(boom)  # never raises
+        with mock.patch.object(close_session.sys, "stderr", io.StringIO()):
+            misses = close_session.signal_tab(boom)  # never raises
+        self.assertEqual(misses, ["tab signal failed: RuntimeError: no iTerm"])
+        # The misses come back rather than being dropped.
+        miss = ["could not mark /dev/ttys001"]
+        self.assertEqual(close_session.signal_tab(lambda: miss), miss)
 
     # The machine-bound probes (the socket, iTerm's own Python, the caller's
     # tty) are the only stubs, appended to each copy: the paths stay real.
@@ -1720,6 +1717,7 @@ class SignalTabTests(unittest.TestCase):
             "end": True,
             "removed": True,
             "main_checkout": str(main),
+            "notes": [],
         }
         err = io.StringIO()
         env = {k: v for k, v in os.environ.items() if k != "DS_ITERM_DISABLED"}
@@ -1753,6 +1751,161 @@ class SignalTabTests(unittest.TestCase):
             ],
         )
         self.assertEqual({cwd for _, cwd in calls}, {str(main)})
+        # The close log lands in the main checkout, the removed tree gone.
+        log = main / close_session.CLOSE_LOG
+        entry = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual((entry["marked"], entry["moved"]), (True, True))
+        self.assertEqual(result["close_log"], str(log))
+
+
+class LastStepTests(unittest.TestCase):
+    """The shared last step's record: the result, the note, the close log
+    and the detached child's tty line."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / close_session.CLOSE_LOG
+
+    def _step(self, misses, **extra):
+        result = {
+            "park": False,
+            "end": True,
+            "issue": "ENG-5",
+            "state": "Done",
+            "worktree": str(self.tmp / "tree"),
+            "main_checkout": str(self.tmp),
+            "notes": [],
+            **extra,
+        }
+        with mock.patch.object(close_session, "signal_tab", return_value=misses):
+            step = close_session.last_step(
+                result, "sid-1", tty_reader=lambda: "/dev/ttys001", now=lambda: 0.0
+            )
+        return result, step
+
+    def test_a_clean_signal_is_recorded_and_logged(self):
+        result, step = self._step([])
+        self.assertEqual(result["tab"], {"marked": True, "moved": True, "misses": []})
+        self.assertIn("green at the left edge", result["notes"][-1])
+        [entry] = [json.loads(x) for x in self.log.read_text().splitlines()]
+        self.assertEqual(entry["session"], "sid-1")
+        self.assertEqual(entry["mode"], "close")
+        self.assertEqual(entry["time"], "1970-01-01T00:00:00Z")
+        self.assertIsNone(entry["client_exited"])
+        self.assertEqual((step["log"], step["tty"]), (str(self.log), "/dev/ttys001"))
+
+    def test_iterm_absent_or_no_tty_marks_and_moves_nothing(self):
+        for misses in (
+            ["could not mark /dev/ttys001", "could not move /dev/ttys001 leftmost"],
+            ["no caller tty: the tab is left as it is"],
+        ):
+            with self.subTest(misses):
+                result, _ = self._step(misses)
+                self.assertEqual(
+                    (result["tab"]["marked"], result["tab"]["moved"]), (False, False)
+                )
+                self.assertNotIn("green", result["notes"][-1])
+                last = self.log.read_text().splitlines()[-1]
+                self.assertEqual(json.loads(last)["misses"], misses)
+
+    def test_one_line_per_close_and_the_mode(self):
+        self._step([], park=True)
+        self._step([], worktree=str(self.tmp))
+        modes = [json.loads(x)["mode"] for x in self.log.read_text().splitlines()]
+        self.assertEqual(modes, ["park", "end"])
+
+    def test_an_unwritable_log_is_a_note_never_a_refusal(self):
+        (self.tmp / ".claude").write_text("a file, not a directory")
+        result, step = self._step([])
+        self.assertIsNone(result.get("close_log"))
+        self.assertIn("close log not written", " ".join(result["notes"]))
+        self.assertIsNone(step["log"])
+
+    def _after(self, step, alive, ps=None, pid=4242, leader=100):
+        written = []
+        wrote = close_session.after_exit(
+            step,
+            pid,
+            leader,
+            alive=alive,
+            sleep=lambda _s: None,
+            ps=ps or (lambda _pid: (1, "ttys001")),
+            write=lambda tty, line: written.append((tty, line)),
+        )
+        return wrote, written
+
+    def test_a_clean_end_writes_the_tty_line_and_the_exit(self):
+        _, step = self._step([])
+        wrote, written = self._after(step, alive=lambda p: p != 4242)
+        self.assertTrue(wrote)
+        self.assertEqual(written, [("/dev/ttys001", close_session.CLEAN_LINE)])
+        entry = json.loads(self.log.read_text())
+        self.assertIs(entry["client_exited"], True)
+
+    def test_a_miss_is_named_on_the_tty(self):
+        _, step = self._step(["could not move /dev/ttys001 leftmost"])
+        _, written = self._after(step, alive=lambda p: p != 4242)
+        self.assertEqual(
+            written[0][1], "session ended; tab: could not move /dev/ttys001 leftmost"
+        )
+
+    def test_a_client_that_outlives_the_sigterm_says_so(self):
+        _, step = self._step([])
+        _, written = self._after(step, alive=lambda _p: True)
+        self.assertIn("client pid 4242 still running", written[0][1])
+        self.assertIs(json.loads(self.log.read_text())["client_exited"], False)
+
+    def test_a_reused_or_closed_tty_leaves_the_log_alone(self):
+        _, step = self._step([])
+        cases = {
+            "tab closed": dict(alive=lambda p: p not in (4242, 100)),
+            "tty reused": dict(
+                alive=lambda p: p != 4242, ps=lambda _pid: (1, "ttys002")
+            ),
+            "leader was the client": dict(alive=lambda p: p != 4242, leader=4242),
+        }
+        for name, kw in cases.items():
+            with self.subTest(name):
+                wrote, written = self._after(step, **kw)
+                self.assertEqual((wrote, written), (False, []))
+                self.assertIs(json.loads(self.log.read_text())["client_exited"], True)
+
+    def test_no_tty_skips_the_line(self):
+        _, step = self._step([])
+        wrote, written = self._after({**step, "tty": None}, alive=lambda p: p != 4242)
+        self.assertEqual((wrote, written), (False, []))
+
+    def test_mark_exit_touches_only_its_own_line(self):
+        _, first = self._step([])
+        self._step([], park=True)
+        lines = self.log.read_text().splitlines()
+        other = json.loads(lines[1])
+        other["id"] = "other"
+        self.log.write_text(lines[0] + "\n" + json.dumps(other) + "\nnot json\n")
+        self.assertTrue(close_session.mark_exit(self.log, first["record"]["id"], True))
+        entries = self.log.read_text().splitlines()
+        self.assertEqual(len(entries), 3)
+        self.assertIs(json.loads(entries[0])["client_exited"], True)
+        self.assertIsNone(json.loads(entries[1])["client_exited"])
+        self.assertFalse(close_session.mark_exit(self.log, "missing", True))
+
+    def test_a_failed_fork_is_a_warning_and_no_child(self):
+        def no_fork():
+            raise OSError("resource temporarily unavailable")
+
+        err = io.StringIO()
+        with mock.patch.object(close_session.sys, "stderr", err):
+            started = close_session.spawn_after({}, os.getpid(), fork=no_fork)
+        self.assertFalse(started)
+        self.assertIn("fork failed", err.getvalue())
+        # The parent reaps the intermediate before the kill goes on.
+        reaped = []
+        started = close_session.spawn_after(
+            {}, os.getpid(), fork=lambda: 77, wait=lambda p, f: reaped.append(p)
+        )
+        self.assertTrue(started)
+        self.assertEqual(reaped, [77])
 
 
 class StillOursTests(unittest.TestCase):
@@ -1800,12 +1953,16 @@ class EndClientTests(unittest.TestCase):
         # One parent mock records stdout and the kill in call order.
         order = mock.MagicMock()
         order.end.return_value = went
+        order.signal.return_value = []
+        result = {"notes": [], **result}
         err = mock.MagicMock()
         with (
             mock.patch.object(close_session, "close", return_value=(rc, result)),
             mock.patch.object(close_session, "parse_args"),
             mock.patch.object(close_session, "end_client", order.end),
             mock.patch.object(close_session, "signal_tab", order.signal),
+            mock.patch.object(close_session, "spawn_after", order.spawn),
+            mock.patch.object(close_session, "append_close_log", order.log),
             mock.patch.object(close_session, "still_ours", return_value=ours),
             mock.patch.object(close_session.sys, "stdout", order.out),
             mock.patch.object(close_session.sys, "stderr", err),
@@ -1834,17 +1991,61 @@ class EndClientTests(unittest.TestCase):
         order.end.assert_not_called()
         self.assertIn("no longer this session's", err.write.call_args[0][0])
 
-    def test_main_signals_a_parked_tab_after_printing_before_the_kill(self):
-        order, _ = self._main(0, {"dry_run": False, "client_pid": 4242, "park": True})
-        names = [c[0] for c in order.mock_calls]
-        self.assertLess(names.index("out.flush"), names.index("signal"))
-        self.assertLess(names.index("signal"), names.index("end"))
+    def test_every_mode_runs_the_last_step_in_order(self):
+        # Signal, then record (the log, the printed result), then the
+        # after-exit child, then the kill: one order for every mode.
+        for mode in ({"park": True}, {"end": True}, {"end": True, "removed": True}):
+            with self.subTest(mode):
+                result = {"dry_run": False, "client_pid": 4242, **mode}
+                result["main_checkout"] = "/m"
+                order, _ = self._main(0, result)
+                names = [c[0] for c in order.mock_calls]
+                seq = ["signal", "log", "out.flush", "spawn", "end"]
+                self.assertEqual(
+                    [names.index(n) for n in seq],
+                    sorted(names.index(n) for n in seq),
+                    names,
+                )
 
-    def test_main_signals_an_ended_tab_before_the_kill(self):
-        order, _ = self._main(0, {"dry_run": False, "client_pid": 4242, "end": True})
-        names = [c[0] for c in order.mock_calls]
-        self.assertLess(names.index("out.flush"), names.index("signal"))
-        self.assertLess(names.index("signal"), names.index("end"))
+    def test_the_printed_result_carries_the_real_tab_outcome(self):
+        result = {"dry_run": False, "client_pid": 4242, "end": True}
+        result["notes"] = []
+        order = mock.MagicMock()
+        order.signal.return_value = ["could not move /dev/ttys001 leftmost"]
+        out = io.StringIO()
+        with (
+            mock.patch.object(close_session, "close", return_value=(0, result)),
+            mock.patch.object(close_session, "parse_args"),
+            mock.patch.object(close_session, "end_client", order.end),
+            mock.patch.object(close_session, "signal_tab", order.signal),
+            mock.patch.object(close_session, "spawn_after"),
+            mock.patch.object(close_session, "still_ours", return_value=True),
+            mock.patch.object(close_session.sys, "stdout", out),
+        ):
+            self.assertEqual(close_session.main(), 0)
+        # A missed move never stops the end.
+        order.end.assert_called_once_with(4242)
+        printed = json.loads(out.getvalue())
+        self.assertEqual(
+            printed["tab"],
+            {
+                "marked": True,
+                "moved": False,
+                "misses": ["could not move /dev/ttys001 leftmost"],
+            },
+        )
+        self.assertNotIn("green at the left edge", " ".join(printed["notes"]))
+        self.assertIn("could not move", " ".join(printed["notes"]))
+
+    def test_no_after_exit_child_without_a_kill(self):
+        # A pid no longer ours is not ended, so nothing waits on its exit.
+        order, _ = self._main(
+            0, {"dry_run": False, "client_pid": 4242, "park": True}, ours=False, want=1
+        )
+        order.spawn.assert_not_called()
+        order, _ = self._main(0, {"dry_run": False, "client_pid": None, "park": True})
+        order.spawn.assert_not_called()
+        order.signal.assert_called_once()
 
     def test_main_signals_a_removal_from_the_main_checkout(self):
         base = {"dry_run": False, "client_pid": 4242, "main_checkout": "/m"}
@@ -1855,63 +2056,17 @@ class EndClientTests(unittest.TestCase):
             order, _ = self._main(0, {**base, **kept})
             order.signal.assert_called_once_with(main_checkout=None)
 
-    def _closing(self, misses, ours=True):
-        order = mock.MagicMock()
-        order.end.return_value = True
-        order.close.return_value = misses
-        result = {"dry_run": False, "client_pid": 4242, "end": True, "close_tab": True}
-        err = io.StringIO()
-        with (
-            mock.patch.object(close_session, "close", return_value=(0, result)),
-            mock.patch.object(close_session, "parse_args"),
-            mock.patch.object(close_session, "end_client", order.end),
-            mock.patch.object(close_session, "signal_tab", order.signal),
-            mock.patch.object(close_session.iterm_api, "close_own_tab", order.close),
-            mock.patch.object(close_session, "still_ours", return_value=ours),
-            mock.patch.object(close_session.sys, "stdout", order.out),
-            mock.patch.object(close_session.sys, "stderr", err),
-        ):
-            self.assertEqual(close_session.main(), 0)
-        return order, err.getvalue()
-
-    def test_main_closes_the_tab_after_printing_with_no_signal(self):
-        # The client died with its tab: no longer ours, so no SIGTERM.
-        order, _ = self._closing([], ours=False)
-        names = [c[0] for c in order.mock_calls]
-        self.assertLess(names.index("out.flush"), names.index("close"))
-        order.signal.assert_not_called()
-        order.end.assert_not_called()
-
-    def test_a_client_that_outlives_its_closed_tab_is_ended(self):
-        order, _ = self._closing([], ours=True)
-        names = [c[0] for c in order.mock_calls]
-        self.assertLess(names.index("close"), names.index("end"))
-        order.signal.assert_not_called()
-        order.end.assert_called_once_with(4242)
-
-    def test_a_failed_close_falls_back_to_the_signal_and_the_kill(self):
-        order, err = self._closing(["could not close /dev/ttys001"])
-        order.signal.assert_called_once()
-        order.end.assert_called_once_with(4242)
-        self.assertIn("tab not closed: could not close", err)
-
-    def test_a_raising_close_is_a_miss(self):
-        def boom():
-            raise RuntimeError("no iTerm")
-
-        misses = close_session.close_tab(boom)
-        self.assertEqual(misses, ["tab close failed: RuntimeError: no iTerm"])
-
     def test_a_raising_signal_is_named_and_still_reaches_the_kill(self):
         # The integrity hit's justification: the broad catch exists so the
         # kill that frees the fleet slot always follows.
         end = mock.MagicMock(return_value=True)
         err = io.StringIO()
-        result = {"dry_run": False, "client_pid": 4242, "park": True}
+        result = {"dry_run": False, "client_pid": 4242, "park": True, "notes": []}
         boom = mock.MagicMock(side_effect=RuntimeError("iterm exploded"))
         with (
             mock.patch.object(close_session, "close", return_value=(0, result)),
             mock.patch.object(close_session, "parse_args"),
+            mock.patch.object(close_session, "spawn_after"),
             mock.patch.object(close_session, "end_client", end),
             mock.patch.object(close_session, "still_ours", return_value=True),
             mock.patch.object(close_session.iterm_api, "signal_parked", boom),
@@ -1922,6 +2077,9 @@ class EndClientTests(unittest.TestCase):
         boom.assert_called_once()
         end.assert_called_once_with(4242)
         self.assertIn("tab signal failed: RuntimeError: iterm exploded", err.getvalue())
+        self.assertEqual(
+            (result["tab"]["marked"], result["tab"]["moved"]), (False, False)
+        )
 
     def test_main_signals_no_tab_off_a_park_or_on_a_dry_run(self):
         for result in (

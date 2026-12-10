@@ -75,7 +75,7 @@ the cost block (a headline over a list), which the curator's rewrite moves under
 ## The last line: today's progress
 
 After the hand-over message to the curator, the session's last
-output is one bare call, its line said verbatim:
+output before its end is one bare call, its line said verbatim:
 
 ```sh
 python3 .claude/tools/day_totals.py
@@ -89,3 +89,22 @@ report already lists the merged PRs; this is the spoken summary,
 not a second report. A count it cannot take prints `?` with its
 reason on stderr; say the line anyway. A `cycle` skips it: the
 day goes on.
+
+## The end: `--end`, unasked
+
+**Once the wind-down is complete** (every session messaged has
+stood down), the session's last tool call ends it, unasked, after
+the hand-over message and the `day_totals.py` line; the close-out
+yes covers it:
+
+```sh
+python3 .claude/tools/close_session.py --end
+```
+
+No issue and no state: the cost line is only printed. The tab
+stays, green at the left edge, and the operator closes it; the
+outcome is on the tab and in the close log
+(`docs/conventions/fleet-winddown.md` → "The day's end order").
+**A session that went unreachable or has not stood down** keeps it
+open: print which, then ask "end this session?" via
+`AskUserQuestion` instead. A `cycle` ends nothing.

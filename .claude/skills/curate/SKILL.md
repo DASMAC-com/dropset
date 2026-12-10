@@ -634,6 +634,7 @@ down, sends "closed out, notes written". On it, read
 [`closeout.md`](closeout.md) and run it: finish a batch that is
 mid-tick and take no new one, the close sweep, the close-out
 rewrite from the scheduler's notes and the board, the inbox
-remaining, the metrics tail and `CLEAR TO CLOSE`. A close the
+remaining, the metrics tail and the unasked `--end`. A close the
 operator starts by hand, with no scheduler message, runs the same
-file: the notes already in the document are the brief.
+file (asking before the end): the notes already in the document are
+the brief.

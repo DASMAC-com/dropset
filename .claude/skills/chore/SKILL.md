@@ -112,8 +112,9 @@ worktree".
       call after it; the close's cost line and the exit estimate count
       them. On the yes, the session's **last** tool call
       **ends** it: Done, the cost line, the tab marked green and moved
-      leftmost, then its own client, so the operator presses nothing
-      (a failed write or append keeps it alive, saying why):
+      leftmost, then its own client; the operator closes the tab, the
+      outcome on it and in the close log (a failed write or append
+      keeps the client alive, saying why):
 
       ```sh
       python3 .claude/tools/close_session.py --end --state Done \

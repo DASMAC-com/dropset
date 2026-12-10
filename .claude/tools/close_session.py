@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 # cspell:word ppid
+# cspell:word gmtime
+# cspell:word NOCTTY
+# cspell:word NONBLOCK
+# cspell:word getsid
+# cspell:word setsid
+# cspell:word RDWR
+# cspell:word waitpid
 """Atomic session close — write the issue's closing state, then remove the
 worktree, as one act a session runs as its **last** tool call on the operator's
 explicit ratification in its own tab.
@@ -22,7 +29,6 @@ Usage (run from inside the worktree being closed):
     python3 .claude/tools/close_session.py --park
     python3 .claude/tools/close_session.py --end --state Done --issue ENG-1571
     python3 .claude/tools/close_session.py --end
-    python3 .claude/tools/close_session.py --end --close-tab
 
 ``--state`` is required (unless ``--park``) and never guessed: an
 implementation session closes to Done, an ``architect`` session hands off at In Review. The issue
@@ -53,15 +59,32 @@ stale one cannot vouch. Each refuses with
 the missing precondition named. The open-PR refusal
 is unchanged for every other mode, Done and Canceled included.
 
-After the cost line (and the open PR's dismissal, if any) and before the
-kill, a park gives its own tab the green
-attend mark and moves it to the leftmost position in its window
-(``iterm_api.signal_parked``), best-effort and silent on failure, so the
-operator sees one green tab at the left edge per parked session and closes
-it. No tool closes a tab. A close that removed its worktree signals from the
-main checkout's copy of ``iterm_api`` with that checkout as its working
-directory, since the attend script and the driver file of the session's own
-tree went with it.
+**Every session kind ends through one shared last step** (:func:`last_step`),
+run by a park, a Done or Canceled close and ``--end`` alike, after the cost
+line (and the open PR's dismissal, if any): the session ends itself, the tab
+stays, the operator closes it. No tool closes a tab. In order:
+
+1. Signal the tab: the green parked attend mark, then the move to the
+   leftmost position in its window (``iterm_api.signal_parked``). A close
+   that removed its worktree signals from the main checkout's copy of
+   ``iterm_api`` with that checkout as its working directory, since the
+   attend script and the driver file of the session's own tree went with it.
+2. Record the outcome: ``tab`` in the result (``{marked, moved, misses}``),
+   the closing note composed from it — green at the left edge only when
+   both calls succeeded — and one JSON line appended to the git-ignored
+   close log in the main checkout, ``.claude/scratch/close-log.jsonl``
+   (time, session, issue, mode, state, marked, moved, misses,
+   ``client_exited``). A log that cannot be written is a note.
+3. End the client: the bounded SIGTERM below. The tool dies with its client,
+   so a detached child (its own session, streams on ``/dev/null``) waits for
+   the exit, fills ``client_exited`` into the log line, and writes one line
+   onto the tab — ``session ended: tab green, leftmost``, or the misses by
+   name, or that the client outlived the SIGTERM — only while the tab's own
+   shell still holds the tty. With no tty, a closed tab or a reused tty the
+   line is skipped and the log alone carries the outcome.
+
+A failed color or move is recorded and never stops the client from ending;
+a removal that fails (exit 2) keeps the client and sends no signal.
 
 A park then **ends its own client**, so the slot frees with no operator hand.
 The client is the pid in the harness's worktree lock, proven an ancestor as
@@ -95,11 +118,10 @@ clean, pushed, ledger and PR gates it would skip. It takes an optional
 ``--state`` (with ``--issue``) and no ledger: it names the client (the nearest
 ``claude`` ancestor running in this checkout, refusing before any write), writes
 the state, appends the cost line to the issue (with no issue, it is only
-printed), then signals the tab and ends the client. ``--close-tab`` (with
-``--end`` only, never ``--no-exit``) closes the tab instead, which takes the
-client with it — the analyst's stand-down yes; a failed close falls back to
-the signal and the SIGTERM. A failed write or append
-exits 1, so the client stays to show why. A park is ended to be resumed;
+printed), then runs the last step — the chore's close, and the analyst's,
+scheduler's and curator's end with no issue. A failed write exits 1, so the
+client stays to show why; a failed append (the state landed) keeps the client
+too, with the tab still signalled and the close logged. A park is ended to be resumed;
 ``--end`` and a Done close end a finished session.
 
 Every gate runs **before** any write, and each fails closed:
@@ -182,12 +204,13 @@ any run, the dry run included, so the close needs no separate metrics call.
 Prints one JSON object ``{issue, state, worktree, branch, pr, dry_run,
 keep_worktree, park, refused, leftovers, state_written, notifications,
 reclaimed, private_target, removed, cost_line, brief, client_pid, end,
-close_tab, main_checkout, admitted, notes}`` (``client_pid``
+tab, close_log, main_checkout, admitted, notes}`` (``client_pid``
 the client a park, a Done close or ``--end`` ends, or on a dry run would;
-``end`` whether a finished session's end signals the tab; ``close_tab``
-whether it closes the tab instead; ``main_checkout`` the first
-``git worktree list`` entry, which a removal's tab signal runs from
-(``None`` on ``--end`` or before the tree is located); ``admitted`` the untracked
+``end`` whether a finished session's end signals the tab; ``tab`` the
+last step's outcome and ``close_log`` the log written, ``None`` when none
+ran or the write failed; ``main_checkout`` the first
+``git worktree list`` entry, which a removal's tab signal runs from and the
+close log lives under (``None`` before the tree is located); ``admitted`` the untracked
 root files the advisor carve-out let through, ``[]`` when none; ``state`` is ``None`` and ``keep_worktree`` true on a park;
 ``leftovers`` the ledger's item count, ``None`` when none
 was read; ``notifications`` the dismissal's one-line summary, ``None`` when no
@@ -208,6 +231,7 @@ Stdlib only; a Python skill-tool under ``.claude/tools/`` — deliberately
 from __future__ import annotations
 
 import argparse
+import fcntl
 import importlib.util
 import json
 import os
@@ -275,6 +299,14 @@ NO_EXIT_RERUN = (
     "the same call with `--no-exit` (`close_session.py --park --no-exit` for a "
     "park) and close the tab by hand"
 )
+#: The close log, under the main checkout (git-ignored): one JSON line per
+#: live park, Done / Canceled close and ``--end``.
+CLOSE_LOG = Path(".claude") / "scratch" / "close-log.jsonl"
+#: How long the after-exit child waits for the client: the SIGTERM's own
+#: bounded wait, plus a margin for the client's teardown.
+AFTER_WAIT = EXIT_WAIT + 5.0
+#: The tty line of a clean end.
+CLEAN_LINE = "session ended: tab green, leftmost"
 # The note a failed cost-line append leaves when it spares the client.
 KEPT_ALIVE = "client left running so this is seen; close the tab by hand"
 NO_UPSTREAM_PREFIX = "no upstream"
@@ -1064,7 +1096,8 @@ def close(
         "brief": None,
         "client_pid": None,
         "end": False,
-        "close_tab": False,
+        "tab": None,
+        "close_log": None,
         "main_checkout": None,
         "stale_lock": None,
         "admitted": [],
@@ -1072,9 +1105,6 @@ def close(
     }
     if getattr(args, "end", False):
         return ended(args, result, run, writer, pid, alive, coster, appender, briefer)
-    if getattr(args, "close_tab", False):
-        result["refused"] = "--close-tab applies only to --end"
-        return 1, result
     try:
         worktree, branch, base, porcelain = locate(run)
         result.update(worktree=worktree, branch=branch)
@@ -1165,6 +1195,9 @@ def close(
                 lock = reason
             elif lock_verdict(reason, ancestors, alive):
                 lock = reason
+        # Every Done or Canceled close runs the last step; --no-exit only
+        # keeps the client, as on a park.
+        result["end"] = closing
         if closing and not getattr(args, "no_exit", False):
             # The operator's Done yes is the session's end: name the client
             # now, before any write, so an unknown one refuses with nothing
@@ -1176,7 +1209,6 @@ def close(
             result["client_pid"] = client_pid(
                 reason, set(chain), alive, run, chain, worktree
             )
-            result["end"] = True
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1205,7 +1237,9 @@ def close(
             result["notes"].append(f"cost line not appended: {e}")
             if result["client_pid"] is not None:
                 result["notes"].append(KEPT_ALIVE)
-                result["client_pid"], result["end"] = None, False
+                # The client stays to show why; the tab is still signalled
+                # and the close still logged.
+                result["client_pid"] = None
     dismiss_threads(run, prs, result)
     if closing:
         reclaim_private(result["issue"], True, result, target_root)
@@ -1229,11 +1263,12 @@ def close(
 
 
 def ending_note(result: dict) -> dict:
-    """Names the client a finished session's success ends, if any."""
+    """Names the client a finished session's success ends, if any. The tab's
+    outcome is the last step's note (:func:`last_step`), composed once the
+    calls have run, never claimed ahead of them."""
     if result["client_pid"] is not None:
         result["notes"].append(
-            f"ending the client (pid {result['client_pid']}) once this prints; "
-            "the tab stays, green at the left edge, for the operator to close"
+            f"ending the client (pid {result['client_pid']}) once this prints"
         )
     return result
 
@@ -1253,13 +1288,12 @@ def ended(
     daily role in the base checkout) ends on its last yes. The gates name the
     client — the nearest ``claude`` ancestor running in this checkout — then
     the optional state lands, then the cost line, and ``main`` ends the client.
-    A failed write or append exits 1, so the client stays to show why."""
+    A failed write exits 1, so the client stays to show why; a failed append
+    keeps the client, the last step still running."""
     result["keep_worktree"] = True
     try:
         if getattr(args, "park", False) or args.keep_worktree or args.leftovers_file:
             raise Refusal("--end takes no --park, --keep-worktree or --leftovers-file")
-        if getattr(args, "close_tab", False) and getattr(args, "no_exit", False):
-            raise Refusal("--close-tab ends the client with its tab; drop --no-exit")
         issue = args.issue
         if issue is not None and not ISSUE_RE.match(issue):
             raise Refusal(f"--issue must be ENG-###, not {issue!r}")
@@ -1290,6 +1324,9 @@ def ended(
                 "--end runs only in the base checkout; a worktree closes with "
                 "--state Done (or --park)"
             )
+        result["main_checkout"] = trees[0]
+        # The last step runs with --no-exit too; it only keeps the client.
+        result["end"] = True
         if not getattr(args, "no_exit", False):
             chain = ancestor_chain(run, os.getpid() if pid is None else pid)
             own = client_pid(None, set(chain), alive, run, chain, result["worktree"])
@@ -1301,8 +1338,7 @@ def ended(
                     f"the client (pid {own}) runs in the worktree {cwd}; close "
                     "it there with --state Done (or --park)"
                 )
-            result["client_pid"], result["end"] = own, True
-            result["close_tab"] = getattr(args, "close_tab", False)
+            result["client_pid"] = own
     except Refusal as e:
         result["refused"] = str(e)
         return 1, result
@@ -1324,16 +1360,12 @@ def ended(
         try:
             appender(issue, line)
         except Exception as e:  # noqa: BLE001 — nothing to undo; keep the client
+            # As in a Done close: the client stays to show why, while the
+            # tab is still signalled and the close still logged.
             result["notes"].extend([f"cost line not appended: {e}", KEPT_ALIVE])
-            result["client_pid"], result["end"] = None, False
-            return 1, result
+            result["client_pid"] = None
+            return 0, result
     result["cost_line"] = line
-    if result["close_tab"]:
-        result["notes"].append(
-            f"closing this tab, which ends the client (pid {result['client_pid']})"
-            "; on a failed close, the parked signal and the SIGTERM instead"
-        )
-        return 0, result
     return 0, ending_note(result)
 
 
@@ -1358,11 +1390,6 @@ def parse_args(
         "--end",
         action="store_true",
         help="end a finished session with no worktree (base checkout)",
-    )
-    parser.add_argument(
-        "--close-tab",
-        action="store_true",
-        help="with --end: close the session's own tab rather than signal it",
     )
     parser.add_argument("--issue", default=None, help="ENG-### when the branch is not")
     parser.add_argument(
@@ -1392,7 +1419,13 @@ def parse_args(
 
 
 def main() -> int:
-    rc, result = close(parse_args(sys.argv))
+    args = parse_args(sys.argv)
+    rc, result = close(args)
+    live = rc == 0 and not result["dry_run"]
+    step = None
+    if live and (result.get("park") or result.get("end")):
+        sid = getattr(args, "session_id", None)
+        step = last_step(result, sid if isinstance(sid, str) else None)
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     sys.stdout.flush()
@@ -1400,35 +1433,253 @@ def main() -> int:
     # line, the session's durable record. The printed result is best-effort —
     # the killed client seldom reads it — which is why a failed append exits 1
     # above and never reaches here.
-    live = rc == 0 and not result["dry_run"]
-    if live and result.get("end") and result.get("close_tab"):
-        # The tab's close takes the client with it; a miss falls back to the
-        # parked signal and the SIGTERM below, so nothing is left running.
-        misses = close_tab()
-        if not misses:
-            # A client that outlives its tab's SIGHUP would hold its slot
-            # with nothing on screen: SIGTERM it too, as the plain end does.
-            pid = result["client_pid"]
-            if pid is not None and still_ours(pid):
-                end_client(pid)
-            return rc
-        _warn("tab not closed: " + "; ".join(misses))
-    if live and (result.get("park") or result.get("end")):
-        # A removal took this tool's own tree, and with it the attend script
-        # and the driver file the signal runs: those come from the main
-        # checkout instead. A kept tree signals from itself, as before.
-        removed = result.get("removed")
-        signal_tab(main_checkout=result.get("main_checkout") if removed else None)
     pid = result["client_pid"]
-    if rc == 0 and not result["dry_run"] and pid is not None:
-        if not still_ours(pid):
-            return _warn(f"client pid {pid} is no longer this session's; not ended")
-        if not end_client(pid):
-            return _warn(
-                f"client pid {pid} still running after SIGTERM and {EXIT_WAIT}s; "
-                "close the tab by hand"
-            )
+    if not live or pid is None:
+        return rc
+    if not still_ours(pid):
+        return _warn(f"client pid {pid} is no longer this session's; not ended")
+    if step is not None:
+        # The tool dies with its client, so what reaches the tab after the
+        # exit is a detached child's to write.
+        spawn_after(step, pid)
+    if not end_client(pid):
+        return _warn(
+            f"client pid {pid} still running after SIGTERM and {EXIT_WAIT}s; "
+            "close the tab by hand"
+        )
     return rc
+
+
+def last_step(
+    result: dict,
+    session_id: str | None,
+    tty_reader: Callable[[], str | None] | None = None,
+    now: Callable[[], float] = time.time,
+) -> dict:
+    """The shared last step every live park, Done / Canceled close and
+    ``--end`` runs before the client ends: signal the tab (the green parked
+    mark, then the move leftmost), then record what happened — ``result["tab"]``,
+    the closing note composed from that outcome, and one close-log line.
+    A failed signal or log write is recorded, never a stop. Returns what the
+    detached after-exit child needs: the log record, its path and the tty."""
+    # A removal took this tool's own tree, and with it the attend script and
+    # the driver file the signal runs: those come from the main checkout
+    # instead. A kept tree signals from itself.
+    removed = result.get("removed")
+    misses = signal_tab(main_checkout=result.get("main_checkout") if removed else None)
+    tab = tab_outcome(misses if isinstance(misses, list) else [])
+    try:
+        tty = (tty_reader or iterm_api.caller_tty)()
+    except Exception:  # noqa: BLE001 — no tty only skips the after-exit line
+        tty = None
+    result["tab"] = tab
+    result["notes"].append(tab_note(tab))
+    record = {
+        "id": f"{os.getpid()}-{now():.6f}",
+        "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now())),
+        "session": session_id,
+        "issue": result.get("issue"),
+        "mode": close_mode(result),
+        "state": result.get("state"),
+        "marked": tab["marked"],
+        "moved": tab["moved"],
+        "misses": tab["misses"],
+        "client_exited": None,
+    }
+    main_checkout = result.get("main_checkout")
+    log = Path(main_checkout) / CLOSE_LOG if main_checkout else None
+    if log is None:
+        result["notes"].append("close log not written: no main checkout resolved")
+    else:
+        try:
+            append_close_log(log, record)
+            result["close_log"] = str(log)
+        except OSError as e:
+            result["notes"].append(f"close log not written: {e}")
+            log = None
+    return {"record": record, "log": None if log is None else str(log), "tty": tty}
+
+
+def tab_outcome(misses: list[str]) -> dict:
+    """``{marked, moved, misses}`` from ``iterm_api.signal_parked``'s misses.
+    A miss that names neither call (no tty, a raised signal) misses both."""
+    mark = [m for m in misses if m.startswith("could not mark")]
+    move = [m for m in misses if m.startswith("could not move")]
+    other = len(misses) > len(mark) + len(move)
+    return {
+        "marked": not (mark or other),
+        "moved": not (move or other),
+        "misses": list(misses),
+    }
+
+
+def tab_note(tab: dict) -> str:
+    """The closing note's tab half: green at the left edge only when both
+    calls succeeded, else each miss by name."""
+    if tab["marked"] and tab["moved"]:
+        return "the tab is green at the left edge, for the operator to close"
+    return (
+        f"the tab is not fully signalled ({'; '.join(tab['misses'])}); "
+        "the operator closes it"
+    )
+
+
+def close_mode(result: dict) -> str:
+    """``park``, ``end`` (no worktree) or ``close`` (a worktree's Done or
+    Canceled close) for the log."""
+    if result.get("park"):
+        return "park"
+    if result.get("worktree") and result.get("worktree") == result.get("main_checkout"):
+        return "end"
+    return "close"
+
+
+def append_close_log(path: Path, record: dict) -> None:
+    """One JSON line per close, appended under an exclusive lock (closes
+    across sessions can land together at the day's end)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def mark_exit(path: Path, record_id: str, exited: bool) -> bool:
+    """Fill ``client_exited`` into the close's own log line, under the same
+    lock as the append. Whether the line was found."""
+    with open(path, "r+", encoding="utf-8") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        lines = f.read().splitlines()
+        found = False
+        for i, line in enumerate(lines):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("id") == record_id:
+                entry["client_exited"] = exited
+                lines[i] = json.dumps(entry, sort_keys=True)
+                found = True
+        if found:
+            f.seek(0)
+            f.truncate()
+            f.write("".join(line + "\n" for line in lines))
+        return found
+
+
+def tty_line(record: dict, exited: bool, pid: int) -> str:
+    """The line left on the tab once the client is gone: the clean end, or
+    what missed by name."""
+    if exited and record["marked"] and record["moved"] and not record["misses"]:
+        return CLEAN_LINE
+    head = (
+        "session ended"
+        if exited
+        else f"session not ended: client pid {pid} still running after SIGTERM"
+    )
+    if record["misses"]:
+        return f"{head}; tab: {'; '.join(record['misses'])}"
+    return f"{head}; tab green, leftmost"
+
+
+def holds_tty(
+    leader: int,
+    tty: str,
+    alive: Callable[[int], bool] = pid_alive,
+    ps: Callable[[int], tuple[int, str] | None] | None = None,
+) -> bool:
+    """Whether the tab's session leader (its shell) is still running on
+    ``tty``: a closed tab took it, and a reused tty belongs to another."""
+    if not alive(leader):
+        return False
+    row = (ps or iterm_api._ps_row)(leader)
+    return row is not None and row[1].removeprefix("/dev/") == tty.removeprefix("/dev/")
+
+
+def after_exit(
+    step: dict,
+    pid: int,
+    leader: int | None,
+    alive: Callable[[int], bool] = pid_alive,
+    sleep: Callable[[float], None] = time.sleep,
+    ps: Callable[[int], tuple[int, str] | None] | None = None,
+    write: Callable[[str, str], None] | None = None,
+) -> bool:
+    """The detached child's body: wait for the client to exit (bounded), add
+    the exit to the close's log line, then write the tty line while the
+    tab's own shell still holds the tty. Whether the line was written; no
+    tty, a leader that died with the client, or a reused tty skip it, and
+    the log alone carries the outcome."""
+    for _ in range(int(AFTER_WAIT / EXIT_POLL)):
+        if not alive(pid):
+            break
+        sleep(EXIT_POLL)
+    exited = not alive(pid)
+    if step.get("log"):
+        try:
+            mark_exit(Path(step["log"]), step["record"]["id"], exited)
+        except OSError:
+            pass
+    tty = step.get("tty")
+    if not tty or leader is None or leader == pid:
+        return False
+    if not holds_tty(leader, tty, alive, ps):
+        return False
+    (write or write_tty)(tty, tty_line(step["record"], exited, pid))
+    return True
+
+
+def write_tty(tty: str, line: str) -> None:
+    """One line onto the tab, opened without becoming its controlling
+    terminal and without blocking on a stopped tty."""
+    fd = os.open(tty, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        os.write(fd, f"\r\n{line}\r\n".encode())
+    finally:
+        os.close(fd)
+
+
+def spawn_after(
+    step: dict,
+    pid: int,
+    fork: Callable[[], int] | None = None,
+    wait: Callable[[int, int], object] | None = None,
+) -> bool:
+    """Start the after-exit child by a double fork: the intermediate takes
+    its own session and exits at once, so init adopts the child,
+    outside this process's group, session and descendant tree before the
+    client is signalled — a teardown that kills either cannot reach it. The
+    parent reaps the intermediate before going on, which closes the race
+    with the SIGTERM. The child's standard streams go to ``/dev/null`` so
+    the caller's pipe closes with this process. Whether a child started."""
+    try:
+        leader = os.getsid(pid)
+    except OSError:
+        leader = None
+    try:
+        middle = (fork or os.fork)()
+    except OSError as e:
+        _warn(f"no after-exit line: fork failed: {e}")
+        return False
+    if middle:
+        try:
+            (wait or os.waitpid)(middle, 0)
+        except OSError:
+            pass
+        return True
+    code = 0  # pragma: no cover - the forked processes
+    try:  # pragma: no cover
+        os.setsid()
+        if os.fork():
+            os._exit(0)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        after_exit(step, pid, leader)
+    except BaseException:  # noqa: BLE001 — a forked process must exit, never return
+        code = 1
+    finally:
+        os._exit(code)
 
 
 def iterm_from(main_checkout: str) -> ModuleType:
@@ -1449,12 +1700,14 @@ def iterm_from(main_checkout: str) -> ModuleType:
 def signal_tab(
     signal_parked: Callable[[], list[str]] | None = None,
     main_checkout: str | None = None,
-) -> None:
-    """Mark the parked session's own tab green and move it leftmost, so a
-    park reads at a glance. Best-effort and silent: no iTerm, the integration
-    disabled, or a refused call never blocks the park. Those expected
+) -> list[str]:
+    """Mark the ending session's own tab green and move it leftmost, so an
+    end reads at a glance. Returns what could not be done, ``[]`` on full
+    success, for the last step to record: no iTerm, the integration disabled,
+    no caller tty or a refused call never blocks the end. Those expected
     failures come back from ``iterm_api`` as data; anything raised here is a
-    bug, so it is named on stderr — and the kill still follows.
+    bug, so it is named on stderr and returned as a miss — and the kill still
+    follows.
 
     ``main_checkout``, passed after a removal, runs the signal from that
     checkout: its ``iterm_api`` (:func:`iterm_from`), with it as the working
@@ -1463,22 +1716,14 @@ def signal_tab(
         if main_checkout is not None and signal_parked is None:
             os.chdir(main_checkout)
             signal_parked = iterm_from(main_checkout).signal_parked
-        (signal_parked or iterm_api.signal_parked)()
+        return list((signal_parked or iterm_api.signal_parked)() or [])
     except Exception as e:  # noqa: BLE001 — the kill that frees the slot must follow
+        miss = f"tab signal failed: {type(e).__name__}: {e}"
         try:
-            sys.stderr.write(f"tab signal failed: {type(e).__name__}: {e}\n")
+            sys.stderr.write(miss + "\n")
         except BrokenPipeError:
             pass
-
-
-def close_tab(closer: Callable[[], list[str]] | None = None) -> list[str]:
-    """Close the ended session's own tab (``--end --close-tab``). What could
-    not be done, ``[]`` on success; a raise is a bug, returned as a miss so
-    the fallback still runs."""
-    try:
-        return (closer or iterm_api.close_own_tab)()
-    except Exception as e:  # noqa: BLE001 — the fallback end must follow
-        return [f"tab close failed: {type(e).__name__}: {e}"]
+        return [miss]
 
 
 def _warn(text: str) -> int:
