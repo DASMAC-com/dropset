@@ -3,7 +3,7 @@
 
 //! Site 1 of the two unwrap sites: signing. A credential is unwrapped here
 //! to compute a signature or a token, and what leaves is a header value
-//! flagged sensitive, which HTTP clients keep out of their debug output.
+//! flagged sensitive, which `HeaderValue`'s `Debug` prints as `Sensitive`.
 //! Nothing here returns, logs or formats a secret, and no error carries
 //! any of the text it was given. See `docs/node.md`, "Signing".
 
@@ -40,10 +40,13 @@ pub struct KrakenAuth {
 /// error can be logged as it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignError {
-    /// The method, host or path is empty, holds a space or a control
-    /// character, or (a path) does not start with `/`.
+    /// A request part cannot be signed: a host or path that is empty or
+    /// holds anything but printable ASCII other than a space, a path not
+    /// starting with `/`, and for Coinbase a method that is not upper-case
+    /// letters, a host holding `/` or a path holding a query string.
     Request,
-    /// Kraken's key id is not a valid header value.
+    /// Kraken's key id is not a valid header value. A parsed key id always
+    /// is; this guards a credential built from an id that was never parsed.
     KrakenKeyId,
     /// Coinbase's 64-byte key does not hold the public key of its own
     /// seed, so it was pasted wrong.
@@ -56,7 +59,7 @@ impl fmt::Display for SignError {
             SignError::Request => "the request's method, host or path cannot be signed",
             SignError::KrakenKeyId => "DROPSET_NODE_KRAKEN_KEY_ID is not a valid header value",
             SignError::CoinbaseKeyPair => {
-                "DROPSET_NODE_COINBASE_SECRET: the key's second half is not its seed's public key"
+                "DROPSET_NODE_COINBASE_SECRET's second half is not its seed's public key"
             }
         })
     }
@@ -64,7 +67,8 @@ impl fmt::Display for SignError {
 
 impl std::error::Error for SignError {}
 
-/// A header value flagged sensitive. Its error says nothing of the text.
+/// A header value flagged sensitive, or `None` if the text is not a valid
+/// header value.
 fn sensitive(text: &str) -> Option<HeaderValue> {
     let mut value = HeaderValue::from_str(text).ok()?;
     value.set_sensitive(true);
@@ -120,8 +124,12 @@ impl CoinbaseCredentials {
     /// as `kid` and `sub`, a random `nonce`, `iss` `cdp`, `aud`
     /// `["cdp_service"]`, `nbf` and `exp`, and `uri` the method, a space,
     /// then the host and path (`GET api.coinbase.com/api/v3/...`). The token
-    /// is built here from its three base64 segments, with no JWT crate, so
-    /// the key never leaves this file.
+    /// is built here from its three base64url segments, with no JWT crate,
+    /// so the key never leaves this file.
+    ///
+    /// `path` carries no query string. The Advanced Trade pages do not say
+    /// whether `uri` covers one; Coinbase's Derivatives API page says query
+    /// parameters are not signed, so a `?` is refused rather than guessed.
     pub fn jwt(
         &self,
         method: &str,
@@ -130,7 +138,8 @@ impl CoinbaseCredentials {
         now: UnixSecs,
     ) -> Result<HeaderValue, SignError> {
         let method_ok = !method.is_empty() && method.bytes().all(|b| b.is_ascii_uppercase());
-        if !method_ok || !is_part(host) || host.contains('/') || !is_path(path) {
+        let host_ok = is_part(host) && !host.contains('/');
+        if !method_ok || !host_ok || !is_path(path) || path.contains('?') {
             return Err(SignError::Request);
         }
         let key = SigningKey::from_keypair_bytes(self.secret.expose_secret())
@@ -144,7 +153,7 @@ impl CoinbaseCredentials {
         });
         let claims = serde_json::json!({
             "aud": ["cdp_service"],
-            "exp": now.0 + COINBASE_TOKEN_SECS,
+            "exp": now.0.saturating_add(COINBASE_TOKEN_SECS),
             "iss": "cdp",
             "nbf": now.0,
             "sub": key_id,
@@ -298,6 +307,7 @@ mod tests {
             ("GET", "api.coinbase.com/x", "/y"),
             ("GET", "api.coinbase.com", "x"),
             ("GET", "api.coinbase.com", "/a b"),
+            ("GET", "api.coinbase.com", "/x?limit=10"),
         ] {
             assert_eq!(
                 coinbase(pair)

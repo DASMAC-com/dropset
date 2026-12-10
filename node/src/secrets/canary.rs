@@ -212,8 +212,18 @@ fn leaks(output: &str) -> Vec<String> {
     found
 }
 
-/// Every `SignError` kind, which `signing` must drive.
-const SIGN_KINDS: [&str; 3] = ["CoinbaseKeyPair", "KrakenKeyId", "Request"];
+/// Every `SignError` kind, which `signing` must drive. The match has no
+/// wildcard arm, so a new kind does not compile until it is listed here.
+fn sign_kinds() -> BTreeSet<String> {
+    use super::sign::SignError::{self, CoinbaseKeyPair, KrakenKeyId, Request};
+    let listed = |kind: SignError| match kind {
+        Request | KrakenKeyId | CoinbaseKeyPair => format!("{kind:?}"),
+    };
+    [Request, KrakenKeyId, CoinbaseKeyPair]
+        .into_iter()
+        .map(listed)
+        .collect()
+}
 
 /// The output of both signing functions on the fake credentials: each
 /// success's `Debug`, and each error by `Display` and `Debug`. The fake
@@ -252,8 +262,7 @@ fn signing(
     errors.extend(matched.jwt("get", "api.coinbase.com", "/x", now).err());
 
     let driven: BTreeSet<String> = errors.iter().map(|e| format!("{e:?}")).collect();
-    let expected: BTreeSet<String> = SIGN_KINDS.iter().map(|k| (*k).to_owned()).collect();
-    assert_eq!(driven, expected, "every signing error kind is driven");
+    assert_eq!(driven, sign_kinds(), "every signing error kind is driven");
     output.extend(errors.iter().map(|e| format!("{e} {e:?}")));
     output
 }

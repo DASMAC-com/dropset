@@ -114,9 +114,10 @@ test ("The database"). Two tests hold the rule:
 ### Signing
 
 `sign.rs` holds one function per exchange. Each returns header values
-flagged sensitive, which HTTP clients print as `Sensitive`, and an
-error that names a variable at most, never the text it was given. Each
-makes no network call: what a refused key does is the caller's.
+flagged sensitive, which `HeaderValue`'s `Debug` prints as `Sensitive`,
+and an error that names a variable at most, never the text it was
+given. Each makes no network call: what a refused key does is the
+caller's.
 
 - `KrakenCredentials::sign(path, nonce, body)` returns the `API-Key`
   and `API-Sign` headers (Kraken's Spot REST authentication guide):
@@ -133,10 +134,12 @@ makes no network call: what a refused key does is the caller's.
   base64url segments, with no JWT crate, which would take the key at
   its own boundary. A key whose second half is not its seed's public
   key is refused, since Coinbase would refuse its tokens.
-- A host or path that is empty, holds a space or a control character,
-  or (a path) does not start with `/`, a host holding a `/`, or a
-  method that is not upper-case letters is refused before anything is
-  signed.
+- Refused before anything is signed: a host or path that is empty or
+  holds anything but printable ASCII other than a space; a path not
+  starting with `/`; and for Coinbase a method that is not upper-case
+  letters, a host holding `/`, or a path holding a query string (the
+  Advanced Trade pages do not say whether `uri` covers one, and the
+  Derivatives API page says query parameters are not signed).
 
 ## What it prints
 

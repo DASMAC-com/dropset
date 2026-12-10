@@ -12,13 +12,7 @@
 //! `Serialize`, and every `Debug` prints a host or `[REDACTED]`.
 
 pub mod endpoint;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "called by the fee reads, which land with the fees design"
-    )
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "no caller outside tests yet"))]
 pub mod sign;
 
 // Unix only: it builds a value that is not UTF-8 from raw bytes.

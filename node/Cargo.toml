@@ -24,15 +24,16 @@ aws-sdk-rds = { version = "1", default-features = false }
 # Decodes the exchange secrets, which arrive as standard base64, and encodes
 # the signatures and the Coinbase token's segments.
 base64 = "0.22"
-# Coinbase's EdDSA token, built by hand from its three segments rather than
-# through a JWT crate, which would take the key at its own boundary.
+# Signs the Coinbase token (docs/node.md, "Signing").
 ed25519-dalek = "2"
 # Kraken's HMAC-SHA512 request signature, with `sha2`.
 hmac = "0.12"
 # `HeaderValue`, which the signing functions return flagged sensitive; also
 # builds a real client error, with a URL in it, for the canary test.
 http = "1"
-# The random part of each restart wait; it needs no particular quality.
+# The random part of each restart wait, and the Coinbase token's header
+# nonce, which relies on `thread_rng` being a CSPRNG; keep a cryptographic
+# generator here.
 rand = "0.8"
 # Only for its error type today: `secrets::endpoint::redact` strips the URL a
 # client error carries. Each client constructor adds the features it needs.
@@ -46,7 +47,7 @@ secrecy = "0.10"
 # the health file (docs/node.md, "The health check"); writes the Coinbase
 # token's header and claims.
 serde_json = "1"
-# Kraken's signature: the SHA-256 of the nonce and body, then HMAC-SHA512.
+# SHA-256 and SHA-512 for Kraken's signature, with `hmac`.
 sha2 = "0.10"
 # Catches the stop and reload signals. Their handlers go in before the
 # settings are read, so before the runtime exists, which tokio's `signal`
