@@ -234,7 +234,7 @@ impl RecordSender {
     /// message's venue kind from the manifest, since no field on the
     /// record says; only an exchange's counts as `dropped_raw`. A gap
     /// record in the batch is passed over: it added nothing to the count,
-    /// and while it is unstored its run stays open for the next take.
+    /// and until it is stored its run stays open for the next take.
     pub fn batch_lost(&self, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
         let shared = &*self.shared;
         let batch: Vec<&Queued> = batch
