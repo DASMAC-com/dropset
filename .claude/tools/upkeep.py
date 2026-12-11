@@ -19,8 +19,10 @@ on the operator's yes, applying the one rule below rather than a second one
 that drifts.
 
 ``step`` runs one step alone (after the steps it reads from, ``STEP_NEEDS``),
-writing no document section and no stamp — a ``failed`` item's retry. It
-prints the full report.
+writing no document section, no stamp and no item list — a ``failed`` item's
+retry. It is armed as ``run`` is (``DS_UPKEEP_ARMED`` from the runtime config),
+so ``step prune`` removes for real only in a shell that exports it. It prints
+the full report.
 
 ``fold-stamp`` is the analyst's record that the day's lever fold ran, written
 beside this pass's stamp; ``fold-today`` prints the scheduler's line for it
@@ -135,12 +137,14 @@ under ``--apply``; it never runs step 8.
 **Report.** The printed report is three bold blocks under the header, so the
 operator need not read it: **Sign-Ins** (AWS, GitHub, Linear, one line each,
 a failure with its re-authentication command), **Cost** (the local-day table
-and the drift line) and **For the analyst** — every row that needs something
-as one typed item (:func:`analyst_items`): ``fix`` (a tick runs its command),
-``operator`` (only the operator can act), ``hand`` (repo work for the curator
-to file) or ``failed`` (a step that did not run; a tick re-runs it with
-``step``). The list is in ``--json`` and written beside the stamp
-(``ITEMS_NAME``), each command an argument list. ``run --all`` prints the full
+and the drift line) and **For the analyst** — each row that needs something
+as one or more typed items (:func:`analyst_items`): ``fix`` (a tick runs its
+command), ``operator`` (only the operator can act), ``hand`` (a line for the
+curator to file) or ``failed`` (a step that did not run; a tick re-runs it
+with ``step``). A row a failed sign-in or a failed input skipped is marked
+``gated`` and makes none: the cause's own item covers it. The list is in
+``--json`` and, after a pass that was not ``--no-doc``, written beside the
+stamp (``ITEMS_NAME``), each command an argument list. ``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
@@ -152,7 +156,9 @@ above its first block, and when any step failed the step log above it (every
 step and its duration, each failed one's rows in full). Progress is two lines
 on stderr, redrawn in place and only on a tty: the current step's elapsed time
 against its last-run figure, and the whole pass's against the last total;
-cleared when the pass ends. Off a terminal nothing is drawn. A
+cleared when the pass ends. Before the first step the sign-in check draws one
+line of its own, and a gh scope refresh prints its lines. Off a terminal
+nothing is drawn or said. A
 local stamp beside the allowlist refresh marker answers ``ran-today`` with no
 network read, and carries the parked counts the next pass measures direction
 against and each completed step's duration (a crashed or skipped step has
@@ -250,8 +256,8 @@ FINDING_KEYS = (
     "candidates",
     "findings",
 )
-# The steps the COST block draws as its table and drift line; a failed one is
-# also named under NEEDS A LOOK.
+# The steps the Cost block draws as its table and drift line; a failed one is
+# also a `failed` item (named under NEEDS A LOOK in the `--all` report).
 COST_STEPS = ("local-cost", "fleet-cost")
 # The analyst's item kinds (:func:`analyst_items`): a `fix` tick runs its one
 # command; an `operator` item only the operator can act on, its tick meaning
@@ -278,10 +284,11 @@ TIMEOUT_GIT = 120
 # not a pass hung on a prompt.
 TIMEOUT_PREFLIGHT = 15
 # The attended scope refresh waits for the operator's browser step, but an
-# abandoned one must not hold the development session's start: past this it is the NEEDS A LOOK line.
+# abandoned one must not hold the development session's start: past this it is
+# the `operator` item.
 TIMEOUT_REFRESH = 300
-# A step past this many seconds draws the in-place bar on a tty, redrawn every
-# BAR_TICK seconds across BAR_CELLS cells.
+# The two in-place progress lines redraw every BAR_TICK seconds on a tty; a bar
+# spans BAR_CELLS cells.
 BAR_TICK = 1.0
 BAR_CELLS = 8
 TIMEOUT_BREW = 60
@@ -634,7 +641,11 @@ def step_prs(ctx: Ctx) -> None:
 def step_board(ctx: Ctx) -> None:
     ctx.data["eligible"] = set()
     if "prs" not in ctx.data:
-        ctx.record("board", "no PR set, so nothing is cleanup-eligible", False)
+        # Gated: the failed or skipped `prs` row carries the item, and its
+        # retry re-runs this step too.
+        ctx.record(
+            "board", "no PR set, so nothing is cleanup-eligible", False, gated=True
+        )
         return
     rc, refs, _ = ctx.run(
         ["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"],
@@ -1212,7 +1223,13 @@ def step_spend_guard(ctx: Ctx, aws_down: str | None) -> None:
         return
     guard = _json_tool(ctx, "spend-cap", "fleet_cost.py", "guard", "--json")
     if guard is None:
-        ctx.record("rate-ceiling", "did not run — the spend-cap read failed", False)
+        # Gated: the spend-cap row's item retries the cost step, this row with it.
+        ctx.record(
+            "rate-ceiling",
+            "did not run — the spend-cap read failed",
+            False,
+            gated=True,
+        )
         return
     ctx.record("spend-cap", guard.get("spend_line", "no spend line"))
     ceiling = guard.get("ceiling") or {}
@@ -1454,9 +1471,11 @@ def step_purge(ctx: Ctx) -> None:
         "purge",
         f"{total} to free (apply is the analyst's ask)",
         # The figure the item's floor reads, and the dry run's own arguments,
-        # which its apply repeats.
+        # which its apply repeats — offered only when the open-PR set was
+        # read, since an unread one would drop every `--protected-branch`.
         free_mb=free_mb,
         apply_args=args,
+        protected="open_branches" in ctx.data,
     )
 
 
@@ -1868,9 +1887,11 @@ def run_pass(ctx: Ctx, only: tuple[str, ...] | None = None) -> dict:
         # and cleared before a scope refresh writes its own lines.
         if ctx.live is not None:
             ctx.live("upkeep: checking the gh, Linear and AWS sign-ins", "")
-        auth = auth_preflight(ctx, aws=any(n == "cost" for n, _ in chosen))
-        if ctx.live is not None:
-            ctx.live("", "")
+        try:
+            auth = auth_preflight(ctx, aws=any(n == "cost" for n, _ in chosen))
+        finally:
+            if ctx.live is not None:
+                ctx.live("", "")
         ctx.data["auth"] = auth
         line, ok = auth_line(auth)
         scopes = scope_check(ctx, say)
@@ -2236,6 +2257,9 @@ ROW_STEP = {
     ),
     **dict.fromkeys(("local-cost", "fleet-cost", "spend-cap", "rate-ceiling"), "cost"),
     "true-up": "digest",
+    # The PR set and the board's verdict feed the prune, which runs them first
+    # (`STEP_NEEDS`), so a retry of either sees its effect through.
+    **dict.fromkeys(("prs", "board"), "prune"),
 }
 
 
@@ -2260,21 +2284,24 @@ def _rerun(row: str) -> list[str]:
     return tool_argv("upkeep.py", "step", ROW_STEP.get(row, row))
 
 
-def _hand_if(key: str):
-    """One `hand` item for a row whose ``key`` list is non-empty."""
+def _listed(kind: str, key: str):
+    """One ``kind`` item for a row whose ``key`` list is non-empty, the list
+    as its detail."""
 
     def rule(s: dict) -> list[dict]:
         if not s.get(key):
             return []
-        return [_item(s["step"], HAND, f"{s['step']}: {s['line']}", detail=s[key])]
+        return [_item(s["step"], kind, f"{s['step']}: {s['line']}", detail=s[key])]
 
     return rule
 
 
 def _allowlist(s: dict) -> list[dict]:
-    """One `fix` per flagged rule, each the rule's removal from its file."""
+    """One `fix` per cruft rule, each the rule's removal from its file. An
+    over-broad rule is never one: its removal waits on the order guard
+    (`upkeep_fixes.py plan`), which the analyst's ask reads directly."""
     where = ["--settings", s["settings"]] if s.get("settings") else []
-    rules = list(s.get("cruft_rules") or []) + list(s.get("over_broad") or [])
+    rules = list(s.get("cruft_rules") or [])
     return [
         _item(
             s["step"],
@@ -2286,7 +2313,7 @@ def _allowlist(s: dict) -> list[dict]:
     ]
 
 
-def _refresh(s: dict) -> list[dict]:
+def _allowlist_refresh(s: dict) -> list[dict]:
     """One `fix` per mined shape, its allow-rule's add; `add` itself refuses
     an interpreter wildcard."""
     out = []
@@ -2318,29 +2345,31 @@ def _fix_all(tool: str, verb: str, key: str, what: str):
 
 
 def _purge(s: dict) -> list[dict]:
+    """The apply past the floor — never when the dry run ran without the
+    open-PR set, whose branches its arguments would then fail to protect."""
     if (s.get("free_mb") or 0.0) < PURGE_FLOOR_MB or "apply_args" not in s:
+        return []
+    if not s.get("protected"):
         return []
     command = tool_argv("prune_conversations.py", *s["apply_args"], "--apply")
     return [_item("purge", FIX, f"purge: {s['line']}", command)]
 
 
-def _attention(kind: str, key: str | None = None, suffix: str = ""):
-    """One ``kind`` item for a row recorded ``attention``."""
+def _attention(
+    kind: str, key: str | None = None, suffix: str = "", text_key: str | None = None
+):
+    """One ``kind`` item for a row recorded ``attention``; its text is the
+    row's ``text_key`` field when it has one."""
 
     def rule(s: dict) -> list[dict]:
         if step_kind(s) != ATTENTION:
             return []
-        text = s.get("drift") if s["step"] == "fleet-cost" else None
-        text = text or f"{s['step']}: {s['line']}{suffix}"
+        text = (s.get(text_key) if text_key else None) or (
+            f"{s['step']}: {s['line']}{suffix}"
+        )
         return [_item(s["step"], kind, text, detail=s.get(key) if key else None)]
 
     return rule
-
-
-def _true_up(s: dict) -> list[dict]:
-    if not s.get("parts"):
-        return []
-    return [_item("true-up", OPERATOR, f"true-up: {s['line']}", detail=s["parts"])]
 
 
 def _board(s: dict) -> list[dict]:
@@ -2359,9 +2388,9 @@ def _prune(s: dict) -> list[dict]:
 ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "board": _board,
     "prune": _prune,
-    "fleet-cost": _attention(HAND),
+    "fleet-cost": _attention(HAND, text_key="drift"),
     "rate-ceiling": _attention(OPERATOR, "findings"),
-    "true-up": _true_up,
+    "true-up": _listed(OPERATOR, "parts"),
     "deny-rules": _attention(OPERATOR, "missing"),
     "hook-wiring": _fix_all("upkeep_fixes.py", "wire", "inert", "guard(s) cannot fire"),
     "inline-deny": _fix_all(
@@ -2369,11 +2398,11 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     ),
     "allowlist": _allowlist,
     "allowlist-user": _allowlist,
-    "allowlist-refresh": _refresh,
+    "allowlist-refresh": _allowlist_refresh,
     "purge": _purge,
-    "convention-refs": _hand_if("dangling"),
-    "fail-open": _hand_if("closed"),
-    "skill-size": _hand_if("near"),
+    "convention-refs": _listed(HAND, "dangling"),
+    "fail-open": _listed(HAND, "closed"),
+    "skill-size": _listed(HAND, "near"),
     "planning": _attention(HAND, "sections", ", to the curator's close"),
 }
 
@@ -2444,6 +2473,7 @@ def sign_in_lines(result: dict) -> list[str]:
 
 
 def terminal_bold(text: str) -> str:
+    """The terminal's own bold, with no asterisks shown."""
     return f"\033[1m{text}\033[0m"
 
 
@@ -2459,8 +2489,8 @@ def render_brief(
     notes: tuple[str, ...] | list[str] = (),
     bold: Callable[[str], str] | None = None,
 ) -> str:
-    """The report the operator need not read: the header, then Sign-Ins,
-    Cost and For the analyst. Each heading is Markdown bold in the document
+    """The brief report, the last block the analyst's rather than the
+    operator's: the header, then Sign-Ins, Cost and For the analyst. Each heading is Markdown bold in the document
     copy and ``bold`` on a terminal (plain text when None). The cap cuts from
     the bottom, as :func:`render`'s does."""
     strong = markdown_bold if doc else bold or (lambda h: h)
@@ -2643,6 +2673,7 @@ def previous_run(path: Path) -> str | None:
 
 
 def items_path(base: Path) -> Path:
+    """Where the analyst's item list is written, beside the stamp."""
     return base / ".claude" / ITEMS_NAME
 
 
@@ -2665,6 +2696,7 @@ STEP_NEEDS = {
 
 
 def step_with_needs(name: str) -> tuple[str, ...]:
+    """``name`` after the steps it reads from, in pass order."""
     return (*STEP_NEEDS.get(name, ()), name)
 
 
@@ -2733,8 +2765,12 @@ def to_stderr(line: str) -> None:
 def to_tty_lines(first: str, second: str) -> None:
     """Redraw the two progress lines in place, the cursor left at the first
     one's start for the next redraw; two empty lines clear them. Each line is
-    cut to the terminal's width, since a wrapped one breaks the cursor-up."""
-    room = max(shutil.get_terminal_size().columns - 1, 20)
+    cut to stderr's terminal width, since a wrapped one breaks the cursor-up."""
+    try:
+        columns = os.get_terminal_size(sys.stderr.fileno()).columns
+    except (OSError, ValueError):
+        columns = shutil.get_terminal_size().columns
+    room = max(columns - 1, 20)
     sys.stderr.write(f"\r\033[K{first[:room]}\n\r\033[K{second[:room]}\033[1A\r")
     sys.stderr.flush()
 
@@ -2934,10 +2970,13 @@ def run(argv: list[str]) -> int:
     # Print before stamping: stdout is the fallback when the document write
     # failed, so nothing after this point may be able to lose it.
     print(json.dumps(result, indent=2) if args.json else with_log(result, report))
-    try:
-        write_items(base, result)
-    except OSError as e:
-        print(f"upkeep: item list not written: {e}", file=sys.stderr)
+    # A `--no-doc` preview leaves the day's list alone, as it does the stamp:
+    # the analyst ticks against the ids the document copy shows.
+    if not args.no_doc:
+        try:
+            write_items(base, result)
+        except OSError as e:
+            print(f"upkeep: item list not written: {e}", file=sys.stderr)
     # Stamp only a pass whose report reached the document. "Ran today" gates the
     # day's pass, so a preview or a failed write must not answer it.
     if result.get("doc") == "written":

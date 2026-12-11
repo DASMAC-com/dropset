@@ -218,9 +218,9 @@ The memory store is a **daily-expiring scratch store**
 (`docs/conventions/session-verbs.md` → "The memory store expires
 daily"): nothing in it is kept, `feedback` memories
 included — a how-to-work rule that matters is a skill or convention
-line the fleet can see. The upkeep pass's `memory` row (`run --all`) carries
-`memory_audit.py`'s mechanical findings and the `MEMORY.md` line
-count. The judgment is daily, on its own gate, with the auto-memory
+line the fleet can see. The brief upkeep report carries no memory
+line, so the pre-filter below is read here, from `memory_audit.py`
+itself. The judgment is daily, on its own gate, with the auto-memory
 directory this session's system prompt names:
 
 ```sh

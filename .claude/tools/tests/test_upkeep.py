@@ -2249,6 +2249,34 @@ class ProgressTests(unittest.TestCase):
         report = upkeep.with_log(result, "REPORT")
         self.assertTrue(report.startswith("Step log") and report.endswith("\n\nREPORT"))
 
+    def test_the_step_log_counts_failed_rows_but_not_gated_or_config_ones(self):
+        def fake(rows):
+            def step(ctx):
+                for r in rows:
+                    ctx.steps.append(r)
+
+            return step
+
+        cases = {
+            "pull": [row("pull", "git pull failed", ok=False)],
+            "cli": [row("board", "no PR set", ok=False, gated=True)],
+            "config": [row("config", "1 missing", ok=False, config_missing=True)],
+            # A quiet row's failure still prints the log, though it is no item.
+            "parked": [row("parked", "Linear unreachable", ok=False)],
+        }
+        steps = tuple((name, fake(rows)) for name, rows in cases.items())
+        ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
+        with mock.patch.object(upkeep, "STEPS", steps):
+            result = run_pass(ctx)
+        failed = {e["step"]: e["failed"] for e in result["log"]}
+        self.assertEqual(
+            failed, {"pull": True, "cli": False, "config": False, "parked": True}
+        )
+        log = upkeep.render_log(result)
+        self.assertIn("Step log (2 failed)", log)
+        self.assertIn("      pull  git pull failed (failed)", log)
+        self.assertNotIn("no PR set", log)
+
     def test_a_preflight_skip_is_not_a_failed_step(self):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, "", ""))
         with mock.patch.object(
@@ -2403,7 +2431,8 @@ ITEM_FIXTURE = [
     (row("gh_scopes", "gh token lacks notifications", ok=False), "operator", None),
     (row("pull", "git pull failed", ok=False), "failed", ["step", "pull"]),
     (row("cli", "CLI upgrade failed", ok=False), "failed", ["step", "cli"]),
-    (row("prs", "PR list failed", ok=False), "failed", ["step", "prs"]),
+    # The PR set's retry runs the prune, which reads it and the board first.
+    (row("prs", "PR list failed", ok=False), "failed", ["step", "prune"]),
     (
         row("notifications", "tool failed", ok=False),
         "failed",
@@ -2441,9 +2470,15 @@ ITEM_FIXTURE = [
         ["allowlist.py", "remove", "Bash(ls:*)"],
     ),
     (
-        row("allowlist-user", over_broad=["Bash(python3:*)"], settings="/h/s.json"),
+        row("allowlist-user", cruft_rules=["Bash(ls:*)"], settings="/h/s.json"),
         "fix",
-        ["allowlist.py", "--settings", "/h/s.json", "remove", "Bash(python3:*)"],
+        ["allowlist.py", "--settings", "/h/s.json", "remove", "Bash(ls:*)"],
+    ),
+    # An over-broad rule waits on the order guard, never a one-tick removal.
+    (
+        row("allowlist-user", over_broad=["Bash(python3:*)"], settings="/h/s.json"),
+        None,
+        None,
     ),
     (
         row("allowlist-refresh", kind="attention", candidates=["make lint (4 calls)"]),
@@ -2456,10 +2491,19 @@ ITEM_FIXTURE = [
             "900.0 MB to free",
             free_mb=900.0,
             apply_args=["--dropset-repo", "/b"],
+            protected=True,
         ),
         "fix",
         ["prune_conversations.py", "--dropset-repo", "/b", "--apply"],
     ),
+    # No open-PR set read: the apply would protect no branch, so none is offered.
+    (
+        row("purge", "900.0 MB to free", free_mb=900.0, apply_args=[], protected=False),
+        None,
+        None,
+    ),
+    # A row whose input failed is that input's item, never its own.
+    (row("board", "no PR set", ok=False, gated=True), None, None),
     (row("convention-refs", dangling=["a -> b"]), "hand", None),
     (row("fail-open", closed=["g.py"]), "hand", None),
     (row("skill-size", near=["curate 95%"]), "hand", None),
@@ -2495,6 +2539,30 @@ class ItemTests(unittest.TestCase):
                         items[0]["command"],
                         ["python3", f".claude/tools/{tool}", *rest],
                     )
+
+    def test_every_failed_retry_names_a_step_the_cli_accepts(self):
+        steps = {name for name, _ in upkeep.STEPS}
+        rows = set(upkeep.ROW_STEP) | {r["step"] for r, _, _ in ITEM_FIXTURE}
+        for name in sorted(rows - {"planning document"}):
+            with self.subTest(row=name):
+                items = upkeep.row_items(row(name, ok=False))
+                if not items or items[0]["kind"] != "failed":
+                    continue
+                self.assertIn(items[0]["command"][-1], steps)
+
+    def test_the_purge_row_says_whether_open_branches_were_read(self):
+        def run(cmd, timeout, cwd=None):
+            return 0, "  TOTAL to free: 900.0 MB\n", ""
+
+        ctx = make_ctx(run)
+        upkeep.step_purge(ctx)
+        ctx.data["open_branches"] = ["eng-1"]
+        upkeep.step_purge(ctx)
+        first, second = ctx.steps
+        self.assertEqual((first["protected"], second["protected"]), (False, True))
+        self.assertIn("--protected-branch", second["apply_args"])
+        self.assertEqual(upkeep.row_items(first), [])
+        self.assertEqual(upkeep.row_items(second)[0]["kind"], "fix")
 
     def test_items_are_numbered_in_record_order(self):
         items = upkeep.analyst_items(
@@ -3066,6 +3134,8 @@ class CliTests(unittest.TestCase):
                 upkeep.run(["upkeep.py", "run", "--no-doc", "--all"])
             self.assertIn("CLEAN (0): none", out.getvalue())
             self.assertNotIn("For the analyst", out.getvalue())
+            # A preview leaves the day's item list alone, as it does the stamp.
+            self.assertFalse(upkeep.items_path(base).exists())
 
     def test_step_runs_one_step_after_what_it_reads_from(self):
         with tempfile.TemporaryDirectory() as d:
