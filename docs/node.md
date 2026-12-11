@@ -450,8 +450,8 @@ the stage, the tasks and the deadline, and the next stage starts; an abort lands
 only at the task's next await, and the exit ends a task that never reaches one.
 Stage 3 does not yet send the `Node Stopped` record or close the record queue
 before waiting for the writer: the queue is built, but no writer takes from it
-yet. The 15, 2 and 25 seconds are constants, not settings, sized to a host that waits
-30 seconds before it kills the node. Then the pid file is removed,
+yet. The 15, 2 and 25 seconds are constants, not settings, sized to a host that
+waits 30 seconds before it kills the node. Then the pid file is removed,
 `shutting down` is written with `records_unwritten`, and the node exits 0.
 
 During the stop the signals are still read. Every further SIGTERM or SIGINT is
