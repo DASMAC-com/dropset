@@ -1219,6 +1219,10 @@ _ds_claude() {
   _ds_op_signout
   (( secrets_ok )) || { _ds_substrate_unset; return 1; }
   _ds_fleet_knobs || { _ds_substrate_unset; return 1; }
+  local -a mcp
+  _ds_mcp_args "${_ds_mcp_role-}" "${_ds_class_key:-${_ds_mcp_role-}}" ||
+    { _ds_substrate_unset; return 1; }
+  mcp=("${reply[@]}")
   local -x ANTHROPIC_MODEL="$1"
   _ds_rate_warn "$1"
   shift
@@ -1271,12 +1275,46 @@ _ds_claude() {
   if [[ -n "$_ds_class_key" ]]; then
     (
       _ds_class_stamp "$_ds_class_key" "$_ds_class"
-      (( $+functions[claude] )) && { claude "$@"; exit; }
-      exec claude "$@"
+      (( $+functions[claude] )) && { claude "${mcp[@]}" "$@"; exit; }
+      exec claude "${mcp[@]}" "$@"
     )
   else
-    claude "$@"
+    claude "${mcp[@]}" "$@"
   fi
+}
+
+# Internal: THE MCP SERVER SET a launch passes, left in `reply` as the strict
+# pair (`--strict-mcp-config --mcp-config <set file>`). $1 the launch role —
+# `_ds_mcp_role`, which every launch entry sets in dynamic scope (`task`,
+# `chore`, `architect`, `schedule`, `curate`, `analyze`) — and $2 the session
+# key the set file is named for. `mcp_server_set.py write` resolves the set
+# (the role's `mcp_servers.<role>` dev config knob, joined with the issue body's
+# and the session record's names) and writes the file; its `check` is the
+# start check, refusing a file that differs from the resolved set. The strict
+# pair alone also drops the hosted (claude.ai) connectors. A launch naming no
+# role refuses rather than loading every MCP server. The set is fixed for the
+# life of the client: changing it is a quit and a reopen, never `/mcp`, whose
+# toggle is written per project path and outlives the session.
+_ds_mcp_args() {
+  local role="$1" key="$2" line file
+  local tool="$_DS_REPO/.claude/tools/mcp_server_set.py"
+  reply=()
+  if [[ -z "$role" ]]; then
+    print -u2 'dropset: this launch names no MCP role (`_ds_mcp_role`) —' \
+      'refusing rather than loading every MCP server.'
+    return 1
+  fi
+  line="$(python3 "$tool" write --role "$role" --key "$key" \
+    --dir "$_DS_SUBSTRATE_DIR")" || return 1
+  file="${line%%$'\t'*}"
+  [[ "$line" == *$'\t'* && -f "$file" ]] || {
+    print -ru2 -- "dropset: mcp_server_set.py wrote no set file ('$line')."
+    return 1
+  }
+  python3 "$tool" check --role "$role" --key "$key" --dir "$_DS_SUBSTRATE_DIR" \
+    --file "$file" || return 1
+  print -ru2 -- "dropset: MCP servers: ${line#*$'\t'}"
+  reply=(--strict-mcp-config --mcp-config "$file")
 }
 
 # Internal: refuse a launch while either fleet knob the machine-load probe
@@ -2610,7 +2648,7 @@ _ds_issue_line() {
 # Internal: the worktree launch itself. $1 the issue number, $2 the substrate
 # the title's token named — `issue` has already read the title, the guard.
 _ds_task_start() {
-  local tag model substrate
+  local tag model substrate _ds_mcp_role=task
   # Shared with the resume side, which is the whole point — see `_ds_tag_of`.
   tag="$(_ds_tag_of "$1")"
   # A WORKTREE IS NAMED FOR ITS ISSUE, NEVER A WORD (operator ruling,
@@ -2681,6 +2719,7 @@ _ds_task_start() {
 # session; this function only launches. `fleet` types `issue <n>`, so fleet
 # resume inherits the fix.
 _ds_task_resume() {
+  local _ds_mcp_role=task
   # No number: the picker, from wherever the shell already is. The operator's
   # form, and worth keeping for a reason the tag form cannot cover — a session
   # whose worktree has already been pruned is still reachable this way.
@@ -2695,12 +2734,15 @@ _ds_task_resume() {
   if [[ -z "$1" ]]; then
     _ds_subscription_guard 'issue resume'
     _ds_secrets || return 1
-    # The picker skips `_ds_claude`, so it runs the secrets gate itself.
+    # The picker skips `_ds_claude`, so it runs the secrets gate itself, and
+    # passes the MCP server set too. Knowing no role before the pick, it takes
+    # the task set: a task is what the picker reopens.
     local secrets_ok=1
     _ds_secrets_gate || secrets_ok=0
     _ds_op_signout
     (( secrets_ok )) || return 1
-    claude --resume --permission-mode auto
+    _ds_mcp_args task picker || return 1
+    claude "${reply[@]}" --resume --permission-mode auto
     return
   fi
 
@@ -2905,7 +2947,7 @@ _ds_prelaunch_notes() {
 # Internal: $1 the issue number, $2 the substrate — the title's on a new
 # launch, the recorded one on a reopen.
 _ds_chore_start() {
-  local tag model substrate
+  local tag model substrate _ds_mcp_role=chore
   tag="$(_ds_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
     print -u2 'issue: a chore launch takes an issue number and its substrate' \
@@ -3261,7 +3303,7 @@ _ds_live_guard() {
 _ds_daily_role() {
   local kind="$1" verb="$2" model substrate day counter cycle name rc
   local relaunch='' word="$3" sid marker="$_DS_SUBSTRATE_DIR/$1-cycle-pending"
-  local iterm_daily_tabs_rightmost=1
+  local iterm_daily_tabs_rightmost=1 _ds_mcp_role="$verb"
   _ds_op_gate "$verb" "$word" || return 1
   day="$(date +%Y%m%d)" name="$verb-$(date +%-d)"
   counter="$_DS_SUBSTRATE_DIR/$kind-cycle-$day"
@@ -3431,7 +3473,7 @@ analyze() {
 
 # Internal: the `analyze` launch proper, $1 the substrate word or "".
 _ds_analyze() {
-  local day model substrate name sid rc word="$1"
+  local day model substrate name sid rc word="$1" _ds_mcp_role=analyze
   _ds_op_gate analyze "$word" || return 1
   day="$(date +%Y%m%d)" name="analyze-$(date +%-d)"
   sid="$(_ds_daily_sid analyze 0 "$day")"
@@ -3540,7 +3582,7 @@ fi
 # launch, the recorded one on a reopen (`issue` reopens an architect here, by
 # its computed id, so a pruned worktree never sends it to a picker).
 _ds_architect_start() {
-  local tag model substrate
+  local tag model substrate _ds_mcp_role=architect
   tag="$(_ds_tag_of "$1")"
   if [[ "$tag" != <-> || "$tag" == 0 || -z "$2" ]]; then
     print -u2 'issue: an architect launch takes the governing issue number' \

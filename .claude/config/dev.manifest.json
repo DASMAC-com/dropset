@@ -418,6 +418,51 @@
       ]
     },
     {
+      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "default": "github",
+      "key": "mcp_servers.analyze",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "default": "linear",
+      "key": "mcp_servers.curate",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "curate"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "default": "linear",
+      "key": "mcp_servers.schedule",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "schedule"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md → MCP server sets",
+      "default": "github linear",
+      "key": "mcp_servers.task",
+      "kind": "knob",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "issue (task)",
+        "issue resume"
+      ]
+    },
+    {
       "anchor": "docs/conventions/session-helpers.md \u2192 Model tiers: the role \u2192 model table",
       "default": null,
       "env": "DS_MODEL_ADVISOR",

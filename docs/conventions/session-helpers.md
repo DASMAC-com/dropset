@@ -371,6 +371,45 @@ needs the new export or pin too. Search for the verb's tests in
 `make tools-tests` before review. The marker sharers and the re-entry
 paths are the two gaps a skipped map leaves.
 
+## MCP server sets
+
+Every launch loads only the MCP servers its session needs. A session's
+**MCP server set** is the union of three inputs and nothing else: its
+role's default, the `**Servers**:` line of its issue body, and its
+per-session record (the last two are empty inputs until their readers
+land). Each role default is a dev config knob under `[mcp_servers]`, a
+space-separated list of MCP server names; unset means the default,
+empty means none:
+
+| Role                                   | Knob                   | Default         |
+| -------------------------------------- | ---------------------- | --------------- |
+| task (`issue <n>`, and `issue resume`) | `mcp_servers.task`     | `github linear` |
+| `analyze`                              | `mcp_servers.analyze`  | `github`        |
+| `schedule`                             | `mcp_servers.schedule` | `linear`        |
+| `curate`                               | `mcp_servers.curate`   | `linear`        |
+| architect, chore                       | none                   | empty           |
+
+`_ds_claude`, where every launch ends, asks
+`.claude/tools/mcp_server_set.py` to write the set file — the named
+user-scope entries from the client's user config, in the `mcpServers`
+shape, at `.claude/session-substrate/mcp/<key>.json`, mode 600 — then
+runs its `check` as the start check, refusing a file that differs from
+the resolved set, and passes `--strict-mcp-config --mcp-config <file>`.
+The `issue resume` picker, which skips `_ds_claude`, passes the task
+set. A launch naming no role refuses rather than loading every MCP
+server. The tool refuses a name no configured MCP server carries
+(listing those that are) and an entry holding a literal secret in a
+header, argument, environment value or URL query: the fix is a
+`${NAME}` reference, which the client expands from the launch
+environment, so no secret reaches the set file. The hosted (claude.ai)
+connectors are off for every session (the strict pair drops them) and
+cannot be named for one.
+
+The set is fixed for the client's life: changing it is a quit and a
+reopen, which resumes the session under the new set with its history
+intact. Never use the in-session `/mcp` toggle — it is written per
+project path and outlives the session.
+
 ## The exit estimate
 
 **Every launch prints its session's cost estimate when `claude`

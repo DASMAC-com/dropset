@@ -403,6 +403,12 @@ never exported, its shape the committed `.claude/config/dev.manifest.json`, held
 to the code by `dev_config_check.py`. Detail:
 `docs/conventions/local-integrations.md`.
 
+**Every launch loads only its session's MCP server set**: `_ds_claude`
+passes `--strict-mcp-config` and one mode-600 set file that
+`mcp_server_set.py` resolves from the role's `mcp_servers.<role>`
+dev config knob. The hosted connectors stay off. A changed set means quit and
+reopen, never `/mcp`. Detail: `session-helpers.md` → "MCP server sets".
+
 ### Session substrate: capability, not attendance
 
 A session runs on **Bedrock** unless it needs something Bedrock lacks —
