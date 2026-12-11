@@ -166,12 +166,11 @@ create IAM roles, and it cannot pass a role to CloudFormation
    exports — verified before the rename — which is what made it free to
    take now rather than later.
 
-To let a *restricted* identity provision stacks that do create IAM (the
-warehouse stack's task roles), pass the deployment role so
-CloudFormation — not the caller — holds the permissions, with
-`--role-arn`. The passing identity needs `iam:PassRole` on that role;
-the `*-agent-provisioning` role grants it (gated to the MCP server),
-whereas `PowerUserAccess` alone does not.
+A stack that creates IAM (the warehouse stack's task roles) deploys from
+the admin login. Other deploys pass the `*-cfn-deployment` role with
+`--role-arn`, so CloudFormation, not the caller, holds the permissions.
+The `*-agent-provisioning` role is inert by decision: no deploy goes
+through it (`docs/conventions/aws-infra.md` → "inert by DECISION").
 
 Validate a template without deploying. Run cfn-lint through its hook, which
 pins the release and its bundled schemas; a global `cfn-lint` can read a
