@@ -40,6 +40,7 @@ import, like every guard here.
 
 import json
 import os
+import posixpath
 import re
 import sys
 import urllib.parse
@@ -94,7 +95,9 @@ def _is_pointer(value):
 def _is_node_workflow(value):
     if not isinstance(value, str):
         return False
-    base = os.path.basename(value.strip()).casefold()
+    # Normalized first: a URL resolver drops a dot segment or a trailing
+    # slash, so `node-staging.yml/.` still names the workflow.
+    base = posixpath.basename(posixpath.normpath(value.strip())).casefold()
     for ext in (".yml", ".yaml"):
         if base.endswith(ext):
             base = base[: -len(ext)]
@@ -312,8 +315,8 @@ def mcp_reason(name, args):
     if _is_pointer(args.get("base")):
         return "targets a PR at a pointer branch"
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
-        # The server passes the id into the path unescaped, so GitHub
-        # decodes `node-staging%2Eyml` to the workflow: decode it first.
+        # The server put `get_workflow`'s id in the path unescaped (probed:
+        # `node-staging%2Eyml` resolved); a dispatch builds its path alike.
         if _is_node_workflow(_decoded(str(args.get("workflow_id", "")))):
             return "runs a node workflow by hand"
     if op == "label_write" and LABEL in _labels(
@@ -477,6 +480,22 @@ CASES = [
         GH + "actions_run_trigger",
         {"method": "run_workflow", "workflow_id": "ci%2Eyml"},
         False,
+    ),
+    # A dot segment or trailing slash a URL resolver would drop.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml/."},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image.yml/x/.."},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging.yml%2F"},
+        True,
     ),
     (GH + "label_write", {"method": "delete", "name": "staging"}, True),
     (
