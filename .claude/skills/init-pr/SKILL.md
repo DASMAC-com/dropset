@@ -292,9 +292,9 @@ The reminders neither states:
   each running from a line start to a line end. Neither markdownlint nor
   mdformat rewraps, so a one-line fix pushes the overflow down a line
   and costs a lint run per line; and an `old_string` that ends mid-line
-  glues that line's tail onto the replacement. On an MD013 (or
-  yamllint line-length) failure, run
-  `python3 .claude/tools/rewrap.py <path> --line N` on the flagged
+  glues that line's tail onto the replacement. Straight after the
+  edit, and on any MD013 (or yamllint line-length) failure, run
+  `python3 .claude/tools/rewrap.py <path> --line N` on the edited
   line, which re-flows its whole paragraph or comment block in one
   call, never a hand fix of the single line
   (`docs/conventions/docs-and-style.md` → "Line length").

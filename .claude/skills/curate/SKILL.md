@@ -620,7 +620,8 @@ curator when something lands in the pool; a message is a cue to
 re-list, never the state. **Never poll** the board between messages.
 
 **Cycling** is the scheduler's (`schedule` → "Cycling": the
-hook's `cycle due` line, the hold, the ask), mid-batch too. Today's
+hook's `cycle due` line, the hold, the ask), mid-batch too, plus the
+two hand-off steps below. Today's
 `Bootstrap stamp` makes a relaunch warm: it releases its senders,
 re-lists the pool (the state) and carries on.
 

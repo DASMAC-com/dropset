@@ -78,10 +78,11 @@ the default response to an MD013 or yamllint line-length failure, and the
 cheapest way to settle a paragraph after any edit that changed a line's length.
 
 **Run it straight after the edit, before the lint.** Six sessions lost a lint
-round or a commit to mdformat re-flowing an edited paragraph after the fact. Two
-traps survive a rewrap. A code span over about 60 characters cannot wrap, so
-move its content into prose. And widening one table cell realigns the whole
-table, so the diff (and the "changed on disk" notes) covers every row.
+round or a commit to mdformat joining or splitting a code span, or realigning a
+table, in a paragraph edited by hand. Two traps survive a rewrap. A code span
+over about 60 characters cannot wrap, so move its content into prose. And
+widening one table cell realigns the whole table, so the diff (and the "changed
+on disk" notes) covers every row.
 
 **Never place a line wrap inside an inline code span.** `mdformat`
 rejoins a line break that falls between backticks, and the rejoined

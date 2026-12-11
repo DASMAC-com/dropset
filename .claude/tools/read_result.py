@@ -147,19 +147,34 @@ def unwrap(raw: str) -> str:
 
 
 def _first_container(
-    decoder: json.JSONDecoder, text: str
+    decoder: json.JSONDecoder, text: str, path: str
 ) -> tuple[object, int, int] | None:
     """The first JSON object or array in ``text``: ``(node, start, end)``.
 
     Each ``{`` / ``[`` is tried in order, so a bracket in prose (`[exited with
-    code 1]`, `{placeholder}`) that does not decode is passed over.
+    code 1]`, `{placeholder}`) that does not decode is passed over. Such a
+    bracket fails at the first non-blank character inside it; a candidate that
+    fails any
+    further in is JSON that is truncated or malformed, so it raises rather than
+    walking on into its nested records, which would return an inner object's
+    field as if it were the payload's (and re-decode the blob per bracket).
     """
     for i, ch in enumerate(text):
         if ch not in "{[":
             continue
         try:
             node, end = decoder.raw_decode(text, i)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError as e:
+            # The first non-blank character after the bracket: prose fails here.
+            first = len(text) - len(text[i + 1 :].lstrip())
+            if e.pos > first:
+                raise ReadResultError(
+                    f"--field {path} needs a JSON payload, but the JSON at char "
+                    f"{i} is truncated or malformed: {e.msg} at char {e.pos}; "
+                    "read it with --grep <RE> (or --slice A:B) instead"
+                ) from e
+            continue
+        except ValueError:
             continue
         if isinstance(node, (dict, list)):
             return node, i, end
@@ -198,7 +213,7 @@ def extract_field(text: str, path: str) -> str:
         # story`) is not a JSON payload: look for one further in.
         not isinstance(node, (dict, list)) and stripped[end:].strip()
     ):
-        found = _first_container(decoder, stripped)
+        found = _first_container(decoder, stripped, path)
         if found is None:
             raise ReadResultError(
                 f"--field {path} needs a JSON payload, but the text is not JSON "

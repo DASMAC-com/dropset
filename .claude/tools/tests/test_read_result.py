@@ -185,6 +185,21 @@ class ExtractFieldTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(extract_field(text, "1"), "b")
 
+    def test_truncated_json_raises_rather_than_reading_an_inner_record(self):
+        # Walking on past a broken payload's own `{"issues": [` prefix found
+        # the first complete inner record and returned its `id` as the answer.
+        broken = '{"issues": [{"id": 1, "title": "first"}, {"id": 2, "ti'
+        for text in (broken, "fetched 2 rows\n" + broken):
+            with self.subTest(text=text[:16]):
+                with self.assertRaises(ReadResultError) as caught:
+                    extract_field(text, "id")
+                self.assertIn("truncated or malformed", str(caught.exception))
+
+    def test_a_spaced_prose_brace_is_still_passed_over(self):
+        text = '{ placeholder } then [ note ]\n{"ok": true}\n'
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(extract_field(text, "ok"), "true")
+
     def test_the_cli_field_tolerates_leading_text(self):
         path = _plain('fetched 1 row\n{"status": "In Review"}\n')
         rc, out, err = _invoke(path, "--field", "status")

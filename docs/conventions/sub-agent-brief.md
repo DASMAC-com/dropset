@@ -100,8 +100,9 @@ tool. Change both together.
 >   `context-economy-reading.md` → "Read large known files by slice").
 > - **Cap a probe whose reply size you do not know** (a listing, a
 >   dependency tree, a registry query): take its narrow form
->   (`cargo tree -i <crate>`, `du -s`, `grep -l`) or route it through
->   `run_quiet.py`, never its full reply into context.
+>   (`cargo tree -i <crate>`, `du -s`, `grep -l`), route it through
+>   `run_quiet.py`, or slice its file with `read_result.py --head N`;
+>   never its full reply into context.
 > - **Read each file you need once, then reason from it.** Open the
 >   handful of files your task touches a single time up front (slicing
 >   the large ones as above) and work from what you've read — don't
