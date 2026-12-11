@@ -1,6 +1,9 @@
 # The tools tests' dev config for the whole run (dev_config_fixture.py): the
-# Linear ids a stubbed transport is handed, and no knob, so every knob reads
-# its manifest default.
+# Linear ids a stubbed transport is handed, iTerm automation off, and no knob,
+# so every knob reads its manifest default.
+
+[iterm]
+disabled = true
 
 [linear]
 assignee_id = "a"

@@ -40,12 +40,20 @@ former; an error names the key, never the value. A ``[secrets]`` value
 shaped like a token is refused, so a pasted secret fails at the first read.
 
 Resolution of the file, in order: ``DROPSET_DEV_CONFIG``, honoured only in a
-test run and refused anywhere else (a ``unittest`` process, or a child of one
-that the shell suites mark with ``DROPSET_DEV_CONFIG_TEST_RUN=1``, since their
-zsh runs this reader as a command); else the base checkout found from this
+test run and refused anywhere else; else the base checkout found from this
 tool's own ``.git`` (a directory is the base; a worktree's pointer file is
 followed to the common directory). No ``git`` subprocess runs. A reader
 resolves the path once, so each later read costs one ``stat``.
+
+A test run is the ``unittest`` process itself, or a process it started: the
+run holds an exclusive lock on a run file for its whole life
+(:func:`hold_test_run`, which the tools tests package and the shell suites
+call) and names it in ``DROPSET_DEV_CONFIG_RUN``, and a process outside
+``unittest`` — a tool run as a script, a zsh suite's shell — honours the
+override only while that lock is held (:func:`run_vouched`).
+An exported or inherited pair outlives no run, so a real session that
+carries one is refused, as with the override alone. The private-key guard
+honours neither, ever.
 
 Toggles read and print as ``1`` / ``0``, the shape the shell already tests.
 Every parse validates every key the manifest knows, so a malformed file, a
@@ -58,6 +66,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fcntl
 import json
 import math
 import os
@@ -67,12 +76,11 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 ENV_OVERRIDE = "DROPSET_DEV_CONFIG"
-#: The shell suites' marker (`zsh_test_env.hermetic_env`): their zsh children
-#: run this reader as a command, outside the unittest process.
-TEST_RUN_ENV = "DROPSET_DEV_CONFIG_TEST_RUN"
+#: The run file a live test run holds locked, vouching for its subprocesses.
+RUN_ENV = "DROPSET_DEV_CONFIG_RUN"
 
 CONFIG_DIR = Path(".claude/config")
 CONFIG_NAME = "dev.toml"
@@ -185,9 +193,61 @@ def base_checkout(root: Path) -> Path:
     return common.parent
 
 
+def run_vouched(environ: Mapping[str, str] | None = None) -> bool:
+    """True while another process holds the lock on the run file
+    ``DROPSET_DEV_CONFIG_RUN`` names: a live test run started this process.
+
+    The file is opened read-only, never created, and probed with a
+    non-blocking shared lock; getting it means no run holds the file.
+    """
+    env = os.environ if environ is None else environ
+    run = env.get(RUN_ENV)
+    if not run:
+        return False
+    try:
+        fd = os.open(run, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
 def in_test_run() -> bool:
-    """True inside a test run, the one place the override is honoured."""
-    return "unittest" in sys.modules or os.environ.get(TEST_RUN_ENV) == "1"
+    """True inside a test run, the one place the override is honoured: the
+    ``unittest`` process, or a process a live run vouches for."""
+    return "unittest" in sys.modules or run_vouched()
+
+
+# The run file's descriptor, held open (and locked) until the process exits.
+_run_lock: int | None = None
+
+
+def hold_test_run() -> Path:
+    """Lock a fresh run file for this test process's life and name it in
+    ``DROPSET_DEV_CONFIG_RUN``, so a subprocess it starts (a tool run as a
+    script, a zsh suite's shell) reads the override it is handed.
+
+    Refused outside a ``unittest`` process: only a test run vouches."""
+    global _run_lock
+    if "unittest" not in sys.modules:
+        raise DevConfigError("hold_test_run is for a unittest process only")
+    if _run_lock is None:
+        import atexit
+        import tempfile
+
+        fd, name = tempfile.mkstemp(prefix="dev-config-run-", suffix=".lock")
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        _run_lock = fd
+        atexit.register(os.unlink, name)
+        os.environ[RUN_ENV] = name
+    return Path(os.environ[RUN_ENV])
 
 
 def config_path(root: Path | None = None) -> Path:
@@ -197,6 +257,7 @@ def config_path(root: Path | None = None) -> Path:
         if not in_test_run():
             raise DevConfigError(
                 f"{ENV_OVERRIDE} is honoured only in a test run; unset it"
+                f" (and {RUN_ENV})"
             )
         return Path(override)
     base = base_checkout(root if root is not None else tool_root())

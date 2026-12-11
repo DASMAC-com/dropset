@@ -46,9 +46,10 @@ def write(config: Mapping[str, str]) -> Path:
 
 def shell_env(entries: Mapping[str, str]) -> dict[str, str]:
     """The child's environment for ``entries``, its dotted keys moved to a
-    fixture file the child's reader honours (``dev_config.TEST_RUN_ENV``)."""
+    fixture file the child's reader honours, vouched for by this run's held
+    lock (``dev_config.hold_test_run``)."""
     env = {k: v for k, v in entries.items() if "." not in k}
     path = write({k: v for k, v in entries.items() if "." in k})
     env[dev_config.ENV_OVERRIDE] = str(path)
-    env[dev_config.TEST_RUN_ENV] = "1"
+    env[dev_config.RUN_ENV] = str(dev_config.hold_test_run())
     return env

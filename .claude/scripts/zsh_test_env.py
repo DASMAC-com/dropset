@@ -94,9 +94,10 @@ def hermetic_env(
     Config never rides the environment: every old config name is scrubbed, and
     `BASE_CONFIG` overlaid with `config` (dotted keys, typed values) is written
     to `claude_home/dev.toml`, which `DROPSET_DEV_CONFIG` points the reader at,
-    marked a test run (`dev_config.TEST_RUN_ENV`) so the zsh child's reader
-    honours it. `DS_ITERM_DISABLED` stays forced on while `iterm_api.py` reads
-    the environment. One thing outranks `env`: `GUARD_BIN` is prepended to
+    vouched for by this run's held lock (`dev_config.hold_test_run`) so the
+    zsh child's reader honours it; `iterm_api.py` reads `iterm.disabled`
+    there, and `DS_ITERM_DISABLED` stays forced on beside it for the suites
+    that assert the variable. One thing outranks `env`: `GUARD_BIN` is prepended to
     whatever PATH results, so a `du` of any path outside the temp root is
     refused before it walks.
     """
@@ -115,7 +116,7 @@ def hermetic_env(
         Path(claude_home) / "dev.toml", {**BASE_CONFIG, **(config or {})}
     )
     child[dev_config.ENV_OVERRIDE] = str(fixture)
-    child[dev_config.TEST_RUN_ENV] = "1"
+    child[dev_config.RUN_ENV] = str(dev_config.hold_test_run())
     child["DS_ITERM_DISABLED"] = "1"
     child.update(env or {})
     # After `env`, so a case that rebuilds PATH still reaches the guard first:

@@ -62,7 +62,7 @@ class HermeticEnv(unittest.TestCase):
 
     def test_config_is_a_fixture_file_the_child_reader_honours(self):
         child = self.build(config={"fleet.total": 3, "models.executor": "m[1m]"})
-        self.assertEqual(child[dev_config.TEST_RUN_ENV], "1")
+        self.assertTrue(dev_config.run_vouched(child))
         reader = dev_config.DevConfig(path=Path(child[dev_config.ENV_OVERRIDE]))
         self.assertEqual(reader.get("fleet.total"), 3)
         self.assertEqual(reader.get("models.executor"), "m[1m]")
