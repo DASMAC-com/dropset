@@ -259,9 +259,11 @@ for a PR that adds a file under `node/migrations/`, before it merges.
 The `PASS` line goes in the PR description; `review-pr` reports a PR
 adding a node migration without one (`rehearse_revert_check.py`). It is
 a session duty, not a required check: GitHub Actions hold no AWS
-identity. Only a release PR takes a staging turn today, so a non-release
-PR adding a migration cannot produce the line; the finding stands, and
-the PR says so.
+identity. Every PR adding a migration takes a staging turn, release or
+not. Until the node's first deploy there is no clone to rehearse
+against, so the check reports `skipped` and the PR says it merges under
+the skip (`docs/conventions/node-staging.md`, "Which PRs take a
+turn").
 
 **Who may run it.** The agent identity, through the
 `dropset-node-staging-rehearse` policy in `node-foundation.yml`: the

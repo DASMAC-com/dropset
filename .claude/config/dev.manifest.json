@@ -503,6 +503,17 @@
       ]
     },
     {
+      "anchor": "docs/conventions/node-staging.md \u2192 Which PRs take a turn",
+      "default": false,
+      "key": "node.deployed",
+      "kind": "toggle",
+      "pinned": false,
+      "required": false,
+      "verbs": [
+        "review-pr's body scan"
+      ]
+    },
+    {
       "anchor": ".claude/tools/planning_doc.py",
       "default": 16000,
       "env": "DS_PLANNING_SECTION_MAX_BYTES",
