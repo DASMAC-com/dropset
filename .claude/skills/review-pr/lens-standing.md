@@ -123,8 +123,9 @@ diff line (or excerpt line) it rests on**, severity (**blocking** /
   time.
 
 End the report with the same findings as one fenced block whose info
-string is `findings`: a JSON list of objects with `file`, `line`,
-`end_line` (optional), `severity` and `claim` (one line), or `[]` when
-you found none. The main loop hands your report to
-`review_summary.py --dedup` unread, so a finding missing from the block
-is a finding lost.
+string is `findings <your lens name>` (`findings correctness`): a JSON
+list of objects with `file`, `line`, `end_line` (optional), `severity`
+and `claim` (one line), or `[]` when you found none. A primary lens's
+report goes to `review_summary.py --dedup` unread, so a finding missing
+from the block is a finding lost; the cross-check's block carries its
+own new and re-graded findings for the catalogue.

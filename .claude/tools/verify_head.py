@@ -113,9 +113,11 @@ The one trailer-free head is the trigger commit ``ci_runs.py`` makes.
 **``--gate-out PATH``** (abridged runs only) folds in the freshness re-check
 that used to follow a green verify as its own turn: after a ``GREEN`` it runs
 ``review_diff.py --base <--base> --gate-only``, writes that JSON to ``PATH``
-and prints ``verify-head: gate ready=… fresh=… fingerprint=… run=<targets>``
-(``blocker=`` when not ready, ``run=withheld(rebase due)`` while ``targets``
-is null). The exit stays the verify's; act on ``ready`` as on the capture's.
+and prints ``verify-head: gate ready=… fresh=… head=… fingerprint=…
+run=<targets>`` (``blocker=`` when not ready, ``run=withheld(rebase due)``
+while ``targets`` is null; ``gate unread`` / ``gate unwritten`` when it has
+no capture to act on). The exit stays the verify's; act on ``ready`` as on
+the capture's.
 
 Prints one verdict line, then appends the machine-load probe's ``--sample``
 line to the fleet log (best-effort)::
@@ -257,9 +259,13 @@ def gate_check(base: str, out: Path, run=subprocess.run) -> str:
 
     Never ``--verify``, which runs this tool: the call cannot recurse. A
     capture that printed no JSON object is reported on the line, never read
-    as ready, and leaves ``out`` absent.
+    as ready, and leaves ``out`` absent; one that cannot be written reads
+    ``gate unwritten``, never ready, and the verify's exit stands.
     """
-    out.unlink(missing_ok=True)
+    try:
+        out.unlink(missing_ok=True)
+    except OSError as exc:
+        return f"verify-head: gate unwritten - {exc}"
     proc = run(
         [sys.executable, str(REVIEW_DIFF), "--base", base, "--gate-only"],
         capture_output=True,
@@ -274,11 +280,16 @@ def gate_check(base: str, out: Path, run=subprocess.run) -> str:
     if not isinstance(verdict, dict):
         lines = (proc.stderr or proc.stdout or "").strip().splitlines()
         return f"verify-head: gate unread - {lines[-1] if lines else 'no output'}"
-    out.write_text(json.dumps(verdict, indent=2) + "\n")
+    try:
+        out.write_text(json.dumps(verdict, indent=2) + "\n")
+    except OSError as exc:
+        # Never a `ready=` line over a file that is not there.
+        return f"verify-head: gate unwritten - {exc}"
     ready = bool(verdict.get("ready"))
     parts = [
         f"ready={str(ready).lower()}",
         f"fresh={str(bool(verdict.get('base_fresh'))).lower()}",
+        f"head={str(verdict.get('head') or '')[:12]}",
         f"fingerprint={str(verdict.get('fingerprint') or '')[:12]}",
     ]
     targets = verdict.get("targets")

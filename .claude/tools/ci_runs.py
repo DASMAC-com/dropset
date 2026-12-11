@@ -462,8 +462,9 @@ def entry_checks(repo: str, pr: int, base: str, mergeable_out: Path | None) -> s
     remote = verdict.get("head") or ""
     if local and remote and remote != local:
         raise Refused(
-            f"local HEAD {head} is not the PR head {remote[:12]}: push it "
-            f"(step 13), then re-run; the mergeable read "
+            f"local HEAD {head} is not the PR head {remote[:12]}: push it, or "
+            f"pull the PR head when it is ahead (step 12), then re-run; the "
+            f"mergeable read "
             f"({verdict.get('conclusion')}) describes the PR head"
         )
     hint = verdict.get("hint") if isinstance(verdict.get("hint"), dict) else {}

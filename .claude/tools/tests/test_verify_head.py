@@ -1716,13 +1716,15 @@ class GateOutTest(unittest.TestCase):
     def test_a_ready_capture_digests_to_one_line_and_is_written(self):
         verdict = {
             "ready": True, "base_fresh": True, "fingerprint": "f" * 64,
+            "head": "a" * 40,
             "targets": [{"target": "make tools-tests", "run": True},
                         {"target": "make test", "run": False}],
         }  # fmt: skip
         line, argv = self.run_with(vh.json.dumps(verdict))
         self.assertEqual(
             line,
-            f"verify-head: gate ready=true fresh=true fingerprint={'f' * 12} "
+            f"verify-head: gate ready=true fresh=true head={'a' * 12} "
+            f"fingerprint={'f' * 12} "
             f"run=make tools-tests | {self.out}",
         )
         self.assertEqual(vh.json.loads(self.out.read_text()), verdict)
@@ -1742,6 +1744,13 @@ class GateOutTest(unittest.TestCase):
         line, _ = self.run_with("", "error: fetch failed")
         self.assertEqual(line, "verify-head: gate unread - error: fetch failed")
         self.assertFalse(self.out.exists())
+
+    def test_an_unwritable_path_is_never_ready(self):
+        """A capture with nowhere to go reads unwritten, not ready=true."""
+        self.out = self.out.parent / "missing-dir" / "gate.json"
+        line, _ = self.run_with(vh.json.dumps({"ready": True}))
+        self.assertTrue(line.startswith("verify-head: gate unwritten - "), line)
+        self.assertNotIn("ready=", line)
 
     def test_main_runs_the_check_only_after_a_green(self):
         for code, calls in ((0, 1), (1, 0)):

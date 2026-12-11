@@ -128,7 +128,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    runs"):
 
    ```sh
-   python3 .claude/tools/verify_head.py
+   python3 .claude/tools/verify_head.py \
+     --gate-out <scratchpad>/gate.json --base <base>
    ```
 
    - Narrow with `lint_paths.py --changed -- <hook-id>` or
@@ -260,9 +261,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
    A resume is a report-now order; repeated 529s back off once and probe with
    one lens, then relaunch or park, never inline or looped. A trim proposal here
    argues against the Exemplars entry in `history.md`. Two-plus lenses reporting
-   → `review_summary.py --dedup <lens>=<result> …` over the reports as returned
-   or persisted (each ends in a `findings` block), never a `read_result.py`
-   turn first.
+   → `review_summary.py --dedup <result> …`: each persisted report's path, and
+   the inline reports' `findings <lens>` blocks pasted verbatim into one file,
+   never a `read_result.py` turn first.
 
 1. **Adversarial cross-check**, every tier. Re-check freshness
    first; `--base` is bare, `--gate-only`, every freshness probe's form,
@@ -338,9 +339,9 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
 1. **Run the test suite (mirror CI)** after its own awaited
    `review_diff.py --base <base> --gate-only`, before any push or
-   suite; a green `verify_head.py --gate-out <scratchpad>/gate.json` on
-   this HEAD is that check (its `verify-head: gate` line, the JSON at
-   the path). `targets` is `null` while a rebase is due: re-check with
+   suite; step 4's green `--gate-out` run is that check when its gate
+   line's `head=` is HEAD (the JSON at the path). `targets` is `null`
+   while a rebase is due: re-check with
    `--rebase --verify`. Otherwise run each `run: true` entry through
    `run_quiet.py` (`make test` is step 17's `verify_head.py --full`)
    and record each skip's `reason`; never re-derive the list (rules:
@@ -437,7 +438,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
    step 18's wait). 2: a refusal, blocking (`capture not ready` or
    `mergeable … blocking` → step 2's rebase, re-run from there;
-   `local HEAD … is not the PR head` → push per step 13, re-run;
+   `local HEAD … is not the PR head` → push (or pull) per step 12, re-run;
    `unverified` → re-run). 3 (`LOCKED`): trigger held;
    summary, then step 20's ask. 4: race not `GREEN`: fix or re-trigger.
    The issue stays In Progress to step 20 (`CLAUDE.md` → "The Linear

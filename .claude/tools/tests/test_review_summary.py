@@ -390,6 +390,44 @@ class LoadResultsTests(unittest.TestCase):
         path = self.write("own.md", _report(own))
         self.assertEqual(rs.load_results([f"other={path}"])[0]["lens"], own[0]["lens"])
 
+    def test_inline_blocks_pasted_into_one_file_keep_their_lens(self):
+        """The inline route: each lens's named block, verbatim, in one file."""
+        lenses = list(dict.fromkeys(f["lens"] for f in FINDINGS))
+        text = "\n".join(
+            f"```findings {lens}\n{json.dumps(self.bare(lens))}\n```\n"
+            for lens in lenses
+        )
+        loaded = rs.load_results([self.write("inline.md", text)])
+        self.assertEqual(
+            sorted(json.dumps(r, sort_keys=True) for r in loaded),
+            sorted(json.dumps(r, sort_keys=True) for r in FINDINGS),
+        )
+
+    def test_the_last_block_per_lens_wins_so_a_draft_never_double_counts(self):
+        draft = [{"file": "a.py", "line": 1, "severity": "nit", "claim": "draft"}]
+        final = [{"file": "a.py", "line": 2, "severity": "nit", "claim": "final"}]
+        text = (
+            f"```findings style\n{json.dumps(draft)}\n```\n\nrevised:\n\n"
+            f"```findings style\n{json.dumps(final)}\n```\n"
+        )
+        loaded = rs.load_results([self.write("draft.md", text)])
+        self.assertEqual([f["claim"] for f in loaded], ["final"])
+        self.assertEqual(loaded[0]["lens"], "style")
+
+    def test_a_list_with_one_file_is_findings_and_a_bad_entry_is_named(self):
+        """One `file` marks a findings list; the entry lacking it is the error,
+        never a misleading 'no findings block'."""
+        mixed = [dict(FINDINGS[0]), {"lens": "x", "line": 3, "claim": "c"}]
+        path = self.write("mixed.json", json.dumps(mixed))
+        loaded = rs.load_results([path])
+        self.assertEqual(len(loaded), 2)
+        with self.assertRaisesRegex(rs.SummaryError, "finding 1: 'file'"):
+            rs.dedup(loaded)
+
+    def test_a_path_with_an_equals_sign_is_not_split(self):
+        path = self.write("a=b.md", "```findings\n[]\n```\n")
+        self.assertEqual(rs.load_results([path]), [])
+
     def test_a_malformed_block_is_an_error(self):
         path = self.write("bad.md", "```findings\n{not json\n```\n")
         with self.assertRaisesRegex(rs.SummaryError, "findings block"):

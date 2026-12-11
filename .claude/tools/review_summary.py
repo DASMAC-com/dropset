@@ -71,11 +71,13 @@ count is never mistaken for a failure.
 lens findings **before** the fix round (and the cross-check, when it runs):
 several lenses raising the same nit used to arrive as separate findings, each
 triaged on its own. Each argument is ``[<lens>=]<path>``: a JSON list of
-findings, or a lens's report as returned (plain text, or a harness-persisted
-JSON payload whose strings hold it), from which every fenced block with the
-info string ``findings`` is read, so no turn reads the report first. A report
-with no such block is exit 2, never zero findings; ``<lens>=`` fills the
-``lens`` of findings that lack one. A finding is ``{"lens", "file", "line",
+findings, or a lens's report as returned (plain text, a harness-persisted
+JSON payload whose strings hold it, or several inline reports' blocks
+concatenated verbatim into one file), from which the fenced blocks with the
+info string ``findings [<lens>]`` are read, so no turn reads the report
+first. A report with no such block is exit 2, never zero findings; the
+block's lens word, else ``<lens>=``, fills the ``lens`` of findings that
+lack one. A finding is ``{"lens", "file", "line",
 "end_line"?, "severity", "claim"}`` (``end_line`` absent or null means
 ``line``; severity is blocking | warning | nit). It prints one row per group
 of findings on the same file,
@@ -341,8 +343,13 @@ def dedup(findings: list) -> list[dict]:
     return out
 
 
-#: A fenced ``findings`` block in a lens's report; the body is a JSON list.
-FINDINGS_BLOCK = re.compile(r"^```findings[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
+#: A fenced ``findings [<lens>]`` block in a lens's report; the body is a
+#: JSON list, the optional info-string word the lens that wrote it.
+FINDINGS_BLOCK = re.compile(
+    r"^```findings(?:[ \t]+([a-z][a-z0-9-]*))?[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S
+)
+#: A ``<lens>=`` prefix: a lens name's shape, so a path is never split on it.
+LENS_PREFIX = re.compile(r"^([a-z][a-z0-9-]*)=(.+)$", re.S)
 
 
 def _strings(value) -> list[str]:
@@ -359,16 +366,17 @@ def _strings(value) -> list[str]:
 def load_results(specs: list[str]) -> list[dict]:
     """The findings in each ``[<lens>=]<path>``, in argument order.
 
-    A file that is a JSON list of objects each naming a ``file`` is the
-    findings themselves; any
-    other file is a report (its JSON strings, when it parses as JSON) whose
-    ``findings`` blocks are read. ``<lens>=`` fills a missing ``lens``.
+    A file that is a JSON list of objects, any naming a ``file``, is the
+    findings themselves; any other file is a report, or several reports'
+    blocks concatenated (its JSON strings, when it parses as JSON), whose
+    ``findings`` blocks are read: the **last** block per info-string lens,
+    so a quoted example or a draft never double-counts. A finding's own
+    ``lens`` wins, then its block's, then the ``<lens>=`` prefix.
     """
     out: list[dict] = []
     for spec in specs:
-        lens, sep, path = spec.partition("=")
-        if not sep:
-            lens, path = "", spec
+        prefixed = LENS_PREFIX.match(spec)
+        lens, path = prefixed.groups() if prefixed else ("", spec)
         try:
             text = Path(path).read_text()
         except OSError as exc:
@@ -378,30 +386,37 @@ def load_results(specs: list[str]) -> list[dict]:
         except ValueError:
             payload = None
         # A persisted payload is a list of objects too (`[{"type": "text",
-        # ...}]`), so a findings list is told apart by every entry's `file`.
-        if isinstance(payload, list) and all(
-            isinstance(f, dict) and "file" in f for f in payload
+        # ...}]`, no `file` anywhere), so one `file` marks a findings list;
+        # an entry missing it then fails in `dedup`, naming that finding.
+        if (
+            isinstance(payload, list)
+            and all(isinstance(f, dict) for f in payload)
+            and (not payload or any("file" in f for f in payload))
         ):
-            found = payload
+            found = [(lens, f) for f in payload]
         else:
             texts = [text] if payload is None else _strings(payload)
-            blocks = [b for t in texts for b in FINDINGS_BLOCK.findall(t)]
-            if not blocks:
+            # dict order is first appearance; a later block replaces the body.
+            last: dict[str, str] = {}
+            for t in texts:
+                for name, body in FINDINGS_BLOCK.findall(t.replace("\r\n", "\n")):
+                    last[name] = body
+            if not last:
                 raise SummaryError(
                     f"{path}: no ```findings block (a lens with none emits [])"
                 )
             found = []
-            for block in blocks:
+            for name, block in last.items():
                 try:
                     parsed = json.loads(block)
                 except ValueError as exc:
                     raise SummaryError(f"{path}: findings block: {exc}") from exc
                 if not isinstance(parsed, list):
                     raise SummaryError(f"{path}: findings block is not a JSON list")
-                found += parsed
-        for f in found:
-            if lens and isinstance(f, dict) and not f.get("lens"):
-                f = {**f, "lens": lens}
+                found += [(name or lens, f) for f in parsed]
+        for owner, f in found:
+            if owner and isinstance(f, dict) and not f.get("lens"):
+                f = {**f, "lens": owner}
             out.append(f)
     return out
 

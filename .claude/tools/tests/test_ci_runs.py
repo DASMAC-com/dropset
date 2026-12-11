@@ -1099,7 +1099,8 @@ class EntryChecksTest(unittest.TestCase):
         root = self.stubs(self.READY, stale)
         with self.assertRaisesRegex(
             ci_runs.Refused,
-            f"local HEAD {'a' * 12} is not the PR head {'b' * 12}: push it",
+            f"local HEAD {'a' * 12} is not the PR head {'b' * 12}: push it, "
+            r"or pull the PR head when it is ahead \(step 12\)",
         ):
             ci_runs.entry_checks(REPO, 7, "main", root / "m.json")
 
