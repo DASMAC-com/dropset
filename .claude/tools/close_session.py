@@ -123,8 +123,9 @@ printed), then runs the last step — the chore's close (and, with no
 no issue. A failed write exits 1, so the client stays to show why; a failed
 append (the state landed) keeps the client too, with the tab still signalled
 and the close logged. A park, and a chore's stateless ``--end`` at a pause, are
-ended to be resumed; every other ``--end`` and a Done close end a finished
-session.
+ended to be resumed, so a pause, like a park with no open PR, refuses unless the
+issue body's last paragraph is a resume brief; every other ``--end`` and a Done
+close end a finished session.
 
 Every gate runs **before** any write, and each fails closed:
 
@@ -531,7 +532,12 @@ def park_pr(prs: list[dict]) -> dict | None:
     return open_prs[0] if open_prs else None
 
 
-def brief_verdict(body: str, number: int | None, admitted: Sequence[str] = ()) -> None:
+def brief_verdict(
+    body: str,
+    number: int | None,
+    admitted: Sequence[str] = (),
+    mode: str = "--park",
+) -> None:
     """Raises unless ``body`` carries a resume brief, and — when a PR is held
     — the paragraph holding the last ``resume brief`` mention names PR
     ``number`` after it, as ``#N``, ``PR N`` or a ``/pull/N`` link, so a
@@ -546,7 +552,7 @@ def brief_verdict(body: str, number: int | None, admitted: Sequence[str] = ()) -
     marks = list(BRIEF_RE.finditer(body))
     if not marks:
         raise Refusal(
-            "--park needs a resume brief on the issue (linear_issue.py append "
+            f"{mode} needs a resume brief on the issue (linear_issue.py append "
             "a '**Resume brief**: …' naming the next step, and the PR when "
             "one is open)"
         )
@@ -1128,7 +1134,18 @@ def close(
         "notes": [],
     }
     if getattr(args, "end", False):
-        return ended(args, result, run, writer, pid, alive, coster, appender, briefer)
+        return ended(
+            args,
+            result,
+            run,
+            writer,
+            pid,
+            alive,
+            coster,
+            appender,
+            briefer,
+            body_reader,
+        )
     try:
         worktree, branch, base, porcelain = locate(run)
         result.update(worktree=worktree, branch=branch)
@@ -1307,10 +1324,13 @@ def ended(
     coster: Callable[[str | None, list[str]], str | None],
     appender: Callable[[str, str], None],
     briefer: Callable[[str | None], str | None],
+    body_reader: Callable[[str], str] = read_body,
 ) -> tuple[int, dict]:
     """``--end``: a finished session with no worktree to remove (a chore or a
     daily role in the base checkout) ends on its last yes; with no ``--state``
-    it is also a chore's pause, the issue keeping its state. The gates name the
+    it is also a chore's pause, the issue keeping its state, which ends only
+    when the issue body's last paragraph is a resume brief (the rule ``--park``
+    applies with no open PR). The gates name the
     client — the nearest ``claude`` ancestor running in this checkout — then
     the optional state lands, then the cost line, and ``main`` ends the client.
     A failed write exits 1, so the client stays to show why; a failed append
@@ -1350,6 +1370,16 @@ def ended(
                 "--state Done (or --park)"
             )
         result["main_checkout"] = trees[0]
+        if issue is not None and args.state is None:
+            # A pause is resumed from its brief, so it needs one, as a park does.
+            try:
+                body = body_reader(issue)
+            except Exception as e:  # noqa: BLE001 — an unread brief is no brief
+                raise Refusal(f"could not read the issue body: {e}") from e
+            try:
+                brief_verdict(body, None, mode="a pause (--end --issue, no --state)")
+            except Refusal as e:
+                raise Refusal(f"{e}; then run --end again") from e
         # The last step runs with --no-exit too; it only keeps the client.
         result["end"] = True
         if not getattr(args, "no_exit", False):

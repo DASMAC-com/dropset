@@ -141,9 +141,10 @@ the analyst's purge ask).
         --issue ENG-<n>
       ```
 
-   1. **On a no** (or a skipped ask), end the same way with no state
-      written, the issue left In Review — the cost line, the tab green
-      and leftmost, then the client:
+   1. **On a no** (or a skipped ask), append a resume brief, then end
+      the same way with no state written, the issue left In Review — the
+      cost line, the tab green and leftmost, then the client (a pause
+      whose body does not end in a brief is refused):
 
       ```sh
       python3 .claude/tools/close_session.py --end --issue ENG-<n>
