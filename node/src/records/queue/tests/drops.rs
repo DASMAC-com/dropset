@@ -1,6 +1,7 @@
 //! The drop state through the sender: the run of drops from both sources,
 //! the gap that closes it, and the totals the heartbeat reads.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::{dropped_at, raw_sized, DROPPED_AT, RUN};
@@ -93,6 +94,30 @@ fn a_gap_record_in_a_lost_batch_is_not_a_drop() {
         sender.bytes().queued(),
         fixtures::status().size(),
         "the gap's size was not taken off"
+    );
+}
+
+/// The clock of the stepped-back test alone, which no other test reads.
+static STEPPED: AtomicU64 = AtomicU64::new(0);
+
+fn stepped() -> UnixMicros {
+    UnixMicros(STEPPED.load(Ordering::Relaxed))
+}
+
+#[test]
+fn a_clock_stepped_back_is_followed_not_waited_out() {
+    let (sender, _receiver) = queue_with_clock(1_000, RUN, stepped, Arc::new(Kept::default()));
+    let before = 100 * RUN_ENDS_AFTER_MICROS;
+    STEPPED.store(before, Ordering::Relaxed);
+    sender.send(too_big());
+    // The wall clock steps back five seconds, and one more drop comes.
+    let after = before - 5 * RUN_ENDS_AFTER_MICROS;
+    STEPPED.store(after, Ordering::Relaxed);
+    sender.send(too_big());
+    let gap = sender.take_gap(UnixMicros(after + RUN_ENDS_AFTER_MICROS));
+    assert!(
+        gap.is_some(),
+        "one second after the last drop, by the clock now"
     );
 }
 

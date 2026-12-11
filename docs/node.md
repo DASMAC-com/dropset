@@ -414,6 +414,10 @@ blocked no beat is written.
 
 The record figures are read off the queue with no lock: its byte count
 and the two drop totals, which are never reset ("The records"). A
+reading never has the kept total above the whole one, but with no lock
+a drop can fall between the two reads, so for one beat
+`records_dropped_kept` can exceed `records_dropped`; the next beat
+evens it out. A
 kept-for-good record is any but an exchange's raw message. There is no
 capacity field; the bound is the `DROPSET_NODE_QUEUE_MB` setting's line.
 
