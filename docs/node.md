@@ -449,8 +449,8 @@ aborts what is still running, writes one `shutdown stage overran` line naming
 the stage, the tasks and the deadline, and the next stage starts; an abort lands
 only at the task's next await, and the exit ends a task that never reaches one.
 Stage 3 does not yet send the `Node Stopped` record or close the record queue
-before waiting for the writer: neither exists until the writer and sinks build.
-The 15, 2 and 25 seconds are constants, not settings, sized to a host that waits
+before waiting for the writer: the queue is built, but no writer takes from it
+yet. The 15, 2 and 25 seconds are constants, not settings, sized to a host that waits
 30 seconds before it kills the node. Then the pid file is removed,
 `shutting down` is written with `records_unwritten`, and the node exits 0.
 
@@ -872,8 +872,7 @@ yet.
   counts them. Each entry carries its size, so the number added to the count is
   the number later taken off. Bytes leave the count when the sink has accepted
   the batch holding the record, not when the writer takes it off the queue.
-  The count is read with no lock. Until the supervisor lends it to the writer,
-  setup holds the receiving end.
+  The count is read with no lock. Setup holds the receiving end for the run.
 - **The sender** (`RecordSender::send`) never waits and returns nothing. It
   measures the size, then, under one standard mutex, takes the next `seq`,
   tests the count, and either adds the size and pushes the record or drops it.

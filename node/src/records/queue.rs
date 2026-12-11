@@ -35,8 +35,8 @@ impl fmt::Debug for Queued {
     }
 }
 
-/// The queue's receiving end. The supervisor's lending build hands it to
-/// the writer; until then the constructor returns it.
+/// The queue's receiving end, returned by the constructor; setup holds it
+/// for the run.
 pub type QueueReceiver = mpsc::UnboundedReceiver<Queued>;
 
 /// The kind of venue a task reads, from the manifest. Only an exchange's
@@ -47,8 +47,8 @@ pub enum VenueKind {
     Chain,
 }
 
-/// The drops since the last gap: what the gap record will carry. Empty
-/// while both counts are zero; `seq` starts at 1, so no drop has seq 0.
+/// The drops noted, in the fields of a `Gap` record. Empty while both
+/// counts are zero; `seq` starts at 1, so no drop has seq 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drops {
     /// Exchange raw messages dropped.
@@ -80,7 +80,7 @@ impl Drops {
 
     /// Notes one dropped record: counted by kind, its bytes added, and
     /// `seq` and `at` the last, and the first if there was none.
-    pub fn note(&mut self, exchange_raw: bool, size: usize, seq: u64, at: UnixMicros) {
+    fn note(&mut self, exchange_raw: bool, size: usize, seq: u64, at: UnixMicros) {
         if self.is_empty() {
             self.first_seq = seq;
             self.from = at;
@@ -97,9 +97,9 @@ impl Drops {
     }
 }
 
-/// The count of the bytes on the queue. The writer, and the supervisor for
-/// a failed writer's batch, take a batch's bytes off once the sink has
-/// accepted it; the heartbeat reads it with no lock.
+/// The count of the bytes on the queue. A batch's bytes come off once the
+/// sink has accepted it, not when its records leave the queue; the count
+/// is read with no lock.
 #[derive(Clone, Debug)]
 pub struct QueueBytes(Arc<AtomicUsize>);
 
@@ -123,11 +123,12 @@ impl QueueBytes {
 
 /// What every clone of a sender shares.
 struct Shared {
-    /// The time of this run's `Node Started` record.
+    /// The run's start: setup's one clock read.
     run: UnixMicros,
     /// The bound, in bytes as `Record::size` counts them.
     bound: usize,
-    /// 90 percent of the bound: the limit for an exchange's raw messages.
+    /// At most 90 percent of the bound: the limit for an exchange's raw
+    /// messages.
     raw_limit: usize,
     bytes: QueueBytes,
     queue: mpsc::UnboundedSender<Queued>,
@@ -160,7 +161,7 @@ pub fn queue(bound: usize, run: UnixMicros) -> (RecordSender, QueueReceiver) {
 }
 
 /// `queue`, with the clock the drops are timed by.
-pub(crate) fn queue_with_clock(
+fn queue_with_clock(
     bound: usize,
     run: UnixMicros,
     clock: fn() -> UnixMicros,
@@ -169,7 +170,7 @@ pub(crate) fn queue_with_clock(
     let shared = Shared {
         run,
         bound,
-        raw_limit: bound.saturating_sub(bound / 10),
+        raw_limit: bound.saturating_sub(bound.div_ceil(10)),
         bytes: QueueBytes(Arc::new(AtomicUsize::new(0))),
         queue,
         clock,
@@ -228,7 +229,11 @@ impl RecordSender {
         let count = &shared.bytes.0;
         // Only a send adds, and every send holds the lock, so the count
         // can only have fallen since this read.
-        if count.load(Ordering::Acquire).saturating_add(size) <= limit {
+        let fits = count
+            .load(Ordering::Acquire)
+            .checked_add(size)
+            .is_some_and(|after| after <= limit);
+        if fits {
             // Added before the push, so the writer can never take off
             // bytes that were not yet counted.
             count.fetch_add(size, Ordering::AcqRel);
