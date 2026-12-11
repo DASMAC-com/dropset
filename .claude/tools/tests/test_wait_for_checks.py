@@ -140,7 +140,36 @@ class SummarizeTests(unittest.TestCase):
 class RequiredTests(unittest.TestCase):
     """Only a required check's red gates; a failed required read counts all."""
 
-    NODE = "Dropset node version"
+    #: A real job the ruleset does not require.
+    NODE = "Token icon upstream audit"
+
+    def test_a_pending_mirror_context_holds_though_the_read_omits_it(self):
+        mirror = frozenset({"Lint", "Dropset node version"})
+        out = wfc.summarize(
+            [check("Lint", "pass"), check("Dropset node version", "pending")],
+            required={"Lint"},
+            expected=mirror,
+        )
+        self.assertEqual(out["conclusion"], "pending")
+        self.assertEqual(out["nonrequired_pending"], [])
+        self.assertEqual(out["pending_checks"], ["Dropset node version"])
+        # A check outside both sets still never holds the wait.
+        other = wfc.summarize(
+            [check("Lint", "pass"), check(self.NODE, "pending")],
+            required={"Lint"},
+            expected=frozenset({"Lint"}),
+        )
+        self.assertEqual(other["conclusion"], "pass")
+        self.assertEqual(other["nonrequired_pending"], [self.NODE])
+
+    def test_a_red_mirror_context_gates_though_the_read_omits_it(self):
+        out = wfc.summarize(
+            [check("Lint", "pass"), check("Dropset node version", "fail")],
+            required={"Lint"},
+            expected=frozenset({"Lint", "Dropset node version"}),
+        )
+        self.assertEqual(out["conclusion"], "fail")
+        self.assertEqual(out["nonrequired_failing"], [])
 
     def test_a_non_required_red_is_named_and_never_gates(self):
         out = wfc.summarize(
@@ -437,13 +466,24 @@ class WaitTests(unittest.TestCase):
         self.assertEqual(v["failing"][0]["run_id"], "7")
 
     def test_a_non_required_red_alone_is_a_green_wait(self):
-        self._stub([check("Lint", "pass"), check("Dropset node version", "fail")])
+        audit = "Token icon upstream audit"
+        self._stub([check("Lint", "pass"), check(audit, "fail")])
         wfc._gh = lambda args: (1, json.dumps([{"name": "Lint"}]), "")
         v = wfc.wait(285, repo="o/r")
         self.assertEqual(v["conclusion"], "pass")
-        self.assertEqual(v["nonrequired_failing"], ["Dropset node version"])
+        self.assertEqual(v["nonrequired_failing"], [audit])
         self.assertEqual(v["hint"]["gate"], "green")
         self.assertEqual(v["failed_steps"], [])
+
+    def test_a_pending_mirror_context_the_read_omits_holds_the_wait(self):
+        node = "Dropset node version"
+        self._stub([check("Lint", "pass"), check(node, "pending")])
+        wfc._gh = lambda args: (1, json.dumps([{"name": "Lint"}]), "")
+        v = wfc.wait(285, repo="o/r", expected=frozenset({"Lint", node}))
+        self.assertNotEqual(v["conclusion"], "pass")
+        self.assertNotEqual(v["hint"]["gate"], "green")
+        self.assertEqual(v["nonrequired_pending"], [])
+        self.assertIn(node, v["pending_checks"])
 
     def test_a_timed_out_watch_never_reports_pass(self):
         """It reports the state it reached, but must not claim green off a

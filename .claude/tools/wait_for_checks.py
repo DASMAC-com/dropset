@@ -58,9 +58,10 @@ leave the conclusion alone, so a check the ruleset does not require never
 reads as ``fail`` or holds the wait. The watch likewise returns once every
 required run has completed (:func:`watch_checks`). A failed required read,
 or one naming no check in the list, counts every check as required, which
-is the safe side. Neither read sees a required check that has not
-registered, so the contexts ``cfg/ci-mirror.json`` names are cross-checked
-too: one absent from a non-empty read is listed in
+is the safe side. The contexts ``cfg/ci-mirror.json`` names are
+cross-checked too: one present among the checks gates even when the
+required read left it out, and since neither read sees a required check that has
+not registered, one absent from a non-empty read is listed in
 ``unregistered_required`` and reads as pending, never as a pass.
 
 The two retryable states hold **separate** round counters, so the reported
@@ -2274,7 +2275,9 @@ def summarize(
     (``counts`` still counts them). ``None``, or a set naming no check here,
     counts every check as required.
 
-    ``expected`` is :func:`mirror_contexts`' set. A required check that has
+    ``expected`` is :func:`mirror_contexts`' set. A context it names gates
+    when present even if ``required`` left it out, so a pending or red
+    mirror context is never reported non-required. A required check that has
     not registered is in neither read, so a context it names that is absent
     from a non-empty read is named in ``unregistered_required`` and reads as
     pending, never as a pass. An empty read stays ``none``, the caller's
@@ -2283,6 +2286,8 @@ def summarize(
     names = {check.get("name") or "" for check in checks}
     if required is not None and not required & names:
         required = None
+    if required is not None and expected:
+        required = required | expected  # the mirror gates what the read omits
     unregistered = sorted(expected - names) if expected and checks else []
     counts: dict[str, int] = {}
     gating: dict[str, int] = {}  # the buckets the conclusion is read from

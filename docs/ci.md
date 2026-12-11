@@ -501,15 +501,16 @@ the gate with nothing signed or triggered. The race's rules there:
 - **Only a required check counts.** The race reads only the CI-mirror manifest's
   contexts, the required set, so a red check the ruleset does not require never
   stops it. The wait that follows reads the PR's required set
-  (`gh pr checks --required`) when a check is red or pending, and leaves a
-  non-required red or pending check out of its conclusion: the gate stays green
-  and its line names the check (`red, non-required: <name>`, or
-  `pending, non-required: <name>`). Its watch returns once every required run
-  has completed, never held by a non-required one once every required context
-  has a run. A failed required read, or one naming no listed check, counts every
-  check as required. Neither read sees a required check that has not registered,
-  so a manifest context absent from a non-empty read is pending
-  (`unregistered_required`), never a pass.
+  (`gh pr checks --required`) when a check is red or pending, and leaves a red
+  or pending check outside both that set and the manifest out of its
+  conclusion: the gate stays green and its line names the check
+  (`red, non-required: <name>`, or `pending, non-required: <name>`). A manifest
+  context the required read leaves out still gates. Its watch returns once every
+  required run has completed, never held by a non-required one once every
+  required context has a run. A failed required read, or one naming no listed
+  check, counts every check as required. Neither read sees a required check that
+  has not registered, so a manifest context absent from a non-empty read is
+  pending (`unregistered_required`), never a pass.
 - **A remote green settles its local twin only**, as above. When the
   remote has settled every raced check, the race ends whatever the local
   side is doing, and a stage killed that way records no remembered pass.

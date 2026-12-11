@@ -115,24 +115,26 @@ class RenderTests(unittest.TestCase):
         ci = {
             "conclusion": "pass",
             "counts": {"pass": 12, "fail": 1},
-            "nonrequired_failing": ["Dropset node version"],
+            "nonrequired_failing": ["Token icon upstream audit"],
             "nonrequired_pending": ["Explorer image"],
             "hint": {"gate": "green"},
         }
         text, converged = self._render(ci=ci)
         self.assertTrue(converged)
-        self.assertIn("red, non-required (never gating): Dropset node version", text)
+        self.assertIn(
+            "red, non-required (never gating): Token icon upstream audit", text
+        )
         self.assertIn("pending, non-required (never gating): Explorer image", text)
         self.assertIn(
             "**Converged**: yes; unverified: make test; "
-            "non-required red: Dropset node version",
+            "non-required red: Token icon upstream audit",
             text,
         )
 
     def test_a_required_red_still_does_not_converge_beside_a_nonrequired_one(self):
         ci = {
             "conclusion": "fail",
-            "nonrequired_failing": ["Dropset node version"],
+            "nonrequired_failing": ["Token icon upstream audit"],
             "hint": {"gate": "blocking"},
         }
         text, converged = self._render(ci=ci)
