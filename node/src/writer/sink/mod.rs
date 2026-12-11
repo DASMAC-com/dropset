@@ -1,5 +1,5 @@
-//! The store the writer sends batches to: the `Sink` trait and its error,
-//! the counting sink the node ships until a real store exists, and, in
+//! The `Sink` trait the writer sends batches through, its error, the
+//! counting sink the writer will run with until a real store exists, and, in
 //! tests only, a scripted sink. See `docs/node.md`, "The sinks".
 
 #[cfg(test)]
@@ -86,7 +86,7 @@ impl fmt::Display for SinkError {
 impl std::error::Error for SinkError {}
 
 /// Accepts every batch, stores nothing and cannot fail; it only counts.
-/// The node ships it until a real store exists.
+/// The writer will run with it until a real store exists.
 #[derive(Debug, Default)]
 pub struct CountingSink {
     counts: SinkCounts,

@@ -443,9 +443,9 @@ written each time it goes up, the first time in a run included, with
 
 ## The sinks
 
-`node/src/writer/sink/` holds the store the writer sends batches to: the
-`Sink` trait, with one call, `write`, taking a batch of `Stamped` records
-and answering `Ok` or a `SinkError`. There is no `flush`. The writer will be
+`node/src/writer/sink/` holds the `Sink` trait the writer sends batches
+through, with one call, `write`, taking a batch of `Stamped` records and
+answering `Ok` or a `SinkError`. There is no `flush`. The writer will be
 generic over `Sink`, so nothing boxes it; `write` returns a `Send` future,
 so the writer can run on a spawned task. The writer's loop is not built yet.
 
@@ -456,27 +456,20 @@ so the writer can run on a spawned task. The writer's loop is not built yet.
   writer sends the same batch again. A sink that cannot tell answers this.
 - **`Rejected`** means the store refused the batch's content and stored none
   of it: sending it again cannot help.
-- The error's text is for the log only. Building a sink cannot fail and
-  reaches for nothing: it connects inside `write`, fetching its own
-  credentials each time, and closes what it holds when dropped.
+- The error's text is for the log only.
+- Building a sink cannot fail and reaches for nothing: it connects inside
+  `write`, fetches its own credentials each time it opens a connection, and
+  closes what it holds when dropped.
 
-The writer promises a sink one caller, never two `write` calls at once;
-records in rising `seq` inside and across batches, not every number
-arriving, save a gap record, which comes alone as a batch of one; batches
-never empty, at most 1,000 records and at most 4 MB unless one record is
-larger; one `run` on every record; and, after `Unavailable` or a cancelled
-`write`, the same batch again. A `write` may be cancelled wherever it waits,
-and a sink serves one run of the writer task. A sink owes all or nothing, a
-harmless repeat (`(run, seq)` is the key, and a record already stored is
-success), no blocked thread, and a next call taken after a cancel. The trait's
-doc comments state each promise.
+The rest of the contract, what the writer promises a sink and what a sink
+owes in return, is stated once, on the trait's doc comments.
 
 `CountingSink` accepts every batch, stores nothing and cannot fail. It counts
-batches and records, read through a `SinkCounts` handle taken before the sink
-is given away. The node ships it until a real store exists. A scripted sink,
-compiled for tests only, answers each call from a script (accept,
-unavailable, rejected, or wait and then answer) and records every batch it
-was handed.
+batches and records, read through a `SinkCounts` handle taken before the sink is
+given away. The writer will run with it until a real store exists. A scripted
+sink, compiled for tests only, answers each call from a script (accept,
+unavailable, rejected, or wait and then answer) and records every batch it was
+handed.
 
 ## Signals, the stop and the exit codes
 

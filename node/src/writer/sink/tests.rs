@@ -68,14 +68,18 @@ async fn the_scripted_sink_plays_its_script_in_order_and_records_every_batch() {
 async fn a_cancelled_scripted_write_is_recorded_and_the_next_call_takes_the_next_answer() {
     let mut sink = ScriptedSink::new([
         Answer::after(Duration::from_secs(60), Answer::Accept),
-        Answer::Accept,
+        Answer::Rejected,
     ]);
     let seen = sink.seen();
     let pending = batch(1, 2);
 
     let cancelled = tokio::time::timeout(Duration::from_secs(1), sink.write(&pending)).await;
     assert!(cancelled.is_err(), "the scripted wait outlasts the timeout");
-    assert_eq!(sink.write(&pending).await, Ok(()));
+    // A replay of the cancelled answer would accept; the next answer rejects.
+    assert!(matches!(
+        sink.write(&pending).await,
+        Err(SinkError::Rejected(_))
+    ));
 
     assert_eq!(seen.batches(), [pending.clone(), pending]);
 }
