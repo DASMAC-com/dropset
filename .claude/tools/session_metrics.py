@@ -1991,15 +1991,11 @@ def _rebase_line(events: list[FrictionEvent], unknown: bool = False) -> str:
     """The rebase count, each event with the main-session spend after it.
 
     `unknown` (a rebase tool ran in the background, its result unread) marks
-    the count incomplete rather than printing it as whole."""
-    if unknown:
-        rebases = sum(1 for e in events if e.kind == "rebase")
-        return (
-            f"**Rebases**: {rebases} rebase(s) seen, a backgrounded rebase tool"
-            " not counted\n"
-        )
+    the count incomplete rather than printing it as whole; every event that
+    was seen still renders."""
+    seen = " seen, a backgrounded rebase tool not counted" if unknown else ""
     if not events:
-        return "**Rebases**: none\n"
+        return f"**Rebases**: none{seen}\n"
     parts = [
         "{} at {} — {} after".format(
             e.kind,
@@ -2010,7 +2006,8 @@ def _rebase_line(events: list[FrictionEvent], unknown: bool = False) -> str:
     ]
     rebases = sum(1 for e in events if e.kind == "rebase")
     return (
-        f"**Rebases**: {rebases} rebase(s), {len(events) - rebases} re-enqueue(s)"
+        f"**Rebases**: {rebases} rebase(s){seen},"
+        f" {len(events) - rebases} re-enqueue(s)"
         " — " + "; ".join(parts) + "\n"
     )
 

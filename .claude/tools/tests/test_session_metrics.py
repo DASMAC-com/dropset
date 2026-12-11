@@ -1944,10 +1944,9 @@ class ExitBrief(unittest.TestCase):
         )
         md = sm.to_markdown(report, "x")
         self.assertIn(
-            "**Rebases**: 0 rebase(s) seen, a backgrounded rebase tool not counted",
-            md,
+            "**Rebases**: none seen, a backgrounded rebase tool not counted", md
         )
-        self.assertNotIn("**Rebases**: none", md)
+        self.assertNotIn("**Rebases**: none\n", md)
 
     def test_rebases_are_counted_only_for_a_session_with_a_branch(self):
         report = self._report(sm.SUBSTRATE_BEDROCK)
@@ -2431,6 +2430,44 @@ class FrictionLines(unittest.TestCase):
 
     def _turn(self, msg_id, tools=""):
         return assistant_with_id(msg_id, self.USAGE, tools)
+
+    def test_a_backgrounded_rebase_tool_keeps_the_seen_events(self):
+        report = self._finish(
+            [
+                (
+                    "2026-10-26T10:00:00Z",
+                    self._turn("m1", bash("t1", "git rebase origin/main")),
+                ),
+                ("2026-10-26T10:00:05Z", tool_result("t1", '"Successfully rebased"')),
+                (
+                    "2026-10-26T10:01:00Z",
+                    self._turn(
+                        "m2",
+                        bash(
+                            "t2",
+                            "python3 .claude/tools/review_diff.py --base main"
+                            " --rebase --verify",
+                        ),
+                    ),
+                ),
+                (
+                    "2026-10-26T10:01:05Z",
+                    tool_result(
+                        "t2",
+                        '"Command running in background with ID: b1.'
+                        ' Output is being written to: x"',
+                    ),
+                ),
+                ("2026-10-26T10:02:00Z", self._turn("m3")),
+            ]
+        )
+        self.assertTrue(report["rebases_unknown"])
+        md = sm.to_markdown(report, "x")
+        self.assertIn(
+            "**Rebases**: 1 rebase(s) seen, a backgrounded rebase tool not"
+            " counted, 0 re-enqueue(s) — rebase at 10:00 UTC",
+            md,
+        )
 
     def test_two_rebases_report_two_each_with_its_after_cost(self):
         report = self._finish(
