@@ -32,7 +32,7 @@ Usage::
     python3 .claude/tools/planning_doc.py --section 'Collision clusters'
     python3 .claude/tools/planning_doc.py --grep 'slot duration' --context 2
     python3 .claude/tools/planning_doc.py --grep '2606|2600' --within '^Notes'
-    python3 .claude/tools/planning_doc.py --out <scratchpad>/planning.md
+    python3 .claude/tools/planning_doc.py --out <scratch>/planning.md
 
 ``--grep`` clips each line to about 300 characters around each match
 (``--window <chars>`` resizes it; ``--full-line`` prints the line whole),
@@ -57,7 +57,7 @@ wholesale rewrite).
 Three write modes. The curator's bootstrap and close-out rewrites::
 
     python3 .claude/tools/planning_doc.py replace-sections \
-        --file <scratchpad>/changed.md [--drop '## Old addendum'] \
+        --file <scratch>/changed.md [--drop '## Old addendum'] \
         [--keep '## Upkeep report …'] [--close-out-stamp] [--dry-run]
 
 Each top-depth section in the file replaces the stored section with the same
@@ -74,7 +74,7 @@ Linear briefly serves the pre-write body after an update.
 And an in-session anchored edit, in place of the MCP ``save_document``
 ``patch``::
 
-    python3 .claude/tools/planning_doc.py patch --ops <scratchpad>/ops.json \
+    python3 .claude/tools/planning_doc.py patch --ops <scratch>/ops.json \
         [--dry-run]
     python3 .claude/tools/planning_doc.py patch --verify <hash>
     python3 .claude/tools/planning_doc.py patch --verify-file <written.md>
@@ -1178,7 +1178,7 @@ def run(argv: list[str]) -> int:
             with os.fdopen(handle, "w", encoding="utf-8") as fh:
                 # `O_CREAT`'s mode applies only when the file is CREATED, so a
                 # re-spill over an existing world-readable file left its mode
-                # untouched — and `--out <scratchpad>/planning.md` is exactly
+                # untouched — and `--out <scratch>/planning.md` is exactly
                 # the re-run-to-the-same-path shape this tool recommends, so the
                 # owner-only guarantee held precisely in the case that does not
                 # recur. `fchmod` makes it unconditional.

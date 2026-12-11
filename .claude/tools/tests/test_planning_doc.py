@@ -329,7 +329,7 @@ class Spill(_Stubbed):
         could not fail for the reason it names, and the owner-only guarantee
         held only on first write.
 
-        Re-running `--out <scratchpad>/planning.md` to the same path is exactly
+        Re-running `--out <scratch>/planning.md` to the same path is exactly
         the shape this tool recommends, so the guarantee was absent in the case
         that actually recurs. `fchmod` after open makes it unconditional.
         """

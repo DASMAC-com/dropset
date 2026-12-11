@@ -101,7 +101,7 @@ watch and prints the queue verdict, the enqueue's nested under ``enqueue``
 Usage::
 
     python3 .claude/tools/wait_for_checks.py --pr 285 \
-      --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
+      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
     python3 .claude/tools/wait_for_checks.py --pr 285 --interval 30 --timeout 1800
     python3 .claude/tools/wait_for_checks.py --run 1234567890
     python3 .claude/tools/wait_for_checks.py --queue 285

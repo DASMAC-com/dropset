@@ -41,9 +41,9 @@ Usage::
 
     # Buy a long spec ONCE: write it to disk, get back only a heading map
     python3 .claude/tools/read_result.py <file> --field description \\
-        --spill <scratchpad>/spec.md
+        --spill <scratch>/spec.md
     # ...then every later consultation addresses the spill, not the source
-    python3 .claude/tools/read_result.py <scratchpad>/spec.md --section 'Part 7'
+    python3 .claude/tools/read_result.py <scratch>/spec.md --section 'Part 7'
 
 ``--field`` alone prints a field of at most ``FIELD_PRINT_MAX_LINES`` lines.
 That case — reading one scalar back out of a spilled MCP echo, an issue's

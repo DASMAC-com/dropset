@@ -35,18 +35,18 @@ Subcommands::
     python3 .claude/tools/trim_levers.py probe --fingerprint session-metrics:foo
 
     # Many keys, one paged read: repeat --fingerprint, or one key per line.
-    python3 .claude/tools/trim_levers.py probe --fingerprints-file <scratchpad>/keys.txt
+    python3 .claude/tools/trim_levers.py probe --fingerprints-file <scratch>/keys.txt
 
     # N batches in one call, each numbering its parts from 1.
-    python3 .claude/tools/trim_levers.py compose --parts-file <scratchpad>/parts.md \\
-        --groups-file <scratchpad>/groups.json --out-dir <scratchpad>/tasks
+    python3 .claude/tools/trim_levers.py compose --parts-file <scratch>/parts.md \\
+        --groups-file <scratch>/groups.json --out-dir <scratch>/tasks
 
     # One body — e.g. a part folded into an existing batch, continuing at Part 4.
-    python3 .claude/tools/trim_levers.py compose --parts-file <scratchpad>/parts.md \\
-        --out <scratchpad>/fold.md --start 4
+    python3 .claude/tools/trim_levers.py compose --parts-file <scratch>/parts.md \\
+        --out <scratch>/fold.md --start 4
 
     # The cap-flagged files, their keys appended to the probe's keys file.
-    python3 .claude/tools/trim_levers.py skill-size --append-to <scratchpad>/keys.txt
+    python3 .claude/tools/trim_levers.py skill-size --append-to <scratch>/keys.txt
 
 ``probe`` reads ``LINEAR_API_KEY`` from the environment and the project id from
 the dev config — never a hard-coded UUID, per ``CLAUDE.md`` → "Linear automation";
