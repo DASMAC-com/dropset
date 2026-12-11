@@ -886,6 +886,16 @@ class ExitEstimate(SubstrateHarness):
         self.assertNotIn("usage:", result.stderr)
         self.assertIn("this shell predates the tool", result.stderr)
 
+    def test_a_missing_script_names_its_error_without_the_stale_shell_hint(self):
+        # Python's own exit 2 for a script it cannot open has no usage line.
+        err = "python3: can't open file 'session_metrics.py': [Errno 2]"
+        result, _ = self._launch(
+            self._PY + "_ds_task_start 7 bedrock",
+            env={**self._TOKEN, "METRICS_RC": "2", "METRICS_ERR": err},
+        )
+        self.assertIn(f"session_metrics.py exited 2: {err}", result.stderr)
+        self.assertNotIn("this shell predates the tool", result.stderr)
+
     def test_a_removed_worktree_runs_the_estimate_from_the_base(self):
         # The session closed its own worktree, so the shell sits in a deleted
         # directory, where a real `python3` dies before doing any work.

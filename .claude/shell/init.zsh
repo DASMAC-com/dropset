@@ -1591,12 +1591,16 @@ _ds_exit_estimate() {
     --estimate-out "$_DS_SUBSTRATE_DIR/sessions/$sid.estimate" \
     2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
   (( rc )) || return 0
-  why="${${(f)err}[-1]}"
+  # An array, so a one-line stderr indexes its line, not its last character.
+  local -a errlines=( ${(f)err} )
+  why="${errlines[-1]}"
   print -r -u2 -- "dropset: no session estimate for ${sid%%-*} —" \
     "session_metrics.py exited $rc: ${why:-no error text}"
-  # 2 is the argument parser's usage error: the call this shell sourced no
-  # longer matches the tool on disk (a flag retired since it started).
-  (( rc == 2 )) && print -u2 'dropset: this shell predates the tool;' \
+  # 2 with a usage line is the argument parser's error: the call this shell
+  # sourced no longer matches the tool on disk (a flag retired since it
+  # started). Python's own 2 for a missing script prints no usage line.
+  (( rc == 2 )) && [[ "$err" == *usage:* ]] &&
+    print -u2 'dropset: this shell predates the tool;' \
     'open a new tab to source the current call.'
   return 0
 }
