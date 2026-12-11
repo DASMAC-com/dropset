@@ -18,7 +18,8 @@ could take, in a Bash command or a GitHub MCP tool call:
 * an approval of a waiting deployment (`pending_deployments`);
 * a hand run of `node-staging.yml` or `node-image.yml`, by file or display
   name (`Node staging`, `Node image`, any case), by `gh workflow run`, the
-  dispatch endpoint or the MCP's `run_workflow`;
+  dispatch endpoint or the MCP's `run_workflow` (its workflow id
+  percent-decoded first, as the server passes it to GitHub unescaped);
 * any change of the `staging` label other than through the tool: a
   `gh pr|issue edit --add-label/--remove-label`, a `--label` at creation,
   a `gh label` write, a `labels` endpoint write, and an MCP `issue_write`
@@ -311,7 +312,9 @@ def mcp_reason(name, args):
     if _is_pointer(args.get("base")):
         return "targets a PR at a pointer branch"
     if op == "actions_run_trigger" and args.get("method") == "run_workflow":
-        if _is_node_workflow(str(args.get("workflow_id", ""))):
+        # The server passes the id into the path unescaped, so GitHub
+        # decodes `node-staging%2Eyml` to the workflow: decode it first.
+        if _is_node_workflow(_decoded(str(args.get("workflow_id", "")))):
             return "runs a node workflow by hand"
     if op == "label_write" and LABEL in _labels(
         [args.get("name"), args.get("new_name")]
@@ -457,6 +460,23 @@ CASES = [
         GH + "actions_run_trigger",
         {"method": "run_workflow", "workflow_id": "node-image.yml"},
         True,
+    ),
+    # An encoded MCP workflow id, which the server sends unescaped and
+    # GitHub decodes; a double encoding is refused too.
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-staging%2Eyml"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "node-image%252Eyml"},
+        True,
+    ),
+    (
+        GH + "actions_run_trigger",
+        {"method": "run_workflow", "workflow_id": "ci%2Eyml"},
+        False,
     ),
     (GH + "label_write", {"method": "delete", "name": "staging"}, True),
     (
