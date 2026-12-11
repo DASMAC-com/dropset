@@ -716,11 +716,11 @@ states:
 A task's name is 1 to 40 characters: a lower-case letter, then lower-case
 letters and digits with single hyphens between runs (`kraken`,
 `uniswap-v3-base`, `base`), the shape of every venue id and chain name.
-`TaskId::new` refuses anything else with `NameMalformed` and lower-cases
-nothing; a venue id's or chain name's text fits the shape, so it is never
-refused. It takes text, not the model's id types, which keeps the supervisor
-free of them. The one colon in an id is the one after its kind, which the
-loop's kind check reads.
+`TaskId::new` refuses any other non-empty name with `NameMalformed` (an empty
+one is `NameMissing`) and lower-cases nothing; a venue id's or chain name's
+text fits the shape, so it is never refused. It takes text, not a `VenueId` or
+a `ChainName`, which keeps the task id free of the manifest's types. The one
+colon in an id is the one after its kind, which the loop's kind check reads.
 
 A failure is an error returned, a panic, or a return from a task meant
 to run for good. On a failure the task's markets are excluded first,
