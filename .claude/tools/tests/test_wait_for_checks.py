@@ -475,6 +475,16 @@ class WaitTests(unittest.TestCase):
         self.assertEqual(v["hint"]["gate"], "green")
         self.assertEqual(v["failed_steps"], [])
 
+    def test_a_pending_mirror_context_the_read_omits_holds_the_wait(self):
+        node = "Dropset node version"
+        self._stub([check("Lint", "pass"), check(node, "pending")])
+        wfc._gh = lambda args: (1, json.dumps([{"name": "Lint"}]), "")
+        v = wfc.wait(285, repo="o/r", expected=frozenset({"Lint", node}))
+        self.assertNotEqual(v["conclusion"], "pass")
+        self.assertNotEqual(v["hint"]["gate"], "green")
+        self.assertEqual(v["nonrequired_pending"], [])
+        self.assertIn(node, v["pending_checks"])
+
     def test_a_timed_out_watch_never_reports_pass(self):
         """It reports the state it reached, but must not claim green off a
         snapshot it stopped waiting on."""
