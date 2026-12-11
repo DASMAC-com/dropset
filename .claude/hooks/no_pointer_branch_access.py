@@ -328,8 +328,8 @@ def mcp_reason(name, args):
             return "runs a node workflow by hand"
     # No `_decoded` here: the server looks a label up through GraphQL
     # (`label(name:)`), which matches the name literally (probed:
-    # `dock%65r` is not found where `docker` is), so an encoded name
-    # cannot reach the real label.
+    # `dock%65r` and `DOCKER` are not found where `docker` is), so an
+    # encoded name cannot reach the real label.
     if op == "label_write" and LABEL in _labels(
         [args.get("name"), args.get("new_name")]
     ):
