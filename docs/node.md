@@ -222,20 +222,22 @@ their usage and database errors to standard error ("The database"),
   panic in the logger itself) is dropped, so it can neither deadlock nor
   report as fatal a panic the logger catches.
 
-| Line                       | Level | Fields, in order                     | When                                                    |
-| -------------------------- | ----- | ------------------------------------ | ------------------------------------------------------- |
-| `started`                  | info  | `version`, `build`, `pid`, `workers` | once setup is over                                      |
-| `heartbeat`                | info  | the fields below                     | from beat 0, at each heartbeat interval                 |
-| `stopping`                 | info  | `signal`                             | on the first SIGTERM or SIGINT                          |
-| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`      | a stop stage passed its deadline                        |
-| `pid file failed`          | warn  | `path`, `error`                      | just after `started`, if the pid file was not written   |
-| `pid file removal failed`  | warn  | `path`, `error`                      | just before `shutting down`, if it could not be removed |
-| `shutting down`            | info  | `records_unwritten`, 0 for now       | the last line of a clean stop                           |
-| `fatal`                    | error | `error`, `location`, `exit_code`     | the last line of a failed run                           |
-| `stop already in progress` | info  | `stage`, `remaining_ms`              | a second stop signal during the stop                    |
-| `health file failed`       | warn  | `path`, `error`                      | a write failed, at the first or after one that worked   |
-| `storage down`             | error | `error`, `since`                     | storage goes down ("The storage signal")                |
-| `storage up`               | info  | `down_secs`                          | storage goes up ("The storage signal")                  |
+| Line                       | Level | Fields, in order                           | When                                                    |
+| -------------------------- | ----- | ------------------------------------------ | ------------------------------------------------------- |
+| `started`                  | info  | `version`, `build`, `pid`, `workers`       | once setup is over                                      |
+| `heartbeat`                | info  | the fields below                           | from beat 0, at each heartbeat interval                 |
+| `stopping`                 | info  | `signal`                                   | on the first SIGTERM or SIGINT                          |
+| `shutdown stage overran`   | warn  | `stage`, `tasks`, `deadline_ms`            | a stop stage passed its deadline                        |
+| `pid file failed`          | warn  | `path`, `error`                            | just after `started`, if the pid file was not written   |
+| `pid file removal failed`  | warn  | `path`, `error`                            | just before `shutting down`, if it could not be removed |
+| `shutting down`            | info  | `records_unwritten`, 0 for now             | the last line of a clean stop                           |
+| `fatal`                    | error | `error`, `location`, `exit_code`           | the last line of a failed run                           |
+| `stop already in progress` | info  | `stage`, `remaining_ms`                    | a second stop signal during the stop                    |
+| `health file failed`       | warn  | `path`, `error`                            | a write failed, at the first or after one that worked   |
+| `storage down`             | error | `error`, `since`                           | storage goes down ("The storage signal")                |
+| `storage up`               | info  | `down_secs`                                | storage goes up ("The storage signal")                  |
+| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq` | once per run of drops ("The records")                   |
+| `records gap closed`       | warn  | the gap's seven fields                     | a stored gap record is cleared ("The records")          |
 
 - `version` is the crate version; `build` is the full git commit SHA the
   binary was built from, baked in at compile time from the
@@ -255,7 +257,14 @@ their usage and database errors to standard error ("The database"),
   no secret ("The pid file", "The health check").
 - A line whose event does not exist yet is listed, with its fixture,
   and first written by the build that creates the event: the writer's
-  loop writes the two storage lines. The node already writes
+  loop writes the two storage lines, and `records dropped` and
+  `records gap closed` wait on the first task that sends a record and
+  the writer's loop. Their fields are the build's own until the
+  event-lines design gives them: `records dropped` carries the run's
+  two counts and its first `seq` as the line is written, and
+  `records gap closed` the closed gap's `dropped_raw`, `dropped_kept`,
+  `dropped_bytes`, `first_seq`, `last_seq`, `from` and `to`, the two
+  times written like `ts`. The node already writes
   `shutdown stage overran` and `stop already in progress`, but each
   needs a task that holds the stop up, and none is registered yet.
 
@@ -387,16 +396,30 @@ node stopped before `started` writes no beat, and none is written after
 worker threads are what make the loop's timer fire, so with all of them
 blocked no beat is written.
 
-| Field               | Meaning                                                 |
-| ------------------- | ------------------------------------------------------- |
-| `n`                 | the beat's number, from 0                               |
-| `uptime_secs`       | whole seconds since `started`, rounded down             |
-| `interval_ms`       | milliseconds since the previous beat, or `started`      |
-| `tasks`             | `running`, `backoff` and `parked`, always all three     |
-| `restarts`          | restarts made since the previous beat                   |
-| `restarts_total`    | restarts made since start                               |
-| `storage`           | `up` or `down`, the storage signal now                  |
-| `storage_down_secs` | whole seconds since storage went down; left out when up |
+| Field                        | Meaning                                                        |
+| ---------------------------- | -------------------------------------------------------------- |
+| `n`                          | the beat's number, from 0                                      |
+| `uptime_secs`                | whole seconds since `started`, rounded down                    |
+| `interval_ms`                | milliseconds since the previous beat, or `started`             |
+| `tasks`                      | `running`, `backoff` and `parked`, always all three            |
+| `restarts`                   | restarts made since the previous beat                          |
+| `restarts_total`             | restarts made since start                                      |
+| `storage`                    | `up` or `down`, the storage signal now                         |
+| `storage_down_secs`          | whole seconds since storage went down; left out when up        |
+| `queue_bytes`                | the record queue's byte count now: everything not yet stored   |
+| `records_dropped`            | records dropped since the previous beat, every kind and source |
+| `records_dropped_total`      | records dropped since start                                    |
+| `records_dropped_kept`       | of those, the kept-for-good kinds, since the previous beat     |
+| `records_dropped_kept_total` | the kept-for-good kinds dropped since start                    |
+
+The record figures are read off the queue with no lock: its byte count
+and the two drop totals, which are never reset ("The records"). A
+reading never has the kept total above the whole one, but with no lock
+a drop can fall between the two reads, so for one beat
+`records_dropped_kept` can exceed `records_dropped`; the next beat
+evens it out. A
+kept-for-good record is any but an exchange's raw message. There is no
+capacity field; the bound is the `DROPSET_NODE_QUEUE_MB` setting's line.
 
 The counting rule every later field follows: a count with no ending
 covers the time since the previous beat, and one ending `_total` the
@@ -925,11 +948,33 @@ yet.
   included, is accepted up to 100 percent. A send that finds the receiving end
   gone is a drop. The sender never prints a record, and a queued entry's
   `Debug` shows its `seq` and size, never the record.
-- **A drop** is noted in the shared `Drops`, under the same lock. It counts the
-  drop in `dropped_raw` (an exchange raw message) or `dropped_kept` (anything
-  else) and adds its bytes. It records its `seq` and time as the last of the
-  run, and as the first if there was none. The record's sender is told
-  nothing.
+- **A drop** is noted in the open run of drops, under the same lock. It counts
+  the drop in `dropped_raw` (an exchange raw message) or `dropped_kept`
+  (anything else) and adds its bytes; the run's `first_seq` and `last_seq` are
+  the lowest and highest `seq` dropped, `from` the earliest drop time and `to`
+  the last drop's, so a wall clock stepped back delays no gap. Two totals beside
+  the run, records dropped and those of them kept for good, are never reset and
+  are read by the heartbeat with no lock. The record's sender is told nothing.
+  The first drop of a run writes one `records dropped` line, once the lock is
+  let go; a later drop of the same run writes none.
+- **A lost batch** (`RecordSender::batch_lost`) is the supervisor's call for a
+  batch the writer had in hand when it failed: its bytes come off the count
+  and each record is noted as a drop by its own kind, size and `seq`, joining
+  the same run. A raw message counts as `dropped_raw` only when the
+  manifest's venue kind, which the supervisor passes, is an exchange. A gap
+  record in the batch is passed over: it was never counted, and its run stays
+  open for the next take.
+- **The gap** closes a run. A run has ended once it holds drops and none has
+  been added for one second; `take_gap` then returns a stamped `Gap` record,
+  and `take_gap_at_stop` returns it without waiting out the second, for the
+  writer's last act at the stop. A gap takes the next `seq` under the lock,
+  carries the run's `run`, and adds nothing to the byte count. Taking clears
+  nothing: a gap never accepted leaves the run open, later drops join it, and
+  the next take covers them all, so a long outage is one gap. Once the sink
+  has accepted the gap, `gap_stored` clears what it carried and writes
+  `records gap closed`; a drop noted after the take opens the next run, with
+  its own `records dropped` line. Records between a gap's `first_seq` and
+  `last_seq` may have been stored; its counts say how many were not.
 - **A stored amount** goes to storage as a string of decimal digits
   (`amount_digits`), never a number, with the decimals it is read with on the
   same record, so the largest 128-bit amount survives.

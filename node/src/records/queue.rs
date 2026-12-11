@@ -3,7 +3,9 @@
 //! (`docs/node.md`, "The records").
 //!
 //! A send never waits. A record the count has no room for is dropped and
-//! noted, and its sender is told nothing.
+//! noted, and its sender is told nothing; so is each record of a batch
+//! the writer lost. The gap record a run of drops ends in is taken here,
+//! under the same lock (`drops`).
 
 #[cfg(test)]
 mod tests;
@@ -14,8 +16,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::mpsc;
 
+use super::drops::{DropState, DropTotals, Drops, RecordFigures, RecordsLog};
 use super::{Record, Stamped};
-use crate::model::UnixMicros;
+use crate::model::{UnixMicros, VenueId};
 
 /// One entry on the queue: the stamped record and the size that was added
 /// to the count for it, which is the size taken off once it is stored.
@@ -47,60 +50,10 @@ pub enum VenueKind {
     Chain,
 }
 
-/// The drops noted, in the fields of a `Gap` record. Empty while both
-/// counts are zero; `seq` starts at 1, so no drop has seq 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Drops {
-    /// Exchange raw messages dropped.
-    pub dropped_raw: u64,
-    /// Every other record dropped, a chain's raw events among them.
-    pub dropped_kept: u64,
-    pub dropped_bytes: u64,
-    pub first_seq: u64,
-    pub last_seq: u64,
-    pub from: UnixMicros,
-    pub to: UnixMicros,
-}
-
-impl Drops {
-    const NONE: Drops = Drops {
-        dropped_raw: 0,
-        dropped_kept: 0,
-        dropped_bytes: 0,
-        first_seq: 0,
-        last_seq: 0,
-        from: UnixMicros(0),
-        to: UnixMicros(0),
-    };
-
-    /// No drop noted yet.
-    pub fn is_empty(&self) -> bool {
-        self.dropped_raw == 0 && self.dropped_kept == 0
-    }
-
-    /// Notes one dropped record: counted by kind, its bytes added, and
-    /// `seq` and `at` the last, and the first if there was none.
-    fn note(&mut self, exchange_raw: bool, size: usize, seq: u64, at: UnixMicros) {
-        if self.is_empty() {
-            self.first_seq = seq;
-            self.from = at;
-        }
-        if exchange_raw {
-            self.dropped_raw = self.dropped_raw.saturating_add(1);
-        } else {
-            self.dropped_kept = self.dropped_kept.saturating_add(1);
-        }
-        let size = u64::try_from(size).unwrap_or(u64::MAX);
-        self.dropped_bytes = self.dropped_bytes.saturating_add(size);
-        self.last_seq = seq;
-        self.to = at;
-    }
-}
-
 /// The count of the bytes on the queue. A batch's bytes come off once the
 /// sink has accepted it, not when its records leave the queue; the count
 /// is read with no lock.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct QueueBytes(Arc<AtomicUsize>);
 
 impl QueueBytes {
@@ -128,9 +81,13 @@ struct Shared {
     /// messages.
     raw_limit: usize,
     bytes: QueueBytes,
+    /// Every drop since start, read by the heartbeat with no lock.
+    totals: Arc<DropTotals>,
     queue: mpsc::UnboundedSender<Queued>,
     /// The drops' time.
     clock: fn() -> UnixMicros,
+    /// Where the drop lines go, written once the lock is let go.
+    log: Arc<dyn RecordsLog>,
     /// Held for the whole of a send, so `seq` order is queue order.
     state: Mutex<State>,
 }
@@ -138,7 +95,7 @@ struct Shared {
 struct State {
     /// The last `seq` taken; 0 before the first send.
     seq: u64,
-    drops: Drops,
+    drops: DropState,
 }
 
 /// The one way into the queue. Cheap to clone and `Send`; every clone
@@ -151,10 +108,15 @@ pub struct RecordSender {
     exchange: bool,
 }
 
-/// The queue, bounded at `bound` bytes, for the run started at `run`. The
-/// sender is not an exchange's; `for_venue` makes one that is.
-pub fn queue(bound: usize, run: UnixMicros) -> (RecordSender, QueueReceiver) {
-    queue_with_clock(bound, run, UnixMicros::now)
+/// The queue, bounded at `bound` bytes, for the run started at `run`, its
+/// drop lines written to `log`. The sender is not an exchange's;
+/// `for_venue` makes one that is.
+pub fn queue(
+    bound: usize,
+    run: UnixMicros,
+    log: Arc<dyn RecordsLog>,
+) -> (RecordSender, QueueReceiver) {
+    queue_with_clock(bound, run, UnixMicros::now, log)
 }
 
 /// `queue`, with the clock the drops are timed by.
@@ -162,6 +124,7 @@ fn queue_with_clock(
     bound: usize,
     run: UnixMicros,
     clock: fn() -> UnixMicros,
+    log: Arc<dyn RecordsLog>,
 ) -> (RecordSender, QueueReceiver) {
     let (queue, receiver) = mpsc::unbounded_channel();
     let shared = Shared {
@@ -169,11 +132,13 @@ fn queue_with_clock(
         bound,
         raw_limit: bound.saturating_sub(bound.div_ceil(10)),
         bytes: QueueBytes(Arc::new(AtomicUsize::new(0))),
+        totals: Arc::default(),
         queue,
         clock,
+        log,
         state: Mutex::new(State {
             seq: 0,
-            drops: Drops::NONE,
+            drops: DropState::NONE,
         }),
     };
     let sender = RecordSender {
@@ -203,9 +168,17 @@ impl RecordSender {
         self.shared.bytes.clone()
     }
 
-    /// The drops noted so far.
+    /// The byte count and the drop totals, for the heartbeat.
+    pub fn figures(&self) -> RecordFigures {
+        RecordFigures {
+            bytes: self.bytes(),
+            totals: Arc::clone(&self.shared.totals),
+        }
+    }
+
+    /// The open run of drops.
     pub fn drops(&self) -> Drops {
-        self.lock().drops
+        self.lock().drops.open()
     }
 
     /// Stamps `record` and queues it, or drops it and notes the drop.
@@ -220,32 +193,129 @@ impl RecordSender {
             shared.bound
         };
 
-        let mut state = self.lock();
-        state.seq = state.seq.saturating_add(1);
-        let seq = state.seq;
-        let count = &shared.bytes.0;
-        // Only a send adds, and every send holds the lock, so the count
-        // can only have fallen since this read.
-        let fits = count
-            .load(Ordering::Acquire)
-            .checked_add(size)
-            .is_some_and(|after| after <= limit);
-        if fits {
-            // Added before the push, so the writer can never take off
-            // bytes that were not yet counted.
-            count.fetch_add(size, Ordering::AcqRel);
-            let stamped = Stamped {
-                run: shared.run,
-                seq,
-                record,
-            };
-            match shared.queue.send(Queued { stamped, size }) {
-                Ok(()) => return,
-                // The receiving end is gone: a drop like any other.
-                Err(_) => shared.bytes.take_off(size),
+        let opened = {
+            let mut state = self.lock();
+            state.seq = state.seq.saturating_add(1);
+            let seq = state.seq;
+            let count = &shared.bytes.0;
+            // Only a send adds, and every send holds the lock, so the count
+            // can only have fallen since this read.
+            let fits = count
+                .load(Ordering::Acquire)
+                .checked_add(size)
+                .is_some_and(|after| after <= limit);
+            if fits {
+                // Added before the push, so the writer can never take off
+                // bytes that were not yet counted.
+                count.fetch_add(size, Ordering::AcqRel);
+                let stamped = Stamped {
+                    run: shared.run,
+                    seq,
+                    record,
+                };
+                match shared.queue.send(Queued { stamped, size }) {
+                    Ok(()) => return,
+                    // The receiving end is gone: a drop like any other.
+                    Err(_) => shared.bytes.take_off(size),
+                }
             }
+            let at = (shared.clock)();
+            self.note(&mut state, exchange_raw, size, seq, at)
+                .then(|| state.drops.open().dropped_line())
+        };
+        if let Some(line) = opened {
+            shared.log.write(&line);
         }
-        state.drops.note(exchange_raw, size, seq, (shared.clock)());
+    }
+
+    /// The supervisor's call for a batch the writer had in hand when it
+    /// failed: its bytes come off the count, and each record is noted as
+    /// a drop by its own kind, size and `seq`. `kind_of` gives a raw
+    /// message's venue kind from the manifest, since no field on the
+    /// record says; only an exchange's counts as `dropped_raw`. A gap
+    /// record in the batch is passed over: it added nothing to the count,
+    /// and until it is stored its run stays open for the next take.
+    pub fn batch_lost(&self, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
+        let shared = &*self.shared;
+        let batch: Vec<&Queued> = batch
+            .iter()
+            .filter(|queued| !matches!(queued.stamped.record, Record::Gap { .. }))
+            .collect();
+        let bytes = batch
+            .iter()
+            .fold(0usize, |sum, queued| sum.saturating_add(queued.size));
+        shared.bytes.take_off(bytes);
+        let opened = {
+            let mut state = self.lock();
+            let at = (shared.clock)();
+            let mut opened = false;
+            for queued in batch {
+                let exchange_raw = match &queued.stamped.record {
+                    Record::Raw { venue, .. } => kind_of(venue) == Some(VenueKind::Exchange),
+                    _ => false,
+                };
+                let seq = queued.stamped.seq;
+                opened |= self.note(&mut state, exchange_raw, queued.size, seq, at);
+            }
+            opened.then(|| state.drops.open().dropped_line())
+        };
+        if let Some(line) = opened {
+            shared.log.write(&line);
+        }
+    }
+
+    /// The stamped gap record closing the open run of drops, once the run
+    /// has ended by `now`: a second with no new drop. It takes the next
+    /// `seq`, carries the run's `run`, adds nothing to the byte count, and
+    /// clears nothing; taken again before a clear, it covers every drop
+    /// since the run opened.
+    pub fn take_gap(&self, now: UnixMicros) -> Option<Stamped> {
+        self.take(Some(now))
+    }
+
+    /// `take_gap` without waiting out the second: the writer's last act at
+    /// the stop.
+    pub fn take_gap_at_stop(&self) -> Option<Stamped> {
+        self.take(None)
+    }
+
+    fn take(&self, now: Option<UnixMicros>) -> Option<Stamped> {
+        let mut state = self.lock();
+        let gap = state.drops.take(now)?;
+        state.seq = state.seq.saturating_add(1);
+        Some(Stamped {
+            run: self.shared.run,
+            seq: state.seq,
+            record: gap.record(),
+        })
+    }
+
+    /// Called once the sink has accepted the gap record last taken: clears
+    /// what it carried and writes `records gap closed`. A drop noted since
+    /// the take opens the next run, with its own `records dropped`.
+    pub fn gap_stored(&self) {
+        let Some(cleared) = self.lock().drops.clear() else {
+            return;
+        };
+        let log = &self.shared.log;
+        log.write(&cleared.closed.gap_closed_line());
+        if let Some(open) = cleared.open {
+            log.write(&open.dropped_line());
+        }
+    }
+
+    /// Notes one drop under the lock, in the run and the totals; true when
+    /// it opens a run.
+    fn note(
+        &self,
+        state: &mut State,
+        exchange_raw: bool,
+        size: usize,
+        seq: u64,
+        at: UnixMicros,
+    ) -> bool {
+        self.shared.totals.add(exchange_raw);
+        state.drops.note(exchange_raw, size, seq, at)
     }
 
     /// The state, through a poisoned lock too: nothing under it panics.

@@ -14,6 +14,7 @@ use super::{ErrorKind, TaskId, TaskKind, TaskState};
 use crate::health::WriteFailed;
 use crate::logger::Beat;
 use crate::model::MarketId;
+use crate::records::RecordFigures;
 use crate::writer::StorageSetup;
 
 /// Publishes a failed task's markets as excluded.
@@ -86,6 +87,9 @@ pub struct Effects {
     pub log: Box<dyn TaskLog>,
     pub records: Box<dyn TaskStateSender>,
     pub storage: StorageSetup,
+    /// The record queue's byte count and drop totals, read by the heartbeat
+    /// with no lock.
+    pub record_figures: RecordFigures,
 }
 
 #[cfg(test)]
@@ -135,6 +139,7 @@ pub(crate) mod fake {
                 log: Box::new(self.clone()),
                 records: Box::new(self.clone()),
                 storage: setup(Instant::now(), &self.storage),
+                record_figures: RecordFigures::default(),
             }
         }
 

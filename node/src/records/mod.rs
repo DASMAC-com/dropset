@@ -4,12 +4,14 @@
 //!
 //! The sender assigns the stamp; no task sends a record yet.
 
+pub mod drops;
 #[cfg(test)]
 pub mod fixtures;
 pub mod queue;
 #[cfg(test)]
 mod tests;
 
+pub use drops::{RecordFigures, RecordTotals, RecordsLog};
 pub use queue::{queue, QueueReceiver, RecordSender};
 
 use std::mem::size_of;
