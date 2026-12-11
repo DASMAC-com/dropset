@@ -118,6 +118,10 @@ jobs:
         --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
   tag:
+    # The App's key is a secret of the `node-release-tag` environment, which
+    # only main deploys to and which asks no approval, so no other branch's
+    # workflow can mint a token that the tag ruleset lets through.
+    environment: 'node-release-tag'
     # A release only: this run's build pushed the image. A build that found
     # the tag already pushed (another merge at the same version built it
     # first) is not this commit's image, so it is not tagged here.
@@ -128,16 +132,16 @@ jobs:
     needs:
     - 'build'
     - 'target'
-    # The push is the release-tag App's, not the workflow token's: the tag
-    # ruleset restricts creating a `dropset-node-v*` tag to its bypass list,
-    # which holds the App and cannot hold the workflow token. The job's own
-    # token only reads.
+    # The push is the release-tag App's, not the workflow token's, so the tag
+    # ruleset can restrict creating a `dropset-node-v*` tag to its bypass
+    # list: the App can be listed there, the workflow token cannot. The job's
+    # own token only reads.
     permissions:
       contents: 'read'
     runs-on: 'ubuntu-latest'
     steps:
     # The App's key is read by this step alone; the token it mints is
-    # repository-scoped, holds `contents: write` only and is revoked when
+    # repository-scoped, requests only `contents: write` and is revoked when
     # the job ends.
     - id: 'app-token'
       name: 'Mint the release-tag token'

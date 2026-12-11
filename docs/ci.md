@@ -1046,17 +1046,23 @@ dispatch moves `prod`, and `release_tag.py` is run by hand for the tag.
 `test_node_version_check.py` holds the trigger paths to the node code paths the
 version check script lists.
 
-The tag ruleset ("Node release tags", `dropset-node-v*`) restricts creating,
-updating and deleting such a tag to its bypass list, and the workflow token
-cannot be on it, so `tag` does not push with it. Its job token holds only
-`contents: read`; its first step mints a token for the release-tag GitHub App
-(`actions/create-github-app-token`), the one actor on the bypass list, with
-`contents: write` alone, and the checkout persists that token for the push. The
-App's client ID is the variable `NODE_RELEASE_APP_CLIENT_ID` and its private key
-the secret `NODE_RELEASE_APP_KEY`, read by the mint step and no other. A hand
-run of `release_tag.py` needs a credential on the bypass list too. The App token
-holds no `workflows` grant, so a push GitHub refuses for that reason is reported
-as refused.
+The tag ruleset ("Node release tags", `dropset-node-v*`) restricts updating and
+deleting such a tag, and is meant to restrict creating one, to its bypass list.
+The workflow token cannot be on that list, so `tag` does not push with it. Its
+job token holds only `contents: read`; its first step mints a token for the
+release-tag GitHub App (`actions/create-github-app-token`), the actor meant for
+the bypass list, requesting only `contents: write`, and the checkout persists
+that token for the push. The App's client ID is the variable
+`NODE_RELEASE_APP_CLIENT_ID`; its private key is the secret
+`NODE_RELEASE_APP_KEY` of the `node-release-tag` environment, which only main
+deploys to and which asks no approval, so no other branch's workflow can read
+it, and in this workflow only the mint step does. Creating the App, the
+environment, the variable and the secret, listing the App on the bypass list and
+then restricting creation are the operator's; until the first four exist, a
+release run fails at the mint step and `point` does not run (re-run the failed
+jobs once they do). A hand run of `release_tag.py` needs a credential on the
+bypass list too. The App token holds no `workflows` grant, so a push GitHub
+refuses for that reason is reported as refused.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,
@@ -1172,14 +1178,14 @@ chore's.
 
 ## 13. Action pins
 
-Every `uses:` naming an action outside this repo is fixed to a full
-40-character commit, GitHub-owned actions included, with no exception. A
-tag can be moved, and the next run then executes different code in jobs
-that hold the Docker Hub token, a `contents: write` token, the fee
-wallet secret, or caches that main's runs restore. A local reference
-(`./.github/actions/…`, `./.github/workflows/…`) is not pinned: it runs
-at the workflow's own commit. The rule covers `.github/workflows/*.yml`
-and every `action.yml` under `.github/actions/`.
+Every `uses:` naming an action outside this repo is fixed to a full 40-character
+commit, GitHub-owned actions included, with no exception. A tag can be moved,
+and the next run then executes different code in jobs that hold the Docker Hub
+token, a `contents: write` token, the release-tag App's key, the fee wallet
+secret, or caches that main's runs restore. A local reference
+(`./.github/actions/…`, `./.github/workflows/…`) is not pinned: it runs at the
+workflow's own commit. The rule covers `.github/workflows/*.yml` and every
+`action.yml` under `.github/actions/`.
 
 A pin is a folded scalar, with the full release version (never a major
 tag) in a comment on the `uses:` line and the reference on the next:

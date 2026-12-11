@@ -18,9 +18,9 @@ invisible from the checkout:
 The image builds are `explorer-image.yml` and `node-image-build.yml`
 (handed the token by its callers, `node-image.yml` and
 `node-staging.yml`); the login username is the variable
-`DOCKERHUB_USERNAME`. The App key is a private key, so a secret, read
-only by the `tag` job's token-mint step; its client ID is the variable
-`NODE_RELEASE_APP_CLIENT_ID`. Values never appear here.
+`DOCKERHUB_USERNAME`. The App key is a secret of the main-only
+`node-release-tag` environment, read by `tag`'s mint step; its client ID
+is the variable `NODE_RELEASE_APP_CLIENT_ID`. Values never appear here.
 `secrets.GITHUB_TOKEN` (in `semantic-pr.yml`) is **not** one of these:
 Actions provides it per run, with no configuration.
 
