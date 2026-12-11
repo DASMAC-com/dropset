@@ -64,7 +64,9 @@ pub enum Line {
     /// included, with the whole seconds it was down.
     #[cfg_attr(not(test), expect(dead_code, reason = "written by the writer's loop"))]
     StorageUp { down_secs: u64 },
-    /// At the first drop of a run of drops, never at a later one.
+    /// Once per run of drops: at the drop or lost batch that opens it, or
+    /// at the clear that leaves one open. Its counts are those as it is
+    /// written.
     #[cfg_attr(not(test), expect(dead_code, reason = "written once a task sends"))]
     RecordsDropped {
         dropped_raw: u64,

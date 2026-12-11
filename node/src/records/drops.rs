@@ -35,7 +35,8 @@ pub struct Drops {
     pub last_seq: u64,
     /// The earliest drop's time.
     pub from: UnixMicros,
-    /// The latest drop's time.
+    /// The time of the drop noted last, so a wall clock stepped back is
+    /// followed, never waited out.
     pub to: UnixMicros,
 }
 
@@ -65,7 +66,7 @@ impl Drops {
             self.first_seq = self.first_seq.min(seq);
             self.last_seq = self.last_seq.max(seq);
             self.from = self.from.min(at);
-            self.to = self.to.max(at);
+            self.to = at;
         }
         if exchange_raw {
             self.dropped_raw = self.dropped_raw.saturating_add(1);
@@ -185,11 +186,12 @@ pub(super) struct DropTotals {
 }
 
 impl DropTotals {
-    /// Counts one drop. Independent counts, so no order is needed.
+    /// Counts one drop: the whole total first, released by the kept one,
+    /// so a reader that sees a kept drop sees it in the whole total too.
     pub fn add(&self, exchange_raw: bool) {
         self.dropped.fetch_add(1, Ordering::Relaxed);
         if !exchange_raw {
-            self.dropped_kept.fetch_add(1, Ordering::Relaxed);
+            self.dropped_kept.fetch_add(1, Ordering::Release);
         }
     }
 }
@@ -215,11 +217,13 @@ pub struct RecordTotals {
 }
 
 impl RecordFigures {
+    /// The kept total is read first, so it is never above the whole one.
     pub fn read(&self) -> RecordTotals {
+        let dropped_kept_total = self.totals.dropped_kept.load(Ordering::Acquire);
         RecordTotals {
             queue_bytes: u64::try_from(self.bytes.queued()).unwrap_or(u64::MAX),
             dropped_total: self.totals.dropped.load(Ordering::Relaxed),
-            dropped_kept_total: self.totals.dropped_kept.load(Ordering::Relaxed),
+            dropped_kept_total,
         }
     }
 }

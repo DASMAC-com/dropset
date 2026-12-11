@@ -232,9 +232,15 @@ impl RecordSender {
     /// failed: its bytes come off the count, and each record is noted as
     /// a drop by its own kind, size and `seq`. `kind_of` gives a raw
     /// message's venue kind from the manifest, since no field on the
-    /// record says; only an exchange's counts as `dropped_raw`.
+    /// record says; only an exchange's counts as `dropped_raw`. A gap
+    /// record in the batch is passed over: it added nothing to the count,
+    /// and while it is unstored its run stays open for the next take.
     pub fn batch_lost(&self, batch: &[Queued], kind_of: impl Fn(&VenueId) -> Option<VenueKind>) {
         let shared = &*self.shared;
+        let batch: Vec<&Queued> = batch
+            .iter()
+            .filter(|queued| !matches!(queued.stamped.record, Record::Gap { .. }))
+            .collect();
         let bytes = batch
             .iter()
             .fold(0usize, |sum, queued| sum.saturating_add(queued.size));
@@ -262,7 +268,7 @@ impl RecordSender {
     /// has ended by `now`: a second with no new drop. It takes the next
     /// `seq`, carries the run's `run`, adds nothing to the byte count, and
     /// clears nothing; taken again before a clear, it covers every drop
-    /// since.
+    /// since the run opened.
     pub fn take_gap(&self, now: UnixMicros) -> Option<Stamped> {
         self.take(Some(now))
     }

@@ -24,9 +24,11 @@ pub struct Heartbeat {
     /// When the previous beat was written, or `started` before beat 0.
     last_at: Instant,
     next_n: u64,
-    /// The totals the previous beat printed.
+    /// The restart total the previous beat printed.
     restarts_printed: u64,
+    /// The drop total the previous beat printed.
     dropped_printed: u64,
+    /// The kept-for-good drop total the previous beat printed.
     dropped_kept_printed: u64,
 }
 

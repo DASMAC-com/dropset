@@ -236,7 +236,7 @@ their usage and database errors to standard error ("The database"),
 | `health file failed`       | warn  | `path`, `error`                            | a write failed, at the first or after one that worked   |
 | `storage down`             | error | `error`, `since`                           | storage goes down ("The storage signal")                |
 | `storage up`               | info  | `down_secs`                                | storage goes up ("The storage signal")                  |
-| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq` | the first drop of a run of drops ("The records")        |
+| `records dropped`          | error | `dropped_raw`, `dropped_kept`, `first_seq` | once per run of drops ("The records")                   |
 | `records gap closed`       | warn  | the gap's seven fields                     | a stored gap record is cleared ("The records")          |
 
 - `version` is the crate version; `build` is the full git commit SHA the
@@ -261,7 +261,7 @@ their usage and database errors to standard error ("The database"),
   `records gap closed` wait on the first task that sends a record and
   the writer's loop. Their fields are the build's own until the
   event-lines design gives them: `records dropped` carries the run's
-  two counts and its first `seq`, at the drop that opened it, and
+  two counts and its first `seq` as the line is written, and
   `records gap closed` the closed gap's `dropped_raw`, `dropped_kept`,
   `dropped_bytes`, `first_seq`, `last_seq`, `from` and `to`, the two
   times written like `ts`. The node already writes
@@ -947,8 +947,8 @@ yet.
 - **A drop** is noted in the open run of drops, under the same lock. It counts
   the drop in `dropped_raw` (an exchange raw message) or `dropped_kept`
   (anything else) and adds its bytes; the run's `first_seq` and `last_seq` are
-  the lowest and highest `seq` dropped, `from` and `to` the earliest and latest
-  drop times. Two totals beside the run, records dropped and those of them
+  the lowest and highest `seq` dropped, `from` the earliest drop time and `to`
+  the last drop's, so a wall clock stepped back delays no gap. Two totals beside the run, records dropped and those of them
   kept for good, are never reset and are read by the heartbeat with no lock.
   The record's sender is told nothing. The first drop of a run writes one
   `records dropped` line, once the lock is let go; a later drop of the same
@@ -957,7 +957,9 @@ yet.
   batch the writer had in hand when it failed: its bytes come off the count
   and each record is noted as a drop by its own kind, size and `seq`, joining
   the same run. A raw message counts as `dropped_raw` only when the
-  manifest's venue kind, which the supervisor passes, is an exchange.
+  manifest's venue kind, which the supervisor passes, is an exchange. A gap
+  record in the batch is passed over: it was never counted, and its run stays
+  open for the next take.
 - **The gap** closes a run. A run has ended once it holds drops and none has
   been added for one second; `take_gap` then returns a stamped `Gap` record,
   and `take_gap_at_stop` returns it without waiting out the second, for the

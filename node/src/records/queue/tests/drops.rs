@@ -76,6 +76,27 @@ fn a_lost_raw_message_is_kept_for_good_unless_its_venue_is_an_exchange() {
 }
 
 #[test]
+fn a_gap_record_in_a_lost_batch_is_not_a_drop() {
+    let (sender, mut receiver, _) = kept();
+    sender.send(too_big());
+    let stamped = sender.take_gap_at_stop().expect("a run is open");
+    sender.send(fixtures::status());
+    sender.send(fixtures::status());
+    // Only the first status is lost; the second stays counted.
+    let mut batch = entries(&mut receiver);
+    batch.truncate(1);
+    batch.push(Queued { stamped, size: 64 });
+    sender.batch_lost(&batch, every_venue(None));
+    assert_eq!(sender.drops().dropped_kept, 2, "the drop and one status");
+    assert_eq!(sender.figures().read().dropped_total, 2);
+    assert_eq!(
+        sender.bytes().queued(),
+        fixtures::status().size(),
+        "the gap's size was not taken off"
+    );
+}
+
+#[test]
 fn a_gap_waits_out_one_second_unless_forced() {
     let (sender, _receiver, _) = kept();
     assert_eq!(
