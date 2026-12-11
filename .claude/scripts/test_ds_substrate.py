@@ -1655,9 +1655,9 @@ class BedrockGateHint(SubstrateHarness):
 class VerbSurface(unittest.TestCase):
     """The retired verbs are gone and the new ones exist — a clean cut.
 
-    Ratified as one alias (`dev`, for `schedule`, on the operator's word):
-    the family is small and every launcher is the operator's own muscle
-    memory, so any other second name for a verb is the outcome to avoid.
+    No aliases: the family is small and every launcher is the operator's
+    own muscle memory, so a second name for a verb is the outcome to avoid.
+    `dev`, which starts the development session, is a verb of its own.
     """
 
     def _defined(self, name):
