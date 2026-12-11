@@ -19,35 +19,25 @@ capture it as its own issue to pick up later.
 Every issue is filed into one fixed destination —
 a single team, project, and assignee. Do **not**
 hard-code the IDs and do **not** ask the user for
-them: resolve them at run time from the environment
-with a bare `printenv` per variable — each call
-reduces to the same stable `Bash(printenv:*)`
-allow-rule:
+them: read them at run time from the dev config,
+one bare `get` per key (`get` takes one key):
 
 ```sh
-printenv LINEAR_TEAM_ID
-printenv LINEAR_PROJECT_ID
-printenv LINEAR_ASSIGNEE_ID
+python3 .claude/tools/dev_config.py get linear.team_id
+python3 .claude/tools/dev_config.py get linear.project_id
+python3 .claude/tools/dev_config.py get linear.assignee_id
 ```
 
-Query each variable on **its own** `printenv` line.
-Do **not** combine them into one
-`printenv LINEAR_TEAM_ID LINEAR_PROJECT_ID LINEAR_ASSIGNEE_ID`:
-macOS / BSD `printenv` honors only its **first**
-operand, so the combined form prints just
-`LINEAR_TEAM_ID` and you'd wrongly conclude the
-other two are unset.
-
-| Field    | Env var              |
+| Field    | Dev config key       |
 | -------- | -------------------- |
-| Team     | `LINEAR_TEAM_ID`     |
-| Project  | `LINEAR_PROJECT_ID`  |
-| Assignee | `LINEAR_ASSIGNEE_ID` |
+| Team     | `linear.team_id`     |
+| Project  | `linear.project_id`  |
+| Assignee | `linear.assignee_id` |
 
-Pass the **IDs** these resolve to. If any variable
-is empty, stop and tell the user to export it in
-their shell profile (`~/.zshrc`); don't guess the
-value.
+Pass the **IDs** these print. If a call fails (the
+key unset, or no `.claude/config/dev.toml` in the
+base checkout), stop and tell the user to set it
+there; don't guess the value.
 
 Every issue is filed **into the Backlog, with no milestone
 and no parent** (`state: "Backlog"`, no `parentId`; step 1
@@ -239,7 +229,7 @@ what to file.
    ```sh
    python3 .claude/tools/linear_issue.py find \
      --query '<the distinctive noun phrase>' \
-     --project "$LINEAR_PROJECT_ID" --state Backlog --limit 5
+     --project '<linear.project_id>' --state Backlog --limit 5
    ```
 
    It prints `identifier  title` lines and nothing else; with
@@ -260,9 +250,9 @@ what to file.
 
    ```txt
    mcp__linear__save_issue(
-     team: "<$LINEAR_TEAM_ID>",
-     project: "<$LINEAR_PROJECT_ID>",
-     assignee: "<$LINEAR_ASSIGNEE_ID>",
+     team: "<linear.team_id>",
+     project: "<linear.project_id>",
+     assignee: "<linear.assignee_id>",
      state: "Backlog",  // no milestone (step 1)
      title: "<title>",
      description: "<markdown body>",

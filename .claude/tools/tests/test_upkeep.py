@@ -1441,7 +1441,7 @@ class PassTests(unittest.TestCase):
         base_run = FakeRun()
 
         def run(cmd, timeout, cwd=None):
-            if len(cmd) > 1 and Path(cmd[1]).name == "runtime_config_check.py":
+            if len(cmd) > 1 and Path(cmd[1]).name == "dev_config_check.py":
                 self.assertEqual(cmd[2:], ["--live", "--json"])
                 return rc, json.dumps(out), ""
             return base_run(cmd, timeout, cwd)
@@ -1451,19 +1451,22 @@ class PassTests(unittest.TestCase):
         return next(s for s in ctx.steps if s["step"] == "config")
 
     def test_a_missing_required_row_is_a_failed_config_line(self):
-        line = "config: 1 required missing (DS_CARGO_LANES); 29 of 30 rows set"
+        line = "config: MISSING cargo_pool.lanes; 1 required missing, 29 set"
         step = self._config_step(
-            1, {"line": line, "missing": ["DS_CARGO_LANES"], "rows": [], "unknown": []}
+            1, {"line": line, "missing": ["cargo_pool.lanes"], "unknown": []}
         )
         self.assertFalse(step["ok"])
         # The report's name column says `config`; the line does not repeat it.
         self.assertEqual(step["line"], line.removeprefix("config: "))
 
+    def test_an_unreadable_file_is_a_failed_config_line(self):
+        line = "config: unreadable: no dev config at /base/.claude/config/dev.toml"
+        step = self._config_step(1, {"line": line, "missing": [], "error": "no file"})
+        self.assertFalse(step["ok"])
+
     def test_a_complete_config_is_a_passing_line_ahead_of_the_cost_table(self):
-        line = "config: 30 of 30 rows set or defaulted; 1 pinned"
-        step = self._config_step(
-            0, {"line": line, "missing": [], "rows": [], "unknown": []}
-        )
+        line = "config: 0 required missing, 30 set, 0 unknown"
+        step = self._config_step(0, {"line": line, "missing": [], "unknown": []})
         self.assertTrue(step["ok"])
         names = [n for n, _ in upkeep.STEPS]
         self.assertLess(names.index("config"), names.index("cost"))

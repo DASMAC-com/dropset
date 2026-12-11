@@ -35,8 +35,12 @@ LINEAR = {
 
 
 def pin(path: Path) -> None:
-    """Point the override and the module reader at ``path``, process-wide."""
+    """Point the override and the module reader at ``path``, process-wide.
+
+    The test-run marker rides with it, so a reader a test spawns as a command
+    (outside this unittest process) honours the same file."""
     os.environ[dev_config.ENV_OVERRIDE] = str(path)
+    os.environ[dev_config.TEST_RUN_ENV] = "1"
     dev_config._default = dev_config.DevConfig(path=path)
 
 

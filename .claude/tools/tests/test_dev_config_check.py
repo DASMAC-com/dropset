@@ -74,7 +74,7 @@ ROWS = [
     },
 ]
 
-ENVIRONMENT = [{"kind": "launcher-set", "name": "DS_PLAN_DATE"}]
+ENVIRONMENT = [{"kind": "launcher-set", "name": "DROPSET_PLAN_DATE"}]
 
 SHELL = """\
 # DS_GATE_SLOTS in a comment is not a read.
@@ -249,6 +249,19 @@ class StaticTest(unittest.TestCase):
         )
         self.assertEqual(code, 0, out)
 
+    def test_the_shell_helper_reads_across_a_continuation(self) -> None:
+        shell = (
+            "_ds_go() {\n  local x\n  _ds_cfg models.advisor \\\n"
+            "    secrets.linear_api_key_ref fleet.nonexistent || return 1\n}\n"
+        )
+        code, out = self.static(
+            shell=shell, rows=rows_with("gate.slots", env=None, default=None)
+        )
+        self.assertIn("unknown key: fleet.nonexistent (.claude/shell/init.zsh:3)", out)
+        self.assertNotIn("models.advisor is read nowhere", out)
+        self.assertNotIn("secrets.linear_api_key_ref is read nowhere", out)
+        self.assertNotIn("pinned read", out)
+
     def test_moved_row_still_read_by_env(self) -> None:
         code, out = self.static(rows=rows_with("gate.slots", moved=True))
         self.assertEqual(code, 1)
@@ -388,7 +401,7 @@ class ManifestTest(unittest.TestCase):
 
     def test_environment_entry_listed_twice(self) -> None:
         self.assert_manifest_error(
-            ROWS, "DS_PLAN_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
+            ROWS, "DROPSET_PLAN_DATE is listed twice", ENVIRONMENT + ENVIRONMENT
         )
 
     def test_environment_name_collides_with_a_row_env(self) -> None:
@@ -511,6 +524,28 @@ class LiveTest(unittest.TestCase):
         code, out = self.tree.run("--live", "--file", str(self.root / "nope.toml"))
         self.assertEqual(code, 1)
         self.assertIn("dev.example.toml", out)
+
+    def test_json_leads_with_the_missing_row(self) -> None:
+        code, out = self.live(FILE, "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual(data["missing"], ["linear.team_id"])
+        self.assertTrue(data["line"].startswith("config: MISSING linear.team_id; "))
+        for value in SECRET_VALUES:
+            self.assertNotIn(value, out)
+
+    def test_json_clean_and_unreadable(self) -> None:
+        code, out = self.live(
+            FILE + '\n[linear]\nteam_id = "team-uuid-value"\n', "--json"
+        )
+        self.assertEqual((code, json.loads(out)["missing"]), (0, []))
+        code, out = self.live(
+            '[models]\nadvisor = "secret-model-name"\n[gate\n', "--json"
+        )
+        data = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("malformed TOML", data["error"])
+        self.assertNotIn("secret-model-name", out)
 
 
 class CommittedTest(unittest.TestCase):

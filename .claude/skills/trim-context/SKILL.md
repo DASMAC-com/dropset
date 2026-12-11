@@ -47,15 +47,9 @@ The digest is the newest
 report names it only as a `failed` item when the pass wrote none. No
 digest, or one with no session blocks: report that and stop.
 
-Resolve the filing destination, each with its **own** bare `printenv`
-(a combined one prints only the first value on macOS / BSD); if any is
-empty, say so and stop:
-
-```sh
-printenv LINEAR_TEAM_ID
-printenv LINEAR_PROJECT_ID
-printenv LINEAR_ASSIGNEE_ID
-```
+The filing destination needs no lookup: `linear_issue.py create` reads
+the team, project and assignee from the dev config itself, and refuses,
+naming the key, when one is unset. On that refusal, say so and stop.
 
 ## Steps
 

@@ -723,16 +723,16 @@ class CycleIdTests(unittest.TestCase):
                 self.assertEqual(rs.read_cycle(repo, "20260910"), want, msg=text)
 
     def test_plan_defaults_to_the_launch_date(self):
-        with mock.patch.dict(os.environ, {"DS_PLAN_DATE": "20260910"}):
+        with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": "20260910"}):
             self.assertEqual(rs.launch_date(), "20260910")
-        with mock.patch.dict(os.environ, {"DS_PLAN_DATE": "2026-09-10"}):
+        with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": "2026-09-10"}):
             # A malformed value falls back to TODAY, not to the bad value.
             self.assertEqual(rs.launch_date(), rs.datetime.now().strftime("%Y%m%d"))
 
     def test_the_cli_names_the_plan_session_by_its_launch_date(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
-            with mock.patch.dict(os.environ, {"DS_PLAN_DATE": "20260910"}):
+            with mock.patch.dict(os.environ, {"DROPSET_PLAN_DATE": "20260910"}):
                 with redirect_stdout(out):
                     rs.run(["resolve_session.py", "--daily-id", "plan", "--repo", tmp])
         self.assertEqual(out.getvalue().strip(), "90195a08-2348-adba-e976-f4b4a7aa6bf9")

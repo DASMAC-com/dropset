@@ -47,7 +47,7 @@ inert until it is wired". The hook:
 
 It skips a sub-agent's calls (a payload carrying `agent_id`), so a lens
 never spends the main session's crossing. It acts only when
-`$DS_DAILY_KIND` is `plan` or `curate`, which the launchers set, so
+`$DROPSET_DAILY_KIND` is `plan` or `curate`, which the launchers set, so
 every other session pays one Python start per call and nothing else;
 `analyze` has no cycle loop. It fails open: any error writes nothing.
 

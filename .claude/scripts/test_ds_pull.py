@@ -29,6 +29,9 @@ from zsh_test_env import hermetic_env
 
 INIT = Path(__file__).resolve().parents[1] / "shell" / "init.zsh"
 
+#: The dev config's debug switch, which names every pull outcome.
+_DEBUG = {"fleet.pull_debug": True}
+
 # The helpers are zsh, and deliberately so — they use zsh-only constructs
 # (`<->` for an all-digits test, `>|` to clobber) that are load-bearing rather
 # than incidental. So the suite needs a real zsh, and the Linux CI runner does
@@ -84,7 +87,7 @@ class PullHarness(unittest.TestCase):
         git("add", "-A", cwd=self.origin)
         git("commit", "-qm", "second", cwd=self.origin)
 
-    def _run(self, repo, *, extra="", env=None):
+    def _run(self, repo, *, extra="", env=None, config=None):
         """Source the real init, repoint `_DS_REPO` at the fixture, pull, and
         print the recorded outcome."""
         script = (
@@ -101,10 +104,12 @@ class PullHarness(unittest.TestCase):
         )
         # Start from the operator's environment, then CLEAR the variables this
         # suite is about before applying the case's own. Merging `os.environ`
-        # unconditionally meant an operator who exports `DS_PULL_DEBUG=1` — the
+        # unconditionally meant an operator who exports a debug flag — the
         # very variable the debug tests exist to prove is honored — failed the
         # silence test on a precondition rather than on behavior.
-        child_env = hermetic_env(Path(self._tmp.name) / "claude-home", env=env)
+        child_env = hermetic_env(
+            Path(self._tmp.name) / "claude-home", env=env, config=config
+        )
         result = subprocess.run(
             ["zsh", "-c", script],
             capture_output=True,
@@ -318,13 +323,13 @@ class FailureReporting(PullHarness):
 
 class DebugFlag(PullHarness):
     def test_the_debug_flag_names_the_outcome_on_every_path(self):
-        """`DS_PULL_DEBUG=1 cdds` is how an "it didn't pull" report gets
+        """`[fleet] pull_debug = true` is how an "it didn't pull" report gets
         answered without guessing which of the three causes it was."""
         self._make_origin()
         self._clone()
         self._stamp().write_text(f"{int(time.time())}\n", encoding="utf-8")
 
-        _, _, result = self._run(self.base, env={"DS_PULL_DEBUG": "1"})
+        _, _, result = self._run(self.base, config=_DEBUG)
         self.assertIn("pull throttled", result.stderr)
 
     def test_the_debug_flag_covers_the_other_outcomes_too(self):
@@ -332,13 +337,13 @@ class DebugFlag(PullHarness):
         only. The flag's whole purpose is answering "it didn't pull" without
         guessing which of the causes it was, so each cause has to name itself.
         """
-        _, _, missing = self._run(self._tmp.name + "/nope", env={"DS_PULL_DEBUG": "1"})
+        _, _, missing = self._run(self._tmp.name + "/nope", config=_DEBUG)
         self.assertIn("pull not-a-repo", missing.stderr)
 
         self._make_origin()
         self._clone()
         self._advance_origin()
-        _, _, ok = self._run(self.base, env={"DS_PULL_DEBUG": "1"})
+        _, _, ok = self._run(self.base, config=_DEBUG)
         self.assertIn("pull ok", ok.stderr)
 
     def test_without_the_flag_a_throttled_skip_is_silent(self):

@@ -23,10 +23,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+
+from tests import shell_config
 
 SHELL = Path(__file__).resolve().parents[2] / "shell"
 INIT = SHELL / "init.zsh"
@@ -80,6 +83,8 @@ class LaunchKeysTest(unittest.TestCase):
             (root / ".claude" / "shell").mkdir(parents=True)
             shutil.copy(WRAPPER, root / ".claude" / "shell" / WRAPPER.name)
         shutil.copy(INIT, self.repo / ".claude" / "shell" / "init.zsh")
+        # The copy finds the dev config reader beside it, as the real one does.
+        (self.repo / ".claude" / "tools").symlink_to(SHELL.parent / "tools")
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -90,19 +95,22 @@ class LaunchKeysTest(unittest.TestCase):
             ["zsh", "-fc", SCRIPT, "zsh", str(init), str(self.repo), command],
             capture_output=True,
             text=True,
-            env={
-                "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-                "HOME": self.tmp.name,
-                "CLAUDE_CONFIG_DIR": self.tmp.name,
-                # The fleet knobs every launch requires, the pool's pair
-                # included.
-                "DS_CARGO_LANES": "2",
-                "CARGO_BUILD_JOBS": "8",
-                "DS_FLEET_TOTAL": "16",
-                "DS_FLEET_CPU_LOAD_MAX": "16",
-                # No launch here reaches the network secrets probe.
-                "DS_SECRETS_VERIFY": "0",
-            },
+            # A dotted key is the case's dev config, a fixture file; no launch
+            # here reaches the network secrets probe (`shell_config.BASE`).
+            env=shell_config.shell_env(
+                {
+                    "PATH": f"{os.path.dirname(sys.executable)}:"
+                    "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+                    "HOME": self.tmp.name,
+                    "CLAUDE_CONFIG_DIR": self.tmp.name,
+                    # The fleet knobs every launch requires, the pool's pair
+                    # included.
+                    "cargo_pool.lanes": "2",
+                    "CARGO_BUILD_JOBS": "8",
+                    "fleet.total": "16",
+                    "fleet.cpu_load_max": "16",
+                }
+            ),
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -130,11 +138,8 @@ class LaunchKeysTest(unittest.TestCase):
         self,
     ) -> None:
         # A transcript filed under another slug is first adopted into the
-        # worktree's (`resolve_session.py --adopt-session`, copied in beside
-        # the init), and the keying must not depend on that `cd` either.
-        tools = self.repo / ".claude" / "tools"
-        tools.mkdir(parents=True)
-        shutil.copy(SHELL.parent / "tools" / "resolve_session.py", tools)
+        # worktree's (`resolve_session.py --adopt-session`, in the tools
+        # beside the init), and the keying must not depend on that `cd` either.
         slug = Path(self.tmp.name) / "projects" / "-base-slug"
         slug.mkdir(parents=True)
         (slug / "sid-2.jsonl").write_text("{}\n")
@@ -332,7 +337,7 @@ class HookPool:
                 "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
                 "HOME": self.tmp.name,
                 "CARGO_HOME": f"{self.tmp.name}/.cargo",
-                "DS_CARGO_LANES": "1",
+                "cargo_pool.lanes": "1",
             },
         ).stdout
         pairs = dict(line.partition("=")[::2] for line in out.splitlines())

@@ -115,6 +115,7 @@ class GateHarness(unittest.TestCase):
         sso_session="dasmac",
         sso_start_url="",
         env=None,
+        config=None,
         stub=True,
     ):
         """Run `_ds_aws_login` against the stub and return (rc, recorded calls)."""
@@ -133,6 +134,7 @@ class GateHarness(unittest.TestCase):
                 "SSO_START_URL": sso_start_url,
                 **(env or {}),
             },
+            config=config,
         )
         # `ZSH` with no `or "zsh"` fallback: the class-level `skipUnless` already
         # guarantees it resolved, so a fallback here is unreachable — and it would
@@ -214,7 +216,7 @@ class PostLoginProbeDecides(GateHarness):
         # next move is to re-run the verb and get the same silence.
         result, _ = self._gate(sts_rc=1, login_rc=0, post_login_sts_rc=1)
         self.assertIn("NOT launching", result.stderr)
-        self.assertIn("DS_AWS_PROFILE", result.stderr)
+        self.assertIn("aws.profile", result.stderr)
 
 
 class NonSsoProfileRefuses(GateHarness):
@@ -238,7 +240,7 @@ class NonSsoProfileRefuses(GateHarness):
         result, _ = self._non_sso()
         self.assertIn("NOT launching", result.stderr)
         self.assertIn("aws configure sso", result.stderr)
-        self.assertIn("DS_AWS_PROFILE", result.stderr)
+        self.assertIn("aws.profile", result.stderr)
 
     def test_a_legacy_inline_sso_profile_still_logs_in(self):
         # `sso_start_url` directly in the profile stanza predates `sso_session`
@@ -361,12 +363,12 @@ class AnOldCliWarnsRatherThanBlocking(GateHarness):
 
 
 class ConfiguredProfileIsPassedThrough(GateHarness):
-    """The profile is untracked runtime config, never a committed constant — this
+    """The profile is the untracked dev config, never a committed constant — this
     account's profile names carry the account id."""
 
     def test_the_configured_profile_reaches_both_calls(self):
         _, recorded = self._gate(
-            sts_rc=1, login_rc=0, post_login_sts_rc=0, env={"DS_AWS_PROFILE": "ds-dev"}
+            sts_rc=1, login_rc=0, post_login_sts_rc=0, config={"aws.profile": "ds-dev"}
         )
         self.assertTrue(recorded, "the stub recorded no calls at all")
         # The `sso login help` flag-exists probe is excluded deliberately: it
@@ -441,10 +443,6 @@ class TheGateActuallyGates(unittest.TestCase):
                 "STS_RC": str(sts_rc),
                 "LOGIN_RC": str(login_rc),
                 "POST_LOGIN_STS_RC": str(post_login_sts_rc),
-                # The verbs refuse an unset model tier before this gate is
-                # reached, so a placeholder tier keeps the case on the gate.
-                "DS_MODEL_ADVISOR": "judge-model[1m]",
-                "DS_MODEL_EXECUTOR": "work-model[1m]",
                 # The verb-level cases never exercise the old-CLI or non-SSO
                 # branches, so the flag-exists probe always succeeds and the
                 # profile is SSO-shaped here.
@@ -452,6 +450,12 @@ class TheGateActuallyGates(unittest.TestCase):
                 "HELP_TEXT": "--use-device-code",
                 "SSO_SESSION": "dasmac",
                 "SSO_START_URL": "",
+            },
+            # The verbs refuse an unset model tier before this gate is
+            # reached, so a placeholder tier keeps the case on the gate.
+            config={
+                "models.advisor": "judge-model[1m]",
+                "models.executor": "work-model[1m]",
             },
         )
         result = subprocess.run(

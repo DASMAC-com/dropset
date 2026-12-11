@@ -19,7 +19,7 @@ Usage::
     python3 .claude/tools/plan_cycle.py release
     python3 .claude/tools/plan_cycle.py --kind curate check
 
-The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
+The daily kind defaults to ``$DROPSET_DAILY_KIND``, which each launcher sets, else
 ``plan``; each kind keeps its own counter, marker and snooze file.
 
 * ``check`` prints one JSON line — the session's prefix (input + cache read +
@@ -61,7 +61,7 @@ The daily kind defaults to ``$DS_DAILY_KIND``, which each launcher sets, else
 
 The session's own id is computed exactly as the launcher computes it
 (``resolve_session.daily_session_id`` plus the LAUNCH day's cycle counter, the
-day arriving as ``DS_PLAN_DATE``), never found by listing the projects
+day arriving as ``DROPSET_PLAN_DATE``), never found by listing the projects
 directory.
 
 Standard library only; tests in ``tests/test_plan_cycle.py``, run via
@@ -107,7 +107,7 @@ TAIL_BYTES = 1 << 20
 
 #: The env var the launcher sets to the daily kind it launched, so a bare
 #: `plan_cycle.py check` from inside a curator session serves `curate`.
-KIND_ENV = "DS_DAILY_KIND"
+KIND_ENV = "DROPSET_DAILY_KIND"
 
 
 def marker_name(kind: str) -> str:
@@ -666,7 +666,7 @@ def run(argv: list[str]) -> int:
         "--date",
         default=None,
         metavar="YYYYMMDD",
-        help="the launch date (default: $DS_PLAN_DATE, which the launcher "
+        help="the launch date (default: $DROPSET_PLAN_DATE, which the launcher "
         "sets, else today)",
     )
     parser.add_argument(

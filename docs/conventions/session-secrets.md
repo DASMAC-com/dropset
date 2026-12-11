@@ -2,15 +2,11 @@
 
 ## Shell setup (`~/.zshrc`)
 
-The attend toggle needs a stable session→tty map, and the Linear
-automation needs its ids in the environment. Put all of it in one place:
-
-- **Linear MCP ids** — `LINEAR_TEAM_ID`, `LINEAR_PROJECT_ID`, and
-  `LINEAR_ASSIGNEE_ID` (see
-  [linear-automation](linear-automation.md) for what reads them).
-  These are plain identifiers, so they sit in the file directly.
-  `LINEAR_API_KEY` is a secret and is resolved separately — see
-  "Session secrets" below.
+The attend toggle needs a stable session→tty map. The profile holds the
+shell's own setup only: the project's runtime config (model ids, the
+1Password coordinates, the Linear ids, the fleet knobs) is the dev
+config file ("The resolver and its config", below), and `LINEAR_API_KEY`
+is a secret, resolved separately ("Session secrets", below).
 
 - **Session→tty registration**, keyed by the *stable* session UUID:
 
@@ -37,8 +33,8 @@ automation needs its ids in the environment. Put all of it in one place:
 under the hood, so on a new machine it needs, in order:
 
 1. the `op` CLI installed (`brew install 1password-cli`);
-1. the account whose domain goes in `DS_OP_ACCOUNT` added to it
-   (`op account add --address <account>.1password.com`);
+1. the account whose domain goes in `[secrets] onepassword_account_ref` added to
+   it (`op account add --address <account>.1password.com`);
 1. either the desktop app's **CLI integration** enabled (1Password →
    Settings → Developer → "Integrate with 1Password CLI") or a
    `op signin` session, so a read can actually authorize.
@@ -47,8 +43,11 @@ Verify with a real read before blaming anything else — **writing the
 value to `/dev/null`, never to your terminal**:
 
 ```sh
-op read "$DS_OP_LINEAR_REF" --account "$DS_OP_ACCOUNT" --out-file /dev/null
+op read 'op://<vault>/<linear-item>/credential' \
+  --account <account>.1password.com --out-file /dev/null
 ```
+
+with the two coordinates the dev config holds.
 
 Exit 0 means the reference resolved; a non-zero exit names the failing
 reference. `--out-file` rather than a shell redirect keeps this a single
@@ -80,59 +79,55 @@ directory).
 
 **The function is committed; its coordinates are not.** `_ds_secrets`
 lives in `.claude/shell/init.zsh` with the rest of the family, and reads
-the account, vault, and item names from three shell variables:
+the account, vault, and item names from the dev config's `[secrets]`
+section:
 
-```sh
-DS_OP_ACCOUNT='<account>.1password.com'
-DS_OP_LINEAR_REF='op://<vault>/<linear-item>/credential'
-DS_OP_GITHUB_REF='op://<vault>/<github-item>/credential'
+```toml
+[secrets]
+onepassword_account_ref = "<account>.1password.com"
+linear_api_key_ref = "op://<vault>/<linear-item>/credential"
+github_mcp_pat_ref = "op://<vault>/<github-item>/credential"
 ```
 
-**Define those in the untracked runtime config** (`~/.zshrc`), alongside
-the `LINEAR_*` ids that already live there. **One personal config file,
-not two**: the function bodies are committed, so the profile holds only
-values ("Deliberately one location only", below).
+**The dev config is one untracked file**, `.claude/config/dev.toml` in
+the base checkout (git-ignored; a worktree session reads the base's
+copy), with `dev.example.toml` beside it as the template. **One file,
+not two**: the function bodies are committed, so the file holds only
+values ("Deliberately one location only", below). Coordinates only: the
+reader refuses a `[secrets]` value shaped like a token, so a pasted
+secret fails at the first read.
 
-That same file carries the non-secret launch knobs too — the
-`DS_MODEL_*` tier table (`session-helpers.md` → "Substrate"),
-`DS_AWS_PROFILE` (`architect-sessions-and-gates.md` → "The AWS login gate")
-and `DS_CARGO_POOL` / `DS_CARGO_LANES` / `CARGO_BUILD_JOBS`
-(`fleet-and-cargo-pool.md` → "Lanes") — each
+That same file carries the non-secret launch knobs too — the `[models]`
+tier table (`session-helpers.md` → "Substrate"), `aws.profile`
+(`architect-sessions-and-gates.md` → "The AWS login gate") and the
+`[cargo_pool]` pair (`fleet-and-cargo-pool.md` → "Lanes") — each
 documented where its consumer is rather than listed twice here. They are
-untracked for different reasons: these `DS_OP_*` refs because they are
-credential coordinates, those because they name one machine's setup.
+untracked for different reasons: the `[secrets]` refs because they are
+credential coordinates, the rest because they name one machine's setup.
+`CARGO_BUILD_JOBS`, cargo's own name, stays the operator's line in the
+shell profile.
 
-**Export every variable a hook, the dispatcher, the machine-load probe
-or any Python tool reads** (`export NAME=value`, never a bare
-`NAME=value`). A plain profile assignment satisfies the shell's own
-check and reads as unset to every subprocess. A plain assignment is
-right only for a variable the shell helpers alone read, such as the
-three 1Password refs above and the model tiers; the private-key
-guard's two `DS_OP_*` variables are read by a hook, so they are
-exported.
+**Nothing is exported.** The shell init reads each value at its point of
+use through the reader's `shell` subcommand, into function locals
+(`_ds_cfg`), so no child inherits config, and a tool or hook reads the
+file itself (`dev_config.get`). An edit to the file reaches the next
+read; a launch's pinned rows (the model tiers, the advisor substrate,
+the Bedrock region, the `[secrets]` coordinates) are read once, by the
+launcher, so they reach the next launch.
 
 **The config's shape is committed; its values are not.**
-`.claude/shell/runtime-config.manifest.json` has one row per variable
-the shell init or a tool reads: kind, required or optional, repo
-default, the verbs that need it, and the anchor documenting it.
-`.claude/shell/runtime-config.example.zsh` is a copy of the config
-holding placeholders only. `runtime_config_check.py --static` (a lint
-hook, so CI enforces it) fails on an undocumented read, a stale row, a
-knob default that disagrees with the code, a row the example omits, or
-an example line assigning a tool-read row without `export`.
-`--live` reads an environment: each required row set or missing, each
-optional knob at its default or `pinned: NAME=value (default d)`, and
-any `DS_*` / `LINEAR_*` name the manifest does not know. The cargo pair
-is optional there while `DS_CARGO_POOL=0`, as at launch. It prints a model id,
-secret reference or Linear id only as `set`. The upkeep pass
-runs it as its `config` step, and `_ds_upkeep` exports the shell's
-manifest variables to that pass alone, since a Python child sees only
-exported ones. It names the ones it had to export in
-`DS_CONFIG_UNEXPORTED`, and a tool-read row among them reports
-`UNEXPORTED` and counts as missing, required or not. Run by hand,
-`--live` sees only what is exported. The
-check exists so a knob pinned in the profile always has a record in the
-repo.
+`.claude/config/dev.manifest.json` has one row per key: kind, default,
+required or not, pinned or not, the verbs that need it, and the anchor
+documenting it. `dev_config_check.py --static` (a lint hook, so CI
+enforces it) fails on a read of an unknown key, a stale row, a knob
+default that disagrees with the code, a pinned key read outside the
+launcher, or an example that sets a key no row has or omits one.
+`--live` reads the file: each required row set or `MISSING`, each key
+the file sets that no row knows, and each key whose file value differs
+from the old environment name it replaced, by name only; a model id,
+coordinate or Linear id is never printed. The upkeep pass runs it
+(`--live --json`) as its `config` step. The check exists so a knob set
+in the file always has a record in the repo.
 
 **The names are mid-migration from `DS_` to `DROPSET_`.** Each live
 `DS_` row carries a `successor`, the same suffix under the new prefix,
@@ -167,9 +162,9 @@ same file. The first two are **required**: unset or malformed, the probe answers
 no reading naming the variable and the launcher refuses the launch, as it does
 an unset model tier. The cargo pool's two knobs are required in the same way
 while the pool is on (`fleet-and-cargo-pool.md` → "Both knobs are required").
-The launcher exports each knob it checked once they pass, since the probe and
-cargo read their environment and a plain profile assignment would not reach
-them.
+The launcher exports none of them: the probe reads the file itself, and only
+`CARGO_BUILD_JOBS`, which cargo reads from its environment, is exported once
+the gate passes.
 
 The dispatcher (`session_dispatch.py`, and `fleet_resume.py` through its
 gate) does not trust that export: a long-lived scheduler or curator tab
@@ -227,36 +222,26 @@ tab that owns it.
 it happens, since an unannounced one can break `check-solana` across the
 fleet.
 
-A daily role's **cycle relaunch** re-reads the profile as the dispatcher
-does, before it relaunches in the tab's old shell: `plan_cycle.py knobs`
-prints the four `DS_FLEET_*` knobs, `DS_CARGO_LANES`, `CARGO_BUILD_JOBS`
-and the pool's `DS_CARGO_POOL` switch as the profile sets them now, the
-loop exports them, and then runs the launch gate (`_ds_fleet_knobs`). A
-knob raised since the tab opened reaches the cycled session, and a knob
-still missing refuses the relaunch by name. It is a re-read, not a
-`source` of the profile, so a knob set by a non-literal value, inside a
-conditional or in a file the profile sources, or one the profile does
-not set at all, keeps the shell's value. The first two are named:
-each skipped knob line prints a note giving its line number, so the
-stale value is visible.
+A daily role's **cycle relaunch** runs the launch gate (`_ds_fleet_knobs`)
+before it relaunches in the tab's old shell, and the gate reads the file
+live, so a knob raised since the tab opened reaches the cycled session and
+a knob still missing refuses the relaunch by name. `CARGO_BUILD_JOBS` keeps
+the value the tab's shell was opened with.
 
-| Knob                            | Default      | Bounds                                                                                     |
-| ------------------------------- | ------------ | ------------------------------------------------------------------------------------------ |
-| `DS_FLEET_TOTAL`                | required     | live top-level clients of every class at once                                              |
-| `DS_FLEET_CPU_LOAD_MAX`         | required     | the one-minute load average (cores in use) past which no builder starts                    |
-| `DS_FLEET_BUILD_WAIT_S`         | 120          | a pool-lock wait at or past this refuses another builder                                   |
-| `DS_FLEET_RESERVE_GB`           | physical ÷ 8 | memory headroom kept free; below it every class is refused                                 |
-| `DROPSET_FLEET_ARCHITECT_TOTAL` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds |
-| `DS_CARGO_LANES`                | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record        |
-| `CARGO_BUILD_JOBS`              | required     | compiler processes one build runs; lanes × jobs is the fleet ceiling                       |
-
-`DS_FLEET_CAP` and `DS_FLEET_LOAD_PER_CORE` are retired: nothing acts
-on them, and the launcher names either if a shell sets it.
+| Knob                    | Default      | Bounds                                                                                     |
+| ----------------------- | ------------ | ------------------------------------------------------------------------------------------ |
+| `fleet.total`           | required     | live top-level clients of every class at once                                              |
+| `fleet.cpu_load_max`    | required     | the one-minute load average (cores in use) past which no builder starts                    |
+| `fleet.build_wait_s`    | 120          | a pool-lock wait at or past this refuses another builder                                   |
+| `fleet.reserve_gb`      | physical ÷ 8 | memory headroom kept free; below it every class is refused                                 |
+| `fleet.architect_total` | unset        | live architect sessions at once, each still one of the total; unset, the total alone binds |
+| `cargo_pool.lanes`      | required     | the pool's build lanes (`fleet-and-cargo-pool.md` → "Lanes"), in each launch record        |
+| `CARGO_BUILD_JOBS`      | required     | compiler processes one build runs, from the shell profile; lanes × jobs is the ceiling     |
 
 ### The boundary
 
-The committed function reads whatever `DS_OP_*` variables are
-shell-visible, so plain assignments in the profile satisfy it directly.
+The committed function reads the `[secrets]` coordinates from the dev
+config at each launch, into its own locals; nothing exports them.
 
 That split — committed function, uncommitted coordinates — is the point
 of the boundary. An `op://` reference is a *pointer*, not a value, so
@@ -264,10 +249,10 @@ committing one would leak no credential; but it would publish the layout
 of a personal secret store into permanent git history, and history does
 not forget.
 
-*Deliberately one location only.* No separate secrets file is sourced:
-two supported homes for the same three variables is somewhere for them
-to disagree, and the failure is silent — the stale copy wins and the
-wrong credential resolves. The profile is the one home.
+*Deliberately one location only.* No reader falls back to the
+environment: two supported homes for the same coordinates is somewhere
+for them to disagree, and the failure is silent — the stale copy wins
+and the wrong credential resolves. The dev config is the one home.
 
 With no coordinates set at all the helper resolves nothing and warns; an
 already-exported `LINEAR_API_KEY` / `GITHUB_MCP_PAT` still wins, so
@@ -278,14 +263,13 @@ profile that defines its **own** `_ds_secrets` function overrides the
 committed one: sourcing `.claude/shell/init.zsh` does **not** remove
 that definition, and whichever is defined last wins. Two checks say
 whether the migration is done, and note that **neither is a count of
-`op://` references**: under the shape above the profile legitimately
-carries the two coordinate refs.
+`op://` references**: a coordinate is a pointer, not a secret.
 
 - **No personal `_ds_secrets` function definition remains** in the
   profile — only the single guarded line that sources `init.zsh`.
 - **No direct exports of `LINEAR_API_KEY` or `GITHUB_MCP_PAT`.** A
   *secret* assigned in a config file is the thing this boundary exists
-  to prevent; a `DS_OP_*` *pointer* is not.
+  to prevent; a `[secrets]` *pointer* is not.
 
 Nothing in the repo can do this step: `~/.zshrc` is untracked and
 machine-local by design.
@@ -330,8 +314,8 @@ the session exists, so nothing reaches its history. On any failure the
 gate prints those lines and
 `a session secret did not verify — refusing to launch` in the
 launching tab, and the remedy is to unlock 1Password and re-run the
-same command. `DS_SECRETS_VERIFY=0` skips the probe; the test suites
-set it, so no launch test reaches the network.
+same command. `[fleet] secrets_verify = false` skips the probe; the
+test suites' fixture sets it, so no launch test reaches the network.
 
 **Every launch-time read is bounded, and a read past its bound refuses at
 once.** A read still waiting on its approval prompt never reaches the gate, and
@@ -342,7 +326,7 @@ Bedrock bearer token) goes through `_ds_op_read`, which runs it under
 session and terminal (so it keeps the tty 1Password authorizes), its stdout goes
 straight into the shell's variable without passing through the wrapper, and past
 the bound the child is killed and the wrapper exits `124`. The bound is
-`DS_OP_READ_TIMEOUT` seconds, an optional runtime-config knob, default 60. A
+`timeouts.op_read_s` seconds, an optional dev config knob, default 60. A
 read that times out signs the CLI out, prints that the 1Password read of
 `<NAME>` timed out after `<N>s` because its approval prompt was not answered,
 then `NOT launching`, and returns non-zero, so the launch stops there, before
@@ -366,7 +350,7 @@ sees the approval), the fallback is a job-and-kill bound in zsh.
 **A rejected value that is set is re-read once.** The empty-value guard keeps an
 exported key for the tab's life, so a tab that read a token before a rotation
 still holds the old one. When the probe's reason for a value that is *set* is
-`rejected (…)` and that secret's own `DS_OP_*` reference is configured, the gate
+`rejected (…)` and that secret's own `[secrets]` coordinate is set, the gate
 clears it, runs `_ds_secrets` again (a fresh read, so the usual signout follows;
 the Bedrock token, which `_ds_secrets` does not read, the gate reads itself
 through `_ds_op_read`, as the launch's own token for the substrate restore) and
@@ -381,9 +365,9 @@ refuses the launch without dropping a working key.
 **Rotating a session secret**, either one:
 
 1. Create the new token, and write it into the **same** 1Password item
-   the `DS_OP_*` reference names, replacing the old value in place. A
-   new item needs its reference updated in the runtime config, which
-   reaches only shells opened after the edit.
+   the `[secrets]` coordinate names, replacing the old value in place.
+   A new item needs its coordinate updated in the dev config, which
+   the next launch reads.
 1. Revoke the old token.
 1. Nothing else. Each MCP server's registration expands the variable
    (`${GITHUB_MCP_PAT}`, `${LINEAR_API_KEY}`) when a session starts, so
@@ -446,7 +430,7 @@ in the shell init (the taker):
 - **The taker runs first.** `issue`, `schedule`, `curate` and `analyze` set
   `_ds_launch_key` and take their pipe before anything else, and `_ds_secrets`
   calls it again (a no-op once taken). The read is bounded by
-  `DS_HANDOFF_READ_TIMEOUT` seconds (an optional knob, default 5), with shell
+  `timeouts.handoff_read_s` seconds (an optional knob, default 5), with shell
   tracing off. A payload over 16 KiB, or one with any line that is not
   `NAME=<printable token>` for a listed name, is discarded whole. A carried
   value fills only an empty variable, so a key pinned by hand still wins.
@@ -489,7 +473,7 @@ private-key guard hook"), is refused** — the commit-signing key's prompt from
 git excepted.
 
 The coordinates above are placeholders. The real account domain, vault
-name, and item titles appear only in the untracked runtime config —
+name, and item titles appear only in the untracked dev config —
 never in a symlink into a tracked config repo — so substitute your own.
 Naming the real ones here would buy a reader nothing (they have to
 substitute regardless).
@@ -497,8 +481,9 @@ substitute regardless).
 **Editing the profile does not reach a running session.** An agent's
 Bash shells initialize from a **snapshot** captured when the session
 started (under the shell-snapshots directory in the Claude home), not
-from a live read of `~/.zshrc` or `~/.zshenv`. So adding or changing a
-`DS_OP_*` coordinate — or any environment variable an agent needs —
-takes effect only in a session launched **after** the edit; a
+from a live read of `~/.zshrc` or `~/.zshenv`. So adding or changing
+any environment variable an agent needs takes effect only in a session
+launched **after** the edit (a dev config key, by contrast, reaches
+the next read, a pinned one the next launch); a
 mid-session edit reaches the running session not at all, so "re-source
 your profile and retry" is never the instruction to give the operator.

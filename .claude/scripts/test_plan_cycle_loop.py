@@ -27,7 +27,13 @@ INIT = REPO / ".claude" / "shell" / "init.zsh"
 sys.path.insert(0, str(REPO / ".claude" / "tools"))
 
 import resolve_session as rs  # noqa: E402
-from zsh_test_env import GUARD_BIN, hermetic_env  # noqa: E402
+from zsh_test_env import (  # noqa: E402
+    BASE_CONFIG,
+    GUARD_BIN,
+    hermetic_env,
+    typed_config,
+    write_config,
+)
 
 # No case may reach a real iTerm tab, whatever it forgets to stub: inherited by
 # every zsh this spawns (`iterm_api.DISABLED_ENV`).
@@ -65,9 +71,11 @@ if [[ -n "$MIDNIGHT" ]]; then
 fi
 _ds_iterm_role() { print -r -- "role:$1" >> "$STATE/role-calls" }
 _ds_session() {
-  print -r -- "$1|$2|$3|$DS_PLAN_DATE|$DS_DAILY_KIND" >> "$CALLS"
+  print -r -- "$1|$2|$3|$DROPSET_PLAN_DATE|$DROPSET_DAILY_KIND" >> "$CALLS"
   # What a child of the launch sees: exported values only.
-  zsh -fc 'print -r -- "${DS_FLEET_TOTAL-}|${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
+  zsh -fc 'print -r -- "${CARGO_BUILD_JOBS-}"' >> "$STATE/knobs"
+  # The operator's edit to the dev config since the tab opened.
+  [[ -n "$NEXT_CONFIG" ]] && cp "$NEXT_CONFIG" "$DROPSET_DEV_CONFIG"
   local n=$(wc -l < "$CALLS")
   (( n <= CYCLES )) && print -r -- "$1" > "$STATE/$KIND-cycle-pending"
   [[ -n "$MIDNIGHT" ]] && : > "$STATE/rolled"
@@ -102,17 +110,26 @@ def op_env(root: Path) -> dict[str, str]:
             [str(bin_dir), str(GUARD_BIN), os.path.dirname(sys.executable)]
             + [os.environ["PATH"]]
         ),
-        "DS_OP_READ_TIMEOUT": "0.5",
     }
 
 
-#: The fleet and cargo knobs a launch requires (`_ds_fleet_knobs`).
-_KNOBS = {
-    "DS_FLEET_TOTAL": "16",
-    "DS_FLEET_CPU_LOAD_MAX": "16",
-    "DS_CARGO_LANES": "1",
-    "CARGO_BUILD_JOBS": "4",
+#: The dev config every `op` stub case reads: a short read bound.
+_OP_CONFIG = {"timeouts.op_read_s": "0.5"}
+
+#: A pair of 1Password coordinates, so a read is pending.
+_COORDS = {
+    "secrets.onepassword_account_ref": "acct",
+    "secrets.linear_api_key_ref": "op://v/i/c",
 }
+
+#: The fleet and cargo knobs a launch requires (`_ds_fleet_knobs`), from the
+#: dev config; the job bound is cargo's own, from the environment.
+_KNOBS = {
+    "fleet.total": "16",
+    "fleet.cpu_load_max": "16",
+    "cargo_pool.lanes": "1",
+}
+_JOBS = {"CARGO_BUILD_JOBS": "4"}
 
 
 @unittest.skipUnless(ZSH, _NEEDS_ZSH)
@@ -137,20 +154,29 @@ class CycleLoop(unittest.TestCase):
         midnight: bool = False,
         verb: str = "schedule",
         knobs: dict[str, str] | None = None,
-        profile: str | None = None,
+        jobs: dict[str, str] | None = None,
+        next_config: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess:
         # A suite run from inside a planning session inherits the launcher's
-        # DS_PLAN_DATE, which would mask a launcher that stopped passing it;
-        # `hermetic_env` drops it with every other `DS_*`.
-        env = hermetic_env(self.home, "MIDNIGHT", "CARGO_BUILD_JOBS")
+        # DROPSET_PLAN_DATE, which would mask a launcher that stopped passing it;
+        # `hermetic_env` drops it as the scrub names it.
+        env = hermetic_env(
+            self.home,
+            "MIDNIGHT",
+            "CARGO_BUILD_JOBS",
+            "DROPSET_PLAN_DATE",
+            "DROPSET_DAILY_KIND",
+            config=typed_config(_KNOBS if knobs is None else knobs),
+        )
         if midnight:
             env["MIDNIGHT"] = "1"
-        # The tab's shell: every knob the relaunch gate needs, unless the case
-        # says otherwise. `ZDOTDIR` is the claude home, so the profile the
-        # relaunch re-reads is `<home>/.zshrc`; absent unless the case writes one.
-        env |= _KNOBS if knobs is None else knobs
-        if profile is not None:
-            (self.home / ".zshrc").write_text(profile)
+        # Every knob the relaunch gate needs, unless the case says otherwise:
+        # the fleet's from the dev config, the job bound from the tab's shell.
+        env |= _JOBS if jobs is None else jobs
+        # The dev config as the operator left it once the first client exited.
+        if next_config is not None:
+            config = {**BASE_CONFIG, **typed_config(next_config)}
+            env["NEXT_CONFIG"] = str(write_config(self.root / "next.toml", config))
         env |= {
             "VERB": verb,
             # The scheduler's kind kept its verb's old name; the others match.
@@ -191,7 +217,7 @@ class CycleLoop(unittest.TestCase):
         seed = f"dropset-analyze-{self.day}".encode()
         raw = hashlib.md5(seed).hexdigest()  # noqa: S324 - an id, not a secret
         sid = f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
-        # DS_DAILY_KIND marks the daily tab for the painter; the cycle hook
+        # DROPSET_DAILY_KIND marks the daily tab for the painter; the cycle hook
         # skips `analyze`.
         self.assertEqual(
             self._launches(),
@@ -241,39 +267,35 @@ class CycleLoop(unittest.TestCase):
         self.assertEqual(self._plan(cycles=0, client_rc=3).returncode, 3)
         self.assertEqual(len(self._launches()), 1)
 
-    def test_a_knob_raised_since_the_shell_opened_reaches_the_relaunch(self):
-        # The operator raised the load limit after the tab opened: the first
-        # client ran on the shell's 16, the cycled one must read the 18.
-        result = self._plan(
-            cycles=1,
-            profile="export DS_FLEET_TOTAL=18\nCARGO_BUILD_JOBS=6\n",
-        )
+    def test_a_knob_edited_since_the_shell_opened_reaches_the_relaunch(self):
+        # The operator broke the load limit after the tab opened: the first
+        # client ran, the relaunch reads the file live and refuses by key.
+        knobs = {**_KNOBS, "fleet.cpu_load_max": "high"}
+        result = self._plan(cycles=1, next_config=knobs)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("fleet.cpu_load_max ('high') is not a", result.stderr)
+        self.assertIn("not cycling", result.stderr)
+        self.assertEqual(len(self._launches()), 1)
+
+    def test_a_relaunch_exports_the_job_bound_and_no_fleet_knob(self):
+        result = self._plan(cycles=1)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self._launches()), 2)
         seen = (self.state / "knobs").read_text().splitlines()
-        self.assertEqual(seen, ["16|4", "18|6"])
-        self.assertIn("DS_FLEET_TOTAL: this shell holds 16", result.stderr)
+        self.assertEqual(seen, ["4", "4"])
 
     def test_a_knob_still_missing_refuses_the_relaunch_by_name(self):
-        # A shell older than the knob, and a profile that does not set it
-        # either: the relaunch is refused, never started unable to dispatch.
-        knobs = {k: v for k, v in _KNOBS.items() if k != "CARGO_BUILD_JOBS"}
-        result = self._plan(cycles=1, knobs=knobs, profile="DS_FLEET_TOTAL=16\n")
+        # A shell with no job bound: the relaunch is refused, never started
+        # unable to dispatch.
+        result = self._plan(cycles=1, jobs={})
         self.assertEqual(result.returncode, 1)
         self.assertIn("CARGO_BUILD_JOBS is unset", result.stderr)
         self.assertIn("not cycling", result.stderr)
         self.assertEqual(len(self._launches()), 1)
 
-    def test_turning_the_pool_off_in_the_profile_lifts_the_cargo_pair(self):
-        knobs = {k: v for k, v in _KNOBS.items() if k != "CARGO_BUILD_JOBS"}
-        result = self._plan(cycles=1, knobs=knobs, profile="DS_CARGO_POOL=0\n")
+    def test_turning_the_pool_off_in_the_config_lifts_the_cargo_pair(self):
+        next_config = {**_KNOBS, "cargo_pool.enabled": "0"}
+        result = self._plan(cycles=1, jobs={}, next_config=next_config)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(self._launches()), 2)
-
-    def test_an_unreadable_profile_relaunches_on_the_shells_knobs(self):
-        result = self._plan(cycles=1)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("unreadable; relaunching on this shell's knobs", result.stderr)
         self.assertEqual(len(self._launches()), 2)
 
     def test_a_live_same_name_session_blocks_the_relaunch(self):
@@ -353,7 +375,7 @@ _ds_substrate_unset() { : }
 _ds_aws_login() { rec aws; return ${AWS_RC:-0} }
 _ds_upkeep() { rec upkeep }
 _ds_daily_role() { rec "role $*" }
-analyze() { rec "analyze $* [${DS_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
+analyze() { rec "analyze $* [${DROPSET_ANALYZE_SCHEDULER}]"; return ${ANALYZE_RC:-0} }
 # `op` is the `_OP_BIN` executable on PATH; the gate's bounded probe reaches
 # the real `python3` through `command`, past this stub.
 python3() {
@@ -383,8 +405,10 @@ class PreLaunch(unittest.TestCase):
         self.day = datetime.now().strftime("%Y%m%d")
         self.marker = self.state / f"plan-prelaunch-{self.day}"
 
-    def _plan(self, word: str = "", **extra: str):
-        env = hermetic_env(self.home)
+    def _plan(self, word: str = "", config: dict | None = None, **extra: str):
+        env = hermetic_env(
+            self.home, config=typed_config({**_OP_CONFIG, **(config or {})})
+        )
         env |= {
             "INIT": str(INIT),
             "REPO": str(REPO),
@@ -454,8 +478,10 @@ class PreLaunch(unittest.TestCase):
         # Probed even with the keys in this shell: the tabs it opens read anew.
         proc, calls = self._plan(
             OP_RC="1",
-            DS_OP_ACCOUNT="acct",
-            DS_OP_LINEAR_REF="op://v/i/credential",
+            config={
+                "secrets.onepassword_account_ref": "acct",
+                "secrets.linear_api_key_ref": "op://v/i/credential",
+            },
             LINEAR_API_KEY="held",
         )
         self.assertEqual(proc.returncode, 1)
@@ -466,7 +492,7 @@ class PreLaunch(unittest.TestCase):
         self.assertFalse(self.marker.exists())
 
     def test_a_readable_1password_goes_on_to_the_aws_gate(self):
-        _, calls = self._plan(DS_OP_ACCOUNT="acct", DS_OP_LINEAR_REF="op://v/i/c")
+        _, calls = self._plan(config=_COORDS)
         self.assertEqual(calls[:3], ["op read", "aws", "upkeep"])
 
     def _transcript(self, kind: str) -> None:
@@ -592,7 +618,7 @@ _DS_REPO="$REPO" _DS_SUBSTRATE_DIR="$STATE"
 _ds_tier() { print -r -- model; print -r -- anthropic }
 _ds_substrate_enter() { : }
 _ds_iterm_role() { : }
-_ds_session() { print -r -- "$2|$DS_ANALYZE_SCHEDULER" >> "$STATE/calls" }
+_ds_session() { print -r -- "$2|$DROPSET_ANALYZE_SCHEDULER" >> "$STATE/calls" }
 analyze
 """
 
@@ -639,7 +665,7 @@ class AnalyzeHelper(unittest.TestCase):
     def test_a_callers_verb_wins_over_the_marker(self):
         self.marker.write_text("schedule anthropic\n")
         self.assertEqual(
-            self._scheduler(DS_ANALYZE_SCHEDULER="schedule bedrock"),
+            self._scheduler(DROPSET_ANALYZE_SCHEDULER="schedule bedrock"),
             "schedule bedrock",
         )
 
@@ -695,15 +721,15 @@ class SignInGate(unittest.TestCase):
         self.home = Path(tmp.name) / "claude"
         self.home.mkdir()
 
-    def _run(self, verb: str, word: str = "", **extra: str):
-        env = hermetic_env(self.home, "LINEAR_API_KEY", "GITHUB_MCP_PAT")
+    def _run(self, verb: str, word: str = "", config=None, **extra: str):
+        config = typed_config({**_KNOBS, **_OP_CONFIG, **(config or {})})
+        env = hermetic_env(self.home, "LINEAR_API_KEY", "GITHUB_MCP_PAT", config=config)
         env |= {
             "INIT": str(INIT),
             "REPO": str(REPO),
             "STATE": str(self.state),
             "VERB": verb,
             "WORD": word,
-            **_KNOBS,
             **op_env(self.state.parent),
             **extra,
         }
@@ -717,13 +743,11 @@ class SignInGate(unittest.TestCase):
         path = self.state / "calls"
         return proc, path.read_text().splitlines() if path.exists() else []
 
-    _COORDS = {"DS_OP_ACCOUNT": "acct", "DS_OP_LINEAR_REF": "op://v/i/c"}
-
     def test_each_daily_role_refuses_on_a_failed_read_before_it_starts(self):
         for verb in ("curate", "analyze", "schedule"):
             with self.subTest(verb=verb):
                 (self.state / "calls").unlink(missing_ok=True)
-                proc, calls = self._run(verb, OP_RC="1", **self._COORDS)
+                proc, calls = self._run(verb, OP_RC="1", config=_COORDS)
                 self.assertEqual(proc.returncode, 1)
                 self.assertEqual(calls, ["op read"])
                 self.assertIn("run `op signin`", proc.stderr)
@@ -732,15 +756,20 @@ class SignInGate(unittest.TestCase):
     def test_a_probe_that_never_answers_refuses_within_the_bound(self):
         # The refusal names the secret whose reference the probe read.
         for ref, name in (
-            ("DS_OP_LINEAR_REF", "LINEAR_API_KEY"),
-            ("DS_OP_GITHUB_REF", "GITHUB_MCP_PAT"),
-            ("DS_OP_BEDROCK_REF", "AWS_BEARER_TOKEN_BEDROCK"),
+            ("secrets.linear_api_key_ref", "LINEAR_API_KEY"),
+            ("secrets.github_mcp_pat_ref", "GITHUB_MCP_PAT"),
+            ("secrets.bedrock_api_key_ref", "AWS_BEARER_TOKEN_BEDROCK"),
         ):
             with self.subTest(ref=ref):
                 (self.state / "calls").unlink(missing_ok=True)
                 start = time.monotonic()
                 proc, calls = self._run(
-                    "curate", OP_HANG="1", DS_OP_ACCOUNT="acct", **{ref: "op://v/i/c"}
+                    "curate",
+                    OP_HANG="1",
+                    config={
+                        "secrets.onepassword_account_ref": "acct",
+                        ref: "op://v/i/c",
+                    },
                 )
                 self.assertLess(time.monotonic() - start, 10)
                 self.assertEqual(proc.returncode, 1)
@@ -756,10 +785,10 @@ class SignInGate(unittest.TestCase):
 
     def test_anthropic_is_offered_only_when_the_bedrock_token_is_the_read_left(self):
         # The Linear key is still to read, so `anthropic` would refuse too.
-        proc, _ = self._run("curate", OP_RC="1", **self._COORDS)
+        proc, _ = self._run("curate", OP_RC="1", config=_COORDS)
         self.assertNotIn("curate anthropic", proc.stderr)
-        coords = {"DS_OP_BEDROCK_REF": "op://v/b/c", **self._COORDS}
-        proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", **coords)
+        coords = {"secrets.bedrock_api_key_ref": "op://v/b/c", **_COORDS}
+        proc, _ = self._run("curate", OP_RC="1", LINEAR_API_KEY="held", config=coords)
         self.assertIn("launch `curate anthropic` instead", proc.stderr)
 
     def test_a_morning_role_holds_its_starting_mark_only_while_it_runs(self):
@@ -773,18 +802,21 @@ class SignInGate(unittest.TestCase):
         (self.state / "calls").unlink()
         _, calls = self._run("schedule")
         self.assertIn("starting ", calls)
-        self._run("curate", OP_RC="1", **self._COORDS)
+        self._run("curate", OP_RC="1", config=_COORDS)
         self.assertEqual(list(self.state.glob("*-starting-*")), [])
 
     def test_no_pending_read_means_no_probe(self):
-        _, calls = self._run("curate", LINEAR_API_KEY="held", **self._COORDS)
+        _, calls = self._run("curate", LINEAR_API_KEY="held", config=_COORDS)
         self.assertEqual(calls[0], "enter")
 
     def test_anthropic_does_not_wait_on_the_bedrock_token(self):
-        coords = {"DS_OP_ACCOUNT": "acct", "DS_OP_BEDROCK_REF": "op://v/b/c"}
-        _, calls = self._run("curate", "anthropic", OP_RC="1", **coords)
+        coords = {
+            "secrets.onepassword_account_ref": "acct",
+            "secrets.bedrock_api_key_ref": "op://v/b/c",
+        }
+        _, calls = self._run("curate", "anthropic", OP_RC="1", config=coords)
         self.assertEqual(calls[0], "enter")
-        _, calls = self._run("analyze", OP_RC="1", **coords)
+        _, calls = self._run("analyze", OP_RC="1", config=coords)
         self.assertEqual(calls[-1], "op read")
 
     def test_a_launch_with_no_successful_reply_is_set_aside(self):
@@ -806,8 +838,7 @@ class SignInGate(unittest.TestCase):
 
 #: The real `_ds_upkeep`, with `python3` and the secrets fetch stubbed: the
 #: helper must return 0 whatever the pass does, and skip it on the off switch.
-#: The manifest names two variables: one the profile assigns but never exports,
-#: one it exports.
+#: A plain assignment in the tab's shell must never reach the pass.
 _UPKEEP_SCRIPT = """
 source "$INIT" 2>/dev/null
 _DS_REPO="$REPO"
@@ -815,15 +846,12 @@ _ds_secrets() { : }
 [[ -n "$NOTES" ]] && _ds_prelaunch_notes() { print -r -- "$NOTES" }
 python3() {
   print -r -- "$*" >> "$CALLS"
-  [[ "$*" == *--names* ]] && { print -l -- DS_PROBE_KNOB DS_PROBE_EXPORTED; return 0 }
   print -r -- "SEEN=$(printenv DS_PROBE_KNOB)" >> "$CALLS"
-  print -r -- "UNEXPORTED=$(printenv DS_CONFIG_UNEXPORTED)" >> "$CALLS"
   # A Ctrl-C reaches the whole foreground group; signal the shell as a tty would.
   [[ -n "$INTERRUPT" ]] && { kill -INT $$; return 130 }
   return ${PASS_RC:-0}
 }
 DS_PROBE_KNOB=plain
-export DS_PROBE_EXPORTED=1
 _ds_upkeep
 print -r -- "AFTER=$(printenv DS_PROBE_KNOB)" >> "$CALLS"
 """
@@ -831,12 +859,16 @@ print -r -- "AFTER=$(printenv DS_PROBE_KNOB)" >> "$CALLS"
 
 @unittest.skipUnless(ZSH, _NEEDS_ZSH)
 class UpkeepHelper(unittest.TestCase):
-    def _upkeep(self, **extra: str) -> tuple[subprocess.CompletedProcess, str]:
+    def _upkeep(
+        self, config=None, **extra: str
+    ) -> tuple[subprocess.CompletedProcess, str]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         calls = Path(tmp.name) / "calls"
         calls.touch()
-        env = hermetic_env(Path(tmp.name) / "claude-home")
+        env = hermetic_env(
+            Path(tmp.name) / "claude-home", config=typed_config(config or {})
+        )
         env |= {"INIT": str(INIT), "REPO": str(REPO), "CALLS": str(calls), **extra}
         proc = subprocess.run(
             [ZSH, "-c", _UPKEEP_SCRIPT],
@@ -859,18 +891,12 @@ class UpkeepHelper(unittest.TestCase):
         _, calls = self._upkeep()
         self.assertNotIn("--note", calls)
 
-    def test_a_plain_profile_assignment_reaches_the_pass_and_only_the_pass(self):
-        # The config step reads its environment; a profile's unexported model
-        # id must reach it, and the export must not outlive the helper.
+    def test_nothing_is_handed_to_the_pass(self):
+        # The config step reads the dev config itself; the shell exports
+        # nothing to it, so a plain assignment stays the shell's.
         _, calls = self._upkeep()
-        self.assertIn("SEEN=plain", calls.splitlines())
+        self.assertIn("SEEN=", calls.splitlines())
         self.assertIn("AFTER=", calls.splitlines())
-
-    def test_the_pass_is_told_which_variables_only_it_reaches(self):
-        # The plain assignment is named, so the check can flag a tool-read
-        # row; the exported one is not.
-        _, calls = self._upkeep()
-        self.assertIn("UNEXPORTED=DS_PROBE_KNOB", calls.splitlines())
 
     def test_a_failed_pass_warns_and_still_returns_zero(self):
         proc, _ = self._upkeep(PASS_RC="3")
@@ -884,11 +910,11 @@ class UpkeepHelper(unittest.TestCase):
         self.assertNotIn("failed", proc.stderr)
 
     def test_the_off_switch_runs_nothing(self):
-        proc, calls = self._upkeep(DS_SKIP_UPKEEP="1")
+        proc, calls = self._upkeep(config={"upkeep.skip": "1"})
         self.assertEqual(proc.returncode, 0)
         # Only the script's own trailing probe line; no python3 call at all.
         self.assertEqual(calls, "AFTER=\n")
-        self.assertIn("DS_SKIP_UPKEEP=1", proc.stderr)
+        self.assertIn("upkeep.skip is on", proc.stderr)
 
 
 if __name__ == "__main__":

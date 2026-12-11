@@ -2,42 +2,38 @@
 
 Skills that **file** Linear issues (`linear-task`,
 `trim-context`, `schedule`) resolve the
-filing destination — team, project, assignee — from **environment
-variables**, never hard-coded UUIDs. (Skills that only **update**
+filing destination — team, project, assignee — from the **dev
+config**, never hard-coded UUIDs. (Skills that only **update**
 an existing issue by id — `init-pr`, `review-pr` — need no
-destination.) Set them once in your
-shell profile (`~/.zshrc`):
+destination.) Set them once in the base checkout's untracked
+`.claude/config/dev.toml` (`dev.example.toml` beside it is the
+template):
 
-```sh
-export LINEAR_TEAM_ID=…
-export LINEAR_PROJECT_ID=…
-export LINEAR_ASSIGNEE_ID=…
-# Used by the schedule skill — the "Planning" document the scheduler
-# bootstraps from and writes its decisions back into:
-export LINEAR_PLANNING_DOC_ID=…
-# NOTE: LINEAR_API_KEY belongs here by rights — it has two
-# consumers. The Python board tools are not MCP clients: they
-# talk to the GraphQL API directly, with a personal key sent
-# BARE in the Authorization header. The locally configured
-# Linear MCP server needs the same key, but prefixed with
-# `Bearer` — see "Two ways to reach Linear's MCP" below; the
-# bare form 401s there. It is NOT set here, though: it is a
-# secret, so it is resolved from 1Password at session launch.
-# See session-secrets.md, "Launch-time resolution".
+```toml
+[linear]
+team_id = "…"
+project_id = "…"
+assignee_id = "…"
+# The "Planning" document the scheduler bootstraps from and the
+# curator writes back into:
+planning_doc_id = "…"
 ```
 
-Skills read these at run time with a bare `printenv`, **one variable
-per call** — `printenv LINEAR_TEAM_ID`, then
-`printenv LINEAR_PROJECT_ID`, then `printenv LINEAR_ASSIGNEE_ID`. Do
-**not** fold them into one
-`printenv LINEAR_TEAM_ID LINEAR_PROJECT_ID LINEAR_ASSIGNEE_ID`: macOS /
-BSD `printenv` honors only its **first** operand, so the combined form
-returns just `LINEAR_TEAM_ID` and the skill wrongly concludes the
-other two are unset and halts. Each bare
-call still matches the same `Bash(printenv:*)` allow-rule, so none of
-them re-prompt. A new Linear-filing skill must follow the same
-pattern: reference the variable **names**, and keep the resolved
-UUIDs out of every committed file.
+`LINEAR_API_KEY` is not set there: it is a secret, resolved from
+1Password at session launch (`session-secrets.md` → "Launch-time
+resolution"). It has two consumers. The Python board tools talk to
+the GraphQL API directly with the key sent **bare** in the
+Authorization header; the locally configured Linear MCP server needs
+the same key prefixed with `Bearer` ("Two ways to reach Linear's MCP"
+below), and the bare form 401s there.
+
+**A tool reads the ids itself** (`linear_issue.py create`,
+`planning_doc.py`), so a skill fetches an id only to type it into an
+MCP call, with one bare `get` per key, the one key `get` takes:
+`python3 .claude/tools/dev_config.py get linear.team_id`. `get`
+prints a knob, a toggle or a Linear id and refuses anything else. A
+new Linear-filing skill follows the same pattern: reference the key
+**names**, and keep the resolved UUIDs out of every committed file.
 
 **The trim-lever pipeline runs on the daily digest.** Sessions **report**; the
 analyst **judges**. A session ends by writing what it kept running into in its

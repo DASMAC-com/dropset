@@ -14,9 +14,13 @@ enforced on a checkout.
 files: the verb table, architect sessions, the login gates,
 substrate, the model tiers and the rest of the verb family) are
 *committed*, at `.claude/shell/init.zsh` — the shell profile keeps only
-a one-line `source` of them, and only their 1Password coordinates stay
-untracked. See `session-helpers.md` → "Why committed" for why that
-half moved into the repo while everything else here stayed out of it.
+a one-line `source` of them. Their runtime config (model ids,
+1Password coordinates, Linear ids, fleet knobs) is the base
+checkout's untracked `.claude/config/dev.toml`, read at each point of
+use through `.claude/tools/dev_config.py` and never exported (its
+manifest, `dev.manifest.json`, types each key). See
+`session-helpers.md` → "Why committed" for why that half moved into the
+repo while everything else here stayed out of it.
 
 This file is an index; no rule lives here. Each file below holds one
 topic:

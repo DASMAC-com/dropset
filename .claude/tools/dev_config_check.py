@@ -15,10 +15,12 @@ migration's last step):
 * every getter call names a row: ``dev_config.get`` / ``require`` with a
   literal key anywhere, and, in a file importing the module, any ``get`` /
   ``require`` call (bare, aliased or on an instance) whose literal key starts
-  with a manifest section; and every key a ``dev_config.py shell`` / ``get``
-  command names in the shell init or a skill. A call split across lines is
-  not seen; a non-config call shaped like one (``d.get("models.x")``) in an
-  importing file reports an unknown key, failing loud rather than open;
+  with a manifest section; every key a ``dev_config.py shell`` / ``get``
+  command names in the shell init or a skill; and every literal key of a
+  ``_ds_cfg`` call in the shell init, its backslash continuations joined.
+  Any other call split across lines is not seen; a non-config call shaped
+  like one (``d.get("models.x")``) in an importing file reports an unknown
+  key, failing loud rather than open;
 * every row is read, by a getter or still by its ``env`` name (a whole name
   on a non-comment shell init line, a quoted literal in a tool or hook, a
   ``printenv`` in a skill);
@@ -43,7 +45,9 @@ since a rate table's keys are model ids), and each key whose file value
 differs from the environment's ``env`` value, by name only (an unset toggle
 equals ``0``). A model id, a rate, a coordinate, a guard name or a Linear id
 is never printed: only a knob or toggle value appears, and only under
-``--verbose``.
+``--verbose``. ``--live --json`` prints one object instead, for the upkeep
+pass's ``config`` step: ``line`` (leading with any missing row), ``missing``,
+``unknown`` and ``differs``, or ``line`` and ``error`` for an unreadable file.
 
 Exit 0 clean, 1 drift (static) or a missing required row or unreadable file
 (live), 2 on an unreadable or malformed manifest. Standard library only.
@@ -93,6 +97,9 @@ PY_ANY = re.compile(rf"""\b(?:get|require)\(\s*["']({KEY})["']""")
 #: The keys after a CLI call, up to a redirect, comment or separator. A quote
 #: does not stop it: a key may be quoted, and `"$(...)"` already ends at `)`.
 CLI_CALL = re.compile(r"""dev_config\.py["']?\s+(?:shell|get)\s+([^\n;|&)`<>#]*)""")
+#: The shell init's own reader helper, ``_ds_cfg <key>...`` (``_dropset_cfg``
+#: once the internal prefix is renamed), whose keys are what it reads.
+SHELL_CALL = re.compile(r"""\b_(?:ds|dropset)_cfg\s+([^\n;|&)`<>#]*)""")
 CLI_KEY = re.compile(rf"(?<![\w.-])({KEY})(?![\w.])")
 #: A name segment `--live` may print; any other (a model id) is masked.
 PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_]*")
@@ -180,8 +187,26 @@ def _lines(path: Path, comments: str | None):
         yield n, line
 
 
-def _cli_keys(line: str) -> list[str]:
-    return [k for m in CLI_CALL.finditer(line) for k in CLI_KEY.findall(m[1])]
+def _cli_keys(line: str, calls: tuple[re.Pattern, ...] = (CLI_CALL,)) -> list[str]:
+    return [
+        k for call in calls for m in call.finditer(line) for k in CLI_KEY.findall(m[1])
+    ]
+
+
+def _joined(lines):
+    """Shell lines with each backslash continuation folded into its first line,
+    which keeps that line's number: a reader call may wrap its keys."""
+    held: tuple[int, str] | None = None
+    for n, line in lines:
+        if held:
+            n, line = held[0], held[1] + " " + line
+            held = None
+        if line.endswith("\\"):
+            held = (n, line[:-1])
+            continue
+        yield n, line
+    if held:
+        yield held
 
 
 def scan(root: Path, manifest: Manifest) -> Reads:
@@ -208,8 +233,9 @@ def scan(root: Path, manifest: Manifest) -> Reads:
                 reads.env.setdefault(name, []).append(where)
             for name, value in shell_default.findall(line):
                 default(name, value)
-            for key in _cli_keys(line):
-                reads.getter(key, where)
+        for n, line in _joined(_lines(root / rel, "#")):
+            for key in _cli_keys(line, (CLI_CALL, SHELL_CALL)):
+                reads.getter(key, f"{rel}:{n}")
     for directory in PYTHON_DIRS:
         for path in sorted((root / directory).glob("*.py")):
             if path.name in NOT_READERS:
@@ -393,6 +419,9 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
         "--file", type=Path, help="the dev config (live; default: the reader's)"
     )
     parser.add_argument("--verbose", action="store_true", help="live: every set row")
+    parser.add_argument(
+        "--json", action="store_true", help="live: one object, the upkeep step's"
+    )
     args = parser.parse_args(argv)
     try:
         manifest = load(root / MANIFEST)
@@ -413,13 +442,24 @@ def main(argv: list[str] | None = None, env=None, root: Path = REPO) -> int:
     try:
         missing, set_lines, unknown, differs = live_report(manifest, config, environ)
     except dc.DevConfigError as err:
-        print(f"dev-config-check: {err}", file=sys.stderr)
+        if args.json:
+            line = f"config: unreadable: {err}"
+            print(json.dumps({"line": line, "missing": [], "error": str(err)}))
+        else:
+            print(f"dev-config-check: {err}", file=sys.stderr)
         return 1
-    print(
-        f"dev-config-check: {len(missing)} required missing, {len(set_lines)} set,"
+    summary = (
+        f"{len(missing)} required missing, {len(set_lines)} set,"
         f" {len(manifest.rows) - len(set_lines) - len(missing)} at default or unset,"
         f" {len(unknown)} unknown, {len(differs)} differ from the environment"
     )
+    if args.json:
+        # One line leading with what is missing; names only, never a value.
+        lead = f"MISSING {', '.join(missing)}; " if missing else ""
+        out = {"line": f"config: {lead}{summary}", "missing": missing}
+        print(json.dumps({**out, "unknown": unknown, "differs": differs}))
+        return 1 if missing else 0
+    print(f"dev-config-check: {summary}")
     for key in missing:
         print(f"MISSING: {key}")
     for key in unknown:

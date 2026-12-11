@@ -23,7 +23,7 @@ the session instead. A hook cannot be skipped by a session that never idles:
   resume of the holding session itself gets the finish-the-cycle line.
 
 A sub-agent's tool call (a payload carrying `agent_id`) is skipped, so a lens
-never uses up the main session's crossing. It acts only when `$DS_DAILY_KIND`
+never uses up the main session's crossing. It acts only when `$DROPSET_DAILY_KIND`
 names a cycling kind (`plan`, `curate`), which the launchers set, so it is a
 no-op in every other session. It fails open: any error writes nothing and exits
 0, so it never wedges a session.
@@ -105,11 +105,16 @@ def _self_test() -> int:
         return None
 
     ask = {"hook_event_name": "PreToolUse", "tool_name": ASK_TOOL}
-    curate = {"DS_DAILY_KIND": "curate"}
-    plan = {"DS_DAILY_KIND": "plan"}
+    curate = {"DROPSET_DAILY_KIND": "curate"}
+    plan = {"DROPSET_DAILY_KIND": "plan"}
     cases = [
         ({}, {"hook_event_name": "PostToolUse"}, due, None),
-        ({"DS_DAILY_KIND": "analyze"}, {"hook_event_name": "PostToolUse"}, due, None),
+        (
+            {"DROPSET_DAILY_KIND": "analyze"},
+            {"hook_event_name": "PostToolUse"},
+            due,
+            None,
+        ),
         (curate, {"hook_event_name": "PostToolUse"}, calm, None),
         (curate, {"hook_event_name": "PostToolUse", "agent_id": "a1"}, due, None),
         (curate, {"hook_event_name": "Stop"}, due, None),

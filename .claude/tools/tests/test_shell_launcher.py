@@ -20,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests import issue_grammar
+from tests import issue_grammar, shell_config
 
 INIT = Path(__file__).resolve().parents[2] / "shell" / "init.zsh"
 
@@ -45,23 +45,27 @@ exit $rc
 """
 
 TIERS = {
-    "DS_MODEL_EXECUTOR": "claude-exec-1[1m]",
-    "DS_MODEL_HELPER": "claude-help-1[1m]",
-    "DS_MODEL_BACKGROUND": "claude-bg-1",
+    "models.executor": "claude-exec-1[1m]",
+    "models.helper": "claude-help-1[1m]",
+    "models.background": "claude-bg-1",
 }
 
 
 #: The fleet knobs every launch requires (the cargo pair while the pool is
 #: on); a test unsets one by passing "".
 FLEET = {
-    "DS_FLEET_TOTAL": "16",
-    "DS_FLEET_CPU_LOAD_MAX": "16",
-    "DS_CARGO_LANES": "2",
+    "fleet.total": "16",
+    "fleet.cpu_load_max": "16",
+    "cargo_pool.lanes": "2",
     "CARGO_BUILD_JOBS": "8",
 }
 
 
-BASE_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+#: This interpreter first: the shell init's dev config reader needs a Python
+#: with `tomllib` (3.11+), which a system `/usr/bin/python3` may not be.
+BASE_PATH = (
+    f"{os.path.dirname(sys.executable)}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+)
 
 
 def run(command: str, **env: str) -> subprocess.CompletedProcess:
@@ -69,14 +73,10 @@ def run(command: str, **env: str) -> subprocess.CompletedProcess:
         ["zsh", "-fc", SCRIPT, "zsh", str(INIT), command],
         capture_output=True,
         text=True,
-        env={
-            "PATH": BASE_PATH,
-            # No launch here reaches the network; `SecretsGateTest` turns the
-            # probe back on with a stub in its place.
-            "DS_SECRETS_VERIFY": "0",
-            **FLEET,
-            **env,
-        },
+        # A dotted key is the case's dev config, written to a fixture file;
+        # no launch here reaches the network (`shell_config.BASE`), and
+        # `SecretsGateTest` turns the probe back on with a stub in its place.
+        env=shell_config.shell_env({"PATH": BASE_PATH, **FLEET, **env}),
         check=False,
     )
 
@@ -160,7 +160,8 @@ class SharedLauncherTest(unittest.TestCase):
                 f"_ds_secrets() {{ :; }}; python3() {{ :; }}; _DS_REPO='{d}'; "
                 "TTY=/dev/ttys999; _ds_upkeep",
                 TERM_PROGRAM="iTerm.app",
-                **env,
+                # The attend mark is a stub here; a case turns iTerm off.
+                **{"iterm.disabled": "0", **env},
             )
             self.assertEqual(got.returncode, 0, got.stderr)
             return log.read_text().strip() if log.exists() else None
@@ -169,14 +170,14 @@ class SharedLauncherTest(unittest.TestCase):
         self.assertEqual(self._upkeep(), "--tty /dev/ttys999 --mark")
 
     def test_iterm_disabled_skips_the_upkeep_mark(self) -> None:
-        self.assertIsNone(self._upkeep(DS_ITERM_DISABLED="1"))
+        self.assertIsNone(self._upkeep(**{"iterm.disabled": "1"}))
 
     def test_an_unresolved_helper_refuses_a_bedrock_launch(self) -> None:
-        tiers = {k: v for k, v in TIERS.items() if k != "DS_MODEL_HELPER"}
+        tiers = {k: v for k, v in TIERS.items() if k != "models.helper"}
         got = run('_ds_claude "claude-adv-1[1m]"', CLAUDE_CODE_USE_BEDROCK="1", **tiers)
         self.assertEqual(got.returncode, 1)
         self.assertNotIn("in", sections(got.stdout))
-        self.assertIn("DS_MODEL_HELPER", got.stderr)
+        self.assertIn("models.helper", got.stderr)
 
     def test_an_unset_fleet_knob_refuses_every_launch_and_names_it(self) -> None:
         for var in FLEET:
@@ -188,10 +189,9 @@ class SharedLauncherTest(unittest.TestCase):
 
     def test_a_malformed_fleet_knob_refuses_as_the_probe_would(self) -> None:
         for var, raw in (
-            ("DS_FLEET_TOTAL", " "),
-            ("DS_FLEET_TOTAL", "2.5"),
-            ("DS_FLEET_CPU_LOAD_MAX", "lots"),
-            ("DS_CARGO_LANES", "0"),
+            ("fleet.total", "2.5"),
+            ("fleet.cpu_load_max", "lots"),
+            ("cargo_pool.lanes", "0"),
             ("CARGO_BUILD_JOBS", "8.5"),
         ):
             with self.subTest(var=var, raw=raw):
@@ -200,26 +200,31 @@ class SharedLauncherTest(unittest.TestCase):
                 self.assertNotIn("in", sections(got.stdout))
                 self.assertIn(f"{var} ('{raw}') is not", got.stderr)
 
-    def test_the_fleet_knobs_reach_the_session_exported(self) -> None:
-        # Plain shell assignments, as a profile might make them: the probe the
-        # session runs reads its environment, so the launch must export them.
+    def test_no_fleet_knob_is_exported_and_the_job_bound_is(self) -> None:
+        # The probe reads the dev config itself, so no knob rides the
+        # environment; cargo reads its job bound from it, so a plain profile
+        # assignment of it is exported.
         got = run(
-            "DS_FLEET_TOTAL=12; DS_FLEET_CPU_LOAD_MAX=9.5; DS_CARGO_LANES=3; "
             "CARGO_BUILD_JOBS=6; _ds_claude m; "
-            'print -r -- "EXPORTED=$(printenv DS_FLEET_TOTAL)"; '
+            'print -r -- "TOTAL=$(printenv fleet_total)"; '
             'print -r -- "JOBS=$(printenv CARGO_BUILD_JOBS)"',
-            **{k: "" for k in FLEET},
+            **{"fleet.total": "12", "CARGO_BUILD_JOBS": ""},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertIn("EXPORTED=12", got.stdout.splitlines())
+        self.assertIn("TOTAL=", got.stdout.splitlines())
         self.assertIn("JOBS=6", got.stdout.splitlines())
 
     def test_the_cargo_knobs_bind_only_while_the_pool_is_on(self) -> None:
-        unset = {"DS_CARGO_LANES": "", "CARGO_BUILD_JOBS": ""}
+        unset = {"cargo_pool.lanes": "", "CARGO_BUILD_JOBS": ""}
         refused = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **unset)
         self.assertEqual(refused.returncode, 1)
         self.assertIn("CARGO_BUILD_JOBS is unset", refused.stderr)
-        off = run('_ds_claude "claude-adv-1[1m]"', **TIERS, **unset, DS_CARGO_POOL="0")
+        off = run(
+            '_ds_claude "claude-adv-1[1m]"',
+            **TIERS,
+            **unset,
+            **{"cargo_pool.enabled": "0"},
+        )
         self.assertEqual(off.returncode, 0, off.stderr)
 
 
@@ -251,7 +256,7 @@ def op_env(tmp: str) -> dict[str, str]:
     log = Path(tmp) / "op.log"
     log.touch()
     path = f"{bin_dir}:{os.path.dirname(sys.executable)}:{BASE_PATH}"
-    return {"PATH": path, "OP_LOG": str(log), "DS_OP_READ_TIMEOUT": "0.5"}
+    return {"PATH": path, "OP_LOG": str(log), "timeouts.op_read_s": "0.5"}
 
 
 #: A stub `claude` that appends to `$OP_LOG` beside the `op` calls; the reads
@@ -261,10 +266,10 @@ claude() { print -r -- claude >> "$OP_LOG"; }
 """
 
 OP_REFS = {
-    "DS_OP_ACCOUNT": "acct.example.com",
-    "DS_OP_LINEAR_REF": "op://vault/linear/credential",
-    "DS_OP_GITHUB_REF": "op://vault/github/credential",
-    "DS_OP_BEDROCK_REF": "op://vault/bedrock/credential",
+    "secrets.onepassword_account_ref": "acct.example.com",
+    "secrets.linear_api_key_ref": "op://vault/linear/credential",
+    "secrets.github_mcp_pat_ref": "op://vault/github/credential",
+    "secrets.bedrock_api_key_ref": "op://vault/bedrock/credential",
 }
 
 
@@ -424,7 +429,7 @@ class SecretsGateTest(unittest.TestCase):
                 GATE_STUBS + command,
                 **stub,
                 **{
-                    "DS_SECRETS_VERIFY": "1",
+                    "fleet.secrets_verify": "1",
                     "OP_VALUE": "good",
                     **(OP_REFS if refs else {}),
                     **env,
@@ -511,7 +516,7 @@ class SecretsGateTest(unittest.TestCase):
                 OP_LOG=str(log),
                 LINEAR_API_KEY="good",
                 GITHUB_MCP_PAT="old",
-                **{"DS_SECRETS_VERIFY": "1", **OP_REFS},
+                **{"fleet.secrets_verify": "1", **OP_REFS},
             )
             calls = log.read_text().splitlines()
         self.assertEqual(got.returncode, 0)  # the print after the refusal
@@ -520,7 +525,7 @@ class SecretsGateTest(unittest.TestCase):
         self.assertEqual(calls, ["probe"])
 
     def test_a_rejected_value_whose_own_ref_is_unset_is_kept(self) -> None:
-        refs = {k: v for k, v in OP_REFS.items() if k != "DS_OP_GITHUB_REF"}
+        refs = {k: v for k, v in OP_REFS.items() if k != "secrets.github_mcp_pat_ref"}
         got, calls = self.launch(
             '_ds_claude m; print -r -- "held=$GITHUB_MCP_PAT"',
             refs=False,
@@ -536,7 +541,9 @@ class SecretsGateTest(unittest.TestCase):
         # No stub for python3: the committed probe's own line format reaches
         # the gate. Both secrets unset, so it answers without the network.
         stub = GATE_STUBS.split("python3() {")[0] + "claude() { print claude; }\n"
-        got = run(stub + "_ds_claude m", DS_SECRETS_VERIFY="1", OP_LOG="/dev/null")
+        got = run(
+            stub + "_ds_claude m", **{"fleet.secrets_verify": "1"}, OP_LOG="/dev/null"
+        )
         self.assertEqual(got.returncode, 1)
         self.assertIn("dropset: linear: FAIL — LINEAR_API_KEY unset", got.stderr)
         self.assertIn("dropset: github: FAIL — GITHUB_MCP_PAT unset", got.stderr)
@@ -551,7 +558,7 @@ class SecretsGateTest(unittest.TestCase):
         self.assertNotIn("claude", calls)
 
     def test_the_toggle_skips_the_probe(self) -> None:
-        got, calls = self.launch("_ds_claude m", DS_SECRETS_VERIFY="0")
+        got, calls = self.launch("_ds_claude m", **{"fleet.secrets_verify": "0"})
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(calls, ["claude"])
 
@@ -621,12 +628,11 @@ class HandoffTakeTest(unittest.TestCase):
                     with open(secrets_handoff.fifo_path(state, key), "rb") as pipe:
                         pipe.read()
             stub = op_env(tmp)
+            # One mapping, so a case's own entry overrides a default.
+            merged = {**stub, **OP_REFS, **TIERS, "timeouts.handoff_read_s": "0.5"}
             got = run(
                 f"{stubs}_DS_SUBSTRATE_DIR='{state}'; {command}",
-                **stub,
-                **OP_REFS,
-                **TIERS,
-                **{"DS_HANDOFF_READ_TIMEOUT": "0.5", **extra},
+                **{**merged, **extra},
             )
             if handoff:
                 handoff.finish()
@@ -815,7 +821,7 @@ class HandoffTakeTest(unittest.TestCase):
         got, calls, pipes = self.launch(
             f"_ds_launch_key=1234; _ds_secrets; _ds_bedrock_env; {HELD}",
             env=HANDED_ALL,
-            DS_SECRETS_HANDOFF="0",
+            **{"fleet.secrets_handoff": "0"},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertIn("linear=secret github=secret bedrock=secret\n", got.stdout)
@@ -828,7 +834,7 @@ class HandoffTakeTest(unittest.TestCase):
         got, calls, _ = self.launch(
             f"_ds_bedrock_env; {HELD}; {PARKED}",
             key=None,
-            DS_SECRETS_HANDOFF="0",
+            **{"fleet.secrets_handoff": "0"},
             _DS_HANDOFF_BEDROCK="bedrock_HANDED_STUB3",
         )
         self.assertIn("bedrock=secret\n", got.stdout)
@@ -878,7 +884,7 @@ class HandoffTakeTest(unittest.TestCase):
             "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
             env=stale,
             stubs=GATE_STUBS,
-            DS_SECRETS_VERIFY="1",
+            **{"fleet.secrets_verify": "1"},
             OP_VALUE="good",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -908,7 +914,7 @@ class HandoffTakeTest(unittest.TestCase):
             "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
             env=stale,
             stubs=GATE_STUBS,
-            DS_SECRETS_VERIFY="1",
+            **{"fleet.secrets_verify": "1"},
             OP_VALUE="good",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -945,7 +951,7 @@ class HandoffTakeTest(unittest.TestCase):
             prefix + self.BEDROCK_LAUNCH,
             env=env,
             stubs=GATE_STUBS,
-            DS_SECRETS_VERIFY="1",
+            **{"fleet.secrets_verify": "1"},
             OP_VALUE="good",
             **extra,
         )
@@ -998,7 +1004,7 @@ class HandoffTakeTest(unittest.TestCase):
                 "AWS_BEARER_TOKEN_BEDROCK": "good_HANDED_STUB3",
             },
             stubs=GATE_STUBS,
-            DS_SECRETS_VERIFY="1",
+            **{"fleet.secrets_verify": "1"},
         )
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(
@@ -1008,7 +1014,7 @@ class HandoffTakeTest(unittest.TestCase):
 
     def test_a_stale_handed_bedrock_token_with_no_reference_refuses(self) -> None:
         got, calls, _ = self.bedrock_launch(
-            "old_HANDED_STUB3", prefix="DS_OP_BEDROCK_REF=''; "
+            "old_HANDED_STUB3", **{"secrets.bedrock_api_key_ref": ""}
         )
         self.assertIn("dropset: bedrock: FAIL — rejected (HTTP 403)", got.stderr)
         self.assertIn("refusing to launch", got.stderr)
@@ -1026,8 +1032,8 @@ class HandoffTakeTest(unittest.TestCase):
                 "AWS_BEARER_TOKEN_BEDROCK": "old_HANDED_STUB3",
             },
             stubs=GATE_STUBS + aws,
-            DS_SECRETS_VERIFY="1",
-            DS_BEDROCK_PROBE="1",
+            **{"fleet.secrets_verify": "1"},
+            **{"bedrock.probe": "1"},
             OP_VALUE="good",
         )
         self.assertEqual(got.returncode, 0, got.stderr)
@@ -1067,7 +1073,7 @@ class HandoffTakeTest(unittest.TestCase):
             "_ds_launch_key=1234; _ds_secrets; _ds_claude m",
             env=stale,
             stubs=GATE_STUBS,
-            DS_SECRETS_VERIFY="1",
+            **{"fleet.secrets_verify": "1"},
             OP_VALUE="good",
             OP_HANG_ON="github",
         )
@@ -1112,7 +1118,7 @@ class RemovedVerbsTest(unittest.TestCase):
             "_ds_base() { :; }; _ds_secrets() { :; }; "
         )
         with tempfile.TemporaryDirectory() as home:
-            env = {"CLAUDE_CONFIG_DIR": home, "DS_MODEL_ADVISOR": "claude-adv-1[1m]"}
+            env = {"CLAUDE_CONFIG_DIR": home, "models.advisor": "claude-adv-1[1m]"}
             env.update(TIERS)
             for role in ("task", "chore", "architect"):
                 with self.subTest(role=role):
@@ -1368,7 +1374,7 @@ class IssueRefusalSignoutTest(unittest.TestCase):
     TITLE = '_ds_issue_line() {{ _DS_OP_READ=1; REPLY="{line}"; }}; '
 
     CASES = (
-        ("task, unresolved tier", "task bedrock", "", {"DS_MODEL_EXECUTOR": ""}),
+        ("task, unresolved tier", "task bedrock", "", {"models.executor": ""}),
         ("task, base-repo refusal", "task bedrock", "_ds_base() { return 1; }; ", {}),
         (
             "task, substrate-enter refusal",
@@ -1377,7 +1383,7 @@ class IssueRefusalSignoutTest(unittest.TestCase):
             {},
         ),
         ("task, no session id", "task bedrock", "_ds_new_sid() { :; }; ", {}),
-        ("chore, unresolved tier", "chore bedrock", "", {"DS_MODEL_HELPER": ""}),
+        ("chore, unresolved tier", "chore bedrock", "", {"models.helper": ""}),
         (
             "chore, substrate-enter refusal",
             "chore bedrock",
@@ -1395,7 +1401,7 @@ class IssueRefusalSignoutTest(unittest.TestCase):
             "architect, substrate-enter refusal",
             "architect bedrock",
             "_ds_substrate_enter() { return 1; }; ",
-            {"DS_MODEL_ADVISOR": "claude-adv-1[1m]"},
+            {"models.advisor": "claude-adv-1[1m]"},
         ),
         ("no launch role", "bogus bedrock", "", {}),
     )
@@ -1537,7 +1543,7 @@ class FleetVerbTest(unittest.TestCase):
         self.assertEqual(calls, [])
 
     def test_the_listing_and_the_off_switch_read_no_token(self) -> None:
-        for words, env in (("", {}), ("go", {"DS_SECRETS_HANDOFF": "0"})):
+        for words, env in (("", {}), ("go", {"fleet.secrets_handoff": "0"})):
             with self.subTest(words=words, env=env):
                 out, calls = self.fleet(words, **env)
                 self.assertIn("tool handover= ", out)
@@ -1604,11 +1610,12 @@ class ClassStampTest(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                env={
-                    "PATH": f"{bin_dir}:/usr/bin:/bin",
-                    "DS_SECRETS_VERIFY": "0",
-                    **FLEET,
-                },
+                env=shell_config.shell_env(
+                    {
+                        "PATH": f"{bin_dir}:{os.path.dirname(sys.executable)}:/usr/bin:/bin",
+                        **FLEET,
+                    }
+                ),
                 check=False,
             )
             self.assertEqual(got.returncode, 0, got.stderr)

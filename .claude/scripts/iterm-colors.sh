@@ -88,9 +88,9 @@ OPERATOR_PROMPT_STAMP="${ITERM_OPERATOR_PROMPT_STAMP:-/tmp/iterm-operator-prompt
 boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
 # Whether this session is a daily tab, the scheduler's, curator's or analyst's:
-# `$DS_DAILY_KIND`, which each daily launcher exports into the client.
+# `$DROPSET_DAILY_KIND`, which each daily launcher exports into the client.
 daily_tab() {
-  case "${DS_DAILY_KIND:-}" in
+  case "${DROPSET_DAILY_KIND:-}" in
     plan | curate | analyze) return 0 ;;
   esac
   return 1
@@ -241,7 +241,7 @@ heal_stale_permission() {
 # dialog flickers; too long and a waiting one surfaces late. Since the trigger
 # no longer fires for auto-approved calls, the window is no longer what stops
 # their flicker, so lengthening it cannot fix one. The operator tunes it with
-# DS_ITERM_PERM_DEBOUNCE_SECONDS in the runtime config; the session launcher
+# iterm.perm_debounce_seconds in the dev config; the session launcher
 # hands it over as ITERM_PERM_DEBOUNCE_SECONDS, which the monitor reads once at
 # start.
 PERM_DEBOUNCE_SECONDS="${ITERM_PERM_DEBOUNCE_SECONDS:-5}"

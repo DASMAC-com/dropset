@@ -221,16 +221,15 @@ message lands on a yellow already promoted (the usual case, five seconds
 being shorter than six), it is delivered then, once, under a
 `.permnotified` marker any other paint clears.
 
-**Tuning the debounce.** Set `DS_ITERM_PERM_DEBOUNCE_SECONDS` in the
-runtime config (default 5; a manifest row like every other value). The
+**Tuning the debounce.** Set `iterm.perm_debounce_seconds` in the
+dev config (default 5; a manifest row like every other value). The
 session launcher (`_ds_claude`) hands it to the hooks as
 `ITERM_PERM_DEBOUNCE_SECONDS`, the name `iterm-colors.sh` reads, and
-`runtime_config_check.py --static` holds the script's own fallback to
-the row's default through the row's `maps_to`. The value travels in
+the row's `maps_to` names the script whose own fallback matches the
+row's default. The value travels in
 each session's environment, and the per-tty monitor reads it **once at
 start** from the hook that spawned it. So a change reaches only sessions
-launched after it, from a shell that has re-read the profile (a new
-tab), and only once their tab's monitor is replaced:
+launched after the edit, and only once their tab's monitor is replaced:
 `python3 .claude/tools/iterm_deploy.py --restart` stops every monitor,
 and each starts again on its session's next hook with that session's
 value.
@@ -278,7 +277,7 @@ drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 
 ## Quiet message turns
 
-A scheduler, curator or analyst tab (`$DS_DAILY_KIND`) whose turn a
+A scheduler, curator or analyst tab (`$DROPSET_DAILY_KIND`) whose turn a
 cross-session message started ends as the message found the tab, not green,
 unless the session **needs the operator**, so a message it handled alone never
 moves the tab left: neutral, or the green of an unread reply or attend mark
@@ -353,13 +352,11 @@ exit. A split tab takes its panes' outermost daily role, else their leftmost
 worker kind. `session_dispatch.py` places a new tab by the same roles: a curator
 tab rightmost, another daily role just left of the rightmost curator tab, a
 worker left of the daily-role run; it reads a worker kind as no daily role. Set
-`DROPSET_DAILY_TABS_RIGHTMOST=0` in the runtime config to skip the daily roles'
-marker (the worker kind is independent of it); the daily-role tabs then sort
-like any other, a waiting one as an executor. The old name,
-`DS_PLAN_TAB_RIGHTMOST`, is not read: left in the config, it is ignored and the
-switch reads as on.
+`[iterm] daily_tabs_rightmost = false` in the dev config to skip the daily
+roles' marker (the worker kind is independent of it); the daily-role tabs then
+sort like any other, a waiting one as an executor.
 
-**Promotion** is set by `DROPSET_TAB_PROMOTE_MINUTES`, which the `issue`
+**Promotion** is set by `iterm.tab_promote_minutes`, which the `issue`
 and `analyze` launchers pass to the tab as `user.ds_promote_min` (iTerm
 starts the reorderer with no shell environment), so a change reaches a
 tab at its next launch or reopen. Unset, `0` or not a number means none.

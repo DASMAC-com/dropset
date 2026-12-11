@@ -5,7 +5,7 @@
 Each case sources the real init in a fresh zsh, changes directory the way a
 shell does, and reads the two variables back, so what is under test is what an
 operator's shell actually carries. Two cases are load-bearing: the off switch
-(`DS_CARGO_POOL=0` must leave both unset, or the documented switch does not
+(`[cargo_pool] enabled = false` must leave both unset, or the documented switch does not
 restore today's behavior) and the scope (outside a dropset checkout both must be
 unset, because in another Anchor repo a pooled target dir re-keys its program).
 """
@@ -52,6 +52,9 @@ _KEYS = ("RUSTC_WORKSPACE_WRAPPER", "CLIPPY_CONF_DIR")
 
 _UNSET = "<unset>"
 
+#: The dev config's off switch.
+_OFF = {"cargo_pool.enabled": False}
+
 
 @unittest.skipUnless(ZSH, _NEEDS_ZSH)
 class CargoPoolHarness(unittest.TestCase):
@@ -64,6 +67,7 @@ class CargoPoolHarness(unittest.TestCase):
         self,
         *dirs,
         env=None,
+        config=None,
         resource=False,
         pin="",
         init=INIT,
@@ -85,7 +89,10 @@ class CargoPoolHarness(unittest.TestCase):
         )
         script += "; ".join('print -r -- "${%s-%s}"' % (n, _UNSET) for n in names)
         child_env = hermetic_env(
-            Path(self.outside) / "claude-home", *_SUITE_OWNED_ENV, env=env
+            Path(self.outside) / "claude-home",
+            *_SUITE_OWNED_ENV,
+            env=env,
+            config=config,
         )
         result = subprocess.run(
             [ZSH, "-c", script],
@@ -99,7 +106,7 @@ class CargoPoolHarness(unittest.TestCase):
 
 class TheSwitchOffLeavesBothUnset(CargoPoolHarness):
     def test_switch_off_exports_neither_variable(self):
-        self.assertEqual(self._pool(REPO, env={"DS_CARGO_POOL": "0"}), (_UNSET, _UNSET))
+        self.assertEqual(self._pool(REPO, config=_OFF), (_UNSET, _UNSET))
 
 
 class OnlyADropsetCheckoutPools(CargoPoolHarness):
@@ -181,6 +188,7 @@ class EachCheckoutGetsItsOwnKeys(CargoPoolHarness):
         self.init = self.base / ".claude" / "shell" / "init.zsh"
         self.init.parent.mkdir(parents=True)
         shutil.copy(INIT, self.init)
+        (self.base / ".claude" / "tools").symlink_to(REPO / ".claude" / "tools")
         self.worktree = self.base / ".claude" / "worktrees" / "7"
         self.stale = self.base / ".claude" / "worktrees" / "6"
         for checkout in (self.base, self.worktree):
@@ -217,9 +225,7 @@ class EachCheckoutGetsItsOwnKeys(CargoPoolHarness):
         self.assertEqual(self._keys(self.worktree, self.outside), (_UNSET, _UNSET))
 
     def test_the_switch_off_exports_no_keys(self):
-        self.assertEqual(
-            self._keys(self.worktree, env={"DS_CARGO_POOL": "0"}), (_UNSET, _UNSET)
-        )
+        self.assertEqual(self._keys(self.worktree, config=_OFF), (_UNSET, _UNSET))
 
     def test_a_pinned_key_survives_a_cd_between_checkouts(self):
         pinned = {"CLIPPY_CONF_DIR": "/scratch/c"}
@@ -289,7 +295,7 @@ class TheHashSwitchIsOwnedLikeTheKeys(CargoPoolHarness):
         self.assertEqual(self._meta(REPO, self.outside), (_UNSET,))
 
     def test_the_switch_off_does_not_export_it(self):
-        self.assertEqual(self._meta(REPO, env={"DS_CARGO_POOL": "0"}), (_UNSET,))
+        self.assertEqual(self._meta(REPO, config=_OFF), (_UNSET,))
 
     def test_an_inherited_value_is_unset_on_leaving(self):
         inherited = {"__CARGO_DEFAULT_LIB_METADATA": "dropset-pool"}
@@ -306,7 +312,7 @@ class TheHashSwitchIsOwnedLikeTheKeys(CargoPoolHarness):
 
 class EachWorktreeGetsItsLane(CargoPoolHarness):
     """The lanes, against a fake base repo: a worktree builds in lane <its
-    issue number> modulo `DS_CARGO_LANES` (2 here, as the runtime config sets
+    issue number> modulo `cargo_pool.lanes` (2 here, as the dev config sets
     it; unset is the single pool), the base repo and a worded tag in lane 0,
     which is the original `dropset` directory."""
 
@@ -318,6 +324,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         self.init = self.base / ".claude" / "shell" / "init.zsh"
         self.init.parent.mkdir(parents=True)
         shutil.copy(INIT, self.init)
+        (self.base / ".claude" / "tools").symlink_to(REPO / ".claude" / "tools")
         for checkout in (self.base, *map(self._wt, ("2260", "2261", "eng-2263"))):
             wrapper = checkout / WRAPPER
             wrapper.parent.mkdir(parents=True, exist_ok=True)
@@ -333,10 +340,14 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
 
     def _target(self, *dirs, lanes="2", **kwargs):
         env = {"CARGO_HOME": "/opt/cargo", **kwargs.pop("env", {})}
-        if lanes is not None:
-            env["DS_CARGO_LANES"] = lanes
+        config = {"cargo_pool.lanes": lanes, **kwargs.pop("config", {})}
         (target,) = self._pool(
-            *dirs, init=self.init, names=("CARGO_BUILD_BUILD_DIR",), env=env, **kwargs
+            *dirs,
+            init=self.init,
+            names=("CARGO_BUILD_BUILD_DIR",),
+            env=env,
+            config=config,
+            **kwargs,
         )
         return target
 
@@ -348,7 +359,7 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         self.assertEqual(self._target(self._wt("2261")), self._lane(1))
 
     def test_an_unset_lane_count_is_the_single_pool(self):
-        # Required from the runtime config, so no repo default of 2 applies.
+        # Required from the dev config, so no repo default of 2 applies.
         self.assertEqual(self._target(self._wt("2261"), lanes=None), self._lane(0))
 
     def test_one_lane_is_the_single_pool(self):
@@ -367,8 +378,8 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
         self.assertEqual(self._target(self._wt("fix3"), lanes="3"), self._lane(0))
 
     def test_the_switch_off_unsets_an_inherited_lane_inside_a_worktree(self):
-        env = {"CARGO_BUILD_BUILD_DIR": self._lane(1), "DS_CARGO_POOL": "0"}
-        self.assertEqual(self._target(self._wt("2261"), env=env), _UNSET)
+        env = {"CARGO_BUILD_BUILD_DIR": self._lane(1)}
+        self.assertEqual(self._target(self._wt("2261"), env=env, config=_OFF), _UNSET)
 
     def test_a_near_miss_under_the_pool_root_is_a_hand_pin(self):
         for pin in (f"{self.POOL}-foo", f"{self.POOL}x"):
@@ -389,13 +400,14 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
 
     def _dirs(self, *dirs, **kwargs):
         """The (build dir, target dir) pair `dirs[-1]` sees, on 2 lanes."""
-        env = {"CARGO_HOME": "/opt/cargo", "DS_CARGO_LANES": "2"}
-        env.update(kwargs.pop("env", {}))
+        env = {"CARGO_HOME": "/opt/cargo", **kwargs.pop("env", {})}
+        config = {"cargo_pool.lanes": 2, **kwargs.pop("config", {})}
         return self._pool(
             *dirs,
             init=self.init,
             names=("CARGO_BUILD_BUILD_DIR", "CARGO_TARGET_DIR"),
             env=env,
+            config=config,
             **kwargs,
         )
 
@@ -416,12 +428,12 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 )
 
     def test_a_pre_split_lane_target_dir_is_unset_on_leaving(self):
-        for env in (
-            {"CARGO_TARGET_DIR": self._lane(1)},
-            {"CARGO_TARGET_DIR": self._lane(1), "DS_CARGO_POOL": "0"},
-        ):
-            with self.subTest(env=env):
-                self.assertEqual(self._dirs(self.outside, env=env), (_UNSET, _UNSET))
+        env = {"CARGO_TARGET_DIR": self._lane(1)}
+        for config in ({}, _OFF):
+            with self.subTest(config=config):
+                self.assertEqual(
+                    self._dirs(self.outside, env=env, config=config), (_UNSET, _UNSET)
+                )
 
     def test_a_reload_unsets_the_old_hook_s_owned_target_dir(self):
         old = (
@@ -449,7 +461,8 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 self.base,
                 init=self.init,
                 pin=pin,
-                env={"CARGO_HOME": "/opt/cargo", "DS_CARGO_LANES": "2"},
+                env={"CARGO_HOME": "/opt/cargo"},
+                config={"cargo_pool.lanes": 2},
                 names=("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER"),
             ),
             (self._lane(1), str(wt / WRAPPER)),
@@ -485,12 +498,14 @@ class EachWorktreeGetsItsLane(CargoPoolHarness):
                 env={
                     "CARGO_HOME": "/opt/cargo",
                     "HOME": self.outside,
-                    # The fleet knobs every launch requires, the pool's pair
-                    # included.
-                    "DS_FLEET_TOTAL": "16",
-                    "DS_FLEET_CPU_LOAD_MAX": "16",
-                    "DS_CARGO_LANES": "2",
                     "CARGO_BUILD_JOBS": "8",
+                },
+                # The fleet knobs every launch requires, the pool's pair
+                # included (its job bound is cargo's own, above).
+                config={
+                    "fleet.total": 16,
+                    "fleet.cpu_load_max": 16,
+                    "cargo_pool.lanes": 2,
                 },
                 names=("CARGO_BUILD_BUILD_DIR", "RUSTC_WORKSPACE_WRAPPER"),
             ),

@@ -1,6 +1,24 @@
 {
   "environment": [
     {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "kind": "launcher-set",
+      "name": "DROPSET_ANALYZE_SCHEDULER",
+      "verbs": [
+        "analyze"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
+      "kind": "launcher-set",
+      "name": "DROPSET_DAILY_KIND",
+      "verbs": [
+        "schedule",
+        "curate",
+        "analyze"
+      ]
+    },
+    {
       "anchor": "docs/conventions/fleet-and-cargo-pool.md \u2192 Gate slots",
       "kind": "launcher-set",
       "name": "DROPSET_GATE_SLOT_HELD",
@@ -12,33 +30,7 @@
     {
       "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
       "kind": "launcher-set",
-      "name": "DS_ANALYZE_SCHEDULER",
-      "verbs": [
-        "analyze"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-secrets.md \u2192 The resolver and its config",
-      "kind": "launcher-set",
-      "name": "DS_CONFIG_UNEXPORTED",
-      "verbs": [
-        "schedule"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "kind": "launcher-set",
-      "name": "DS_DAILY_KIND",
-      "verbs": [
-        "schedule",
-        "curate",
-        "analyze"
-      ]
-    },
-    {
-      "anchor": "docs/conventions/session-verbs.md \u2192 The family, one line each",
-      "kind": "launcher-set",
-      "name": "DS_PLAN_DATE",
+      "name": "DROPSET_PLAN_DATE",
       "verbs": [
         "schedule",
         "curate",
@@ -77,10 +69,23 @@
       "env": "DS_BEDROCK_PROBE",
       "key": "bedrock.probe",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
         "every Bedrock launch"
+      ]
+    },
+    {
+      "anchor": "docs/conventions/session-helpers.md \u2192 Substrate: which provider a session runs against",
+      "default": "us-west-2",
+      "key": "bedrock.region",
+      "kind": "knob",
+      "pinned": true,
+      "required": false,
+      "verbs": [
+        "every Bedrock launch",
+        "models check"
       ]
     },
     {
@@ -156,6 +161,7 @@
       "env": "DS_PULL_DEBUG",
       "key": "fleet.pull_debug",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -196,6 +202,7 @@
       "env": "DS_SECRETS_VERIFY",
       "key": "fleet.secrets_verify",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -270,6 +277,7 @@
       "env": "DROPSET_DAILY_TABS_RIGHTMOST",
       "key": "iterm.daily_tabs_rightmost",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -300,6 +308,7 @@
         "file": ".claude/scripts/iterm-colors.sh",
         "name": "ITERM_PERM_DEBOUNCE_SECONDS"
       },
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -312,6 +321,7 @@
       "env": "DROPSET_TAB_PROMOTE_MINUTES",
       "key": "iterm.tab_promote_minutes",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -325,6 +335,7 @@
       "env": "LINEAR_ASSIGNEE_ID",
       "key": "linear.assignee_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -339,6 +350,7 @@
       "env": "LINEAR_PLANNING_DOC_ID",
       "key": "linear.planning_doc_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -354,6 +366,7 @@
       "env": "LINEAR_PROJECT_ID",
       "key": "linear.project_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -369,6 +382,7 @@
       "env": "LINEAR_TEAM_ID",
       "key": "linear.team_id",
       "kind": "linear-id",
+      "moved": true,
       "pinned": false,
       "required": true,
       "verbs": [
@@ -423,6 +437,7 @@
       "env": "DS_MODEL_ADVISOR_SUBSTRATE",
       "key": "models.advisor_substrate",
       "kind": "knob",
+      "moved": true,
       "pinned": true,
       "required": false,
       "verbs": [
@@ -520,6 +535,7 @@
       "env": "DS_OP_BEDROCK_REF",
       "key": "secrets.bedrock_api_key_ref",
       "kind": "secret-ref",
+      "moved": true,
       "pinned": true,
       "required": true,
       "verbs": [
@@ -532,6 +548,7 @@
       "env": "DS_OP_GITHUB_REF",
       "key": "secrets.github_mcp_pat_ref",
       "kind": "secret-ref",
+      "moved": true,
       "pinned": true,
       "required": true,
       "verbs": [
@@ -544,6 +561,7 @@
       "env": "DS_OP_LINEAR_REF",
       "key": "secrets.linear_api_key_ref",
       "kind": "secret-ref",
+      "moved": true,
       "pinned": true,
       "required": true,
       "verbs": [
@@ -556,6 +574,7 @@
       "env": "DS_OP_ACCOUNT",
       "key": "secrets.onepassword_account_ref",
       "kind": "secret-ref",
+      "moved": true,
       "pinned": true,
       "required": true,
       "verbs": [
@@ -616,6 +635,7 @@
       "env": "DS_HANDOFF_READ_TIMEOUT",
       "key": "timeouts.handoff_read_s",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -628,6 +648,7 @@
       "env": "DS_OP_READ_TIMEOUT",
       "key": "timeouts.op_read_s",
       "kind": "knob",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [
@@ -653,6 +674,7 @@
       "env": "DS_SKIP_UPKEEP",
       "key": "upkeep.skip",
       "kind": "toggle",
+      "moved": true,
       "pinned": false,
       "required": false,
       "verbs": [

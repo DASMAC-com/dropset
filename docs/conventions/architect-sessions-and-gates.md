@@ -285,8 +285,8 @@ would close more of it; that is deliberately not built.
 (`aws-cli/2.38.4`). An expired SSO profile fails the probe with
 `Token has expired and refresh failed`.
 
-**The profile is untracked runtime config.** Set `DS_AWS_PROFILE` in the
-runtime config alongside the `DS_OP_*` coordinates to pin one; left
+**The profile is untracked runtime config.** Set `aws.profile` in the dev
+config beside the `[secrets]` coordinates to pin one; left
 unset, the CLI resolves its own default, which is the common case. It is
 not a committed constant because this account's profile names carry the
 account id.
@@ -346,14 +346,14 @@ after an OS update resets the desktop-app integration) would leave behind what
 makes every later `schedule` read the day as warm, skipping the pre-launch.
 
 The gate is `_ds_op_gate` in `.claude/shell/init.zsh`: one `op read`
-of a configured `DS_OP_*` reference with the value discarded, so it
+of a configured `[secrets]` reference with the value discarded, so it
 prints no secret. `op account list` would not do, since it lists
 configured accounts whether or not they are signed in. On a failed
 read (other than a timed-out one, below) the verb prints one line
 naming the recoveries — unlock the 1Password app, check Settings →
 Developer → "Integrate with 1Password CLI", run `op signin`, or, where
 it helps, launch `<verb> anthropic` — and stops. The probe is bounded
-by `DS_OP_READ_TIMEOUT` like every
+by `timeouts.op_read_s` like every
 other launch-time read (`session-secrets.md` → "Every launch-time read is
 bounded"): one
 whose approval prompt goes unanswered signs the CLI out and refuses
