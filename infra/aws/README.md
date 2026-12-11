@@ -118,10 +118,10 @@ create IAM roles, and it cannot pass a role to CloudFormation
    last**, which is safe here and gives the migration no downtime at
    all:
 
-   1. Redeploy `iam-baseline.yml` (above). The agent-provisioning role
-      scopes its stack mutations by name, and `dropset-bedrock-agent`
-      carries no environment segment, so it must be named there before
-      an agent-driven deploy of it can work.
+   1. Redeploy `iam-baseline.yml` (above), so the live baseline matches
+      its template, which names `dropset-bedrock-agent` in the
+      agent-provisioning role's stack scope. No deploy goes through that
+      role (below): the agent stack deploys from the admin login.
    1. Deploy `dropset-bedrock-agent` with the command above.
    1. Mint the key against the **new** user and confirm a real Bedrock
       call (see "Bedrock agent identity" below).
@@ -166,11 +166,12 @@ create IAM roles, and it cannot pass a role to CloudFormation
    exports — verified before the rename — which is what made it free to
    take now rather than later.
 
-A stack that creates IAM (the warehouse stack's task roles) deploys from
-the admin login, as the baseline does; `PowerUserAccess` deploys only
-stacks that create no IAM and pass no role. The `*-agent-provisioning`
-role is inert by decision: no deploy goes through it
-(`docs/conventions/aws-infra.md` → "inert by DECISION").
+A stack that creates IAM (the warehouse stack's task roles), or that
+passes a role when created (the node service stacks), deploys from the
+admin login, as the baseline does; `PowerUserAccess` deploys the rest
+directly. The `*-agent-provisioning` role is inert by decision: no
+deploy goes through it (`docs/conventions/aws-infra.md` → "inert by
+DECISION").
 
 Validate a template without deploying. Run cfn-lint through its hook, which
 pins the release and its bundled schemas; a global `cfn-lint` can read a
