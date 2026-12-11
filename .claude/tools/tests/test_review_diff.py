@@ -1445,11 +1445,20 @@ class GateTests(unittest.TestCase):
         written = linked.resolve() / ".claude" / "scratch" / "review-diff.txt"
         self.assertIn("tui/src/ui.rs", written.read_text(encoding="utf-8"))
 
-    def test_a_base_checkout_run_without_out_is_refused(self):
+    def test_a_base_checkout_run_without_out_or_a_key_is_refused(self):
         # Concurrent base-checkout sessions would share one default file.
         self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
-        with self.assertRaisesRegex(rd.ReviewDiffError, "base checkout"):
-            rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
+        with mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": ""}):
+            with self.assertRaisesRegex(rd.ReviewDiffError, "base checkout"):
+                rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
+
+    def test_a_keyed_base_checkout_run_writes_to_its_session_scratch(self):
+        self.commit("tui/src/ui.rs", "fn ui() {}\n", "TUI")
+        with mock.patch.dict(os.environ, {"CLAUDE_SESSION_ID": "sid-rd"}):
+            with redirect_stdout(io.StringIO()):
+                rd.run(["review_diff.py", "--base", "main", "--no-fetch"])
+        written = Path.cwd() / ".claude" / "scratch" / "sid-rd" / "review-diff.txt"
+        self.assertTrue(written.is_file())
 
     def targets_by_name(self, verdict):
         return {t["target"]: t for t in verdict["targets"]}

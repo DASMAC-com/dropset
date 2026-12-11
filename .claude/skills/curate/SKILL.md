@@ -51,6 +51,25 @@ There is **no governing issue**: the curator is a session that
 runs every day, named by its date, so it writes no issue state of
 its own and has no close tool.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 <!-- render:begin board-tool-shapes -->
 
 **Board-tool call shapes** — copy whole, never probe `--help`:
@@ -58,22 +77,23 @@ its own and has no close tool.
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py list --state Todo --compact
-python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --pairs <scratch>/pairs.json
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
-python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
-python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
-  [--grep '<re>']
-python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
-python3 .claude/tools/linear_issue.py create --body-dir <dir> \
+python3 .claude/tools/linear_issue.py read ENG-<n> --out <scratch>/<n>.md
+python3 .claude/tools/linear_issue.py comments ENG-<n> \
+  --out <scratch>/<n>-comments.md [--grep '<re>']
+python3 .claude/tools/linear_issue.py append --id ENG-<n> \
+  --file <scratch>/<file>
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   --state Backlog [--milestone 'Session pending'] \
   [--parent ENG-<n>] [--claude-urgent]
-python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
+python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] [--notes <file>] issue <n>
+  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -113,9 +133,9 @@ printenv LINEAR_PLANNING_DOC_ID
 ```
 
 Unset: say so and stop. Read the document with
-`python3 .claude/tools/planning_doc.py --out <scratch>`, which
+`python3 .claude/tools/planning_doc.py --out <scratch>/planning.md`, which
 prints only the heading map. Slice the dump with
-`read_result.py <scratch> --section <re>`, each section once;
+`read_result.py <scratch>/planning.md --section <re>`, each section once;
 **never `Read` the dump whole**, and take a section over the size
 bound by `--grep` or `--slice`. A `Bootstrap stamp` of **today** means the
 state of play is already written (a cycle, a relaunch mid-day):
@@ -319,8 +339,8 @@ The rest of its rule, a discussion's reply included:
 ```sh
 python3 .claude/tools/ratify_staged.py ask --pool inbox \
   --ids <the four, ranked …> \
-  --notes <scratchpad>/notes.json \
-  --proposals <scratchpad>/proposals.json --out <scratchpad>/ask.json
+  --notes <scratch>/notes.json \
+  --proposals <scratch>/proposals.json --out <scratch>/ask.json
 ```
 
 `--ids` is the batch: the tool never ranks or chooses, so your
@@ -401,7 +421,7 @@ it as `--operator <id>` on the same `ask` call, its line in
 ```sh
 python3 .claude/tools/ratify_staged.py ask --pool inbox \
   --ids <the four …> --operator <id> \
-  --notes <scratchpad>/notes.json --out <scratchpad>/ask.json
+  --notes <scratch>/notes.json --out <scratch>/ask.json
 ```
 
 Read its body first. **The commentary line** is the item and its

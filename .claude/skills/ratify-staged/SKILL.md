@@ -27,6 +27,25 @@ time plus
 any rejects, and `gate` is refused, since nothing is staged. The steps
 below are the staged pool's and are unchanged.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 <!-- render:begin board-tool-shapes -->
 
 **Board-tool call shapes** — copy whole, never probe `--help`:
@@ -34,22 +53,23 @@ below are the staged pool's and are unchanged.
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py list --state Todo --compact
-python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --pairs <scratch>/pairs.json
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
-python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
-python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
-  [--grep '<re>']
-python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
-python3 .claude/tools/linear_issue.py create --body-dir <dir> \
+python3 .claude/tools/linear_issue.py read ENG-<n> --out <scratch>/<n>.md
+python3 .claude/tools/linear_issue.py comments ENG-<n> \
+  --out <scratch>/<n>-comments.md [--grep '<re>']
+python3 .claude/tools/linear_issue.py append --id ENG-<n> \
+  --file <scratch>/<file>
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   --state Backlog [--milestone 'Session pending'] \
   [--parent ENG-<n>] [--claude-urgent]
-python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
+python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] [--notes <file>] issue <n>
+  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -140,7 +160,7 @@ replacing the section a round already wrote, never adding a copy:
 
 ```sh
 python3 .claude/tools/linear_issue.py spec --id <governing ENG-###> \
-  --file <spec file, or the spec written to the scratchpad>
+  --file <spec file>   # a spec file, or <scratch>/spec.md
 ```
 
 Post no comment and append no copy: the section is the record
@@ -169,7 +189,7 @@ to its own `<NN>-<slug>.md` in a fresh directory, opening with a
 and a blank line, then:
 
 ```sh
-python3 .claude/tools/linear_issue.py create --body-dir <scratchpad>/file \
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/file \
   --parent <governing ENG-###> --state Backlog --milestone 'Session pending' \
   --claude-urgent
 ```
@@ -224,7 +244,7 @@ Build the ask from the filed ids — never compose it by hand:
 
 ```sh
 python3 .claude/tools/ratify_staged.py ask --ids <ENG-### …> \
-  --out <scratchpad>/ask.json
+  --out <scratch>/ask.json
 ```
 
 A session whose tasks are sub-issues of its governing issue builds
@@ -267,7 +287,7 @@ pairs, rehearsed with `--dry-run` first:
 
 ```sh
 python3 .claude/tools/ratify_staged.py resolve \
-  --pairs <scratchpad>/folds.json
+  --pairs <scratch>/folds.json
 ```
 
 Every thread is checked before any write, a thread already resolved
@@ -289,7 +309,7 @@ the operator's approval, and the session executes it in one write
 
 ```sh
 python3 .claude/tools/ratify_staged.py approve --ids <approved …> \
-  --cancel <rejects …> --reply-file <scratchpad>/reject.md
+  --cancel <rejects …> --reply-file <scratch>/reject.md
 ```
 
 Every approved task loses the milestone and moves to Todo; every

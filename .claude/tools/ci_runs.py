@@ -41,8 +41,8 @@ resign``, ``trigger``, the local gate (``verify_head.py --full``) and
 folded into one line that opens with the full fingerprint::
 
     python3 .claude/tools/ci_runs.py gate --pr 771 --base main --ready \\
-      --mergeable-out <scratchpad>/mergeable.json \\
-      --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
+      --mergeable-out <scratch>/mergeable.json \\
+      --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
 
 **The order is read at each gate** from ``DROPSET_GATE_START_TOGETHER``
 (runtime config, so a change needs no relaunch). ``1`` or unset: re-sign,

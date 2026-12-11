@@ -15,13 +15,32 @@ The launch's shape — substrate, marker, the model probe — is
 `docs/conventions/architect-sessions-and-gates.md` → "Chore sessions: no
 worktree".
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 ## The posture
 
 - **No worktree, no branch, no PR, no `init-pr`.** The session runs in
   the **base checkout**, which other sessions share: never edit, stage,
-  commit, check out or stash anything there. Scratch files go under
-  `/private/tmp` — never a scratch worktree (`EnterWorktree` included),
-  which names no issue the pruner can resolve.
+  commit, check out or stash anything there. Scratch files go in
+  `<scratch>` (above), never a scratch worktree (`EnterWorktree`
+  included), which names no issue the pruner can resolve.
 - **Anything repo-bound is a follow-up task**, filed with
   `linear-task`, never a local edit.
 - **In Review at handoff, Done only on the operator's word** — asked
@@ -42,12 +61,12 @@ worktree".
 
    ```sh
    python3 .claude/tools/linear_patch.py read \
-     --out <scratchpad>/spec.md ENG-<n>
+     --out <scratch>/spec.md ENG-<n>
    ```
 
    Read that file once, whole. Then spill the comments once —
    acceptance criteria sometimes live in one — with
-   `linear_issue.py comments --out <scratchpad>/comments.md ENG-<n>`,
+   `linear_issue.py comments --out <scratch>/comments.md ENG-<n>`,
    never `list_comments`; read the file only when it reports N > 0.
    Treat any `file:line` or "already landed" claim as a snapshot of its
    filing day and verify it before acting; a sibling's state is

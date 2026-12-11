@@ -70,14 +70,14 @@ it), while a forgotten ``--grep-tool`` costs only the faster tool.
 
 Usage::
 
-    python3 .claude/tools/lens_preamble.py --out <scratchpad>/lens-preamble.md \\
+    python3 .claude/tools/lens_preamble.py --out <scratch>/lens-preamble.md \\
         --fact '<something you verified, stated as fact>' \\
         --fact '<a NEGATIVE you verified — "there is no X here">'
-    python3 .claude/tools/lens_preamble.py --out <scratchpad>/brief-<lens>.md \\
-        --facts-file <scratchpad>/facts.md \\
+    python3 .claude/tools/lens_preamble.py --out <scratch>/brief-<lens>.md \\
+        --facts-file <scratch>/facts.md \\
         --lens <lens> [--cap '<= 6 turns / <= 9 tool calls']
-    python3 .claude/tools/lens_preamble.py --out-dir <scratchpad> \\
-        --facts-file <scratchpad>/facts.md --lens <lens-a> --lens <lens-b>
+    python3 .claude/tools/lens_preamble.py --out-dir <scratch> \\
+        --facts-file <scratch>/facts.md --lens <lens-a> --lens <lens-b>
 
 The facts above are **placeholders on purpose**. An earlier version of this
 docstring used concrete, plausible-looking examples, which is a hazard in a

@@ -3,22 +3,23 @@
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py list --state Todo --compact
-python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --pairs <scratch>/pairs.json
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
-python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
-python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
-  [--grep '<re>']
-python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
-python3 .claude/tools/linear_issue.py create --body-dir <dir> \
+python3 .claude/tools/linear_issue.py read ENG-<n> --out <scratch>/<n>.md
+python3 .claude/tools/linear_issue.py comments ENG-<n> \
+  --out <scratch>/<n>-comments.md [--grep '<re>']
+python3 .claude/tools/linear_issue.py append --id ENG-<n> \
+  --file <scratch>/<file>
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   --state Backlog [--milestone 'Session pending'] \
   [--parent ENG-<n>] [--claude-urgent]
-python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
+python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] [--notes <file>] issue <n>
+  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the

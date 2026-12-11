@@ -440,7 +440,7 @@ The search, read and image levers live in sibling files, indexed there.
   - **Emit the answer shape, not the series.** If the question is "when
     did this change", print the change-point and its neighbors; if it is
     "what values occur", print the distinct values with counts.
-  - **Park the full series in a scratchpad file** and slice it if the
+  - **Park the full series in a `<scratch>` file** and slice it if the
     summary turns out to be wrong. That keeps the second look cheap
     instead of making the first one expensive.
 

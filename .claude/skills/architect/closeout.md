@@ -82,7 +82,7 @@ Both, not either — they fail differently.
    heading `Notes for the next planning session`, never a
    free-floating section, so the `schedule` bootstrap consolidates
    in one rewrite. Write it in one zero-echo call,
-   `planning_doc.py append-under --file <note.md>` (that heading is
+   `planning_doc.py append-under --file <scratch>/note.md` (that heading is
    its default), which refuses an inline code span, an emphasis span
    open across a line break or a bare file name with its extension
    before it writes.

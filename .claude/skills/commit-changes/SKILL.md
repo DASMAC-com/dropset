@@ -11,6 +11,25 @@ Each worktree is an isolated copy of the repo
 owned by a single agent, so all uncommitted
 changes here belong to this session.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 ## Steps
 
 1. Inspect the working tree:
@@ -178,11 +197,8 @@ changes here belong to this session.
      trailer got written, not that the scan is
      wrong.
 
-   Write the message to a file under
-   `.claude/scratch/` (git-ignored, per-worktree,
-   durable across a resume; never `/private/tmp`
-   or the harness scratchpad) — the tool below
-   shapes it.
+   Write the message to `<scratch>/message.txt`
+   (above) — the tool below shapes it.
 
 1. **Commit and push in one call** — stage the
    paths, shape the message, commit, push, cancel

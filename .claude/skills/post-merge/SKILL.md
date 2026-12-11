@@ -31,6 +31,25 @@ a fresh request or a long wait closes nothing (the Diverted tail entry in
 is skipped and why. An unanswered `AskUserQuestion` is a deferral the operator
 chose; an unasked one is a dropped step.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 ## The sequence
 
 1. **Relay the merged line.** Print its
@@ -91,7 +110,7 @@ chose; an unasked one is a dropped step.
    disposition before the close"). Message each filing to the curator
    (`curate-<day>`, via `ListAgents`; else the scheduler). Write the
    ledger the close takes, `[]` when empty:
-   `<scratchpad>/leftovers.json`, one `{"item", "disposition", "ref"}`
+   `<scratch>/leftovers.json`, one `{"item", "disposition", "ref"}`
    each (`"dropped — <reason>"` fills an empty `ref`). A captured
    operator action is never restated; an uncaptured
    one is filed first (same doc → "A close never recites a captured
@@ -115,7 +134,7 @@ chose; an unasked one is a dropped step.
 
    ```sh
    python3 .claude/tools/close_session.py --state Done \
-     --leftovers-file <scratchpad>/leftovers.json --dry-run
+     --leftovers-file <scratch>/leftovers.json --dry-run
    ```
 
    A `refused` line is an item: fix it, then re-run; print nothing

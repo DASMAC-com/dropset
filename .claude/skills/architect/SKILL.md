@@ -77,6 +77,25 @@ advisor tier and refuses to start when it does not resolve. The
 credit-pinch override is an edit to the token **before** the
 first launch; there is no mid-life switch.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 <!-- render:begin board-tool-shapes -->
 
 **Board-tool call shapes** — copy whole, never probe `--help`:
@@ -84,22 +103,23 @@ first launch; there is no mid-life switch.
 ```sh
 python3 .claude/tools/board_batch.py state --id ENG-<n> --state '<State>'
 python3 .claude/tools/board_batch.py list --state Todo --compact
-python3 .claude/tools/board_batch.py edges --pairs <file>
+python3 .claude/tools/board_batch.py edges --pairs <scratch>/pairs.json
 python3 .claude/tools/board_batch.py edges --blocker ENG-<a>[,…] \
   --blocked ENG-<b>[,…] [--remove]
 python3 .claude/tools/board_batch.py inherit --from ENG-<n> \
   [--parent-children] [--strike-child ENG-<c>] [--strike-target ENG-<t>] \
   [--strike-pair ENG-<a> ENG-<b>] [--no-parent-edges]
-python3 .claude/tools/linear_issue.py read ENG-<n> --out <file>
-python3 .claude/tools/linear_issue.py comments ENG-<n> --out <file> \
-  [--grep '<re>']
-python3 .claude/tools/linear_issue.py append --id ENG-<n> --file <file>
-python3 .claude/tools/linear_issue.py create --body-dir <dir> \
+python3 .claude/tools/linear_issue.py read ENG-<n> --out <scratch>/<n>.md
+python3 .claude/tools/linear_issue.py comments ENG-<n> \
+  --out <scratch>/<n>-comments.md [--grep '<re>']
+python3 .claude/tools/linear_issue.py append --id ENG-<n> \
+  --file <scratch>/<file>
+python3 .claude/tools/linear_issue.py create --body-dir <scratch>/<dir> \
   --state Backlog [--milestone 'Session pending'] \
   [--parent ENG-<n>] [--claude-urgent]
-python3 .claude/tools/linear_patch.py patch --ops <file> ENG-<n>
+python3 .claude/tools/linear_patch.py patch --ops <scratch>/ops.json ENG-<n>
 python3 .claude/tools/session_dispatch.py [--wait <min>] \
-  [--kickoff <n>=<file>] [--notes <file>] issue <n>
+  [--kickoff <n>=<scratch>/<file>] [--notes <scratch>/notes.md] issue <n>
 ```
 
 `--compact` lists id, priority and title, no blocked-by lists: the
@@ -144,7 +164,8 @@ payload lands in context and is replayed every later turn
 thread). Spill them, then slice-read only what the work needs:
 
 ```sh
-python3 .claude/tools/linear_issue.py comments --headings --out <file> ENG-<n>
+python3 .claude/tools/linear_issue.py comments --headings \
+  --out <scratch>/<n>-comments.md ENG-<n>
 ```
 
 It prints the count, size and heading map; at zero read nothing,
@@ -178,7 +199,7 @@ posture, so a misread is corrected before any work.
    non-empty list; with an empty one, skip to the handoff, whose
    opening line is "no tasks filed, findings on the issue".
    A survey of more than a few findings drafts **straight into the
-   file** at the worktree root, never the scratchpad first. A
+   file** at the worktree root, never `<scratch>` first. A
    survey fan-out returns **bounded summaries**: each sub-agent
    writes its full findings to an appendix file and ends on at most
    ~300 words, one line per finding (slug, severity, one-line
@@ -362,10 +383,8 @@ survey's empty list skips stage 2).
      --issue ENG-<n>
    ```
 
-   **Pass no `--store`**: the snapshot then lands in the worktree's
-   git-ignored `.claude/scratch/`, which survives a park, as must the
-   sub-agent brief and any helper script — never the scratchpad,
-   lost at a park by three sessions.
+   **Pass no `--store`**: the snapshot then lands in `<scratch>`,
+   which survives a park.
    **On a resume, the first read-back is the same `diff`**, never a
    whole read or a modified-time guess.
 
@@ -484,41 +503,9 @@ is answered the same file becomes the spec and the count starts
 never assumed. An overview stays at decision level, its task list mostly child
 designs. A survey is unchanged.
 
-**Break-down.** The marker check reports four counts against four
-runtime knobs: open items and ticks cap one round (above), while lines
-and rounds (`DS_SPEC_MAX_LINES`, `DS_SPEC_MAX_ROUNDS`) only advise.
-Child designs are proposed on total size only, lines or rounds, never
-on a round's asks, and the operator may decline. On
-`BREAK-DOWN DUE`, the next announcement leads with a
-`NEEDS-CONFIRM` break-down proposal atop the spec: which
-sections become child designs, and the decision paragraph each
-leaves behind. On the operator's yes, cut each to that
-paragraph, make its full text a child design's brief in the
-task list, snapshot, and reset the count. On a no, record one
-line in the spec (declined, date, counts) and propose again only
-when a different knob trips. Every limit applies at every level of the
-tree.
-
-**Reading down.** A child (or a task built from the parent)
-reads the parent's `# Design spec` section, then every findings
-block after it (`linear_issue.py read --out`, then slices, never
-the whole body), no higher ancestor unless a question turns on
-it. A finding beats the spec, a later finding an earlier one.
-
-**Writing up.** A parent's spec is presumptive; a parent that has filed children
-is Done, never reopened, and a child never edits its spec text. Once the child's
-spec is agreed, `linear_issue.py append --id ENG-<parent> --file <findings>`:
-one block headed `# Findings from child design <n>, <date>`, each finding a line
-or two naming the part of the spec it refines or changes and the sibling designs
-or filed tasks it touches, by number, bodies unread. It lands after
-`End of design spec.`, beyond a `spec` replace, and `spec` refuses a closed
-issue. A higher ancestor's change is appended to that ancestor the same way;
-name the numbers in the handoff. It is the one write on another issue, never its
-state, title or edges. Findings outgrowing the spec call for a new design that
-rewrites it.
-
-**Freeze.** Frozen is computed, never written, and Done is not
-frozen: `spec_tree.py status ENG-<n>` prints frozen or open.
+**Break-down, reading down, writing up and freeze** are in
+[`spec-trees.md`](spec-trees.md): read it on `BREAK-DOWN DUE`, in a
+child design, or before appending findings to a parent.
 
 ## Required artifacts
 

@@ -28,15 +28,20 @@ unasked or route around it (no other command or permission edit).
 
 <!-- render:begin task-scratch -->
 
-**Task scratch is `.claude/scratch/` in this worktree** — every
-`<scratchpad>` path below means that directory. It is per-worktree,
-git-ignored and durable across an overnight resume, which
-`/private/tmp` and the harness scratchpad are not: a resumed session
-finds its spec, facts, briefs, verdicts and body files where it left
-them, rather than re-authoring each one. Never write a task artifact
-to a shared temp root or the harness scratchpad. The directory goes
-with the worktree when the upkeep prune removes it, so nothing there
-outlives the issue.
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
 
 <!-- render:end task-scratch -->
 
@@ -129,7 +134,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/verify_head.py \
-     --gate-out <scratchpad>/gate.json --base <base>
+     --gate-out <scratch>/gate.json --base <base>
    ```
 
    - Narrow with `lint_paths.py --changed -- <hook-id>` or
@@ -166,7 +171,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/review_diff.py --base <base> \
-     --out <scratchpad>/review-diff.txt --overlap
+     --out <scratch>/review-diff.txt --overlap
    ```
 
    - **`ready` is the gate**: a stale base → re-run with `--rebase --verify`,
@@ -201,8 +206,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    with Grep); it writes `brief-<lens>.md` for each:
 
    ```sh
-   python3 .claude/tools/lens_preamble.py --out-dir <scratchpad> \
-     --lens <lens-a> --lens <lens-b> --facts-file <scratchpad>/facts.md
+   python3 .claude/tools/lens_preamble.py --out-dir <scratch> \
+     --lens <lens-a> --lens <lens-b> --facts-file <scratch>/facts.md
    ```
 
    `facts.md` is the highest-leverage input: what this run
@@ -219,7 +224,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    dismissed on a commit message's say-so.
 
    Material is **one file every lens shares**
-   (`<scratchpad>/lens-material.md`, shaped by the lenses' "What you are
+   (`<scratch>/lens-material.md`, shaped by the lenses' "What you are
    handed"), never a per-lens copy; each lens's scope is one line in its
    prompt. What the main loop read goes in as
    an excerpt with line numbers, with any file → symbol map; name a
@@ -240,8 +245,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/review_diff.py --base <base> \
-     --out <scratchpad>/review-diff.txt --spawn-check \
-     --brief <scratchpad>/brief-<lens>.md --facts <scratchpad>/facts.md
+     --out <scratch>/review-diff.txt --spawn-check \
+     --brief <scratch>/brief-<lens>.md --facts <scratch>/facts.md
    ```
 
    Pass every brief (`--brief` repeats); on a refusal, re-emit and
@@ -249,8 +254,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
    each prompt three lines:
 
    ```txt
-   Read <scratchpad>/brief-<name>.md first — it is your brief.
-   Then read <scratchpad>/lens-material.md and the diff <diff path>.
+   Read <scratch>/brief-<name>.md first — it is your brief.
+   Then read <scratch>/lens-material.md and the diff <diff path>.
    Then: <scope line, and at most three sub-questions>
    ```
 
@@ -281,7 +286,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    artifact types, the fix commits (order, cap: its brief). Keep the
    checks-to-run list from any trim. A material disagreement re-spawns
    the topic agent to defend or retract, two rounds at most. Write
-   the catalogue to `<scratchpad>/review-findings.md` (file, line,
+   the catalogue to `<scratch>/review-findings.md` (file, line,
    severity, claim); re-read it, never re-derive.
 
 1. **Fix blocking issues** that are mechanical, staged by path and
@@ -402,7 +407,7 @@ The one `AskUserQuestion` exists only to opt down; reached through
    never sees MCP writes:
 
    ```sh
-   python3 .claude/hooks/no_ai_attribution.py --scan <scratchpad>/body.md
+   python3 .claude/hooks/no_ai_attribution.py --scan <scratch>/body.md
    ```
 
    Exit 1 → strip, re-run `/pr-title-description`, re-scan; exit 2 is
@@ -431,8 +436,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/ci_runs.py gate --pr <number> --base <base> --ready \
-     --mergeable-out <scratchpad>/mergeable.json \
-     --snapshot <scratchpad>/pre-wait.diff --verdict-out <scratchpad>/ci.json
+     --mergeable-out <scratch>/mergeable.json \
+     --snapshot <scratch>/pre-wait.diff --verdict-out <scratch>/ci.json
    ```
 
    Exit 0: the summary. 1: `ci.json` per step 18 (`no verdict written` →
@@ -452,8 +457,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/wait_for_checks.py --pr <number> \
-     --snapshot <scratchpad>/pre-wait.diff --base <base> \
-     --verdict-out <scratchpad>/ci.json
+     --snapshot <scratch>/pre-wait.diff --base <base> \
+     --verdict-out <scratch>/ci.json
    ```
 
    Never poll, in any wait here: no `sleep` loop, no `jq`, no bare
@@ -486,8 +491,8 @@ The one `AskUserQuestion` exists only to opt down; reached through
 
    ```sh
    python3 .claude/tools/review_summary.py \
-     --facts <scratchpad>/summary-facts.json \
-     --ci <scratchpad>/ci.json --mergeable <scratchpad>/mergeable.json
+     --facts <scratch>/summary-facts.json \
+     --ci <scratch>/ci.json --mergeable <scratch>/mergeable.json
    ```
 
    The facts: each requirement's grade; tier run and proposed; lenses

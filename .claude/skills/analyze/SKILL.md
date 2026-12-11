@@ -29,6 +29,25 @@ Three daily roles, three jobs:
   candidates, opens the scheduler's tab, and asks the destructive
   question.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 ## Where it runs
 
 The **base repo**, never a worktree; no branch, no commits, no PR.
@@ -232,14 +251,12 @@ python3 .claude/tools/memory_scan_gate.py judge-check <memory-dir>
 ```
 
 On `judge: false`, skip to step 4. Otherwise take the pre-filter
-(`memory_audit.py <memory-dir> --repo-root . --json`, its output
-written with the Write tool to the session scratchpad, never into the
-checkout) and spawn **one** read-only `Explore` sub-agent: the
-canonical brief by pointer (`lens_preamble.py` with `--out` and
-`--no-facts`), the memory directory and the base checkout as its
-named-path allowlist, the pre-filter's path, a budget (≤ 30 turns),
-and this deliverable
-— one row per memory file, every one, `<file> — <verdict> — <fact>`,
+(`memory_audit.py <memory-dir> --repo-root . --json`, its output written with
+the Write tool to `<scratch>/memory-audit.json`) and spawn **one** read-only
+`Explore` sub-agent: the canonical brief by pointer (`lens_preamble.py` with
+`--out` and `--no-facts`), the memory directory and the base checkout as its
+named-path allowlist, the pre-filter's path, a budget (≤ 30 turns), and this
+deliverable — one row per memory file, every one, `<file> — <verdict> — <fact>`,
 after reading every file and checking each claim against HEAD:
 
 - **memorialize** — the fact belongs in a committed doc, skill or

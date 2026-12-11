@@ -25,6 +25,25 @@ coupled pool members into **small themed batches** — so the
 path rather than being edge cases. A survivor carries **no
 blocking edge**: nothing serializes the batches.
 
+<!-- render:begin task-scratch -->
+
+**Working files go in `<scratch>`, which a tool hands out** — never
+choose a path yourself. `python3 .claude/tools/scratch_path.py dir`
+prints it, creating it: a worktree's `.claude/scratch/`, or in the
+base checkout `.claude/scratch/<session>/`, keyed by
+`$CLAUDE_SESSION_ID`, so two base sessions never share a file and a
+reopened one gets its own back. Every `<scratch>/…` path below means
+that directory: a spilled body, an ops, pairs or commit-message file,
+a body directory, a sub-agent brief, a helper script. It is
+git-ignored and survives an overnight resume. Never write a working
+file to a temp root, the client's scratchpad, the top level of the
+checkout's `.claude/` or a fixed shared name. A worktree's scratch
+goes with the worktree; a base session's is due for the purge 7 days
+after its last write (the upkeep purge's `scratch` bucket, removed at
+the analyst's purge ask).
+
+<!-- render:end task-scratch -->
+
 ## Input
 
 The issue numbers to merge — bare (`615`) or tagged
@@ -135,7 +154,7 @@ process** and writes the file step 3 consumes:
 
 ```sh
 python3 .claude/tools/merge_tasks.py fetch --survivor 615 \
-  --out /tmp/merge-tasks.json 615 622 623 624
+  --out <scratch>/merge-tasks.json 615 622 623 624
 ```
 
 It prints identifiers and a byte count — never a body. **No
@@ -171,8 +190,9 @@ step 2 wrote, passing **both** `--out` and
 (per `CLAUDE.md` → "Context economy"):
 
 ```sh
-python3 .claude/tools/merge_tasks.py assemble /tmp/merge-tasks.json \
-  --out /tmp/merge-body.md --ops-out /tmp/merge-ops.json
+python3 .claude/tools/merge_tasks.py assemble \
+  <scratch>/merge-tasks.json --out <scratch>/merge-body.md \
+  --ops-out <scratch>/merge-ops.json
 ```
 
 It returns the metadata inline — `title`, `touches`,
@@ -341,7 +361,7 @@ approval:
 
   ```sh
   python3 .claude/tools/board_batch.py fields \
-    --updates <scratchpad>/cancel.json
+    --updates <scratch>/cancel.json
   ```
 
   with `{"<number>": {"state": "Canceled"}}` per non-survivor.
