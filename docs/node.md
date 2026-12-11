@@ -441,6 +441,43 @@ failed write of a run never up, with the failure's text as `error` and
 written each time it goes up, the first time in a run included, with
 `down_secs`, the whole seconds it was down.
 
+## The sinks
+
+`node/src/writer/sink/` holds the store the writer sends batches to: the
+`Sink` trait, with one call, `write`, taking a batch of `Stamped` records
+and answering `Ok` or a `SinkError`. There is no `flush`. The writer will be
+generic over `Sink`, so nothing boxes it; `write` returns a `Send` future,
+so the writer can run on a spawned task. The writer's loop is not built yet.
+
+- **`Ok`** means every record of the batch is stored, and would survive the
+  node dying, before `write` returns.
+- **`Unavailable`** means the store could not be reached, timed out or
+  refused the login, and the batch may or may not have been stored: the
+  writer sends the same batch again. A sink that cannot tell answers this.
+- **`Rejected`** means the store refused the batch's content and stored none
+  of it: sending it again cannot help.
+- The error's text is for the log only. Building a sink cannot fail and
+  reaches for nothing: it connects inside `write`, fetching its own
+  credentials each time, and closes what it holds when dropped.
+
+The writer promises a sink one caller, never two `write` calls at once;
+records in rising `seq` inside and across batches, not every number
+arriving, save a gap record, which comes alone as a batch of one; batches
+never empty, at most 1,000 records and at most 4 MB unless one record is
+larger; one `run` on every record; and, after `Unavailable` or a cancelled
+`write`, the same batch again. A `write` may be cancelled wherever it waits,
+and a sink serves one run of the writer task. A sink owes all or nothing, a
+harmless repeat (`(run, seq)` is the key, and a record already stored is
+success), no blocked thread, and a next call taken after a cancel. The trait's
+doc comments state each promise.
+
+`CountingSink` accepts every batch, stores nothing and cannot fail. It counts
+batches and records, read through a `SinkCounts` handle taken before the sink
+is given away. The node ships it until a real store exists. A scripted sink,
+compiled for tests only, answers each call from a script (accept,
+unavailable, rejected, or wait and then answer) and records every batch it
+was handed.
+
 ## Signals, the stop and the exit codes
 
 The node handles exactly SIGTERM, SIGINT and SIGHUP, all three installed before
