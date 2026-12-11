@@ -43,7 +43,9 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(rc.check([UP], body)[0], "absent", body)
 
     def test_a_list_item_is_present(self) -> None:
-        self.assertEqual(rc.check([UP], f"- {PASS_LINE}\n")[0], "present")
+        for marker in ("- ", "+ ", "1. ", "> "):
+            body = f"{marker}{PASS_LINE}\n"
+            self.assertEqual(rc.check([UP], body)[0], "present", marker)
 
     def test_an_unreadable_body_holds(self) -> None:
         out = io.StringIO()

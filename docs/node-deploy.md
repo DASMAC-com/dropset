@@ -245,9 +245,13 @@ prod's version and lets the candidate migrate it again. It refuses
 
 It ends with one line, `REHEARSE-REVERT PASS`, `SKIP`, or `FAIL at <step>`
 (`read`, `probe`, `stop`, `revert`, `accept`, `restart`), with the candidate
-tag, prod's tag, both versions and the seconds the revert took. A failure still
-sets the desired count back to 1 and says where the clone is; when even that
-fails, it prints the `aws ecs update-service` line to run by hand.
+tag, prod's tag, both versions and the seconds the revert took. A failure, an
+interrupt included, still sets the desired count back to 1 and says where the
+clone is; when even that fails, it prints the `aws ecs update-service` line to
+run by hand. A failure while the revert task runs is the exception: that task
+may outlive its wait, and a restarted candidate would migrate against it, so
+the count stays at 0 and the line says to wait until no revert-family task runs
+first.
 
 **When it runs.** In a candidate's staging turn
 (`docs/conventions/node-staging.md`), once the candidate is healthy,

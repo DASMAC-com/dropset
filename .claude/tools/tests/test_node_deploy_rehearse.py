@@ -251,9 +251,13 @@ class RehearseTests(unittest.TestCase):
         self.assertEqual(shell.counts, [])
         self.assertNotIn("back at 1", err)
 
-    def test_a_failed_revert_restores_the_count(self) -> None:
-        err = self.assert_failed_at(RehearseShell(apply_exit=1), "revert", ["0", "1"])
+    def test_a_failed_revert_holds_the_count_while_it_may_run(self) -> None:
+        # The revert task may outlive its wait, so the candidate is not
+        # restarted to migrate against it.
+        err = self.assert_failed_at(RehearseShell(apply_exit=1), "revert", ["0"])
         self.assertIn("may have applied in part", err)
+        self.assertIn("was not restarted", err)
+        self.assertIn("--desired-count 1", err)
 
     def test_a_failed_acceptance_names_the_version_read(self) -> None:
         shell = RehearseShell(status=[(4, AHEAD), (4, AHEAD)])
@@ -261,8 +265,8 @@ class RehearseTests(unittest.TestCase):
         self.assertIn("reads the clone at 7", err)
 
     def test_a_restore_that_fails_too_names_the_hand_line(self) -> None:
-        shell = RehearseShell(apply_exit=1, health="UNHEALTHY")
-        err = self.assert_failed_at(shell, "revert", ["0", "1"])
+        shell = RehearseShell(status=[(4, AHEAD), (4, AHEAD)], health="UNHEALTHY")
+        err = self.assert_failed_at(shell, "accept", ["0", "1"])
         self.assertIn("restart failed too", err)
         self.assertIn("--desired-count 1", err)
 

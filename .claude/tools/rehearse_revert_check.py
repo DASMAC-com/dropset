@@ -42,7 +42,7 @@ DEFAULT_BASE = "origin/main"
 # The tool's own line, alone at a line's start (indent or a list or quote
 # marker allowed), so a placeholder in a comment or a mention in a code
 # span does not pass.
-_PASS = re.compile(r"^[ \t>*-]*REHEARSE-REVERT PASS:", re.M)
+_PASS = re.compile(r"^[ \t>*+-]*(?:\d+\.[ \t]*)?REHEARSE-REVERT PASS:", re.M)
 
 
 def node_migrations(paths: list[str]) -> list[str]:

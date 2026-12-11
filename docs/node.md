@@ -1157,4 +1157,5 @@ prod's version on the candidate's image, checks that prod's image
 accepts the result, and lets the candidate migrate again. Its
 `REHEARSE-REVERT PASS` line goes in the PR description, where
 `review-pr` looks for it ([`node-deploy.md`](node-deploy.md),
-"`rehearse-revert`").
+"`rehearse-revert`"). Only a release PR takes a staging turn today, so
+a non-release PR adding a migration cannot produce the line yet.

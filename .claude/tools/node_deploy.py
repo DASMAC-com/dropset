@@ -1037,10 +1037,11 @@ class Deploy:
             self._rehearse_cleanup(state, seen)
             print(line("FAIL"))
             return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
-        except BaseException:
-            # An interrupt (a Ctrl-C in a long wait) must not leave staging
-            # stopped with nothing said.
-            print("FAILED: interrupted", file=sys.stderr)
+        except BaseException as exc:
+            # An interrupt (a Ctrl-C in a long wait) or a defect must not
+            # leave staging stopped with nothing said.
+            what = "interrupted" if isinstance(exc, KeyboardInterrupt) else repr(exc)
+            print(f"FAILED: {what}", file=sys.stderr)
             self._rehearse_cleanup(state, seen)
             print(line("FAIL"))
             raise
@@ -1061,7 +1062,13 @@ class Deploy:
         else:
             clone = f"the clone is unchanged, at {seen['from']}"
         restored = False
-        if state["stopped"] and state["step"] != "restart":
+        # A revert task may outlive its wait (a timeout, an interrupt), and a
+        # restarted candidate would migrate up while it reverts down: the
+        # count stays at 0 until the one-off is seen stopped.
+        if state["reverting"]:
+            clone += ("; the revert task may still run, so the node was not "
+                      "restarted: wait until no task of the revert family runs")  # fmt: skip
+        elif state["stopped"] and state["step"] != "restart":
             try:
                 self.start_service()
                 state["stopped"], restored = False, True
