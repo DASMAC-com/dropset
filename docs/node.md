@@ -1149,3 +1149,12 @@ lines they issue, is in [`node-deploy.md`](node-deploy.md), "Rolling
 back past a migration", with what a revert deletes and the rule for a
 PR that changes the revert path (the node's `db revert` or `db status`
 included): it repeats the staging rehearsal before it merges.
+
+**A new migration is rehearsed.** A candidate that adds a file under
+`node/migrations/` runs `node_deploy.py rehearse-revert staging` during
+its staging turn, before it merges: it reverts the staging clone to
+prod's version on the candidate's image, checks that prod's image
+accepts the result, and lets the candidate migrate again. Its
+`REHEARSE-REVERT PASS` line goes in the PR description, where
+`review-pr` looks for it ([`node-deploy.md`](node-deploy.md),
+"`rehearse-revert`").

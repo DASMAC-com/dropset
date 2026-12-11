@@ -212,6 +212,55 @@ copies) repeats the staging rehearsal before it merges and carries the
 result in its description, and its session hands the curator a repeat
 of the prod run to file.
 
+### `rehearse-revert`
+
+```sh
+python3 .claude/tools/node_deploy.py rehearse-revert staging
+```
+
+Proves a candidate's revert against real rows before it reaches prod.
+Staging runs the candidate on a fresh clone of the prod database, which
+the candidate migrated at start; the rehearsal takes that clone back to
+prod's version and lets the candidate migrate it again. It refuses
+`prod`. In order, it:
+
+1. **Reads the two tags**: the candidate's from the staging service's
+   task definition, prod's from the `prod` branch's deploy file.
+1. **Probes**, read-only, with the candidate still running: a one-off
+   `dropset-node db status` on prod's image. `match` means the
+   candidate adds no migration: it prints `REHEARSE-REVERT SKIP` and
+   changes nothing. Otherwise the clone must read `database-ahead`, and
+   prod's binary version is `<n>`.
+1. **Stops the node**: desired count 0 on ECS, waiting until no task
+   runs.
+1. **Reverts** on the candidate's image,
+   `dropset-node db revert --to <n> --apply`, with no typed
+   confirmation (the clone is disposable), timing it.
+1. **Accepts**: `db status` on prod's image must exit 0 and read
+   `match`, the proof that the older image takes the reverted schema.
+1. **Restarts**: desired count 1, waiting for a healthy task; the
+   candidate migrates the clone again.
+
+It ends with one line, `REHEARSE-REVERT PASS`, `SKIP`, or `FAIL at <step>`
+(`read`, `probe`, `stop`, `revert`, `accept`, `restart`), with the candidate
+tag, prod's tag, both versions and the seconds the revert took. A failure still
+sets the desired count back to 1 and says where the clone is; when even that
+fails, it prints the `aws ecs update-service` line to run by hand.
+
+**When it runs.** In a candidate's staging turn
+(`docs/conventions/node-staging.md`), once the candidate is healthy,
+for a PR that adds a file under `node/migrations/`, before it merges.
+The `PASS` line goes in the PR description; `review-pr` reports a PR
+adding a node migration without one (`rehearse_revert_check.py`). It is
+a session duty, not a required check: GitHub Actions hold no AWS
+identity.
+
+**Who may run it.** The agent identity, through the
+`dropset-node-staging-rehearse` policy in `node-foundation.yml`: the
+staging service's desired count, one-off tasks in the staging revert
+family with the staging task's two roles, and the image check. Nothing
+on prod.
+
 ### The same steps without the tool
 
 For the day the tool is broken, these are the AWS CLI lines it issues,
@@ -275,10 +324,10 @@ Then the rollback run.
 
 ## Exit codes
 
-| Exit | Meaning                                                                       |
-| ---- | ----------------------------------------------------------------------------- |
-| 0    | `AGREE`, the exec session ran, or the revert applied                          |
-| 1    | `DISAGREE`, or not exactly one task to exec into                              |
-| 2    | The exec command or the revert was refused, a usage error, or `<n>` not typed |
-| 3    | A read, a tool, the login, the plugin, the exec or a one-off task failed      |
-| 4    | AWS denied a call                                                             |
+| Exit | Meaning                                                                                           |
+| ---- | ------------------------------------------------------------------------------------------------- |
+| 0    | `AGREE`, the exec session ran, the revert applied, or a rehearsal's `PASS` or `SKIP`              |
+| 1    | `DISAGREE`, or not exactly one task to exec into                                                  |
+| 2    | The exec command, the revert or a `prod` rehearsal was refused, a usage error, or `<n>` not typed |
+| 3    | A read, a tool, the login, the plugin, the exec, a one-off task or a rehearsal step failed        |
+| 4    | AWS denied a call                                                                                 |
