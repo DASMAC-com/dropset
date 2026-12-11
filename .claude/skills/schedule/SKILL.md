@@ -74,6 +74,10 @@ fast-forward, runtime-config edits on the operator's word and memory
 notes. Verbs:
 `docs/conventions/session-helpers.md` → "The verb table".
 
+Flag a message turn that needs the operator, and lead a typed turn with
+the message count: `docs/conventions/iterm-integration.md` → "Quiet
+message turns".
+
 <!-- render:begin board-tool-shapes -->
 
 **Board-tool call shapes** — copy whole, never probe `--help`:

@@ -12,6 +12,8 @@ running is repainted by its own hooks, so a signal without the client's end
 never parks. The openers used to reach for
 AppleScript; this retires it from the toolbox entirely, which was the point of
 consolidating them here rather than letting the second caller grow its own copy.
+The one CLI verb, `need`, drives no iTerm at all: it raises the painter's
+needs-the-operator flag for the caller's tab (:func:`raise_need`).
 
 So `open_tabs` is the only window-creating entry point. A `open_window` op used to
 sit beside it for the dispatcher, on a since-reversed rule that each session got
@@ -407,6 +409,38 @@ def signal_parked(tty: str | None = None) -> list[str]:
     if not move_to_first(tty):
         misses.append(f"could not move {tty} leftmost")
     return misses
+
+
+#: The tab painter's per-tty record prefix (`iterm-colors.sh`'s STATE_PREFIX),
+#: overridable the same way so a test never touches a live tab's records.
+STATE_PREFIX_ENV = "ITERM_STATE_PREFIX"
+DEFAULT_STATE_PREFIX = "/tmp/iterm-color-"
+
+
+def need_operator_path(tty: str) -> Path:
+    """The needs-the-operator flag the painter reads for the tab on ``tty``."""
+    prefix = os.environ.get(STATE_PREFIX_ENV) or DEFAULT_STATE_PREFIX
+    return Path(f"{prefix}{os.path.basename(tty)}.need")
+
+
+def raise_need(tty: str | None = None) -> str:
+    """Raise the needs-the-operator flag on the caller's tab; one report line.
+
+    A daily tab's message-started turn ends neutral unless the session needs
+    the operator (`docs/conventions/iterm-integration.md` → "Quiet message
+    turns"); this record is how it says so. The operator's next prompt clears
+    it. Best effort, like the rest of this module: no tty is a report, not an
+    error.
+    """
+    tty = tty or caller_tty()
+    if not tty:
+        return "need: no caller tty; the flag is not raised"
+    path = need_operator_path(tty)
+    try:
+        path.touch()
+    except OSError as exc:
+        return f"need: could not write {path}: {exc}"
+    return f"need: raised for {tty}"
 
 
 def first_order(tabs: list, target) -> list | None:
@@ -890,10 +924,14 @@ def _driver() -> int:  # pragma: no cover - needs iTerm's own interpreter
 if __name__ == "__main__":
     if "--_driver" in sys.argv[1:]:
         sys.exit(_driver())
+    if sys.argv[1:] == ["need"]:
+        print(raise_need())
+        sys.exit(0)
     print(__doc__.strip().splitlines()[0], file=sys.stderr)
     print(
-        "This module is a library; a session parks its tab through "
-        "close_session.py, which also ends the client.",
+        "This module is a library, save `need` (raise the needs-the-operator "
+        "flag); a session parks its tab through close_session.py, which also "
+        "ends the client.",
         file=sys.stderr,
     )
     sys.exit(2)

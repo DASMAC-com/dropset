@@ -111,7 +111,8 @@ event on stdin, makes the color a deterministic function of the event:
   any other notification leaves the tab unchanged.
 - `Stop` → green, **unless** the payload's `background_tasks` or
   `session_crons` is non-empty → slate (see "Self-waiting is quiet"
-  below). `PostToolUse` / `UserPromptSubmit` → neutral.
+  below), or a daily tab's message turn → neutral (see "Quiet message
+  turns"). `PostToolUse` / `UserPromptSubmit` → neutral.
 
 Every yellow above is **debounced**, not painted on the spot. A stray
 yellow is a trigger problem, never a window one: the fix is to what
@@ -270,6 +271,33 @@ its debounce promotes it, an `AskUserQuestion` selector once (not on every
 re-fire), an elicitation or `agent_needs_input`, and `idle_prompt` **unless the
 tab is slate**. Covered by `.claude/scripts/test_iterm_attention.py`, which
 drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
+
+## Quiet message turns
+
+A scheduler, curator or analyst tab (`$DS_DAILY_KIND`) whose turn a
+cross-session message started ends **neutral**, not green, unless the session
+**needs the operator**, so a message it handled alone never moves the tab left.
+A turn the operator, the launch or the session's own task notification started
+ends as before; the last because an operator's own request is often answered
+on one. The painter records the trigger per tab (`.trigger`) when the prompt
+arrives and reads it at the `Stop`; the operator's next prompt, or an answered
+selector, clears it and the flag (`.need`).
+
+**Needs the operator** is one of three:
+
+- an ask: a question dialog, which counts by itself;
+- a refusal: the session declined what a message asked, or a guard stopped it
+  and it cannot go on;
+- a finding that changes the session's plan: a hold, a failed sign-in, a
+  dequeue, a spend flag.
+
+For a refusal or a finding, raise the flag with one call,
+`python3 .claude/tools/iterm_api.py need`, which keeps the tab green until the
+operator next types. A daily session asks through the dialog, never in plain
+text at the end of a message turn. On the operator's next typed turn it leads
+with one line counting the messages it handled since the last look, the
+backstop for a flag it should have raised and did not. An unwired painter
+changes nothing.
 
 ## FIFO attention ordering
 
