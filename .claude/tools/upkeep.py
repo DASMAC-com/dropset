@@ -1054,6 +1054,17 @@ def step_checks(ctx: Ctx) -> None:
             missing=inline,
         )
 
+    # What still connects an MCP server beyond a session's launch set: the
+    # analyst's item only when something is found.
+    mcp = _json_tool(ctx, "mcp-servers", "mcp_audit.py", "--json")
+    if mcp is not None:
+        found = mcp.get("found") or []
+        ctx.record(
+            "mcp-servers",
+            f"{len(found)} MCP server connection(s) beyond the launch set",
+            found=found,
+        )
+
     # Exit 1 is the watch line being crossed, a finding rather than a failure —
     # but only when the tool printed the rows that say so; an exit 1 with no
     # flagged row is a broken run, and must not read as "nothing near".
@@ -2296,6 +2307,7 @@ ROW_STEP = {
             "fail-open",
             "deny-rules",
             "inline-deny",
+            "mcp-servers",
             "skill-size",
             "allowlist",
             "allowlist-user",
@@ -2466,6 +2478,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "disk": _disk,
     "convention-refs": _listed(HAND, "dangling"),
     "fail-open": _listed(HAND, "closed"),
+    "mcp-servers": _listed(HAND, "found"),
     "skill-size": _listed(HAND, "near"),
     "planning": _attention(HAND, "sections", ", to the curator's close"),
 }
