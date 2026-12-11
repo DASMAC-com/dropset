@@ -2621,6 +2621,13 @@ class ItemTests(unittest.TestCase):
         ctx = make_ctx(lambda cmd, timeout, cwd=None: (1, "", "Traceback"))
         upkeep.step_disk(ctx)
         self.assertFalse(ctx.steps[0]["ok"])
+        # Every probe timed out: no bucket, but never a clean disk.
+        timed_out = '{"headline": "D", "items": [], "unavailable": 12}'
+        ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, timed_out, ""))
+        upkeep.step_disk(ctx)
+        self.assertEqual(ctx.steps[0]["kind"], "attention")
+        self.assertIn("12 probe(s) unavailable", ctx.steps[0]["line"])
+        self.assertEqual(upkeep.row_items(ctx.steps[0]), [])
 
     def test_items_are_numbered_in_record_order(self):
         items = upkeep.analyst_items(

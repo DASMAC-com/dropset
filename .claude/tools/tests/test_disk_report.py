@@ -625,6 +625,42 @@ class FixTableTest(unittest.TestCase):
                 self.assertTrue(set(names) <= set(disk_report.FIXES))
                 self.assertFalse(set(names) & set(disk_report.ARG_CHECKS))
 
+    def test_every_printed_command_is_a_table_fix_or_a_known_operator_step(self):
+        """The lookup is by exact string, so a printed command edited on one
+        side alone would quietly turn its bucket from a fix to an operator."""
+        # Deliberately no fix: the shared target's `cargo clean` cleans a lane,
+        # and the CLI cache is the purge's.
+        operator = {"cargo clean", disk_report.TOOL_CACHES["claude-cli-nodejs"]}
+        printed = [t[3] for t in disk_report.DEV_TOOLS]
+        printed += [c for c in disk_report.TOOL_CACHES.values() if c]
+        printed += [cmd for _, cmd in disk_report.DOCKER_TYPES.values()]
+        printed.append(disk_report.brew_row(0, BREW).command)
+        for command in printed:
+            with self.subTest(command):
+                if (
+                    command == ""
+                    or command.startswith("rm -rf ")
+                    or command in operator
+                ):
+                    continue
+                self.assertIn(command, disk_report.STATIC_FIXES)
+
+    def test_the_shared_cargo_target_is_an_operator_item(self):
+        rows = [Row("Shared cargo target", 40 * GB, 40 * GB, "warm set", "cargo clean")]
+        (item,) = disk_report.pass_items(rows, [])
+        self.assertEqual(item["kind"], "operator")
+
+    def test_a_removal_a_symlink_carries_outside_home_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, outside = Path(tmp) / "home", Path(tmp) / "outside"
+            (home / "Library").mkdir(parents=True)
+            (outside / "x").mkdir(parents=True)
+            os.symlink(outside, home / "Library" / "Caches")
+            with self.assertRaises(disk_report.FixRefused):
+                disk_report.expand([["remove", str(home / "Library/Caches/x")]], home)
+            (home / "Library" / "Real" / "x").mkdir(parents=True)
+            disk_report.expand([["remove", str(home / "Library/Real/x")]], home)
+
     def test_a_compound_is_a_sequence_and_an_arg_is_placed(self):
         got = disk_report.expand(
             [

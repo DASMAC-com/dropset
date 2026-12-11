@@ -170,8 +170,10 @@ DOCKER_TYPES = {
 # by `ARG_CHECKS` before it is placed. A prompt would hang the runner, so a
 # command that asks first carries its `--force`.
 ARG = "{arg}"
+# `cargo clean` is absent on purpose: run from the base checkout it cleans
+# whichever cargo lane its environment names, not the shared target the bucket
+# reports, so that bucket is an `operator` item (the lanes step owns lane wipes).
 FIXES: dict[str, tuple[tuple[str, ...], ...]] = {
-    "cargo-clean": (("cargo", "clean"),),
     "pre-commit-clean": (("pre-commit", "clean"),),
     "pnpm-prune": (("pnpm", "store", "prune"),),
     "uv-clean": (("uv", "cache", "clean"),),
@@ -190,15 +192,20 @@ TOOLCHAIN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _removable(arg: str, home: Path) -> bool:
-    """An absolute path at least two levels under home, with no `..`: never
-    home itself, nor a top-level folder of it."""
+    """An absolute path at least two levels under home, with no `..`, both as
+    written and with its symlinks resolved: never home itself, nor a top-level
+    folder of it, nor a path a linked folder carries outside home."""
     p = Path(arg)
     if not p.is_absolute() or ".." in p.parts:
         return False
-    try:
-        return len(p.relative_to(home).parts) >= 2
-    except ValueError:
-        return False
+    real_home = Path(os.path.realpath(home))
+    for path, base in ((p, home), (Path(os.path.realpath(p)), real_home)):
+        try:
+            if len(path.relative_to(base).parts) < 2:
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 ARG_CHECKS: dict[str, Callable[[str, Path], bool]] = {
@@ -207,7 +214,6 @@ ARG_CHECKS: dict[str, Callable[[str, Path], bool]] = {
 }
 # A printed command with no computed argument, as its table entries.
 STATIC_FIXES = {
-    "cargo clean": ("cargo-clean",),
     "pre-commit clean": ("pre-commit-clean",),
     "pnpm store prune": ("pnpm-prune",),
     "uv cache clean": ("uv-clean",),
@@ -217,7 +223,6 @@ STATIC_FIXES = {
     "docker image prune -a": ("docker-images",),
     "docker builder prune": ("docker-builder",),
     "brew cleanup -s && brew autoremove": ("brew-cleanup",),
-    "brew cleanup -s": ("brew-cleanup",),
     "git worktree prune": ("worktree-prune",),
     "python3 .claude/tools/upkeep.py prune --apply": ("upkeep-prune",),
 }
@@ -1004,7 +1009,17 @@ def gather(
     if as_json:
         # The first headline line only: the snapshot lines are their own item.
         head = headline(volume, 0)
-        return json.dumps({"headline": head[0], "items": pass_items(rows, dates)})
+        # A probe that ran out of time is no item, so it is counted instead: a
+        # report whose probes all timed out must not read as a clean disk.
+        # (`rc` is still the snapshot probe's.)
+        unavailable = sum(1 for r in rows if r.size is None) + (rc == TIMED_OUT)
+        return json.dumps(
+            {
+                "headline": head[0],
+                "items": pass_items(rows, dates),
+                "unavailable": unavailable,
+            }
+        )
     return render(
         headline(volume, snaps), rows, rustup_lines, suspects, sizes, show_all
     )

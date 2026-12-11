@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""upkeep_fixes.py — the analyst's fixes for the upkeep report's settings gaps.
+"""upkeep_fixes.py — the analyst's fixes for the upkeep report's settings gaps
+and disk buckets.
 
 The upkeep pass stays a dry run and ``hook_wiring.py`` stays report-only; this
 tool is what the analyst's one ask (the ``analyze`` skill, "The destructive
 ask") drives, so a gap the report names no longer waits on a hand-filed chore.
-Nothing is written unasked: ``plan`` only reads, and ``deny`` / ``wire`` write
-just the items the operator ticked, the tick being the approval.
+Nothing is done unasked: ``plan`` only reads, and ``deny`` / ``wire`` / ``disk``
+act on just the items the operator ticked, the tick being the approval.
 
 * ``plan [--days N]`` — the ask's items, one JSON object:
 
@@ -67,6 +68,8 @@ SHARED_FILE = ".claude/settings.local.json"
 # One disk command's bound: a cold `cargo clean` or `brew cleanup` over a big
 # store takes minutes, never this long.
 DISK_FIX_TIMEOUT = 1800
+# The pass runs daily, so an item list older than this is a missed day's.
+DISK_LIST_MAX_AGE = timedelta(hours=24)
 FAIL_OPEN = (
     'test -f "$CLAUDE_PROJECT_DIR/.claude/hooks/{s}" || '
     "{{ echo 'guard script missing: failing open' >&2 ; exit 0 ; }} ; "
@@ -285,21 +288,37 @@ def disk_item(
     run=_run_fix,
     free=_free_bytes,
     home: Path | None = None,
+    now: datetime | None = None,
 ) -> tuple[str, int]:
     """Run disk item ``item_id`` from the current pass's item list: its
     ``fixes`` pairs expanded through the fixed table (``disk_report.expand``),
     in order, stopping at the first failure. One line and an exit code: 0
     when every command ran, 1 on a refusal or a failed command. The bytes
-    freed are the data volume's free-space gain, never below zero."""
+    freed are the data volume's free-space gain, never below zero.
+
+    The list is the last full pass's (a ``--no-doc`` preview leaves it, so
+    its ids stay the document's); one older than ``DISK_LIST_MAX_AGE`` is a
+    day the pass did not run, refused, since its buckets are stale."""
     import upkeep  # lazy: the pass's module is large, and only this reads it
 
     home = Path.home() if home is None else home
+    now = datetime.now(timezone.utc) if now is None else now
     lead = f"disk {item_id}"
     path = upkeep.items_path(repo)
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return f"{lead}: refused — no pass item list at {path}", 1
+    try:
+        ran = datetime.fromisoformat(body["ran_at"])
+        age = now - (ran if ran.tzinfo else ran.replace(tzinfo=timezone.utc))
+    except (KeyError, TypeError, ValueError):
+        return f"{lead}: refused — the item list names no pass time", 1
+    if age > DISK_LIST_MAX_AGE:
+        return (
+            f"{lead}: refused — the item list is from {body['ran_at']}; run the pass",
+            1,
+        )
     item = next((i for i in body.get("items") or [] if i.get("id") == item_id), None)
     if not (
         item

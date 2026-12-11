@@ -1490,11 +1490,19 @@ def step_disk(ctx: Ctx) -> None:
     if report is None:
         return
     buckets = report.get("items") or []
+    # A timed-out probe makes no item, so the count keeps a report whose probes
+    # all ran out of time from reading as a clean disk.
+    unavailable = report.get("unavailable") or 0
+    line = (
+        f"{report.get('headline', 'Disk: free space unknown')};"
+        f" {len(buckets)} bucket(s) to clear"
+    )
+    if unavailable:
+        line += f"; {unavailable} probe(s) unavailable"
     ctx.record(
         "disk",
-        f"{report.get('headline', 'Disk: free space unknown')};"
-        f" {len(buckets)} bucket(s) to clear",
-        kind=ATTENTION if buckets else CLEAN,
+        line,
+        kind=ATTENTION if buckets or unavailable else CLEAN,
         buckets=buckets,
     )
 

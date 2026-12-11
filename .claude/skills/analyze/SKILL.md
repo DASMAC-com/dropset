@@ -315,6 +315,9 @@ needs:
   run. A `wire by hand` guard is said, never offered. The
   recommended answer is the fix.
 
+- **Disk buckets**: the section's `disk` items, each its own item —
+  a `fix` with its bucket and size, an `operator` with its step.
+
 - **Memories**, from step 3: the whole store, each verdict with its
   fact beside the name.
 
@@ -322,7 +325,7 @@ Then **one `AskUserQuestion` call**, one question per category with
 something in it (none for an empty one): the purge's total and its
 named tags; a `multiSelect` over the report's items, each option's
 description naming its fix (the rule, the guard's `file`, the
-`narrow` rules), with past four items a second `multiSelect` and,
+`narrow` rules, a disk bucket's size), with past four items a second `multiSelect` and,
 past the call's four questions, a second ask; and the
 memories. The recommended answer first. **Memories**: one question,
 **"delete all N"** first and recommended (the memorialize task
