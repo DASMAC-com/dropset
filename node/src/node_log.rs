@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use crate::health::WriteFailed;
 use crate::logger::{Beat, FatalError, Line, Logger};
+use crate::model::MarketId;
 use crate::model::UnixMicros;
 use crate::supervisor::effects::{
     Effects, FatalLine, MarketExcluder, TaskLine, TaskLog, TaskStateRecord, TaskStateSender,
 };
-use crate::supervisor::task::MarketId;
 use crate::supervisor::TaskId;
 use crate::writer::{StorageLog, StorageSetup};
 

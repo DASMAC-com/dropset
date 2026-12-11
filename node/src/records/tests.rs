@@ -4,9 +4,7 @@ use bytes::Bytes;
 
 use super::fixtures;
 use super::{amount_digits, NodeEvent, Record, Stamped};
-use crate::model::{Amount, Status, UnixMicros};
-// STAND-IN(id-types): the supervisor's ids until the core types build's.
-use crate::supervisor::task::{MarketId, VenueId};
+use crate::model::{Amount, MarketId, Status, UnixMicros, VenueId};
 
 const BASE: usize = size_of::<Stamped>();
 
@@ -65,12 +63,12 @@ fn status_counts_only_its_market_id() {
     };
     assert_eq!(first.size(), BASE + market_len());
     let short = Record::Status {
-        market: MarketId::new(""),
+        market: MarketId::parse("orca:AB-CD").unwrap(),
         status: Status::Live,
         previous: Some(Status::Syncing),
         at: UnixMicros(1),
     };
-    assert_eq!(short.size(), BASE);
+    assert_eq!(short.size(), BASE + "orca:AB-CD".len());
 }
 
 #[test]
@@ -83,12 +81,12 @@ fn raw_counts_its_bytes_and_ids() {
         BASE + ids + r#"{"type":"l2update"}"#.len()
     );
     let no_market = Record::Raw {
-        venue: VenueId::new(""),
+        venue: VenueId::parse("orca").unwrap(),
         market: None,
         received: UnixMicros(1),
         bytes: Bytes::new(),
     };
-    assert_eq!(no_market.size(), BASE);
+    assert_eq!(no_market.size(), BASE + "orca".len());
 }
 
 #[test]
