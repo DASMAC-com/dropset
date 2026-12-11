@@ -1065,7 +1065,7 @@ class Deploy:
             try:
                 self.start_service()
                 state["stopped"], restored = False, True
-            except Exception as exc:  # noqa: BLE001 - every failure is reported
+            except Exception as exc:  # every failure here is reported, not raised
                 print(f"FAILED: the restart failed too: {exc}", file=sys.stderr)
         if state["stopped"]:
             n = self.names
