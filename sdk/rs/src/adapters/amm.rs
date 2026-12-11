@@ -464,8 +464,37 @@ mod tests {
 
     /// A market whose vaults rest the given asks, one `&[(mantissa, size)]`
     /// per vault on one DLL in order, each price `Price::encode(mantissa,
-    /// 0)` (`10_000_000` is 1.0). base / quote mints are `[1;32]` / `[2;32]`.
+    /// 0)` (`10_000_000` is 1.0) and each size in base atoms. base / quote
+    /// mints are `[1;32]` / `[2;32]`.
     pub(crate) fn ask_market(vaults: &[&[(u32, u64)]]) -> Vec<u8> {
+        let priced: Vec<Vec<(Price, u64)>> = vaults
+            .iter()
+            .map(|asks| {
+                asks.iter()
+                    .map(|&(m, size)| (Price::encode(m, 0).unwrap(), size))
+                    .collect()
+            })
+            .collect();
+        let refs: Vec<&[(Price, u64)]> = priced.iter().map(Vec::as_slice).collect();
+        book_market(&refs, false)
+    }
+
+    /// A market whose vaults rest the given bids, one `&[(price, size)]` per
+    /// vault on one DLL in order, each size in **quote** atoms (a bid's
+    /// leg). Mints as `ask_market`.
+    pub(crate) fn bid_market(vaults: &[&[(Price, u64)]]) -> Vec<u8> {
+        book_market(vaults, true)
+    }
+
+    /// The price `significand × 10^exponent / 10^7`: `px(10_000_000, 0)` is
+    /// 1.0, `px(50_000_000, -1)` is 0.5.
+    fn px(significand: u32, exponent: i8) -> Price {
+        Price::encode(significand, exponent).unwrap()
+    }
+
+    /// The shared builder behind `ask_market` and `bid_market`: the
+    /// levels rest on `remaining.bids` when `bids`, else `remaining.asks`.
+    fn book_market(vaults: &[&[(Price, u64)]], bids: bool) -> Vec<u8> {
         let n = vaults.len() as u32;
         let mut header = MarketHeader::zeroed();
         header.head = 0u32.into();
@@ -482,7 +511,7 @@ mod tests {
         let built: Vec<Vault> = vaults
             .iter()
             .enumerate()
-            .map(|(s, asks)| {
+            .map(|(s, levels)| {
                 let s = s as u32;
                 let mut v = Vault::zeroed();
                 v.next = if s + 1 == n { NULL_SECTOR } else { s + 1 }.into();
@@ -492,8 +521,13 @@ mod tests {
                 v.reference_price.stamp = u64::from(s + 1).into(); // FLUSH_BIT clear
                 v.base_atoms = 10_000_000u64.into();
                 v.quote_atoms = 10_000_000u64.into();
-                for (slot, &(mantissa, size)) in v.remaining.asks.iter_mut().zip(asks.iter()) {
-                    slot.price = Price::encode(mantissa, 0).unwrap().as_u32().into();
+                let side = if bids {
+                    &mut v.remaining.bids
+                } else {
+                    &mut v.remaining.asks
+                };
+                for (slot, &(price, size)) in side.iter_mut().zip(levels.iter()) {
+                    slot.price = price.as_u32().into();
                     slot.size = size.into();
                     // Both deadlines comfortably past the `(now_slot,
                     // now_unix)` the quote tests pass — a level rests only
@@ -606,6 +640,132 @@ mod tests {
             amm.quote(&buy(102)).unwrap().out_amount,
             101,
             "2 quote atoms buy one base atom at 2.0",
+        );
+    }
+
+    /// A sell (base in, quote out) quote request for `amount`: the mint pair
+    /// `side_for` resolves to `SwapSide::Sell`.
+    fn sell(amount: u64) -> DropsetQuoteParams {
+        DropsetQuoteParams {
+            input_mint: Pubkey::from([1u8; 32]),
+            output_mint: Pubkey::from([2u8; 32]),
+            ..buy(amount)
+        }
+    }
+
+    /// A one-vault market with a single live bid at price 1.0 and
+    /// `bid_size` quote available.
+    fn one_bid_market(bid_size: u64) -> Vec<u8> {
+        bid_market(&[&[(px(10_000_000, 0), bid_size)]])
+    }
+
+    /// A sell that the bids absorb whole quotes the full fill. It reaches
+    /// both the sell side `side_for` resolves and the `Price::ZERO`
+    /// no-bound sentinel: the simulator refuses a sell bounded by the buy
+    /// sentinel, so a wrong sentinel would make this a cannot-fill.
+    #[test]
+    fn quote_sell_against_bid_levels() {
+        let amm = localnet(&one_bid_market(500_000));
+        let q = amm.quote(&sell(500_000)).unwrap();
+        assert_eq!(q.in_amount, 500_000, "the whole input is consumed @1.0");
+        assert_eq!(q.out_amount, 500_000, "fills the whole bid level");
+        assert_eq!(q.fee_amount, 0);
+
+        // A bid at 2.0 pays two quote atoms per base atom sold.
+        let amm = localnet(&bid_market(&[&[(px(20_000_000, 0), 1_000_000)]]));
+        let q = amm.quote(&sell(500_000)).unwrap();
+        assert_eq!(q.in_amount, 500_000);
+        assert_eq!(q.out_amount, 1_000_000, "the bid's whole quote @2.0");
+    }
+
+    /// Each side walks only its own book: a buy against bids alone, or a
+    /// sell against asks alone, fills nothing.
+    #[test]
+    fn each_side_walks_only_its_own_book() {
+        assert_eq!(
+            localnet(&one_bid_market(500_000)).quote(&buy(1)),
+            Err(AmmError::CannotFill {
+                requested: 1,
+                fillable: 0,
+            }),
+            "a buy does not take bids",
+        );
+        assert_eq!(
+            localnet(&one_ask_market(500_000)).quote(&sell(1)),
+            Err(AmmError::CannotFill {
+                requested: 1,
+                fillable: 0,
+            }),
+            "a sell does not take asks",
+        );
+    }
+
+    /// The sell mirror of `an_input_past_the_depth_cannot_fill`: base past
+    /// the bids' depth is not quoted as the partial it would fill.
+    #[test]
+    fn a_sell_past_the_depth_cannot_fill() {
+        let amm = localnet(&one_bid_market(500_000));
+        assert_eq!(
+            amm.quote(&sell(1_000_000)),
+            Err(AmmError::CannotFill {
+                requested: 1_000_000,
+                fillable: 500_000,
+            }),
+        );
+        let amm = localnet(&bid_market(&[&[]]));
+        assert_eq!(
+            amm.quote(&sell(1)),
+            Err(AmmError::CannotFill {
+                requested: 1,
+                fillable: 0,
+            }),
+        );
+    }
+
+    /// Three vaults resting eight bids each at 1.0, 1_000 quote apiece: 24
+    /// legs of depth, past `MAX_LEGS_PER_SWAP`, so a sell fills exact-in
+    /// only up to the cap's worth.
+    #[test]
+    fn a_sell_deeper_than_the_leg_cap_cannot_fill_past_the_cap() {
+        let bids = [(px(10_000_000, 0), 1_000u64); 8];
+        let amm = localnet(&bid_market(&[&bids, &bids, &bids]));
+        let cap = u64::from(crate::matching::MAX_LEGS_PER_SWAP);
+
+        let q = amm.quote(&sell(cap * 1_000)).unwrap();
+        assert_eq!(q.in_amount, cap * 1_000, "exactly the cap fills whole");
+        assert_eq!(q.out_amount, cap * 1_000);
+        assert_eq!(
+            amm.quote(&sell(20_000)),
+            Err(AmmError::CannotFill {
+                requested: 20_000,
+                fillable: cap * 1_000,
+            }),
+            "depth beyond the cap is unreachable in one take",
+        );
+    }
+
+    /// A level-capped sell leg that leaves a base remainder too small to
+    /// earn one quote atom at the next bid strands it, so the take reverts.
+    #[test]
+    fn a_sell_sub_atom_remainder_cannot_fill() {
+        // 100 quote at 1.0, then 100 quote at 0.5.
+        let amm = localnet(&bid_market(&[&[
+            (px(10_000_000, 0), 100),
+            (px(50_000_000, -1), 100),
+        ]]));
+        assert_eq!(amm.quote(&sell(100)).unwrap().in_amount, 100);
+        assert_eq!(
+            amm.quote(&sell(101)),
+            Err(AmmError::CannotFill {
+                requested: 101,
+                fillable: 100,
+            }),
+            "1 base atom earns no quote at 0.5",
+        );
+        assert_eq!(
+            amm.quote(&sell(102)).unwrap().out_amount,
+            101,
+            "2 base atoms earn one quote atom at 0.5",
         );
     }
 
