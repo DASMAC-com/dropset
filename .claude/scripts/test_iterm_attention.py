@@ -70,7 +70,7 @@ class Harness(unittest.TestCase):
             k: v
             for k, v in os.environ.items()
             if not k.startswith("ITERM_")
-            and k not in ("CLAUDE_CONFIG_FILE", "DS_DAILY_KIND")
+            and k not in ("CLAUDE_CONFIG_FILE", "DROPSET_DAILY_KIND")
         }
         self.env["ITERM_TTY_PATH"] = str(self.tty)
         # Never a live session's state or pid files, nor the real ~/.claude.json.
@@ -746,7 +746,7 @@ class QuietMessageTurns(Harness):
 
     def setUp(self):
         super().setUp()
-        self.env["DS_DAILY_KIND"] = "plan"
+        self.env["DROPSET_DAILY_KIND"] = "plan"
         self.trigger = Path(f"{self.prefix}{self.tty_base}.trigger")
         self.need = Path(f"{self.prefix}{self.tty_base}.need")
 
@@ -764,7 +764,7 @@ class QuietMessageTurns(Harness):
     def test_every_daily_kind_is_quiet(self):
         for kind in ("plan", "curate", "analyze"):
             with self.subTest(kind=kind):
-                self.env["DS_DAILY_KIND"] = kind
+                self.env["DROPSET_DAILY_KIND"] = kind
                 self.prompt(MESSAGE_PROMPT)
                 self.assertEqual(self.stop(), STATE_NEUTRAL)
 
@@ -867,7 +867,7 @@ class QuietMessageTurns(Harness):
         self.assertIn(OSC9, self.tty_output())
 
     def test_a_worker_tab_is_untouched(self):
-        del self.env["DS_DAILY_KIND"]
+        del self.env["DROPSET_DAILY_KIND"]
         self.prompt(MESSAGE_PROMPT)
         self.assertFalse(self.trigger.exists())
         self.assertEqual(self.stop(), STATE_REPLY)

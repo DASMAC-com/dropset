@@ -277,7 +277,7 @@ drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 
 ## Quiet message turns
 
-A scheduler, curator or analyst tab (`$DS_DAILY_KIND`) whose turn a
+A scheduler, curator or analyst tab (`$DROPSET_DAILY_KIND`) whose turn a
 cross-session message started ends as the message found the tab, not green,
 unless the session **needs the operator**, so a message it handled alone never
 moves the tab left: neutral, or the green of an unread reply or attend mark

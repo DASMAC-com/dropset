@@ -88,9 +88,9 @@ OPERATOR_PROMPT_STAMP="${ITERM_OPERATOR_PROMPT_STAMP:-/tmp/iterm-operator-prompt
 boot_prompt_path() { printf '%s%s.boot' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
 # Whether this session is a daily tab, the scheduler's, curator's or analyst's:
-# `$DS_DAILY_KIND`, which each daily launcher exports into the client.
+# `$DROPSET_DAILY_KIND`, which each daily launcher exports into the client.
 daily_tab() {
-  case "${DS_DAILY_KIND:-}" in
+  case "${DROPSET_DAILY_KIND:-}" in
     plan | curate | analyze) return 0 ;;
   esac
   return 1

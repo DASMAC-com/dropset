@@ -330,7 +330,7 @@ naming table.)
   by word, a reopen keeping the substrate its session recorded; the base repo,
   no worktree, no PR, no issue; display name `analyze-<day>`, initial prompt
   `/analyze`, a daily id seeded `analyze` with no cycle loop, carrying
-  `DS_DAILY_KIND=analyze` (a daily tab to the painter; the cycle hook skips
+  `DROPSET_DAILY_KIND=analyze` (a daily tab to the painter; the cycle hook skips
   it). Its per-session
   substrate record is written on create, so the pricing tools meter it as any
   other session, and `fleet_cost.py` keys it `analyze`, in `board`. A **free**
