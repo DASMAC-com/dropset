@@ -532,6 +532,39 @@ class ReachTest(unittest.TestCase):
         self.assertTrue(any("`decks` is not in REMOTE_CLASSES" in p for p in problems))
         self.assertTrue(any("only on pull_request" in p for p in problems))
 
+    def test_a_second_queue_class(self):
+        # Each queue class needs its own guarded term and step, and the rest
+        # of `hit` must exclude both; the real action carries two.
+        action = REACH_ACTION.replace(
+            "      || (!contains(format(' {0} ', inputs.classes), ' decks ')\n",
+            "      || (contains(format(' {0} ', inputs.classes), ' pg ')\n"
+            "      && steps.pg.outputs.pg != 'false')\n"
+            "      || (!contains(format(' {0} ', inputs.classes), ' decks ')\n"
+            "      && !contains(format(' {0} ', inputs.classes), ' pg ')\n",
+        ).replace(
+            "  using: 'composite'\n",
+            "  - continue-on-error: true\n"
+            "    id: 'pg'\n"
+            "    if: |\n"
+            "      contains(format(' {0} ', inputs.classes), ' pg ')\n"
+            "      && (github.event_name == 'pull_request'\n"
+            "      || github.event_name == 'merge_group')\n"
+            "    uses: 'example/paths-filter@x'\n"
+            "    with:\n"
+            "      base: '${{ github.event.merge_group.base_ref }}'\n"
+            "      filters: |\n"
+            "        pg:\n"
+            "        - 'node/migrations/**'\n"
+            "      ref: '${{ github.event.merge_group.head_sha }}'\n"
+            "  using: 'composite'\n",
+        )
+        queue = {**QUEUE, "pg": ("node/migrations/**",)}
+        self.assertEqual(reach(action=action, queue=queue), [])
+        open_rest = action.replace(
+            "      && !contains(format(' {0} ', inputs.classes), ' pg ')\n", ""
+        )
+        self.assertOne(reach(action=open_rest, queue=queue), "queue class `pg`")
+
     def test_a_queue_class_without_its_hit_term(self):
         action = REACH_ACTION.replace(
             "      || (!contains(format(' {0} ', inputs.classes), ' decks ')\n",

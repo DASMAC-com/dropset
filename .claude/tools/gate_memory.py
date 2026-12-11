@@ -40,8 +40,9 @@ remembered pass never settles a remote check: only CI marks a required
 context.
 
 The failure path: a target whose result depends on a file outside its input
-set is remembered wrongly. The merge queue runs everything, so the bound is
-one dequeue.
+set is remembered wrongly. The merge queue runs everything but its queue
+classes, so the bound is one dequeue (for ``test-postgres``, a red push to
+main).
 
 Standard library only; not a Cargo workspace member (``CLAUDE.md`` → "Skill
 tooling"). Tests: ``tests/test_gate_memory.py``, via ``make tools-tests``.

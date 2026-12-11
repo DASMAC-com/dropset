@@ -95,10 +95,11 @@ REMOTE_CLASSES: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: The queue classes, the decided exception to the queue running everything
-#: (docs/ci.md, "The decks build is gated in the queue too"): each has its
-#: own filter step, of its own name, that also runs on ``merge_group``, and
-#: neither ``every`` nor ``unclaimed`` widens it. A job names one alone.
+#: The queue classes, the decided exceptions to the queue running everything
+#: (docs/ci.md, "The decks build is gated in the queue too" and "The Postgres
+#: tests are gated in the queue too"): each has its own filter step, of its
+#: own name, that also runs on ``merge_group``, and neither ``every`` nor
+#: ``unclaimed`` widens it. A job names one alone.
 QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
     "decks": (
         ".github/actions/reach/action.yml",
@@ -109,6 +110,18 @@ QUEUE_CLASSES: dict[str, tuple[str, ...]] = {
         "frontend/.node-version",
         "pnpm-lock.yaml",
         "pnpm-workspace.yaml",
+    ),
+    # The node's migrations and the database code its container tests run;
+    # a compile break elsewhere already fails `Tests`, which builds them.
+    "postgres": (
+        ".config/nextest.toml",
+        ".github/actions/reach/action.yml",
+        ".github/workflows/test.yml",
+        "node/Cargo.toml",
+        "node/build.rs",
+        "node/migrations/**",
+        "node/src/db/**",
+        "rust-toolchain.toml",
     ),
 }
 
@@ -125,6 +138,8 @@ REMOTE_REACH: dict[str, tuple[str, ...]] = {
     "lint.yml:lint-tools": ("tools",),
     # `SDK`: the Rust crates and the TS client both.
     "sdk.yml:sdk": ("frontend", "rust"),
+    # `Tests (Postgres)`.
+    "test.yml:test-postgres": ("postgres",),
 }
 
 #: Table jobs that gate only some later steps; every other table job gates
