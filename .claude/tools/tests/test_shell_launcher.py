@@ -842,7 +842,7 @@ class HandoffTakeTest(unittest.TestCase):
             ("1234", "_ds_issue_line() { return 1; }; issue 1234"),
             (
                 "schedule",
-                "_ds_plan_fresh_day() { return 1; }; _ds_disk_report() { :; }; "
+                "_ds_plan_fresh_day() { return 1; }; "
                 "_ds_daily_role() { return 1; }; schedule",
             ),
             # The fresh-day pre-launch, refused at its sign-in gate.

@@ -1,8 +1,9 @@
 # cspell:word keepcoder
-"""Tests for disk_report.py — the advisory pre-launch disk digest."""
+"""Tests for disk_report.py — the by-hand digest and the pass's disk items."""
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import threading
@@ -415,7 +416,10 @@ class GatherTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.home, self.repo = root / "home", root / "repos" / "dropset"
+        # The checkout under home, as the operator's is: a removal's path
+        # must sit under home for the fixed table to take it.
+        self.home = root / "home"
+        self.repo = self.home / "repos" / "dropset"
         for rel in (".cache/pre-commit", ".cargo/registry", ".local/share/solana"):
             (self.home / rel).mkdir(parents=True)
         claude = self.home / disk_report.APP_SUPPORT / "Claude"
@@ -435,7 +439,9 @@ class GatherTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def gather(self, replies, slow=(), budget=None, show_all=True, board=None):
+    def gather(
+        self, replies, slow=(), budget=None, show_all=True, board=None, as_json=False
+    ):
         def no_board(numbers):
             return None, ()
 
@@ -449,7 +455,56 @@ class GatherTest(unittest.TestCase):
             budget=budget,
             board=board or no_board,
             volume="/",
+            as_json=as_json,
         )
+
+    def test_the_pass_shape_is_items_from_the_table(self):
+        """The gather wiring of ``--json``: a Claude cache and the worktree's
+        leftover target become removals of their own paths, the snapshots and
+        a big report-only bucket `operator` items, a small bucket nothing."""
+        claude = self.home / disk_report.APP_SUPPORT / "Claude"
+        self.sizes[str(claude / "Cache")] = 6 * GB
+        wt = self.repo / ".claude" / "worktrees" / "12"
+        (wt / "target").mkdir()
+        old = time.time() - 9 * 86400
+        os.utime(wt, (old, old))
+        self.sizes[str(wt / "target")] = 7 * GB
+        porcelain = f"worktree {wt}\nHEAD 0\nbranch refs/heads/eng-12\n"
+        got = json.loads(
+            self.gather(
+                {
+                    ("git", "-C"): (0, porcelain),
+                    ("tmutil", "listlocalsnapshots"): (0, SNAPSHOTS),
+                },
+                as_json=True,
+            )
+        )
+        self.assertTrue(got["headline"].startswith("Disk: "))
+        by = {i["bucket"]: i for i in got["items"]}
+        self.assertEqual(by["Worktrees"]["fixes"], [["remove", str(wt / "target")]])
+        self.assertEqual(
+            by["Claude app Cache"]["fixes"], [["remove", str(claude / "Cache")]]
+        )
+        self.assertEqual(by["Time Machine snapshots"]["kind"], "operator")
+        self.assertIn(
+            "`tmutil deletelocalsnapshots 2026-12-02-091510`",
+            by["Time Machine snapshots"]["text"],
+        )
+        vm = by["Cowork VM (reset it through the app)"]
+        self.assertEqual((vm["kind"], "fixes" in vm), ("operator", False))
+        self.assertEqual(
+            by[next(b for b in by if b.startswith("cargo registry"))]["kind"],
+            "operator",
+        )
+        # 3 GB claimable: under the item floor, so no item.
+        self.assertFalse(any(b.startswith("pre-commit cache") for b in by))
+        # Every fix expands through the table against this home.
+        for item in got["items"]:
+            if item["kind"] == "fix":
+                disk_report.expand(item["fixes"], self.home, self.repo)
+        # Without the checkout, its worktrees are no removal root.
+        with self.assertRaises(disk_report.FixRefused):
+            disk_report.expand(by["Worktrees"]["fixes"], self.home)
 
     def test_uv_cache_and_suspect_worktrees_print_only_under_all(self):
         """The gather wiring: the uv row and the Worktrees row are built
@@ -560,6 +615,207 @@ class MatchAndOverrideTest(unittest.TestCase):
             )
             got = disk_report.read_overrides(settings)
         self.assertEqual(got, {"1.80.0-aarch64-apple-darwin": ["override /w/x"]})
+
+
+HOME = Path("/h")
+
+
+class FixTableTest(unittest.TestCase):
+    def test_every_static_command_names_table_entries(self):
+        for command, names in disk_report.STATIC_FIXES.items():
+            with self.subTest(command):
+                self.assertTrue(names)
+                self.assertTrue(set(names) <= set(disk_report.FIXES))
+                self.assertFalse(set(names) & set(disk_report.ARG_CHECKS))
+
+    def test_every_printed_command_is_a_table_fix_or_a_known_operator_step(self):
+        """The lookup is by exact string, so a printed command edited on one
+        side alone would quietly turn its bucket from a fix to an operator."""
+        # Deliberately no fix: the shared target's `cargo clean` cleans a lane,
+        # and the CLI cache is the purge's.
+        operator = {"cargo clean", disk_report.TOOL_CACHES["claude-cli-nodejs"]}
+        printed = [t[3] for t in disk_report.DEV_TOOLS]
+        printed += [c for c in disk_report.TOOL_CACHES.values() if c]
+        printed += [cmd for _, cmd in disk_report.DOCKER_TYPES.values()]
+        printed.append(disk_report.brew_row(0, BREW).command)
+        for command in printed:
+            with self.subTest(command):
+                if (
+                    command == ""
+                    or command.startswith("rm -rf ")
+                    or command in operator
+                ):
+                    continue
+                self.assertIn(command, disk_report.STATIC_FIXES)
+
+    def test_the_shared_cargo_target_is_an_operator_item(self):
+        rows = [Row("Shared cargo target", 40 * GB, 40 * GB, "warm set", "cargo clean")]
+        (item,) = disk_report.pass_items(rows, [])
+        self.assertEqual(item["kind"], "operator")
+
+    def test_a_removal_a_symlink_carries_outside_home_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, outside = Path(tmp) / "home", Path(tmp) / "outside"
+            (home / "Library").mkdir(parents=True)
+            (outside / "x").mkdir(parents=True)
+            os.symlink(outside, home / "Library" / "Caches")
+            with self.assertRaises(disk_report.FixRefused):
+                disk_report.expand([["remove", str(home / "Library/Caches/x")]], home)
+            (home / ".cache" / "x").mkdir(parents=True)
+            disk_report.expand([["remove", str(home / ".cache/x")]], home)
+
+    def test_a_compound_is_a_sequence_and_an_arg_is_placed(self):
+        got = disk_report.expand(
+            [
+                ["brew-cleanup", None],
+                ["remove", "/h/Library/Caches/x y"],
+                ["rustup-uninstall", "1.80.0-aarch64-apple-darwin"],
+            ],
+            HOME,
+        )
+        self.assertEqual(
+            got,
+            [
+                ["brew", "cleanup", "-s"],
+                ["brew", "autoremove"],
+                ["rm", "-rf", "/h/Library/Caches/x y"],
+                ["rustup", "toolchain", "uninstall", "1.80.0-aarch64-apple-darwin"],
+            ],
+        )
+
+    def test_a_prompting_command_runs_forced(self):
+        for name in ("docker-images", "docker-builder", "npm-clean"):
+            self.assertIn("--force", disk_report.FIXES[name][0])
+
+    def test_refusals(self):
+        bad = [
+            [["sh", None]],  # not in the table
+            [["brew-cleanup", "/h/x/y"]],  # an argument where none is taken
+            [["remove", None]],  # none where one is
+            [["remove", "/h"]],  # home itself
+            [["remove", "/h/.cache"]],  # a removal root itself
+            [["remove", "/h/.cache/../../etc"]],
+            [["remove", "h/.cache/b"]],  # relative
+            [["remove", "/elsewhere/a/b"]],
+            # Under home but outside every removal root.
+            [["remove", "/h/.ssh/id_ed25519"]],
+            [["remove", "/h/.config/solana"]],
+            [["remove", "/h/repos/dropset"]],
+            [["remove", "/h/Library/Application Support/Claude/vm_bundles"]],
+            # The worktrees root only with the checkout named.
+            [["remove", "/h/repos/dropset/.claude/worktrees/12"]],
+            [["rustup-uninstall", "--all"]],
+            [["rustup-uninstall", "a b"]],
+            ["remove"],  # not a pair
+        ]
+        for fixes in bad:
+            with self.subTest(fixes):
+                with self.assertRaises(disk_report.FixRefused):
+                    disk_report.expand(fixes, HOME)
+
+    def test_each_removal_root_takes_the_paths_the_pool_produces(self):
+        repo = HOME / "repos" / "dropset"
+        for path in (
+            "/h/.cache/solana",
+            "/h/Library/Caches/com.spotify.client/Data",
+            "/h/Library/Application Support/Claude/Code Cache",
+            "/h/repos/dropset/.claude/worktrees/12/target",
+        ):
+            with self.subTest(path):
+                (argv,) = disk_report.expand([["remove", path]], HOME, repo)
+                self.assertEqual(argv, ["rm", "-rf", path])
+
+
+class PassItemsTest(unittest.TestCase):
+    # An embedded fixture: one row of each shape the pass sees.
+    ROWS = [
+        Row(
+            "Homebrew",
+            8 * GB,
+            8 * GB,
+            "what the dry run frees",
+            "brew cleanup -s && brew autoremove",
+        ),
+        disk_report.removal(
+            "App cache big", 9 * GB, 9 * GB, "all", HOME / "Library/Caches/big"
+        ),
+        Row("Cowork VM", 12 * GB, 0, "unverified", ""),
+        Row(
+            "claude-cli-nodejs cache",
+            6 * GB,
+            6 * GB,
+            "all",
+            disk_report.TOOL_CACHES["claude-cli-nodejs"],
+        ),
+        Row("rustup toolchains", 20 * GB, 0, "0 MB unpinned", disk_report.BELOW),
+        Row("pnpm store", 2 * GB, 2 * GB, "all", "pnpm store prune"),
+        Row("slow", None, 0, "unavailable", "cargo clean"),
+    ]
+
+    def test_each_bucket_maps_to_its_kind(self):
+        items = disk_report.pass_items(self.ROWS, ["2026-12-02-091510"])
+        got = [(i["bucket"], i["kind"]) for i in items]
+        self.assertEqual(
+            got,
+            [
+                ("Time Machine snapshots", "operator"),
+                ("App cache big", "fix"),
+                ("Homebrew", "fix"),
+                ("claude-cli-nodejs cache", "operator"),
+                ("Cowork VM", "operator"),
+            ],
+        )
+        by = {i["bucket"]: i for i in items}
+        self.assertEqual(by["Homebrew"]["fixes"], [["brew-cleanup", None]])
+        self.assertIn("/purge-conversations", by["claude-cli-nodejs cache"]["text"])
+        self.assertTrue(by["Cowork VM"]["text"].endswith("; report only"))
+
+    def test_no_snapshots_no_item(self):
+        items = disk_report.pass_items(self.ROWS, [])
+        self.assertNotIn("Time Machine snapshots", [i["bucket"] for i in items])
+
+    def test_snapshot_dates(self):
+        self.assertEqual(
+            disk_report.snapshot_dates(SNAPSHOTS),
+            ["2026-12-02-091510", "2026-12-02-101512"],
+        )
+
+    def test_unpinned_toolchains_are_one_sequence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tc = Path(tmp)
+            for name in ("old-a", "old-b", "stable-x"):
+                (tc / name).mkdir()
+            sizes = {"old-a": 4 * GB, "old-b": 3 * GB, "stable-x": GB}
+            row, _ = disk_report.rustup_report(tc, sizes, {}, "stable")
+        self.assertEqual(
+            row.fixes, (("rustup-uninstall", "old-a"), ("rustup-uninstall", "old-b"))
+        )
+
+    def test_suspects_share_one_prune(self):
+        got = disk_report.suspect_fixes(
+            [
+                (Path("/h/r/wt/1"), "orphan", "rm -rf ~/r/wt/1"),
+                (
+                    Path("/h/r/wt/2"),
+                    "done",
+                    "python3 .claude/tools/upkeep.py prune --apply",
+                ),
+                (
+                    Path("/h/r/wt/3"),
+                    "done",
+                    "python3 .claude/tools/upkeep.py prune --apply",
+                ),
+                (Path("/h/r/wt/4"), "entry orphan", "git worktree prune"),
+            ]
+        )
+        self.assertEqual(
+            got,
+            (
+                ("remove", "/h/r/wt/1"),
+                ("upkeep-prune", None),
+                ("worktree-prune", None),
+            ),
+        )
 
 
 if __name__ == "__main__":

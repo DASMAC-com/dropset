@@ -1,4 +1,4 @@
-"""Tests for upkeep_fixes.py: the analyst's plan, deny and wire paths."""
+"""Tests for upkeep_fixes.py: the analyst's plan, deny, wire and disk paths."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -202,6 +203,113 @@ class RunTests(Fixture):
             mock.patch.object(upkeep_fixes.sys, "stderr", io.StringIO()),
         ):
             self.assertEqual(upkeep_fixes.main(), 2)
+
+
+# An embedded item list, as a pass writes it beside the stamp.
+ITEMS = {
+    "ran_at": "2026-12-10T08:00:00+00:00",
+    "items": [
+        {"id": 1, "row": "board", "kind": "hand", "text": "board: x"},
+        {
+            "id": 2,
+            "row": "disk",
+            "kind": "fix",
+            "text": "disk: Homebrew: 8.0 GB",
+            "fixes": [["brew-cleanup", None]],
+            "command": ["python3", ".claude/tools/upkeep_fixes.py", "disk", "2"],
+        },
+        {"id": 3, "row": "disk", "kind": "operator", "text": "disk: TM"},
+        {
+            "id": 4,
+            "row": "disk",
+            "kind": "fix",
+            "text": "disk: edited",
+            "fixes": [["sh", "-c"]],
+        },
+    ],
+}
+
+
+class DiskItemTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude" / ".upkeep-items.json").write_text(json.dumps(ITEMS))
+        self.ran: list[list[str]] = []
+        self.frees = iter([10 * 1024**3, 18 * 1024**3])
+
+    def runner(self, rc_of=lambda argv: 0):
+        def run(argv, cwd):
+            self.ran.append(argv)
+            self.assertEqual(cwd, self.repo)
+            return rc_of(argv), "boom"
+
+        return run
+
+    def item(self, item_id, run=None, now=None):
+        return upkeep_fixes.disk_item(
+            self.repo,
+            item_id,
+            run=run or self.runner(),
+            free=lambda volume: next(self.frees),
+            home=Path("/h"),
+            now=now or datetime(2026, 12, 10, 12, tzinfo=timezone.utc),
+        )
+
+    def test_a_list_from_a_day_the_pass_missed_is_refused(self):
+        line, rc = self.item(2, now=datetime(2026, 12, 11, 9, tzinfo=timezone.utc))
+        self.assertEqual(rc, 1)
+        self.assertIn("is from 2026-12-10T08:00:00+00:00; run the pass", line)
+        self.assertEqual(self.ran, [])
+
+    def test_the_cli_prints_the_line_and_exits_with_its_code(self):
+        out = io.StringIO()
+        # The real clock, so the list's age must not be what refuses it.
+        with (
+            mock.patch.object(upkeep_fixes.sys, "stdout", out),
+            mock.patch.object(upkeep_fixes, "DISK_LIST_MAX_AGE", timedelta(days=36500)),
+        ):
+            rc = upkeep_fixes.run(
+                ["upkeep_fixes.py", "--repo", str(self.repo), "disk", "3"]
+            )
+        self.assertEqual(rc, 1)
+        self.assertTrue(out.getvalue().startswith("disk 3: refused — the pass of"))
+
+    def test_a_fix_runs_its_sequence_and_reports_the_bytes_freed(self):
+        line, rc = self.item(2)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.ran, [["brew", "cleanup", "-s"], ["brew", "autoremove"]])
+        self.assertEqual(
+            line, f"disk 2: freed 8.0 GB ({8 * 1024**3} bytes) — disk: Homebrew: 8.0 GB"
+        )
+
+    def test_a_failed_command_stops_the_sequence(self):
+        line, rc = self.item(2, self.runner(lambda argv: 1))
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.ran, [["brew", "cleanup", "-s"]])
+        self.assertIn("`brew cleanup -s` failed (rc 1: boom)", line)
+
+    def test_an_id_the_pass_did_not_emit_as_a_disk_fix_is_refused(self):
+        for item_id in (1, 3, 99):
+            with self.subTest(item_id):
+                line, rc = self.item(item_id)
+                self.assertEqual(rc, 1)
+                self.assertIn("refused", line)
+        self.assertEqual(self.ran, [])
+
+    def test_a_pair_outside_the_table_is_refused_before_anything_runs(self):
+        line, rc = self.item(4)
+        self.assertEqual(rc, 1)
+        self.assertIn("not in the fixed table", line)
+        self.assertEqual(self.ran, [])
+
+    def test_no_item_list_is_a_refusal(self):
+        (self.repo / ".claude" / ".upkeep-items.json").unlink()
+        line, rc = self.item(2)
+        self.assertEqual(rc, 1)
+        self.assertIn("no pass item list", line)
 
 
 if __name__ == "__main__":

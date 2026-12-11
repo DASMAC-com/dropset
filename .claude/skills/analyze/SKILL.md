@@ -315,20 +315,23 @@ needs:
   run. A `wire by hand` guard is said, never offered. The
   recommended answer is the fix.
 
+- **Disk buckets**: each of the section's `disk` `fix` items, its
+  own item with its bucket and size. A disk `operator` item (a
+  snapshot, a report-only bucket) is said with its step, never
+  offered: no tick runs it.
+
 - **Memories**, from step 3: the whole store, each verdict with its
   fact beside the name.
 
-Then **one `AskUserQuestion` call**, one question per category with
-something in it (none for an empty one): the purge's total and its
-named tags; a `multiSelect` over the report's items, each option's
-description naming its fix (the rule, the guard's `file`, the
-`narrow` rules), with past four items a second `multiSelect` and,
-past the call's four questions, a second ask; and the
-memories. The recommended answer first. **Memories**: one question,
-**"delete all N"** first and recommended (the memorialize task
-already filed), then "delete only the drops" and "keep all today";
-a per-memory pick is the free-text answer, naming the files to
-spare. Apply only what is ticked:
+Then **one `AskUserQuestion` call**, one question per category with something in
+it (none for an empty one): the purge's total and its named tags; a
+`multiSelect` over the report's items, each option's description naming its fix
+(the rule, the guard's `file`, the `narrow` rules, a disk bucket's size), with
+past four items a second `multiSelect` and, past the call's four questions, a
+second ask; and the memories. The recommended answer first. **Memories**: one
+question, **"delete all N"** first and recommended (the memorialize task already
+filed), then "delete only the drops" and "keep all today"; a per-memory pick is
+the free-text answer, naming the files to spare. Apply only what is ticked:
 
 - **Purge**: the same dry-run command with `--apply` added, this yes
   its approval, then print its final line (dirs deleted, bytes
@@ -341,6 +344,10 @@ spare. Apply only what is ticked:
 - **Permission-refresh candidates** and **`add-narrow` rules**:
   `allowlist.py add` per approved rule (it writes the shared
   project-local file, whichever file held the over-broad rule).
+- **Disk buckets**: each ticked `fix` runs its own `command`,
+  `upkeep_fixes.py disk <id>`, in the background (a prune can
+  outlast the foreground cap), then say its one line (bytes freed,
+  or the refusal).
 - **Deny rules and guards**: one `upkeep_fixes.py deny <rule>...`
   and one `upkeep_fixes.py wire <script>...` over the ticked items;
   each parse-checks the file it wrote and re-scans, so a non-empty

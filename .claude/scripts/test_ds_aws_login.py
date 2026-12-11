@@ -431,8 +431,6 @@ class TheGateActuallyGates(unittest.TestCase):
             # The scheduler's own gate, on a warm day; the pre-launch's gate is
             # `test_plan_cycle_loop.PreLaunch`'s.
             "_ds_plan_fresh_day() { return 1 }; "
-            # A warm `schedule` would otherwise run the real disk digest.
-            "_ds_disk_report() { : }; "
             '_ds_session() { print -r -- "1|LAUNCHED" >> "$CALLS" }; '
             "%s" % (INIT, _STUB, verb)
         )

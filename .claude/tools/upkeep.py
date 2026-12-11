@@ -144,7 +144,10 @@ curator to file) or ``failed`` (a step that did not run; a tick re-runs it
 with ``step``). A row a failed sign-in or a failed input skipped is marked
 ``gated`` and makes none: the cause's own item covers it. The list is in
 ``--json`` and, after a pass that was not ``--no-doc``, written beside the
-stamp (``ITEMS_NAME``), each command an argument list. ``run --all`` prints the full
+stamp (``ITEMS_NAME``), each command an argument list. The ``disk`` step's
+buckets (``disk_report.py --json``) are a ``fix`` each, its command the item
+runner ``upkeep_fixes.py disk <id>`` over the item's ``fixes`` pairs, or an
+``operator`` item for one with no runnable command. ``run --all`` prints the full
 report instead: each step's kind — ``attention``, ``changed`` or ``clean`` —
 grouped into NEEDS A LOOK, DONE, COST and a CLEAN roll call; ``prune`` and
 ``step`` print that form. One section of the Planning document — from
@@ -1479,6 +1482,31 @@ def step_purge(ctx: Ctx) -> None:
     )
 
 
+def step_disk(ctx: Ctx) -> None:
+    # After the prune, so a worktree it just removed is never a suspect bucket.
+    report = _json_tool(
+        ctx, "disk", "disk_report.py", "--repo", str(ctx.base), "--json", ok_rcs=(0,)
+    )
+    if report is None:
+        return
+    buckets = report.get("items") or []
+    # A timed-out probe makes no item, so the count keeps a report whose probes
+    # all ran out of time from reading as a clean disk.
+    unavailable = report.get("unavailable") or 0
+    line = (
+        f"{report.get('headline', 'Disk: free space unknown')};"
+        f" {len(buckets)} bucket(s) to clear"
+    )
+    if unavailable:
+        line += f"; {unavailable} probe(s) unavailable"
+    ctx.record(
+        "disk",
+        line,
+        kind=ATTENTION if buckets or unavailable else CLEAN,
+        buckets=buckets,
+    )
+
+
 def step_deps(ctx: Ctx) -> None:
     # Exit 1 is advisories found and 2 a failed scanner; both still print the
     # JSON, and on 2 its line names the failed scanner. No `--install`: an
@@ -1608,6 +1636,7 @@ STEPS = (
     ("digest", step_digest),
     ("memory", step_memory),
     ("purge", step_purge),
+    ("disk", step_disk),
     ("deps", step_deps),
 )
 
@@ -1642,6 +1671,7 @@ STEP_LABELS = {
     "digest": ("session digest", f"per-call timeout {TIMEOUT_DIGEST}s"),
     "memory": ("memory scan gate and audit", f"per-call timeout {TIMEOUT_TOOL}s"),
     "purge": ("transcript-purge dry run", f"per-call timeout {TIMEOUT_TOOL}s"),
+    "disk": ("claimable disk buckets", f"timeout {TIMEOUT_TOOL}s"),
     "deps": ("dependency advisories", f"timeout {TIMEOUT_DEPS}s"),
     "lanes": ("report and wipe the cargo lanes", f"timeout {TIMEOUT_LANES}s"),
     "config": ("runtime config vs its manifest", f"timeout {TIMEOUT_TOOL}s"),
@@ -2388,6 +2418,21 @@ def _attention(
     return rule
 
 
+def _disk(s: dict) -> list[dict]:
+    """One item per bucket the disk step reported: a `fix` carries the fixed
+    table's pairs (its command, naming its id, is set at numbering), an
+    `operator` the exact step."""
+    out = []
+    for b in s.get("buckets") or []:
+        if b.get("kind") == FIX and b.get("fixes"):
+            out.append(
+                {**_item("disk", FIX, f"disk: {b['text']}"), "fixes": b["fixes"]}
+            )
+        else:
+            out.append(_item("disk", OPERATOR, f"disk: {b['text']}"))
+    return out
+
+
 def _board(s: dict) -> list[dict]:
     return [_item("board", HAND, f"board: {f}") for f in s.get("flags") or []]
 
@@ -2416,6 +2461,7 @@ ROW_RULES: dict[str, Callable[[dict], list[dict]]] = {
     "allowlist-user": _allowlist,
     "allowlist-refresh": _allowlist_refresh,
     "purge": _purge,
+    "disk": _disk,
     "convention-refs": _listed(HAND, "dangling"),
     "fail-open": _listed(HAND, "closed"),
     "skill-size": _listed(HAND, "near"),
@@ -2441,9 +2487,14 @@ def row_items(s: dict) -> list[dict]:
 
 def analyst_items(steps: list[dict]) -> list[dict]:
     """Every row's items in record order, numbered from 1 — the id a tick
-    names."""
+    names. A disk `fix` runs through the item runner, which takes that id."""
     items = [i for s in steps for i in row_items(s)]
-    return [{"id": n, **i} for n, i in enumerate(items, 1)]
+    out = []
+    for n, i in enumerate(items, 1):
+        if i["row"] == "disk" and "fixes" in i:
+            i = {**i, "command": tool_argv("upkeep_fixes.py", "disk", str(n))}
+        out.append({"id": n, **i})
+    return out
 
 
 def item_lines(items: list[dict], doc: bool) -> list[str]:

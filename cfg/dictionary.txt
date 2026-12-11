@@ -28,6 +28,7 @@ audd
 audm
 autocorrelated
 autolaunch
+autoremove
 awsmcp
 backgrounded
 barchart
@@ -176,6 +177,7 @@ libpq
 linkified
 linkifier
 linkifies
+listlocalsnapshots
 litesvm
 localnet
 localtime

@@ -2503,6 +2503,18 @@ ITEM_FIXTURE = [
         None,
         None,
     ),
+    # A disk fix's command names its id, so it is set at numbering, not here.
+    (
+        row(
+            "disk",
+            buckets=[{"kind": "fix", "text": "b", "fixes": [["uv-clean", None]]}],
+        ),
+        "fix",
+        None,
+    ),
+    (row("disk", buckets=[{"kind": "operator", "text": "TM"}]), "operator", None),
+    (row("disk", "probe failed", ok=False), "failed", ["step", "disk"]),
+    (row("disk", buckets=[]), None, None),
     # A row whose input failed is that input's item, never its own.
     (row("board", "no PR set", ok=False, gated=True), None, None),
     (row("convention-refs", dangling=["a -> b"]), "hand", None),
@@ -2564,6 +2576,58 @@ class ItemTests(unittest.TestCase):
         self.assertIn("--protected-branch", second["apply_args"])
         self.assertEqual(upkeep.row_items(first), [])
         self.assertEqual(upkeep.row_items(second)[0]["kind"], "fix")
+
+    def test_a_disk_fix_runs_through_the_item_runner_by_its_id(self):
+        fix = {"kind": "fix", "text": "uv: 6 GB", "fixes": [["uv-clean", None]]}
+        items = upkeep.analyst_items(
+            [
+                row("board", flags=["one"]),
+                row("disk", buckets=[{"kind": "operator", "text": "TM"}, fix]),
+            ]
+        )
+        self.assertEqual([i["kind"] for i in items], ["hand", "operator", "fix"])
+        self.assertEqual(
+            items[2]["command"],
+            ["python3", ".claude/tools/upkeep_fixes.py", "disk", "3"],
+        )
+        self.assertEqual(items[2]["fixes"], [["uv-clean", None]])
+        self.assertEqual(items[2]["text"], "disk: uv: 6 GB")
+        self.assertNotIn("command", items[1])
+
+    def test_the_disk_step_records_the_reports_buckets(self):
+        report = {
+            "headline": "Disk: 80 GB free on / (90% used) — LOW",
+            "items": [{"kind": "fix", "text": "b", "fixes": [["uv-clean", None]]}],
+        }
+        seen = []
+
+        def run(cmd, timeout, cwd=None):
+            seen.append(cmd)
+            return 0, json.dumps(report), ""
+
+        ctx = make_ctx(run)
+        upkeep.step_disk(ctx)
+        (step,) = ctx.steps
+        self.assertEqual(step["kind"], "attention")
+        self.assertEqual(step["buckets"], report["items"])
+        self.assertIn("1 bucket(s) to clear", step["line"])
+        self.assertIn("--json", seen[0])
+        # A clean disk is a roll-call name; a crashed report is a failed row.
+        ctx = make_ctx(
+            lambda cmd, timeout, cwd=None: (0, '{"headline": "D", "items": []}', "")
+        )
+        upkeep.step_disk(ctx)
+        self.assertEqual(ctx.steps[0]["kind"], "clean")
+        ctx = make_ctx(lambda cmd, timeout, cwd=None: (1, "", "Traceback"))
+        upkeep.step_disk(ctx)
+        self.assertFalse(ctx.steps[0]["ok"])
+        # Every probe timed out: no bucket, but never a clean disk.
+        timed_out = '{"headline": "D", "items": [], "unavailable": 12}'
+        ctx = make_ctx(lambda cmd, timeout, cwd=None: (0, timed_out, ""))
+        upkeep.step_disk(ctx)
+        self.assertEqual(ctx.steps[0]["kind"], "attention")
+        self.assertIn("12 probe(s) unavailable", ctx.steps[0]["line"])
+        self.assertEqual(upkeep.row_items(ctx.steps[0]), [])
 
     def test_items_are_numbered_in_record_order(self):
         items = upkeep.analyst_items(

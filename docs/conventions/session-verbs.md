@@ -224,24 +224,19 @@ naming table.)
   `schedule`. `DS_SKIP_UPKEEP=1` skips the pass and still opens the tabs; a
   failed pass warns and the pre-launch proceeds.
 
-  **Every `schedule` prints the disk digest first**
-  (`.claude/tools/disk_report.py`): after the pass in the pre-launch,
-  so a worktree it just pruned is never reported, and before the
-  scheduler on a warm `schedule`. It is **advisory** — it prints the
-  exact command that clears each bucket and runs none. The default is
-  a headline (free space, a low-space warning, a note when local Time
-  Machine snapshots pin deleted blocks), the **five** biggest buckets
-  of 5 GB or more and a count of the rest, wrapped at 100 columns;
-  `--all` lists every bucket over the 500 MB floor. The pool covers
-  the dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`
-  (Sparkle payloads by pattern), a small `Application Support`
-  allow-list, the rustup toolchains (manual, with a pinned-by and
-  removal-candidate sub-list) and worktrees (`--all`, if suspect and
-  untouched for five days). The probes run at once, each with a 10 s
-  timeout, under one whole-run budget of 15 s (`--budget`), so the
-  digest costs about fifteen seconds at worst; a timed-out probe is
-  `unavailable`, a failed `git worktree list` reports no worktree
-  rather than guessing, and a failed digest never stops the launch.
+  **Disk is a step of the pass, not a launch-tab print**
+  (`.claude/tools/disk_report.py --json`, after the prune, so a
+  worktree it just pruned is never reported). Each bucket of 5 GB or
+  more is an analyst item: a `fix` whose tick runs
+  `upkeep_fixes.py disk <id>`, its commands from the tool's fixed
+  table (never text a session composes), printing the bytes freed;
+  a bucket with no runnable command and the Time Machine snapshots
+  are `operator` items naming the exact step. The pool covers the
+  dev-tool caches, Docker (never `--volumes`), `~/Library/Caches`,
+  a small `Application Support` allow-list, the rustup toolchains
+  and suspect worktrees; the probes run at once under a 15 s budget.
+  A hand run prints the digest as before (`--all` for every bucket
+  over the 500 MB floor).
 
   Four things it makes deterministic:
 
