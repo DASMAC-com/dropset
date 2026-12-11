@@ -93,7 +93,7 @@ that filed nothing too (`--batches 0`): the stamp means the fold
 **ran**.
 
 **Print the digest's Gate tuning section whole**, in this tab, from
-the file the `digest` line names
+the fold's digest
 (`read_result.py <digest> --section '^Gate tuning$'`): the operator's
 evidence for the gate knobs (`docs/ci.md` → "Measuring it"). File
 nothing from it.
