@@ -1054,15 +1054,18 @@ release-tag GitHub App (`actions/create-github-app-token`), the actor meant for
 the bypass list, requesting only `contents: write`, and the checkout persists
 that token for the push. The App's client ID is the variable
 `NODE_RELEASE_APP_CLIENT_ID`; its private key is the secret
-`NODE_RELEASE_APP_KEY` of the `node-release-tag` environment, which only main
-deploys to and which asks no approval, so no other branch's workflow can read
-it, and in this workflow only the mint step does. Creating the App, the
-environment, the variable and the secret, listing the App on the bypass list and
-then restricting creation are the operator's; until the first four exist, a
+`NODE_RELEASE_APP_KEY` of the `node-release-tag` environment, meant to deploy
+from main only and to ask no approval, so that no other branch's workflow can
+read it; in this workflow only the mint step does. That policy is the
+operator's, like `node-prod`'s: GitHub creates a missing environment
+unprotected when a job names it, so the branch policy goes on before the secret.
+Creating and installing the App, the environment with its policy, the variable
+and the secret, listing the App on the bypass list and then restricting creation
+are all the operator's; until the App, the variable and the secret exist, a
 release run fails at the mint step and `point` does not run (re-run the failed
-jobs once they do). A hand run of `release_tag.py` needs a credential on the
-bypass list too. The App token holds no `workflows` grant, so a push GitHub
-refuses for that reason is reported as refused.
+jobs once they do). Once creation is restricted, a hand run of `release_tag.py`
+needs a credential on the bypass list too. The App token holds no `workflows`
+grant, so a push GitHub refuses for that reason is reported as refused.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,

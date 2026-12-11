@@ -118,9 +118,10 @@ jobs:
         --lease "$LEASE"
         --summary "$GITHUB_STEP_SUMMARY"
   tag:
-    # The App's key is a secret of the `node-release-tag` environment, which
-    # only main deploys to and which asks no approval, so no other branch's
-    # workflow can mint a token that the tag ruleset lets through.
+    # The App's key is a secret of the `node-release-tag` environment, meant
+    # to deploy from main only and ask no approval, so that no other branch's
+    # workflow can mint a token the tag ruleset lets through. That policy is
+    # set outside this file; GitHub creates a missing environment unprotected.
     environment: 'node-release-tag'
     # A release only: this run's build pushed the image. A build that found
     # the tag already pushed (another merge at the same version built it
