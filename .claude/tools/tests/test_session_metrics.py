@@ -2159,6 +2159,18 @@ class ExitBrief(unittest.TestCase):
             "**Session a: $1.00 · m**\n\n```text\n  3 turns\n  Main loop $1.00\n```\n",
         )
 
+    def test_the_close_tools_brief_is_the_markdown_form(self):
+        # `close_session.py` carries `session_brief` as its `brief` field,
+        # which the chore and post-merge closes paste into a message.
+        block = "Session a: $1.00 · m\n  3 turns\n"
+        with (
+            mock.patch.object(sm, "resolve_transcript", lambda _sid: None),
+            mock.patch.object(sm, "aggregate", lambda *_: {"cwd": None}),
+            mock.patch.object(sm, "recorded_changed_lines", lambda *_: None),
+            mock.patch.object(sm, "to_brief", lambda *_: block),
+        ):
+            self.assertEqual(sm.session_brief("sid-1"), sm.brief_for_markdown(block))
+
     def test_a_terminal_bolds_only_the_top_line(self):
         block = "Session a: $1.00 · m\n  3 turns\n"
         with mock.patch.dict(os.environ, {"NO_COLOR": ""}):

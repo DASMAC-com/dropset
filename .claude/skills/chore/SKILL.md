@@ -124,8 +124,9 @@ the analyst's purge ask).
       re-run the dry run with `--session-id <uuid>`.
 
       Then, **in one turn**: a close summary of what was produced
-      (no cost line), its `brief` block verbatim, the
-      `Session account` block (`/session-metrics` step 3), and ask via
+      (no cost line), its `brief` block verbatim (already markdown;
+      never fence it), the `Session account` block (`/session-metrics`
+      step 3), and ask via
       `AskUserQuestion` — *"Everything on the checklist is done: mark
       Done and close?"* — **"Mark Done (Recommended)"** first, **"Leave
       In Review"** second. The figure excludes that turn and the close

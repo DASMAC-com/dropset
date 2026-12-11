@@ -379,7 +379,8 @@ a task's own
 launch and every task reopen. The epilogue, `_ds_exit_estimate`,
 runs `session_metrics.py --brief --session-id <sid>` and prints the
 session metrics block, the same one the closing message carried, now
-with the final figures, closing turns included. Priced at Bedrock
+with the final figures, closing turns included; on the terminal its
+top line is bold, not a markdown header. Priced at Bedrock
 rates on either substrate, unlabelled. A resumed session prints its
 cumulative figure, since the transcript is the whole session.
 

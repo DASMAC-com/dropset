@@ -149,7 +149,8 @@ the analyst's purge ask).
    merge time, the issue's checklist state — the held notifications
    and the leftovers with their dispositions; no cost, turn or
    changed-line bullet, which the block carries), then its `brief`
-   block verbatim, and last the `Session account` block
+   block verbatim (already markdown; never fence it), and last the
+   `Session account` block
    (`/session-metrics` step 3), written unprompted. The figure excludes
    that turn and the close call after it, which the close's cost line
    and the exit print count. Ask via

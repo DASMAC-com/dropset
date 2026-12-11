@@ -1592,7 +1592,7 @@ _ds_exit_estimate() {
     2>&1 1>&3 3>&-)"; rc=$?; } 3>&1
   (( rc )) || return 0
   why="${${(f)err}[-1]}"
-  print -u2 "dropset: no session estimate for ${sid%%-*} —" \
+  print -r -u2 -- "dropset: no session estimate for ${sid%%-*} —" \
     "session_metrics.py exited $rc: ${why:-no error text}"
   # 2 is the argument parser's usage error: the call this shell sourced no
   # longer matches the tool on disk (a flag retired since it started).
