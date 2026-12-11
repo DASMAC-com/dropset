@@ -4,8 +4,10 @@
 The `tag` job of `.github/workflows/node-image.yml` runs this once the
 release image is pushed and before the `node-prod` approval wait, so the tag
 marks what was released whether or not prod ever moves to it. No staging
-candidate gets one. The ordinary workflow token, persisted by
-`actions/checkout`, authenticates the push.
+candidate gets one. The release-tag App's token, minted in that job and
+persisted by `actions/checkout`, authenticates the push: the tag ruleset
+restricts creating such a tag to its bypass list, which the ordinary workflow
+token cannot join.
 
     release_tag.py --commit <rev> --version <MAJOR.MINOR.PATCH> \
         [--remote origin] [--summary <path>]

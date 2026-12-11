@@ -1042,9 +1042,21 @@ job of a release run finds the image published and releases nothing; re-run the
 failed jobs instead, and after a rejected or lapsed approval move `prod` by the
 rollback dispatch. A build that fails after its push leaves the release untagged
 and unpointed, since a re-run finds the image already pushed: the rollback
-dispatch moves `prod`, and `release_tag.py` is run by hand for the tag. `tag`
-holds `contents: write` and no secret. `test_node_version_check.py` holds the
-trigger paths to the node code paths the version check script lists.
+dispatch moves `prod`, and `release_tag.py` is run by hand for the tag.
+`test_node_version_check.py` holds the trigger paths to the node code paths the
+version check script lists.
+
+The tag ruleset ("Node release tags", `dropset-node-v*`) restricts creating,
+updating and deleting such a tag to its bypass list, and the workflow token
+cannot be on it, so `tag` does not push with it. Its job token holds only
+`contents: read`; its first step mints a token for the release-tag GitHub App
+(`actions/create-github-app-token`), the one actor on the bypass list, with
+`contents: write` alone, and the checkout persists that token for the push. The
+App's client ID is the variable `NODE_RELEASE_APP_CLIENT_ID` and its private key
+the secret `NODE_RELEASE_APP_KEY`, read by the mint step and no other. A hand
+run of `release_tag.py` needs a credential on the bypass list too. The App token
+holds no `workflows` grant, so a push GitHub refuses for that reason is reported
+as refused.
 
 Then the `point` job waits in the `node-prod` environment for the operator's
 approval and moves the `prod` branch, the one the prod stack's Git sync watches,
