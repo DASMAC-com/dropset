@@ -193,8 +193,9 @@ class Rates:
 RATES_KEY = "models.rates"
 
 # The old packed form, one whitespace-separated line per model in the order
-# of :data:`RATE_FIELDS`, still what the shell's launch warning reads and what
-# `true_up.py` checks a pasted line against (:func:`parse_rates`).
+# of :data:`RATE_FIELDS`: the shape `true_up.py` prints a bill-implied rate in
+# and checks a pasted line against (:func:`parse_rates`). No reader takes the
+# table from the environment any more.
 RATES_ENV = "DROPSET_MODEL_RATES"
 
 # The four rate fields, in the order a line gives them.

@@ -226,14 +226,17 @@ def in_test_run() -> bool:
     return "unittest" in sys.modules or run_vouched()
 
 
-# The run file's descriptor, held open (and locked) until the process exits.
-_run_lock: int | None = None
+# The run file, and its descriptor held open (and locked) until the process
+# exits. The path is kept here, not only in the environment, since a test may
+# clear the environment after the first hold.
+_run_lock: tuple[int, Path] | None = None
 
 
 def hold_test_run() -> Path:
     """Lock a fresh run file for this test process's life and name it in
     ``DROPSET_DEV_CONFIG_RUN``, so a subprocess it starts (a tool run as a
-    script, a zsh suite's shell) reads the override it is handed.
+    script, a zsh suite's shell) reads the override it is handed. Later
+    calls return the same file and name it in the environment again.
 
     Refused outside a ``unittest`` process: only a test run vouches."""
     global _run_lock
@@ -245,10 +248,10 @@ def hold_test_run() -> Path:
 
         fd, name = tempfile.mkstemp(prefix="dev-config-run-", suffix=".lock")
         fcntl.flock(fd, fcntl.LOCK_EX)
-        _run_lock = fd
+        _run_lock = (fd, Path(name))
         atexit.register(os.unlink, name)
-        os.environ[RUN_ENV] = name
-    return Path(os.environ[RUN_ENV])
+    os.environ[RUN_ENV] = str(_run_lock[1])
+    return _run_lock[1]
 
 
 def config_path(root: Path | None = None) -> Path:

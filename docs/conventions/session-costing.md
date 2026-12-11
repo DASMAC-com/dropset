@@ -80,12 +80,10 @@ line reads `no record`.
 
 ## Pricing a new model
 
-Add the model's entry to `models.rates` (the launch's rate warning still reads
-`DROPSET_MODEL_RATES`, the same figures one line a model, until the shell moves
-to the dev config). If its rates are not known, wait one settled day on which it
-billed. The upkeep report and the digest header then print the exact line the
-bill implies, for a model with no line or one whose line missed, ready to paste.
-Nothing writes the runtime config for you.
+Add the model's entry to `models.rates` in the dev config. If its rates are not
+known, wait one settled day on which it billed. The upkeep report and the digest
+header then print the figures the bill implies, for a model with no entry or one
+whose entry missed, ready to copy in. Nothing writes the dev config for you.
 
 ## The two thresholds
 

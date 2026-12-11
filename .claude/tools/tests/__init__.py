@@ -7,8 +7,8 @@ without it gets none, and its child's read is refused).
 
 It also sets two switches in the environment for the whole run:
 
-- ``DS_ITERM_DISABLED``, which the shell init still reads, so a test that
-  sources it tints nothing either.
+- ``DS_ITERM_DISABLED``, kept beside the fixture's ``iterm.disabled`` for
+  the suites that still assert the variable in a child's environment.
 - ``GIT_CONFIG_GLOBAL`` pointed at ``locked_signer.gitconfig``: signing on,
   with a signer that always fails. A fixture repository that would sign fails
   on every machine and on CI alike, and the developer's own signer is never
