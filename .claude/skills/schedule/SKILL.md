@@ -78,6 +78,12 @@ Flag a message turn that needs the operator, and lead a typed turn with
 the message count: `docs/conventions/iterm-integration.md` → "Quiet
 message turns".
 
+**Never relay another session's wait**: a session that needs the
+operator colors its own tab. Your checkpoints list no other session's
+pending ask, no issue awaiting the operator's Done, no attended chore
+"yours to run"; only your own asks, and a hold only the operator can
+lift that blocks a dispatch you are about to make.
+
 <!-- render:begin task-scratch -->
 
 **Working files go in `<scratch>`, which a tool hands out** — never
@@ -537,20 +543,17 @@ before the last checkpoint — its id and cost line are in
 fetch or a removed re-read qualifies; a model downgrade, a skipped
 bootstrap read or a thinner decision context never does.
 
-**8. Ask once: the start trigger.** The counts are the curator's,
-said in its tab and read here from the state of play — never
-re-listed. **The consolidated ask is the start trigger alone**
-(skipped only when step 5's `Fleet start:` line for today is
-present and the fleet is live): "ready to resume the fleet (N
-sessions) and dispatch the first wave (the file-disjoint set,
-named)?", answered **"Start now and dispatch at will today
-(Recommended)"**, **"Start now, this wave only; ask before later
-waves"** or **"Not yet"**, the question naming the count of Todo
-`[Operator]` items the state of play records, which the curator
-carries one per batch until Done (step 5 runs each answer). The
-holds' edges are the curator's first ask, never this one. A cancel or Done the operator
-directs first-hand here is this session's write
-([`filing.md`](filing.md)).
+**8. Ask once: the start trigger.** The counts are the curator's, said in its
+tab and read here from the state of play — never re-listed. **The consolidated
+ask is the start trigger alone** (skipped only when step 5's `Fleet start:` line
+for today is present and the fleet is live): "ready to resume the fleet (N
+sessions) and dispatch the first wave (the file-disjoint set, named)?", answered
+**"Start now and dispatch at will today (Recommended)"**, **"Start now, this
+wave only; ask before later waves"** or **"Not yet"**, the question naming the
+count of Todo `[Operator]` items the state of play records, which the curator
+carries one per batch until Done (step 5 runs each answer). The holds' edges are
+the curator's first ask, never this one. A cancel or Done the operator directs
+first-hand here is this session's write ([`filing.md`](filing.md)).
 
 **`Session pending` is never promoted here**: a count is an advisor
 session that died mid-review — offer to resume it.

@@ -66,7 +66,11 @@ relays per-tab asks**: the scheduler's reports never say which tab needs
 a Done mark, a ratification or an enqueue yes, since the iTerm
 integration colors a waiting tab and the operator attends to those.
 They carry only what a tab cannot show — board decisions, edges,
-filings, fleet-wide holds (2026-10-19).
+filings, fleet-wide holds (2026-10-19). The curator's batch summaries keep
+the same rule: no other session's pending ask, no issue awaiting the
+operator's Done, no attended chore "yours to run". What stays is its own
+asks, the fifth box's operator items, and a hold only the operator can
+lift that blocks a dispatch the scheduler is about to make (2026-12-10).
 
 **The pool is the un-parked Backlog**: state Backlog, no milestone,
 `[Operator]` items included. Todo means "should this be done", so an

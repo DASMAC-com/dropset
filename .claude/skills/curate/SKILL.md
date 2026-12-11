@@ -47,6 +47,13 @@ Flag a message turn that needs the operator, and lead a typed turn with
 the message count: `docs/conventions/iterm-integration.md` → "Quiet
 message turns".
 
+**Never relay another session's wait**: a session that needs the
+operator colors its own tab. Your summaries list no other session's
+pending ask, no issue awaiting the operator's Done, no attended chore
+"yours to run"; only your own asks, the fifth box's operator items,
+and a hold only the operator can lift that blocks an imminent
+dispatch.
+
 There is **no governing issue**: the curator is a session that
 runs every day, named by its date, so it writes no issue state of
 its own and has no close tool.
