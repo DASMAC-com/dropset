@@ -1,9 +1,9 @@
 """The column cap the development session's reports print under, and the wrap that holds it.
 
 The upkeep report (`upkeep.py`, its terminal print and its Planning-document
-copy) and the disk digest (`disk_report.py`) both print into the launch tab,
-where a line past ``WIDTH`` columns wraps mid-word and stops reading as one
-item. Each renderer lays out short lines first; :func:`fit` is the backstop
+copy) prints into the launch tab and the disk digest (`disk_report.py`, run
+by hand) into a terminal, where a line past ``WIDTH`` columns wraps mid-word
+and stops reading as one item. Each renderer lays out short lines first; :func:`fit` is the backstop
 for a value no layout can bound (a path, an advisory id, an error).
 
 The wrap breaks only at spaces, never inside a word: a path cut in two is no

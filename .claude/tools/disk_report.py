@@ -593,7 +593,8 @@ def suspect_worktrees(
 def board_status(numbers: list[int]) -> tuple[dict[int, str] | None, tuple[str, ...]]:
     """``(status by number, the resolved status types)`` through upkeep's
     board read. Any failure, an import one included, is ``(None, ())``: the
-    finished-issue test is skipped, never a traceback in the launch tab."""
+    finished-issue test is skipped, never a traceback in the digest or the
+    pass's disk step."""
     try:
         import upkeep  # lazy: its imports are many, and only this test needs it
 
