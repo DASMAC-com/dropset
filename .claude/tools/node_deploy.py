@@ -54,10 +54,10 @@ Subcommands:
   task: run ``exec`` only against a node release that has them.
 
 Exit 0 on AGREE, a successful exec session, an applied revert or a rehearsal's
-PASS or SKIP, 1 on DISAGREE
-or no task to exec into, 2 on a refused command or a revert not confirmed, 3
-when a read, a tool, the login, the exec or a revert task failed, 4 when AWS
-denied a call: a denial is reported as such, never as a failure of the node.
+PASS or SKIP, 1 on DISAGREE or no task to exec into, 2 on a refused command or
+a revert not confirmed, 3 when a read, a tool, the login, the exec, a revert
+task or a rehearsal step failed, 4 when AWS denied a call: a denial is
+reported as such, never as a failure of the node.
 An exec's exit is the session's, not the node command's, so read its output.
 
 The AWS calls take ``--profile`` (default ``DS_AWS_PROFILE``) and ``--region``.
@@ -920,19 +920,22 @@ class Deploy:
 
     # --- rehearse-revert ---------------------------------------------------
 
-    def db_status(self, arn: str, service: dict, image: str) -> tuple[int | None, dict]:
-        """A one-off ``db status`` on ``arn``: its exit and parsed line."""
+    def db_status(
+        self, step: str, arn: str, service: dict, image: str
+    ) -> tuple[int | None, dict]:
+        """A one-off ``db status`` on ``arn``, labelled ``step``: exit and line."""
         code, out, reason = self.run_one_off(arn, service, node_command("db", "status"))
-        print(f"status: {BINARY} db status on {image.rsplit(':', 1)[-1]} "
+        print(f"{step}: {BINARY} db status on {image.rsplit(':', 1)[-1]} "
               f"exited {code}")  # fmt: skip
         if out:
             print(out)
+        why = f" ({reason})" if reason else ""
+        if code not in DB_STATUS_EXITS:
+            raise ReadFailed("error", f"db status exited {code}{why}")
         parsed = parse_status_line(out)
-        if code not in DB_STATUS_EXITS or parsed is None:
-            raise ReadFailed(
-                "error", f"db status exited {code}"
-                f"{f' ({reason})' if reason else ''} and printed no status line",
-            )  # fmt: skip
+        if parsed is None:
+            raise ReadFailed("error", f"db status exited {code} but printed no "
+                             "status line")  # fmt: skip
         return code, parsed
 
     def start_service(self) -> None:
@@ -990,7 +993,7 @@ class Deploy:
             state["step"] = "probe"
             older = self.register_one_off(definition, prod_image,
                                           node_command("db", "status"))  # fmt: skip
-            _, status = self.db_status(older, service, prod_image)
+            _, status = self.db_status("probe", older, service, prod_image)
             seen["from"], seen["to"] = status["database"], status["binary"]
             if status["verdict"] == "match":
                 print(line("SKIP"))
@@ -1019,7 +1022,8 @@ class Deploy:
                                  f"{f' ({reason})' if reason else ''}")  # fmt: skip
             state.update(reverting=False, reverted=True)
             state["step"] = "accept"
-            code, status = self.db_status(older, service, prod_image)
+            code, status = self.db_status("accept", older, service, prod_image)
+            state["reads"] = status["database"]
             if code != 0 or status["verdict"] != "match":
                 raise ReadFailed("error", f"prod's image reads {status['verdict']}, "
                                  "not match, on the reverted clone")  # fmt: skip
@@ -1033,6 +1037,13 @@ class Deploy:
             self._rehearse_cleanup(state, seen)
             print(line("FAIL"))
             return EXIT_DENIED if exc.state == "denied" else EXIT_ERROR
+        except BaseException:
+            # An interrupt (a Ctrl-C in a long wait) must not leave staging
+            # stopped with nothing said.
+            print("FAILED: interrupted", file=sys.stderr)
+            self._rehearse_cleanup(state, seen)
+            print(line("FAIL"))
+            raise
         print(line("PASS"))
         return EXIT_OK
 
@@ -1042,8 +1053,11 @@ class Deploy:
             clone = (f"the revert may have applied in part, below {seen['from']}; "
                      "the candidate migrates it again at start")  # fmt: skip
         elif state["reverted"]:
-            clone = (f"the clone was reverted to {seen['to']}; the candidate "
-                     "migrates it again at start")  # fmt: skip
+            # The acceptance read, when it ran, is the clone's version; the
+            # revert's own claim is not.
+            at = state.get("reads", f"{seen['to']} (unconfirmed)")
+            clone = (f"the revert ran and prod's image reads the clone at {at}; "
+                     "the candidate migrates it again at start")  # fmt: skip
         else:
             clone = f"the clone is unchanged, at {seen['from']}"
         restored = False
@@ -1051,13 +1065,14 @@ class Deploy:
             try:
                 self.start_service()
                 state["stopped"], restored = False, True
-            except ReadFailed as exc:
+            except Exception as exc:  # noqa: BLE001 - every failure is reported
                 print(f"FAILED: the restart failed too: {exc}", file=sys.stderr)
         if state["stopped"]:
             n = self.names
-            clone += ("; the service may be left at desired count 0, set it by "
-                      f"hand: aws ecs update-service --cluster {n.cluster} "
-                      f"--service {n.service} --desired-count 1")  # fmt: skip
+            clone += ("; the node may not be running (desired count 0, or a task "
+                      "not healthy): check `status staging`, and if the count is "
+                      f"0 set it by hand: aws ecs update-service --cluster "
+                      f"{n.cluster} --service {n.service} --desired-count 1")  # fmt: skip
         elif restored:
             clone += "; the desired count is back at 1, with a healthy task"
         print(f"clone: {clone}", file=sys.stderr)

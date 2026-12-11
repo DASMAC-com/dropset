@@ -180,9 +180,11 @@ against the reverted schema; the branch still names the newer tag, and
 `status` disagrees until the rollback run moves it.
 
 Whether the rollback run (or a continued rollback) sets a desired count
-written outside the stack back to 1 is for the staging rehearsal to
-prove: the template's count is 1 on both sides, so CloudFormation may
-see no change to make. If the service stays at 0 after it, set it by
+written outside the stack back to 1 is for the staging rehearsal of the
+whole procedure (this `revert` on staging, then the rollback run) to
+prove; `rehearse-revert` sets the count back itself, so it proves
+nothing here. The template's count is 1 on both sides, so CloudFormation
+may see no change to make. If the service stays at 0 after it, set it by
 hand:
 
 ```sh
@@ -208,9 +210,9 @@ stops, nothing reverted, unless it exits 0 or 4: a node that takes
 **Changing the revert path.** A PR that changes the revert path (this
 tool's `revert` or `rehearse-revert`, the node's `db revert` or
 `db status`, or the parts of the task definition the one-off task
-copies) repeats the staging rehearsal before it merges and carries the
-result in its description, and its session hands the curator a repeat
-of the prod run to file.
+copies) repeats the staging rehearsal of the whole procedure before it
+merges and carries the result in its description, and its session hands
+the curator a repeat of the prod run to file.
 
 ### `rehearse-revert`
 
@@ -253,7 +255,9 @@ for a PR that adds a file under `node/migrations/`, before it merges.
 The `PASS` line goes in the PR description; `review-pr` reports a PR
 adding a node migration without one (`rehearse_revert_check.py`). It is
 a session duty, not a required check: GitHub Actions hold no AWS
-identity.
+identity. Only a release PR takes a staging turn today, so a non-release
+PR adding a migration cannot produce the line; the finding stands, and
+the PR says so.
 
 **Who may run it.** The agent identity, through the
 `dropset-node-staging-rehearse` policy in `node-foundation.yml`: the
@@ -261,7 +265,7 @@ staging service's desired count, one-off tasks in the staging revert
 family with the staging task's two roles, and the image check. Nothing
 on prod.
 
-### The same steps without the tool
+### `revert` without the tool
 
 For the day the tool is broken, these are the AWS CLI lines it issues,
 for prod (`staging` in each name for staging). List the running tasks

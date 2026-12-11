@@ -718,6 +718,11 @@ Resources:
   # image check. The task, service and log reads are the deploy-read
   # policy's. DescribeTaskDefinition defines no resource type, so AWS takes
   # only "*" for it. Nothing for prod.
+  # Accepted risk: IAM cannot limit a registration's image or secrets, so
+  # the agent can run any image under the staging execution role and read
+  # what that role reads (the staging exchange keys and RPC secrets). A
+  # revert-family execution role without them is a follow-up. No IAM key
+  # limits UpdateService to the desired count either.
   StagingRehearsePolicy:
     Properties:
       Description: 'Revert rehearsal on the staging node, for the agent user.'

@@ -42,8 +42,10 @@ class RehearseShell:
     """
 
     def __init__(self, status=None, apply_exit=0, health="HEALTHY", fail=None,
-                 still_running=False):  # fmt: skip
+                 still_running=False, interrupt=None):  # fmt: skip
         self.still_running = still_running
+        # A verb whose call after the stop raises KeyboardInterrupt.
+        self.interrupt = interrupt
         self.status = list(status or [(4, AHEAD), (0, MATCH)])
         self.apply_exit = apply_exit
         self.health = health
@@ -61,6 +63,9 @@ class RehearseShell:
         verb = argv[2] if argv[1] != "logs" else "logs"
         if argv[1] == "ecs" and argv[2] == "wait":
             verb = f"wait {argv[3]}"
+        if verb == self.interrupt and self.desired == 0:
+            self.interrupt = None
+            raise KeyboardInterrupt
         if verb in self.fail:
             reply = self.fail.pop(verb)
             if reply is not None:
@@ -243,17 +248,39 @@ class RehearseTests(unittest.TestCase):
         code, out, err = run(shell)
         self.assertEqual(code, nd.EXIT_DENIED)
         self.assertIn("FAIL at stop", verdict(out))
+        self.assertEqual(shell.counts, [])
         self.assertNotIn("back at 1", err)
 
     def test_a_failed_revert_restores_the_count(self) -> None:
         err = self.assert_failed_at(RehearseShell(apply_exit=1), "revert", ["0", "1"])
         self.assertIn("may have applied in part", err)
 
-    def test_a_failed_acceptance_restores_the_count(self) -> None:
-        shell = RehearseShell(status=[(4, AHEAD), (4, "dropset-node db status: "
-                                                   "database 7, binary 6, database-ahead")])  # fmt: skip
+    def test_a_failed_acceptance_names_the_version_read(self) -> None:
+        shell = RehearseShell(status=[(4, AHEAD), (4, AHEAD)])
         err = self.assert_failed_at(shell, "accept", ["0", "1"])
-        self.assertIn("reverted to 6", err)
+        self.assertIn("reads the clone at 7", err)
+
+    def test_a_restore_that_fails_too_names_the_hand_line(self) -> None:
+        shell = RehearseShell(apply_exit=1, health="UNHEALTHY")
+        err = self.assert_failed_at(shell, "revert", ["0", "1"])
+        self.assertIn("restart failed too", err)
+        self.assertIn("--desired-count 1", err)
+
+    def test_a_status_with_no_line_fails_the_probe(self) -> None:
+        err = self.assert_failed_at(RehearseShell(status=[(4, "")]), "probe", [])
+        self.assertIn("printed no status line", err)
+
+    def test_an_interrupt_after_the_stop_restores_the_count(self) -> None:
+        shell = RehearseShell(interrupt="register-task-definition")
+        out, err = io.StringIO(), io.StringIO()
+        deploy = nd.Deploy(nd.Names("staging"), runner=shell, now=Clock(),
+                           sleep=lambda _: None)  # fmt: skip
+        with redirect_stdout(out), redirect_stderr(err):
+            with self.assertRaises(KeyboardInterrupt):
+                nd.main(["rehearse-revert", "staging", "--profile", ""],
+                        deploy=deploy)  # fmt: skip
+        self.assertEqual(shell.counts, ["0", "1"])
+        self.assertIn("FAIL at revert", verdict(out.getvalue()))
 
     def test_an_unhealthy_restart_names_the_hand_line(self) -> None:
         err = self.assert_failed_at(

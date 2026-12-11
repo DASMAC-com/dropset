@@ -20,8 +20,14 @@ One line on stdout, ``rehearse-revert-check | <verdict> | <detail>``:
 ``absent``
     It adds one, and the body carries none (a ``FAIL`` or ``SKIP`` line is
     not one). Exit 1: report it as a finding.
+``hold``
+    The body file or the diff could not be read. Exit 2: unanswered, never
+    clean.
 
-Exit 2 when the diff could not be read. Stdlib only.
+Today only a release PR takes a staging turn, so a non-release PR adding a
+migration cannot produce the line: the finding stands, and the PR says so.
+
+Stdlib only.
 """
 
 from __future__ import annotations
@@ -33,7 +39,10 @@ import sys
 
 MIGRATIONS_DIR = "node/migrations/"
 DEFAULT_BASE = "origin/main"
-_PASS = re.compile(r"^\W*REHEARSE-REVERT PASS\b", re.M)
+# The tool's own line, alone at a line's start (indent or a list or quote
+# marker allowed), so a placeholder in a comment or a mention in a code
+# span does not pass.
+_PASS = re.compile(r"^[ \t>*-]*REHEARSE-REVERT PASS:", re.M)
 
 
 def node_migrations(paths: list[str]) -> list[str]:
@@ -57,7 +66,10 @@ def check(added: list[str], body: str) -> tuple[str, str, int]:
 
 def added_paths(base: str) -> list[str]:
     proc = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD", "--",
+        # --no-renames: a migration renumbered or copied from another file
+        # is still a new one.
+        ["git", "diff", "--name-only", "--no-renames", "--diff-filter=A",
+         f"{base}...HEAD", "--",
          MIGRATIONS_DIR],
         capture_output=True, text=True, check=False,
     )  # fmt: skip

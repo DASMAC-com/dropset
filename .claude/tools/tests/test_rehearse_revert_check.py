@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import unittest
+from contextlib import redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -34,9 +36,21 @@ class CheckTests(unittest.TestCase):
             body = f"REHEARSE-REVERT {word}: candidate x\n"
             self.assertEqual(rc.check([UP], body)[0], "absent", word)
 
-    def test_a_mention_mid_sentence_is_absent(self) -> None:
-        body = "Run it until it prints REHEARSE-REVERT PASS.\n"
-        self.assertEqual(rc.check([UP], body)[0], "absent")
+    def test_a_mention_or_placeholder_is_absent(self) -> None:
+        for body in ("Run it until it prints REHEARSE-REVERT PASS.\n",
+                     "<!-- REHEARSE-REVERT PASS: paste it here -->\n",
+                     "`REHEARSE-REVERT PASS` goes here\n"):  # fmt: skip
+            self.assertEqual(rc.check([UP], body)[0], "absent", body)
+
+    def test_a_list_item_is_present(self) -> None:
+        self.assertEqual(rc.check([UP], f"- {PASS_LINE}\n")[0], "present")
+
+    def test_an_unreadable_body_holds(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = rc.main(["--body", "/nonexistent/body.md"])
+        self.assertEqual(code, 2)
+        self.assertIn("| hold |", out.getvalue())
 
     def test_no_migration(self) -> None:
         added = ["node/src/main.rs", "node/migrations/seeds/0003_fills.seed.sql",
