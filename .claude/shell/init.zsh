@@ -211,9 +211,11 @@ _ds_cargo_pool() {
   # rlib per lane whatever the wrapper key: a sibling's build rewrote it, and a
   # doctest run after the lock was released failed E0463 on a crate built
   # against it. Any value of `__CARGO_DEFAULT_LIB_METADATA` restores the hash
-  # (and is mixed into it), so each checkout gets its own slot. From 1.100 (the
-  # pin) each unit's `build/<package>/<hash>/` directory already keys on the
-  # wrapper path, so the export is redundant there. PROVISIONAL: the variable is
+  # (and is mixed into it), so each checkout gets its own slot. From cargo 1.100
+  # each unit has its own `build/<package>/<hash>/` directory, which the
+  # build-dir survey measured keeping two checkouts' cdylib units apart with the
+  # variable unset, so the export is expected to be redundant there.
+  # PROVISIONAL: the variable is
   # cargo-internal and undocumented, pending the build-dir sharing survey
   # (docs/conventions/fleet-and-cargo-pool.md → "The cargo pool").
   wrapper="$checkout/.claude/shell/rustc-workspace-wrapper"

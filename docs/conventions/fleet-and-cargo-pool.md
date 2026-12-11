@@ -46,12 +46,14 @@ so the session — and every Bash command its agent runs — inherits the pool
   under the lock; a doctest pass, run after it, failed `E0463` naming a
   crate on that edge, which need not be the rewritten one. The site was
   any doctest pass depending on the SDK, the interface, math-core or the
-  program, not a fixed list. From 1.100 (the pin) each unit gets its own
-  hashed directory, `build/<package>/<hash>/`, whose hash includes the
-  wrapper path, so the variable is redundant there; it stays until its
-  removal task lands, and a session not yet rebased onto the pin still
-  writes the old layout. Any value restores the hash and is mixed into every
-  unit's hash, so each lane rebuilds once. Only exactly `dropset-pool`
+  program, not a fixed list. Any value restores the hash and is mixed
+  into every unit's hash, so each lane rebuilds once. From cargo 1.100
+  each unit gets its own hashed directory, `build/<package>/<hash>/`;
+  the build-dir survey measured two checkouts on one build dir getting
+  one directory each for a cdylib-plus-rlib crate with the variable
+  unset, so it is expected to be redundant there. It stays until its
+  removal task lands, and a session on an older toolchain still writes
+  the old layout. Only exactly `dropset-pool`
   counts as the hook's own; any other value is a hand pin. Because the
   value changes the program's bytes, every SBF build target and the
   TUI's deploy strip it (`programs/dropset/release/sbf_build.py`,
