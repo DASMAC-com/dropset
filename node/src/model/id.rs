@@ -6,8 +6,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-/// Whether `text` is `min` to `max` characters, the first passing `first`
-/// and every other passing `rest`.
+/// Whether `text` is `min` to `max` bytes, the first character passing
+/// `first` and every other passing `rest`. Every predicate here accepts
+/// ASCII only, so a passing text's bytes are its characters.
 fn shaped(
     text: &str,
     min: usize,
@@ -35,7 +36,7 @@ fn is_lower_or_digit(c: char) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit()
 }
 
-/// Implements the text-holding traits every name type shares.
+/// Implements `as_str` and `Display` for a name type holding its text.
 macro_rules! text_id {
     ($name:ident) => {
         impl $name {
@@ -269,6 +270,7 @@ mod tests {
         for (place, exchange) in Exchange::ALL.into_iter().enumerate() {
             assert_eq!(index(exchange), place, "{exchange}");
             assert_eq!(Exchange::from_name(exchange.as_str()), Some(exchange));
+            assert_eq!(exchange.to_string(), exchange.as_str());
         }
         assert_eq!(Exchange::from_name("nowhere"), None);
         assert_eq!(Exchange::from_name("Kraken"), None);
@@ -278,6 +280,8 @@ mod tests {
     fn venue_ids_are_an_exchange_and_an_optional_chain() {
         assert!(VenueId::parse("kraken").is_some());
         assert!(VenueId::parse("uniswap-v3-base").is_some());
+        assert!(VenueId::parse(&format!("kraken-{}", letters(20))).is_some());
+        let too_long = format!("kraken-{}", letters(21));
         for text in [
             "kraken-",
             "nowhere",
@@ -285,6 +289,7 @@ mod tests {
             "Kraken",
             "kraken-b",
             "uniswap",
+            too_long.as_str(),
         ] {
             assert!(VenueId::parse(text).is_none(), "{text}");
         }

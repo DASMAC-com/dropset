@@ -515,21 +515,22 @@ that name in the crate root hides Rust's own `core` there.
   clock before 1970 reads as zero.
 - **`Side`** is `SellBase` (base in, quote out, against the bids) or
   `BuyBase` (quote in, base out, against the asks).
-- **The ids** (`id.rs`) are cheap-to-copy text, each with a private field,
-  `as_str()`, `Display` and `Ord` (the manifest keys ordered maps by them).
-  Each `parse(text)` checks the shape and nothing else; whether the name is a
-  real row is the manifest's check. **`AssetId`** is a letter, then 1 to 9
-  letters or digits, case kept and compared exactly (`EURC`, `tGBP`).
-  **`ChainName`** is a lower-case letter, then 1 to 19 lower-case letters or
-  digits (`base`). **`Exchange`** is a closed enum (`kraken`, `coinbase`,
-  `orca`, `uniswap-v3`, `uniswap-v4`, `aerodrome`): `from_name` gives `None` for
-  a name it does not know, and `Exchange::ALL` lists every variant. No
-  exchange's name is another's followed by a hyphen, so **`VenueId`**, an
-  exchange's name optionally followed by a hyphen and a chain name
-  (`aerodrome-base`), reads one way. **`MarketId`** is a venue id, a colon, then
-  `BASE-QUOTE` or a pool address of 32 to 66 letters and digits
-  (`coinbase:EURC-USDC`). **`Token`** is an asset and its decimals as one venue
-  counts it, holding no range. There is no market type, and no id is
+- **The ids** (`id.rs`): the four text ids (`AssetId`, `ChainName`,
+  `VenueId`, `MarketId`) are cheap-to-clone text, each with a private field,
+  `as_str()`, `Display` and `Ord`, so an ordered map can key by them. Each
+  `parse(text)` checks the shape and nothing else; whether the name is a real
+  row is the manifest's check. **`AssetId`** is a letter, then 1 to 9 letters
+  or digits, case kept and compared exactly (`EURC`, `tGBP`). **`ChainName`**
+  is a lower-case letter, then 1 to 19 lower-case letters or digits (`base`).
+  **`Exchange`** is a closed enum (`kraken`, `coinbase`, `orca`, `uniswap-v3`,
+  `uniswap-v4`, `aerodrome`): `from_name` gives `None` for a name it does not
+  know, and `Exchange::ALL` lists every variant. No exchange's name is
+  another's followed by a hyphen, so **`VenueId`**, an exchange's name
+  optionally followed by a hyphen and a chain name (`aerodrome-base`), reads
+  one way. **`MarketId`** is a venue id, a colon, then `BASE-QUOTE` or a pool
+  address of 32 to 66 letters and digits (`coinbase:EURC-USDC`). **`Token`**
+  is an asset and its decimals as one venue counts it, its fields public and
+  holding no range. A market has no type beyond its id, and no id is
   serialized.
 - **`parse_decimal(text, decimals)`** is the one way a venue's text becomes a
   whole number: `"1.25"` at 2 decimals is 125, exactly or not at all. It takes
@@ -715,11 +716,11 @@ states:
 A task's name is 1 to 40 characters: a lower-case letter, then lower-case
 letters and digits with single hyphens between runs (`kraken`,
 `uniswap-v3-base`, `base`), the shape of every venue id and chain name.
-`TaskId::new` refuses anything else with `NameMalformed`, lower-casing nothing,
-so a caller passing a venue id's or chain name's text is never refused. It
-takes text, not the model's id types, which keeps the supervisor free of the
-manifest's. The one colon in an id is the one after its kind, which the loop's
-kind check reads.
+`TaskId::new` refuses anything else with `NameMalformed` and lower-cases
+nothing; a venue id's or chain name's text fits the shape, so it is never
+refused. It takes text, not the model's id types, which keeps the supervisor
+free of them. The one colon in an id is the one after its kind, which the
+loop's kind check reads.
 
 A failure is an error returned, a panic, or a return from a task meant
 to run for good. On a failure the task's markets are excluded first,

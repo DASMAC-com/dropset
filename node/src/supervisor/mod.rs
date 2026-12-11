@@ -50,9 +50,9 @@ impl TaskKind {
 }
 
 /// A task's id, `<kind>:<name>` (`ingest:kraken`), or the bare kind for a
-/// kind with one task (`writer`). It names who is being
-/// talked to, never how: a venue's websocket and its HTTPS calls live in
-/// its one task. Cheap to clone into every log line.
+/// kind with one task (`writer`). It names who is being talked to, never
+/// how: a venue's websocket and its HTTPS calls live in its one task.
+/// Cheap to clone into every log line.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct TaskId(Arc<str>);
 
@@ -200,6 +200,7 @@ impl ErrorKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{ChainName, VenueId};
 
     #[test]
     fn ids_read_kind_colon_name() {
@@ -242,13 +243,13 @@ mod tests {
         let longest_chain = format!("a{}", "b".repeat(19));
         let venues = ["kraken", "aerodrome-base", "uniswap-v4-base"];
         for venue in venues {
-            let venue = crate::model::VenueId::parse(venue).unwrap();
+            let venue = VenueId::parse(venue).unwrap();
             assert!(TaskId::new(TaskKind::Ingest, Some(venue.as_str())).is_ok());
         }
         let longest_venue = format!("uniswap-v3-{longest_chain}");
-        let venue = crate::model::VenueId::parse(&longest_venue).unwrap();
+        let venue = VenueId::parse(&longest_venue).unwrap();
         assert!(TaskId::new(TaskKind::Ingest, Some(venue.as_str())).is_ok());
-        let chain = crate::model::ChainName::parse(&longest_chain).unwrap();
+        let chain = ChainName::parse(&longest_chain).unwrap();
         assert!(TaskId::new(TaskKind::Refresher, Some(chain.as_str())).is_ok());
     }
 
