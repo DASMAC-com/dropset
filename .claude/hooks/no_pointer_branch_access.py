@@ -326,6 +326,10 @@ def mcp_reason(name, args):
         wid = _decoded(str(args.get("workflow_id", "")))
         if any(_is_node_workflow(s) for s in _segments(wid)):
             return "runs a node workflow by hand"
+    # No `_decoded` here: the server looks a label up through GraphQL
+    # (`label(name:)`), which matches the name literally (probed:
+    # `dock%65r` is not found where `docker` is), so an encoded name
+    # cannot reach the real label.
     if op == "label_write" and LABEL in _labels(
         [args.get("name"), args.get("new_name")]
     ):
@@ -551,6 +555,9 @@ CASES = [
     (GH + "label_write", {"method": "update", "name": "STAGING"}, True),
     (GH + "issue_write", {"method": "create", "labels": "staging"}, True),
     (GH + "issue_write", {"method": "create", "labels": 5}, False),
+    # Pins current behavior: an encoded name passes, since the server's
+    # GraphQL lookup never decodes it and so never reaches `staging`.
+    (GH + "label_write", {"method": "delete", "name": "stag%69ng"}, False),
 ]
 
 
