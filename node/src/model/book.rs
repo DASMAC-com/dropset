@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use super::{Amount, MarketId, StateVersion, UnixMicros};
 
-/// The largest power of ten a level's value is scaled up by.
-const MAX_SCALE_UP: i16 = 19;
-/// The largest power of ten a level's value is scaled down by.
-const MAX_SCALE_DOWN: i16 = 38;
+/// The highest power of ten a level's value may be scaled by.
+const MAX_SCALE: i16 = 19;
+/// The lowest power of ten a level's value may be scaled by.
+const MIN_SCALE: i16 = -38;
 
 /// The rules an exchange sets on the size of an order in one market.
 ///
@@ -66,8 +66,9 @@ pub struct BookParts {
 }
 
 /// Why a book cannot be built. When more than one applies, the one given
-/// is the first in the order declared here, with the bids read before the
-/// asks.
+/// is the first found: the rules, then the scale, then the bids' levels in
+/// the order declared here, then the asks' levels the same way, and
+/// `Crossed` last.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BookError {
     /// The size step is zero.
@@ -118,7 +119,7 @@ impl Scale {
         let e = i16::from(quote_decimals)
             .checked_sub(i16::from(base_decimals))?
             .checked_sub(i16::from(price_decimals))?;
-        if !(MAX_SCALE_DOWN.checked_neg()?..=MAX_SCALE_UP).contains(&e) {
+        if !(MIN_SCALE..=MAX_SCALE).contains(&e) {
             return None;
         }
         let factor = 10_u128.checked_pow(u32::from(e.unsigned_abs()))?;
@@ -253,7 +254,7 @@ impl BookSnapshot {
 
 /// The first `n` levels of a side, or all of it when it is shorter.
 fn first(side: &[Level], n: usize) -> &[Level] {
-    side.get(..n.min(side.len())).unwrap_or_default()
+    side.get(..n).unwrap_or(side)
 }
 
 /// Checks one side: no zero price, then no zero size, then each price

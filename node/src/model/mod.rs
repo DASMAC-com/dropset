@@ -3,8 +3,8 @@
 //! time, a side, the names of assets, chains, exchanges, venues and
 //! markets, and the parser that turns a venue's decimal text into a
 //! whole number and back; the label on each copy of a market, its status
-//! and the error a task returns; and what a quote is asked, the fee it
-//! lists and how it fails; and an exchange's order book, checked when it is
+//! and the error a task returns; what a quote is asked, the fee it lists
+//! and how it fails; and an exchange's order book, checked when it is
 //! built (`docs/node.md`, "The model").
 //!
 //! Nothing in this module may panic or lose a value quietly. So beyond the
