@@ -574,21 +574,27 @@ jobs:
   # The tests that need a running Postgres, each starting its own in a Docker
   # container (the runner's Docker daemon). The listed crates need no Solana
   # toolchain, so this job installs only Rust and nextest (docs/ci.md, "Tests
-  # (Postgres)").
+  # (Postgres)"). Its heavy steps run only when the diff reaches the
+  # `postgres` queue class, in the merge queue too (docs/ci.md, "The Postgres
+  # tests are gated in the queue too"); otherwise the job reports success.
   test-postgres:
     name: 'Tests (Postgres)'
-    needs: 'changes'
-    # Checkout is the one GITHUB_TOKEN use here, and it is a read.
+    # Checkout reads the repo; paths-filter lists a PR's files.
     permissions:
       contents: 'read'
+      pull-requests: 'read'
     runs-on: 'ubuntu-latest'
     steps:
     - uses: >- # v6.1.0
         actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+    - id: 'reach'
+      uses: './.github/actions/reach'
+      with:
+        classes: 'postgres'
     # Compiler version from the workspace `rust-toolchain.toml`; see the note
     # in lint.yml for the action choice and the neutralized defaults.
     - if: |
-        needs.changes.outputs.code == 'true'
+        steps.reach.outputs.hit == 'true'
       uses: >- # v1.17.0
         actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659
       with:
@@ -598,7 +604,7 @@ jobs:
     # listed crates' dependencies, since that job builds the whole workspace.
     # Saves only on a push to main; see the `test` job's rust-cache step.
     - if: |
-        needs.changes.outputs.code == 'true'
+        steps.reach.outputs.hit == 'true'
       uses: >- # v2.9.3
         Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
@@ -608,7 +614,7 @@ jobs:
           && github.ref == 'refs/heads/main' }}
         shared-key: 'rust-test-${{ runner.os }}'
     - if: |
-        needs.changes.outputs.code == 'true'
+        steps.reach.outputs.hit == 'true'
       uses: >- # v2.88.0
         taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32
       with:
@@ -618,7 +624,7 @@ jobs:
     # lint when a crate gains a Docker-gated test the list does not name, or
     # when this step stops running `make test-postgres`.
     - if: |
-        needs.changes.outputs.code == 'true'
+        steps.reach.outputs.hit == 'true'
       name: 'Run the Postgres-backed tests'
       run: 'make test-postgres'
 name: 'Tests'

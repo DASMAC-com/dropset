@@ -396,7 +396,10 @@ The `Tests (Postgres)` job runs the tests that need a running Postgres. Those
 tests are `#[ignore]`d, because each starts its own database in a Docker
 container, so the default suite skips them. The job runs `make test-postgres`,
 which runs only the crates its `POSTGRES_TEST_CRATES` variable names: today the
-node (`dropset-node`), whose database test runs PostgreSQL 18.
+node (`dropset-node`), whose database test runs PostgreSQL 18. The job's
+steps run only when a change reaches the node's migrations or its database
+module, in the merge queue as well (section 9, "The Postgres tests are gated
+in the queue too"); otherwise the job passes without running them.
 `postgres_ci_wiring.py`, the `postgres-ci-wiring` lint hook, fails when a crate
 gains such a test without being named there. `.config/nextest.toml` shows the
 node's seeded migration test's output when it passes, so its line per migration
@@ -832,26 +835,26 @@ operator changes a knob there, and the next gate reads it.
 
 ## 9. Step-level change gates
 
-CI runs what a change reaches, and the merge queue runs everything but
-the decks build.
-`test.yml` does this with its `Detect changes` job and `code` filter
-(section 6). The other heavy jobs do it with one step, the composite
-action `.github/actions/reach`: `Lint (clippy)`, `Lint (rustdoc)` and
-`Lint (tools-tests)` in `lint.yml`, `SDK`, `Frontend`, and the decks
-build inside `Lint`. Each job runs the action right after checkout,
-naming the classes its heavy steps serve, and conditions those steps on
-its `hit` output: every later step, except in `Lint`, where only the
-decks build is gated and the hooks always run. On a `pull_request` run
-that reaches none of those classes, the job starts, skips those steps
-and reports success in seconds.
+CI runs what a change reaches, and the merge queue runs everything but the decks
+build and the Postgres tests. `test.yml`'s Rust test jobs do this with its
+`Detect changes` job and `code` filter (section 6). The other heavy jobs do it
+with one step, the composite action `.github/actions/reach`: `Lint (clippy)`,
+`Lint (rustdoc)` and `Lint (tools-tests)` in `lint.yml`, `SDK`, `Frontend`,
+`Tests (Postgres)`, and the decks build inside `Lint`. Each job runs the action
+right after checkout, naming the classes its heavy steps serve, and conditions
+those steps on its `hit` output: every later step, except in `Lint`, where only
+the decks build is gated and the hooks always run. On a `pull_request` run that
+reaches none of those classes, the job starts, skips those steps and reports
+success in seconds.
 
-| Job                               | Classes              |
-| --------------------------------- | -------------------- |
-| `Lint (clippy)`, `Lint (rustdoc)` | `rust`               |
-| `Lint (tools-tests)`              | `tools`              |
-| `SDK`                             | `rust` or `frontend` |
-| `Frontend`                        | `frontend`           |
-| `Lint`'s decks build              | `decks` (queue too)  |
+| Job                               | Classes                |
+| --------------------------------- | ---------------------- |
+| `Lint (clippy)`, `Lint (rustdoc)` | `rust`                 |
+| `Lint (tools-tests)`              | `tools`                |
+| `SDK`                             | `rust` or `frontend`   |
+| `Frontend`                        | `frontend`             |
+| `Lint`'s decks build              | `decks` (queue too)    |
+| `Tests (Postgres)`                | `postgres` (queue too) |
 
 A changed file reaches a class when it matches that class's globs, the
 `every` list (the tool sources the clippy and rustdoc hooks run
@@ -869,9 +872,9 @@ still reaches every class as one of the gate's own inputs.
 `cfg/pre-commit-lint.yml` stays unclaimed, since it sets the clippy and
 rustdoc hooks the `rust` class runs.
 
-- **The queue runs every step but the decks build.** The action's
-  filter steps run only on `pull_request`, except the `decks` step (see
-  "The decks build is gated in the queue too" below). On `merge_group`
+- **The queue runs every step but the queue classes'.** The action's
+  filter steps run only on `pull_request`, except the `decks` and
+  `postgres` steps (see the two sections below). On `merge_group`
   and `push` the other steps' outputs are empty, and an empty output
   reads as a hit. That is the unscoped backstop the local gate's scoping
   relies on.
@@ -946,6 +949,33 @@ to main skips it regardless.
   most of the saving. Locally nothing changes: the merge gate's
   `frontend` class already runs `decks-build` only when its sources are
   reached.
+
+### The Postgres tests are gated in the queue too
+
+`Tests (Postgres)` was the slowest successful job on 41 of 118 settled
+queue entries (2026-12-08 to 2026-12-10), and its summed marginal saving,
+45.3 minutes, ranked first (`make ci-metrics`, section 4). The only
+Postgres tests left are the node's migration tests, so the job is the
+second queue class: its steps run only when the diff touches the
+`postgres` class, on `pull_request` and `merge_group` alike. A `push` to
+main runs them regardless.
+
+- **The filter**: `node/migrations/**`, `node/src/db/**` (the database
+  module and its container tests), `node/build.rs` (it embeds the
+  migrations), `node/Cargo.toml` (the database client and the container
+  crate), `rust-toolchain.toml`, `.config/nextest.toml` (it shows the
+  seeded test's output), `.github/workflows/test.yml` and the reach
+  action itself.
+- **Same detector, same check.** The `postgres` step is shaped like the
+  `decks` step above, and `ci_mirror_check.py` holds it the same way.
+  The job runs on every event and gates only its steps, so the required
+  check still reports success when they skip.
+- **The accepted risk.** A compile break in the tests fails `Tests`,
+  which builds the ignored tests too. A behavior change elsewhere, or a
+  `Cargo.lock` bump of the database client, is found at the next push to
+  main or the next change the filter claims. `Cargo.lock` and the
+  `Makefile` are left out because they change often. Locally,
+  `make test-postgres` runs the tests whenever wanted.
 
 ### The queue's Rust legs stay unscoped
 
