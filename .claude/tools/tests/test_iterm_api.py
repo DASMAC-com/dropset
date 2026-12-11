@@ -16,6 +16,8 @@ import asyncio
 import io
 import json
 import os
+import subprocess
+import sys
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -1257,6 +1259,27 @@ class RaiseNeed(unittest.TestCase):
         iterm_api.caller_tty = lambda: None
         self.assertIn("not raised", iterm_api.raise_need())
         self.assertEqual(os.listdir(os.path.dirname(self.prefix)), [])
+
+    def test_the_cli_verb_reports_and_exits_zero(self):
+        # The exact command the convention names; with no tty in a test run it
+        # reports rather than raising, and still exits 0.
+        script = Path(iterm_api.__file__).resolve()
+        need = subprocess.run(
+            [sys.executable, str(script), "need"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, iterm_api.STATE_PREFIX_ENV: self.prefix},
+        )
+        self.assertEqual(need.returncode, 0, need.stderr)
+        self.assertTrue(need.stdout.startswith("need: "), need.stdout)
+        bare = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(bare.returncode, 2)
 
 
 if __name__ == "__main__":

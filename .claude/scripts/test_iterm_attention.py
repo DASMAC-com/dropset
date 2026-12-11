@@ -823,6 +823,49 @@ class QuietMessageTurns(Harness):
         self.paint({"hook_event_name": "Stop", "background_tasks": [{"id": "b1"}]})
         self.assertEqual(self.read(self.state), STATE_WAITING)
 
+    def test_an_unread_reply_survives_a_message_turn(self):
+        self.prompt("a typed request")
+        self.stop()
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+        # And the next message turn still finds the reply unread.
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_REPLY)
+
+    def test_an_attend_mark_survives_a_message_turn(self):
+        self.state.write_text(STATE_MARK, encoding="utf-8")
+        self.prompt(MESSAGE_PROMPT)
+        self.assertEqual(self.stop(), STATE_MARK)
+
+    def test_the_idle_nudge_after_a_quiet_turn_is_silent(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.stop()
+        self.tty.write_text("", encoding="utf-8")
+        self.paint(
+            {
+                "hook_event_name": "Notification",
+                "notification_type": "idle_prompt",
+                "message": "Claude is waiting for your input",
+            },
+            notify=True,
+        )
+        self.assertNotIn(OSC9, self.tty_output())
+
+    def test_the_idle_nudge_after_a_flagged_turn_notifies(self):
+        self.prompt(MESSAGE_PROMPT)
+        self.need.write_text("", encoding="utf-8")
+        self.stop()
+        self.tty.write_text("", encoding="utf-8")
+        self.paint(
+            {
+                "hook_event_name": "Notification",
+                "notification_type": "idle_prompt",
+                "message": "Claude is waiting for your input",
+            },
+            notify=True,
+        )
+        self.assertIn(OSC9, self.tty_output())
+
     def test_a_worker_tab_is_untouched(self):
         del self.env["DS_DAILY_KIND"]
         self.prompt(MESSAGE_PROMPT)

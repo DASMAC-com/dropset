@@ -11,7 +11,9 @@ hooks, so a glance at the tab strip tells you which session needs you.
 ## What the tab signals
 
 - **Green** — Claude wants a reply: it is done (a `Stop`), or it is
-  asking you a question (the `AskUserQuestion` tool). Go respond.
+  asking you a question (the `AskUserQuestion` tool). Go respond. A
+  daily tab's message turn it handled alone stays as it was ("Quiet
+  message turns").
 - **Yellow** — Claude needs an approval to keep going: a harness
   permission prompt, or it is about to edit a file. Go approve.
 - **No tint** — working, or you acknowledged it with the attend
@@ -84,9 +86,11 @@ Per-TTY state and pid files live under `/tmp/iterm-color-<tty>` and
 lives under `/tmp/iterm-session-tty-<uuid>`. Those prefixes are defined
 once in `iterm-colors.sh`. Beside each state file sit its per-tty
 sentinels: `.askq` (a selector's sticky green), `.permwait` and
-`.permpending` (the permission yellow's heal and debounce), and
-`.parked` (a park's mark, holding the parked tab's iTerm session UUID,
-empty when `ITERM_SESSION_ID` was unset). Closing a parked tab runs
+`.permpending` (the permission yellow's heal and debounce), `.trigger`
+and `.need` (a daily tab's turn trigger and needs-the-operator flag, see
+"Quiet message turns"), and `.parked` (a park's mark, holding the parked
+tab's iTerm session UUID, empty when `ITERM_SESSION_ID` was unset).
+Closing a parked tab runs
 nothing, so its state file and `.parked` stay in `/tmp` while macOS
 hands the freed tty to the next tab; the reorderer deletes both when
 the sentinel names a different session than the tab now on that tty,
@@ -111,8 +115,8 @@ event on stdin, makes the color a deterministic function of the event:
   any other notification leaves the tab unchanged.
 - `Stop` → green, **unless** the payload's `background_tasks` or
   `session_crons` is non-empty → slate (see "Self-waiting is quiet"
-  below), or a daily tab's message turn → neutral (see "Quiet message
-  turns"). `PostToolUse` / `UserPromptSubmit` → neutral.
+  below), or a daily tab's message turn → as the message found it (see
+  "Quiet message turns"). `PostToolUse` / `UserPromptSubmit` → neutral.
 
 Every yellow above is **debounced**, not painted on the spot. A stray
 yellow is a trigger problem, never a window one: the fix is to what
@@ -275,8 +279,10 @@ drives the real painter through an `ITERM_TTY_PATH` override of the tty walk.
 ## Quiet message turns
 
 A scheduler, curator or analyst tab (`$DS_DAILY_KIND`) whose turn a
-cross-session message started ends **neutral**, not green, unless the session
-**needs the operator**, so a message it handled alone never moves the tab left.
+cross-session message started ends as the message found the tab, not green,
+unless the session **needs the operator**, so a message it handled alone never
+moves the tab left: neutral, or the green of an unread reply or attend mark
+already showing. Its `idle_prompt` notification is dropped too.
 A turn the operator, the launch or the session's own task notification started
 ends as before; the last because an operator's own request is often answered
 on one. The painter records the trigger per tab (`.trigger`) when the prompt

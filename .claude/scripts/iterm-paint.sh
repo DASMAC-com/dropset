@@ -146,6 +146,8 @@ if [ -z "$COLOR" ]; then
   case "$NOTIFICATION_TYPE" in
     idle_prompt)
       [ "$(cat "$(state_file_path "$TTY_BASE")" 2>/dev/null)" = "$STATE_WAITING" ] && exit 0
+      # A quiet message turn asked nothing of the operator either.
+      stop_is_quiet "$TTY_BASE" && exit 0
       notify_operator "$MESSAGE" >"$TTY_PATH"
       ;;
     elicitation_dialog | elicitation_url_dialog | agent_needs_input)
@@ -160,11 +162,12 @@ TTY_PATH=$(resolve_tty) || exit 0
 TTY_BASE="$(basename "$TTY_PATH")"
 ensure_monitor "$TTY_PATH"
 
-# A daily tab's message-started turn ends neutral unless it needs the operator
-# (see stop_is_quiet), so a message it handled alone never moves the tab left.
-# Read before the sentinel upkeep below drops an open selector's record.
+# A daily tab's message-started turn ends as the message found the tab, green
+# only for an unread reply, unless it needs the operator (see stop_is_quiet), so
+# a message it handled alone never moves the tab left. Read before the sentinel
+# upkeep below drops an open selector's record.
 if [ "$EVENT" = "Stop" ] && [ "$COLOR" = "$STATE_REPLY" ] && stop_is_quiet "$TTY_BASE"; then
-  COLOR="$STATE_NEUTRAL"
+  COLOR="$(quiet_stop_color "$TTY_BASE")"
 fi
 
 # Stamp the operator's presence for the reorderer: an operator prompt (never a
@@ -184,7 +187,10 @@ case "$EVENT" in
     # message's turn is a candidate for the quiet end.
     if daily_tab; then
       case "$PROMPT" in
-        "<cross-session-message"*) echo message >"$(turn_trigger_path "$TTY_BASE")" ;;
+        "<cross-session-message"*)
+          printf 'message %s\n' "$(cat "$(state_file_path "$TTY_BASE")" 2>/dev/null)" \
+            >"$(turn_trigger_path "$TTY_BASE")"
+          ;;
         *) rm -f "$(turn_trigger_path "$TTY_BASE")" ;;
       esac
     fi

@@ -96,9 +96,10 @@ daily_tab() {
   return 1
 }
 
-# Per-tty record of what started a daily tab's current turn: `message` for a
-# cross-session message, absent for anything else. Rewritten on every prompt,
-# so a stale one lasts one turn at most.
+# Per-tty record of what started a daily tab's current turn: `message <state>`
+# for a cross-session message, the state being the tab's color when it arrived;
+# absent for anything else. Rewritten on every prompt, so a stale one lasts one
+# turn at most.
 turn_trigger_path() { printf '%s%s.trigger' "$STATE_PREFIX" "$1"; } # $1 = tty base
 
 # Per-tty needs-the-operator flag, raised by `iterm_api.py need`. A record, not
@@ -116,11 +117,24 @@ operator_looked() {
 # turn a cross-session message started, with no question dialog open and no
 # needs-the-operator flag raised. Any other turn ends as it always has.
 stop_is_quiet() {
+  local kind
   daily_tab || return 1
-  [ "$(cat "$(turn_trigger_path "$1")" 2>/dev/null)" = message ] || return 1
+  read -r kind _ 2>/dev/null <"$(turn_trigger_path "$1")" || return 1
+  [ "$kind" = message ] || return 1
   [ -f "$STATE_PREFIX$1.askq" ] && return 1
   [ -f "$(need_operator_path "$1")" ] && return 1
   return 0
+}
+
+# The color a quiet Stop on tab $1 paints: the reply or attend-mark green the
+# message found on the tab, so an unread reply survives it; else neutral.
+quiet_stop_color() {
+  local kind prior=""
+  read -r kind prior 2>/dev/null <"$(turn_trigger_path "$1")"
+  case "$prior" in
+    "$STATE_REPLY" | "$STATE_MARK") printf '%s' "$prior" ;;
+    *) printf '%s' "$STATE_NEUTRAL" ;;
+  esac
 }
 
 # Whether a UserPromptSubmit's prompt ($1) is the operator's. The event fires
